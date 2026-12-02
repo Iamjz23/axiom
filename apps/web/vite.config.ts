@@ -18,7 +18,9 @@ export default defineConfig({
     sourcemap: true,
   },
   test: {
-    environment: "jsdom",
+    // The reducer and selectors under test are pure state: no DOM is needed, so
+    // pinning node avoids a jsdom boot flake and keeps the suite fast.
+    environment: "node",
     globals: true,
     setupFiles: ["./tests/unit/setup.ts"],
     include: ["tests/unit/**/*.test.ts", "tests/unit/**/*.test.tsx"],
