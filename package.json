@@ -11,8 +11,5 @@
     "build": "pnpm --filter web build",
     "test": "pnpm --filter web test",
     "typecheck": "pnpm --filter web typecheck"
-  },
-  "pnpm": {
-    "onlyBuiltDependencies": ["esbuild"]
   }
 }
