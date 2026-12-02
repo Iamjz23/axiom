@@ -11,6 +11,8 @@ on this host, not estimates.
 | M0.3 | done | `pytest tests/acceptance/test_m0_3.py` — 7 passed (real concurrency) |
 | M0.4 | done | `pytest tests/acceptance/test_m0_4.py` — 7 passed |
 | M0.5 | done | `pytest tests/acceptance/test_m0_5.py` — 5 passed |
+| M1.1 | done | `playwright test tests/e2e/notebook_lifecycle.spec.ts` — 3 passed (desktop) |
+| M1.3 | done | `playwright test tests/e2e/mobile_reader.spec.ts` — 3 passed (phone) |
 | M2.1 | done | `pytest tests/acceptance/test_m2_1.py` — 8 passed |
 | M2.2 | done | `pytest tests/acceptance/test_m2_2.py` — 5 passed |
 | M2.3 | done | `pytest tests/acceptance/test_m2_3.py` — 7 passed |
@@ -119,11 +121,11 @@ appeared, then asserts the flag constants by parsing the source.
 
 ## Open work
 
-- M1.1–M1.6 (outline/mobile/canvas/reconnect/accessibility tickets): the UI for
-  these exists and was exercised manually, but the Playwright specs are not yet
-  written, so those tickets are **not** closed.
+- M1.2, M1.4–M1.7 (outline editing, canvas projection, reconnect, accessibility,
+  scope capture): the UI for these exists and was exercised manually, but the
+  Playwright specs are not yet written, so those tickets are **not** closed.
 - M2.6, M2.7: no acceptance spec yet.
 - Notebooks created from the UI have no sources; only seeded notebooks cite the
   Accounting packet. Source import is M4.2.
-- `AXIOM_SKIP_E2E=1` is required for `infra/ci/verify.sh` until the Playwright
-  specs land.
+- The canvas has no accessibility spec; graph-equivalent outline actions exist
+  but nothing asserts them.
