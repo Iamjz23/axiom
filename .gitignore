@@ -16,3 +16,5 @@ test-results/
 # Local runtime state for the pinned PostgreSQL instance
 .local/
 *.log
+# Agent tooling state (verify manifest); the build must not depend on it
+.hermes/
