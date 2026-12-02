@@ -32,11 +32,19 @@ pnpm --filter web typecheck
 echo "== web unit =="
 pnpm --filter web test
 
-echo "== browser smoke =="
+echo "== browser journeys =="
 if [ "${AXIOM_SKIP_E2E:-0}" = "1" ]; then
   echo "skipped (AXIOM_SKIP_E2E=1)"
 else
-  pnpm exec playwright test --grep @smoke
+  # The stack must be reachable: the specs drive the built client on one origin.
+  # Redirect to a real file: `-o /dev/null` returns curl exit 23 under MSYS, which
+  # would report a healthy server as absent.
+  if ! curl -sf --max-time 5 "${AXIOM_E2E_BASE:-http://127.0.0.1:8000}/healthz" > /dev/null; then
+    echo "FAIL: no server at ${AXIOM_E2E_BASE:-http://127.0.0.1:8000}; start it before the gate" >&2
+    exit 1
+  fi
+  # Not --grep: an untagged suite would report success while running nothing.
+  pnpm exec playwright test
 fi
 
 echo "CI OK"
