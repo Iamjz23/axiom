@@ -10,9 +10,10 @@ from fastapi import APIRouter, Query
 from ..domain.errors import invalid_request, not_found
 from ..research.evidence import claim_evidence_view, explain_absence
 from ..research.passage_search import search_passages
+from ..research.seed_packet import attach_accounting_packet, packet_source_count
 from ..research.sources import resolve_passage
 from ..storage.access import require_notebook
-from .auth import Context, PrincipalDep
+from .auth import Context, MutationPrincipal, PrincipalDep
 from .routes_notebooks import _notebook_uuid
 
 router = APIRouter(prefix="/v1/notebooks/{notebook_id}")
@@ -116,3 +117,39 @@ def node_evidence(notebook_id: str, node_id: str, principal: PrincipalDep,
         view = claim_evidence_view(conn, notebook_id=nid, branch_id=_uuid(branch),
                                    node_id=_uuid(node_id), revision=revision)
     return view
+
+
+@router.post("/sources/packet", status_code=201)
+def attach_packet(notebook_id: str, payload: dict[str, Any],
+                  principal: MutationPrincipal, ctx: Context):
+    """Attach the reference source packet to this notebook.
+
+    This is the explicit evidence step for a notebook started from a word: the
+    topic is saved the moment it is typed, and authorized material arrives only
+    when the user asks for it. Without this, a notebook created in the product
+    has no passages, so every claim would be unsupported by construction.
+
+    Idempotent: re-attaching imports nothing twice, because source versions are
+    content-addressed and passage ids derive from source key and character range.
+    """
+    nid = _notebook_uuid(notebook_id)
+    packet = str(payload.get("packet") or "").strip()
+    if packet != "accounting-reference-v1":
+        raise invalid_request(
+            "packet must be accounting-reference-v1; other packets need their own "
+            "rights and locator review before import"
+        )
+    with ctx.db.transaction() as conn:
+        require_notebook(conn, nid, principal, minimum="editor")
+        before = packet_source_count(conn, nid)
+        attached = attach_accounting_packet(conn, nid)
+        after = packet_source_count(conn, nid)
+    return {
+        "schema_version": 1,
+        "notebook_id": str(nid),
+        "packet": packet,
+        "imported": after > before,
+        "source_count": after,
+        "passage_count": sum(len(s["passages"]) for s in attached["sources"]),
+        "sources": attached["sources"],
+    }

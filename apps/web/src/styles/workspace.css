@@ -40,6 +40,10 @@
 }
 .empty-state h2 { font-size: var(--step-2); margin: 0; }
 .empty-state .primary { justify-self: start; padding-inline: 1.1rem; }
+.empty-actions {
+  display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;
+}
+.empty-actions .primary { justify-self: auto; }
 
 /* ---- Workspace shell -------------------------------------------------- */
 .workspace { display: grid; gap: 0.75rem; padding: 0.75rem 1.1rem 0.5rem; }

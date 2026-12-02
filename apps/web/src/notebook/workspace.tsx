@@ -48,6 +48,9 @@ export function Notebook({ state, notebookId }: Props) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [drafting, setDrafting] = useState(false);
   const [draftError, setDraftError] = useState<string | null>(null);
+  const [attaching, setAttaching] = useState(false);
+  const [attachError, setAttachError] = useState<string | null>(null);
+  const [packetAttached, setPacketAttached] = useState(false);
   const identity = useMemo(deviceIdentity, []);
 
   /**
@@ -94,6 +97,26 @@ export function Notebook({ state, notebookId }: Props) {
       setDrafting(false);
     }
   }, [branchId, model?.title, notebookId, state, workspace]);
+
+  /** Attach authorized reference material so drafted claims can cite a passage. */
+  const attachEvidence = useCallback(async () => {
+    setAttaching(true);
+    setAttachError(null);
+    try {
+      const result = await state.client.attachPacket(notebookId);
+      setPacketAttached(true);
+      state.announce(
+        result.imported
+          ? `Attached ${result.source_count} sources and ${result.passage_count} passages.`
+          : `Reference material was already attached (${result.source_count} sources).`,
+      );
+      await workspace.reload();
+    } catch (err) {
+      setAttachError(errorText(err));
+    } finally {
+      setAttaching(false);
+    }
+  }, [notebookId, state, workspace]);
 
   const selected = selectedId && branch ? branch.nodes[selectedId] ?? null : null;
   const selectionNodes = useMemo(
@@ -255,15 +278,33 @@ export function Notebook({ state, notebookId }: Props) {
                   proposes an editable scaffold with an assumed lens, and every unsupported
                   specific carries an uncertainty label.
                 </p>
-                <button
-                  type="button"
-                  className="primary"
-                  disabled={drafting}
-                  onClick={() => void draftBlueprint()}
-                >
-                  {drafting ? "Drafting…" : "Draft the starting outline"}
-                </button>
+                <div className="empty-actions">
+                  <button
+                    type="button"
+                    className="primary"
+                    disabled={drafting}
+                    onClick={() => void draftBlueprint()}
+                  >
+                    {drafting ? "Drafting…" : "Draft the starting outline"}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={attaching || packetAttached}
+                    onClick={() => void attachEvidence()}
+                  >
+                    {attaching
+                      ? "Attaching…"
+                      : packetAttached
+                        ? "Reference material attached"
+                        : "Attach reference material"}
+                  </button>
+                </div>
+                <p className="small muted">
+                  Attach first to inspect exact cited passages. Drafting without it produces
+                  the same outline with no supporting quotes.
+                </p>
                 {draftError && <p className="banner danger" role="alert">{draftError}</p>}
+                {attachError && <p className="banner danger" role="alert">{attachError}</p>}
                 <p className="small muted">
                   You can keep typing and leave at any point; the draft attaches when it
                   arrives.

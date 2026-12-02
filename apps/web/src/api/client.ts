@@ -131,6 +131,25 @@ export class AxiomClient {
     return this.request<Snapshot>(`/v1/notebooks/${notebookId}/snapshot`);
   }
 
+  /**
+   * Attach the reference source packet. A notebook started from a word has no
+   * passages until this runs, so claims cannot cite anything before it.
+   */
+  async attachPacket(
+    notebookId: string,
+    packet = "accounting-reference-v1",
+  ): Promise<{
+    imported: boolean;
+    source_count: number;
+    passage_count: number;
+  }> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/sources/packet`,
+      { method: "POST", body: JSON.stringify({ schema_version: 1, packet }) },
+      { mutation: true },
+    );
+  }
+
   async events(notebookId: string, after: number): Promise<{
     head_seq: number;
     events: NotebookEvent[];
