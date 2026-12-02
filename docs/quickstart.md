@@ -47,6 +47,28 @@ cp .env.example .env               # optional overrides; defaults work
 `curl http://127.0.0.1:8000/healthz` reports database reachability, the applied
 schema version and whether a hosted provider is configured.
 
+### Run the acceptance suite
+
+```bash
+uv run --project services/api pytest services/api/tests/acceptance -q
+```
+
+**If you are running inside an agent harness (Hermes, CI wrapper, any tool that
+exports `PYTHONPATH`), clear it first:**
+
+```bash
+env -u PYTHONPATH uv run --project services/api pytest services/api/tests/acceptance -q
+```
+
+`pyvenv.cfg` sets `include-system-site-packages = false`, so the project venv
+cannot normally see another environment's packages. But `PYTHONPATH` is prepended
+to `sys.path` regardless of that setting, and a harness that exports its own
+`site-packages` lets a foreign `pydantic`/`fastapi` shadow the pinned versions —
+the symptom is an `ImportError: cannot import name 'ArgsKwargs' from
+'pydantic_core._pydantic_core'` traceback pointing at a path outside this repo.
+The tests are not the problem; the inherited variable is. This is the same
+`env -u PYTHONPATH` rule the other projects on this host need.
+
 ## Web
 
 ```bash

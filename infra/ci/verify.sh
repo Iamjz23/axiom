@@ -5,6 +5,13 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT="$PWD"
 
+# A harness that exports PYTHONPATH (Hermes, some CI wrappers) puts its own
+# site-packages ahead of the project venv, whose pyvenv.cfg deliberately sets
+# include-system-site-packages=false. A foreign pydantic then shadows the pinned
+# one and the suite dies in an unrelated ImportError. Drop it for this gate so
+# the result describes the repo, not the caller's shell.
+unset PYTHONPATH
+
 echo "== contract generation =="
 python3 packages/contracts/generate.py --check
 
