@@ -1,0 +1,156 @@
+/* Workspace, canvas, reader and inspector layout. Builds on tokens.css. */
+
+/* ---- Home ------------------------------------------------------------- */
+.home { padding: 3rem 1.25rem 4rem; }
+.home-inner { max-width: 46rem; margin: 0 auto; display: grid; gap: 1.75rem; }
+.eyebrow {
+  font-size: 0.75rem; letter-spacing: 0.14em; text-transform: uppercase;
+  color: var(--graphite); margin: 0;
+}
+.lede { font-size: var(--step-1); color: var(--graphite-strong); max-width: 40ch; }
+.topic-card { padding: 1.1rem; }
+.topic-row { display: flex; gap: 0.6rem; }
+.topic-row input { font-size: var(--step-1); padding: 0.7rem 0.85rem; }
+.topic-row button { min-height: var(--tap); padding-inline: 1.4rem; }
+.recents { display: grid; gap: 0.6rem; }
+.recent-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.35rem; }
+.recent-list a {
+  display: flex; justify-content: space-between; gap: 1rem; align-items: baseline;
+  padding: 0.6rem 0.75rem; border: 1px solid var(--line); border-radius: var(--radius);
+  background: #fffdf8; text-decoration: none; color: var(--ink);
+}
+.recent-list a:hover { border-color: var(--graphite); }
+.recent-title { font-weight: 600; }
+.promises { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); }
+.promises h3 { font-size: var(--step-1); }
+.empty {
+  border: 1px dashed var(--line-strong); border-radius: var(--radius);
+  padding: 1rem; color: var(--graphite); background: var(--paper-deep);
+}
+
+/* ---- Generic page ---------------------------------------------------- */
+.page { padding: 2rem 1.25rem 4rem; max-width: 62rem; margin: 0 auto; display: grid; gap: 1.1rem; }
+.page-head h1 { margin-bottom: 0.3rem; }
+.source-list, .capability-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.6rem; }
+.capability-list li { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.source h2 { font-size: var(--step-1); margin: 0; }
+.empty-state {
+  border: 1px dashed var(--line-strong); border-radius: var(--radius);
+  background: #fffdf8; padding: 1.2rem 1.1rem; display: grid; gap: 0.7rem;
+}
+.empty-state h2 { font-size: var(--step-2); margin: 0; }
+.empty-state .primary { justify-self: start; padding-inline: 1.1rem; }
+
+/* ---- Workspace shell -------------------------------------------------- */
+.workspace { display: grid; gap: 0.75rem; padding: 0.75rem 1.1rem 0.5rem; }
+.workspace-bar {
+  display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem;
+  border-bottom: 1px solid var(--line); padding-bottom: 0.6rem; flex-wrap: wrap;
+}
+.workspace-title { display: flex; align-items: flex-start; gap: 0.6rem; }
+.workspace-title h1 { font-size: var(--step-3); margin: 0; }
+.workspace-title p { margin: 0.15rem 0 0; display: flex; align-items: center; gap: 0.35rem; }
+.workspace-body {
+  display: grid; gap: 1rem; align-items: start;
+  grid-template-columns: minmax(15rem, 20rem) 1fr minmax(18rem, 24rem);
+  min-height: 60vh;
+}
+.workspace-outline { position: sticky; top: 3.4rem; }
+.workspace-inspector { position: sticky; top: 3.4rem; }
+.canvas, .inspector, .outline {
+  border: 1px solid var(--line); border-radius: var(--radius); background: #fffdf8;
+}
+.canvas { display: grid; gap: 0.5rem; padding: 0.6rem; }
+.canvas-frame { height: clamp(24rem, 62vh, 40rem); border: 1px solid var(--line); border-radius: var(--radius); }
+.canvas-toolbar { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.canvas-toolbar p { margin: 0; }
+
+/* ---- Outline --------------------------------------------------------- */
+.outline { padding: 0.5rem 0.5rem 0.8rem; max-height: 76vh; overflow: auto; }
+.outline-head { display: flex; justify-content: space-between; align-items: baseline; padding: 0.35rem 0.4rem; }
+.outline-head h2 { font-size: var(--step-1); margin: 0; }
+.outline-tree { list-style: none; margin: 0; padding: 0; }
+.outline-row {
+  display: flex; align-items: center; gap: 0.4rem; padding: 0.35rem 0.4rem;
+  border-radius: var(--radius); cursor: pointer; border: 1px solid transparent;
+}
+.outline-row:hover { background: var(--paper-deep); }
+.outline-row.selected { background: #eef3f8; border-color: var(--focus); }
+.outline-row:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; }
+.outline-title-text { flex: 1; font-size: 0.9rem; }
+.twist {
+  min-height: 0; width: 1.35rem; height: 1.35rem; padding: 0; line-height: 1;
+  border: none; background: transparent; color: var(--graphite); font-size: 0.8rem;
+}
+.twist:disabled { color: var(--line-strong); cursor: default; }
+.outline-actions { padding: 0.1rem 0.4rem 0.35rem 2rem; }
+
+/* ---- Inspector ------------------------------------------------------- */
+.inspector { padding: 0.9rem 1rem 1.1rem; display: grid; gap: 0.8rem; max-height: 76vh; overflow: auto; }
+.inspector-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; }
+.inspector-head h2 { font-size: var(--step-2); margin: 0.1rem 0; }
+.inspector-head p { margin: 0; }
+.inspector.empty { display: grid; place-items: center; color: var(--graphite); }
+.tabs { display: flex; gap: 0.3rem; border-bottom: 1px solid var(--line); padding-bottom: 0.4rem; flex-wrap: wrap; }
+.body-text { white-space: pre-wrap; }
+blockquote {
+  margin: 0.4rem 0; padding: 0.5rem 0.75rem; border-left: 3px solid var(--sage);
+  background: var(--paper-deep); font-size: 0.875rem;
+}
+.link-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.2rem; }
+.link-list button { text-align: left; border-color: transparent; background: transparent; padding: 0.2rem 0.35rem; }
+.link-list button:hover { background: var(--paper-deep); border-color: var(--line); }
+.proposal h3, .proposal h4 { margin: 0.5rem 0 0.2rem; }
+.proposal h4 { font-size: 0.8125rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--graphite); }
+
+/* ---- Command bar ----------------------------------------------------- */
+.command-bar {
+  position: sticky; bottom: 0; display: grid; gap: 0.45rem; padding: 0.7rem 0.9rem 0.9rem;
+  border-top: 1px solid var(--line); background: var(--paper);
+  box-shadow: 0 -6px 18px rgb(29 31 28 / 6%);
+}
+.scope-line { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.composer { display: flex; gap: 0.5rem; align-items: flex-start; }
+.composer textarea { flex: 1; }
+.composer button { min-height: var(--tap); }
+.actions { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+.actions button[disabled] { opacity: 0.55; cursor: not-allowed; }
+
+/* ---- Phone ----------------------------------------------------------- */
+.workspace.phone { padding: 0.6rem 0.75rem 6.5rem; }
+.workspace.phone .workspace-bar h1 { font-size: var(--step-2); }
+.workspace.phone .workspace-body { grid-template-columns: 1fr; }
+.workspace.phone .workspace-outline { position: static; }
+.workspace.phone .outline { max-height: none; border: none; background: transparent; }
+.workspace.phone .outline-row { padding: 0.6rem 0.4rem; min-height: var(--tap); }
+.sheet-backdrop {
+  position: fixed; inset: 0; background: rgb(29 31 28 / 42%);
+  display: grid; align-items: end; z-index: 40;
+}
+.inspector.as-sheet {
+  max-height: 82vh; border-radius: 6px 6px 0 0; border-bottom: none;
+  padding-bottom: max(1.1rem, env(safe-area-inset-bottom));
+}
+.phone-actions {
+  position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+  display: flex; gap: 0.5rem; padding: 0.6rem 0.75rem max(0.6rem, env(safe-area-inset-bottom));
+  background: var(--paper); border-top: 1px solid var(--line);
+}
+.phone-actions button { flex: 1; min-height: var(--tap); }
+
+/* ---- States ---------------------------------------------------------- */
+.notebook-error, .notebook-loading {
+  padding: 3rem 1.25rem; max-width: 40rem; margin: 0 auto; display: grid; gap: 0.85rem;
+}
+.skeleton-line {
+  height: 0.85rem; width: 60%; border-radius: 2px;
+  background: linear-gradient(90deg, var(--paper-deep), var(--line), var(--paper-deep));
+  background-size: 200% 100%; animation: shimmer 1.6s linear infinite;
+}
+.skeleton-line.wide { width: 85%; height: 1.6rem; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+@media (max-width: 1100px) {
+  .workspace-body { grid-template-columns: minmax(13rem, 17rem) 1fr; }
+  .workspace-inspector { grid-column: 1 / -1; position: static; }
+}

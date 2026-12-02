@@ -1,0 +1,291 @@
+/**
+ * Desktop canvas: the same branch projected into React Flow.
+ *
+ * Rules the plan fixes, all enforced here:
+ *  - coordinates come from device-scoped layout rows, never from semantic nodes;
+ *  - pinning is respected — a layout pass never moves a pinned node;
+ *  - a stale layout generation is discarded instead of yanking the viewport;
+ *  - every canvas action has an outline equivalent, so nothing is graph-only.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  Background, Controls, ReactFlow, ReactFlowProvider,
+  type Edge as FlowEdge, type Node as FlowNode, type NodeChange,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import type { Node, Edge } from "../api/generated";
+import type { AppState } from "../routes/app";
+import { errorText } from "../routes/app";
+import { edgesFor, type BranchModel } from "../sync/model";
+
+type Props = {
+  state: AppState;
+  notebookId: string;
+  branchId: string;
+  branch: BranchModel;
+  selectedId: string | null;
+  expanded: Set<string>;
+  onSelect: (nodeId: string) => void;
+  onToggle: (nodeId: string) => void;
+  deviceId: string;
+  viewId: string;
+  visibleBudget: number;
+};
+
+const NODE_WIDTH = 190;
+const BUCKET = 16;
+
+export function NotebookCanvas(props: Props) {
+  return (
+    <ReactFlowProvider>
+      <CanvasInner {...props} />
+    </ReactFlowProvider>
+  );
+}
+
+function CanvasInner({
+  state, notebookId, branchId, branch, selectedId, expanded, onSelect, onToggle,
+  deviceId, viewId, visibleBudget,
+}: Props) {
+  const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({});
+  const [pinned, setPinned] = useState<Set<string>>(new Set());
+  const [zoom, setZoom] = useState(1);
+  const [error, setError] = useState<string | null>(null);
+  const layoutGeneration = useRef(0);
+  const viewportRef = useRef<{ x: number; y: number; zoom: number }>({ x: 0, y: 0, zoom: 1 });
+
+  // Layout rows are per device+view; read them from the model, not from nodes.
+  useEffect(() => {
+    const next: Record<string, { x: number; y: number }> = {};
+    const pins = new Set<string>();
+    for (const row of Object.values(branch.layouts)) {
+      if (row.device_id !== deviceId || row.view_id !== viewId) continue;
+      next[row.node_id] = { x: row.x, y: row.y };
+      if (row.pinned) pins.add(row.node_id);
+    }
+    setPositions(next);
+    setPinned(pins);
+  }, [branch.layouts, deviceId, viewId]);
+
+  const visible = useMemo(() => {
+    const included = new Set<string>();
+    const walk = (parentId: string | null) => {
+      for (const node of Object.values(branch.nodes)) {
+        if ((node.parent_id ?? null) !== parentId) continue;
+        included.add(node.node_id);
+        if (expanded.has(node.node_id)) walk(node.node_id);
+      }
+    };
+    walk(null);
+    // Always include the selection and its immediate neighbours.
+    if (selectedId && branch.nodes[selectedId]) {
+      included.add(selectedId);
+      for (const edge of edgesFor(branch, selectedId)) {
+        included.add(edge.from_node_id);
+        included.add(edge.to_node_id);
+      }
+    }
+    return included;
+  }, [branch.nodes, branch.edges, expanded, selectedId]);
+
+  const visibleNodes = useMemo(() => [...visible], [visible]);
+  const overflow = Math.max(0, visibleNodes.length - visibleBudget);
+
+  // Deterministic layered layout over only the affected subgraph. A generation
+  // token discards results that arrive after a newer request or a user pan.
+  useEffect(() => {
+    if (visibleNodes.length === 0) return;
+    const generation = ++layoutGeneration.current;
+    const worker = new Worker(new URL("./layout.worker.ts", import.meta.url), { type: "module" });
+    worker.onmessage = (event: MessageEvent<{ generation: number; positions: Record<string, { x: number; y: number }> }>) => {
+      if (event.data.generation !== generation) return; // obsolete layout
+      const { positions: computed } = event.data;
+      setPositions((current) => {
+        const merged = { ...computed };
+        for (const id of pinned) {
+          const existing = current[id];
+          if (existing) merged[id] = existing; // a pinned node never moves
+        }
+        return merged;
+      });
+      worker.terminate();
+    };
+    worker.postMessage({
+      generation,
+      bucket: BUCKET,
+      nodes: visibleNodes.map((id) => {
+        const node = branch.nodes[id]!;
+        return { id, parent: node.parent_id ?? null, title: node.title,
+                 type: node.node_type };
+      }),
+      edges: Object.values(branch.edges)
+        .filter((e) => visible.has(e.from_node_id) && visible.has(e.to_node_id))
+        .map((e) => ({ from: e.from_node_id, to: e.to_node_id })),
+    });
+    return () => worker.terminate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleNodes.join("|"), branch.nodes, branch.edges.length, pinned]);
+
+  const persistPosition = useCallback(
+    async (nodeId: string, x: number, y: number, isPinned: boolean) => {
+      const existing = Object.values(branch.layouts).find(
+        (row) => row.node_id === nodeId && row.view_id === viewId && row.device_id === deviceId,
+      );
+      try {
+        await state.client.command(notebookId, {
+          schema_version: 1,
+          command_id: crypto.randomUUID(),
+          branch_id: branchId,
+          operations: [{
+            kind: "set_layout", node_id: nodeId, view_id: viewId, device_id: deviceId,
+            expected_revision: existing?.revision ?? 0,
+            x: Math.round(x), y: Math.round(y), pinned: isPinned,
+          }],
+        });
+      } catch (err) {
+        setError(errorText(err));
+      }
+    },
+    [branch.layouts, branchId, deviceId, notebookId, state.client, viewId],
+  );
+
+  const flowNodes: FlowNode[] = useMemo(
+    () =>
+      visibleNodes.map((id) => {
+        const node = branch.nodes[id]!;
+        const position = positions[id] ?? { x: 0, y: 0 };
+        return {
+          id,
+          position,
+          data: { label: label(node, zoom) },
+          selected: id === selectedId,
+          draggable: true,
+          style: nodeStyle(node, id === selectedId, pinned.has(id)),
+        };
+      }),
+    [branch.nodes, positions, selectedId, pinned, visibleNodes, zoom],
+  );
+
+  const flowEdges: FlowEdge[] = useMemo(
+    () =>
+      Object.values(branch.edges)
+        .filter((edge) => visible.has(edge.from_node_id) && visible.has(edge.to_node_id))
+        .map((edge) => ({
+          id: edge.edge_id,
+          source: edge.from_node_id,
+          target: edge.to_node_id,
+          label: zoom > 0.75 ? edge.relation.replaceAll("_", " ") : undefined,
+          animated: edge.epistemic_status === "hypothesis",
+          style: { stroke: edgeColour(edge) },
+        })),
+    [branch.edges, visible, zoom],
+  );
+
+  function onNodesChange(changes: NodeChange<FlowNode>[]) {
+    for (const change of changes) {
+      if (change.type === "position" && change.position && change.dragging === false) {
+        void persistPosition(change.id, change.position.x, change.position.y,
+                             pinned.has(change.id));
+      }
+    }
+  }
+
+  return (
+    <section className="canvas" aria-label="Notebook canvas">
+      <div className="canvas-toolbar">
+        <p className="small muted">
+          {visibleNodes.length} visible of {Object.keys(branch.nodes).length} ·{" "}
+          {Math.round(zoom * 100)}%
+          {overflow > 0 ? ` · ${overflow} collapsed by the phone budget` : ""}
+        </p>
+        <div className="row">
+          <button
+            type="button"
+            className="quiet small"
+            onClick={() => {
+              const id = selectedId;
+              if (!id) return;
+              const next = !pinned.has(id);
+              setPinned((current) => {
+                const copy = new Set(current);
+                if (next) copy.add(id);
+                else copy.delete(id);
+                return copy;
+              });
+              const position = positions[id] ?? { x: 0, y: 0 };
+              void persistPosition(id, position.x, position.y, next);
+              state.announce(next ? "Pinned in place." : "Unpinned.");
+            }}
+            disabled={!selectedId}
+          >
+            {selectedId && pinned.has(selectedId) ? "Unpin" : "Pin in place"}
+          </button>
+          <button type="button" className="quiet small" onClick={() => onToggle(selectedId ?? "")} disabled={!selectedId}>
+            Expand / collapse
+          </button>
+        </div>
+      </div>
+      {error && <p className="banner danger" role="alert">{error}</p>}
+      <div className="canvas-frame">
+        <ReactFlow
+          nodes={flowNodes}
+          edges={flowEdges}
+          onNodesChange={onNodesChange}
+          onNodeClick={(_, node) => onSelect(node.id)}
+          onMove={(_, viewport) => {
+            viewportRef.current = viewport;
+            setZoom(viewport.zoom);
+          }}
+          onMoveEnd={() => {
+            // A pan invalidates any layout still computing for the old viewport.
+            layoutGeneration.current += 1;
+          }}
+          nodesDraggable
+          nodesConnectable={false}
+          elementsSelectable
+          minZoom={0.3}
+          maxZoom={1.8}
+          fitView
+          proOptions={{ hideAttribution: true }}
+        >
+          <Background gap={18} color="#ded8c9" />
+          <Controls showInteractive={false} />
+        </ReactFlow>
+      </div>
+      <p className="small muted">
+        Every canvas action has an outline equivalent; the outline is the accessible authority.
+      </p>
+    </section>
+  );
+}
+
+function label(node: Node, zoom: number): string {
+  if (zoom < 0.45) return node.node_type.slice(0, 3).toUpperCase();
+  if (zoom < 0.75) return truncate(node.title, 22);
+  return truncate(node.title, 46);
+}
+
+function truncate(value: string, max: number): string {
+  return value.length <= max ? value : `${value.slice(0, max - 1)}…`;
+}
+
+function nodeStyle(node: Node, selected: boolean, pinned: boolean): React.CSSProperties {
+  return {
+    width: NODE_WIDTH,
+    padding: "0.45rem 0.6rem",
+    borderRadius: 3,
+    border: `1px solid ${selected ? "#2f5d8a" : "#b9b2a1"}`,
+    borderWidth: selected ? 2 : 1,
+    background: node.node_type === "note" ? "#fff8e8" : "#fffdf8",
+    fontFamily: "'Segoe UI', system-ui, sans-serif",
+    fontSize: 12,
+    lineHeight: 1.35,
+    boxShadow: pinned ? "0 0 0 2px #6f8468 inset" : undefined,
+  };
+}
+
+function edgeColour(edge: Edge): string {
+  if (edge.relation === "contradicts") return "#8f3a2c";
+  if (edge.epistemic_status === "hypothesis") return "#8a6414";
+  return "#454a45";
+}

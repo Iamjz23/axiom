@@ -1,0 +1,232 @@
+#!/usr/bin/env python3
+"""Generate TypeScript types and example fixtures from the frozen OpenAPI contract.
+
+Two outputs, one source of truth:
+
+* `packages/contracts/examples/*.json` — every request/response example in the
+  contract, validated by both the Python and the TypeScript consumer.
+* `apps/web/src/api/generated.ts` — discriminated unions and entity types.
+
+`--check` fails when the committed files differ from what generation produces,
+which is what CI enforces. Adding a capability means editing `openapi.json`
+(and its version policy), then regenerating.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[1]
+OPENAPI = HERE / "openapi.json"
+EXAMPLES = HERE / "examples"
+TS_OUT = ROOT / "apps" / "web" / "src" / "api" / "generated.ts"
+
+HEADER = """// GENERATED FILE — do not edit by hand.
+// Source: packages/contracts/openapi.json (AXIOM notebook and run API {version})
+// Regenerate: python packages/contracts/generate.py
+"""
+
+
+def load_contract() -> dict[str, Any]:
+    return json.loads(OPENAPI.read_text(encoding="utf-8"))
+
+
+def resolve(contract: dict[str, Any], schema: dict[str, Any]) -> dict[str, Any]:
+    while "$ref" in schema:
+        ref = schema["$ref"].split("/")[-1]
+        schema = contract["components"]["schemas"][ref]
+    return schema
+
+
+def ts_scalar(schema: dict[str, Any], contract: dict[str, Any] | None = None) -> str:
+    if "const" in schema:
+        value = schema["const"]
+        if isinstance(value, str):
+            return json.dumps(value)
+        if isinstance(value, bool):
+            return "true" if value else "false"
+        return str(value)
+    if "enum" in schema:
+        return " | ".join(json.dumps(v) for v in schema["enum"])
+    if "oneOf" in schema:
+        return " | ".join(ts_type(s, contract) for s in schema["oneOf"])
+    if "anyOf" in schema:
+        return " | ".join(ts_type(s, contract) for s in schema["anyOf"])
+    t = schema.get("type")
+    if isinstance(t, list):
+        return " | ".join(ts_scalar({**schema, "type": item}, contract) for item in t)
+    if t == "string":
+        return "string"
+    if t == "integer" or t == "number":
+        return "number"
+    if t == "boolean":
+        return "boolean"
+    if t == "null":
+        return "null"
+    if t == "array":
+        return f"Array<{ts_type(schema.get('items') or {}, contract)}>"
+    if t == "object":
+        return ts_object(schema, contract)
+    return "unknown"
+
+
+def ts_object(schema: dict[str, Any], contract: dict[str, Any] | None = None) -> str:
+    props = schema.get("properties") or {}
+    if not props:
+        if schema.get("additionalProperties"):
+            return "Record<string, unknown>"
+        return "Record<string, never>"
+    required = set(schema.get("required") or [])
+    lines = []
+    for name, prop in props.items():
+        optional = "" if name in required else "?"
+        lines.append(f"  {name}{optional}: {ts_type(prop, contract)};")
+    return "{\n" + "\n".join(lines) + "\n}"
+
+
+def ts_type(schema: dict[str, Any] | None, contract: dict[str, Any] | None = None) -> str:
+    if not schema:
+        return "unknown"
+    contract = contract or load_contract()
+    if "$ref" in schema:
+        ref_name = schema["$ref"].split("/")[-1]
+        return ref_name
+    t = schema.get("type")
+    if isinstance(t, list):
+        return " | ".join(ts_scalar({**schema, "type": item}, contract) for item in t)
+    if t == "object":
+        return ts_object(schema, contract)
+    return ts_scalar(schema, contract)
+
+
+def emit_types(contract: dict[str, Any]) -> str:
+    schemas = contract["components"]["schemas"]
+    order = [
+        "Citation", "NodePatch", "CreateNode", "EditNode", "ConnectNodes",
+        "ProposeRevision", "AcceptProposal", "RejectProposal", "ForkBranch",
+        "SetLayout", "UndoCommand", "RemoveEdge", "MoveOutline", "CommandOperation",
+        "Command", "CommandReceipt", "NotebookCreate", "NotebookReceipt", "Node",
+        "Edge", "Proposal", "BranchInfo", "Layout", "Budget", "RunCreate",
+        "RunCancel", "Run", "RunReceipt", "BranchState", "Snapshot", "Error",
+        "NodeUpsert", "EdgeUpsert", "ProposalUpsert", "LayoutUpsert", "RunUpsert",
+        "RemoveObject", "RemoveLayout", "RefreshSnapshot", "Event", "EventChange",
+        "NotebookList", "RunResume",
+    ]
+    out = [HEADER.format(version=contract["info"]["version"])]
+    for name in order:
+        if name == "CommandOperation":
+            members = ["CreateNode", "EditNode", "ConnectNodes", "ProposeRevision",
+                       "AcceptProposal", "RejectProposal", "ForkBranch", "SetLayout",
+                       "UndoCommand", "RemoveEdge", "MoveOutline"]
+            out.append("export type CommandOperation = " +
+                       " | ".join(members) + ";\n")
+            continue
+        if name == "EventChange":
+            out.append("export type EventChange = NodeUpsert | EdgeUpsert | ProposalUpsert | "
+                       "LayoutUpsert | RunUpsert | RemoveObject | RemoveLayout | "
+                       "RefreshSnapshot;\n")
+            continue
+        schema = schemas.get(name)
+        if schema is None:
+            raise SystemExit(f"missing schema in contract: {name}")
+        out.append(f"export type {name} = {ts_type(schema, contract)};\n")
+    out.append("""export const OPERATION_KINDS = [
+  "create_node", "edit_node", "connect_nodes", "propose_revision",
+  "accept_proposal", "reject_proposal", "fork_branch", "set_layout",
+  "undo_command", "remove_edge", "move_outline",
+] as const;
+
+export type ErrorCode = Error["code"];
+export type SnapshotSeq = Snapshot["seq"];
+""")
+    return "\n".join(out)
+
+
+def collect_examples(contract: dict[str, Any]) -> dict[str, Any]:
+    """Every named example in the contract, keyed by a stable fixture name."""
+    found: dict[str, Any] = {}
+    paths = contract["paths"]
+    for path, ops in paths.items():
+        for method, op in ops.items():
+            if method in {"parameters"}:
+                continue
+            key = f"{method.upper()} {path}"
+            body = (op.get("requestBody") or {}).get("content", {}).get(
+                "application/json", {})
+            if "example" in body:
+                found[f"request_{_slug(key)}"] = {"path": key, "body": body["example"]}
+            for status, response in (op.get("responses") or {}).items():
+                content = (response.get("content") or {}).get("application/json", {})
+                if "example" in content:
+                    found[f"response_{_slug(key)}_{status}"] = {
+                        "path": key, "status": status, "body": content["example"]}
+    for name, schema in contract["components"]["schemas"].items():
+        for index, example in enumerate(schema.get("examples") or []):
+            found[f"schema_{name}_{index}"] = {"schema": name, "body": example}
+    return found
+
+
+def _slug(key: str) -> str:
+    out = "".join(ch.lower() if ch.isalnum() else "_" for ch in key)
+    while "__" in out:
+        out = out.replace("__", "_")
+    return out.strip("_")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args(argv)
+    contract = load_contract()
+    EXAMPLES.mkdir(parents=True, exist_ok=True)
+    drift: list[str] = []
+
+    types = emit_types(contract)
+    TS_OUT.parent.mkdir(parents=True, exist_ok=True)
+    current = TS_OUT.read_text(encoding="utf-8") if TS_OUT.exists() else ""
+    if args.check:
+        if current != types:
+            drift.append(str(TS_OUT.relative_to(ROOT)))
+    else:
+        TS_OUT.write_text(types, encoding="utf-8")
+
+    examples = collect_examples(contract)
+    for name, payload in sorted(examples.items()):
+        target = EXAMPLES / f"{name}.json"
+        blob = json.dumps(payload, indent=2, sort_keys=True) + "\n"
+        if args.check:
+            if not target.exists() or target.read_text(encoding="utf-8") != blob:
+                drift.append(str(target.relative_to(ROOT)))
+        else:
+            target.write_text(blob, encoding="utf-8")
+
+    index = {
+        "contract_version": contract["info"]["version"],
+        "openapi": contract["openapi"],
+        "examples": sorted(examples),
+    }
+    index_path = EXAMPLES / "index.json"
+    blob = json.dumps(index, indent=2) + "\n"
+    if args.check:
+        if not index_path.exists() or index_path.read_text(encoding="utf-8") != blob:
+            drift.append(str(index_path.relative_to(ROOT)))
+    else:
+        index_path.write_text(blob, encoding="utf-8")
+
+    if drift:
+        print("contract drift detected:", file=sys.stderr)
+        for item in drift:
+            print(f"  {item}", file=sys.stderr)
+        print("run: python packages/contracts/generate.py", file=sys.stderr)
+        return 1
+    print(f"contract ok: {len(examples)} examples, types at {TS_OUT.name}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

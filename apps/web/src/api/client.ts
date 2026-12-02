@@ -1,0 +1,331 @@
+/**
+ * AXIOM wire client.
+ *
+ * Every mutation carries the session cookie (browser-managed) and the
+ * session-bound CSRF token. Commands are idempotent by `command_id`, so a
+ * dropped response is retried with the same key and never duplicates work.
+ */
+import type {
+  CommandReceipt,
+  Event as NotebookEvent,
+  NotebookList,
+  NotebookReceipt,
+  Run,
+  Snapshot,
+} from "./generated";
+
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly payload: Record<string, unknown> = {},
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+
+  get currentRevision(): number | undefined {
+    const value = this.payload.current_revision;
+    return typeof value === "number" ? value : undefined;
+  }
+
+  get recoveryAction(): string | undefined {
+    const value = this.payload.recovery_action;
+    return typeof value === "string" ? value : undefined;
+  }
+}
+
+export type Session = {
+  user: { user_id: string; handle: string; display_name: string };
+  csrf_token: string;
+};
+
+export class AxiomClient {
+  private csrf: string | null = null;
+
+  constructor(private readonly base: string = "") {}
+
+  get csrfToken(): string | null {
+    return this.csrf;
+  }
+
+  setCsrf(token: string | null): void {
+    this.csrf = token;
+  }
+
+  private async request<T>(
+    path: string,
+    init: RequestInit = {},
+    { mutation = false }: { mutation?: boolean } = {},
+  ): Promise<T> {
+    const headers = new Headers(init.headers);
+    if (init.body) headers.set("Content-Type", "application/json");
+    if (mutation) {
+      if (!this.csrf) throw new ApiError(403, "forbidden", "No session token on this client.");
+      headers.set("X-CSRF-Token", this.csrf);
+    }
+    const response = await fetch(`${this.base}${path}`, {
+      ...init,
+      headers,
+      credentials: "same-origin",
+    });
+    const text = await response.text();
+    const body = text ? JSON.parse(text) : {};
+    if (!response.ok) {
+      throw new ApiError(
+        response.status,
+        (body.code as string) ?? "unavailable",
+        (body.message as string) ?? response.statusText,
+        body,
+      );
+    }
+    return body as T;
+  }
+
+  // -- session ------------------------------------------------------------
+  async signIn(handle: string, displayName?: string): Promise<Session> {
+    const session = await this.request<Session>("/v1/dev/session", {
+      method: "POST",
+      body: JSON.stringify({ handle, ...(displayName ? { display_name: displayName } : {}) }),
+    });
+    this.csrf = session.csrf_token;
+    return session;
+  }
+
+  async me(): Promise<Session["user"]> {
+    // The session response also carries the CSRF token, so a reload can mutate
+    // without signing in again.
+    const body = await this.request<{ user: Session["user"]; csrf_token: string }>("/v1/me");
+    this.csrf = body.csrf_token;
+    return body.user;
+  }
+
+  async providerStatus(): Promise<{
+    mode: string;
+    hosted: boolean;
+    hosted_model: string | null;
+    replay: boolean;
+  }> {
+    return this.request("/v1/provider-status");
+  }
+
+  // -- notebooks ----------------------------------------------------------
+  async listNotebooks(cursor?: string): Promise<NotebookList> {
+    const query = cursor ? `?cursor=${encodeURIComponent(cursor)}` : "";
+    return this.request<NotebookList>(`/v1/notebooks${query}`);
+  }
+
+  async createNotebook(input: {
+    notebook_id: string;
+    title: string;
+  }): Promise<NotebookReceipt> {
+    return this.request<NotebookReceipt>(
+      "/v1/notebooks",
+      { method: "POST", body: JSON.stringify({ schema_version: 1, ...input }) },
+      { mutation: true },
+    );
+  }
+
+  async snapshot(notebookId: string): Promise<Snapshot> {
+    return this.request<Snapshot>(`/v1/notebooks/${notebookId}/snapshot`);
+  }
+
+  async events(notebookId: string, after: number): Promise<{
+    head_seq: number;
+    events: NotebookEvent[];
+  }> {
+    return this.request(`/v1/notebooks/${notebookId}/events?after=${after}`);
+  }
+
+  async command(
+    notebookId: string,
+    body: {
+      schema_version: 1;
+      command_id: string;
+      branch_id: string;
+      operations: unknown[];
+    },
+  ): Promise<CommandReceipt> {
+    return this.request<CommandReceipt>(
+      `/v1/notebooks/${notebookId}/commands`,
+      { method: "POST", body: JSON.stringify(body) },
+      { mutation: true },
+    );
+  }
+
+  /** Authenticated same-origin SSE; durable events only, never token previews. */
+  stream(notebookId: string, after: number): EventSource {
+    return new EventSource(
+      `${this.base}/v1/notebooks/${notebookId}/stream?after=${after}`,
+      { withCredentials: true },
+    );
+  }
+
+  // -- runs ---------------------------------------------------------------
+  async startRun(
+    notebookId: string,
+    body: {
+      schema_version: 1;
+      command_id: string;
+      branch_id: string;
+      selected_node_ids: string[];
+      scope_kind: "node" | "set" | "edge" | "system" | "empty";
+      action: string;
+      user_text?: string;
+      objective?: string;
+      budget?: {
+        max_elapsed_seconds: number;
+        max_provider_calls: number;
+        max_cost_microusd: number;
+      };
+    },
+  ): Promise<{ run: Run; seq: number }> {
+    const payload = {
+      schema_version: 1,
+      run_id: body.command_id,
+      branch_id: body.branch_id,
+      objective: body.objective ?? `${body.action} ${
+        body.selected_node_ids.length} target(s)`,
+      selected_node_ids: body.selected_node_ids,
+      scope_kind: body.scope_kind,
+      action: body.action,
+      ...(body.user_text ? { user_text: body.user_text } : {}),
+      budget: body.budget ?? {
+        max_elapsed_seconds: 90,
+        max_provider_calls: 3,
+        max_cost_microusd: 50_000,
+      },
+    };
+    return this.request<{ run: Run; seq: number }>(
+      `/v1/notebooks/${notebookId}/runs`,
+      { method: "POST", body: JSON.stringify(payload) },
+      { mutation: true },
+    );
+  }
+
+  async cancelRun(notebookId: string, runId: string): Promise<{ run: Run }> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/runs/${runId}/cancel`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          schema_version: 1,
+          command_id: crypto.randomUUID(),
+        }),
+      },
+      { mutation: true },
+    );
+  }
+
+  async resumeRun(
+    notebookId: string,
+    runId: string,
+    budget?: { max_elapsed_seconds: number; max_provider_calls: number; max_cost_microusd: number },
+  ): Promise<{ run: Run }> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/runs/${runId}/resume`,
+      {
+        method: "POST",
+        body: JSON.stringify({
+          schema_version: 1,
+          new_run_id: crypto.randomUUID(),
+          budget: budget ?? {
+            max_elapsed_seconds: 90,
+            max_provider_calls: 3,
+            max_cost_microusd: 50_000,
+          },
+        }),
+      },
+      { mutation: true },
+    );
+  }
+  // -- evidence -----------------------------------------------------------
+  async evidence(
+    notebookId: string,
+    nodeId: string,
+    branchId: string,
+  ): Promise<{
+    target: { node_id: string; revision: number; title: string; body: string;
+              node_type: string; epistemic_status: string };
+    citations: Array<{
+      passage_id: string;
+      stance: "supports" | "contradicts" | "context";
+      status: "resolved" | "unavailable";
+      quote: string | null;
+      locator?: { kind: string; first?: number; last?: number };
+      source?: { title: string; origin: string; rights: string; synthetic: boolean;
+                 revision: number; digest: string };
+    }>;
+    stance_summary: Record<string, number>;
+  }> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/nodes/${nodeId}/evidence?branch=${branchId}`,
+    );
+  }
+
+  async sources(notebookId: string): Promise<{
+    items: Array<{ source_id: string; revision: number; title: string; origin: string;
+                   rights: string; synthetic: boolean; jurisdiction: string | null;
+                   digest: string; passage_count: number; captured_at: string }>;
+  }> {
+    return this.request(`/v1/notebooks/${notebookId}/sources`);
+  }
+
+  async search(notebookId: string, query: string): Promise<{
+    items: Array<{ passage_id: string; source_id: string; title: string; quote: string;
+                   locator: unknown; matched_terms: string[]; synthetic: boolean }>;
+  }> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/search?q=${encodeURIComponent(query)}`,
+    );
+  }
+
+  async branches(notebookId: string): Promise<{
+    items: Array<{ branch_id: string; name: string; parent_branch_id: string | null;
+                   base_seq: number | null }>;
+  }> {
+    return this.request(`/v1/notebooks/${notebookId}/branches`);
+  }
+
+  async compareBranches(notebookId: string, left: string, right: string): Promise<{
+    only_left: string[];
+    only_right: string[];
+    changed: Array<{
+      node_id: string; left_title: string; right_title: string;
+      left_body: string; right_body: string;
+      left_revision: number; right_revision: number;
+    }>;
+    identical: boolean;
+  }> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/compare?left=${left}&right=${right}`,
+    );
+  }
+
+  async history(notebookId: string, params: {
+    branch?: string; node?: string; limit?: number;
+  } = {}): Promise<{
+    items: Array<{ object_id: string; revision: number; title: string;
+                   actor_kind: string; reason: string; seq: number;
+                   epistemic_status: string | null; recorded_at: string }>;
+  }> {
+    const query = new URLSearchParams();
+    if (params.branch) query.set("branch", params.branch);
+    if (params.node) query.set("node", params.node);
+    if (params.limit) query.set("limit", String(params.limit));
+    const suffix = query.toString();
+    return this.request(`/v1/notebooks/${notebookId}/history${suffix ? `?${suffix}` : ""}`);
+  }
+
+  async capabilities(): Promise<Record<string, unknown>> {
+    return this.request("/v1/capabilities");
+  }
+
+  async signOut(): Promise<void> {
+    await this.request("/v1/session/sign-out", { method: "POST" }, { mutation: true });
+    this.csrf = null;
+  }
+}
+
+export const uuid = (): string => crypto.randomUUID();

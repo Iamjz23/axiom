@@ -1,0 +1,112 @@
+{
+  "schema_version": 1,
+  "fixture_id": "accounting_blueprint.v1",
+  "pack": "accounting.intake-shift.v1",
+  "deterministic": true,
+  "description": "The minimal useful Accounting scaffold: root, process, one open question, two intake steps, one rival-bearing claim with permitted citations, and one field question. The replay provider emits exactly this; a stale target pauses instead of guessing.",
+  "root": {
+    "key": "root",
+    "node_type": "concept",
+    "title": "Accounting",
+    "body": "An assumed lens: an accounting firm's client intake, not the profession as a whole. Change the lens without losing accepted work.",
+    "epistemic_status": "assumption"
+  },
+  "nodes": [
+    {
+      "key": "process",
+      "node_type": "process",
+      "title": "Client intake",
+      "body": "Workflow: request documents, check completeness, resolve exceptions, approve the fee, complete the packet.",
+      "epistemic_status": "inference",
+      "parent": "root"
+    },
+    {
+      "key": "who_decides",
+      "node_type": "question",
+      "title": "Who decides a packet is complete?",
+      "body": "The observable decision that governs when a packet advances. Answering it changes whether the bottleneck is the checklist, the portal key or reviewer capacity.",
+      "epistemic_status": "unknown",
+      "parent": "root"
+    },
+    {
+      "key": "completeness",
+      "node_type": "process",
+      "title": "Completeness check",
+      "body": "The desk compares the packet against a checklist before the reviewer sees it.",
+      "epistemic_status": "sourced_report",
+      "parent": "process",
+      "citations": [{"passage": "L-FIELDS", "stance": "supports"}]
+    },
+    {
+      "key": "rescue",
+      "node_type": "process",
+      "title": "Staff rescue",
+      "body": "A missing item can be recovered before cutoff. The log records one accepted packet that took a rescue: 8 desk minutes plus 18 reviewer minutes.",
+      "epistemic_status": "verified_observation",
+      "parent": "process",
+      "citations": [{"passage": "L-19", "stance": "supports"}]
+    },
+    {
+      "key": "claim_clients_skip",
+      "node_type": "claim",
+      "title": "Clients skip the attachment because the checklist label is unclear",
+      "body": "The coordinator's suspicion. Nobody watched a client use the checklist, so the cause stays open.",
+      "epistemic_status": "hypothesis",
+      "parent": "who_decides"
+    },
+    {
+      "key": "rival_key",
+      "node_type": "claim",
+      "title": "A key-format mismatch hid an uploaded schedule",
+      "body": "For P19 the portal records a PDF under L-09 while the checklist searched L-9. The extract has no file title or signature status, so it cannot identify that PDF as the signed schedule.",
+      "epistemic_status": "hypothesis",
+      "parent": "who_decides",
+      "citations": [
+        {"passage": "P-KEY", "stance": "supports"},
+        {"passage": "P-LIMIT", "stance": "context"}
+      ]
+    },
+    {
+      "key": "pending_p20",
+      "node_type": "claim",
+      "title": "P20 awaits a callback nobody recorded the outcome of",
+      "body": "The extract contains no upload history for P20 because the export includes only the P19 account.",
+      "epistemic_status": "sourced_report",
+      "parent": "who_decides",
+      "citations": [
+        {"passage": "H-PENDING", "stance": "supports"},
+        {"passage": "P-COVER", "stance": "context"}
+      ]
+    },
+    {
+      "key": "note_where_wait",
+      "node_type": "note",
+      "title": "Where does intake wait?",
+      "body": "Ask the reviewer about a rescued case. Human note — never rewritten by a worker.",
+      "epistemic_status": "unknown",
+      "parent": "root"
+    }
+  ],
+  "edges": [
+    {"key": "e_process_depends_root", "from": "process", "to": "root", "relation": "depends_on",
+     "epistemic_status": "inference"},
+    {"key": "e_check_depends_process", "from": "completeness", "to": "process", "relation": "depends_on",
+     "epistemic_status": "inference"},
+    {"key": "e_rescue_depends_process", "from": "rescue", "to": "process", "relation": "depends_on",
+     "epistemic_status": "verified_observation",
+     "citations": [{"passage": "L-19", "stance": "supports"}]},
+    {"key": "e_rival_contradicts_claim", "from": "rival_key", "to": "claim_clients_skip",
+     "relation": "contradicts", "epistemic_status": "hypothesis",
+     "citations": [{"passage": "P-KEY", "stance": "supports"},
+                   {"passage": "P-LIMIT", "stance": "context"}]},
+    {"key": "e_p20_alternative", "from": "pending_p20", "to": "claim_clients_skip",
+     "relation": "alternative_to", "epistemic_status": "sourced_report",
+     "citations": [{"passage": "P-COVER", "stance": "context"}]}
+  ],
+  "expected_invariants": {
+    "node_type_counts": {"concept": 1, "process": 3, "question": 1, "claim": 3, "note": 1},
+    "edge_count": 5,
+    "must_remain": {"claim_clients_skip": "hypothesis", "rival_key": "hypothesis"},
+    "must_not_contain": ["demand is proven", "customer omitted", "three first-pass successes"]
+  }
+}

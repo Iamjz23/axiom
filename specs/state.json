@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "updated": "2026-12-02",
+  "unit": "closed tickets only — a ticket is done when its acceptance command passed on the final tree",
+  "milestones": {
+    "M0": {"state": "closed", "tickets": ["M0.1", "M0.2", "M0.3", "M0.4", "M0.5"]},
+    "M1": {
+      "state": "in_progress",
+      "tickets": [],
+      "built_but_unproven": ["M1.1", "M1.2", "M1.3", "M1.4", "M1.5", "M1.6", "M1.7"],
+      "reason": "the UI exists and was exercised in a browser, but no Playwright spec asserts each ticket yet"
+    },
+    "M2": {
+      "state": "in_progress",
+      "tickets": ["M2.1", "M2.2", "M2.3", "M2.4", "M2.5"],
+      "remaining": ["M2.6", "M2.7"]
+    },
+    "M3": {"state": "not_started", "tickets": []},
+    "M4": {"state": "not_started", "tickets": []},
+    "M5": {"state": "not_started", "tickets": []},
+    "M6": {"state": "not_started", "tickets": []},
+    "M7": {"state": "not_started", "tickets": []},
+    "M8": {"state": "not_started", "tickets": []},
+    "M9": {"state": "deferred", "tickets": [], "note": "each M9 item needs a measured advantage over the current design"}
+  },
+  "verification": {
+    "python_acceptance": "67 passed (66 ticket checks + host windowless guard)",
+    "web_unit": "8 passed",
+    "web_typecheck": "clean",
+    "web_build": "clean",
+    "live_browser": [
+      "sign in, list recents, open a notebook by deep link and by reload",
+      "create a notebook from one word and draft the blueprint (9 objects, seq 5)",
+      "inspect a claim's exact cited passage with line locator, rights and both stances",
+      "challenge a claim: scope shown first, worker proposal keeps both mechanisms as hypothesis",
+      "accept the proposal: revision 2 to 3, human text preserved",
+      "phone view at 390x844 with no horizontal overflow and a working evidence sheet",
+      "canvas: 7 visible nodes, 3 typed labelled edges, pin survives reload"
+    ]
+  },
+  "known_gaps": [
+    "notebooks created from the UI have no sources; only seeded notebooks resolve citations (source import is M4.2)",
+    "Playwright specs for M1 and M2.6/M2.7 do not exist yet",
+    "care, industry scan, design search, debate, learning, voice and memory are disabled and reported as such by /v1/capabilities"
+  ]
+}

@@ -1,0 +1,405 @@
+/**
+ * The notebook workspace: one route serving desktop, tablet and phone.
+ *
+ * Layout is a CSS concern; state is shared. The same selection, branch and
+ * expansion drive the outline, the canvas and the phone reader, so switching
+ * views or rotating a device reselects the same semantic object.
+ */
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { AppState } from "../routes/app";
+import { errorText } from "../routes/app";
+import { NotebookCanvas } from "../canvas/notebook_canvas";
+import { useIsPhone } from "../components/use_media";
+import { CommandBar } from "./command_bar";
+import { NodeInspector } from "./node_inspector";
+import { Outline } from "./outline";
+import { useWorkspace } from "./workspace_state";
+import { childrenOf, type BranchModel } from "../sync/model";
+
+type Props = { state: AppState; notebookId: string };
+
+const DEVICE_KEY = "axiom.device_id";
+const VIEW_KEY = "axiom.view_id";
+
+/** A stable per-browser device id: layout rows are scoped to it. */
+function deviceIdentity(): { deviceId: string; viewId: string } {
+  const read = (key: string) => {
+    const existing = localStorage.getItem(key);
+    if (existing) return existing;
+    const created = crypto.randomUUID();
+    localStorage.setItem(key, created);
+    return created;
+  };
+  try {
+    return { deviceId: read(DEVICE_KEY), viewId: read(VIEW_KEY) };
+  } catch {
+    // Storage denied: fall back to a per-session id rather than failing to open.
+    return { deviceId: crypto.randomUUID(), viewId: crypto.randomUUID() };
+  }
+}
+
+export function Notebook({ state, notebookId }: Props) {
+  const phone = useIsPhone();
+  const workspace = useWorkspace(state, notebookId);
+  const { model, branch, branchId, status, error, selectedId, mode, expanded } = workspace;
+  const [systemWide, setSystemWide] = useState(false);
+  const [selection, setSelection] = useState<string[]>([]);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [drafting, setDrafting] = useState(false);
+  const [draftError, setDraftError] = useState<string | null>(null);
+  const identity = useMemo(deviceIdentity, []);
+
+  /**
+   * Drafting is an explicit, bounded run: the API admits it, the worker proposes
+   * typed operations and the event stream delivers them. Nothing is written by
+   * the client, and cancelling leaves the topic saved.
+   */
+  const draftBlueprint = useCallback(async () => {
+    if (!branchId) return;
+    setDrafting(true);
+    setDraftError(null);
+    try {
+      const { run } = await state.client.startRun(notebookId, {
+        schema_version: 1,
+        command_id: crypto.randomUUID(),
+        branch_id: branchId,
+        selected_node_ids: [],
+        scope_kind: "node",
+        action: "blueprint",
+        objective: `Draft the starting outline for "${model?.title ?? "this notebook"}"`,
+      });
+      state.announce(`Drafting started (${run.state}).`);
+      // The worker runs out of process; poll the run until it leaves queued/running.
+      const started = Date.now();
+      while (Date.now() - started < 30_000) {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        const snap = await state.client.snapshot(notebookId);
+        const current = snap.runs.find((r) => r.run_id === run.run_id);
+        if (!current) break;
+        if (["completed", "failed", "paused", "cancelled"].includes(current.state)) {
+          if (current.state === "failed") {
+            setDraftError(
+              `The draft run failed (${current.stop_reason ?? "provider error"}). ` +
+                "Nothing was written and no replay output was substituted.",
+            );
+          }
+          break;
+        }
+      }
+      await workspace.reload();
+    } catch (err) {
+      setDraftError(errorText(err));
+    } finally {
+      setDrafting(false);
+    }
+  }, [branchId, model?.title, notebookId, state, workspace]);
+
+  const selected = selectedId && branch ? branch.nodes[selectedId] ?? null : null;
+  const selectionNodes = useMemo(
+    () => (branch ? selection.map((id) => branch.nodes[id]) : []).filter(
+      (node): node is NonNullable<typeof node> => Boolean(node),
+    ),
+    [branch, selection],
+  );
+
+  // Rotation and view switches must not lose the selection or the open sheet.
+  useEffect(() => {
+    setSheetOpen(false);
+  }, [phone]);
+
+  const move = useCallback(
+    async (nodeId: string, parentId: string | null, beforeNodeId: string | null) => {
+      if (!branch || !branchId) return;
+      const node = branch.nodes[nodeId];
+      if (!node) return;
+      setActionError(null);
+      try {
+        await state.client.command(notebookId, {
+          schema_version: 1,
+          command_id: crypto.randomUUID(),
+          branch_id: branchId,
+          operations: [{
+            kind: "move_outline", node_id: nodeId,
+            expected_revision: node.revision,
+            parent_id: parentId, before_node_id: beforeNodeId,
+          }],
+        });
+        state.announce("Outline reordered.");
+      } catch (err) {
+        setActionError(errorText(err));
+      }
+    },
+    [branch, branchId, notebookId, state],
+  );
+
+  if (!state.sessionChecked) {
+    return (
+      <section className="notebook-loading" aria-live="polite">
+        <div className="skeleton-line wide" />
+        <p className="small muted">Checking your session…</p>
+      </section>
+    );
+  }
+
+  if (!state.session) {
+    return (
+      <section className="notebook-error">
+        <h1>Sign in to open this notebook</h1>
+        <p className="muted">The URL is kept; signing in returns you to this investigation.</p>
+        <button type="button" className="primary" onClick={() => state.navigate("/")}>
+          Go to sign in
+        </button>
+      </section>
+    );
+  }
+
+  if (error) {
+    return (
+      <section className="notebook-error">
+        <h1>This notebook is not available</h1>
+        <p className="muted">{error}</p>
+        <button type="button" onClick={() => state.navigate("/")}>Back to Home</button>
+      </section>
+    );
+  }
+
+  if (!model || !branch) {
+    return (
+      <section className="notebook-loading" aria-live="polite">
+        <div className="skeleton-line wide" />
+        <div className="skeleton-line" />
+        <p className="small muted">
+          {status.state === "loading" ? "Opening the notebook…" : "Reconnecting…"}
+        </p>
+      </section>
+    );
+  }
+
+  const roots = childrenOf(branch, null);
+
+  return (
+    <div className={`workspace${phone ? " phone" : ""}`}>
+      <header className="workspace-bar">
+        <div className="workspace-title">
+          <button
+            type="button"
+            className="quiet small"
+            onClick={() => workspace.goBack()}
+            disabled={!workspace.canGoBack}
+          >
+            Back
+          </button>
+          <div>
+            <h1>{model.title}</h1>
+            <p className="small muted" aria-live="polite">
+              <span className={`status-dot${
+                status.state === "live" ? "" : status.state === "denied" ? " bad" : " busy"
+              }`} />{" "}
+              {statusLabel(status)} · {Object.keys(branch.nodes).length} objects · seq{" "}
+              {model.seq}
+              {workspace.pending.length > 0
+                ? ` · ${workspace.pending.length} pending`
+                : ""}
+            </p>
+          </div>
+        </div>
+        <div className="row">
+          {!phone && (
+            <div role="group" aria-label="View">
+              <button
+                type="button"
+                className={mode === "outline" ? "primary" : "quiet"}
+                aria-pressed={mode === "outline"}
+                onClick={() => workspace.setMode("outline")}
+              >
+                Outline
+              </button>
+              <button
+                type="button"
+                className={mode === "canvas" ? "primary" : "quiet"}
+                aria-pressed={mode === "canvas"}
+                onClick={() => workspace.setMode("canvas")}
+              >
+                Canvas
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            className="quiet small"
+            onClick={() => void workspace.reload()}
+            disabled={workspace.syncing}
+          >
+            {workspace.syncing ? "Synchronising…" : "Reload"}
+          </button>
+        </div>
+      </header>
+
+      {model.stale && (
+        <p className="banner" role="status">
+          Showing the last consistent snapshot. Replay is repairing continuity; your unsent
+          text is kept.
+        </p>
+      )}
+      {actionError && <p className="banner danger" role="alert">{actionError}</p>}
+
+      <div className="workspace-body">
+        {(!phone || mode === "outline") && (
+          <div className="workspace-outline">
+            {Object.keys(branch.nodes).length === 0 ? (
+              <div className="empty-state" aria-live="polite">
+                <h2>Nothing sketched yet</h2>
+                <p className="muted">
+                  The topic is saved. Drafting the starting outline is a model run: it
+                  proposes an editable scaffold with an assumed lens, and every unsupported
+                  specific carries an uncertainty label.
+                </p>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={drafting}
+                  onClick={() => void draftBlueprint()}
+                >
+                  {drafting ? "Drafting…" : "Draft the starting outline"}
+                </button>
+                {draftError && <p className="banner danger" role="alert">{draftError}</p>}
+                <p className="small muted">
+                  You can keep typing and leave at any point; the draft attaches when it
+                  arrives.
+                </p>
+              </div>
+            ) : (
+              <Outline
+                branch={branch}
+                selectedId={selectedId}
+                expanded={expanded}
+                onSelect={(id) => {
+                  workspace.select(id);
+                  setSystemWide(false);
+                  setSelection([]);
+                  if (phone) setSheetOpen(true);
+                }}
+                onToggle={workspace.toggleExpanded}
+                onMove={(id, parent, before) => void move(id, parent, before)}
+                onReorderHint={state.announce}
+              />
+            )}
+            {phone && roots.length === 0 && Object.keys(branch.nodes).length > 0 && (
+              <p className="empty">
+                This notebook is empty. Ask for a blueprint from the command bar.
+              </p>
+            )}
+          </div>
+        )}
+
+        {!phone && mode === "canvas" && (
+          <NotebookCanvas
+            state={state}
+            notebookId={notebookId}
+            branchId={branchId!}
+            branch={branch}
+            selectedId={selectedId}
+            expanded={expanded}
+            onSelect={workspace.select}
+            onToggle={workspace.toggleExpanded}
+            deviceId={identity.deviceId}
+            viewId={identity.viewId}
+            visibleBudget={150}
+          />
+        )}
+
+        {!phone && (
+          <div className="workspace-inspector">
+            {selected ? (
+              <NodeInspector
+                state={state}
+                notebookId={notebookId}
+                branchId={branchId!}
+                branch={branch}
+                node={selected}
+                onSelect={workspace.select}
+                onClose={() => workspace.select(null)}
+                onMutated={workspace.reload}
+                asSheet={false}
+              />
+            ) : (
+              <aside className="inspector empty">
+                <p>Select an object to see its evidence and open objections.</p>
+              </aside>
+            )}
+          </div>
+        )}
+      </div>
+
+      {phone && sheetOpen && selected && (
+        <div className="sheet-backdrop" onClick={() => setSheetOpen(false)}>
+          <div onClick={(event) => event.stopPropagation()}>
+            <NodeInspector
+              state={state}
+              notebookId={notebookId}
+              branchId={branchId!}
+              branch={branch}
+              node={selected}
+              onSelect={(id) => {
+                workspace.select(id);
+              }}
+              onClose={() => setSheetOpen(false)}
+              onMutated={workspace.reload}
+              asSheet
+            />
+          </div>
+        </div>
+      )}
+
+      <CommandBar
+        state={state}
+        notebookId={notebookId}
+        branchId={branchId}
+        branch={branch}
+        selectedId={selectedId}
+        selection={selectionNodes}
+        edge={null}
+        systemWide={systemWide}
+        onSystemToggle={(value) => {
+          setSystemWide(value);
+          if (value) setSelection([]);
+        }}
+        onClearSelection={() => setSelection([])}
+        onCommandQueued={(commandId, label, nodeId) =>
+          workspace.onCommandQueued?.(commandId, label, nodeId)
+        }
+        onRefresh={workspace.reload}
+      />
+
+      {phone && selected && !sheetOpen && (
+        <div className="phone-actions" role="group" aria-label="Object actions">
+          <button type="button" className="primary" onClick={() => setSheetOpen(true)}>
+            Open {selected.title}
+          </button>
+          <button type="button" onClick={() => workspace.select(null)}>
+            Back to overview
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function statusLabel(status: { state: string; attempt?: number }): string {
+  switch (status.state) {
+    case "live":
+    case "recovered":
+      return "Saved";
+    case "loading":
+      return "Opening";
+    case "reconnecting":
+      return "Reconnecting";
+    case "denied":
+      return "Unavailable";
+    default:
+      return "Idle";
+  }
+}
+
+export type { BranchModel };

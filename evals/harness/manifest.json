@@ -1,0 +1,12 @@
+{
+  "harness_version": 1,
+  "description": "Synthetic release harness. Candidate-visible inputs only; evaluator keys live outside any retrieval namespace.",
+  "namespaces": {
+    "candidate": ["evaluation/public", "packages/contracts/examples", "data/library/reference_only"],
+    "evaluator_only": ["evaluation/evaluator_only", "evals/release", "evals/reasoning/gold"]
+  },
+  "recorded": ["build_sha", "dataset_version", "migration_head", "contract_version", "fixture_digest"],
+  "forbidden_in_candidate_corpus": [
+    "accounting_keys.json", "development_keys.json", "gold", "answers"
+  ]
+}

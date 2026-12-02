@@ -1,0 +1,5 @@
+S-PORTAL | Portal reconciliation extract | synthetic
+This export records upload receipts and manually linked case keys. File contents are absent from this extract.
+For P19 the portal recorded a PDF under case key L-09 before the first completeness check. The desk checklist searched for L-9.
+The extract contains no file title or signature status. It cannot identify the uploaded PDF as the requested signed schedule.
+The extract contains no upload history for P20 because the demonstration export includes only the P19 account.

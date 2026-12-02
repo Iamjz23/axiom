@@ -1,0 +1,129 @@
+# Ticket closures
+
+One file per closed ticket. A ticket is closed only when its acceptance command
+ran on the final tree and its artifact exists. Numbers below are from real runs
+on this host, not estimates.
+
+| Ticket | State | Evidence |
+| --- | --- | --- |
+| M0.1 | done | `pytest tests/acceptance/test_m0_1.py` — 5 passed |
+| M0.2 | done | `pytest tests/acceptance/test_m0_2.py` — 6 passed; contract drift check |
+| M0.3 | done | `pytest tests/acceptance/test_m0_3.py` — 7 passed (real concurrency) |
+| M0.4 | done | `pytest tests/acceptance/test_m0_4.py` — 7 passed |
+| M0.5 | done | `pytest tests/acceptance/test_m0_5.py` — 5 passed |
+| M2.1 | done | `pytest tests/acceptance/test_m2_1.py` — 8 passed |
+| M2.2 | done | `pytest tests/acceptance/test_m2_2.py` — 5 passed |
+| M2.3 | done | `pytest tests/acceptance/test_m2_3.py` — 7 passed |
+| M2.4 | done | `pytest tests/acceptance/test_m2_4.py` — 6 passed |
+| M2.5 | done | `pytest tests/acceptance/test_m2_5.py` — 6 passed |
+| Host guard | done | `pytest tests/acceptance/test_host_windowless.py` — 3 passed |
+| Web reducer | done | `pnpm --filter web test` — 8 passed |
+
+## M0.1 — development workspace
+
+Artifact: `pnpm-workspace.yaml`, `services/api/pyproject.toml` (pinned FastAPI,
+psycopg, pydantic, Python 3.12), `infra/scripts/pg.py` + `pg.sh`,
+`docs/quickstart.md`, `.env.example`.
+Proved: migrations apply to an empty database and are idempotent; `/healthz`
+reports readiness with no model credential; manual/replay mode works with no key;
+no secret appears in any client source file.
+
+## M0.2 — frozen contract
+
+Artifact: `packages/contracts/openapi.json`, `generate.py`, `examples/`,
+`apps/web/src/api/generated.ts`.
+Proved: every contract example validates against its schema (5 schema examples,
+4 request bodies); the Python models parse the contract's own `Command` example;
+an unknown operation kind, a bad UUID and a stale revision each fail with the
+documented code; CI fails on generated-client drift.
+
+## M0.3 — transactional writer
+
+Artifact: `storage/writer.py`, `storage/migrations/001_core.sql`.
+Proved with six concurrent submitters on one command id: one receipt, one
+sequence, one event. A changed payload for the same key is `idempotency_mismatch`.
+A half-valid batch leaves zero version rows. Provenance (`actor_id`,
+`actor_kind`, `origin`, `reason`, `command_id`, `committed_seq`) is recorded on
+every write, and the outbox row is created in the same transaction.
+
+## M0.4 — identity and isolation
+
+Artifact: `api/auth.py`, `storage/access.py`, `.env.example`.
+Proved: a second account with known ids gets `not_found` with no title, source,
+event or stream; unknown and foreign ids are byte-identical responses; an expired
+session cannot read or subscribe; a mutation without the session-bound token is
+refused even with a valid cookie; the development fixture is code-disabled
+outside development; the worker credential is a separate secret.
+
+## M0.5 — CI and release harness
+
+Artifact: `infra/ci/verify.sh`, `evals/harness/manifest.json`, `docs/adr/0001-hosted.md`.
+Proved: the gate script names every stage; editing a generated file makes
+`--check` fail; the candidate corpus contains no evaluator key file; two runs of
+the same operations normalize to identical state with UUIDs and timestamps
+masked.
+
+## M2.1 — Accounting case file
+
+Artifact: `evals/cases/accounting/{case,source_pack,expected}.json`,
+`packages/contracts/fixtures/accounting_blueprint.json`.
+Proved: all 14 passages land exactly on their declared character offsets and
+line locators; mutating one quote breaks the integrity check; the blueprint
+fixture carries the expected type counts and keeps both rival explanations as
+hypotheses; replay emits the same operations twice.
+
+## M2.2 — blueprint through two adapters
+
+Artifact: `runs/blueprint` path, `providers/{replay,hosted,registry}.py`.
+Proved: replay commits 9 nodes and 5 typed edges in one ordered batch; a second
+pass over a terminal run writes nothing; an invalid edge from a provider commits
+nothing and pauses the run with `validation_failed`; a hosted run with no
+credential fails as `failed/unavailable` with no replay substitution; provider,
+call count and charge are recorded on the run.
+
+## M2.3 — source → passage → claim
+
+Artifact: `research/{sources,evidence,passage_search}.py`, `api/routes_sources.py`.
+Proved: a citation resolves to the exact quote, line locator, version, rights and
+digest; a wrong source version or an unknown passage is rejected at the write
+boundary; restricting rights turns existing citations into visible `unavailable`
+rather than wrong ones; a tampered passage fails mechanically; a second notebook
+cannot read the passage or find it by search.
+
+## M2.4 — expand and challenge
+
+Artifact: `reasoning` path via replay provider, `notebook/command_bar.tsx`,
+`notebook/node_inspector.tsx`.
+Proved: a challenge targets the submitted id and revision while another node is
+selected; the proposal keeps both mechanisms, cites the portal extract and names
+the file-to-packet check; the human's original wording is untouched at revision
+1; a worker may never `edit_node` directly.
+
+## M2.5 — fork, cancel, resume
+
+Artifact: `notebooks/branches.py`, `orchestration/runs.py`, `api/routes_runs.py`.
+Proved: a fork pins the projection with the same logical ids and the baseline
+keeps its own revisions; accept moves 2→3 and undo is refused once a later edit
+moved the target (`undo_conflict`, both versions readable); a cancelled run's
+stale worker is refused by fence and generation, and its reservation is released
+rather than charged; resume creates a linked run with its own budget.
+
+## Host guard — no console windows
+
+Artifact: `infra/scripts/pg.py`, `pg.sh`, `tests/acceptance/test_host_windowless.py`.
+Proved: `pg_ctl start` and a bare `postgres.exe` each allocate a console that
+Windows 11 renders as a window; `DETACHED_PROCESS` allocates a *new* console and
+reproduces it; `CREATE_NO_WINDOW` alone allocates none. The test enumerates
+top-level windows by console class before and after a start and asserts nothing
+appeared, then asserts the flag constants by parsing the source.
+
+## Open work
+
+- M1.1–M1.6 (outline/mobile/canvas/reconnect/accessibility tickets): the UI for
+  these exists and was exercised manually, but the Playwright specs are not yet
+  written, so those tickets are **not** closed.
+- M2.6, M2.7: no acceptance spec yet.
+- Notebooks created from the UI have no sources; only seeded notebooks cite the
+  Accounting packet. Source import is M4.2.
+- `AXIOM_SKIP_E2E=1` is required for `infra/ci/verify.sh` until the Playwright
+  specs land.
