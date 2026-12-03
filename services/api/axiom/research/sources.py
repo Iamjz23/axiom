@@ -97,6 +97,7 @@ def ingest_text(
     published_at: str | None = None,
     chunks: list[dict[str, Any]] | None = None,
     supersede_reason: str | None = None,
+    scope_extra: dict[str, Any] | None = None,
 ) -> IngestedSource:
     """Store one source version and its passages; idempotent on content digest.
 
@@ -161,8 +162,9 @@ def ingest_text(
               rights, jurisdiction, scope, body, synthetic, published_at, captured_at)
            VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())""",
         (notebook_id, sid, revision, title, origin, author, digest, rights,
-         jurisdiction, json.dumps({"synthetic": synthetic}), body, synthetic,
-         published_at),
+         jurisdiction,
+         json.dumps({"synthetic": synthetic, **(scope_extra or {})}),
+         body, synthetic, published_at),
     )
     if revision > 1:
         # The earlier revision is now superseded by a fact we just wrote, not by an

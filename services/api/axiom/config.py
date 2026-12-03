@@ -36,6 +36,9 @@ class Settings:
     max_run_provider_calls: int = 3
     max_run_cost_microusd: int = 50_000
     max_run_elapsed_seconds: int = 90
+    # One flag import is a foreground operation, so the cap is small enough that
+    # an honest refusal beats a request that outlives its client.
+    max_import_bytes: int = 8 * 1024 * 1024
 
     @classmethod
     def from_env(cls, env: dict[str, str] | None = None) -> "Settings":
@@ -58,6 +61,7 @@ class Settings:
             max_run_provider_calls=int(env.get("AXIOM_MAX_RUN_CALLS") or cls.max_run_provider_calls),
             max_run_cost_microusd=int(env.get("AXIOM_MAX_RUN_COST") or cls.max_run_cost_microusd),
             max_run_elapsed_seconds=int(env.get("AXIOM_MAX_RUN_SECONDS") or cls.max_run_elapsed_seconds),
+            max_import_bytes=int(env.get("AXIOM_MAX_IMPORT_BYTES") or cls.max_import_bytes),
         )
 
     def provider_status(self) -> dict[str, object]:

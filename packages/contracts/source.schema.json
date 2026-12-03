@@ -38,11 +38,36 @@
     },
     "Locator": {
       "type": "object",
-      "description": "Human-addressable position of the span (for example a line range), kept beside the character offsets so a reader can find the words in the original.",
+      "description": "Human-addressable position of the span (for example a line range or a PDF page), kept beside the character offsets so a reader can find the words in the original. `first`/`last` are absolute line numbers inside the stored body; `page`, `row` and `section` are the anchors a reader actually reopens.",
       "properties": {
         "kind": { "type": "string", "minLength": 1, "maxLength": 40 },
         "first": { "type": "integer", "minimum": 0 },
-        "last": { "type": "integer", "minimum": 0 }
+        "last": { "type": "integer", "minimum": 0 },
+        "sheet": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Named sheet, table or record set a row belongs to, when the container has more than one."
+        },
+        "row": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "1-based record number a citation is pinned to, counted the way the document numbers its own rows."
+        },
+        "page": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "1-based page of a paginated container (PDF). The page, not a line number, is what a reader reopens."
+        },
+        "section": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Heading text that opens the section a passage sits in; absent above the first heading."
+        },
+        "columns": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "description": "Column names a tabular citation depends on, so its quote can be read without the whole table."
+        }
       },
       "required": ["kind"],
       "additionalProperties": false
