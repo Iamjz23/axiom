@@ -28,8 +28,11 @@ doc asserted (DONE / exercised) that the live code contradicts.
   unknown or already-undone command; `domain/errors.py:65` maps it to `409`.
 - **Cursor reconnect is real.** `sync/notebook_events.ts:56-101` resumes from
   `model.seq`, refetches the event range, and falls back to a snapshot on a gap.
-- **A `write_available`/pending list exists** in `workspace_state.ts:38,62` but is
-  never persisted and never surfaced.
+- **A `pending` list exists** in `workspace_state.ts:38,62`, but it is a **run**
+  queue fed only by `command_bar.tsx:195` after `startRun` — it is not a
+  document-write queue, and `workspace.tsx:335-337` already renders it as
+  `· N pending`. Its prune effect (`workspace_state.ts:180-184`) drops entries whose
+  `nodeId` is absent from the selected branch, so the outbox must **not** reuse it.
 
 So M1.5 is a **client** gap, not a protocol gap.
 
@@ -84,7 +87,7 @@ Out of scope, deliberately:
 | --- | --- |
 | Storage denied / quota exceeded | Visible message, typing still works, save still attempts |
 | Sign out | Private cached drafts for that account are removed |
-| Two tabs, same device | Each tab's draft is keyed by node; last write wins *in the form only*, never in the server |
+| Two tabs, same device | Drafts are stored **per account + notebook + node**, so two tabs share one entry: a reload in either tab can resurrect the other tab's text. This is accepted, not hidden; cross-tab sync (`BroadcastChannel`/`storage` events) is out of scope |
 | Undo after a later edit by the same person | Refused with `undo_conflict`, both revisions still readable |
 | Offline queue + token expiry | Queue is retained, replay prompts reauthentication, nothing is dropped |
 | Reload with a pending command | The command is replayed with the **same idempotency key**, so it cannot double-apply |
@@ -131,7 +134,58 @@ reload* would double-apply. `D2` must therefore store the generated `command_id`
 with the queued operation and replay that exact id. This is a real correction to
 the plan, found before implementation.
 
-**Account identity is available for draft keying.** `client.ts:40` exposes
-`session.user.user_id`, so drafts are keyed
-`axiom:draft:<user_id>:<notebook_id>:<node_id>` and signing out purges that
-prefix.
+## 9. Spec review disposition (design_critic, fresh context)
+
+Review returned 10 findings against `0823e97`. Every one is **accepted**; the
+verdict column is what the reviewer's evidence supports, not a courtesy.
+
+| # | Sev | Finding (abbreviated) | Verdict |
+| --- | --- | --- | --- |
+| 1 | P0 | Oracle 5 contradicts Oracle 3: "carries the *current* revision" is silent auto-rebase, and it already passes at `89c1d3c` | **Accepted — oracle deleted.** Keep one contract: send the revision read, let the server refuse |
+| 2 | P0 | An incoming SSE edit triggers `node_editor.tsx:44-49`, wiping half-typed text **and** closing the form — so Oracle 3 is violated by code `D1–D4` never names | **Accepted — new defect `D0`**, fixed first |
+| 3 | P1 | `UndoCommand.target_command_id` is unobtainable: `/history` emits no `command_id`, `node_row` has none, only events carry it and the client discards them | **Accepted — `D4` re-scoped**, see §10 |
+| 4 | P1 | Undo is narrower than §8 claims: skips `layout` entirely, and `move_outline` undo restores data but not placement, so a successful undo can silently no-op | **Accepted — `D4` offers undo only for create/edit/connect**, and says why |
+| 5 | P1 | Oracle 1 unreachable after reload: the form only renders under `editing`, which resets to false | **Accepted — auto-restore on select + clear only on acknowledged commit** |
+| 6 | P1 | Two-tab row contradicts D1's key: one key means the tabs share one store entry, so "in the form only" is false | **Accepted — stated plainly as shared per-object draft**, cross-tab sync out of scope |
+| 7 | P1 | "The six existing probes" has no referent; the gate table points at nothing | **Accepted — replaced with the real commands and test files** |
+| 8 | P2 | §2's `write_available`/pending claim is wrong three ways: the symbol doesn't exist, `pending` is a *run* queue fed by the command bar, and it is already rendered as `· N pending` | **Accepted — §2 corrected**; D2's goal stands, its evidence did not |
+| 9 | P2 | `user_id`/`notebookId` are not available at the *write site* — `NodeEditor`'s props carry neither | **Accepted — thread them in, or persist one level up** |
+| 10 | P2 | `fake-indexeddb` is imported nowhere and vitest is pinned to `environment: "node"`, so the ACK rests on a harness that does not exist; no oracle names a suite | **Accepted — each oracle now names its runner and file** |
+
+Two of these (1 and 2) would have shipped as a plausible-looking green wave: one
+because the oracle could never fail, one because the code destroys the very text the
+oracle asserts survives. That is the value of reviewing the spec before the diff.
+
+## 10. Revised plan after review
+
+`D0` (new, first): reset the editor form only when **not dirty**, or when
+`node_id` changes. An incoming revision must never overwrite in-progress typing or
+close the form. An edit arriving while dirty shows an inline "this object changed
+elsewhere" note instead of discarding either side.
+
+`D4` (re-scoped): `history.tsx` lists revisions from `/history` and offers undo only
+for commands the writer can actually invert — create, edit and connect. Placement
+(`move_outline`) and layout are listed but **not** offered, with the reason shown:
+their inversion restores content without restoring position, so the button would
+report success and change nothing. To bind a revision to a command, the history
+response is extended with `command_id` — an external contract change, tagged
+`[⚠️ UNVERIFIED]` until a test proves the field round-trips.
+
+### Oracle → runner, one row each
+
+| Oracle | Runner and file |
+| --- | --- |
+| 1 draft survives reload | Playwright `tests/browser/autosave.spec.ts` (real browser storage) |
+| 2 offline queue replays once | Playwright `tests/browser/autosave.spec.ts` with `context.setOffline(true)` |
+| 3 conflicting edit refused, text kept | Playwright `tests/browser/autosave.spec.ts`, two contexts |
+| 4 undo is a compensating command | Python `tests/acceptance/test_m1_5_sync.py` for the writer contract, plus Playwright for the button |
+| 5 (deleted) | — |
+| D0 dirty-form guard | vitest `apps/web/tests/unit/node_editor.test.tsx` with `environment: "jsdom"` in a file docblock |
+
+### 🔍 Assumption tags this plan now needs
+
+- `[⚠️ UNVERIFIED]` — `/history` can be extended with `command_id` without changing
+  the event or snapshot contract. Proven by one acceptance test before the UI relies
+  on it.
+- `[⏳ ACK]` — vitest can run a jsdom test file while the project default stays
+  `node`. Verified by adding the file and running it, not by assuming.
