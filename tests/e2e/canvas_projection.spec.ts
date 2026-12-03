@@ -95,10 +95,14 @@ test("drag and pin survive a reload with identity, parent and outline order inta
   await page.getByRole("button", { name: "Pin in place" }).click();
   await expect(page.getByRole("button", { name: "Unpin" })).toBeVisible();
 
-  const layoutBeforeDrag = (Object.values(
+  // A row may not exist yet: pinning alone does not necessarily persist a coordinate,
+  // so the baseline is "absent" rather than a number. Capturing it before the drag is
+  // what lets the assertion below prove the gesture wrote something new.
+  const beforeDragRow = (Object.values(
     (await snapshot(page, id)).layouts ?? {},
   ) as Array<{ node_id: string; x: number; y: number }>)
-    .find((r) => r.node_id === node.node_id)!;
+    .find((r) => r.node_id === node.node_id);
+  expect(beforeDragRow, "pinning must store a layout row before the drag").toBeTruthy();
 
   // Actually DRAG the object, which the gate names ("pin and drag it"). Without a
   // real drag the stored coordinates only ever came from the layout pass, so a
@@ -130,10 +134,12 @@ test("drag and pin survive a reload with identity, parent and outline order inta
     (await snapshot(page, id)).layouts ?? {},
   ) as Array<{ node_id: string; pinned: boolean; x: number; y: number }>)
     .find((r) => r.node_id === node.node_id)!;
+  // Pinning stores a row (at 0,0 when nothing has been dragged), so the meaningful
+  // claim is that the DRAG moved it — not that a row appeared.
   expect(
     { x: afterDrag.x, y: afterDrag.y },
     "dragging the object did not change its stored coordinate",
-  ).not.toEqual({ x: layoutBeforeDrag.x, y: layoutBeforeDrag.y });
+  ).not.toEqual({ x: beforeDragRow!.x, y: beforeDragRow!.y });
   const pinnedRow = afterDrag;
 
   await page.reload();
