@@ -307,6 +307,27 @@ export class AxiomClient {
     return this.request(`/v1/notebooks/${notebookId}/branches`);
   }
 
+  /**
+   * Fork a branch. A fork is how you keep two versions of an investigation, so the
+   * caller supplies the new id: that makes the operation idempotent and lets the
+   * optimistic UI know what to look for.
+   */
+  async forkBranch(notebookId: string, body: {
+    branch_id: string;
+    new_branch_id: string;
+    name: string;
+    base_seq: number;
+    command_id: string;
+  }): Promise<{ new_branch_id: string; seq?: number }> {
+    // `mutation: true` is what attaches the CSRF token; without it the server
+    // refuses with 403 "Missing mutation token" and the fork silently never happens.
+    return this.request(
+      `/v1/notebooks/${notebookId}/branches`,
+      { method: "POST", body: JSON.stringify(body) },
+      { mutation: true },
+    );
+  }
+
   async compareBranches(notebookId: string, left: string, right: string): Promise<{
     only_left: string[];
     only_right: string[];

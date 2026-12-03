@@ -24,7 +24,7 @@ type Node = {
   body?: string;
 };
 type Edge = { edge_id: string; from_node_id: string; to_node_id: string; relation: string };
-type Branch = { branch_id: string; name: string; nodes: Node[]; edges: Edge[] };
+type Branch = { branch: { branch_id: string; name: string }; nodes: Node[]; edges: Edge[] };
 type Snapshot = { branches: Branch[] };
 
 /**
@@ -106,7 +106,7 @@ test("the Accounting script completes from a clean account, and laptop and phone
     parents: branch.nodes.map((n) => `${n.node_id}:${n.parent_id ?? "root"}`).sort(),
     revisions: branch.nodes.map((n) => `${n.node_id}@${n.revision}`).sort(),
     edges: branch.edges.map((e) => `${e.from_node_id}-${e.relation}-${e.to_node_id}`).sort(),
-    branchIds: first.branches.map((b) => b.branch_id).sort(),
+    branchIds: first.branches.map((b) => b.branch.branch_id).sort(),
   };
 
   // 4. Reload: nothing may drift. A reload is where a second source of truth shows
@@ -130,7 +130,7 @@ test("the Accounting script completes from a clean account, and laptop and phone
     .toEqual(laptop.revisions);
   expect(phoneBranch.edges.map((e) => `${e.from_node_id}-${e.relation}-${e.to_node_id}`).sort())
     .toEqual(laptop.edges);
-  expect(phone.branches.map((b) => b.branch_id).sort()).toEqual(laptop.branchIds);
+  expect(phone.branches.map((b) => b.branch.branch_id).sort()).toEqual(laptop.branchIds);
 
   // 6. No horizontal overflow on the phone: the reader must not need sideways
   // scrolling to reach an object.
@@ -147,7 +147,7 @@ test("challenge keeps the claim a hypothesis, and accepting is the only thing th
 
   const before = await snapshot(page, id);
   const target = before.branches[0]!.nodes.find((n) => (n as Node).revision >= 1)!;
-  const branchId = before.branches[0]!.branch_id;
+  const branchId = before.branches[0]!.branch.branch_id;
 
   // Challenge is an explicit command; the model's answer arrives as a proposal.
   const challenge = await page.request.post(`/v1/notebooks/${id}/commands`, {
@@ -173,7 +173,7 @@ test("a provider outage reports a failed run and never substitutes a replay resu
   const csrf = await cleanAccount(page, handle);
   const id = await beginAccounting(page, handle, csrf);
   await draft(page, id);
-  const branchId = (await snapshot(page, id)).branches[0]!.branch_id;
+  const branchId = (await snapshot(page, id)).branches[0]!.branch.branch_id;
 
   // Ask for a run whose provider must fail. The request carries the provider mode
   // it wants, and the server refuses to quietly fall back to replay.
@@ -221,7 +221,7 @@ test("a citation for a passage that does not exist is refused, not silently drop
   const csrf = await cleanAccount(page, handle);
   const id = await beginAccounting(page, handle, csrf);
   await draft(page, id);
-  const branchId = (await snapshot(page, id)).branches[0]!.branch_id;
+  const branchId = (await snapshot(page, id)).branches[0]!.branch.branch_id;
 
   // A claim may only cite passages that exist in this notebook. This account has
   // no sources at all, so any citation must be rejected rather than stored as a

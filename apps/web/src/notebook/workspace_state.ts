@@ -143,8 +143,13 @@ export function useWorkspace(state: AppState, notebookId: string): WorkspaceStat
       (next) => {
         setModel(next);
         if (!branchId) {
-          const first = Object.keys(next.branches)[0];
-          if (first) setBranchId(first);
+          // Default to the PARENT branch, never "whichever the server listed
+          // first": once a notebook has a fork, insertion order is not a promise,
+          // and opening onto a fork silently shows the reader a copy instead of
+          // the original.
+          const all = Object.values(next.branches);
+          const parent = all.find((b) => !b.parent_branch_id) ?? all[0];
+          if (parent) setBranchId(parent.branch_id);
         }
       },
       (next) => setStatus(next),

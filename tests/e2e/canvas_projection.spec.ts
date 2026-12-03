@@ -33,6 +33,8 @@ async function openNotebook(page: Page, label: string) {
 type SnapshotNode = { node_id: string; title: string; parent_id: string | null };
 type LayoutRow = { node_id: string; pinned: boolean; x: number; y: number };
 type Snapshot = { nodes: SnapshotNode[]; layouts: LayoutRow[] };
+type BranchHeader = { branch: { branch_id: string; name: string } };
+type FullSnapshot = { branches: Array<BranchHeader & Snapshot> };
 
 /**
  * A node the canvas is guaranteed to draw: the outline walk starts at the roots,
@@ -53,6 +55,11 @@ function layoutFor(branch: Snapshot, nodeId: string): LayoutRow | undefined {
 async function snapshot(page: Page, id: string): Promise<Snapshot> {
   const r = await page.request.get(`/v1/notebooks/${id}/snapshot`);
   return (await r.json()).branches[0] as Snapshot;
+}
+
+async function fullSnapshot(page: Page, id: string): Promise<FullSnapshot> {
+  const r = await page.request.get(`/v1/notebooks/${id}/snapshot`);
+  return (await r.json()) as FullSnapshot;
 }
 
 /** Switch the workspace to its canvas projection. */
@@ -125,6 +132,7 @@ test("drag and pin survive a reload with identity, parent and outline order inta
 });
 
 test("a new branch does not pan the viewport or displace the pinned object", async ({ page, alice }) => {
+  const csrf = alice.csrf;
   const id = await openNotebook(page, "viewport");
   const before = await snapshot(page, id);
   const node = visibleRoot(before);
@@ -161,17 +169,26 @@ test("a new branch does not pan the viewport or displace the pinned object", asy
   await page.waitForTimeout(500);
   const pinnedBefore = layoutFor(await snapshot(page, id), node.node_id)!;
 
-  // Fork a branch — this is the "new branch" the gate names.
-  const forkButton = page.getByRole("button", { name: /fork/i }).first();
-  if (await forkButton.count()) {
-    await forkButton.click();
-    await expect
-      .poll(async () => {
-        const r = await page.request.get(`/v1/notebooks/${id}/snapshot`);
-        return (await r.json()).branches.length;
-      }, { timeout: 20_000 })
-      .toBeGreaterThan(1);
-  }
+  // Fork a branch — the "new branch" the gate names. This goes through the API
+  // directly and the assertion below is unconditional: an earlier revision
+  // skipped the whole check when a Fork button was absent, which made the claim
+  // untested on exactly the builds that could not fork.
+  const beforeFork = await fullSnapshot(page, id);
+  const forkResponse = await page.request.post(`/v1/notebooks/${id}/branches`, {
+    headers: { "X-CSRF-Token": csrf },
+    data: {
+      branch_id: beforeFork.branches[0]!.branch.branch_id,
+      new_branch_id: crypto.randomUUID(),
+      name: `fork ${Date.now()}`,
+      base_seq: 0,
+      command_id: crypto.randomUUID(),
+    },
+  });
+  expect(forkResponse.ok(), `fork failed: ${forkResponse.status()} ${await forkResponse.text()}`)
+    .toBe(true);
+  await expect
+    .poll(async () => (await fullSnapshot(page, id)).branches.length, { timeout: 25_000 })
+    .toBeGreaterThan(1);
 
   // The pinned object must not have moved.
   const pinnedAfter = layoutFor(await snapshot(page, id), node.node_id)!;

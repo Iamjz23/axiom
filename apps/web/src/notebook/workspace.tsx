@@ -53,7 +53,49 @@ export function Notebook({ state, notebookId }: Props) {
   const [attaching, setAttaching] = useState(false);
   const [attachError, setAttachError] = useState<string | null>(null);
   const [packetAttached, setPacketAttached] = useState(false);
+  const [forking, setForking] = useState(false);
+  const [forkOpen, setForkOpen] = useState(false);
+  const [forkName, setForkName] = useState("");
   const identity = useMemo(deviceIdentity, []);
+
+  /**
+   * Fork the current branch. A fork is how two versions of an investigation
+   * coexist: it copies state at a sequence and leaves the parent untouched, so
+   * nothing already accepted is lost.
+   *
+   * `window.prompt` was the first attempt and was wrong twice over: browsers block
+   * it during automated runs, and it is not a keyboard- or screen-reader-friendly
+   * control. The name is now an inline field, so the action is reachable without a
+   * modal the page cannot see.
+   */
+  const forkNow = useCallback(async (name: string) => {
+    if (!branchId) return;
+    const trimmed = name.trim();
+    if (!trimmed) {
+      setActionError("A fork needs a name.");
+      return;
+    }
+    setForking(true);
+    setActionError(null);
+    try {
+      const result = await state.client.forkBranch(notebookId, {
+        branch_id: branchId,
+        new_branch_id: crypto.randomUUID(),
+        name: trimmed,
+        base_seq: 0,
+        command_id: crypto.randomUUID(),
+      });
+      state.announce(`Forked to "${trimmed}".`);
+      setForkName("");
+      setForkOpen(false);
+      workspace.switchBranch(result.new_branch_id);
+      await workspace.reload();
+    } catch (err) {
+      setActionError(errorText(err));
+    } finally {
+      setForking(false);
+    }
+  }, [branchId, notebookId, state, workspace]);
 
   /**
    * Drafting is an explicit, bounded run: the API admits it, the worker proposes
@@ -396,6 +438,15 @@ export function Notebook({ state, notebookId }: Props) {
           >
             {workspace.syncing ? "Synchronising…" : "Reload"}
           </button>
+          <button
+            type="button"
+            className="quiet small"
+            aria-expanded={forkOpen}
+            onClick={() => setForkOpen((open) => !open)}
+            disabled={!branchId}
+          >
+            Fork branch
+          </button>
         </div>
       </header>
 
@@ -406,6 +457,32 @@ export function Notebook({ state, notebookId }: Props) {
         </p>
       )}
       {actionError && <p className="banner danger" role="alert">{actionError}</p>}
+
+      {forkOpen && (
+        <form
+          className="fork-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void forkNow(forkName);
+          }}
+        >
+          <label className="visually-hidden" htmlFor="fork-name">Name for the new branch</label>
+          <input
+            id="fork-name"
+            value={forkName}
+            onChange={(event) => setForkName(event.target.value)}
+            placeholder="Name for the new branch"
+            // eslint-disable-next-line jsx-a11y/no-autofocus
+            autoFocus
+          />
+          <button type="submit" className="primary small" disabled={forking || !forkName.trim()}>
+            {forking ? "Forking…" : "Create fork"}
+          </button>
+          <button type="button" className="quiet small" onClick={() => setForkOpen(false)}>
+            Cancel
+          </button>
+        </form>
+      )}
 
       <div className="workspace-body">
         {(!phone || mode === "outline") && (
