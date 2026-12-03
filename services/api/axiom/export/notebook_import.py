@@ -79,10 +79,26 @@ UUID_COLUMNS = {
 TIMESTAMP_COLUMNS = {
     "created_at", "updated_at", "recorded_at", "deleted_at", "captured_at",
     "published_at", "settled_at", "next_eligible_at", "lease_expires_at",
+    "lifecycle_changed_at",
 }
 JSON_COLUMNS = {
     "data", "locator", "scope", "changes", "receipt", "affected", "inverse",
     "budget", "selected_node_ids", "output_ref", "evidence_ids",
+}
+
+# Columns added by a later migration that an older archive legitimately lacks.
+# `archive_version` stays 1: the lifecycle is derivable from what every archive
+# already carries (a later revision superseded the earlier one; a tombstone is a
+# deletion), so demanding it would reject readable archives for no gain.
+OPTIONAL_COLUMNS: dict[str, dict[str, Any]] = {
+    "source_versions": {
+        "lifecycle": "active",
+        "lifecycle_reason": None,
+        # The column is NOT NULL; an archive that predates it never recorded a
+        # transition, so the honest value is the moment it was restored.
+        "lifecycle_changed_at": "__import_time__",
+        "superseded_by": None,
+    },
 }
 
 
@@ -112,14 +128,57 @@ def _insert(conn: Connection, *, table: str, columns: tuple[str, ...],
     names = ("notebook_id",) + columns
     sql = (f"INSERT INTO {table} ({', '.join(names)}) "
            f"VALUES ({', '.join(['%s'] * len(names))})")
+    optional = OPTIONAL_COLUMNS.get(table) or {}
     for row in rows:
         values = [notebook_id]
         for column in columns:
             if column not in row:
+                if column in optional:
+                    default = optional[column]
+                    values.append(
+                        datetime.now(timezone.utc)
+                        if default == "__import_time__" else default)
+                    continue
                 raise invalid_operation(
                     f"archive row for {table} is missing column {column!r}")
             values.append(_adapt(column, row[column]))
         conn.execute(sql, tuple(values))
+    return len(rows)
+
+
+def _derive_lifecycle(conn: Connection, notebook_id: UUID) -> int:
+    """Backfill supersession for an archive that predates the lifecycle columns.
+
+    The archive already proves it: if a later revision of the same source is
+    present, the earlier one was replaced. Doing this after the rows are written
+    keeps the insert order (and the checksum) untouched, and an archive that does
+    carry the columns is left exactly as it was.
+    """
+    rows = conn.execute(
+        """UPDATE source_versions v
+              SET lifecycle = 'superseded',
+                  superseded_by = later.successor,
+                  lifecycle_reason = coalesce(
+                      v.lifecycle_reason,
+                      'a later revision was present in the imported archive'),
+                  lifecycle_changed_at = now()
+             FROM (
+                 SELECT notebook_id, source_id, source_revision,
+                        lead(source_revision) OVER (
+                            PARTITION BY notebook_id, source_id
+                            ORDER BY source_revision) AS successor
+                   FROM source_versions
+                  WHERE notebook_id = %s
+             ) AS later
+            WHERE v.notebook_id = later.notebook_id
+              AND v.source_id = later.source_id
+              AND v.source_revision = later.source_revision
+              AND later.successor IS NOT NULL
+              AND v.deleted_at IS NULL
+              AND v.lifecycle = 'active'
+            RETURNING v.source_revision""",
+        (notebook_id,),
+    ).fetchall()
     return len(rows)
 
 
@@ -388,6 +447,7 @@ def import_archive(conn: Connection, archive: dict[str, Any], *,
         (int(notebook_meta["head_seq"]),
          _adapt("updated_at", notebook_meta.get("updated_at")), notebook_id),
     )
+    _derive_lifecycle(conn, notebook_id)
 
     return {
         "schema_version": 1,

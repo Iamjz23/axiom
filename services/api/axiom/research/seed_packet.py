@@ -84,9 +84,14 @@ def attach_accounting_packet(conn: Connection, notebook_id: UUID) -> dict[str, A
 
 
 def packet_source_count(conn: Connection, notebook_id: UUID) -> int:
-    """How many authorized sources this notebook already holds."""
+    """How many authorized sources this notebook already holds.
+
+    Counts source identities, not revisions: a source that gained a second
+    revision is still one source, and a count that grew would make an idempotent
+    re-attach report a change that did not happen.
+    """
     row = conn.execute(
-        """SELECT count(*) AS n FROM source_versions v
+        """SELECT count(DISTINCT v.source_id) AS n FROM source_versions v
            JOIN sources s ON s.notebook_id = v.notebook_id AND s.source_id = v.source_id
            WHERE v.notebook_id = %s AND v.deleted_at IS NULL AND s.deleted_at IS NULL""",
         (notebook_id,),

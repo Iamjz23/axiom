@@ -23,6 +23,7 @@ from typing import Any
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OPENAPI = HERE / "openapi.json"
+SOURCE_SCHEMA = HERE / "source.schema.json"
 EXAMPLES = HERE / "examples"
 TS_OUT = ROOT / "apps" / "web" / "src" / "api" / "generated.ts"
 
@@ -178,13 +179,57 @@ def _slug(key: str) -> str:
     return out.strip("_")
 
 
+def check_source_schema() -> list[str]:
+    """The hand-written versioned-source artifact must stay internally coherent.
+
+    It is not generated from `openapi.json` (the source routes are deliberately
+    outside that contract), so the only rot this check can catch cheaply is a
+    broken file: unparseable JSON, a `$ref` to a definition that no longer exists,
+    or a lifecycle enum that disagrees with the database. The last one is proven
+    against a live database by `tests/acceptance/test_m4_1.py`; here it is only
+    checked for presence, so a `--check` run needs no PostgreSQL.
+    """
+    if not SOURCE_SCHEMA.exists():
+        return [f"{SOURCE_SCHEMA.name} (missing)"]
+    try:
+        schema = json.loads(SOURCE_SCHEMA.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"{SOURCE_SCHEMA.name} (invalid JSON: {exc.msg})"]
+    drift: list[str] = []
+    defs = schema.get("$defs") or {}
+    for name, definition in defs.items():
+        for ref in _refs(definition):
+            if ref not in defs:
+                drift.append(f"{SOURCE_SCHEMA.name} ($defs.{name} -> {ref})")
+    states = (defs.get("LifecycleState") or {}).get("enum")
+    if states != ["active", "superseded", "unavailable", "deleted"]:
+        drift.append(f"{SOURCE_SCHEMA.name} (LifecycleState enum)")
+    if not {"identity", "revisions", "passages"} <= set(schema.get("properties") or {}):
+        drift.append(f"{SOURCE_SCHEMA.name} (document shape)")
+    return drift
+
+
+def _refs(node: Any) -> list[str]:
+    found: list[str] = []
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/$defs/"):
+            found.append(ref.rsplit("/", 1)[-1])
+        for value in node.values():
+            found.extend(_refs(value))
+    elif isinstance(node, list):
+        for value in node:
+            found.extend(_refs(value))
+    return found
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
     contract = load_contract()
     EXAMPLES.mkdir(parents=True, exist_ok=True)
-    drift: list[str] = []
+    drift: list[str] = list(check_source_schema())
 
     types = emit_types(contract)
     TS_OUT.parent.mkdir(parents=True, exist_ok=True)

@@ -94,5 +94,5 @@ above come from `seed/manifest.json`, `seed/reference_cards.json` and
 
 | ticket | state |
 | --- | --- |
-| M4.1 | in flight — gap-closing on lifecycle and old-claim resolution |
+| M4.1 | done — lifecycle persisted, old-claim resolution proven, migration is `006` |
 | M4.2–M4.7 | not started |

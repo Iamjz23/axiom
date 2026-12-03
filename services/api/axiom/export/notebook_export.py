@@ -98,7 +98,9 @@ SOURCE_COLUMNS = ("source_id", "created_at", "deleted_at")
 SOURCE_VERSION_COLUMNS = ("source_id", "source_revision", "title", "origin",
                           "author", "digest", "rights", "jurisdiction", "scope",
                           "blob_key", "body", "synthetic", "published_at",
-                          "captured_at", "deleted_at")
+                          "captured_at", "deleted_at", "lifecycle",
+                          "lifecycle_reason", "lifecycle_changed_at",
+                          "superseded_by")
 PASSAGE_COLUMNS = ("passage_id", "source_id", "source_revision", "locator",
                    "char_start", "char_end", "body", "search_text",
                    "deleted_at")

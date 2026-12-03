@@ -26,6 +26,7 @@ on this host, not estimates.
 | M3.1 | done | `pytest tests/acceptance/test_m3_1.py` — 10 passed (real PostgreSQL, concurrent writer); `pnpm --filter web test` — 43 passed (10 cursor cases). |
 | M3.2 | done | `pytest tests/acceptance/test_m3_2.py` — 10 passed; `pnpm --filter web test` — 82 passed (39 new: merge, resolution, cache purge, refusal taxonomy); `offline_conflict.spec.ts` 6 + `offline_conflict_phone.spec.ts` 1 (both projects). |
 | M3.5 | **machine half done / human half pending** | `alpha_recovery.spec.ts` — 1 passed (two contexts: laptop + Pixel 7, own storage each; offline edit → conflict → merge → graph agreement → isolation → cancellation). `infra/ci/verify.sh` — CI OK, 53 journeys; 138 Python acceptance. Requires a human session before the ticket closes; see `docs/releases/alpha.md` and `evals/usability/alpha_script.md`. **Nothing in the register's PASS state covers the usability clause.** |
+| M4.1 | done | `pytest tests/acceptance/test_m4_1.py` — 11 passed (3 consecutive runs); acceptance suite 149 passed; `generate.py --check` clean; `verify.sh` prints CI OK, 53 journeys. Migration is `006_source_lifecycle.sql`, not the handbook's `004_sources.sql` (004 and 005 were already applied). |
 | Host guard | done | `pytest tests/acceptance/test_host_windowless.py` — 3 passed |
 | Web reducer | done | `pnpm --filter web test` — 8 passed |
 
@@ -99,6 +100,32 @@ digest; a wrong source version or an unknown passage is rejected at the write
 boundary; restricting rights turns existing citations into visible `unavailable`
 rather than wrong ones; a tampered passage fails mechanically; a second notebook
 cannot read the passage or find it by search.
+
+## M4.1 — versioned sources and passage anchors
+
+Artifact: `storage/migrations/006_source_lifecycle.sql`,
+`packages/contracts/source.schema.json`, `research/{sources,evidence}.py`,
+`tests/acceptance/test_m4_1.py`.
+
+The handbook named `004_sources.sql`; 004 (`runs_created_seq`) and 005
+(`object_placements`) were already applied, so the migration is 006 and no
+existing number was touched.
+
+Proved: re-importing identical bytes returns the same revision, leaves one row and
+keeps its `captured_at`; changed bytes create revision 2 with its **own** passage
+ids (before this, revision 2 inherited revision 1's ids, `ON CONFLICT DO NOTHING`
+discarded every anchor, and the new revision was stored with no citable passage at
+all). A claim pinned at revision 1 still resolves its exact original quote after
+revision 2 supersedes it, with `lifecycle=superseded` and `superseded_by=2`
+reported on the source. Revoked rights and deletion produce typed refusals
+(`rights_revoked`, `source_deleted`) with no quote and no provenance leak; an
+`unavailable` origin still displays the capture for an existing claim but refuses
+to admit a **new** citation to it. A second workspace cannot enumerate sources,
+search, or open a passage id (and regains exactly that much when `notebook_access`
+is granted, and loses it when access is revoked). Export carries the lifecycle, and
+an archive written before 006 still imports with supersession re-derived. The JSON
+Schema artifact validates a real database document and its lifecycle enum is
+compared with the enum PostgreSQL enforces.
 
 ## M2.4 — expand and challenge
 

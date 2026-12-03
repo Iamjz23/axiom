@@ -28,6 +28,7 @@ class SearchHit:
     matched_terms: list[str]
     rights: str
     synthetic: bool
+    lifecycle: str = "active"
 
 
 def search_passages(
@@ -44,11 +45,18 @@ def search_passages(
         raise invalid_operation("a search needs a query")
     if limit < 1 or limit > 30:
         raise invalid_operation("limit must be between 1 and 30")
+    # Retrieval answers "what does this notebook currently say". A superseded
+    # revision is still stored and still citable by an old claim, but returning it
+    # beside its replacement would show the same fact twice with different words.
+    # A historical (as-of) query is the one case that asks for the older lane.
+    # `unavailable` is kept: we still hold the capture, and hiding it would make a
+    # source we can read look absent instead of flagged.
+    current_only = as_of_revision is None
     rows = conn.execute(
         """
         WITH scoped AS (
             SELECT p.passage_id, p.source_id, p.source_revision, p.body, p.locator,
-                   v.title, v.rights, v.synthetic,
+                   v.title, v.rights, v.synthetic, v.lifecycle,
                    ts_rank_cd(p.search_vector,
                               websearch_to_tsquery('english', %(query)s)) AS rank,
                    p.search_vector @@ websearch_to_tsquery('english', %(query)s) AS hit
@@ -61,13 +69,16 @@ def search_passages(
               AND p.deleted_at IS NULL
               AND v.deleted_at IS NULL AND s.deleted_at IS NULL
               AND v.rights <> 'restricted'
+              AND (NOT %(current_only)s
+                   OR v.lifecycle IN ('active', 'unavailable'))
         )
         SELECT * FROM scoped
         WHERE hit
         ORDER BY rank DESC, passage_id
         LIMIT %(limit)s
         """,
-        {"notebook": notebook_id, "query": query, "limit": limit},
+        {"notebook": notebook_id, "query": query, "limit": limit,
+         "current_only": current_only},
     ).fetchall()
     hits: list[SearchHit] = []
     for row in rows:
@@ -82,6 +93,7 @@ def search_passages(
             source_revision=row["source_revision"], title=row["title"],
             quote=row["body"], locator=row["locator"], rank=float(row["rank"]),
             matched_terms=terms, rights=row["rights"], synthetic=row["synthetic"],
+            lifecycle=row["lifecycle"],
         ))
     return hits
 

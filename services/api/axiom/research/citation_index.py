@@ -24,6 +24,7 @@ JOIN sources s ON s.notebook_id = p.notebook_id AND s.source_id = p.source_id
 WHERE p.notebook_id = %s
   AND p.deleted_at IS NULL AND v.deleted_at IS NULL AND s.deleted_at IS NULL
   AND v.rights <> 'restricted'
+  AND v.lifecycle = 'active'
 """
 
 

@@ -1,0 +1,198 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.local/contracts/source.schema.json",
+  "title": "AXIOM versioned source, revision and passage",
+  "description": "The persisted shape of a source identity, its immutable revisions and the exact passage anchors inside them. This is a storage-level contract: the API's response bodies are projections of it, and `services/api/tests/acceptance/test_m4_1.py` validates real rows against it and compares the lifecycle enum with the constraint PostgreSQL actually enforces. `status` is derived, never written: `deleted` wins over the stored lifecycle because deliberate removal is the strongest fact about a revision.",
+  "x-axiom-schema-version": 1,
+  "type": "object",
+  "properties": {
+    "identity": { "$ref": "#/$defs/SourceIdentity" },
+    "revisions": {
+      "type": "array",
+      "description": "Every revision ever captured, oldest first; none is ever rewritten.",
+      "items": { "$ref": "#/$defs/SourceRevision" }
+    },
+    "passages": {
+      "type": "array",
+      "description": "Exact character spans, each belonging to exactly one revision.",
+      "items": { "$ref": "#/$defs/Passage" }
+    }
+  },
+  "required": ["identity", "revisions", "passages"],
+  "additionalProperties": false,
+  "$defs": {
+    "LifecycleState": {
+      "type": "string",
+      "description": "active: nothing has happened to this revision. superseded: a later revision of the same source exists and `superseded_by` names it. unavailable: the capture is intact but the original cannot currently be reached. deleted: removed on purpose.",
+      "enum": ["active", "superseded", "unavailable", "deleted"]
+    },
+    "RightsClass": {
+      "type": "string",
+      "description": "Only the three permitted classes may reach a citation; `restricted` is stored but never displayed.",
+      "enum": [
+        "permitted_synthetic",
+        "permitted_original",
+        "permitted_reference",
+        "restricted"
+      ]
+    },
+    "Locator": {
+      "type": "object",
+      "description": "Human-addressable position of the span (for example a line range), kept beside the character offsets so a reader can find the words in the original.",
+      "properties": {
+        "kind": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "first": { "type": "integer", "minimum": 0 },
+        "last": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["kind"],
+      "additionalProperties": false
+    },
+    "SourceIdentity": {
+      "type": "object",
+      "description": "A source is an identity, not a body: it survives every revision and is tombstoned once when removed.",
+      "properties": {
+        "notebook_id": { "type": "string", "format": "uuid" },
+        "source_id": { "type": "string", "format": "uuid" },
+        "created_at": { "type": "string", "format": "date-time" },
+        "deleted_at": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "description": "Set once, on deliberate removal; never cleared by a re-import."
+        }
+      },
+      "required": ["notebook_id", "source_id", "created_at", "deleted_at"],
+      "additionalProperties": false
+    },
+    "SourceRevision": {
+      "type": "object",
+      "description": "One immutable capture. Identical bytes collapse onto the existing revision (UNIQUE notebook_id, digest); changed bytes create the next revision and supersede the previous one.",
+      "properties": {
+        "notebook_id": { "type": "string", "format": "uuid" },
+        "source_id": { "type": "string", "format": "uuid" },
+        "source_revision": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 500 },
+        "origin": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "Where the bytes came from: absolute URL, publisher, file name or interview."
+        },
+        "author": {
+          "type": ["string", "null"],
+          "maxLength": 500,
+          "description": "Null when the origin does not name one; never guessed."
+        },
+        "digest": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Content hash of `body`; the identity rule for a revision."
+        },
+        "rights": { "$ref": "#/$defs/RightsClass" },
+        "jurisdiction": { "type": ["string", "null"], "maxLength": 200 },
+        "scope": {
+          "type": "object",
+          "description": "Workspace scope the capture belongs to; at minimum whether it is synthetic.",
+          "properties": { "synthetic": { "type": "boolean" } },
+          "additionalProperties": true
+        },
+        "blob_key": {
+          "type": ["string", "null"],
+          "maxLength": 500,
+          "description": "Object-store key of the original bytes, when one was retained."
+        },
+        "body": {
+          "type": ["string", "null"],
+          "description": "The captured text. Null only when the bytes were withheld (restricted or deleted); passage offsets are then unverifiable and their rows are withheld too."
+        },
+        "synthetic": { "type": "boolean" },
+        "published_at": { "type": ["string", "null"], "format": "date-time" },
+        "captured_at": { "type": "string", "format": "date-time" },
+        "deleted_at": { "type": ["string", "null"], "format": "date-time" },
+        "lifecycle": {
+          "type": "string",
+          "enum": ["active", "superseded", "unavailable"]
+        },
+        "lifecycle_reason": {
+          "type": ["string", "null"],
+          "maxLength": 2000,
+          "description": "Why the state changed, in the operator's words. Required by the resolver whenever lifecycle leaves `active`."
+        },
+        "lifecycle_changed_at": { "type": "string", "format": "date-time" },
+        "superseded_by": {
+          "type": ["integer", "null"],
+          "minimum": 2,
+          "description": "The later revision that replaced this one. Present exactly when lifecycle is `superseded`, and always greater than source_revision."
+        },
+        "status": { "$ref": "#/$defs/LifecycleState" }
+      },
+      "required": [
+        "notebook_id",
+        "source_id",
+        "source_revision",
+        "title",
+        "origin",
+        "author",
+        "digest",
+        "rights",
+        "jurisdiction",
+        "scope",
+        "blob_key",
+        "body",
+        "synthetic",
+        "published_at",
+        "captured_at",
+        "deleted_at",
+        "lifecycle",
+        "lifecycle_reason",
+        "lifecycle_changed_at",
+        "superseded_by",
+        "status"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "description": "`active` means no successor has been recorded yet; every other state may name one.",
+          "if": { "properties": { "lifecycle": { "const": "active" } }, "required": ["lifecycle"] },
+          "then": { "properties": { "superseded_by": { "type": "null" } } }
+        },
+        {
+          "description": "A superseded revision always names its successor.",
+          "if": { "properties": { "lifecycle": { "const": "superseded" } }, "required": ["lifecycle"] },
+          "then": { "required": ["superseded_by"], "properties": { "superseded_by": { "type": "integer" } } }
+        },
+        {
+          "description": "A deleted revision is `deleted` whatever its stored lifecycle said.",
+          "if": { "properties": { "deleted_at": { "type": "string" } }, "required": ["deleted_at"] },
+          "then": { "properties": { "status": { "const": "deleted" } } }
+        }
+      ]
+    },
+    "Passage": {
+      "type": "object",
+      "description": "A quote is a character range inside one immutable revision and is re-checked mechanically: body[char_start:char_end] must equal `body`.",
+      "properties": {
+        "notebook_id": { "type": "string", "format": "uuid" },
+        "passage_id": { "type": "string", "format": "uuid" },
+        "source_id": { "type": "string", "format": "uuid" },
+        "source_revision": { "type": "integer", "minimum": 1, "maximum": 9007199254740991 },
+        "locator": { "$ref": "#/$defs/Locator" },
+        "char_start": { "type": "integer", "minimum": 0 },
+        "char_end": { "type": "integer", "minimum": 1 },
+        "body": { "type": "string", "minLength": 1 },
+        "deleted_at": { "type": ["string", "null"], "format": "date-time" }
+      },
+      "required": [
+        "notebook_id",
+        "passage_id",
+        "source_id",
+        "source_revision",
+        "locator",
+        "char_start",
+        "char_end",
+        "body",
+        "deleted_at"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

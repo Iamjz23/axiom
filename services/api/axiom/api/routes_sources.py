@@ -28,13 +28,21 @@ def _uuid(raw: str) -> UUID:
 
 @router.get("/sources")
 def list_sources(notebook_id: str, principal: PrincipalDep, ctx: Context):
+    """The current revision of every source this notebook can read.
+
+    Deleted sources are absent (they are gone, not merely old). A source whose
+    latest revision is superseded still has a newer one and reports that newer one,
+    with `status` saying whether it is currently readable.
+    """
     nid = _notebook_uuid(notebook_id)
     with ctx.db.connection() as conn:
         require_notebook(conn, nid, principal)
         rows = conn.execute(
             """SELECT DISTINCT ON (v.source_id)
-                      v.source_id, v.source_revision, v.title, v.origin, v.rights,
-                      v.synthetic, v.jurisdiction, v.digest, v.captured_at,
+                      v.source_id, v.source_revision, v.title, v.origin, v.author,
+                      v.rights, v.synthetic, v.jurisdiction, v.digest, v.captured_at,
+                      v.published_at, v.lifecycle, v.lifecycle_reason, v.status,
+                      v.superseded_by,
                       (SELECT count(*) FROM passages p
                         WHERE p.notebook_id = v.notebook_id AND p.source_id = v.source_id
                           AND p.source_revision = v.source_revision
@@ -51,12 +59,18 @@ def list_sources(notebook_id: str, principal: PrincipalDep, ctx: Context):
         "revision": r["source_revision"],
         "title": r["title"],
         "origin": r["origin"],
+        "author": r["author"],
         "rights": r["rights"],
         "synthetic": r["synthetic"],
         "jurisdiction": r["jurisdiction"],
         "digest": r["digest"],
         "passage_count": r["passage_count"],
         "captured_at": r["captured_at"].isoformat().replace("+00:00", "Z"),
+        "published_at": (r["published_at"].isoformat().replace("+00:00", "Z")
+                         if r["published_at"] else None),
+        "status": r["status"],
+        "lifecycle_reason": r["lifecycle_reason"],
+        "superseded_by": r["superseded_by"],
     } for r in rows]}
 
 
@@ -72,7 +86,7 @@ def search(notebook_id: str, principal: PrincipalDep, ctx: Context,
         {"passage_id": h.passage_id, "source_id": h.source_id,
          "source_revision": h.source_revision, "title": h.title, "quote": h.quote,
          "locator": h.locator, "matched_terms": h.matched_terms,
-         "rights": h.rights, "synthetic": h.synthetic}
+         "rights": h.rights, "synthetic": h.synthetic, "lifecycle": h.lifecycle}
         for h in hits
     ], "omitted": 0}
 
@@ -80,6 +94,12 @@ def search(notebook_id: str, principal: PrincipalDep, ctx: Context,
 @router.get("/passages/{passage_id}")
 def get_passage(notebook_id: str, passage_id: str, principal: PrincipalDep,
                 ctx: Context):
+    """Open one passage by id, at the exact revision its citation names.
+
+    A superseded revision still opens — a claim pinned to it must be checkable —
+    but a refusal says which condition stopped it: `rights_revoked`,
+    `source_unavailable` or `source_deleted`.
+    """
     nid = _notebook_uuid(notebook_id)
     with ctx.db.connection() as conn:
         require_notebook(conn, nid, principal)
@@ -97,10 +117,17 @@ def get_passage(notebook_id: str, passage_id: str, principal: PrincipalDep,
             "revision": passage["source_revision"],
             "title": passage["title"],
             "origin": passage["origin"],
+            "author": passage["author"],
             "rights": passage["rights"],
             "synthetic": passage["synthetic"],
             "jurisdiction": passage["jurisdiction"],
             "digest": passage["digest"],
+            "published_at": (passage["published_at"].isoformat().replace("+00:00", "Z")
+                             if passage["published_at"] else None),
+            "captured_at": passage["captured_at"].isoformat().replace("+00:00", "Z"),
+            "lifecycle": passage["lifecycle"],
+            "superseded_by": passage["superseded_by"],
+            "lifecycle_reason": passage["lifecycle_reason"],
         },
     }
 

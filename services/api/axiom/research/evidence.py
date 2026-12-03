@@ -13,7 +13,7 @@ from uuid import UUID
 from psycopg import Connection
 
 from ..domain.errors import invalid_operation, not_found
-from .sources import resolve_passage, verify_citation
+from .sources import passage_refusal, resolve_passage, verify_citation
 
 
 def validate_citations(conn: Connection, *, notebook_id: UUID,
@@ -33,7 +33,15 @@ def validate_citations(conn: Connection, *, notebook_id: UUID,
 
 def claim_evidence_view(conn: Connection, *, notebook_id: UUID, branch_id: UUID,
                         node_id: UUID, revision: int | None = None) -> dict[str, Any]:
-    """Claim text plus every exact passage it links to, with both stances kept."""
+    """Claim text plus every exact passage it links to, with both stances kept.
+
+    A claim pinned at an old revision must show the words it was pinned to, so a
+    superseded revision still resolves: the quote is read from the immutable
+    version the citation names, never from "the current text of that source". What
+    can stop it is current access — revoked rights, a deletion, or an origin we
+    can no longer reach — and each refusal is reported with its own code instead of
+    one anonymous "unavailable".
+    """
     node = conn.execute(
         """SELECT node_id, branch_id, revision, data, epistemic_status
            FROM (
@@ -52,21 +60,33 @@ def claim_evidence_view(conn: Connection, *, notebook_id: UUID, branch_id: UUID,
         raise not_found()
     data = node["data"]
     resolved = []
+    linkable: list[tuple[UUID, str]] = []
     for citation in data.get("citations") or []:
-        try:
-            passage = resolve_passage(conn, notebook_id=notebook_id,
-                                      passage_id=UUID(citation["passage_id"]))
-        except Exception:
-            resolved.append({
-                "passage_id": citation["passage_id"],
-                "stance": citation["stance"],
-                "status": "unavailable",
-                "quote": None,
-            })
-            continue
-        resolved.append({
-            "passage_id": str(passage["passage_id"]),
+        entry: dict[str, Any] = {
+            "passage_id": citation["passage_id"],
             "stance": citation["stance"],
+        }
+        try:
+            pid = UUID(str(citation["passage_id"]))
+        except ValueError:
+            reason = "unknown_passage"
+        else:
+            reason = passage_refusal(conn, notebook_id=notebook_id, passage_id=pid)
+        if reason is not None:
+            # Ask why *before* handing the id to the resolver: the reason is a
+            # domain fact, not a substring of an error message.
+            entry.update({
+                "status": "unavailable",
+                "reason": reason,
+                "quote": None,
+                "explanation": _explain_reason(reason),
+            })
+            resolved.append(entry)
+            continue
+        passage = resolve_passage(conn, notebook_id=notebook_id, passage_id=pid)
+        linkable.append((pid, citation["stance"]))
+        entry.update({
+            "passage_id": str(passage["passage_id"]),
             "status": "resolved",
             "quote": passage["body"],
             "locator": passage["locator"],
@@ -79,17 +99,26 @@ def claim_evidence_view(conn: Connection, *, notebook_id: UUID, branch_id: UUID,
                 "synthetic": passage["synthetic"],
                 "jurisdiction": passage["jurisdiction"],
                 "digest": passage["digest"],
+                "lifecycle": passage["lifecycle"],
+                "superseded_by": passage["superseded_by"],
+                "lifecycle_reason": passage["lifecycle_reason"],
             },
         })
+        if passage["lifecycle"] == "unavailable":
+            # The words are the ones we captured and the digest still matches, so
+            # they are shown — but not as currently verifiable, and no new citation
+            # to them will be admitted.
+            entry["warning"] = "source_unavailable"
+            entry["explanation"] = _explain_reason("source_unavailable")
+        resolved.append(entry)
     # Store/compare evidence links for each revision so a later change is visible.
-    for citation in data.get("citations") or []:
+    for pid, stance in linkable:
         conn.execute(
             """INSERT INTO claim_evidence
                  (notebook_id, branch_id, claim_id, claim_revision, passage_id, stance)
                VALUES (%s, %s, %s, %s, %s, %s)
                ON CONFLICT DO NOTHING""",
-            (notebook_id, branch_id, node_id, node["revision"],
-             UUID(citation["passage_id"]), citation["stance"]),
+            (notebook_id, branch_id, node_id, node["revision"], pid, stance),
         )
     return {
         "target": {
@@ -110,21 +139,40 @@ def claim_evidence_view(conn: Connection, *, notebook_id: UUID, branch_id: UUID,
     }
 
 
+def _explain_reason(reason: str) -> str:
+    return {
+        "rights_revoked": "rights for this source no longer permit display",
+        "source_deleted": "the source was deleted from this notebook",
+        "source_unavailable": "the original cannot currently be reached; the capture "
+                              "must be re-verified before this quote is shown again",
+        "passage_deleted": "the passage was deleted",
+        "unknown_passage": "this citation names no passage in this notebook",
+    }.get(reason, "unavailable")
+
+
 def explain_absence(conn: Connection, *, notebook_id: UUID, passage_id: str) -> str:
-    """Say why a passage cannot be shown, without leaking its content."""
+    """Say why a passage cannot be shown, without leaking its content.
+
+    A thin wrapper so the route and the evidence view cannot drift into two
+    different vocabularies for the same refusal.
+    """
+    try:
+        pid = UUID(str(passage_id))
+    except ValueError:
+        return "unknown_passage"
+    reason = passage_refusal(conn, notebook_id=notebook_id, passage_id=pid)
+    if reason is not None:
+        return reason
+    # The passage is readable by every access rule, so the only remaining way the
+    # resolver refuses is the mechanical offset check.
     row = conn.execute(
-        """SELECT p.deleted_at, v.rights, v.deleted_at AS vdel, s.deleted_at AS sdel
-           FROM passages p
-           JOIN source_versions v ON v.notebook_id = p.notebook_id
-             AND v.source_id = p.source_id AND v.source_revision = p.source_revision
-           JOIN sources s ON s.notebook_id = p.notebook_id AND s.source_id = p.source_id
-           WHERE p.notebook_id = %s AND p.passage_id::text = %s""",
-        (notebook_id, passage_id),
+        """SELECT p.body, p.char_start, p.char_end, v.body AS source_body
+           FROM passages p JOIN source_versions v
+             ON v.notebook_id = p.notebook_id AND v.source_id = p.source_id
+            AND v.source_revision = p.source_revision
+           WHERE p.notebook_id = %s AND p.passage_id = %s""",
+        (notebook_id, pid),
     ).fetchone()
-    if row is None:
-        return "unknown passage"
-    if row["deleted_at"] or row["vdel"] or row["sdel"]:
-        return "source withdrawn"
-    if row["rights"] == "restricted":
-        return "rights do not permit display"
+    if row is not None and row["source_body"][row["char_start"]:row["char_end"]] != row["body"]:
+        return "anchor_drift"
     return "unavailable"
