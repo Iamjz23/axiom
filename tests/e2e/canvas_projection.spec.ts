@@ -95,21 +95,46 @@ test("drag and pin survive a reload with identity, parent and outline order inta
   await page.getByRole("button", { name: "Pin in place" }).click();
   await expect(page.getByRole("button", { name: "Unpin" })).toBeVisible();
 
-  // Pin is a server-side layout row: it must be there before the reload.
+  const layoutBeforeDrag = (Object.values(
+    (await snapshot(page, id)).layouts ?? {},
+  ) as Array<{ node_id: string; x: number; y: number }>)
+    .find((r) => r.node_id === node.node_id)!;
+
+  // Actually DRAG the object, which the gate names ("pin and drag it"). Without a
+  // real drag the stored coordinates only ever came from the layout pass, so a
+  // broken drag-persist path would still pass.
+  const box = (await canvasNode.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2 + 40, { steps: 14 });
+  await page.mouse.up();
+
+  // Pin is a server-side layout row: it must be there before the reload, and its
+  // coordinate must be the one the drag produced rather than the layout default.
   await expect
     .poll(async () => {
       const b = await snapshot(page, id);
       const rows = Object.values(b.layouts ?? {}) as Array<{
         node_id: string; pinned: boolean; x: number; y: number;
       }>;
-      return rows.find((r) => r.node_id === node.node_id)?.pinned ?? false;
-    }, { timeout: 15_000 })
+      const row = rows.find((r) => r.node_id === node.node_id);
+      return row ? row.pinned : false;
+    }, { timeout: 20_000 })
     .toBe(true);
 
-  const pinnedRow = (Object.values(
+  // Let the drag's own write settle, then record where the user put it. The drag must
+  // have CHANGED the coordinate: if it did not, this test would pass on a canvas that
+  // never persisted a gesture.
+  await page.waitForTimeout(700);
+  const afterDrag = (Object.values(
     (await snapshot(page, id)).layouts ?? {},
   ) as Array<{ node_id: string; pinned: boolean; x: number; y: number }>)
     .find((r) => r.node_id === node.node_id)!;
+  expect(
+    { x: afterDrag.x, y: afterDrag.y },
+    "dragging the object did not change its stored coordinate",
+  ).not.toEqual({ x: layoutBeforeDrag.x, y: layoutBeforeDrag.y });
+  const pinnedRow = afterDrag;
 
   await page.reload();
   await showCanvas(page);
