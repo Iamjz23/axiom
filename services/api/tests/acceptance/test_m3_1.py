@@ -137,8 +137,14 @@ def test_replay_window_normalizes_to_a_fresh_snapshot(owner):
          "patch": {"title": "Completeness check, verified",
                    "body": "Searched for L-9; the portal stores L-09."}},
         node(later, "Evidence gap"),
+        # Insert at the HEAD of the siblings, not the tail. `child` already sits at
+        # order 0 under `root`, so this displaces it to 10 and makes the renumber
+        # loop run. Every move in this seed used `before_node_id=None`, which is
+        # always the last position: the loop never executed, so a writer that
+        # renumbered silently, or never renumbered, both read as green. That is
+        # why the unemitted-renumber defect shipped.
         {"kind": "move_outline", "node_id": later, "expected_revision": 1,
-         "parent_id": root, "before_node_id": None},
+         "parent_id": root, "before_node_id": child},
         {"kind": "connect_nodes", "edge_id": edge, "from_node_id": later,
          "to_node_id": child, "relation": "supports",
          "epistemic_status": "sourced_report"},
@@ -547,21 +553,31 @@ def test_a_snapshot_taken_during_commits_agrees_with_replay(owner, database_url)
 
     def publish() -> None:
         db = Database(database_url).open()
+        # Publish placement as well as content. A snapshot read mid-run must agree
+        # with replay about where every node sits, and the reviewer showed those
+        # two could disagree because placement was not versioned. Creating without
+        # placing leaves the whole placement axis untested under concurrency.
+        previous: str | None = None
         try:
             for index in range(10):
+                fresh = str(uuid4())
                 envelope = C.parse_envelope({
                     "schema_version": 1, "command_id": str(uuid4()),
                     "branch_id": branch_id,
-                    "operations": [{
-                        "kind": "create_node", "node_id": str(uuid4()),
-                        "node_type": "note", "title": f"Racing {index}",
-                        "body": "", "epistemic_status": "unknown",
-                    }],
+                    "operations": [
+                        {"kind": "create_node", "node_id": fresh,
+                         "node_type": "note", "title": f"Racing {index}",
+                         "body": "", "epistemic_status": "unknown"},
+                        {"kind": "move_outline", "node_id": fresh,
+                         "expected_revision": 1, "parent_id": None,
+                         "before_node_id": previous},
+                    ],
                 })
                 with db.transaction() as conn:
                     writer.commit_command(conn, notebook_id=UUID(notebook_id),
                                           principal_id=UUID(owner.user_id),
                                           actor_kind="owner", envelope=envelope)
+                previous = fresh
                 time.sleep(0.005)
         except BaseException as exc:  # noqa: BLE001
             failures.append(exc)
@@ -652,3 +668,298 @@ def test_a_snapshot_at_a_sequence_excludes_a_later_run(owner, database_url):
     assert earlier["runs"] == [], "a run committed after the cut leaked into the snapshot"
     fresh = owner.snapshot(notebook_id)
     assert [r["run_id"] for r in fresh["runs"]] == [run_id]
+
+
+# --------------------------------------------------------------------------
+# Review findings on M3.1: the replay equality claim was false on the ordinary
+# drag-reorder, and `at_seq` was not the oracle the docstring said it was. Each
+# test below fails on the M3.1 commit and passes with the fix.
+# --------------------------------------------------------------------------
+
+
+def _node_row(snapshot: dict, branch_id: str, node_id: str) -> dict:
+    branch = next(b for b in snapshot["branches"]
+                  if b["branch"]["branch_id"] == branch_id)
+    return next(n for n in branch["nodes"] if n["node_id"] == node_id)
+
+
+def _graph_edges(snapshot: dict) -> dict[str, dict]:
+    return {e["edge_id"]: e for b in snapshot["branches"] for e in b["edges"]}
+
+
+def test_reordering_siblings_emits_the_displaced_rows_and_replay_agrees(owner):
+    """[P0] A drag-reorder renumbers siblings; those rows must be changes.
+
+    The move inserts at the HEAD, so the renumber loop runs. M3.1 renumbered the
+    displaced siblings with a bare `UPDATE object_heads`, emitting nothing: the
+    database read (0,10,20) while the replaying client still held (0,10,1). Both
+    `childrenOf` and the outline sort by `outline_order`, so that is a notebook
+    that renders in the wrong order until a full snapshot — on the commonest edit
+    there is.
+    """
+    created = owner.create_notebook("Sibling reorder")
+    notebook_id, branch_id = _ids(created)
+    a, b, c = str(uuid4()), str(uuid4()), str(uuid4())
+    status, body = owner.command(notebook_id, branch_id,
+                                 [node(a, "Gather"), node(b, "Assess"), node(c, "Decide")])
+    assert status == 200, body
+    base = owner.snapshot(notebook_id)
+    assert [(_node_row(base, branch_id, n)["outline_order"]) for n in (a, b, c)] == [0, 1, 2]
+
+    # Move the tail to the front. Under M3.1 a renumbers 0 -> 10 and b 1 -> 20 by
+    # silent UPDATE, so only c's event is emitted and the replaying client keeps
+    # a=0, b=1, c=0 — three nodes in an order the server does not have.
+    status, body = owner.command(notebook_id, branch_id, [{
+        "kind": "move_outline", "node_id": c, "expected_revision": 1,
+        "parent_id": None, "before_node_id": a,
+    }])
+    assert status == 200, body
+    fresh = owner.snapshot(notebook_id)
+    assert fresh["seq"] == base["seq"] + 1, "a reorder is one commit"
+
+    # The database renumbered the displaced rows; without this the test would
+    # pass vacuously against a writer that never renumbered at all.
+    assert _node_row(fresh, branch_id, a)["outline_order"] == 10
+    assert _node_row(fresh, branch_id, b)["outline_order"] == 20
+    assert _node_row(fresh, branch_id, c)["outline_order"] == 0
+    branch = next(br for br in fresh["branches"] if br["branch"]["branch_id"] == branch_id)
+    assert [n["node_id"] for n in branch["nodes"] if n.get("parent_id") is None] == [c, a, b]
+
+    frames = _events(owner, notebook_id, base["seq"])["events"]
+    assert len(frames) == 1, frames
+    model = replay.ClientGraph(base)
+    plan = model.apply_all(frames)
+    assert plan["applied"] == 1 and plan["stop"] is None, plan
+    assert_same_graph(model.normalized(), normalize_snapshot(fresh))
+    emitted = {change["value"]["node_id"]
+               for change in frames[0]["changes"] if change["kind"] == "node_upsert"}
+    assert emitted == {a, b, c}, (
+        "a reorder must emit every sibling whose order changed, not only the moved "
+        f"node; emitted {sorted(emitted)} of {{{a}, {b}, {c}}}")
+
+    # Named explicitly: the normalized diff above also catches it, but the field
+    # that lies is what a reader needs to see.
+    replayed = model.branches[branch_id]["nodes"]
+    assert replayed[a]["outline_order"] == 10, (
+        f"the client kept outline_order {replayed[a].get('outline_order')!r} for "
+        f"{a}; the snapshot says 10, so the outline renders in the wrong order")
+    assert replayed[b]["outline_order"] == 20
+    assert replayed[c]["outline_order"] == 0
+
+
+def test_a_snapshot_cut_between_a_delete_and_its_undo_reports_the_delete(owner, database_url):
+    """[P1] Remove at seq N, undo the removal at N+1: a cut at N must not have it.
+
+    M3.1 encoded one transition, `tombstoned = false OR updated_seq > at`, which
+    cannot express "deleted then restored": after the undo the head is
+    `tombstoned = false` with a later `updated_seq`, so a cut at the delete's own
+    sequence returned an object that was deleted there.
+    """
+    created = owner.create_notebook("Delete then restore")
+    notebook_id, branch_id = _ids(created)
+    left, right, edge = str(uuid4()), str(uuid4()), str(uuid4())
+    status, body = owner.command(notebook_id, branch_id, [
+        node(left, "Payer"), node(right, "Payee"),
+        {"kind": "connect_nodes", "edge_id": edge, "from_node_id": left,
+         "to_node_id": right, "relation": "depends_on",
+         "epistemic_status": "unknown"},
+    ])
+    assert status == 200, body
+    alive = owner.snapshot(notebook_id)["seq"]
+
+    status, body = owner.command(notebook_id, branch_id, [{
+        "kind": "remove_edge", "edge_id": edge, "expected_revision": 1,
+    }])
+    assert status == 200, body
+    removal_command = body["command_id"]
+    deleted_at = owner.snapshot(notebook_id)["seq"]
+    assert edge not in _graph_edges(owner.snapshot(notebook_id)), "the removal did not land"
+
+    # Restore: undo the removal. Undo is a compensating revision, not a rewind.
+    status, body = owner.command(notebook_id, branch_id, [{
+        "kind": "undo_command", "target_command_id": removal_command,
+    }])
+    assert status == 200, body
+    restored_at = owner.snapshot(notebook_id)["seq"]
+    assert restored_at > deleted_at
+    assert edge in _graph_edges(owner.snapshot(notebook_id)), (
+        "the undo of the removal did not restore the edge")
+
+    with Database(database_url).connection() as conn:
+        before_delete = build_snapshot(conn, UUID(notebook_id), at_seq=alive)
+        at_delete = build_snapshot(conn, UUID(notebook_id), at_seq=deleted_at)
+        at_restore = build_snapshot(conn, UUID(notebook_id), at_seq=restored_at)
+    assert edge in _graph_edges(before_delete)
+    assert edge not in _graph_edges(at_delete), (
+        "a snapshot cut at the removal's own sequence returned an object deleted "
+        "there: the later undo made the head look live, and the cut read the head")
+    assert edge in _graph_edges(at_restore)
+
+
+def test_a_snapshot_at_a_sequence_reports_the_placement_of_that_sequence(owner, database_url):
+    """[P1] `at_seq` must not report today's parent, nor today's outline order."""
+    created = owner.create_notebook("Placement history")
+    notebook_id, branch_id = _ids(created)
+    root, sibling, nested = str(uuid4()), str(uuid4()), str(uuid4())
+    status, body = owner.command(notebook_id, branch_id,
+                                 [node(root, "Root"), node(sibling, "Sibling")])
+    assert status == 200, body
+    status, body = owner.command(notebook_id, branch_id, [node(nested, "Nested")])
+    assert status == 200, body
+    # Nest it under `sibling`: at the cut, `nested` is a child in the outline.
+    status, body = owner.command(notebook_id, branch_id, [{
+        "kind": "move_outline", "node_id": nested, "expected_revision": 1,
+        "parent_id": sibling, "before_node_id": None,
+    }])
+    assert status == 200, body
+    cut = owner.snapshot(notebook_id)["seq"]
+    at_cut_live = _node_row(owner.snapshot(notebook_id), branch_id, nested)
+    assert at_cut_live["parent_id"] == sibling and at_cut_live["outline_order"] == 0
+
+    # Now change placement only, after the cut: pull `nested` out to the tail of
+    # the roots. That renumbers `sibling` from 1 to 10 and leaves `nested` last.
+    status, body = owner.command(notebook_id, branch_id, [{
+        "kind": "move_outline", "node_id": nested, "expected_revision": 2,
+        "parent_id": None, "before_node_id": None,
+    }])
+    assert status == 200, body
+    now = _node_row(owner.snapshot(notebook_id), branch_id, nested)
+    assert now.get("parent_id") is None and now["outline_order"] == 20
+    assert _node_row(owner.snapshot(notebook_id), branch_id, sibling)["outline_order"] == 10
+
+    with Database(database_url).connection() as conn:
+        earlier = build_snapshot(conn, UUID(notebook_id), at_seq=cut)
+    at_cut = _node_row(earlier, branch_id, nested)
+    assert at_cut.get("parent_id") == sibling, (
+        f"a snapshot cut at seq {cut} reported parent {at_cut.get('parent_id')!r} "
+        f"for a node nested under {sibling} there: that is the parent it has now, "
+        "not the one it had then")
+    assert at_cut["outline_order"] == 0, (
+        f"the cut reported outline_order {at_cut['outline_order']!r}; it was 0 at "
+        f"seq {cut} and only became {now['outline_order']} afterwards")
+    # The sibling's order is historical too: it was renumbered after the cut.
+    assert _node_row(earlier, branch_id, sibling)["outline_order"] == 1
+    assert _node_row(earlier, branch_id, root)["outline_order"] == 0
+    # `branch_state` sorts the branch by exactly these values, so a cut that
+    # reported today's numbers would render today's order.
+    cut_branch = next(b for b in earlier["branches"]
+                      if b["branch"]["branch_id"] == branch_id)
+    live_branch = next(b for b in owner.snapshot(notebook_id)["branches"]
+                       if b["branch"]["branch_id"] == branch_id)
+    assert sorted(n["outline_order"] for n in cut_branch["nodes"]) == [0, 0, 1], (
+        "the historical branch was sorted by today's outline_order: "
+        f"{[(n['node_id'], n['outline_order']) for n in cut_branch['nodes']]}")
+    assert sorted(n["outline_order"] for n in live_branch["nodes"]) == [0, 10, 20]
+
+
+def test_a_fork_pins_nesting_it_had_at_its_base_sequence(owner):
+    """[P1] Reviewer's case (a): nested at 3, moved to root at 4, forked at 3.
+
+    M3.1 back-filled parent/order from the live head filtered by
+    `updated_seq <= base_seq`. Nesting at 3 then re-rooting at 4 leaves the head at
+    seq 4, so the filter matched nothing and the fork of seq 3 came back with
+    `parent_id = None` for both nodes: the fork rendered flat.
+    """
+    created = owner.create_notebook("Nesting fork")
+    notebook_id, branch_id = _ids(created)
+    parent, child = str(uuid4()), str(uuid4())
+    status, body = owner.command(notebook_id, branch_id,
+                                 [node(parent, "Parent"), node(child, "Child")])
+    assert status == 200, body
+    status, body = owner.command(notebook_id, branch_id, [{
+        "kind": "move_outline", "node_id": child, "expected_revision": 1,
+        "parent_id": parent, "before_node_id": None,
+    }])
+    assert status == 200, body
+    base_seq = owner.snapshot(notebook_id)["seq"]
+    assert _node_row(owner.snapshot(notebook_id), branch_id, child)["parent_id"] == parent
+
+    # After the fork point: put the child back at the root.
+    status, body = owner.command(notebook_id, branch_id, [{
+        "kind": "move_outline", "node_id": child, "expected_revision": 2,
+        "parent_id": None, "before_node_id": None,
+    }])
+    assert status == 200, body
+    assert _node_row(owner.snapshot(notebook_id), branch_id, child).get("parent_id") is None
+
+    new_branch = str(uuid4())
+    status, body = owner.command(notebook_id, branch_id, [{
+        "kind": "fork_branch", "new_branch_id": new_branch,
+        "name": "Still nested", "base_seq": base_seq,
+    }])
+    assert status == 200, body
+
+    snapshot = owner.snapshot(notebook_id)
+    forked = next(b for b in snapshot["branches"]
+                  if b["branch"]["branch_id"] == new_branch)
+    forked_nodes = {n["node_id"]: n for n in forked["nodes"]}
+    assert set(forked_nodes) == {parent, child}, (
+        f"the fork of seq {base_seq} contains {sorted(forked_nodes)}; both nodes "
+        "existed then, so a fork that drops one has lost the placement it was "
+        "pinning")
+    forked_child = forked_nodes[child]
+    assert forked_child.get("parent_id") == parent, (
+        f"the fork of seq {base_seq} reports parent {forked_child.get('parent_id')!r} "
+        f"for a node nested under {parent} at the fork point: the fork renders flat")
+    assert forked_nodes[parent].get("parent_id") is None
+    # The fork's head must record that hierarchy too, not just its snapshot: a
+    # node can only be placed beside `child` inside the fork if `child` is known
+    # there as a child of `parent`. A flat fork cannot express the arrangement it
+    # was created to preserve.
+    added = str(uuid4())
+    status, body = owner.command(notebook_id, new_branch, [
+        node(added, "Added after the fork"),
+        {"kind": "move_outline", "node_id": added, "expected_revision": 1,
+         "parent_id": parent, "before_node_id": child},
+    ])
+    assert status == 200, (
+        "a node could not be placed beside the one nested at the fork point: the "
+        f"fork's own head lost its containment. {body}")
+    # The parent branch keeps its own later placement.
+    assert _node_row(snapshot, branch_id, child).get("parent_id") is None
+
+
+def test_a_fork_does_not_import_placement_written_after_its_base_sequence(owner):
+    """[P1] Reviewer's case (b): created at 2, reordered at 3, forked at 2.
+
+    The fork of seq 2 must show orders 0 and 1, not 10/20 from a reorder at seq 3,
+    and not `None` (which is what M3.1 produced when the head had already moved).
+    """
+    created = owner.create_notebook("Reorder fork")
+    notebook_id, branch_id = _ids(created)
+    a, b = str(uuid4()), str(uuid4())
+    status, body = owner.command(notebook_id, branch_id,
+                                 [node(a, "Alpha"), node(b, "Beta")])
+    assert status == 200, body
+    base_seq = owner.snapshot(notebook_id)["seq"]
+    assert [_node_row(owner.snapshot(notebook_id), branch_id, n)["outline_order"]
+            for n in (a, b)] == [0, 1]
+
+    # After the fork point: swap them. `b` moves to the head, `a` renumbers to 10.
+    status, body = owner.command(notebook_id, branch_id, [{
+        "kind": "move_outline", "node_id": b, "expected_revision": 1,
+        "parent_id": None, "before_node_id": a,
+    }])
+    assert status == 200, body
+    assert [_node_row(owner.snapshot(notebook_id), branch_id, n)["outline_order"]
+            for n in (a, b)] == [10, 0]
+
+    new_branch = str(uuid4())
+    status, body = owner.command(notebook_id, branch_id, [{
+        "kind": "fork_branch", "new_branch_id": new_branch,
+        "name": "Before the swap", "base_seq": base_seq,
+    }])
+    assert status == 200, body
+
+    forked = next(b for b in owner.snapshot(notebook_id)["branches"]
+                  if b["branch"]["branch_id"] == new_branch)
+    forked_nodes = {n["node_id"]: n for n in forked["nodes"]}
+    assert set(forked_nodes) == {a, b}
+    orders = {node_id: forked_nodes[node_id].get("outline_order") for node_id in (a, b)}
+    assert orders == {a: 0, b: 1}, (
+        f"the fork of seq {base_seq} reports outline orders {orders}; they were "
+        "{a: 0, b: 1} then, and the swap to (10, 0) happened after the fork point")
+    # The live branch is unchanged: reading the past did not rewrite the present.
+    live = {node_id: _node_row(owner.snapshot(notebook_id), branch_id, node_id)
+            for node_id in (a, b)}
+    assert [live[a]["outline_order"], live[b]["outline_order"]] == [10, 0]

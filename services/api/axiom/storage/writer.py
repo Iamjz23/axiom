@@ -164,6 +164,10 @@ class BranchState:
             values["parent_id"] = None
         if outline_order is not None:
             values["outline_order"] = outline_order
+        placement_changed = head is None or (
+            head["parent_id"] != values["parent_id"]
+            or head["outline_order"] != values["outline_order"]
+            or head["tombstoned"] != values["tombstoned"])
         self.conn.execute(
             """INSERT INTO object_heads
                  (notebook_id, branch_id, object_id, object_kind, head_revision,
@@ -185,6 +189,56 @@ class BranchState:
             "parent_id": values["parent_id"], "outline_order": values["outline_order"],
             "updated_seq": ctx.seq,
         }
+        if placement_changed:
+            self.record_placement(ctx, object_id, values["parent_id"],
+                                  values["outline_order"], values["tombstoned"])
+
+    def record_placement(self, ctx: WriteContext, object_id: UUID,
+                         parent_id: UUID | None, outline_order: int | None,
+                         tombstoned: bool) -> None:
+        """Append this write's placement, stamped with the sequence that made it.
+
+        `object_heads` answers "where is it now"; a snapshot cut at an earlier
+        sequence and a fork at an earlier sequence both need "where was it then",
+        and the head cannot answer that. Writing the row in the same transaction
+        as the change is what makes the answer exact rather than approximate.
+
+        A write that leaves placement untouched adds no row: the newest earlier
+        row already states the same placement at an earlier sequence, which is
+        the truth for every cut in between. Repeated writes inside one command
+        (create, then move) land on the same sequence and the later one wins,
+        which is what a cut at that sequence should see.
+        """
+        self.conn.execute(
+            """INSERT INTO object_placements
+                 (notebook_id, branch_id, object_id, placement_seq, parent_id,
+                  outline_order, tombstoned)
+               VALUES (%s, %s, %s, %s, %s, %s, %s)
+               ON CONFLICT (notebook_id, branch_id, object_id, placement_seq)
+               DO UPDATE SET parent_id = EXCLUDED.parent_id,
+                             outline_order = EXCLUDED.outline_order,
+                             tombstoned = EXCLUDED.tombstoned""",
+            (self.notebook_id, self.branch_id, object_id, ctx.seq, parent_id,
+             outline_order, tombstoned),
+        )
+
+    def renumber_sibling(self, ctx: WriteContext, sibling: dict[str, Any],
+                         order: int) -> None:
+        """Place one displaced sibling and emit it as a change of its own.
+
+        A drag-reorder renumbers the siblings it displaced, not only the node that
+        moved. Those rows change, so they must go through the same path as every
+        other change: head, placement history, `updated_seq`, and an event the
+        replaying client applies. Writing the head with a bare UPDATE left the
+        client holding pre-reorder orders while the database held new ones, and
+        both `childrenOf` and the outline sort by `outline_order`, so the notebook
+        rendered in the wrong order until a full snapshot.
+        """
+        self.set_head(ctx, sibling["object_id"], "node", sibling["head_revision"],
+                      outline_order=order)
+        version = self.versions.get(sibling["object_id"])
+        if version is not None:
+            _emit(self, ctx, version)
 
 
 def _merge_patch(version: dict[str, Any], patch: C.NodePatch) -> dict[str, Any]:
@@ -408,18 +462,16 @@ def apply_operation(state: BranchState, ctx: WriteContext, op: Any) -> None:
             position = len(siblings)
         else:
             position = next(i for i, s in enumerate(siblings) if s["object_id"] == before_uuid)
-        order = 0
         for index, sibling in enumerate(siblings[:position] + [None] + siblings[position:]):
             if sibling is None:
                 continue
             new_order = index * 10
             if sibling.get("outline_order") != new_order:
-                state.conn.execute(
-                    "UPDATE object_heads SET outline_order = %s WHERE notebook_id = %s "
-                    "AND branch_id = %s AND object_id = %s",
-                    (new_order, state.notebook_id, state.branch_id, sibling["object_id"]),
-                )
-                sibling["outline_order"] = new_order
+                # A displaced sibling changed, so it is a change: same head, same
+                # placement history and same event path as the node that moved.
+                # Silently rewriting the row left every replayed client holding
+                # the pre-reorder order until it fetched a whole new snapshot.
+                state.renumber_sibling(ctx, sibling, new_order)
         new_order = position * 10
         moved = state.write_version(ctx, node_uuid, "node", version["data"],
                                     version["epistemic_status"], "move_outline")
@@ -524,36 +576,73 @@ def _fork(state: BranchState, ctx: WriteContext, op: C.ForkBranch) -> None:
            ORDER BY object_id, revision DESC""",
         (new_branch, state.notebook_id, state.branch_id, base_seq),
     )
+    # Placement is pinned the same way content is: copy the parent's placement
+    # history up to the fork point, so the fork can answer "where was this at
+    # base_seq" instead of inheriting a parent row that has since moved on.
+    state.conn.execute(
+        """INSERT INTO object_placements
+             (notebook_id, branch_id, object_id, placement_seq, parent_id,
+              outline_order, tombstoned)
+           SELECT notebook_id, %s, object_id, placement_seq, parent_id,
+                  outline_order, tombstoned
+           FROM object_placements
+           WHERE notebook_id = %s AND branch_id = %s AND placement_seq <= %s""",
+        (new_branch, state.notebook_id, state.branch_id, base_seq),
+    )
+    # Placement written before migration 005 has no history: its only row is
+    # stamped at the sequence its head last changed. Pin such an object at the
+    # fork point from the earliest row we can attest rather than dropping it from
+    # the fork — losing an object is worse than reporting its first known
+    # placement. Post-migration commits never take this path.
+    state.conn.execute(
+        """INSERT INTO object_placements
+             (notebook_id, branch_id, object_id, placement_seq, parent_id,
+              outline_order, tombstoned)
+           SELECT DISTINCT ON (v.object_id)
+                  %s, %s, v.object_id, %s, e.parent_id, e.outline_order, e.tombstoned
+           FROM object_versions v
+           JOIN LATERAL (
+               SELECT pp.parent_id, pp.outline_order, pp.tombstoned
+               FROM object_placements pp
+               WHERE pp.notebook_id = %s AND pp.branch_id = %s
+                 AND pp.object_id = v.object_id
+               ORDER BY pp.placement_seq LIMIT 1
+           ) e ON true
+           WHERE v.notebook_id = %s AND v.branch_id = %s
+             AND v.committed_seq <= %s
+             AND NOT EXISTS (
+                 SELECT 1 FROM object_placements q
+                 WHERE q.notebook_id = %s AND q.branch_id = %s
+                   AND q.object_id = v.object_id AND q.placement_seq <= %s)
+           ORDER BY v.object_id, v.revision DESC""",
+        (state.notebook_id, new_branch, base_seq, state.notebook_id, state.branch_id,
+         state.notebook_id, new_branch, base_seq, state.notebook_id, new_branch,
+         base_seq),
+    )
+    # The fork's heads are exactly the objects present at the fork point, each
+    # carrying the placement recorded at that sequence. A head is the *current*
+    # row of the fork, not of the parent, so the parent moving a node afterwards
+    # cannot reach into the fork.
     state.conn.execute(
         """INSERT INTO object_heads
              (notebook_id, branch_id, object_id, object_kind, head_revision,
               tombstoned, parent_id, outline_order, updated_seq)
-           SELECT notebook_id, %s, object_id, object_kind, revision,
-                  false, NULL, NULL, committed_seq
-           FROM (SELECT DISTINCT ON (object_id)
-                        notebook_id, object_id, object_kind, revision, committed_seq
-                 FROM object_versions
-                 WHERE notebook_id = %s AND branch_id = %s AND committed_seq <= %s
-                 ORDER BY object_id, revision DESC) pinned""",
-        (new_branch, state.notebook_id, state.branch_id, base_seq),
-    )
-    # Placement and tombstone state live on heads, so carry the parent's
-    # placement as of the fork point rather than today's.
-    state.conn.execute(
-        """UPDATE object_heads h
-           SET parent_id = p.parent_id, outline_order = p.outline_order
-           FROM object_heads p
-           WHERE h.notebook_id = %s AND h.branch_id = %s
-             AND p.notebook_id = h.notebook_id AND p.branch_id = %s
-             AND p.object_id = h.object_id AND p.updated_seq <= %s""",
-        (state.notebook_id, new_branch, state.branch_id, base_seq),
-    )
-    state.conn.execute(
-        """DELETE FROM object_heads h USING object_heads p
-           WHERE h.notebook_id = %s AND h.branch_id = %s
-             AND p.notebook_id = h.notebook_id AND p.branch_id = %s
-             AND p.object_id = h.object_id AND p.updated_seq <= %s AND p.tombstoned""",
-        (state.notebook_id, new_branch, state.branch_id, base_seq),
+           SELECT DISTINCT ON (v.object_id)
+                  %s, %s, v.object_id, v.object_kind, v.revision,
+                  false, p.parent_id, p.outline_order, p.placement_seq
+           FROM object_versions v
+           JOIN LATERAL (
+               SELECT pp.parent_id, pp.outline_order, pp.tombstoned, pp.placement_seq
+               FROM object_placements pp
+               WHERE pp.notebook_id = %s AND pp.branch_id = %s
+                 AND pp.object_id = v.object_id
+                 AND pp.placement_seq <= %s
+               ORDER BY pp.placement_seq DESC LIMIT 1
+           ) p ON true
+           WHERE v.notebook_id = %s AND v.branch_id = %s AND NOT p.tombstoned
+           ORDER BY v.object_id, v.revision DESC""",
+        (state.notebook_id, new_branch, state.notebook_id, new_branch, base_seq,
+         state.notebook_id, new_branch),
     )
     # Carry the device/view placements into the fork.
     #

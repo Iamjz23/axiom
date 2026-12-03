@@ -39,10 +39,19 @@ def build_snapshot(conn: Connection, notebook_id: UUID,
                    at_seq: int | None = None) -> dict[str, Any]:
     """Project the notebook as of `at_seq` (default: the current head).
 
-    Callers serve this inside a repeatable-read transaction. The per-row
-    `committed_seq` / `updated_seq` filters are the second line of defence: an
-    object or branch committed after the chosen sequence is excluded even if the
-    reader's isolation is weaker than it should be.
+    Callers serve this inside a repeatable-read transaction. The per-row filters
+    are the second line of defence: a branch, an object version or a placement
+    row committed after the chosen sequence is excluded even if the reader's
+    isolation is weaker than it should be.
+
+    Every fact this returns is filtered by a sequence, placement included. That
+    is the part that used to be false: content came from `object_versions` under
+    `committed_seq <= at`, but containment, outline order and the tombstone flag
+    were read from `object_heads`, which holds only the present. A cut at an
+    earlier sequence therefore reported a node's *current* parent and sorted the
+    branch by its *current* position. Placement is now versioned in
+    `object_placements` and read under the same predicate, so `at_seq` is an
+    oracle for the whole row rather than for its text alone.
     """
     seq = head_seq(conn, notebook_id) if at_seq is None else int(at_seq)
     branches = conn.execute(

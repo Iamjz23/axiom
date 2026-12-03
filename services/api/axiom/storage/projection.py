@@ -1,8 +1,17 @@
 """Projection helpers: turn stored version rows into wire objects.
 
 A node's live projection at sequence S is the highest revision committed at or
-before S, unless a later tombstone hides it. The same function serves current
-snapshots, historical forks and event changes.
+before S, paired with its placement (containment, outline order, tombstone) as
+of S. The same function serves current snapshots, historical forks and event
+changes.
+
+Content and placement are versioned separately and for different reasons. A
+revision in `object_versions` is content: it carries a revision number a client
+guards its next edit with. Placement moves without a content change (a sibling
+can be renumbered by someone else's drag, a tombstone can be undone), so
+`object_placements` records every placement write with the sequence that made it
+and no revision number. Presence is read from the newest placement row at or
+before the cut — never from the head's current flag, which describes only today.
 """
 
 from __future__ import annotations
@@ -95,17 +104,24 @@ LIVE_AT = """
 SELECT DISTINCT ON (v.object_id)
        v.notebook_id, v.branch_id, v.object_id, v.object_kind, v.revision,
        v.data, v.epistemic_status, v.actor_id, v.actor_kind, v.recorded_at,
-       h.parent_id, h.outline_order, h.tombstoned, h.updated_seq
+       p.parent_id, p.outline_order, p.tombstoned
 FROM object_versions v
-JOIN object_heads h
-  ON h.notebook_id = v.notebook_id AND h.branch_id = v.branch_id
- AND h.object_id = v.object_id
+JOIN (
+    SELECT DISTINCT ON (object_id)
+           notebook_id, branch_id, object_id, parent_id, outline_order, tombstoned
+    FROM object_placements
+    WHERE notebook_id = %(notebook)s AND branch_id = %(branch)s
+      AND placement_seq <= %(at)s
+    ORDER BY object_id, placement_seq DESC
+) p
+  ON p.notebook_id = v.notebook_id AND p.branch_id = v.branch_id
+ AND p.object_id = v.object_id
 WHERE v.notebook_id = %(notebook)s AND v.branch_id = %(branch)s
   AND v.committed_seq <= %(at)s
-  -- A tombstone hides an object only from the sequence it was written at.
-  -- Filtering the current flag alone would erase an object deleted later from
-  -- every historical snapshot and fork cut before its deletion.
-  AND (h.tombstoned = false OR h.updated_seq > %(at)s)
+  -- Presence and placement come from the placement history, not the head: a
+  -- tombstone written after the cut must not hide the object from it, and an
+  -- undo of that tombstone must not resurrect the object before the cut.
+  AND p.tombstoned = false
 ORDER BY v.object_id, v.revision DESC
 """
 
@@ -113,9 +129,8 @@ ORDER BY v.object_id, v.revision DESC
 def live_objects(conn: Connection, notebook_id: UUID, branch_id: UUID,
                  at_seq: int | None = None) -> list[dict[str, Any]]:
     at = at_seq if at_seq is not None else 2**62
-    rows = conn.execute(LIVE_AT, {"notebook": notebook_id, "branch": branch_id,
+    return conn.execute(LIVE_AT, {"notebook": notebook_id, "branch": branch_id,
                                   "at": at}).fetchall()
-    return [r for r in rows if not (r["tombstoned"] and r["updated_seq"] <= at)]
 
 
 def branch_state(conn: Connection, notebook_id: UUID, branch_id: UUID, at_seq: int) -> dict:
