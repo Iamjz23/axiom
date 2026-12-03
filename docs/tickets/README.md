@@ -15,7 +15,8 @@ on this host, not estimates.
 | M1.3 | done | `playwright test tests/e2e/mobile_reader.spec.ts` — 3 passed (phone) |
 | M1.2 | done | `playwright test tests/e2e/manual_outline.spec.ts` — 2 passed (desktop) |
 | M1.5 | done | wave-a: `autosave.spec.ts` 3 + `outbox.spec.ts` 2 + 5 unit suites + `test_m1_5_sync.py` 5 |
-| M1.6 | **partial** | wave-b: `workspace_accessibility.spec.ts` 4 passed, 1 `test.fixme` (focus restore after Close). Contains two fixed defects (unlabelled fields, missing tab stop) and one open defect. |
+| M1.4 | done | `playwright test tests/e2e/canvas_projection.spec.ts` — 4 passed (desktop) |
+| M1.6 | done | `playwright test tests/e2e/workspace_accessibility.spec.ts` — 6 passed, 0 skipped; `workspace_profile.spec.ts` — 2 passed. The earlier `test.fixme` was removed once the real cause (a `?node=` re-select loop, not React timing) was fixed. |
 | M2.1 | done | `pytest tests/acceptance/test_m2_1.py` — 8 passed |
 | M2.2 | done | `pytest tests/acceptance/test_m2_2.py` — 5 passed |
 | M2.3 | done | `pytest tests/acceptance/test_m2_3.py` — 7 passed |
