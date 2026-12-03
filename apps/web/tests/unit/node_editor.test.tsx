@@ -13,6 +13,7 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import { NodeEditor } from "../../src/notebook/node_editor";
+import { createDraftStore } from "../../src/sync/draft_cache";
 import type { BranchModel } from "../../src/sync/model";
 import type { Node } from "../../src/api/generated";
 
@@ -46,6 +47,8 @@ function branchWith(node: Node): BranchModel {
 
 const noop = async () => {};
 const noopEdit = async () => true;
+// A clean store per render: draft persistence must never leak between cases.
+const freshStore = () => createDraftStore(null);
 
 describe("NodeEditor draft safety", () => {
   it("keeps typed text when the same object arrives with a new revision", async () => {
@@ -60,6 +63,7 @@ describe("NodeEditor draft safety", () => {
         onConnect={noop}
         notebookId="nb1"
         userId="u1"
+        draftStore={freshStore()}
       />,
     );
 
@@ -79,6 +83,7 @@ describe("NodeEditor draft safety", () => {
         onConnect={noop}
         notebookId="nb1"
         userId="u1"
+        draftStore={freshStore()}
       />,
     );
 
@@ -102,6 +107,7 @@ describe("NodeEditor draft safety", () => {
         onConnect={noop}
         notebookId="nb1"
         userId="u1"
+        draftStore={freshStore()}
       />,
     );
     await user.click(screen.getByRole("button", { name: "Edit object" }));
@@ -118,6 +124,7 @@ describe("NodeEditor draft safety", () => {
         onConnect={noop}
         notebookId="nb1"
         userId="u1"
+        draftStore={freshStore()}
       />,
     );
     // A different object starts clean and closed.

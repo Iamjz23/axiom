@@ -10,6 +10,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { BranchModel } from "../sync/model";
 import type { Node } from "../api/generated";
+import { drafts, type DraftStore } from "../sync/draft_cache";
 
 const RELATIONS = [
   "depends_on", "causes", "constrains", "pays", "supplies",
@@ -27,10 +28,13 @@ export type NodeEditorProps = {
   /** Needed to key a persisted draft per account; see draft_cache.ts. */
   notebookId: string;
   userId: string;
+  /** Injectable for tests; defaults to the app-wide store. */
+  draftStore?: DraftStore;
 };
 
 export function NodeEditor(props: NodeEditorProps) {
   const { branch, node } = props;
+  const draftStore = props.draftStore ?? drafts;
   const [adding, setAdding] = useState(false);
   const [draftTitle, setDraftTitle] = useState("");
   const [editing, setEditing] = useState(false);
@@ -69,6 +73,36 @@ export function NodeEditor(props: NodeEditorProps) {
     setBody(node?.body ?? "");
     setError(null);
   }, [node?.node_id, node?.title, node?.body]);
+
+  /**
+   * Restore an unsaved draft when an object is selected. A draft nobody can see
+   * is the same as no draft, so the form opens itself when text was recovered —
+   * otherwise a reload would leave the text stranded in storage.
+   */
+  const scope = node
+    ? { userId: props.userId, notebookId: props.notebookId, nodeId: node.node_id }
+    : null;
+  const scopeKey = scope ? `${scope.userId}:${scope.notebookId}:${scope.nodeId}` : "";
+  const restoredFor = useRef<string>("");
+  useEffect(() => {
+    if (!node || !scope || restoredFor.current === scopeKey) return;
+    const draft = draftStore.read(scope);
+    if (draft === null || draft === "" || draft === body) {
+      restoredFor.current = scopeKey;
+      return;
+    }
+    restoredFor.current = scopeKey;
+    setEditing(true);
+    setBody(draft);
+    setError(null);
+  }, [scopeKey, node, scope, body]);
+
+  /** Keep the stored draft current; cleared only when a save is acknowledged. */
+  useEffect(() => {
+    if (!scope) return;
+    if (!editing) return;
+    draftStore.write(scope, body);
+  }, [scope, scopeKey, editing, body]);
 
   // Flag a revision that arrived while typing, so the person is never silently
   // working against text that has already changed underneath them.
@@ -115,8 +149,14 @@ export function NodeEditor(props: NodeEditorProps) {
     setError(null);
     try {
       const ok = await props.onEdit(node.node_id, { title, body });
-      if (ok) setEditing(false);
-      else setError("The object changed elsewhere. Reload and reapply your text.");
+      if (ok) {
+        setEditing(false);
+        // Only an acknowledged commit clears the stored draft. A refusal or a
+        // dropped connection keeps it, because that copy is the only one left.
+        if (scope) draftStore.clear(scope);
+      } else {
+        setError("The object changed elsewhere. Your text is kept — reload and reapply it.");
+      }
     } finally {
       setSaving(false);
     }
