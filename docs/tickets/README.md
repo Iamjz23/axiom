@@ -25,6 +25,7 @@ on this host, not estimates.
 | M2.6 | done (replay) / **blocked** (hosted) | `accounting_journey.spec.ts` 4 passed; `blueprint_profile.spec.ts` 1; `fork_branch.spec.ts` 1; `run_cancel.spec.ts` 1. Hosted smoke exits 2 BLOCKED: no credential, nothing attempted. |
 | M3.1 | done | `pytest tests/acceptance/test_m3_1.py` — 10 passed (real PostgreSQL, concurrent writer); `pnpm --filter web test` — 43 passed (10 cursor cases). |
 | M3.2 | done | `pytest tests/acceptance/test_m3_2.py` — 10 passed; `pnpm --filter web test` — 82 passed (39 new: merge, resolution, cache purge, refusal taxonomy); `offline_conflict.spec.ts` 6 + `offline_conflict_phone.spec.ts` 1 (both projects). |
+| M3.5 | **machine half done / human half pending** | `alpha_recovery.spec.ts` — 1 passed (two contexts: laptop + Pixel 7, own storage each; offline edit → conflict → merge → graph agreement → isolation → cancellation). `infra/ci/verify.sh` — CI OK, 53 journeys; 138 Python acceptance. Requires a human session before the ticket closes; see `docs/releases/alpha.md` and `evals/usability/alpha_script.md`. **Nothing in the register's PASS state covers the usability clause.** |
 | Host guard | done | `pytest tests/acceptance/test_host_windowless.py` — 3 passed |
 | Web reducer | done | `pnpm --filter web test` — 8 passed |
 

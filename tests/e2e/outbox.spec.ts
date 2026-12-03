@@ -86,7 +86,10 @@ test("a queued write survives a reload and does not double-apply", async ({ page
 
   // The queue item must be on disk, not only in memory: read the storage the
   // product actually uses, since a reload while offline cannot reload the page.
-  const persisted = await page.evaluate(() => {
+  // Polled rather than read once: the enqueue happens after an awaited failed
+  // fetch, so a single read can land before the write has settled and report an
+  // empty queue for a write that is about to be persisted.
+  const readQueue = () => page.evaluate(() => {
     const found: string[] = [];
     for (let i = 0; i < localStorage.length; i += 1) {
       const key = localStorage.key(i) ?? "";
@@ -94,7 +97,8 @@ test("a queued write survives a reload and does not double-apply", async ({ page
     }
     return found.join("");
   });
-  expect(persisted).toContain("Queued before reload");
+  await expect.poll(readQueue, { timeout: 15_000 }).toContain("Queued before reload");
+  const persisted = await readQueue();
   expect(persisted).toMatch(/command_id/i);
 
   // Back online: the persisted queue drains exactly once.
