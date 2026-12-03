@@ -25,10 +25,20 @@
       "reason": "All six M1 tasks have an acceptance command that ran on the final tree. M1.6 closed only after the real root cause of the lost caret was found (a URL re-select loop, not React timing) and phone reader order plus sheet focus return were both asserted."
     },
     "M2": {
-      "state": "in_progress",
-      "tickets": ["M2.1", "M2.2", "M2.3", "M2.4", "M2.5"],
-      "remaining": ["M2.6"],
-      "note": "M2 has six tasks; an earlier revision of this file listed a non-existent M2.7."
+      "state": "closed",
+      "tickets": ["M2.1", "M2.2", "M2.3", "M2.4", "M2.5", "M2.6"],
+      "gate": "Operator can challenge, fork, cancel and reopen while still editing; replay and real-provider smoke reported separately",
+      "proof": {
+        "M2.1": "test_m2_1.py — 8 passed (fixture determinism, exact passage offsets)",
+        "M2.2": "test_m2_2.py — 5 passed (replay determinism, invalid edge commits nothing, hosted-without-credential fails visibly)",
+        "M2.3": "test_m2_3.py — 7 passed (exact excerpt and locator, rights, cross-notebook isolation)",
+        "M2.4": "test_m2_4.py — 6 passed (challenge targets the submitted revision, stale admission never overwrites)",
+        "M2.5": "test_m2_5.py — 7 passed (fork baseline, fenced cancel, resume)",
+        "M2.6": "accounting_journey.spec.ts 4 passed + blueprint_profile.spec.ts 1 passed + fork_branch.spec.ts 1 passed + run_cancel.spec.ts 1 passed"
+      },
+      "hosted_gate": "BLOCKED, and reported as blocked: evals/smoke/hosted_accounting.py exits 2 with 'AXIOM_HOSTED_API_KEY is not set; no provider call was made'. The replay results above say nothing about live model behaviour, and the two are never merged into one verdict.",
+      "ui_gaps_closed": "Two controls the gate required did not exist: there was no Fork and no Cancel anywhere in the web client, although the API supported both and the M2.5 acceptance tests proved the server behaviour. Both now exist with their own specs. A third defect surfaced with them: the initial branch came from insertion order, so opening a notebook that had been forked could land on the copy instead of the original.",
+      "reason": "All six M2 tasks have a passing acceptance command on the final tree. The hosted half of M2.6 is blocked for lack of a credential and is recorded as blocked rather than passed."
     },
     "M3": {"state": "not_started", "tickets": []},
     "M4": {"state": "not_started", "tickets": []},
@@ -44,13 +54,14 @@
     "web_unit": "33 passed in 5 files",
     "web_typecheck": "clean",
     "web_build": "clean",
-    "browser_journeys": "28 passed, 0 skipped (desktop + phone projects)",
-    "performance": "p95 selection feedback 46.4ms laptop / 34.3ms phone at 45 visible of 101 objects, against a 100ms budget (evals/performance/workspace_profile.md)"
+    "browser_journeys": "39 passed, 0 skipped (desktop + phone projects)",
+    "performance": "workspace: p95 selection feedback 46.4ms laptop / 34.3ms phone at 45 visible of 101 objects. blueprint: 115ms first status paint vs 918ms first meaningful content, reported separately.",
+    "hosted": "blocked — no credential; replay results kept separate"
   },
   "known_gaps": [
     "notebooks created from the UI have no sources; only seeded notebooks resolve citations (source import is M4.2)",
     "D3 (dedicated conflict sheet) is deliberately unbuilt: D0/D1/D2 remove the data loss at its source",
-    "M2.6 (the last M2 task) is not started",
+    "the hosted half of the M2.6 gate is blocked without AXIOM_HOSTED_API_KEY and proves nothing about live model behaviour until it runs",
     "care, industry scan, design search, debate, learning, voice and memory are disabled and reported as such by /v1/capabilities"
   ]
 }

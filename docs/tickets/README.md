@@ -22,6 +22,7 @@ on this host, not estimates.
 | M2.3 | done | `pytest tests/acceptance/test_m2_3.py` — 7 passed |
 | M2.4 | done | `pytest tests/acceptance/test_m2_4.py` — 6 passed |
 | M2.5 | done | `pytest tests/acceptance/test_m2_5.py` — 6 passed |
+| M2.6 | done (replay) / **blocked** (hosted) | `accounting_journey.spec.ts` 4 passed; `blueprint_profile.spec.ts` 1; `fork_branch.spec.ts` 1; `run_cancel.spec.ts` 1. Hosted smoke exits 2 BLOCKED: no credential, nothing attempted. |
 | Host guard | done | `pytest tests/acceptance/test_host_windowless.py` — 3 passed |
 | Web reducer | done | `pnpm --filter web test` — 8 passed |
 
