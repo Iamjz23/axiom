@@ -470,6 +470,8 @@ export function Notebook({ state, notebookId }: Props) {
                 onAdd={addNode}
                 onEdit={editNode}
                 onConnect={connect}
+                notebookId={notebookId}
+                userId={state.session?.user_id ?? ""}
               />
             )}
             {selected ? (

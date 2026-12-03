@@ -24,6 +24,9 @@ export type NodeEditorProps = {
   onAdd: (title: string, parentId: string | null) => Promise<void>;
   onEdit: (nodeId: string, patch: { title?: string; body?: string }) => Promise<boolean>;
   onConnect: (fromId: string, toId: string, relation: string) => Promise<void>;
+  /** Needed to key a persisted draft per account; see draft_cache.ts. */
+  notebookId: string;
+  userId: string;
 };
 
 export function NodeEditor(props: NodeEditorProps) {
@@ -38,15 +41,44 @@ export function NodeEditor(props: NodeEditorProps) {
   const [targetId, setTargetId] = useState("");
   const [relation, setRelation] = useState<string>("depends_on");
   const titleRef = useRef<HTMLInputElement>(null);
+  const [remoteChange, setRemoteChange] = useState(false);
 
-  // Selecting a different object must not leave the previous object's text in
-  // the form: a stale title would otherwise be saved onto the new object.
+  /**
+   * Selecting a different object must not leave the previous object's text in the
+   * form, so the fields resync — but only when nothing is being edited. An
+   * incoming revision from another device must never overwrite in-progress typing
+   * or close the form: that would destroy the person's only copy of their work.
+   * Instead they are told the object moved and can choose what to do.
+   */
+  const dirty = editing || adding;
   useEffect(() => {
+    if (dirty) return;
+    setTitle(node?.title ?? "");
+    setBody(node?.body ?? "");
+    setError(null);
+  }, [node?.node_id, node?.title, node?.body, dirty]);
+
+  // A different object always starts clean and closed, even if we were mid-edit.
+  const lastNodeId = useRef(node?.node_id);
+  useEffect(() => {
+    if (lastNodeId.current === node?.node_id) return;
+    lastNodeId.current = node?.node_id;
     setEditing(false);
+    setRemoteChange(false);
     setTitle(node?.title ?? "");
     setBody(node?.body ?? "");
     setError(null);
   }, [node?.node_id, node?.title, node?.body]);
+
+  // Flag a revision that arrived while typing, so the person is never silently
+  // working against text that has already changed underneath them.
+  const seenRevision = useRef(node?.revision);
+  useEffect(() => {
+    if (node && seenRevision.current !== undefined && node.revision > seenRevision.current && dirty) {
+      setRemoteChange(true);
+    }
+    seenRevision.current = node?.revision;
+  }, [node, dirty]);
 
   useEffect(() => {
     if (adding) titleRef.current?.focus();
@@ -153,24 +185,32 @@ export function NodeEditor(props: NodeEditorProps) {
 
       {editing && node && (
         <form className="editor-form" onSubmit={submitEdit}>
-          <label className="field">
+          <label className="field" htmlFor="node-editor-title">
             <span>Title</span>
             <input
+              id="node-editor-title"
               type="text"
               value={title}
               maxLength={240}
               onChange={(event) => setTitle(event.target.value)}
             />
           </label>
-          <label className="field">
+          <label className="field" htmlFor="node-editor-body">
             <span>Body</span>
             <textarea
+              id="node-editor-body"
               rows={4}
               value={body}
               maxLength={24000}
               onChange={(event) => setBody(event.target.value)}
             />
           </label>
+          {remoteChange && (
+            <p className="banner info" role="status">
+              This object changed elsewhere while you were editing. Your text is kept —
+              save to replace it, or close and reopen to see theirs.
+            </p>
+          )}
           <div className="row">
             <button className="primary" type="submit" disabled={saving || !title.trim()}>
               {saving ? "Saving…" : "Save changes"}
