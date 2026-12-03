@@ -63,6 +63,7 @@ describe("NodeEditor draft safety", () => {
         onConnect={noop}
         notebookId="nb1"
         userId="u1"
+        branchId="br1"
         draftStore={freshStore()}
       />,
     );
@@ -83,6 +84,7 @@ describe("NodeEditor draft safety", () => {
         onConnect={noop}
         notebookId="nb1"
         userId="u1"
+        branchId="br1"
         draftStore={freshStore()}
       />,
     );
@@ -107,6 +109,7 @@ describe("NodeEditor draft safety", () => {
         onConnect={noop}
         notebookId="nb1"
         userId="u1"
+        branchId="br1"
         draftStore={freshStore()}
       />,
     );
@@ -124,6 +127,7 @@ describe("NodeEditor draft safety", () => {
         onConnect={noop}
         notebookId="nb1"
         userId="u1"
+        branchId="br1"
         draftStore={freshStore()}
       />,
     );

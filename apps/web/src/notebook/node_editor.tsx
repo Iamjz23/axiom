@@ -7,10 +7,11 @@
  * path. Nothing is written optimistically: the caller reloads from committed
  * state, so what is on screen is what the server accepted.
  */
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { BranchModel } from "../sync/model";
 import type { Node } from "../api/generated";
 import { drafts, type DraftStore } from "../sync/draft_cache";
+import type { Outbox } from "../sync/outbox";
 
 const RELATIONS = [
   "depends_on", "causes", "constrains", "pays", "supplies",
@@ -30,7 +31,32 @@ export type NodeEditorProps = {
   userId: string;
   /** Injectable for tests; defaults to the app-wide store. */
   draftStore?: DraftStore;
+  /** Queued writes that have not reached the server; injectable for tests. */
+  outbox?: Outbox;
+  /** The branch a new command belongs to. */
+  branchId: string;
+  /** The command writer, so the editor can queue or send a save itself. */
+  sendCommand?: (body: {
+    command_id: string;
+    branch_id: string;
+    operations: unknown[];
+  }) => Promise<void>;
+  /** Called after a queued write finally lands, so the view reloads. */
+  onCommitted?: () => void | Promise<void>;
 };
+
+/** A server refusal (4xx) is final; a network fault is worth retrying. */
+function isRefusal(err: unknown): boolean {
+  const status = (err as { status?: number })?.status;
+  return typeof status === "number" && status >= 400 && status < 500;
+}
+
+function refusalReason(err: unknown): string {
+  const code = (err as { code?: string })?.code;
+  if (code) return code;
+  const status = (err as { status?: number })?.status;
+  return status === 409 ? "revision_conflict" : `http_${status ?? "unknown"}`;
+}
 
 export function NodeEditor(props: NodeEditorProps) {
   const { branch, node } = props;
@@ -46,6 +72,7 @@ export function NodeEditor(props: NodeEditorProps) {
   const [relation, setRelation] = useState<string>("depends_on");
   const titleRef = useRef<HTMLInputElement>(null);
   const [remoteChange, setRemoteChange] = useState(false);
+  const [queued, setQueued] = useState(false);
 
   /**
    * Selecting a different object must not leave the previous object's text in the
@@ -162,6 +189,90 @@ export function NodeEditor(props: NodeEditorProps) {
     }
   }
 
+  /**
+   * Save through the queue when the write cannot reach the server.
+   *
+   * The command id is minted once, here, and stored with the entry — a retry
+   * reuses it so the writer's idempotency check collapses the duplicate instead
+   * of applying the edit twice.
+   */
+  async function submitQueued(event: React.FormEvent) {
+    event.preventDefault();
+    if (!node || !scope || !props.sendCommand || !props.outbox) return;
+    const commandId = crypto.randomUUID();
+    const operations = [{
+      kind: "edit_node",
+      node_id: node.node_id,
+      expected_revision: node.revision,
+      patch: { title: title.trim(), body },
+    }];
+
+    setSaving(true);
+    setError(null);
+    try {
+      // Try once inline: an online save should not feel queued.
+      await props.sendCommand({ command_id: commandId, branch_id: props.branchId, operations });
+      setEditing(false);
+      draftStore.clear(scope);
+      await props.onCommitted?.();
+    } catch (err) {
+      // A refusal (409/422) is not a connectivity problem: retrying it forever
+      // would be a lie, so it is surfaced immediately and nothing is queued.
+      if (isRefusal(err)) {
+        setError("The object changed elsewhere. Your text is kept — reload and reapply it.");
+        return;
+      }
+      // Offline or a dropped request: keep the work and be explicit about it.
+      props.outbox.enqueue({
+        command_id: commandId,
+        notebook_id: props.notebookId,
+        branch_id: props.branchId,
+        node_id: node.node_id,
+        expected_revision: node.revision,
+        operations,
+        label: title.trim() || node.title,
+        text: body,
+      });
+      setQueued(true);
+      setError(null);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  /** Drain one queued write. Called on reconnect and after a successful save. */
+  const drain = useCallback(async () => {
+    if (!props.outbox || !props.sendCommand) return;
+    const entry = props.outbox.next();
+    if (!entry) return;
+    try {
+      await props.sendCommand({
+        command_id: entry.command_id,
+        branch_id: entry.branch_id,
+        operations: entry.operations,
+      });
+      props.outbox.remove(entry.command_id);
+      draftStore.clear({ userId: props.userId, notebookId: entry.notebook_id, nodeId: entry.node_id });
+      setQueued(false);
+      await props.onCommitted?.();
+    } catch (err) {
+      // A refusal is final for this entry: keep the text, stop retrying, and let
+      // the person decide. A network error keeps it pending for the next attempt.
+      if (isRefusal(err)) {
+        props.outbox.markBlocked(entry.command_id, refusalReason(err));
+        setQueued(false);
+      }
+    }
+  }, [draftStore, props]);
+
+  useEffect(() => {
+    const onOnline = () => void drain();
+    window.addEventListener("online", onOnline);
+    // A queue left by a previous page load drains as soon as this one mounts.
+    void drain();
+    return () => window.removeEventListener("online", onOnline);
+  }, [drain]);
+
   async function submitConnect(event: React.FormEvent) {
     event.preventDefault();
     if (!node || !targetId) return;
@@ -224,7 +335,7 @@ export function NodeEditor(props: NodeEditorProps) {
       )}
 
       {editing && node && (
-        <form className="editor-form" onSubmit={submitEdit}>
+        <form className="editor-form" onSubmit={props.sendCommand ? submitQueued : submitEdit}>
           <label className="field" htmlFor="node-editor-title">
             <span>Title</span>
             <input
@@ -245,6 +356,12 @@ export function NodeEditor(props: NodeEditorProps) {
               onChange={(event) => setBody(event.target.value)}
             />
           </label>
+          {queued && (
+            <p className="banner info" role="status">
+              Waiting to save: this device is offline. Your text is kept and will be
+              sent automatically when the connection returns.
+            </p>
+          )}
           {remoteChange && (
             <p className="banner info" role="status">
               This object changed elsewhere while you were editing. Your text is kept —
@@ -253,7 +370,7 @@ export function NodeEditor(props: NodeEditorProps) {
           )}
           <div className="row">
             <button className="primary" type="submit" disabled={saving || !title.trim()}>
-              {saving ? "Saving…" : "Save changes"}
+              {saving ? "Saving…" : queued ? "Queued" : "Save changes"}
             </button>
           </div>
           <p className="small muted">

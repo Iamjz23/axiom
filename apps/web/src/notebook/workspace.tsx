@@ -13,6 +13,7 @@ import { useIsPhone } from "../components/use_media";
 import { CommandBar } from "./command_bar";
 import { NodeInspector } from "./node_inspector";
 import { NodeEditor } from "./node_editor";
+import { createOutbox } from "../sync/outbox";
 import { Outline } from "./outline";
 import { useWorkspace } from "./workspace_state";
 import { childrenOf, type BranchModel } from "../sync/model";
@@ -155,6 +156,30 @@ export function Notebook({ state, notebookId }: Props) {
       }
     },
     [branch, branchId, notebookId, state],
+  );
+
+  // One queue per account+notebook: a queued write belongs to one identity and is
+  // never replayed under another.
+  const outbox = useMemo(
+    () => createOutbox(state.session?.user_id ?? "", notebookId),
+    [state.session?.user_id, notebookId],
+  );
+
+  /**
+   * Send one command. `ApiError` already carries the HTTP status, so the editor
+   * can tell a refusal (4xx, never retried) from a network fault (retryable)
+   * without guessing.
+   */
+  const sendCommand = useCallback(
+    async (body: { command_id: string; branch_id: string; operations: unknown[] }) => {
+      await state.client.command(notebookId, {
+        schema_version: 1,
+        command_id: body.command_id,
+        branch_id: body.branch_id,
+        operations: body.operations,
+      });
+    },
+    [notebookId, state],
   );
 
   /** Add a human-authored node, optionally under a parent. */
@@ -472,6 +497,10 @@ export function Notebook({ state, notebookId }: Props) {
                 onConnect={connect}
                 notebookId={notebookId}
                 userId={state.session?.user_id ?? ""}
+                branchId={branchId ?? ""}
+                outbox={outbox}
+                sendCommand={sendCommand}
+                onCommitted={workspace.reload}
               />
             )}
             {selected ? (
