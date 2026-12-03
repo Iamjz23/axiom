@@ -40,10 +40,10 @@ The review measured that first sentence and got **`NORMALIZED EQUAL: False`**.
 - The P0 was also reproduced **live**: a server started from the fixed source emits all
   three siblings on a drag-reorder, while the older process emitted one of three.
 
-**Not yet certified:** full-suite stability. A 124-test run showed one intermittent
-failure in `test_m3_3.py` while M3.3 was still being written. That belongs to M3.3, and
-the suite is not called stable until it runs green several times consecutively on a
-settled tree.
+**Certified stable after M3.3 settled:** three consecutive full-suite runs of
+**126 passed**, 0 failed. Earlier, while M3.3 was still being written, a 124-test run
+showed one intermittent failure in `test_m3_3.py` — never in M3.1. That failure was
+in-flight state, not a defect in this change, and it disappeared once the tree settled.
 
 ## The migration's stated limit
 
