@@ -104,3 +104,14 @@ def budget_limit(message: str) -> AxiomError:
 def unavailable(message: str) -> AxiomError:
     return AxiomError("unavailable", message, status=503,
                       recovery_action="retry_idempotent")
+
+
+def archive_incompatible(message: str, **kw: Any) -> AxiomError:
+    """An archive this build cannot read. Never a partial import, never a 500.
+
+    Distinct from `invalid_operation` on purpose: a caller must be able to tell
+    "this file is newer/older than me, upgrade one side" from "this file is
+    malformed". Retrying, or repairing the body, cannot fix the first.
+    """
+    return AxiomError("archive_incompatible", message, status=422,
+                      recovery_action="upgrade_reader_or_re_export", **kw)

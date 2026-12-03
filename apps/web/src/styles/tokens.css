@@ -176,6 +176,12 @@ textarea { resize: vertical; }
   position: sticky;
   top: 0;
   z-index: 20;
+  /* A fourth nav item is what makes the header wider than a 390px phone. Without
+     these two rules the topbar set the document's scrollWidth, so every phone view
+     scrolled sideways by 17px — and a page that starts scrolled shifts every
+     canvas coordinate the moment a test or a person drags something. */
+  min-width: 0;
+  flex-wrap: wrap;
 }
 
 .brand {
@@ -187,7 +193,15 @@ textarea { resize: vertical; }
   color: var(--ink);
 }
 
-.topbar nav { display: flex; gap: 0.25rem; margin-left: auto; }
+.topbar nav {
+  display: flex;
+  gap: 0.25rem;
+  margin-left: auto;
+  /* The nav may wrap inside itself rather than forcing the page wide. */
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  min-width: 0;
+}
 
 .topbar nav a {
   color: var(--graphite-strong);

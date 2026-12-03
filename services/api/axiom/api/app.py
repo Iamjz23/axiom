@@ -48,6 +48,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     )
 
     from .routes_branches import router as branches_router
+    from .routes_export import router as export_router
     from .routes_notebooks import router as notebooks_router
     from .routes_runs import router as runs_router
     from .routes_sources import router as sources_router
@@ -58,6 +59,7 @@ def create_app(settings: Settings | None = None, db: Database | None = None) -> 
     app.include_router(sources_router)
     app.include_router(sessions_router)
     app.include_router(branches_router)
+    app.include_router(export_router)
 
     @app.get("/healthz")
     def healthz() -> dict:

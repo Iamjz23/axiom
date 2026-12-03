@@ -12,18 +12,21 @@ import { Home } from "./home";
 import { Notebook } from "../notebook/workspace";
 import { Library } from "./library";
 import { SettingsRoute } from "./settings";
+import { ExportRoute } from "./export";
 
 type Route =
   | { name: "home" }
   | { name: "notebook"; notebookId: string }
   | { name: "library" }
-  | { name: "settings" };
+  | { name: "settings" }
+  | { name: "export" };
 
 function parseRoute(pathname: string): Route {
   const notebook = pathname.match(/^\/n\/([0-9a-fA-F-]{36})/);
   if (notebook) return { name: "notebook", notebookId: notebook[1]! };
   if (pathname.startsWith("/library")) return { name: "library" };
   if (pathname.startsWith("/settings")) return { name: "settings" };
+  if (pathname.startsWith("/export")) return { name: "export" };
   return { name: "home" };
 }
 
@@ -136,6 +139,16 @@ export function App() {
             Library
           </a>
           <a
+            href="/export"
+            aria-current={route.name === "export" ? "page" : undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              navigate("/export");
+            }}
+          >
+            Export
+          </a>
+          <a
             href="/settings"
             aria-current={route.name === "settings" ? "page" : undefined}
             onClick={(event) => {
@@ -154,6 +167,7 @@ export function App() {
         )}
         {route.name === "library" && <Library state={state} />}
         {route.name === "settings" && <SettingsRoute state={state} />}
+        {route.name === "export" && <ExportRoute state={state} />}
       </main>
       <div aria-live="polite" role="status" className="visually-hidden" data-testid="announcer">
         {announcement}

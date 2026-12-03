@@ -247,7 +247,7 @@ export type Snapshot = {
 };
 
 export type Error = {
-  code: "invalid_request" | "unauthenticated" | "forbidden" | "not_found" | "revision_conflict" | "idempotency_mismatch" | "undo_conflict" | "history_unavailable" | "cursor_expired" | "invalid_operation" | "budget_limit" | "rate_limited" | "unavailable";
+  code: "invalid_request" | "unauthenticated" | "forbidden" | "not_found" | "revision_conflict" | "idempotency_mismatch" | "undo_conflict" | "history_unavailable" | "cursor_expired" | "invalid_operation" | "budget_limit" | "rate_limited" | "unavailable" | "archive_incompatible";
   message: string;
   target_id?: string;
   current_revision?: number;
@@ -333,6 +333,68 @@ export type RunResume = {
   schema_version: 1;
   new_run_id: string;
   budget: Budget;
+};
+
+export type ArchiveCounts = {
+  branches: number;
+  object_versions: number;
+  object_placements: number;
+  object_heads: number;
+  layouts: number;
+  sources: number;
+  source_versions: number;
+  passages: number;
+  claim_evidence?: number;
+  commands?: number;
+  runs?: number;
+  run_steps?: number;
+  usage_ledger?: number;
+  proposals_meta?: number;
+  source_aliases?: number;
+  notebook_events?: number;
+};
+
+export type NotebookArchive = {
+  format: "axiom.notebook.archive";
+  archive_version: number;
+  min_reader_version: number;
+  created_at: string;
+  producer: {
+  app: string;
+  version: string;
+};
+  counts: ArchiveCounts;
+  excluded: Record<string, unknown>;
+  withheld: {
+  source_versions: number;
+  passages: number;
+};
+  notebook: Record<string, unknown>;
+  content_sha256: string;
+};
+
+export type ImportReport = {
+  schema_version: 1;
+  notebook_id: string;
+  imported: boolean;
+  already_present: boolean;
+  archive: {
+  format: string;
+  archive_version: number;
+  created_at?: string;
+  content_sha256: string;
+  producer?: {
+  app?: string;
+  version?: string;
+};
+};
+  counts: Record<string, unknown>;
+  skipped: Record<string, unknown>;
+  withheld?: Record<string, unknown>;
+  warnings: Array<{
+  code: string;
+  message: string;
+}>;
 };
 
 export const OPERATION_KINDS = [

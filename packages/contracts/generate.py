@@ -115,7 +115,7 @@ def emit_types(contract: dict[str, Any]) -> str:
         "RunCancel", "Run", "RunReceipt", "BranchState", "Snapshot", "Error",
         "NodeUpsert", "EdgeUpsert", "ProposalUpsert", "LayoutUpsert", "RunUpsert",
         "RemoveObject", "RemoveLayout", "RefreshSnapshot", "Event", "EventChange",
-        "NotebookList", "RunResume",
+        "NotebookList", "RunResume", "ArchiveCounts", "NotebookArchive", "ImportReport",
     ]
     out = [HEADER.format(version=contract["info"]["version"])]
     for name in order:

@@ -957,6 +957,208 @@
           }
         }
       }
+    },
+    "/v1/notebooks/{notebook_id}/export": {
+      "parameters": [
+        {
+          "in": "path",
+          "name": "notebook_id",
+          "required": true,
+          "schema": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      ],
+      "get": {
+        "operationId": "exportNotebook",
+        "summary": "Download one notebook whole as a versioned archive",
+        "description": "One repeatable-read transaction produces an archive carrying the notebook's whole history, not its current projection: every branch (forks with their base sequence), every object revision with provenance, every placement row, heads, per-device layouts, sources, source versions, passages with their exact character offsets, claim-evidence links, command receipts, runs, run steps with checkpoints, the usage ledger, proposal metadata and the durable event log. Passages whose source version is restricted or deleted keep their metadata and lose their bytes; the archive counts them under `withheld`. Deployment identity (users, sessions, access grants) and the outbox are declared as excluded rather than exported. Text is passed through byte-for-byte: re-serialising a body would move every citation offset.",
+        "responses": {
+          "200": {
+            "description": "The archive, as a download, with the same bytes whose hash the archive records.",
+            "headers": {
+              "X-Axiom-Content-Sha256": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "SHA-256 of the canonical notebook document; also stored inside the archive."
+              },
+              "X-Axiom-Archive-Version": {
+                "schema": {
+                  "type": "integer"
+                },
+                "description": "The archive format version this deployment writes."
+              },
+              "Content-Disposition": {
+                "schema": {
+                  "type": "string"
+                },
+                "description": "attachment; filename=<slug>-<id8>.axiom.json"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotebookArchive"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Unknown or inaccessible notebook.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The notebook's stored passage anchors do not match its source bytes, so no truthful archive can be produced.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable; idempotent requests can be retried.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/notebooks/import": {
+      "post": {
+        "operationId": "importNotebook",
+        "summary": "Restore a versioned notebook archive, idempotently",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-CSRF-Token",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 4096
+            },
+            "description": "Session-bound token for browser mutations; verified together with origin."
+          }
+        ],
+        "description": "Restores an archive whole in one transaction and reports what it wrote and what it skipped. Identifiers are restored verbatim: the archive's notebook id is the identity, so importing the same archive twice writes nothing and returns 200 with the skipped counts instead of 201. Import never merges into a live notebook. An archive whose version this build cannot read is refused with `archive_incompatible` before a row is written; a body whose content hash does not match is refused as `invalid_operation`. Passage offsets are re-verified against their source version on the way in.",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotebookArchive"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The notebook was already present; nothing was written and every skip is reported.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "The notebook was restored. Row counts name what was written.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ImportReport"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The body is not one JSON object.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Missing or expired session.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Missing or invalid mutation token.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The archive's notebook id belongs to another account.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The archive is incompatible with this reader, truncated, tampered with, or holds offsets that do not match their source.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Temporarily unavailable; idempotent requests can be retried.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -2235,7 +2437,8 @@
               "invalid_operation",
               "budget_limit",
               "rate_limited",
-              "unavailable"
+              "unavailable",
+              "archive_incompatible"
             ]
           },
           "message": {
@@ -2704,6 +2907,281 @@
           "budget"
         ],
         "additionalProperties": false
+      },
+      "ArchiveCounts": {
+        "type": "object",
+        "description": "How many rows of each table the archive carries, so a truncated file is detectable.",
+        "properties": {
+          "branches": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "object_versions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "object_placements": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "object_heads": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "layouts": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "sources": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "source_versions": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "passages": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "claim_evidence": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "commands": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "runs": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "run_steps": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "usage_ledger": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "proposals_meta": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "source_aliases": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "notebook_events": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "branches",
+          "object_versions",
+          "object_placements",
+          "object_heads",
+          "layouts",
+          "sources",
+          "source_versions",
+          "passages"
+        ],
+        "additionalProperties": false
+      },
+      "NotebookArchive": {
+        "type": "object",
+        "description": "Versioned, self-describing notebook archive. `notebook` is the whole history; `content_sha256` is the SHA-256 of its canonical JSON (sorted keys, tight separators, UTF-8, no ASCII escaping).",
+        "properties": {
+          "format": {
+            "type": "string",
+            "const": "axiom.notebook.archive"
+          },
+          "archive_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "min_reader_version": {
+            "type": "integer",
+            "minimum": 1
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "producer": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string"
+              },
+              "version": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "app",
+              "version"
+            ],
+            "additionalProperties": false
+          },
+          "counts": {
+            "$ref": "#/components/schemas/ArchiveCounts"
+          },
+          "excluded": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "What is deliberately not in the archive, and why. Never silent."
+          },
+          "withheld": {
+            "type": "object",
+            "properties": {
+              "source_versions": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "passages": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "source_versions",
+              "passages"
+            ],
+            "additionalProperties": false
+          },
+          "notebook": {
+            "type": "object",
+            "description": "One key per exported table (notebook, branches, object_versions, object_placements, object_heads, layouts, sources, source_versions, passages, source_aliases, claim_evidence, commands, runs, run_steps, usage_ledger, proposals_meta, notebook_events). Free-form on the wire so a reader can validate structure itself rather than trusting a generated type; the reader's own version window decides what it accepts.",
+            "additionalProperties": true
+          },
+          "content_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          }
+        },
+        "required": [
+          "format",
+          "archive_version",
+          "min_reader_version",
+          "created_at",
+          "producer",
+          "counts",
+          "excluded",
+          "withheld",
+          "notebook",
+          "content_sha256"
+        ],
+        "additionalProperties": false
+      },
+      "ImportReport": {
+        "type": "object",
+        "description": "What an import did, and what it did not. A second import of the same archive reports every row as skipped and `already_present` true.",
+        "properties": {
+          "schema_version": {
+            "type": "integer",
+            "const": 1
+          },
+          "notebook_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "imported": {
+            "type": "boolean"
+          },
+          "already_present": {
+            "type": "boolean"
+          },
+          "archive": {
+            "type": "object",
+            "properties": {
+              "format": {
+                "type": "string"
+              },
+              "archive_version": {
+                "type": "integer"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "content_sha256": {
+                "type": "string"
+              },
+              "producer": {
+                "type": "object",
+                "properties": {
+                  "app": {
+                    "type": "string"
+                  },
+                  "version": {
+                    "type": "string"
+                  }
+                },
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "format",
+              "archive_version",
+              "content_sha256"
+            ],
+            "additionalProperties": true
+          },
+          "counts": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "skipped": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "withheld": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "code": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "code",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "schema_version",
+          "notebook_id",
+          "imported",
+          "already_present",
+          "archive",
+          "counts",
+          "skipped",
+          "warnings"
+        ],
+        "additionalProperties": true
       }
     }
   }

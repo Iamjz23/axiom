@@ -8,6 +8,7 @@
 import type {
   CommandReceipt,
   Event as NotebookEvent,
+  ImportReport,
   NotebookList,
   NotebookReceipt,
   Run,
@@ -362,6 +363,54 @@ export class AxiomClient {
 
   async capabilities(): Promise<Record<string, unknown>> {
     return this.request("/v1/capabilities");
+  }
+
+  // -- export / import -----------------------------------------------------
+  /**
+   * Download one notebook whole. Returns an object URL plus the filename the
+   * server chose, so the screen can trigger a real browser download instead of
+   * opening a JSON document in a tab.
+   */
+  async downloadArchive(notebookId: string): Promise<{
+    blob: Blob;
+    filename: string;
+    contentSha256: string | null;
+    archiveVersion: string | null;
+  }> {
+    const response = await fetch(
+      `${this.base}/v1/notebooks/${notebookId}/export`,
+      { credentials: "same-origin" },
+    );
+    if (!response.ok) {
+      const text = await response.text();
+      const body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+      throw new ApiError(
+        response.status,
+        (body.code as string) ?? "unavailable",
+        (body.message as string) ?? response.statusText,
+        body,
+      );
+    }
+    const disposition = response.headers.get("Content-Disposition") ?? "";
+    const match = disposition.match(/filename="([^"]+)"/);
+    return {
+      blob: await response.blob(),
+      filename: match?.[1] ?? `${notebookId.slice(0, 8)}.axiom.json`,
+      contentSha256: response.headers.get("X-Axiom-Content-Sha256"),
+      archiveVersion: response.headers.get("X-Axiom-Archive-Version"),
+    };
+  }
+
+  /**
+   * Import an archive. 201 means restored, 200 means it was already here — the
+   * report is the same shape either way and says which in `imported`.
+   */
+  async importArchive(archive: unknown): Promise<ImportReport> {
+    return this.request<ImportReport>(
+      "/v1/notebooks/import",
+      { method: "POST", body: JSON.stringify(archive) },
+      { mutation: true },
+    );
   }
 
   async signOut(): Promise<void> {
