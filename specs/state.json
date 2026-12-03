@@ -41,7 +41,20 @@
       "reason": "All six M2 tasks have a passing acceptance command on the final tree. The hosted half of M2.6 is blocked for lack of a credential and is recorded as blocked rather than passed.",
       "corrected_after_review": "An adversarial review of the M1/M2 slice found two P0 defects that falsified claims this register had already marked proven. (1) A fork discarded every layout row, so the pinned object WAS displaced in the new branch - the M1.4 gate clause was false, and the spec could not see it because it read branches[0] (the parent) and never inspected the fork. (2) The saved camera was never restored: it was loaded in an effect, after React Flow had committed, so every load looked like a first visit. Six further defects are recorded in docs/waves/wave-c-m1_4-m2_6.md. This entry was written too early; the register now says so rather than presenting the original closure as clean."
     },
-    "M3": {"state": "not_started", "tickets": []},
+    "M3": {
+      "state": "open — machine half proven, one clause needs a human",
+      "tickets": ["M3.1", "M3.2", "M3.3", "M3.4", "M3.5"],
+      "gate": "Two devices recover their pending work without duplicates, loss, or silent overwrites",
+      "proof": {
+        "M3.1": "test_m3_1.py — 15 passed (repeatable-read snapshot, normalized-graph oracle, 400/410 cursor semantics, and the four reorder/tombstone/placement defects below)",
+        "M3.2": "test_m3_2.py 10 passed + offline_conflict.spec.ts + offline_conflict_phone.spec.ts; web unit 84 in 9 files",
+        "M3.3": "test_m3_3.py — 18 passed over five consecutive runs; test_m2_5.py + test_m3_3.py 26 passed",
+        "M3.4": "test_m3_4.py — 12 passed over three consecutive runs; export_import.spec.ts 3 journeys",
+        "M3.5": "alpha_recovery.spec.ts — 1 passed, driving two independent browser contexts (laptop + Pixel 7 with separate cookie jar and localStorage)"
+      },
+      "state_detail": "M3.1-M3.4 are closed: each acceptance command ran on the final tree. M3.5 is NOT closed, and the gate is NOT satisfied, because its VERIFY clause has two halves that need different evidence. The machine half is proven: both devices recover the same accepted graph, no unresolved data loss, no isolation failure. The human half is pending: 'a participant can find the strongest caveat' and 'time task completion; observe without coaching' require a person, and no participant has been observed, no timing measured, no quote recorded. docs/releases/alpha.md states this in its own header and evals/usability/alpha_script.md is prepared with an empty timing sheet in which BLOCKED is the only permitted substitute for a number.",
+      "corrected_after_review": "M3.1 was committed as proven and was not. An adversarial review measured its own VERIFY clause — 'after catch-up the normalized client graph equals a fresh snapshot' — and got NORMALIZED EQUAL: False on the ordinary drag-reorder path, because displaced siblings were renumbered with a bare UPDATE that emitted no event; the outline sorts by outline_order, so the notebook rendered in the wrong order until a full snapshot, which is exactly the silent overwrite the M3 gate forbids. Three P1s shared a second root cause: presence and placement were read from the live head instead of at the requested cut, which also broke forks. All four are fixed in c6279db with migration 005 and a proof-by-reversion each. Three of the ten shipped tests could not fail on the defect they named — every move_outline they performed inserted at the tail, so the renumber loop never ran. Full record: docs/waves/wave-d-m3_1-review.md."
+    },
     "M4": {"state": "not_started", "tickets": []},
     "M5": {"state": "not_started", "tickets": []},
     "M6": {"state": "not_started", "tickets": []},
@@ -51,17 +64,19 @@
   },
   "verification": {
     "gate": "infra/ci/verify.sh prints CI OK",
-    "python_acceptance": "82 passed on real PostgreSQL 17.6",
-    "web_unit": "33 passed in 5 files",
+    "python_acceptance": "138 passed on real PostgreSQL 17.6 (as of M3.5)",
+    "web_unit": "84 passed in 9 files",
     "web_typecheck": "clean",
     "web_build": "clean",
-    "browser_journeys": "39 passed, 0 skipped (desktop + phone projects)",
+    "browser_journeys": "53 passed, 0 skipped (desktop + phone projects)",
     "performance": "workspace: p95 selection feedback 46.4ms laptop / 34.3ms phone at 45 visible of 101 objects. blueprint: 115ms first status paint vs 918ms first meaningful content, reported separately.",
-    "hosted": "blocked — no credential; replay results kept separate"
+    "hosted": "blocked — no credential; replay results kept separate",
+    "real_devices": "UNAVAILABLE — Playwright provides form factors, not hardware. iOS Safari, real Android Chrome, virtual-keyboard layout and a real Wi-Fi-to-LTE handover were never exercised; no real-device defect is recorded because no real device was used."
   },
   "known_gaps": [
-    "notebooks created from the UI have no sources; only seeded notebooks resolve citations (source import is M4.2)",
-    "D3 (dedicated conflict sheet) is deliberately unbuilt: D0/D1/D2 remove the data loss at its source",
+    "notebooks created from the UI have no sources of their own; only seeded notebooks resolve citations (attaching a packet exists, but importing arbitrary source documents is M4.2)",
+    "the M3 alpha gate is only half satisfied: its two human clauses (a participant finding the strongest caveat, and timed completion without coaching) have not been performed. The script is ready; nobody has been observed.",
+    "real-device behaviour is unproven: Playwright supplies form factors, not hardware. iOS Safari, real Android Chrome, virtual-keyboard layout and real network handover remain untested, so the alpha record contains no device-specific defects rather than a claim that there are none",
     "the hosted half of the M2.6 gate is blocked without AXIOM_HOSTED_API_KEY and proves nothing about live model behaviour until it runs",
     "care, industry scan, design search, debate, learning, voice and memory are disabled and reported as such by /v1/capabilities"
   ]
