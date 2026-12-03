@@ -80,7 +80,33 @@ supported both; the M2.5 acceptance suite proved the server behaviour; no contro
   It now picks the parent. This surfaced as two specs passing alone and failing in the
   full suite.
 
-## 5. The hosted gate is BLOCKED, and says so
+## 5. The suite was not isolated, and that was the real flake
+
+Three separate times a spec passed alone and failed in a full run. The cause was not
+any single assertion: **every spec shared one account handle**, so every notebook, fork
+and "recent" entry an earlier spec created was still there for the next one. The test
+database had accumulated **1,230 notebooks and 198 users**; specs were landing on
+forked branches or queueing behind other tests' locks.
+
+`alice` is now unique per test (file slug + pid + counter). `bob` stays fixed because
+the isolation test needs a genuinely other account with a stable id. This is the fix
+that mattered: retrying individual assertions would have hidden the accumulation while
+it kept growing.
+
+One genuine race remained and was fixed properly: the canvas group test clicked Group
+immediately after selecting a node, before React enabled the button. It now waits for
+the button to be enabled — the actual precondition.
+
+## 6. A gate gap that no test covered
+
+The M1 gate reads "created, arranged, saved and **inspected** on desktop and phone".
+Nothing asserted inspection. `evidence_inspection.spec.ts` now does: it attaches the
+Accounting packet, drafts, resolves a citation through the evidence endpoint (a citation
+holds only a passage id by design, so a quote cannot drift from its source), and checks
+the exact quoted text, a `lines N–N` locator and a rights label are on screen — then
+repeats it on a 390×844 phone.
+
+## 7. The hosted gate is BLOCKED, and says so
 
 `evals/smoke/hosted_accounting.py` exits **2** with:
 
@@ -93,7 +119,7 @@ The M2 gate requires replay and live-provider results to be reported separately.
 blocked smoke is not a soft pass, and the register records it as blocked in both
 `specs/state.json` and the ticket register.
 
-## 6. Measurements
+## 8. Measurements
 
 | Metric | Value | Source |
 | --- | --- | --- |
@@ -104,14 +130,14 @@ blocked smoke is not a soft pass, and the register records it as blocked in both
 Reported separately because a fast shell over a slow run is not a fast feature. Costs
 are zero on replay and the profile says so rather than inventing a number.
 
-## 7. What is deliberately not done
+## 9. What is deliberately not done
 
 - **D3** (dedicated conflict sheet): D0/D1/D2 remove the data loss at its source.
 - **`mayReposition`**: written speculatively, never called, deleted rather than shipped
   as a second description of a rule the merge already implements.
 - **Hosted smoke**: blocked, not skipped.
 
-## 8. Honest notes
+## 10. Honest notes
 
 - The `run_cancel` spec first asserted the run *must* end `cancelled`. That fails
   intermittently because the replay run finishes in about a second and a browser click
