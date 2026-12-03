@@ -97,6 +97,25 @@ export function Notebook({ state, notebookId }: Props) {
     }
   }, [branchId, notebookId, state, workspace]);
 
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
+
+  /**
+   * Cancel the run in flight. Cancellation is fenced server-side (M2.5 proves a
+   * late worker write is refused), so the UI's job is only to ask and then show
+   * the terminal state honestly — a cancelled run must never look completed.
+   */
+  const cancelDraft = useCallback(async () => {
+    if (!activeRunId) return;
+    try {
+      await state.client.cancelRun(notebookId, activeRunId);
+      state.announce("Cancelled. Nothing further will be written.");
+      setActiveRunId(null);
+      await workspace.reload();
+    } catch (err) {
+      setDraftError(errorText(err));
+    }
+  }, [activeRunId, notebookId, state, workspace]);
+
   /**
    * Drafting is an explicit, bounded run: the API admits it, the worker proposes
    * typed operations and the event stream delivers them. Nothing is written by
@@ -116,6 +135,7 @@ export function Notebook({ state, notebookId }: Props) {
         action: "blueprint",
         objective: `Draft the starting outline for "${model?.title ?? "this notebook"}"`,
       });
+      setActiveRunId(run.run_id);
       state.announce(`Drafting started (${run.state}).`);
       // The worker runs out of process; poll the run until it leaves queued/running.
       const started = Date.now();
@@ -504,6 +524,15 @@ export function Notebook({ state, notebookId }: Props) {
                   >
                     {drafting ? "Drafting…" : "Draft the starting outline"}
                   </button>
+                  {activeRunId && (
+                    <button
+                      type="button"
+                      className="quiet"
+                      onClick={() => void cancelDraft()}
+                    >
+                      Cancel the run
+                    </button>
+                  )}
                   <button
                     type="button"
                     disabled={attaching || packetAttached}
