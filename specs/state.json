@@ -7,8 +7,11 @@
     "M1": {
       "state": "in_progress",
       "tickets": ["M1.1", "M1.2", "M1.3", "M1.5"],
-      "built_but_unproven": ["M1.4", "M1.6", "M1.7"],
-      "reason": "M1.1-M1.3 and M1.5 have passing specs. M1.5 closed via wave-a: drafts survive reload, offline writes queue and replay once, incoming revisions no longer destroy typing, and history offers undo scoped to invertible changes. M1.4 canvas, M1.6 accessibility and M1.7 scope capture remain unproven."
+      "built_but_unproven": ["M1.4", "M1.7"],
+      "partial": {
+        "M1.6": "accessibility gates: 4 of 5 pass (keyboard-only journey, measured contrast, 100ms latency, skip link). The fifth - focus returning to the row after Close - is a real defect kept as test.fixme with its focus-trace evidence in docs/waves/wave-b-m1_6.md. Not closed."
+      },
+      "reason": "M1.1-M1.3 and M1.5 have passing specs. M1.6 is partially proven with one recorded defect. M1.4 canvas and M1.7 scope capture remain unproven."
     },
     "M2": {
       "state": "in_progress",
