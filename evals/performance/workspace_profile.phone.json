@@ -1,0 +1,22 @@
+{
+  "profile": "phone",
+  "viewport": {
+    "width": 390,
+    "height": 844
+  },
+  "browsers": "159.0.8154.6",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+  "seeded_total": 101,
+  "reported_total": 101,
+  "visible_nodes": 45,
+  "selection_ms": {
+    "p50": 9.900000095367432,
+    "p95": 31.200000047683716,
+    "max": 33.40000009536743,
+    "n": 24
+  },
+  "first_open_ms": 187,
+  "cached_open_ms": 158,
+  "canvas_switch_ms": null,
+  "recorded_at": "2026-12-03T04:20:13.420Z"
+}

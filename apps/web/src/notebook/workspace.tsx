@@ -543,7 +543,16 @@ export function Notebook({ state, notebookId }: Props) {
               onSelect={(id) => {
                 workspace.select(id);
               }}
-              onClose={() => setSheetOpen(false)}
+              onClose={() => {
+                // Closing the sheet returns the caret to the object it came from
+                // while keeping it selected: the reading position must survive,
+                // and a dismissal must not strand a keyboard user on <body>.
+                const from = selectedId;
+                setSheetOpen(false);
+                if (from) {
+                  document.querySelector<HTMLElement>(`[data-node-id="${from}"]`)?.focus();
+                }
+              }}
               onMutated={workspace.reload}
               asSheet
             />

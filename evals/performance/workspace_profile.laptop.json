@@ -1,0 +1,22 @@
+{
+  "profile": "laptop",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "browsers": "159.0.8154.6",
+  "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+  "seeded_total": 101,
+  "reported_total": 101,
+  "visible_nodes": 45,
+  "selection_ms": {
+    "p50": 28.09999990463257,
+    "p95": 46.5,
+    "max": 49.299999952316284,
+    "n": 24
+  },
+  "first_open_ms": 159,
+  "cached_open_ms": 159,
+  "canvas_switch_ms": 234,
+  "recorded_at": "2026-12-03T04:20:07.527Z"
+}

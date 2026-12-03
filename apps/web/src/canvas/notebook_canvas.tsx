@@ -10,13 +10,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Background, Controls, ReactFlow, ReactFlowProvider,
-  type Edge as FlowEdge, type Node as FlowNode, type NodeChange,
+  type Connection, type Edge as FlowEdge, type Node as FlowNode, type NodeChange,
+  type Viewport,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import type { Node, Edge } from "../api/generated";
 import type { AppState } from "../routes/app";
 import { errorText } from "../routes/app";
 import { edgesFor, type BranchModel } from "../sync/model";
+import {
+  loadCamera, loadGroups, pruneGroups, roundCamera, saveCamera, saveGroups,
+  type Group,
+} from "./view_state";
 
 type Props = {
   state: AppState;
@@ -34,6 +39,12 @@ type Props = {
 
 const NODE_WIDTH = 190;
 const BUCKET = 16;
+/**
+ * A drag-to-connect has no relation picker in the way, so it creates the weakest
+ * useful claim — a hypothesis — and the inspector is where it gets typed. Guessing
+ * a stronger relation would put words in the analyst's mouth.
+ */
+const RELATION_FOR_CANVAS = "relates_to" as const;
 
 export function NotebookCanvas(props: Props) {
   return (
@@ -51,8 +62,14 @@ function CanvasInner({
   const [pinned, setPinned] = useState<Set<string>>(new Set());
   const [zoom, setZoom] = useState(1);
   const [error, setError] = useState<string | null>(null);
+  const [groups, setGroups] = useState<Group[]>([]);
   const layoutGeneration = useRef(0);
   const viewportRef = useRef<{ x: number; y: number; zoom: number }>({ x: 0, y: 0, zoom: 1 });
+  // The camera is device-local and restored exactly once per view. Restoring it
+  // on every render is what makes a new branch pan the viewport, so the ref
+  // records that this view has already been framed.
+  const cameraRestoredFor = useRef<string | null>(null);
+  const [initialCamera, setInitialCamera] = useState<Viewport | null>(null);
 
   // Layout rows are per device+view; read them from the model, not from nodes.
   useEffect(() => {
@@ -66,6 +83,29 @@ function CanvasInner({
     setPositions(next);
     setPinned(pins);
   }, [branch.layouts, deviceId, viewId]);
+
+  // Restore the saved camera once per branch. A viewport is not a fact about the
+  // notebook, so it is never sent to the server and never re-derived from it.
+  useEffect(() => {
+    const key = `${branchId}:${deviceId}:${viewId}`;
+    if (cameraRestoredFor.current === key) return;
+    cameraRestoredFor.current = key;
+    const saved = loadCamera(deviceId, viewId);
+    setInitialCamera(saved ? { x: saved.x, y: saved.y, zoom: saved.zoom } : null);
+    setGroups(loadGroups(deviceId, viewId));
+  }, [branchId, deviceId, viewId]);
+
+  // Groups are visual only; drop members that no longer exist so a deleted
+  // object cannot leave a ghost outline behind.
+  const liveIds = useMemo(() => new Set(Object.keys(branch.nodes)), [branch.nodes]);
+  useEffect(() => {
+    setGroups((current) => {
+      const pruned = pruneGroups(current, liveIds);
+      if (JSON.stringify(pruned) === JSON.stringify(current)) return current;
+      saveGroups(deviceId, viewId, pruned);
+      return pruned;
+    });
+  }, [liveIds, deviceId, viewId]);
 
   const visible = useMemo(() => {
     const included = new Set<string>();
@@ -93,6 +133,10 @@ function CanvasInner({
 
   // Deterministic layered layout over only the affected subgraph. A generation
   // token discards results that arrive after a newer request or a user pan.
+  //
+  // Coordinates already stored for this device survive: a layout pass fills in
+  // nodes that have no position yet and leaves everything else alone, so opening
+  // a new branch cannot displace what the user arranged.
   useEffect(() => {
     if (visibleNodes.length === 0) return;
     const generation = ++layoutGeneration.current;
@@ -101,10 +145,13 @@ function CanvasInner({
       if (event.data.generation !== generation) return; // obsolete layout
       const { positions: computed } = event.data;
       setPositions((current) => {
-        const merged = { ...computed };
-        for (const id of pinned) {
-          const existing = current[id];
-          if (existing) merged[id] = existing; // a pinned node never moves
+        const merged = { ...current };
+        for (const [id, point] of Object.entries(computed)) {
+          // A pinned node never moves, and a node with a stored coordinate keeps
+          // it — only nodes this device has never placed are laid out.
+          if (pinned.has(id)) continue;
+          if (merged[id]) continue;
+          merged[id] = point;
         }
         return merged;
       });
@@ -161,6 +208,10 @@ function CanvasInner({
           selected: id === selectedId,
           draggable: true,
           style: nodeStyle(node, id === selectedId, pinned.has(id)),
+          // A stable hook for tests and for anyone driving the canvas by identity.
+          // Label text is deliberately truncated by zoom level, so matching on it
+          // would make every assertion depend on the current camera.
+          className: `canvas-node-${id}`,
         };
       }),
     [branch.nodes, positions, selectedId, pinned, visibleNodes, zoom],
@@ -180,6 +231,94 @@ function CanvasInner({
         })),
     [branch.edges, visible, zoom],
   );
+
+  // Connection editing reuses the contract's edge operations: the canvas can add
+  // and remove relationships, and containment is still refused by the API, so a
+  // drag here cannot invent a second way to say "is inside".
+  const onConnect = useCallback(
+    async (connection: Connection) => {
+      if (!connection.source || !connection.target) return;
+      if (connection.source === connection.target) {
+        setError("An object cannot relate to itself.");
+        return;
+      }
+      setError(null);
+      try {
+        await state.client.command(notebookId, {
+          schema_version: 1,
+          command_id: crypto.randomUUID(),
+          branch_id: branchId,
+          operations: [{
+            kind: "connect_nodes",
+            from_node_id: connection.source,
+            to_node_id: connection.target,
+            relation: RELATION_FOR_CANVAS,
+            epistemic_status: "hypothesis",
+          }],
+        });
+        state.announce("Relationship added as a hypothesis.");
+      } catch (err) {
+        setError(errorText(err));
+      }
+    },
+    [branchId, notebookId, state],
+  );
+
+  const onEdgesDelete = useCallback(
+    async (removed: FlowEdge[]) => {
+      if (removed.length === 0) return;
+      setError(null);
+      try {
+        await state.client.command(notebookId, {
+          schema_version: 1,
+          command_id: crypto.randomUUID(),
+          branch_id: branchId,
+          operations: removed.map((edge) => ({
+            kind: "remove_edge" as const,
+            edge_id: edge.id,
+          })),
+        });
+        state.announce(removed.length === 1 ? "Relationship removed." : `${removed.length} relationships removed.`);
+      } catch (err) {
+        setError(errorText(err));
+      }
+    },
+    [branchId, notebookId, state],
+  );
+
+  // Grouping is visual and device-local: it must never become containment, or the
+  // tree and the canvas could disagree about what is inside what.
+  function groupSelection() {
+    const ids = selectedId ? [selectedId] : [];
+    if (ids.length === 0) return;
+    const existing = groups.find((group) => group.node_ids.includes(ids[0]!));
+    if (existing) {
+      setError("That object is already in a group; ungroup it first.");
+      return;
+    }
+    const group: Group = {
+      group_id: crypto.randomUUID(),
+      label: `Group ${groups.length + 1}`,
+      node_ids: ids,
+    };
+    const next = [...groups, group];
+    setGroups(next);
+    if (!saveGroups(deviceId, viewId, next)) {
+      setError("Could not save the group on this device.");
+      return;
+    }
+    state.announce(`Grouped ${ids.length} object.`);
+  }
+
+  function ungroupSelection() {
+    const id = selectedId;
+    if (!id) return;
+    const next = groups.filter((group) => !group.node_ids.includes(id));
+    if (next.length === groups.length) return;
+    setGroups(next);
+    saveGroups(deviceId, viewId, next);
+    state.announce("Removed from group.");
+  }
 
   function onNodesChange(changes: NodeChange<FlowNode>[]) {
     for (const change of changes) {
@@ -223,29 +362,65 @@ function CanvasInner({
           <button type="button" className="quiet small" onClick={() => onToggle(selectedId ?? "")} disabled={!selectedId}>
             Expand / collapse
           </button>
+          <button
+            type="button"
+            className="quiet small"
+            onClick={groupSelection}
+            aria-label="Group the selected object visually"
+            disabled={!selectedId || groups.some((g) => g.node_ids.includes(selectedId ?? ""))}
+          >
+            Group
+          </button>
+          <button
+            type="button"
+            className="quiet small"
+            onClick={ungroupSelection}
+            aria-label="Remove the selected object from its visual group"
+            disabled={!selectedId || !groups.some((g) => g.node_ids.includes(selectedId ?? ""))}
+          >
+            Ungroup
+          </button>
         </div>
       </div>
       {error && <p className="banner danger" role="alert">{error}</p>}
+      {groups.length > 0 && (
+        <p className="small muted" data-testid="group-summary">
+          {groups.length} visual {groups.length === 1 ? "group" : "groups"} on this device
+          {" "}({groups.reduce((total, group) => total + group.node_ids.length, 0)} objects) — not containment
+        </p>
+      )}
       <div className="canvas-frame">
         <ReactFlow
           nodes={flowNodes}
           edges={flowEdges}
           onNodesChange={onNodesChange}
           onNodeClick={(_, node) => onSelect(node.id)}
+          onConnect={onConnect}
+          onEdgesDelete={onEdgesDelete}
+          deleteKeyCode={["Delete", "Backspace"]}
+          // The camera is controlled by the saved value on first paint, then left
+          // alone. Passing `fitView` unconditionally is what used to re-pan the
+          // view whenever a branch reloaded.
+          defaultViewport={initialCamera ?? undefined}
+          fitView={initialCamera === null}
           onMove={(_, viewport) => {
             viewportRef.current = viewport;
             setZoom(viewport.zoom);
           }}
-          onMoveEnd={() => {
+          onMoveEnd={(_, viewport) => {
             // A pan invalidates any layout still computing for the old viewport.
             layoutGeneration.current += 1;
+            const rounded = roundCamera(viewport);
+            if (!saveCamera(deviceId, viewId, rounded)) {
+              setError("This device could not remember the viewport.");
+            }
           }}
           nodesDraggable
-          nodesConnectable={false}
+          nodesConnectable
+          edgesReconnectable={false}
           elementsSelectable
           minZoom={0.3}
           maxZoom={1.8}
-          fitView
           proOptions={{ hideAttribution: true }}
         >
           <Background gap={18} color="#ded8c9" />

@@ -103,15 +103,10 @@ test("create, edit, connect and undo using only the keyboard", async ({ page, al
     .toBe("Keyboard made this");
 });
 
-test.fixme("closing the inspector returns focus to the object it came from", async ({ page, alice }) => {
-  // KNOWN DEFECT, not a passing test. A focus-instrumented run shows the outline
-  // row receives focus and then the panel reclaims it:
-  //   row(selected) -> BUTTON.quiet|Close -> row -> BUTTON.quiet|Close
-  // So the restore works and something in the unmounting inspector steals the
-  // caret back. Recorded here rather than deleted, because a keyboard user
-  // dismissing the panel does lose their place. Fix is tracked in
-  // docs/waves/wave-b-m1_6.md; `test.fixme` keeps the suite honest without
-  // pretending the behaviour is correct.
+test("closing the inspector returns focus to the object it came from", async ({ page, alice }) => {
+  // The root cause was in workspace_state: select(null) left ?node=<dismissed> in
+  // the URL, and a restore effect re-selected it whenever selection was null, so
+  // the inspector re-opened and reclaimed the caret. Both fixed.
   await openNotebook(page, `focus ${Date.now()}`);
   await page.getByRole("button", { name: "Add note" }).click();
   await page.locator("#node-editor-new-title").fill("Focus target");
@@ -209,4 +204,57 @@ test("the skip link reaches the notebook content", async ({ page, alice }) => {
   // Entering the link must move the reader into the main region, not reload.
   await expect(page).toHaveURL(/#main$/);
   await expect(page.locator("#main")).toBeVisible();
+});
+
+test("on a phone the reader order matches the outline, and focus comes back from the sheet", async ({ page, alice }) => {
+  // M1.6 asks specifically for phone reader order and focus return. The desktop
+  // keyboard journey above cannot prove either, because the phone renders a
+  // different tree of regions.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto("/");
+  await page.locator("#topic-input").fill(`Phone order ${Date.now()}`);
+  await page.getByRole("button", { name: "Begin" }).click();
+  await expect(page).toHaveURL(/\/n\/[0-9a-f-]{36}/);
+  const id = new URL(page.url()).pathname.split("/").pop()!;
+
+  await page.getByRole("button", { name: /Draft the starting outline/i }).click();
+  await expect
+    .poll(async () => (await committed(page, id)).nodes.length, { timeout: 60_000 })
+    .toBeGreaterThan(2);
+
+  // Reader order: the rows must appear in outline order in the DOM, because a
+  // screen reader follows source order, not visual position. Wait for the tree
+  // to paint — sampling immediately after the draft run races the first render.
+  await expect(page.locator(".outline-row").first()).toBeVisible({ timeout: 20_000 });
+  const domTitles = await page.locator(".outline-row").evaluateAll((rows) =>
+    rows.map((row) => (row.textContent ?? "").trim()));
+  const branch = await committed(page, id);
+  const modelled = branch.nodes.map((node) => node.title);
+  const visibleModelled = modelled.filter((title) =>
+    domTitles.some((dom) => dom.includes(title)));
+  expect(
+    visibleModelled.length,
+    `no modelled title matched the DOM. dom=${JSON.stringify(domTitles.slice(0, 6))} ` +
+    `modelled=${JSON.stringify(modelled.slice(0, 6))}`,
+  ).toBeGreaterThan(0);
+  // Every modelled title that is on screen must hold its relative order.
+  let cursor = -1;
+  for (const title of visibleModelled) {
+    const at = domTitles.findIndex((dom) => dom.includes(title));
+    expect(at, `${title} is out of outline order`).toBeGreaterThan(cursor);
+    cursor = at;
+  }
+
+  // Focus return from the sheet: open a rendered object, close it, and the caret
+  // must be back on that row rather than dropped at the top of the document.
+  // Target a row that is actually in the tree — the first modelled node may be
+  // nested under a collapsed section and legitimately not on screen.
+  const firstRow = page.locator(".outline-row").first();
+  const rowNodeId = await firstRow.getAttribute("data-node-id");
+  expect(rowNodeId).toBeTruthy();
+  await firstRow.click();
+  const close = page.getByRole("button", { name: "Close" });
+  await expect(close).toBeVisible();
+  await close.click();
+  await expect(page.locator(`[data-node-id="${rowNodeId}"]`)).toBeFocused();
 });

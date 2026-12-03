@@ -83,12 +83,18 @@ export function useWorkspace(state: AppState, notebookId: string): WorkspaceStat
       if (nodeId === selectedId) return;
       recordFrame();
       setSelectedId(nodeId);
+      const params = new URLSearchParams(window.location.search);
       if (nodeId) {
-        const params = new URLSearchParams(window.location.search);
         params.set("node", nodeId);
         if (branchId) params.set("branch", branchId);
-        window.history.replaceState({}, "", `/n/${notebookId}?${params.toString()}`);
+      } else {
+        // Dismissing an object must leave the URL honest. Keeping ?node=<dismissed>
+        // makes the restore effect below re-select it on the next render, which
+        // re-opens the inspector and steals the caret the close handler restored.
+        params.delete("node");
       }
+      const query = params.toString();
+      window.history.replaceState({}, "", `/n/${notebookId}${query ? `?${query}` : ""}`);
     },
     [branchId, notebookId, recordFrame, selectedId],
   );
@@ -157,12 +163,19 @@ export function useWorkspace(state: AppState, notebookId: string): WorkspaceStat
     return model.branches[branchId] ?? null;
   }, [model, branchId]);
 
+  // Restore a target from the URL, or open the first root, exactly once per
+  // notebook/branch. It must NOT run whenever selection is null: a user who
+  // dismisses the inspector would have it reopened for them, stealing the caret.
+  const restoredFor = useRef<string | null>(null);
   useEffect(() => {
     if (!branch || selectedId) return;
+    const key = `${notebookId}:${branchId ?? ""}`;
+    if (restoredFor.current === key) return;
     const params = new URLSearchParams(window.location.search);
     const requested = params.get("node");
     const requestedBranch = params.get("branch");
     if (requestedBranch && model?.branches[requestedBranch]) setBranchId(requestedBranch);
+    restoredFor.current = key;
     if (requested && branch.nodes[requested]) {
       setSelectedId(requested);
       const chain = ancestors(branch, requested);
@@ -175,7 +188,7 @@ export function useWorkspace(state: AppState, notebookId: string): WorkspaceStat
     }
     const roots = childrenOf(branch, null);
     if (roots[0]) setSelectedId(roots[0].node_id);
-  }, [branch, model, selectedId]);
+  }, [branch, model, selectedId, notebookId, branchId]);
 
   useEffect(() => {
     if (!model || pending.length === 0) return;

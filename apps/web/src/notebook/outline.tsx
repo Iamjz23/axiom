@@ -80,21 +80,7 @@ export function Outline({
     const previous = lastSelected.current;
     if (!previous) return;
     lastSelected.current = null;
-    // The inspector unmounts in this same commit and can claim the caret back
-    // after a first successful focus. Assert the row across a few frames and
-    // stop as soon as focus is actually there, which is the state we want.
-    let frames = 0;
-    const attempt = () => {
-      const el = listRef.current?.querySelector<HTMLElement>(`[data-node-id="${previous}"]`);
-      if (el && document.activeElement !== el) {
-        for (const row of visibleRows()) row.tabIndex = -1;
-        el.tabIndex = 0;
-        el.focus();
-      }
-      frames += 1;
-      if (frames < 20 && document.activeElement !== el) requestAnimationFrame(attempt);
-    };
-    requestAnimationFrame(attempt);
+    focusRow(previous);
   }, [selectedId]);
 
   function onKeyDown(event: React.KeyboardEvent<HTMLElement>, node: Node, index: number) {

@@ -49,6 +49,19 @@ def cmd_seed(settings: Settings, args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_seed_scale(settings: Settings, args: argparse.Namespace) -> int:
+    """Create a notebook with `--nodes` real objects, through the real writer.
+
+    Bulk rows inserted directly would not prove anything about the workspace: the
+    profile has to exercise the same command path the UI uses.
+    """
+    from .runs.scale import seed_scale_notebook
+
+    result = seed_scale_notebook(settings, handle=args.owner, nodes=args.nodes)
+    print(json.dumps(result, indent=1))
+    return 0
+
+
 def cmd_smoke(settings: Settings, args: argparse.Namespace) -> int:
     from .runs.smoke import smoke_accounting
 
@@ -98,6 +111,10 @@ def main(argv: list[str] | None = None) -> int:
     seed = sub.add_parser("seed-accounting", help="load the Accounting packet")
     seed.add_argument("--owner", default="dev-alice")
 
+    scale = sub.add_parser("seed-scale", help="create a large notebook for profiling")
+    scale.add_argument("--owner", default="dev-alice")
+    scale.add_argument("--nodes", type=int, default=100)
+
     smoke = sub.add_parser("smoke-accounting", help="run the Accounting smoke fixture")
     smoke.add_argument("--owner", default="dev-alice")
 
@@ -112,6 +129,7 @@ def main(argv: list[str] | None = None) -> int:
         "serve": cmd_serve,
         "worker": cmd_worker,
         "seed-accounting": cmd_seed,
+        "seed-scale": cmd_seed_scale,
         "smoke-accounting": cmd_smoke,
         "dev-session": cmd_dev_session,
     }
