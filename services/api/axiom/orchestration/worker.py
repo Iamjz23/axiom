@@ -2,23 +2,28 @@
 
 It runs the same package as the API and writes only through the canonical
 writer. Before any semantic write it re-checks the lease fence, the cancel
-generation and every target revision inside the transaction.
+generation and the reservation inside the transaction.
+
+M3.3 made the worker resumable. A claim is a durable lease with an expiring
+fence; a draft is a versioned checkpoint; a settlement is a compare-and-set. A
+worker that dies between the provider call and the publish leaves the draft in
+the checkpoint, so the next worker publishes *that* instead of paying for the
+same response again: one call, one charge, however many times the process
+restarts.
 """
 
 from __future__ import annotations
 
-import json
 import time
 from dataclasses import dataclass
 from typing import Any
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 from ..config import Settings
-from ..domain import commands as C
 from ..domain.errors import AxiomError
 from ..research import citation_index
 from ..storage.db import Database
-from ..storage.writer import commit_command
+from . import ledger, leases
 from . import runs as R
 
 
@@ -30,6 +35,16 @@ class WorkerOutcome:
     operations: int
     charged_microusd: int | None
     notes: list[str]
+
+
+class _ProviderFailure(Exception):
+    """A draft that will never exist: the run fails with a recorded charge basis."""
+
+    def __init__(self, stop_reason: str, charged_microusd: int | None, note: str) -> None:
+        super().__init__(note)
+        self.stop_reason = stop_reason
+        self.charged_microusd = charged_microusd
+        self.note = note
 
 
 def run_worker_loop(settings: Settings, *, once: bool = False,
@@ -54,32 +69,135 @@ def run_worker_loop(settings: Settings, *, once: bool = False,
 
 def execute_once(settings: Settings, db: Database, *, worker_id: str,
                  run_id: str | None = None) -> WorkerOutcome | None:
+    with db.transaction() as conn:
+        claimed = leases.claim_run(conn, worker_id=worker_id, run_id=run_id)
+        if claimed is None:
+            return _nothing_to_do(conn, run_id)
+        carried = ledger.read_checkpoint(
+            conn, notebook_id=claimed.notebook_id, run_id=claimed.run_id,
+            step_id=claimed.step_id)
+        ledger.write_checkpoint(
+            conn, claimed, phase="claimed",
+            payload={"worker_id": worker_id,
+                     "carried_from": (carried or {}).get("carried_from")})
+        inputs = _context_inputs(conn, claimed)
+
+    if carried is not None:
+        resumed = _resume_from_checkpoint(db, claimed, carried)
+        if resumed is not None:
+            return resumed
+
+    try:
+        draft = _draft(settings, claimed, inputs)
+    except _ProviderFailure as failure:
+        with db.transaction() as conn:
+            leases.assert_lease(conn, claimed, claimed.fence)
+            R.settle(conn, claimed, state="failed", stop_reason=failure.stop_reason,
+                     charged_microusd=failure.charged_microusd)
+        return WorkerOutcome(str(claimed.run_id), "failed", failure.stop_reason, 0,
+                             failure.charged_microusd, [failure.note])
+
+    # Record the draft before touching the graph. If this process dies here, the
+    # next worker publishes the recorded draft instead of re-calling the provider.
+    with db.transaction() as conn:
+        leases.assert_lease(conn, claimed, claimed.fence)
+        ledger.write_checkpoint(
+            conn, claimed, phase="drafted", payload={
+                "operations": draft.operations,
+                "proposal_ids": list(draft.proposal_ids),
+                "stop_reason": draft.stop_reason,
+                "notes": list(draft.notes),
+                "charged_microusd": draft.charged_microusd,
+                "provider_request_id": draft.provider_request_id,
+                "provider_call_started": True,
+            })
+
+    return _publish_and_settle(db, claimed, draft, notes=list(draft.notes))
+
+
+def _nothing_to_do(conn: Any, run_id: str | None) -> WorkerOutcome | None:
+    if not run_id:
+        return None
+    latest = conn.execute(
+        "SELECT * FROM runs WHERE run_id = %(run_id)s::uuid", {"run_id": run_id},
+    ).fetchone()
+    if latest is not None and latest["state"] in {"cancelled", "completed", "failed"}:
+        return WorkerOutcome(str(latest["run_id"]), latest["state"],
+                             latest["stop_reason"], 0, None,
+                             ["run is no longer claimable; nothing was written"])
+    return None
+
+
+def _context_inputs(conn: Any, claimed: leases.ClaimedRun) -> dict[str, Any]:
+    citation_refs = citation_index.passage_index(conn, claimed.notebook_id)
+    target_revisions = {
+        str(row["object_id"]): row["revision"]
+        for row in conn.execute(
+            """SELECT DISTINCT ON (object_id) object_id, revision
+               FROM object_versions
+               WHERE notebook_id = %s AND branch_id = %s
+               ORDER BY object_id, revision DESC""",
+            (claimed.notebook_id, claimed.branch_id),
+        ).fetchall()
+    }
+    return {"citation_refs": citation_refs, "target_revisions": target_revisions}
+
+
+def _resume_from_checkpoint(db: Database, claimed: leases.ClaimedRun,
+                            carried: dict[str, Any]) -> WorkerOutcome | None:
+    """Continue a carried step without redoing work it already did.
+
+    A parent that published is not republished; a parent that drafted is
+    republished from its recorded draft. Either way the provider is not called
+    again and no second charge is created.
+    """
+    parent = (carried.get("payload") or {}).get("parent") or {}
+    phase = parent.get("phase")
+    parent_payload = parent.get("payload") or {}
+    if phase == "published":
+        with db.transaction() as conn:
+            leases.assert_lease(conn, claimed, claimed.fence)
+            R.settle(conn, claimed, state="completed",
+                     stop_reason=parent_payload.get("stop_reason") or "carried",
+                     charged_microusd=0)
+        return WorkerOutcome(str(claimed.run_id), "completed", "carried", 0, 0, [
+            "continuation carried an already-published step; nothing was redone"])
+    if phase != "drafted":
+        return None
+    draft = _CarriedDraft(parent_payload)
+    if not draft.operations:
+        return None
+    return _publish_and_settle(db, claimed, draft,
+                               notes=["published the parent's recorded draft "
+                                      "without a second provider call"])
+
+
+class _CarriedDraft:
+    """A draft rehydrated from a checkpoint; enough to publish, never to bill."""
+
+    def __init__(self, payload: dict[str, Any]) -> None:
+        self.operations = list(payload.get("operations") or [])
+        self.proposal_ids = list(payload.get("proposal_ids") or [])
+        self.stop_reason = payload.get("stop_reason")
+        self.notes = list(payload.get("notes") or [])
+        # Carried work was already accounted to the parent; the child owes
+        # nothing, so it must not present the parent's request id as its own:
+        # the ledger would (rightly) refuse to account that request twice.
+        self.charged_microusd = 0
+        self.provider_request_id = None
+        self.confidence = "draft"
+        self.evidence_ids: list[str] = []
+        self.asks_for_field_evidence = False
+
+    def repaired(self, error: AxiomError) -> "_CarriedDraft":
+        return self
+
+
+def _draft(settings: Settings, claimed: leases.ClaimedRun,
+           inputs: dict[str, Any]) -> Any:
     from ..providers.base import ProviderContext
     from ..providers.registry import provider_for
 
-    with db.transaction() as conn:
-        claimed = R.claim_run(conn, worker_id=worker_id, run_id=run_id)
-        if claimed is None:
-            latest = conn.execute(
-                "SELECT * FROM runs WHERE (%(run_id)s::uuid IS NULL OR run_id = %(run_id)s::uuid) "
-                "ORDER BY created_at DESC LIMIT 1", {"run_id": run_id},
-            ).fetchone() if run_id else None
-            if latest is not None and latest["state"] in {"cancelled", "completed", "failed"}:
-                return WorkerOutcome(str(latest["run_id"]), latest["state"],
-                                     latest["stop_reason"], 0, None,
-                                     ["run is no longer claimable; nothing was written"])
-            return None
-        citation_refs = citation_index.passage_index(conn, claimed.notebook_id)
-        target_revisions = {
-            str(row["object_id"]): row["revision"]
-            for row in conn.execute(
-                """SELECT DISTINCT ON (object_id) object_id, revision
-                   FROM object_versions
-                   WHERE notebook_id = %s AND branch_id = %s
-                   ORDER BY object_id, revision DESC""",
-                (claimed.notebook_id, claimed.branch_id),
-            ).fetchall()
-        }
     context = ProviderContext(
         run_id=str(claimed.run_id),
         objective=claimed.objective,
@@ -89,48 +207,51 @@ def execute_once(settings: Settings, db: Database, *, worker_id: str,
         user_text=claimed.user_text,
         budget=claimed.budget,
         model=claimed.model,
-        citation_refs=citation_refs,
-        target_revisions=target_revisions,
-        allowed_passage_ids=[ref["passage_id"] for ref in citation_refs.values()],
+        citation_refs=inputs["citation_refs"],
+        target_revisions=inputs["target_revisions"],
+        allowed_passage_ids=[ref["passage_id"]
+                             for ref in inputs["citation_refs"].values()],
     )
     try:
-        draft = provider_for(settings, claimed.provider).complete(context)
+        return provider_for(settings, claimed.provider).complete(context)
     except AxiomError as exc:
-        with db.transaction() as conn:
-            R.assert_lease(conn, claimed, claimed.fence)
-            R.settle(conn, claimed, state="failed", stop_reason=exc.code,
-                     charged_microusd=0)
-        return WorkerOutcome(str(claimed.run_id), "failed", exc.code, 0, 0, [exc.message])
+        raise _ProviderFailure(exc.code, 0, exc.message) from exc
     except Exception as exc:  # provider fault, never silently replayed
-        with db.transaction() as conn:
-            R.assert_lease(conn, claimed, claimed.fence)
-            R.settle(conn, claimed, state="failed", stop_reason="provider_error",
-                     charged_microusd=None)
-        return WorkerOutcome(str(claimed.run_id), "failed", "provider_error", 0, None,
-                             [str(exc)])
+        # The request may have reached the provider: the charge is recorded as
+        # uncertain (None), not as zero, and the call is never retried blindly.
+        raise _ProviderFailure("provider_error", None, str(exc)) from exc
 
-    notes = list(draft.notes)
+
+def _publish_and_settle(db: Database, claimed: leases.ClaimedRun, draft: Any,
+                        *, notes: list[str]) -> WorkerOutcome:
+    from ..runs import control
+
     operations_written = 0
     for attempt in range(2):
         try:
-            operations_written = _publish(settings, db, claimed, draft)
+            operations_written = control.deliver(db, claimed, draft)
             break
+        except leases.FencingError as exc:
+            # The lease, the cancel generation or the reservation moved. Nothing
+            # was written and nothing may be written: stop, do not retry.
+            return WorkerOutcome(str(claimed.run_id), "cancelled",
+                                 "fenced", 0, None,
+                                 notes + [f"refused: {exc.message}"])
         except AxiomError as exc:
             if attempt == 1 or exc.code not in {"invalid_operation", "revision_conflict"}:
+                reason = _pause_reason(draft, exc)
                 with db.transaction() as conn:
-                    R.assert_lease(conn, claimed, claimed.fence)
-                    R.settle(conn, claimed, state="paused",
-                             stop_reason=_pause_reason(draft, exc),
+                    leases.assert_lease(conn, claimed, claimed.fence)
+                    R.settle(conn, claimed, state="paused", stop_reason=reason,
                              charged_microusd=draft.charged_microusd)
-                return WorkerOutcome(str(claimed.run_id), "paused",
-                                     _pause_reason(draft, exc), 0,
+                return WorkerOutcome(str(claimed.run_id), "paused", reason, 0,
                                      draft.charged_microusd, notes + [exc.message])
             draft = draft.repaired(exc)
             notes.append(f"repair: {exc.message[:200]}")
     with db.transaction() as conn:
-        R.assert_lease(conn, claimed, claimed.fence)
-        R.settle(conn, claimed, state="completed",
-                 stop_reason=draft.stop_reason, charged_microusd=draft.charged_microusd,
+        leases.assert_lease(conn, claimed, claimed.fence)
+        R.settle(conn, claimed, state="completed", stop_reason=draft.stop_reason,
+                 charged_microusd=draft.charged_microusd,
                  provider_request_id=draft.provider_request_id)
     return WorkerOutcome(str(claimed.run_id), "completed", draft.stop_reason,
                          operations_written, draft.charged_microusd, notes)
@@ -144,31 +265,3 @@ def _pause_reason(draft: Any, exc: AxiomError) -> str:
     if getattr(draft, "asks_for_field_evidence", False):
         return "needs_evidence"
     return "validation_failed"
-
-
-def _publish(settings: Settings, db: Database, claimed: R.ClaimedRun, draft: Any) -> int:
-    """Commit the proposal batch under the run's fence, in one transaction."""
-    if not draft.operations:
-        return 0
-    with db.transaction() as conn:
-        R.assert_lease(conn, claimed, claimed.fence)
-        envelope = C.parse_envelope({
-            "schema_version": 1,
-            "command_id": str(uuid4()),
-            "branch_id": str(claimed.branch_id),
-            "operations": draft.operations,
-        })
-        commit_command(conn, notebook_id=claimed.notebook_id,
-                       principal_id=claimed.owner_id, actor_kind="worker",
-                       envelope=envelope, run_id=claimed.run_id)
-        for proposal_id in draft.proposal_ids:
-            conn.execute(
-                """INSERT INTO proposals_meta
-                     (notebook_id, branch_id, proposal_id, run_id, confidence, evidence_ids)
-                   VALUES (%s, %s, %s, %s, %s, %s)
-                   ON CONFLICT DO NOTHING""",
-                (claimed.notebook_id, claimed.branch_id, UUID(proposal_id),
-                 claimed.run_id, getattr(draft, "confidence", "draft"),
-                 json.dumps(getattr(draft, "evidence_ids", []))),
-            )
-    return len(draft.operations)

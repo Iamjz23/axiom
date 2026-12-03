@@ -1,9 +1,11 @@
-"""Bounded run admission, lease fencing, cancellation and spending.
+"""Bounded run admission, spending, cancellation and continuation.
 
-The worker never writes the graph directly: every semantic result is a typed
-proposal committed through the canonical writer with the run's fence token, run
-ID and actor kind `worker`. Cancellation bumps a generation; any step that reads
-a stale generation or loses its lease is refused inside the write transaction.
+Admission decides whether the account can afford a run and records the
+reservation under a per-account lock. The worker never writes the graph
+directly: `runs.control.deliver` is the only door, and it opens only for a live
+lease, the current cancel generation and a held reservation. Cancellation bumps
+a generation and a fence together, so a worker that was suspended, restarted or
+simply slow holds a token that can never be reissued.
 """
 
 from __future__ import annotations
@@ -11,7 +13,6 @@ from __future__ import annotations
 import json
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
 from typing import Any
 from uuid import UUID, uuid4
 
@@ -25,10 +26,13 @@ from ..domain.errors import (
     revision_conflict,
     unavailable,
 )
+from . import ledger, leases
+from .leases import ClaimedRun, FencingError, assert_lease, claim_run
 
-
-def _now() -> datetime:
-    return datetime.now(timezone.utc)
+__all__ = [
+    "ClaimedRun", "FencingError", "RunLimits", "admit_run", "assert_lease",
+    "cancel_run", "claim_run", "resume_run", "run_json", "settle",
+]
 
 
 @dataclass(frozen=True)
@@ -88,6 +92,8 @@ def admit_run(
     policy_calls: int,
     policy_cost: int,
     policy_seconds: int,
+    allowance_microusd: int | None = None,
+    parent_run_id: UUID | None = None,
 ) -> dict[str, Any]:
     """Create or replay a run. Idempotent on (notebook, owner, run_id)."""
     if scope_kind not in SCOPE_KINDS:
@@ -126,16 +132,11 @@ def admit_run(
         raise budget_limit("this deployment refuses a negative cost ceiling")
 
     # Reservation happens before dispatch: the account cannot promise more than
-    # it holds, and an outstanding reservation blocks a second one.
-    outstanding = conn.execute(
-        """SELECT coalesce(sum(reservation_microusd), 0) AS reserved
-           FROM usage_ledger
-           WHERE account_id = %s AND state = 'reserved'""",
-        (owner_id,),
-    ).fetchone()["reserved"]
-    if int(outstanding) + effective.max_cost_microusd > policy_cost * 4:
-        raise budget_limit("outstanding reservations exhaust the account allowance")
-
+    # it holds, and an outstanding reservation blocks a second one. The lock and
+    # the exposure read live in `ledger.reserve` so admission, continuation and
+    # any future door all make the same single decision.
+    ceiling = int(ledger.allowance_for(policy_cost) if allowance_microusd is None
+                  else allowance_microusd)
     active = conn.execute(
         """SELECT count(*) AS c FROM runs
            WHERE owner_id = %s AND state IN ('queued', 'running')""",
@@ -144,31 +145,36 @@ def admit_run(
     if int(active) >= policy_calls:
         raise budget_limit("concurrent run limit reached for this account")
 
+    # Reserve BEFORE the run exists. If the insert came first, its foreign key
+    # would take a row lock on the account's exposure by accident, and the
+    # serialisation would be a side effect of an unrelated lock rather than a
+    # decision this module makes. Doing it here means the allowance check cannot
+    # be bypassed by anything that admits a run, and the account lock is the only
+    # thing that orders two dispatches.
+    step_id = uuid4()
+    ledger.reserve(
+        conn, account_id=owner_id, notebook_id=notebook_id, run_id=run_id,
+        step_id=step_id, provider=provider, amount_microusd=effective.max_cost_microusd,
+        allowance_microusd=ceiling,
+    )
     row = conn.execute(
         """INSERT INTO runs
              (notebook_id, run_id, branch_id, owner_id, objective, selected_node_ids,
-              scope_kind, action, user_text, input_seq, budget, provider, model)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+              scope_kind, action, user_text, input_seq, budget, provider, model,
+              parent_run_id)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
            RETURNING *""",
         (notebook_id, run_id, branch_id, owner_id, objective,
          json.dumps(selected_node_ids), scope_kind, action, user_text,
-         int(head["head_seq"]), json.dumps(effective.as_json()), provider, model),
+         int(head["head_seq"]), json.dumps(effective.as_json()), provider, model,
+         parent_run_id),
     ).fetchone()
-    step_id = uuid4()
     conn.execute(
         """INSERT INTO run_steps
              (notebook_id, run_id, step_id, ordinal, kind, input_fingerprint)
            VALUES (%s, %s, %s, 0, 'blueprint', %s)""",
         (notebook_id, run_id, step_id,
          f"{scope_kind}:{','.join(sorted(selected_node_ids))}:{action}"),
-    )
-    conn.execute(
-        """INSERT INTO usage_ledger
-             (ledger_id, account_id, notebook_id, run_id, step_id, provider,
-              reservation_microusd, state)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, 'reserved')""",
-        (uuid4(), owner_id, notebook_id, run_id, step_id, provider,
-         effective.max_cost_microusd),
     )
     _emit_run_event(conn, row, actor_id=owner_id, actor_kind="owner",
                     command_id=None, event_kind="run_updated")
@@ -227,187 +233,34 @@ def _emit_run_event(conn: Connection, run: dict[str, Any], *, actor_id: UUID,
 
 def cancel_run(conn: Connection, *, notebook_id: UUID, run_id: UUID,
                owner_id: UUID, command_id: UUID) -> dict[str, Any]:
-    row = conn.execute(
-        "SELECT * FROM runs WHERE notebook_id = %s AND run_id = %s FOR UPDATE",
-        (notebook_id, run_id),
-    ).fetchone()
-    if row is None:
-        raise not_found()
-    if row["owner_id"] != owner_id:
-        raise not_found()
-    if row["state"] in {"completed", "cancelled", "failed"}:
-        return dict(row)
-    prior = conn.execute(
-        "SELECT 1 FROM commands WHERE notebook_id = %s AND actor_id = %s AND command_id = %s",
-        (notebook_id, owner_id, command_id),
-    ).fetchone()
-    if prior is not None:
-        return dict(row)
-    updated = conn.execute(
-        """UPDATE runs
-           SET state = 'cancelled', stop_reason = 'cancelled_by_owner',
-               cancel_generation = cancel_generation + 1,
-               revision = revision + 1, updated_at = now(),
-               lease_fence = lease_fence + 1, lease_expires_at = NULL
-           WHERE notebook_id = %s AND run_id = %s
-           RETURNING *""",
-        (notebook_id, run_id),
-    ).fetchone()
-    conn.execute(
-        """UPDATE usage_ledger SET state = 'released'
-           WHERE notebook_id = %s AND run_id = %s AND state = 'reserved'""",
-        (notebook_id, run_id),
-    )
-    conn.execute(
-        """UPDATE run_steps SET status = 'skipped', updated_at = now()
-           WHERE notebook_id = %s AND run_id = %s AND status IN ('pending', 'running')""",
-        (notebook_id, run_id),
-    )
-    _emit_run_event(conn, updated, actor_id=owner_id, actor_kind="owner",
-                    command_id=command_id, event_kind="run_updated")
-    conn.execute(
-        """INSERT INTO commands (notebook_id, actor_id, command_id, branch_id,
-                                 payload_hash, receipt, affected, committed_seq)
-           VALUES (%s, %s, %s, %s, %s, %s, '[]'::jsonb,
-                   (SELECT max(seq) FROM notebook_events WHERE notebook_id = %s))
-           ON CONFLICT DO NOTHING""",
-        (notebook_id, owner_id, command_id, row["branch_id"], "cancel",
-         json.dumps({"schema_version": 1, "notebook_id": str(notebook_id),
-                     "branch_id": str(row["branch_id"]), "command_id": str(command_id),
-                     "seq": 0}), notebook_id),
-    )
-    return dict(updated)
+    """Cancel a run; see `runs.control.cancel` for the generation/fence rules."""
+    from ..runs import control  # local: control imports this module
+
+    return control.cancel(conn, notebook_id=notebook_id, run_id=run_id,
+                          owner_id=owner_id, command_id=command_id)
 
 
 def resume_run(conn: Connection, *, notebook_id: UUID, parent_run_id: UUID,
                owner_id: UUID, new_run_id: UUID, budget: RunLimits,
                policy_calls: int, policy_cost: int, policy_seconds: int) -> dict[str, Any]:
-    parent = conn.execute(
-        "SELECT * FROM runs WHERE notebook_id = %s AND run_id = %s",
-        (notebook_id, parent_run_id),
-    ).fetchone()
-    if parent is None or parent["owner_id"] != owner_id:
-        raise not_found()
-    if parent["state"] not in {"paused", "failed", "cancelled"}:
-        raise invalid_operation("only a paused, failed or cancelled run can continue")
-    return admit_run(
-        conn, notebook_id=notebook_id, branch_id=parent["branch_id"],
-        owner_id=owner_id, run_id=new_run_id, objective=parent["objective"],
-        selected_node_ids=list(parent["selected_node_ids"] or []), budget=budget,
-        scope_kind=parent["scope_kind"], action=parent["action"],
-        user_text=parent["user_text"], provider=parent["provider"],
-        model=parent["model"], policy_calls=policy_calls, policy_cost=policy_cost,
+    """Continue under a new run id, carrying the parent's checkpoint."""
+    from ..runs import control
+
+    return control.resume(
+        conn, notebook_id=notebook_id, parent_run_id=parent_run_id,
+        owner_id=owner_id, new_run_id=new_run_id, budget=budget,
+        policy_calls=policy_calls, policy_cost=policy_cost,
         policy_seconds=policy_seconds,
-    ) | {"parent_run_id": parent_run_id}
-
-
-# --------------------------------------------------------------------------
-# Worker side: leases and settlement
-# --------------------------------------------------------------------------
-
-LEASE_SECONDS = 30
-
-
-@dataclass
-class ClaimedRun:
-    notebook_id: UUID
-    run_id: UUID
-    step_id: UUID
-    branch_id: UUID
-    owner_id: UUID
-    fence: int
-    cancel_generation: int
-    objective: str
-    action: str
-    scope_kind: str
-    selected_node_ids: list[str]
-    user_text: str | None
-    input_seq: int
-    provider: str
-    model: str | None
-    budget: dict[str, int]
-    reservation: int
-
-
-def claim_run(conn: Connection, *, worker_id: str, run_id: str | None = None) -> ClaimedRun | None:
-    """Claim one queued run with an expiring lease and a new fence token."""
-    row = conn.execute(
-        """SELECT r.*, l.ledger_id, l.reservation_microusd
-           FROM runs r
-           JOIN usage_ledger l
-             ON l.notebook_id = r.notebook_id AND l.run_id = r.run_id AND l.state = 'reserved'
-           WHERE r.state IN ('queued', 'running')
-             AND r.next_eligible_at <= now()
-             AND (r.lease_expires_at IS NULL OR r.lease_expires_at < now())
-             AND (%(run_id)s::uuid IS NULL OR r.run_id = %(run_id)s::uuid)
-           ORDER BY r.created_at
-           LIMIT 1
-           FOR UPDATE OF r SKIP LOCKED""",
-        {"run_id": run_id},
-    ).fetchone()
-    if row is None:
-        return None
-    fence = int(row["lease_fence"]) + 1
-    updated = conn.execute(
-        """UPDATE runs
-           SET state = 'running', lease_fence = %s,
-               lease_expires_at = now() + make_interval(secs => %s),
-               revision = revision + 1, updated_at = now()
-           WHERE notebook_id = %s AND run_id = %s
-           RETURNING *""",
-        (fence, LEASE_SECONDS, row["notebook_id"], row["run_id"]),
-    ).fetchone()
-    step = conn.execute(
-        """UPDATE run_steps
-           SET status = 'running', lease_fence = %s,
-               lease_expires_at = now() + make_interval(secs => %s),
-               attempts = attempts + 1, updated_at = now()
-           WHERE (notebook_id, run_id, step_id) = (
-                 SELECT notebook_id, run_id, step_id FROM run_steps
-                 WHERE notebook_id = %s AND run_id = %s AND status = 'pending'
-                 ORDER BY ordinal
-                 LIMIT 1)
-           RETURNING *""",
-        (fence, LEASE_SECONDS, row["notebook_id"], row["run_id"]),
-    ).fetchone()
-    _emit_run_event(conn, updated, actor_id=row["owner_id"], actor_kind="worker",
-                    command_id=None, event_kind="run_updated")
-    return ClaimedRun(
-        notebook_id=row["notebook_id"], run_id=row["run_id"],
-        step_id=step["step_id"] if step else uuid4(),
-        branch_id=row["branch_id"], owner_id=row["owner_id"], fence=fence,
-        cancel_generation=int(row["cancel_generation"]),
-        objective=row["objective"], action=row["action"],
-        scope_kind=row["scope_kind"],
-        selected_node_ids=list(row["selected_node_ids"] or []),
-        user_text=row["user_text"], input_seq=int(row["input_seq"]),
-        provider=row["provider"], model=row["model"], budget=row["budget"],
-        reservation=int(row["reservation_microusd"]),
     )
 
 
-class FencingError(AxiomError):
-    def __init__(self, message: str) -> None:
-        super().__init__("revision_conflict", message, status=409,
-                         recovery_action="stop_worker")
+# --------------------------------------------------------------------------
+# Worker side: thin delegations, so there is exactly one implementation of a
+# lease, one of a settlement and one of a checkpoint. `runs.claim_run` and
+# friends remain importable for the worker and the existing acceptance tests.
+# --------------------------------------------------------------------------
 
-
-def assert_lease(conn: Connection, claimed: ClaimedRun, fence: int) -> dict[str, Any]:
-    """Re-read the run inside the write transaction and refuse a stale worker."""
-    row = conn.execute(
-        "SELECT * FROM runs WHERE notebook_id = %s AND run_id = %s FOR UPDATE",
-        (claimed.notebook_id, claimed.run_id),
-    ).fetchone()
-    if row is None:
-        raise FencingError("run disappeared")
-    if int(row["lease_fence"]) != fence or row["lease_expires_at"] is None \
-            or row["lease_expires_at"] < _now():
-        raise FencingError("lease lost; refusing to publish")
-    if int(row["cancel_generation"]) != claimed.cancel_generation:
-        raise FencingError("run was cancelled after this step started")
-    if row["state"] != "running":
-        raise FencingError(f"run is {row['state']}, not running")
-    return dict(row)
+LEASE_SECONDS = leases.LEASE_SECONDS
 
 
 def settle(
@@ -420,59 +273,11 @@ def settle(
     provider_request_id: str | None = None,
 ) -> None:
     """Settle the reservation at most once, then advance the run state."""
-    ledger = conn.execute(
-        """SELECT * FROM usage_ledger
-           WHERE notebook_id = %s AND run_id = %s AND state = 'reserved'
-           FOR UPDATE""",
-        (claimed.notebook_id, claimed.run_id),
-    ).fetchone()
-    if ledger is not None:
-        if charged_microusd is None:
-            conn.execute(
-                "UPDATE usage_ledger SET state = 'uncertain' WHERE ledger_id = %s",
-                (ledger["ledger_id"],))
-        else:
-            conn.execute(
-                """UPDATE usage_ledger
-                   SET state = 'settled', charged_microusd = %s,
-                       provider_request_id = %s, settled_at = now()
-                   WHERE ledger_id = %s""",
-                (charged_microusd, provider_request_id, ledger["ledger_id"]),
-            )
-    row = conn.execute(
-        """UPDATE runs
-           SET state = %s, stop_reason = %s, revision = revision + 1,
-               lease_expires_at = NULL, updated_at = now(),
-               charged_microusd = charged_microusd + coalesce(%s, 0),
-               provider_calls = provider_calls + 1
-           WHERE notebook_id = %s AND run_id = %s
-           RETURNING *""",
-        (state, stop_reason, charged_microusd, claimed.notebook_id, claimed.run_id),
-    ).fetchone()
-    conn.execute(
-        "UPDATE run_steps SET status = %s, lease_expires_at = NULL, updated_at = now() "
-        "WHERE notebook_id = %s AND run_id = %s AND step_id = %s",
-        ("done" if state == "completed" else "failed",
-         claimed.notebook_id, claimed.run_id, claimed.step_id),
-    )
-    _emit_run_event(conn, row, actor_id=claimed.owner_id, actor_kind="worker",
-                    command_id=None, event_kind="run_updated")
+    from ..runs import control
 
-
-def pause(conn: Connection, claimed: ClaimedRun, reason: str) -> None:
-    row = conn.execute(
-        """UPDATE runs SET state = 'paused', stop_reason = %s, revision = revision + 1,
-                           lease_expires_at = NULL, updated_at = now()
-           WHERE notebook_id = %s AND run_id = %s RETURNING *""",
-        (reason, claimed.notebook_id, claimed.run_id),
-    ).fetchone()
-    conn.execute(
-        """UPDATE usage_ledger SET state = 'released'
-           WHERE notebook_id = %s AND run_id = %s AND state = 'reserved'""",
-        (claimed.notebook_id, claimed.run_id),
-    )
-    _emit_run_event(conn, row, actor_id=claimed.owner_id, actor_kind="worker",
-                    command_id=None, event_kind="run_updated")
+    control.settle_run(conn, claimed, state=state, stop_reason=stop_reason,
+                       charged_microusd=charged_microusd,
+                       provider_request_id=provider_request_id)
 
 
 def new_secret() -> str:
