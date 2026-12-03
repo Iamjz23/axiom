@@ -1,0 +1,37 @@
+{
+  "profile": "laptop",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "samples": [
+    {
+      "first_status_paint_ms": 151,
+      "first_meaningful_content_ms": 900,
+      "run_complete_ms": 970,
+      "objects": 9,
+      "status_to_content_gap_ms": 749
+    },
+    {
+      "first_status_paint_ms": 89,
+      "first_meaningful_content_ms": 918,
+      "run_complete_ms": 969,
+      "objects": 9,
+      "status_to_content_gap_ms": 829
+    },
+    {
+      "first_status_paint_ms": 115,
+      "first_meaningful_content_ms": 953,
+      "run_complete_ms": 988,
+      "objects": 9,
+      "status_to_content_gap_ms": 838
+    }
+  ],
+  "median": {
+    "first_status_paint_ms": 115,
+    "first_meaningful_content_ms": 918,
+    "run_complete_ms": 970,
+    "status_to_content_gap_ms": 829
+  },
+  "recorded_at": "2026-12-03T04:32:14.194Z"
+}
