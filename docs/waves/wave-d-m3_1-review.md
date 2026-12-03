@@ -21,15 +21,38 @@ The review measured that first sentence and got **`NORMALIZED EQUAL: False`**.
 
 | # | Sev | Finding | Status |
 | --- | --- | --- | --- |
-| 1 | **P0** | A sibling reorder is never emitted. `writer.py:411-422` renumbers displaced siblings with a bare `UPDATE object_heads SET outline_order` — no `updated_seq` bump, no `_emit`, no `ctx.changes` entry. Only the moved node is emitted. | remediation in flight |
-| 2 | P1 | A delete-then-restore cannot be represented: the tombstone predicate encodes a single transition, so a cut at the delete sequence returns an object that was deleted then. | remediation in flight |
-| 3 | P1 | `build_snapshot(at_seq=N)` leaks today's placement, because `parent_id`/`outline_order` live only on `object_heads` and are joined unfiltered. | remediation in flight |
-| 4 | P1 | Forking inherits post-fork placement and loses real placement, as a consequence of 1 and 3. | remediation in flight |
+| 1 | **P0** | A sibling reorder is never emitted. `writer.py:411-422` renumbered displaced siblings with a bare `UPDATE object_heads` — no `updated_seq` bump, no `_emit`, no `ctx.changes` entry. Only the moved node was emitted. | **fixed** in `c6279db` — `state.renumber_sibling` |
+| 2 | P1 | A delete-then-restore could not be represented: the tombstone predicate encoded a single transition, so a cut at the delete sequence returned an object that was deleted then. | **fixed** in `c6279db` — `object_placements` |
+| 3 | P1 | `build_snapshot(at_seq=N)` leaked today's placement, because `parent_id`/`outline_order` lived only on `object_heads` and were joined unfiltered. | **fixed** in `c6279db` — `projection.LIVE_AT` |
+| 4 | P1 | Forking inherited post-fork placement and lost real placement, as a consequence of 1 and 3. | **fixed** in `c6279db` — fork copies history |
 | 5 | P2 | A terminal run progress frame is never sent, and nothing renders progress on the client. | queued |
 | 6 | P2 | `Database.snapshot()` is repeatable-read but not `READ ONLY`, and commits on exit. | queued |
 | 7 | P2 | **Scope creep:** the commit changed 22 files against an allowance of 4. | recorded |
-| 8 | P2 | Three of ten acceptance tests cannot fail on their named defect. | remediation in flight |
+| 8 | P2 | Three of ten acceptance tests could not fail on their named defect. | **repaired** — 2 rewritten, 4 added; `test_m3_1.py` now 15 |
 | 9–12 | P3 | Cursor parsing accepts non-ASCII digits; `created_seq IS NULL` admits un-emitted runs; dead `service(limit)` in the sync class; undo-of-an-undo commits an empty delta and leaves the object deleted. | queued |
+
+## Verified after remediation
+
+- `test_m3_1.py` — **15 passed** (was 10).
+- Whole acceptance suite — green, 0 failures, at 124 tests.
+- Each fix carries a proof-by-reversion: reverting it produces a named failure message.
+  The P0's, verbatim: `normalized graphs differ at /branches/<id>/nodes/<id>/outline_order: 1 != 20`.
+- The P0 was also reproduced **live**: a server started from the fixed source emits all
+  three siblings on a drag-reorder, while the older process emitted one of three.
+
+**Not yet certified:** full-suite stability. A 124-test run showed one intermittent
+failure in `test_m3_3.py` while M3.3 was still being written. That belongs to M3.3, and
+the suite is not called stable until it runs green several times consecutively on a
+settled tree.
+
+## The migration's stated limit
+
+`object_placements` (005) versions parent, outline order and tombstone against the
+sequence that wrote each. Placement written *before* the migration was never recorded,
+so the backfill pins each object's live placement at its head's last change; a cut
+before that sequence falls back to the earliest recorded row and keeps today's
+arrangement rather than inventing one. Every commit after 005 is exact. Recorded here so
+nobody later mistakes an early cut for a bug.
 
 ## Why 1 is the one that matters
 
