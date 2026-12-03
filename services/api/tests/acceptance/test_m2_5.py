@@ -76,6 +76,49 @@ def test_fork_preserves_the_baseline_and_shares_ids(owner):
     assert diff["changed"][0]["right_title"] == "Standardized completeness check"
 
 
+def test_a_fork_carries_the_pinned_placement(owner):
+    """A fork must not displace a pinned object.
+
+    Layout rows are branch-scoped, so a fork that copies nodes but not layouts
+    starts with no coordinates: every object re-lays-out, a pinned one arrives
+    unpinned and somewhere else. The M1.4 gate requires the opposite, and the
+    original canvas spec could not see it because it read branches[0] - the parent.
+    """
+    created = owner.create_notebook("Fork layout")
+    notebook_id, branch_id = created["notebook_id"], created["branch_id"]
+    target = str(uuid4())
+    status, _ = owner.command(notebook_id, branch_id, [
+        node(target, "Pinned object"),
+    ])
+    assert status == 200
+
+    device, view = str(uuid4()), str(uuid4())
+    pinned_status, pinned_body = owner.command(notebook_id, branch_id, [{
+        "kind": "set_layout",
+        "node_id": target, "view_id": view, "device_id": device,
+        "expected_revision": 0, "x": 224.0, "y": 96.0, "pinned": True,
+    }])
+    assert pinned_status == 200, pinned_body
+
+    base = owner.snapshot(notebook_id)["seq"]
+    new_branch = str(uuid4())
+    fork_status, fork_body = owner.command(notebook_id, branch_id, [{
+        "kind": "fork_branch", "new_branch_id": new_branch,
+        "name": "Pinned fork", "base_seq": base,
+    }])
+    assert fork_status == 200, fork_body
+
+    snapshot = owner.snapshot(notebook_id)
+    fork_state = next(b for b in snapshot["branches"]
+                      if b["branch"]["branch_id"] == new_branch)
+    rows = [row for row in fork_state["layouts"] if row["node_id"] == target]
+    assert rows, "the fork inherited no layout row for the pinned object"
+    row = rows[0]
+    assert row["pinned"] is True, "the pinned object arrived unpinned in the fork"
+    assert (row["x"], row["y"]) == (224.0, 96.0), (
+        "the pinned object was displaced in the fork")
+
+
 def test_fork_cannot_point_beyond_head_or_before_history(owner):
     created = owner.create_notebook("Bad forks")
     notebook_id, branch_id = created["notebook_id"], created["branch_id"]

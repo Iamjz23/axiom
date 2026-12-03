@@ -10,13 +10,13 @@
   "reported_total": 101,
   "visible_nodes": 45,
   "selection_ms": {
-    "p50": 7.299999952316284,
-    "p95": 9,
-    "max": 9.599999904632568,
+    "p50": 13.099999904632568,
+    "p95": 38.5,
+    "max": 39.799999952316284,
     "n": 24
   },
-  "first_open_ms": 104,
-  "cached_open_ms": 105,
+  "first_open_ms": 150,
+  "cached_open_ms": 106,
   "canvas_switch_ms": null,
-  "recorded_at": "2026-12-03T06:21:24.382Z"
+  "recorded_at": "2026-12-03T06:53:23.588Z"
 }

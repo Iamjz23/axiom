@@ -63,6 +63,34 @@ export function NodeInspector(props: Props) {
     setError(null);
   }, [node.node_id, proposals.length]);
 
+  /**
+   * Remove one relationship. This is the outline-reachable equivalent of selecting
+   * an edge on the canvas and pressing Delete, so the canvas has no graph-only
+   * destructive action.
+   */
+  async function removeEdge(edge: Edge) {
+    setBusy(edge.edge_id);
+    setError(null);
+    try {
+      await props.state.client.command(props.notebookId, {
+        schema_version: 1,
+        command_id: crypto.randomUUID(),
+        branch_id: props.branchId,
+        operations: [{
+          kind: "remove_edge",
+          edge_id: edge.edge_id,
+          // Removal is revision-checked; the edge's own revision is the precondition.
+          expected_revision: edge.revision,
+        }],
+      });
+      await props.onMutated();
+    } catch (err) {
+      setError(errorText(err));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function decide(proposal: Proposal, accept: boolean) {
     setBusy(proposal.proposal_id);
     setError(null);
@@ -172,7 +200,20 @@ export function NodeInspector(props: Props) {
                     <span className="mono small">{edgeTargetTitle(branch, edge, node)}</span>{" "}
                     <span className={`tag ${edge.epistemic_status}`}>
                       {STATUS_LABEL[edge.epistemic_status] ?? edge.epistemic_status}
-                    </span>
+                    </span>{" "}
+                    {/* Removal is reachable here, from the outline, with the keyboard.
+                        Without this the only way to delete a relationship was selecting
+                        an edge on the canvas and pressing Delete — a graph-only action,
+                        which the M1.6 gate says must fail the build. */}
+                    <button
+                      type="button"
+                      className="quiet small"
+                      aria-label={`Remove the ${edge.relation.replaceAll("_", " ")} relationship`}
+                      disabled={busy !== null}
+                      onClick={() => void removeEdge(edge)}
+                    >
+                      Remove
+                    </button>
                   </li>
                 ))}
               </ul>

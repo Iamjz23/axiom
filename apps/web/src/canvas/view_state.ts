@@ -28,13 +28,16 @@ type Stored = {
 
 const DEFAULT_CAMERA: Camera | null = null;
 
-function keyFor(deviceId: string, viewId: string): string {
-  return `${KEY_PREFIX}.${deviceId}.${viewId}`;
+function keyFor(deviceId: string, viewId: string, notebookId: string): string {
+  // The notebook is part of the key. Device and view ids are minted once per browser
+  // and never rotated, so omitting the notebook meant opening notebook B restored
+  // notebook A's pan and zoom.
+  return `${KEY_PREFIX}.${notebookId}.${deviceId}.${viewId}`;
 }
 
-function readRaw(deviceId: string, viewId: string): Stored {
+function readRaw(deviceId: string, viewId: string, notebookId: string): Stored {
   try {
-    const raw = localStorage.getItem(keyFor(deviceId, viewId));
+    const raw = localStorage.getItem(keyFor(deviceId, viewId, notebookId));
     if (!raw) return { camera: DEFAULT_CAMERA, groups: [] };
     const parsed = JSON.parse(raw) as Partial<Stored>;
     return {
@@ -48,11 +51,16 @@ function readRaw(deviceId: string, viewId: string): Stored {
   }
 }
 
-function writeRaw(deviceId: string, viewId: string, value: Stored): void {
+/** Returns false when the write was rejected, so a caller can report it. */
+function writeRaw(deviceId: string, viewId: string, notebookId: string, value: Stored): boolean {
   try {
-    localStorage.setItem(keyFor(deviceId, viewId), JSON.stringify(value));
+    localStorage.setItem(keyFor(deviceId, viewId, notebookId), JSON.stringify(value));
+    return true;
   } catch {
     // Quota or private mode: the canvas still works, it just forgets the camera.
+    // Reporting the failure is the caller's job — silently claiming success told a
+    // user with full storage that the viewport had been remembered.
+    return false;
   }
 }
 
@@ -82,19 +90,20 @@ function isGroup(value: unknown): value is Group {
 }
 
 /** The saved camera, or null meaning "this device has never framed this view". */
-export function loadCamera(deviceId: string, viewId: string): Camera | null {
-  return readRaw(deviceId, viewId).camera;
+export function loadCamera(deviceId: string, viewId: string, notebookId: string): Camera | null {
+  return readRaw(deviceId, viewId, notebookId).camera;
 }
 
 /**
  * Save the camera. Returns false when the write was rejected, so a caller can
  * report it rather than believing the view was stored.
  */
-export function saveCamera(deviceId: string, viewId: string, camera: Camera): boolean {
+export function saveCamera(
+  deviceId: string, viewId: string, notebookId: string, camera: Camera,
+): boolean {
   if (!isCamera(camera)) return false;
-  const current = readRaw(deviceId, viewId);
-  writeRaw(deviceId, viewId, { ...current, camera: roundCamera(camera) });
-  return true;
+  const current = readRaw(deviceId, viewId, notebookId);
+  return writeRaw(deviceId, viewId, notebookId, { ...current, camera: roundCamera(camera) });
 }
 
 /** Rounded to whole pixels: tiny sub-pixel pans must not churn the store. */
@@ -106,16 +115,17 @@ export function roundCamera(camera: Camera): Camera {
   };
 }
 
-export function loadGroups(deviceId: string, viewId: string): Group[] {
-  return readRaw(deviceId, viewId).groups;
+export function loadGroups(deviceId: string, viewId: string, notebookId: string): Group[] {
+  return readRaw(deviceId, viewId, notebookId).groups;
 }
 
 /** Groups are visual only: they never become parent_id, so the tree stays true. */
-export function saveGroups(deviceId: string, viewId: string, groups: Group[]): boolean {
+export function saveGroups(
+  deviceId: string, viewId: string, notebookId: string, groups: Group[],
+): boolean {
   if (!groups.every(isGroup)) return false;
-  const current = readRaw(deviceId, viewId);
-  writeRaw(deviceId, viewId, { ...current, groups });
-  return true;
+  const current = readRaw(deviceId, viewId, notebookId);
+  return writeRaw(deviceId, viewId, notebookId, { ...current, groups });
 }
 
 /**

@@ -114,12 +114,16 @@ def seed_scale_notebook(settings: Settings, *, handle: str, nodes: int = 100) ->
                 raise RuntimeError("notebook has no branch")
             branch_id = branch["branch_id"]
 
+            # Count the ids this seeder would create, not every live node: a notebook
+            # the user has added objects to must not report "reused" while seeded
+            # nodes are still missing.
+            seeded_ids = [uuid5(SCALE_NAMESPACE, f"{notebook_id}:{e['key']}") for e in plan]
             already = conn.execute(
                 "SELECT count(*) AS n FROM object_heads WHERE notebook_id = %s AND branch_id = %s "
-                "AND object_kind = 'node' AND tombstoned = false",
-                (notebook_id, branch_id),
+                "AND object_kind = 'node' AND tombstoned = false AND object_id = ANY(%s)",
+                (notebook_id, branch_id, seeded_ids),
             ).fetchone()["n"]
-            if already >= nodes:
+            if already >= len(seeded_ids):
                 return {
                     "ok": True,
                     "notebook_id": str(notebook_id),
@@ -137,6 +141,17 @@ def seed_scale_notebook(settings: Settings, *, handle: str, nodes: int = 100) ->
                 if len(key_to_id) >= nodes:
                     break
                 node_id = uuid5(SCALE_NAMESPACE, f"{notebook_id}:{entry['key']}")
+                # Resumable: a run that died partway must not restart from plan index 0
+                # and hit "node already exists", which rolled back the whole transaction
+                # and made the documented re-run advice impossible to follow.
+                already_there = conn.execute(
+                    "SELECT 1 FROM object_heads WHERE notebook_id = %s AND branch_id = %s "
+                    "AND object_id = %s",
+                    (notebook_id, branch_id, node_id),
+                ).fetchone()
+                if already_there is not None:
+                    key_to_id[entry["key"]] = node_id
+                    continue
                 parent_id = key_to_id.get(entry["parent"]) if entry["parent"] else None
                 # create_node has no parent field: containment belongs to the
                 # outline, so nesting is a second move_outline operation in the

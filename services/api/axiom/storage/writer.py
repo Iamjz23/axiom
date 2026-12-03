@@ -545,6 +545,23 @@ def _fork(state: BranchState, ctx: WriteContext, op: C.ForkBranch) -> None:
              AND p.object_id = h.object_id AND p.updated_seq <= %s AND p.tombstoned""",
         (state.notebook_id, new_branch, state.branch_id, base_seq),
     )
+    # Carry the device/view placements into the fork.
+    #
+    # Layout rows are branch-scoped (branch_id is part of the primary key), so
+    # without this a fork starts with zero coordinates: every node re-lays-out and
+    # a pinned object arrives unpinned and somewhere else. The M1.4 gate explicitly
+    # requires that "a new branch does not ... displace the pinned object", so the
+    # copy is what makes that true rather than merely untested.
+    state.conn.execute(
+        """INSERT INTO layouts
+             (notebook_id, branch_id, user_id, device_id, view_id, node_id,
+              x, y, pinned, revision, updated_seq)
+           SELECT notebook_id, %s, user_id, device_id, view_id, node_id,
+                  x, y, pinned, revision, %s
+           FROM layouts
+           WHERE notebook_id = %s AND branch_id = %s AND updated_seq <= %s""",
+        (new_branch, ctx.seq, state.notebook_id, state.branch_id, base_seq),
+    )
     ctx.changes.append({"kind": "refresh_snapshot", "reason": "branch_forked"})
     ctx.affected.append({"object_id": str(new_branch), "object_kind": "branch",
                          "before": None, "after": base_seq})

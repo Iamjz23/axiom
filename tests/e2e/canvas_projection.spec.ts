@@ -34,7 +34,7 @@ type SnapshotNode = { node_id: string; title: string; parent_id: string | null }
 type LayoutRow = { node_id: string; pinned: boolean; x: number; y: number };
 type Snapshot = { nodes: SnapshotNode[]; layouts: LayoutRow[] };
 type BranchHeader = { branch: { branch_id: string; name: string } };
-type FullSnapshot = { branches: Array<BranchHeader & Snapshot> };
+type FullSnapshot = { seq: number; branches: Array<BranchHeader & Snapshot> };
 
 /**
  * A node the canvas is guaranteed to draw: the outline walk starts at the roots,
@@ -154,13 +154,16 @@ test("a new branch does not pan the viewport or displace the pinned object", asy
   await page.mouse.up();
   await page.waitForTimeout(400); // let onMoveEnd persist
 
-  const readCamera = () => page.evaluate(() => {
+  // The key includes the notebook: device and view ids are minted once per browser
+  // and never rotated, so a key without the notebook meant every notebook shared
+  // one camera.
+  const readCamera = (notebookId: string) => page.evaluate((nb) => {
     const device = localStorage.getItem("axiom.device_id");
     const view = localStorage.getItem("axiom.view_id");
-    return JSON.parse(localStorage.getItem(`axiom.camera.${device}.${view}`) ?? "null");
-  });
+    return JSON.parse(localStorage.getItem(`axiom.camera.${nb}.${device}.${view}`) ?? "null");
+  }, notebookId);
 
-  const cameraBefore = await readCamera();
+  const cameraBefore = await readCamera(id);
   expect(cameraBefore, "the camera should be recorded on move-end").not.toBeNull();
   // The camera must actually have moved, or "did not pan" would pass trivially.
   expect(cameraBefore.x !== 0 || cameraBefore.y !== 0).toBe(true);
@@ -173,6 +176,9 @@ test("a new branch does not pan the viewport or displace the pinned object", asy
   // directly and the assertion below is unconditional: an earlier revision
   // skipped the whole check when a Fork button was absent, which made the claim
   // untested on exactly the builds that could not fork.
+  // Fork a branch — the "new branch" the gate names. Unconditional: an earlier
+  // `if (await forkButton.count())` guard let the whole clause pass while asserting
+  // nothing whenever the control regressed.
   const beforeFork = await fullSnapshot(page, id);
   const forkResponse = await page.request.post(`/v1/notebooks/${id}/branches`, {
     headers: { "X-CSRF-Token": csrf },
@@ -180,22 +186,42 @@ test("a new branch does not pan the viewport or displace the pinned object", asy
       branch_id: beforeFork.branches[0]!.branch.branch_id,
       new_branch_id: crypto.randomUUID(),
       name: `fork ${Date.now()}`,
-      base_seq: 0,
+      // Fork at the CURRENT head, not at 0: base_seq 0 means "before anything
+      // happened", so nothing — not even layouts — would be inherited and the test
+      // would be asserting on an empty fork.
+      base_seq: beforeFork.seq,
       command_id: crypto.randomUUID(),
     },
   });
   expect(forkResponse.ok(), `fork failed: ${forkResponse.status()} ${await forkResponse.text()}`)
     .toBe(true);
+  const forkResponseJson = (await forkResponse.json()) as {
+    new_branch_id: string; seq?: number;
+  };
   await expect
     .poll(async () => (await fullSnapshot(page, id)).branches.length, { timeout: 25_000 })
     .toBeGreaterThan(1);
 
-  // The pinned object must not have moved.
+  // The pinned object must not have moved in the parent.
   const pinnedAfter = layoutFor(await snapshot(page, id), node.node_id)!;
   expect({ x: pinnedAfter.x, y: pinnedAfter.y }).toEqual({ x: pinnedBefore.x, y: pinnedBefore.y });
 
+  // And the FORK must carry the pin too. Layout rows are branch-scoped, so a fork
+  // that copies nodes but not layouts starts with no coordinates — the pinned object
+  // arrives unpinned and elsewhere. Reading branches[0] (the parent, ordered by
+  // creation) could never see that, which is how this shipped broken.
+  const forked = await fullSnapshot(page, id);
+  const forkBranch = forked.branches.find(
+    (b) => b.branch.branch_id === (forkResponseJson as { new_branch_id: string }).new_branch_id,
+  );
+  expect(forkBranch, "the fork is not in the snapshot").toBeTruthy();
+  const forkRow = forkBranch!.layouts.find((r) => r.node_id === node.node_id);
+  expect(forkRow, "the fork inherited no layout row for the pinned object").toBeTruthy();
+  expect(forkRow!.pinned, "the pinned object arrived unpinned in the fork").toBe(true);
+  expect({ x: forkRow!.x, y: forkRow!.y }).toEqual({ x: pinnedBefore.x, y: pinnedBefore.y });
+
   // And the camera must be exactly where the user left it, not re-fitted.
-  expect(await readCamera()).toEqual(cameraBefore);
+  expect(await readCamera(id)).toEqual(cameraBefore);
 });
 
 test("the canvas reports what it is showing and keeps grouping visual", async ({ page, alice }) => {
