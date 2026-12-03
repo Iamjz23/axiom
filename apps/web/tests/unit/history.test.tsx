@@ -4,6 +4,7 @@
  * @vitest-environment jsdom
  */
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import { History, type HistoryEntry } from "../../src/notebook/history";
 
@@ -75,7 +76,7 @@ describe("history undo scope", () => {
         load={async () => [entry({ command_id: "cmd-abc", revision: 7 })]}
       />,
     );
-    (await screen.findByRole("button", { name: /undo this change/i })).click();
+    await userEvent.click(await screen.findByRole("button", { name: /undo this change/i }));
     await vi.waitFor(() => expect(command).toHaveBeenCalled());
     const body = (command.mock.calls as unknown[][])[0]![1] as {
       operations: Array<Record<string, string>>;
@@ -101,7 +102,7 @@ describe("history undo scope", () => {
         load={async () => [entry()]}
       />,
     );
-    (await screen.findByRole("button", { name: /undo this change/i })).click();
+    await userEvent.click(await screen.findByRole("button", { name: /undo this change/i }));
     expect(await screen.findByRole("alert")).toHaveTextContent(/fork/i);
   });
 });
