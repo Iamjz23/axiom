@@ -133,6 +133,10 @@ export function Notebook({ state, notebookId }: Props) {
     setSheetOpen(false);
   }, [phone]);
 
+  // Focus restoration on close is owned by the Outline, which holds the rows and
+  // the roving tab stop. Doing it here would race the re-render that recreates
+  // them, so the close handler only clears the selection.
+
   const move = useCallback(
     async (nodeId: string, parentId: string | null, beforeNodeId: string | null) => {
       if (!branch || !branchId) return;
@@ -511,7 +515,10 @@ export function Notebook({ state, notebookId }: Props) {
                 branch={branch}
                 node={selected}
                 onSelect={workspace.select}
-                onClose={() => workspace.select(null)}
+                onClose={() => {
+                  // The Outline restores focus to this row once selection clears.
+                  workspace.select(null);
+                }}
                 onMutated={workspace.reload}
                 asSheet={false}
               />

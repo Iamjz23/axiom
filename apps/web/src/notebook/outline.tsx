@@ -34,13 +34,23 @@ export function Outline({
 }: Props) {
   const listRef = useRef<HTMLUListElement>(null);
 
-  // Roving focus: only the selected row is tabbable, arrows move within the tree.
+  // Roving focus: exactly one row is tabbable at all times, so Tab reaches the
+  // tree even when nothing is selected (a dismissed inspector must not leave the
+  // outline unreachable by keyboard).
   useEffect(() => {
-    const target = listRef.current?.querySelector<HTMLElement>(
-      `[data-node-id="${selectedId}"]`,
-    );
-    if (target) target.tabIndex = 0;
-  }, [selectedId]);
+    const list = listRef.current;
+    if (!list) return;
+    const target = selectedId
+      ? list.querySelector<HTMLElement>(`[data-node-id="${selectedId}"]`)
+      : null;
+    if (target) {
+      target.tabIndex = 0;
+      return;
+    }
+    // Nothing selected: the first visible row carries the tab stop.
+    const first = list.querySelector<HTMLElement>('[role="treeitem"]');
+    if (first) first.tabIndex = 0;
+  }, [selectedId, branch]);
 
   function visibleRows(): HTMLElement[] {
     if (!listRef.current) return [];
@@ -54,6 +64,38 @@ export function Outline({
     el.tabIndex = 0;
     el.focus();
   }
+
+  /**
+   * When selection is cleared by closing the inspector, the row that was selected
+   * must take focus back — otherwise a keyboard user is dropped at the top of the
+   * document. The outline owns this because it owns the rows and the roving tab
+   * stop, so nothing has to race a re-render from outside.
+   */
+  const lastSelected = useRef<string | null>(null);
+  useEffect(() => {
+    if (selectedId) {
+      lastSelected.current = selectedId;
+      return;
+    }
+    const previous = lastSelected.current;
+    if (!previous) return;
+    lastSelected.current = null;
+    // The inspector unmounts in this same commit and can claim the caret back
+    // after a first successful focus. Assert the row across a few frames and
+    // stop as soon as focus is actually there, which is the state we want.
+    let frames = 0;
+    const attempt = () => {
+      const el = listRef.current?.querySelector<HTMLElement>(`[data-node-id="${previous}"]`);
+      if (el && document.activeElement !== el) {
+        for (const row of visibleRows()) row.tabIndex = -1;
+        el.tabIndex = 0;
+        el.focus();
+      }
+      frames += 1;
+      if (frames < 20 && document.activeElement !== el) requestAnimationFrame(attempt);
+    };
+    requestAnimationFrame(attempt);
+  }, [selectedId]);
 
   function onKeyDown(event: React.KeyboardEvent<HTMLElement>, node: Node, index: number) {
     const rows = visibleRows();

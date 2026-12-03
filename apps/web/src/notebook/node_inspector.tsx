@@ -48,11 +48,14 @@ export function NodeInspector(props: Props) {
   const near = neighbours(branch, node.node_id);
   const path = [...ancestors(branch, node.node_id), node];
 
-  // Focus enters the panel when it opens and returns to the trigger on close.
+  // Focus enters the panel when it opens — once per object, not once per render.
+  // Re-running on a re-render would steal focus back after the workspace has
+  // already returned it to the outline row, which is a lost-caret bug.
+  const focusedFor = useRef<string | null>(null);
   useEffect(() => {
-    const previous = document.activeElement as HTMLElement | null;
+    if (focusedFor.current === node.node_id) return;
+    focusedFor.current = node.node_id;
     closeRef.current?.focus();
-    return () => previous?.focus?.();
   }, [node.node_id]);
 
   useEffect(() => {

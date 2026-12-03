@@ -82,9 +82,10 @@ export function Home({ state, authError }: Props) {
             }}
           >
             <h2>Sign in</h2>
-            <label className="field">
+            <label className="field" htmlFor="dev-identity">
               <span>Development identity</span>
               <input
+                id="dev-identity"
                 type="text"
                 value={handle}
                 onChange={(event) => setHandle(event.target.value)}

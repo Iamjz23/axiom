@@ -313,11 +313,12 @@ export function NodeEditor(props: NodeEditorProps) {
 
       {adding && (
         <form className="editor-form" onSubmit={submitAdd}>
-          <label className="field">
+          <label className="field" htmlFor="node-editor-new-title">
             <span>
               Note title{node ? ` — nested under “${node.title}”` : " — top level"}
             </span>
             <input
+              id="node-editor-new-title"
               ref={titleRef}
               type="text"
               value={draftTitle}
@@ -384,9 +385,10 @@ export function NodeEditor(props: NodeEditorProps) {
         <form className="editor-form" onSubmit={submitConnect}>
           <p className="small muted">Connect this object to another</p>
           <div className="row">
-            <label className="field">
+            <label className="field" htmlFor="node-editor-relation">
               <span>Relationship</span>
               <select
+                id="node-editor-relation"
                 value={relation}
                 onChange={(event) => setRelation(event.target.value)}
               >
@@ -397,9 +399,10 @@ export function NodeEditor(props: NodeEditorProps) {
                 ))}
               </select>
             </label>
-            <label className="field">
+            <label className="field" htmlFor="node-editor-target">
               <span>Target</span>
               <select
+                id="node-editor-target"
                 value={targetId}
                 onChange={(event) => setTargetId(event.target.value)}
               >
