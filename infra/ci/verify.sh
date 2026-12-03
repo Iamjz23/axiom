@@ -43,6 +43,67 @@ else
     echo "FAIL: no server at ${AXIOM_E2E_BASE:-http://127.0.0.1:8000}; start it before the gate" >&2
     exit 1
   fi
+
+  # The WORKER is a separate process that nothing supervises, and without it a
+  # drafted run never leaves the queue: every spec that waits for drafted objects
+  # then times out at the same ~44s and the gate reports eight unrelated failures.
+  # That happened three times before this check existed, each time costing a full
+  # gate run and a false accusation against whatever was last edited. The gate owns
+  # the precondition now: if no worker is running it starts one and cleans it up.
+  worker_count() {
+    if command -v powershell.exe > /dev/null 2>&1; then
+      powershell.exe -NoProfile -Command \
+        "(Get-CimInstance Win32_Process -Filter \"name='python.exe'\" | Where-Object { \$_.CommandLine -match 'axiom.cli worker' } | Measure-Object).Count" \
+        2>/dev/null | tr -d '\r' | head -n1
+    else
+      pgrep -f "axiom.cli worker" 2>/dev/null | wc -l | tr -d ' '
+    fi
+  }
+  start_worker() {
+    if command -v powershell.exe > /dev/null 2>&1; then
+      powershell.exe -NoProfile -Command \
+        "Start-Process -WindowStyle Hidden -FilePath '$(cygpath -w "$ROOT/$PY" 2>/dev/null || echo "$ROOT/$PY")' -ArgumentList '-m','axiom.cli','worker' -WorkingDirectory '$(cygpath -w "$ROOT/services/api" 2>/dev/null || echo "$ROOT/services/api")'" \
+        > /dev/null 2>&1
+    else
+      ( cd "$ROOT/services/api" && nohup "$ROOT/$PY" -m axiom.cli worker > /dev/null 2>&1 & )
+    fi
+  }
+  stop_worker() {
+    if command -v powershell.exe > /dev/null 2>&1; then
+      powershell.exe -NoProfile -Command \
+        "Get-CimInstance Win32_Process -Filter \"name='python.exe'\" | Where-Object { \$_.CommandLine -match 'axiom.cli worker' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" \
+        > /dev/null 2>&1 || true
+    else
+      pkill -f "axiom.cli worker" 2>/dev/null || true
+    fi
+  }
+
+  started_worker=0
+  running="$(worker_count || echo 0)"
+  case "$running" in
+    ''|*[!0-9]*) running=0 ;;
+  esac
+  if [ "$running" -eq 0 ]; then
+    echo "  worker: none running — starting one for the journeys"
+    start_worker
+    started_worker=1
+    trap 'if [ "$started_worker" = "1" ]; then stop_worker; fi' EXIT
+    ready=0
+    for _ in $(seq 1 40); do
+      sleep 0.5
+      count="$(worker_count || echo 0)"
+      case "$count" in ''|*[!0-9]*) count=0 ;; esac
+      if [ "$count" -gt 0 ]; then ready=1; break; fi
+    done
+    if [ "$ready" -ne 1 ]; then
+      echo "FAIL: could not start a worker; the journeys would time out at ~44s" >&2
+      exit 1
+    fi
+    echo "  worker: started"
+  else
+    echo "  worker: already running"
+  fi
+
   # Not --grep: an untagged suite would report success while running nothing.
   pnpm exec playwright test
 fi
