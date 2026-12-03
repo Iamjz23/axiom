@@ -327,7 +327,9 @@ export class AxiomClient {
   } = {}): Promise<{
     items: Array<{ object_id: string; revision: number; title: string;
                    actor_kind: string; reason: string; seq: number;
-                   epistemic_status: string | null; recorded_at: string }>;
+                   epistemic_status: string | null; recorded_at: string;
+                   /** The command that produced the revision; undo takes this id. */
+                   command_id: string | null }>;
   }> {
     const query = new URLSearchParams();
     if (params.branch) query.set("branch", params.branch);

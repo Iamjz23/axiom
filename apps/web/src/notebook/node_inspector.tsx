@@ -13,6 +13,7 @@ import { errorText } from "../routes/app";
 import {
   ancestors, childrenOf, edgesFor, neighbours, openProposals, type BranchModel,
 } from "../sync/model";
+import { History } from "./history";
 
 type Props = {
   state: AppState;
@@ -37,7 +38,7 @@ const STATUS_LABEL: Record<string, string> = {
 
 export function NodeInspector(props: Props) {
   const { state, branch, node, asSheet } = props;
-  const [tab, setTab] = useState<"object" | "evidence" | "proposals">("object");
+  const [tab, setTab] = useState<"object" | "evidence" | "history" | "proposals">("object");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
@@ -113,7 +114,7 @@ export function NodeInspector(props: Props) {
       </header>
 
       <div className="tabs" role="tablist" aria-label="Inspector sections">
-        {(["object", "evidence", "proposals"] as const).map((name) => (
+        {(["object", "evidence", "history", "proposals"] as const).map((name) => (
           <button
             key={name}
             role="tab"
@@ -124,7 +125,10 @@ export function NodeInspector(props: Props) {
             className={tab === name ? "primary" : "quiet"}
             onClick={() => setTab(name)}
           >
-            {name === "object" ? "Object" : name === "evidence" ? "Evidence" : `Proposals (${proposals.length})`}
+            {name === "object" ? "Object"
+              : name === "evidence" ? "Evidence"
+              : name === "history" ? "History"
+              : `Proposals (${proposals.length})`}
           </button>
         ))}
       </div>
@@ -195,6 +199,18 @@ export function NodeInspector(props: Props) {
             notebookId={props.notebookId}
             branchId={props.branchId}
             node={node}
+          />
+        </section>
+      )}
+
+      {tab === "history" && (
+        <section id="panel-history" role="tabpanel" aria-labelledby="tab-history">
+          <History
+            state={state}
+            notebookId={props.notebookId}
+            branchId={props.branchId}
+            nodeId={node.node_id}
+            onMutated={props.onMutated}
           />
         </section>
       )}

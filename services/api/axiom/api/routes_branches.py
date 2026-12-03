@@ -73,7 +73,7 @@ def history(notebook_id: str, principal: PrincipalDep, ctx: Context,
         params: list[Any] = [nid]
         sql = ("SELECT object_id, branch_id, revision, object_kind, data, "
                "epistemic_status, actor_id, actor_kind, origin, reason, committed_seq, "
-               "recorded_at FROM object_versions WHERE notebook_id = %s")
+               "command_id, recorded_at FROM object_versions WHERE notebook_id = %s")
         if branch:
             sql += " AND branch_id = %s"
             params.append(_uuid(branch))
@@ -90,6 +90,9 @@ def history(notebook_id: str, principal: PrincipalDep, ctx: Context,
         "epistemic_status": r["epistemic_status"],
         "actor_kind": r["actor_kind"], "actor_id": str(r["actor_id"]),
         "origin": r["origin"], "reason": r["reason"], "seq": int(r["committed_seq"]),
+        # The command that produced this revision. Undo takes this id, so without
+        # it the history surface cannot offer a working undo at all.
+        "command_id": str(r["command_id"]) if r["command_id"] else None,
         "recorded_at": r["recorded_at"].isoformat().replace("+00:00", "Z"),
     } for r in rows]}
 
