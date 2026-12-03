@@ -12,6 +12,7 @@ import { NotebookCanvas } from "../canvas/notebook_canvas";
 import { useIsPhone } from "../components/use_media";
 import { CommandBar } from "./command_bar";
 import { NodeInspector } from "./node_inspector";
+import { NodeEditor } from "./node_editor";
 import { Outline } from "./outline";
 import { useWorkspace } from "./workspace_state";
 import { childrenOf, type BranchModel } from "../sync/model";
@@ -154,6 +155,116 @@ export function Notebook({ state, notebookId }: Props) {
       }
     },
     [branch, branchId, notebookId, state],
+  );
+
+  /** Add a human-authored node, optionally under a parent. */
+  const addNode = useCallback(
+    async (title: string, parentId: string | null) => {
+      if (!branchId) return;
+      const trimmed = title.trim();
+      if (!trimmed) return;
+      setActionError(null);
+      const nodeId = crypto.randomUUID();
+      try {
+        await state.client.command(notebookId, {
+          schema_version: 1,
+          command_id: crypto.randomUUID(),
+          branch_id: branchId,
+          operations: [{
+            kind: "create_node",
+            node_id: nodeId,
+            node_type: "note",
+            title: trimmed,
+            body: "",
+            epistemic_status: "unknown",
+          }],
+        });
+        // Nesting is the outline's job, not a typed edge: move_outline reparents
+        // and is the only path that can prove containment stays acyclic.
+        if (parentId) {
+          await state.client.command(notebookId, {
+            schema_version: 1,
+            command_id: crypto.randomUUID(),
+            branch_id: branchId,
+            operations: [{
+              kind: "move_outline",
+              node_id: nodeId,
+              expected_revision: 1,
+              parent_id: parentId,
+              before_node_id: null,
+            }],
+          });
+        }
+        state.announce(parentId ? "Added a note under the selected object." : "Added a note.");
+        await workspace.reload();
+        workspace.select(nodeId);
+      } catch (err) {
+        setActionError(errorText(err));
+      }
+    },
+    [branchId, notebookId, state, workspace],
+  );
+
+  /** Rename or reword an existing node, guarded by its revision. */
+  const editNode = useCallback(
+    async (nodeId: string, patch: { title?: string; body?: string }) => {
+      if (!branch || !branchId) return true;
+      const node = branch.nodes[nodeId];
+      if (!node) return true;
+      const clean: { title?: string; body?: string } = {};
+      if (patch.title !== undefined && patch.title.trim() && patch.title.trim() !== node.title) {
+        clean.title = patch.title.trim();
+      }
+      if (patch.body !== undefined && patch.body !== node.body) {
+        clean.body = patch.body;
+      }
+      if (Object.keys(clean).length === 0) return true;
+      setActionError(null);
+      try {
+        await state.client.command(notebookId, {
+          schema_version: 1,
+          command_id: crypto.randomUUID(),
+          branch_id: branchId,
+          operations: [{ kind: "edit_node", node_id: nodeId,
+                         expected_revision: node.revision, patch: clean }],
+        });
+        state.announce("Object updated.");
+        await workspace.reload();
+        return true;
+      } catch (err) {
+        setActionError(errorText(err));
+        return false;
+      }
+    },
+    [branch, branchId, notebookId, state, workspace],
+  );
+
+  /** Add a typed, readable relationship between two existing objects. */
+  const connect = useCallback(
+    async (fromId: string, toId: string, relation: string) => {
+      if (!branchId || fromId === toId) return;
+      setActionError(null);
+      try {
+        await state.client.command(notebookId, {
+          schema_version: 1,
+          command_id: crypto.randomUUID(),
+          branch_id: branchId,
+          operations: [{
+            kind: "connect_nodes",
+            edge_id: crypto.randomUUID(),
+            from_node_id: fromId,
+            to_node_id: toId,
+            relation,
+            epistemic_status: "unknown",
+          }],
+        });
+        state.announce(`Connected as ${relation.replace(/_/g, " ")}.`);
+        await workspace.reload();
+      } catch (err) {
+        setActionError(errorText(err));
+      }
+    },
+    [branchId, notebookId, state, workspace],
   );
 
   if (!state.sessionChecked) {
@@ -352,6 +463,15 @@ export function Notebook({ state, notebookId }: Props) {
 
         {!phone && (
           <div className="workspace-inspector">
+            {branch && (
+              <NodeEditor
+                branch={branch}
+                node={selected}
+                onAdd={addNode}
+                onEdit={editNode}
+                onConnect={connect}
+              />
+            )}
             {selected ? (
               <NodeInspector
                 state={state}
