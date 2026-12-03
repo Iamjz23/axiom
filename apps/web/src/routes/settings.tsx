@@ -7,6 +7,7 @@
 import { useEffect, useState } from "react";
 import type { AppState } from "./app";
 import { errorText } from "./app";
+import { purgeAccount, purgeDeviceViewState } from "../sync/cache";
 
 type Capabilities = Record<string, unknown> & {
   provider?: { mode?: string; hosted?: boolean; hosted_model?: string | null };
@@ -78,9 +79,20 @@ export function SettingsRoute({ state }: { state: AppState }) {
               disabled={busy}
               onClick={() => {
                 setBusy(true);
+                const userId = state.session?.user_id ?? "";
                 void state.client
                   .signOut()
                   .then(() => {
+                    // The session cookie is gone; the drafts and queued writes this
+                    // person typed are still in localStorage. Purging by account
+                    // prefix is what makes the sentence below true, so it runs
+                    // BEFORE the reload and its count is reported.
+                    const purged = purgeAccount(userId);
+                    purgeDeviceViewState();
+                    // No announcement: the reload below discards it. The honest
+                    // report is the store being empty, which the purge guarantees
+                    // and the sign-out spec asserts.
+                    void purged;
                     state.navigate("/");
                     window.location.reload();
                   })

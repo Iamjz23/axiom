@@ -11,7 +11,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { BranchModel } from "../sync/model";
 import type { Node } from "../api/generated";
 import { drafts, type DraftStore } from "../sync/draft_cache";
-import type { Outbox } from "../sync/outbox";
+import { classifyFailure, type Outbox } from "../sync/outbox";
+import type { ConflictIntent } from "../sync/conflict_sheet";
 
 const RELATIONS = [
   "depends_on", "causes", "constrains", "pays", "supplies",
@@ -43,14 +44,19 @@ export type NodeEditorProps = {
   }) => Promise<void>;
   /** Called after a queued write finally lands, so the view reloads. */
   onCommitted?: () => void | Promise<void>;
+  /**
+   * Raised instead of a dead-end error string when a save is refused because the
+   * object moved. The caller opens the conflict sheet, because resolving needs
+   * the whole notebook (a fork, a reload), not just this form.
+   */
+  onConflict?: (conflict: ConflictIntent) => void;
+  /** The notebook sequence, needed as the base of a fork from a conflict. */
+  notebookSeq?: number;
+  /** Lets a blocked edit for another object be brought into view and resolved. */
+  onSelectNode?: (nodeId: string) => void;
 };
 
-/** A server refusal (4xx) is final; a network fault is worth retrying. */
-function isRefusal(err: unknown): boolean {
-  const status = (err as { status?: number })?.status;
-  return typeof status === "number" && status >= 400 && status < 500;
-}
-
+/** The machine-readable reason a send failed, for a queue entry's record. */
 function refusalReason(err: unknown): string {
   const code = (err as { code?: string })?.code;
   if (code) return code;
@@ -73,6 +79,32 @@ export function NodeEditor(props: NodeEditorProps) {
   const titleRef = useRef<HTMLInputElement>(null);
   const [remoteChange, setRemoteChange] = useState(false);
   const [queued, setQueued] = useState(false);
+  /** Bumped on every deferred attempt, so the backoff timer reschedules itself. */
+  const [retries, setRetries] = useState(0);
+  /** Shown when the browser refused to store the draft or the queue. */
+  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+
+  // Durability is a property the store knows and the form does not. Subscribing
+  // rather than sampling matters: the first failed write can happen on the very
+  // keystroke that fills the quota, after this component has rendered.
+  useEffect(() => {
+    const unsubscribe = draftStore.onPersistenceChange((state) => {
+      if (state.durable) setStorageWarning(null);
+      else if (state.problem) setStorageWarning(state.problem.message);
+    });
+    const initial = draftStore.persistence();
+    if (!initial.durable && initial.problem) setStorageWarning(initial.problem.message);
+    return unsubscribe;
+  }, [draftStore]);
+
+  useEffect(() => {
+    if (!props.outbox) return;
+    const unsubscribe = props.outbox.onPersistenceChange((state) => {
+      if (state.problem) setStorageWarning(state.problem.message);
+      else setStorageWarning(null);
+    });
+    return unsubscribe;
+  }, [props.outbox]);
 
   /**
    * Selecting a different object must not leave the previous object's text in the
@@ -216,14 +248,21 @@ export function NodeEditor(props: NodeEditorProps) {
       draftStore.clear(scope);
       await props.onCommitted?.();
     } catch (err) {
-      // A refusal (409/422) is not a connectivity problem: retrying it forever
-      // would be a lie, so it is surfaced immediately and nothing is queued.
-      if (isRefusal(err)) {
+      const failure = classifyFailure(err);
+      // A stale precondition is a choice, not an error string. The queue never
+      // holds it: replaying an edit whose revision moved is guaranteed to fail,
+      // and refreshing the revision silently would overwrite the other edit.
+      if (failure === "conflict" && props.onConflict) {
+        submitConflict(node, title.trim(), body, err);
+        return;
+      }
+      // A payload refusal is final: surfacing it is honest, queueing it is not.
+      if (failure === "refused") {
         setError("The object changed elsewhere. Your text is kept — reload and reapply it.");
         return;
       }
       // Offline or a dropped request: keep the work and be explicit about it.
-      props.outbox.enqueue({
+      const queuedEntry = props.outbox.enqueue({
         command_id: commandId,
         notebook_id: props.notebookId,
         branch_id: props.branchId,
@@ -232,7 +271,10 @@ export function NodeEditor(props: NodeEditorProps) {
         operations,
         label: title.trim() || node.title,
         text: body,
+        base_title: node.title,
+        base_body: node.body,
       });
+      if (failure === "deferred") props.outbox.defer(queuedEntry.command_id, "offline");
       setQueued(true);
       setError(null);
     } finally {
@@ -240,30 +282,94 @@ export function NodeEditor(props: NodeEditorProps) {
     }
   }
 
-  /** Drain one queued write. Called on reconnect and after a successful save. */
+  /** Hand the live disagreement to the sheet, with the revision it must respect. */
+  function submitConflict(node: Node, nextTitle: string, nextBody: string, err: unknown) {
+    const reported = (err as { currentRevision?: number } | null)?.currentRevision;
+    props.onConflict?.({
+      nodeId: node.node_id,
+      label: nextTitle || node.title,
+      base: { title: node.title, body: node.body, revision: node.revision },
+      mine: { title: nextTitle, body: nextBody, revision: node.revision + 1 },
+      notebookSeq: props.notebookSeq ?? 0,
+      ...(typeof reported === "number" ? { serverRevision: reported } : {}),
+    });
+  }
+
+  /**
+   * Drain one queued write. Called on reconnect and when this editor mounts.
+   *
+   * Destructured dependencies, not `props`: the parent passes a fresh object
+   * every render, so `[props]` made this callback new every render, which made
+   * the mounting effect re-run every render. That is harmless while the queue is
+   * empty and a busy loop while it is not — the deferral path writes to the queue
+   * and re-renders, so an offline retry would spin. The stable deps are what let
+   * the effect run once per mount, as its comment claims.
+   */
   const drain = useCallback(async () => {
-    if (!props.outbox || !props.sendCommand) return;
-    const entry = props.outbox.next();
+    const { outbox, sendCommand, userId, onCommitted, onConflict,
+            onSelectNode, notebookSeq } = props;
+    if (!outbox || !sendCommand) return;
+    const entry = outbox.next();
     if (!entry) return;
     try {
-      await props.sendCommand({
+      await sendCommand({
         command_id: entry.command_id,
         branch_id: entry.branch_id,
         operations: entry.operations,
       });
-      props.outbox.remove(entry.command_id);
-      draftStore.clear({ userId: props.userId, notebookId: entry.notebook_id, nodeId: entry.node_id });
+      outbox.remove(entry.command_id);
+      draftStore.clear({ userId, notebookId: entry.notebook_id, nodeId: entry.node_id });
       setQueued(false);
-      await props.onCommitted?.();
+      await onCommitted?.();
     } catch (err) {
-      // A refusal is final for this entry: keep the text, stop retrying, and let
-      // the person decide. A network error keeps it pending for the next attempt.
-      if (isRefusal(err)) {
-        props.outbox.markBlocked(entry.command_id, refusalReason(err));
+      const failure = classifyFailure(err);
+      if (failure === "conflict") {
+        // The precondition moved. The entry is KEPT, as a conflict: replaying it
+        // unchanged can never succeed and silently refreshing the revision would
+        // overwrite the other edit. The person now chooses what happens to it.
+        outbox.block(entry.command_id, refusalReason(err), "conflict");
         setQueued(false);
+        const patch = (entry.operations[0] as
+          | { patch?: { title?: string; body?: string } }
+          | undefined)?.patch;
+        onConflict?.({
+          nodeId: entry.node_id,
+          label: entry.label,
+          // The text this entry started from, carried with it. Using the live
+          // prop here would be wrong once the user moved on to another object:
+          // it would merge their queued words against an unrelated body.
+          base: {
+            title: entry.base_title ?? entry.label,
+            body: entry.base_body ?? "",
+            revision: entry.expected_revision,
+          },
+          mine: {
+            title: patch?.title ?? entry.label,
+            body: patch?.body ?? entry.text,
+            revision: entry.expected_revision + 1,
+          },
+          notebookSeq: notebookSeq ?? 0,
+          queuedCommandId: entry.command_id,
+        });
+        onSelectNode?.(entry.node_id);
+        return;
       }
+      if (failure === "refused") {
+        // A payload refusal is final for this entry: keep the text, stop
+        // retrying, and let the person read why. Never silently dropped.
+        outbox.block(entry.command_id, refusalReason(err), "refused");
+        setQueued(false);
+        return;
+      }
+      // Deferred: the server never answered. Keep it pending and count the try;
+      // `retries` reschedules the backoff timer rather than relying on a render
+      // that may never come.
+      outbox.defer(entry.command_id, refusalReason(err));
+      setQueued(true);
+      setRetries((count) => count + 1);
     }
-  }, [draftStore, props]);
+  }, [draftStore, props.outbox, props.sendCommand, props.userId, props.notebookId,
+      props.onCommitted, props.onConflict, props.onSelectNode, props.notebookSeq]);
 
   useEffect(() => {
     const onOnline = () => void drain();
@@ -272,6 +378,23 @@ export function NodeEditor(props: NodeEditorProps) {
     void drain();
     return () => window.removeEventListener("online", onOnline);
   }, [drain]);
+
+  /**
+   * Retry a deferred entry without a reload, and without a spin.
+   *
+   * The `online` event covers reconnection, but not a server that was briefly
+   * 5xx while the browser stayed connected. A single timer with exponential
+   * backoff covers that case; `retries` is what schedules the next one, because
+   * the queue is a mutable object with no subscription of its own. Nothing runs
+   * while the queue is empty, so an idle editor has no timers.
+   */
+  useEffect(() => {
+    const pending = props.outbox?.list().find((entry) => entry.state === "pending");
+    if (!pending) return;
+    const delay = Math.min(30_000, 1_000 * 2 ** Math.min(pending.attempts, 4));
+    const timer = window.setTimeout(() => void drain(), delay);
+    return () => window.clearTimeout(timer);
+  }, [drain, props.outbox, retries]);
 
   async function submitConnect(event: React.FormEvent) {
     event.preventDefault();
@@ -357,6 +480,14 @@ export function NodeEditor(props: NodeEditorProps) {
               onChange={(event) => setBody(event.target.value)}
             />
           </label>
+          {storageWarning && (
+            // A live region without role="status": the editor already owns the one
+            // status region for "changed elsewhere", and two of them make both
+            // ambiguous to a screen reader (and to getByRole in tests).
+            <p className="banner info" aria-live="polite" data-testid="storage-warning">
+              {storageWarning} Keep this tab open until it is saved.
+            </p>
+          )}
           {queued && (
             <p className="banner info" role="status">
               Waiting to save: this device is offline. Your text is kept and will be

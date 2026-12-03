@@ -150,6 +150,53 @@ blockquote {
   background: var(--paper); border-top: 1px solid var(--line);
 }
 .phone-actions button { flex: 1; min-height: var(--tap); }
+.sheet-editor .node-editor {
+  background: var(--paper); border: 1px solid var(--line);
+  border-radius: 6px 6px 0 0; border-bottom: none;
+  max-height: 46vh; overflow: auto;
+}
+.sheet-editor + .inspector.as-sheet { border-radius: 0; max-height: 40vh; }
+.phone-sheet {
+  display: flex; flex-direction: column;
+  max-height: 92vh; overflow: auto;
+  background: var(--paper); border-radius: 6px 6px 0 0;
+}
+
+/* ---- Conflict sheet -------------------------------------------------- */
+/*
+ * A decision, not an error toast: the person has to read both versions before
+ * choosing, so it takes the centre of the screen on desktop and the bottom sheet
+ * on a phone, where thumbs are.
+ */
+.conflict-backdrop { align-items: center; justify-items: center; }
+.conflict-sheet {
+  background: var(--paper); border: 1px solid var(--line-strong);
+  border-radius: var(--radius); box-shadow: 0 18px 48px rgb(29 31 28 / 24%);
+  width: min(62rem, 94vw); max-height: 92vh; overflow: auto;
+  padding: 1.1rem 1.2rem 1.3rem; display: grid; gap: 0.75rem;
+}
+.conflict-sheet:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.conflict-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.conflict-head h2 { font-size: var(--step-2); margin: 0.15rem 0 0; }
+.conflict-columns { display: grid; gap: 0.75rem; grid-template-columns: 1fr 1fr; }
+.conflict-columns h3 { font-size: var(--step-0); margin: 0 0 0.25rem; }
+.conflict-text {
+  margin: 0; padding: 0.6rem 0.7rem; border: 1px solid var(--line);
+  border-radius: var(--radius-sm); background: var(--paper-deep);
+  font-family: var(--mono); font-size: 0.82rem; white-space: pre-wrap;
+  overflow-wrap: anywhere; max-height: 12rem; overflow: auto;
+}
+.conflict-choices { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.conflict-merge { display: grid; gap: 0.5rem; }
+.conflict-merge .field { display: grid; gap: 0.2rem; font-size: var(--step--1); }
+.conflict-merge textarea, .conflict-merge input { width: 100%; font-family: var(--mono); font-size: 0.85rem; }
+.conflict-actions { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.conflict-preview { display: grid; gap: 0.4rem; }
+@media (max-width: 640px) {
+  .conflict-backdrop { align-items: end; }
+  .conflict-sheet { width: 100%; max-height: 90vh; border-radius: 6px 6px 0 0; border-bottom: none; }
+  .conflict-columns { grid-template-columns: 1fr; }
+}
 
 /* ---- States ---------------------------------------------------------- */
 .notebook-error, .notebook-loading {

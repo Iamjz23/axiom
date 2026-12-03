@@ -125,11 +125,17 @@ test("a refused save keeps the text instead of discarding it", async ({ page, al
   );
 
   await page.locator(".node-editor").getByRole("button", { name: "Save changes" }).click();
-  // The refusal is explained, and the text stays on screen.
-  await expect(page.locator(".node-editor")).toContainText(/changed elsewhere/i);
+  // A conflict is a decision, not a dead end: since M3.2 the refusal opens the
+  // conflict sheet rather than printing an error string. Both sides are shown and
+  // the person's own words are the first thing they see.
+  const sheet = page.getByRole("dialog", { name: /changed while you were editing/i });
+  await expect(sheet).toBeVisible({ timeout: 15_000 });
+  await expect(sheet.getByTestId("conflict-mine")).toContainText("Text that must not vanish");
   await expect(page.locator("#node-editor-body")).toHaveValue("Text that must not vanish");
 
-  // And it survives the reload that follows a conflict-resolution decision.
+  // Deferring the decision keeps the draft: closing the sheet is not discarding.
+  await sheet.getByRole("button", { name: /decide later/i }).click();
+  await expect(sheet).toHaveCount(0);
   await page.unroute(`**/v1/notebooks/${id}/commands`);
   await page.reload();
   await expect(page.locator(`[data-node-id="${node.node_id}"]`)).toBeVisible({ timeout: 20_000 });

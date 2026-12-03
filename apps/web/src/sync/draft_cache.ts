@@ -14,6 +14,7 @@
  *   session: typing still works, and the person is told the draft will not
  *   survive a reload.
  */
+import { describeStorageFailure, type StorageProblem } from "./cache";
 
 export const DRAFT_PREFIX = "axiom:draft";
 
@@ -43,22 +44,68 @@ function defaultStorage(): StorageLike | null {
   }
 }
 
+export type WriteResult = {
+  /** True only when the text is on disk, not merely in memory. */
+  persisted: boolean;
+  /** Why not, when it is not; a screen shows this rather than guessing. */
+  problem: StorageProblem | null;
+};
+
 // Per-store fallback, created inside createDraftStore so one store's text can
 // never surface in another (or leak between tests).
 export type DraftStore = {
   read(scope: DraftScope): string | null;
-  write(scope: DraftScope, text: string): { persisted: boolean };
+  write(scope: DraftScope, text: string): WriteResult;
   clear(scope: DraftScope): void;
   clearAccount(userId: string): number;
+  /**
+   * True when a draft written now would survive a reload. Not "a storage object
+   * exists": a denied or full store exists and keeps nothing.
+   */
   isPersistent(): boolean;
+  /** Whether the last write reached disk, and why not when it did not. */
+  persistence(): { durable: boolean; problem: StorageProblem | null };
+  /** Notified when durability changes, so a warning can appear and clear. */
+  onPersistenceChange(listener: (state: {
+    durable: boolean; problem: StorageProblem | null;
+  }) => void): () => void;
 };
 
 export function createDraftStore(storage: StorageLike | null = defaultStorage()): DraftStore {
-  const persistent = storage !== null;
+  // The first-write answer is optimistic only because there is no evidence yet:
+  // a store that exists is assumed usable until a write proves otherwise.
+  const assumedUsable = storage !== null;
   const memory = new Map<string, string>();
+  const listeners = new Set<(state: {
+    durable: boolean; problem: StorageProblem | null;
+  }) => void>();
+  let state: { durable: boolean; problem: StorageProblem | null } = assumedUsable
+    ? { durable: true, problem: null }
+    : {
+        durable: false,
+        problem: {
+          reason: "denied",
+          message: "This browser has no local storage, so drafts last only for this page.",
+        },
+      };
+
+  function setState(next: { durable: boolean; problem: StorageProblem | null }): void {
+    const changed = next.durable !== state.durable
+      || next.problem?.reason !== state.problem?.reason;
+    state = next;
+    if (!changed) return;
+    for (const listener of listeners) listener(state);
+  }
 
   return {
-    isPersistent: () => persistent,
+    isPersistent: () => state.durable,
+
+    persistence: () => state,
+
+    onPersistenceChange(listener) {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
 
     read(scope) {
       const key = draftKey(scope);
@@ -80,16 +127,29 @@ export function createDraftStore(storage: StorageLike | null = defaultStorage())
       // Empty text is not a draft; storing "" would resurrect a blank form.
       if (text === "") {
         this.clear(scope);
-        return { persisted: true };
+        return { persisted: true, problem: null };
       }
       memory.set(key, text);
-      if (!storage) return { persisted: false };
+      if (!storage) {
+        setState({
+          durable: false,
+          problem: {
+            reason: "denied",
+            message: "This browser has no local storage, so drafts last only for this page.",
+          },
+        });
+        return { persisted: false, problem: state.problem };
+      }
       try {
         storage.setItem(key, text);
-        return { persisted: true };
-      } catch {
-        // Quota or denial: the text is still safe in memory for this session.
-        return { persisted: false };
+        setState({ durable: true, problem: null });
+        return { persisted: true, problem: null };
+      } catch (error) {
+        // Quota or denial: the text is still safe in memory for this session, and
+        // the caller is told so it can say that instead of implying it is stored.
+        const problem = describeStorageFailure(error);
+        setState({ durable: false, problem });
+        return { persisted: false, problem };
       }
     },
 

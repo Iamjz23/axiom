@@ -14,6 +14,9 @@ import { CommandBar } from "./command_bar";
 import { NodeInspector } from "./node_inspector";
 import { NodeEditor } from "./node_editor";
 import { createOutbox } from "../sync/outbox";
+import { drafts } from "../sync/draft_cache";
+import { ConflictSheet, type ConflictDecision, type ConflictIntent, type ConflictState } from "../sync/conflict_sheet";
+import { resolveConflict } from "../sync/conflict_resolution";
 import { Outline } from "./outline";
 import { useWorkspace } from "./workspace_state";
 import { childrenOf, type BranchModel } from "../sync/model";
@@ -56,6 +59,9 @@ export function Notebook({ state, notebookId }: Props) {
   const [forking, setForking] = useState(false);
   const [forkOpen, setForkOpen] = useState(false);
   const [forkName, setForkName] = useState("");
+  const [conflict, setConflict] = useState<ConflictState | null>(null);
+  const [resolving, setResolving] = useState(false);
+  const [conflictError, setConflictError] = useState<string | null>(null);
   const identity = useMemo(deviceIdentity, []);
 
   /**
@@ -97,7 +103,101 @@ export function Notebook({ state, notebookId }: Props) {
     }
   }, [branchId, notebookId, state, workspace]);
 
+  /**
+   * Open the conflict sheet. A 409 carries the revision but NOT the other side's
+   * text, so the current head is read before the sheet opens: showing the stale
+   * prop as "current version" would be a lie about what the server holds.
+   */
+  const raiseConflict = useCallback(async (intent: ConflictIntent) => {
+    setConflictError(null);
+    try {
+      const snapshot = await state.client.snapshot(notebookId);
+      const live = snapshot.branches
+        .flatMap((entry) => entry.nodes)
+        .find((entry) => entry.node_id === intent.nodeId);
+      if (!live) {
+        // The object is gone from every branch. There is nothing to merge with,
+        // so the draft stays and the person is told rather than shown an empty
+        // "current version".
+        setActionError("The object this text belonged to no longer exists. Your draft is kept.");
+        return;
+      }
+      setConflict({
+        ...intent,
+        notebookSeq: snapshot.seq,
+        theirs: { title: live.title, body: live.body, revision: live.revision },
+      });
+    } catch (err) {
+      setActionError(errorText(err));
+    }
+  }, [notebookId, state]);
+
+  const resolveNow = useCallback(async (decision: ConflictDecision) => {
+    if (!conflict || !branchId) return;
+    setResolving(true);
+    setConflictError(null);
+    try {
+      const outcome = await resolveConflict(
+        {
+          client: state.client,
+          notebookId,
+          branchId,
+          newId: () => crypto.randomUUID(),
+        },
+        conflict,
+        decision,
+      );
+      if (outcome.kind === "conflict") {
+        // The object moved again while the sheet was open: refresh the other side
+        // and keep the sheet up, rather than claiming a save that never happened.
+        setConflict(outcome.conflict);
+        setConflictError("This object changed again. Review the newer version and choose once more.");
+        return;
+      }
+      if (outcome.kind === "failed") {
+        setConflictError(outcome.message);
+        return;
+      }
+      if (outcome.kind === "discarded") {
+        outbox.remove(conflict.queuedCommandId ?? "");
+        const scope = {
+          userId: state.session?.user_id ?? "",
+          notebookId,
+          nodeId: conflict.nodeId,
+        };
+        if (scope.userId) drafts.clear(scope);
+        state.announce("Kept the current version. Your draft was discarded.");
+      } else {
+        if (conflict.queuedCommandId) outbox.remove(conflict.queuedCommandId);
+        const scope = {
+          userId: state.session?.user_id ?? "",
+          notebookId,
+          nodeId: conflict.nodeId,
+        };
+        if (scope.userId) drafts.clear(scope);
+        state.announce(
+          decision.choice === "fork"
+            ? `Saved your text on a new branch. Revision ${conflict.theirs.revision} is untouched.`
+            : "Saved the merged text as a new revision.",
+        );
+        if (decision.choice === "fork") workspace.switchBranch(outcome.branchId);
+      }
+      setConflict(null);
+      await workspace.reload();
+    } catch (err) {
+      setConflictError(errorText(err));
+    } finally {
+      setResolving(false);
+    }
+  }, [branchId, conflict, notebookId, state, workspace]);
+
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
+
+  /** Stable handler identities: NodeEditor's drain depends on them, and a new
+   * closure per render would recreate its callback and re-run its effect. */
+  const selectNode = useCallback((id: string) => workspace.select(id), [workspace]);
+  const openConflict = useCallback((intent: ConflictIntent) => void raiseConflict(intent),
+                                    [raiseConflict]);
 
   /**
    * Cancel the run in flight. Cancellation is fenced server-side (M2.5 proves a
@@ -611,6 +711,9 @@ export function Notebook({ state, notebookId }: Props) {
                 outbox={outbox}
                 sendCommand={sendCommand}
                 onCommitted={workspace.reload}
+                onConflict={openConflict}
+                notebookSeq={model.seq}
+                onSelectNode={selectNode}
               />
             )}
             {selected ? (
@@ -639,7 +742,40 @@ export function Notebook({ state, notebookId }: Props) {
 
       {phone && sheetOpen && selected && (
         <div className="sheet-backdrop" onClick={() => setSheetOpen(false)}>
-          <div onClick={(event) => event.stopPropagation()}>
+          <div
+            className="phone-sheet"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Details for ${selected.title}`}
+            onClick={(event) => event.stopPropagation()}
+          >
+            {/*
+             * The phone had no way to edit text at all: the sheet was a reader,
+             * so "picking up the phone and writing something" was a journey the
+             * product could not perform. The M3.2 clause names a phone offline
+             * edit as the thing that must survive reconnection, so the editor
+             * lives in the sheet, where a phone user actually is.
+             */}
+            {branch && (
+              <div className="sheet-editor">
+                <NodeEditor
+                  branch={branch}
+                  node={selected}
+                  onAdd={addNode}
+                  onEdit={editNode}
+                  onConnect={connect}
+                  notebookId={notebookId}
+                  userId={state.session?.user_id ?? ""}
+                  branchId={branchId ?? ""}
+                  outbox={outbox}
+                  sendCommand={sendCommand}
+                  onCommitted={workspace.reload}
+                  onConflict={openConflict}
+                  notebookSeq={model.seq}
+                  onSelectNode={selectNode}
+                />
+              </div>
+            )}
             <NodeInspector
               state={state}
               notebookId={notebookId}
@@ -661,6 +797,7 @@ export function Notebook({ state, notebookId }: Props) {
               }}
               onMutated={workspace.reload}
               asSheet
+              inSheet
             />
           </div>
         </div>
@@ -685,6 +822,19 @@ export function Notebook({ state, notebookId }: Props) {
         }
         onRefresh={workspace.reload}
       />
+
+      {conflict && (
+        <ConflictSheet
+          conflict={conflict}
+          busy={resolving}
+          error={conflictError}
+          onResolve={(decision) => void resolveNow(decision)}
+          onClose={() => {
+            setConflict(null);
+            setConflictError(null);
+          }}
+        />
+      )}
 
       {phone && selected && !sheetOpen && (
         <div className="phone-actions" role="group" aria-label="Object actions">

@@ -93,6 +93,31 @@ describe("draft store", () => {
     expect(store.read(scope)).toBe("node env");
   });
 
+  it("stops claiming persistence once a write is refused, and says why", () => {
+    const store = createDraftStore(fakeStorage("quota"));
+    // Before any write the store is assumed usable: nothing has disproved it.
+    expect(store.isPersistent()).toBe(true);
+    const result = store.write(scope, "too big");
+    expect(result.persisted).toBe(false);
+    // Claiming durability here is the lie this milestone removes: the storage
+    // object exists, and nothing was stored.
+    expect(store.isPersistent()).toBe(false);
+    expect(store.persistence().problem?.reason).toBe("quota");
+    expect(store.persistence().problem?.message).toMatch(/full/i);
+    // The words themselves are not lost.
+    expect(store.read(scope)).toBe("too big");
+  });
+
+  it("notifies subscribers when durability changes, and stays quiet on repeats", () => {
+    const store = createDraftStore(fakeStorage("deny"));
+    const seen: boolean[] = [];
+    store.onPersistenceChange((state) => seen.push(state.durable));
+    store.write(scope, "one");
+    store.write(scope, "two");
+    // One transition, not one call per write: a banner should not flicker.
+    expect(seen).toEqual([false]);
+  });
+
   it("survives a storage that throws on read", () => {
     const storage = fakeStorage();
     const store = createDraftStore({ ...storage, getItem: () => { throw new Error("boom"); } });

@@ -25,6 +25,12 @@ type Props = {
   onClose: () => void;
   onMutated: () => Promise<void>;
   asSheet: boolean;
+  /**
+   * Rendered inside a sheet that is already a modal dialog. The panel must not
+   * declare a second `role="dialog"`: nested modals are ambiguous to assistive
+   * technology, and the outer one owns the label and the focus.
+   */
+  inSheet?: boolean;
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -123,8 +129,8 @@ export function NodeInspector(props: Props) {
     <aside
       className={`inspector${asSheet ? " as-sheet" : ""}`}
       aria-label={`Details for ${node.title}`}
-      role={asSheet ? "dialog" : "complementary"}
-      aria-modal={asSheet ? true : undefined}
+      role={props.inSheet ? undefined : asSheet ? "dialog" : "complementary"}
+      aria-modal={props.inSheet ? undefined : asSheet ? true : undefined}
     >
       <header className="inspector-head">
         <div>

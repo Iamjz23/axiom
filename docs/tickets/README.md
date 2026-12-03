@@ -24,6 +24,7 @@ on this host, not estimates.
 | M2.5 | done | `pytest tests/acceptance/test_m2_5.py` — 6 passed |
 | M2.6 | done (replay) / **blocked** (hosted) | `accounting_journey.spec.ts` 4 passed; `blueprint_profile.spec.ts` 1; `fork_branch.spec.ts` 1; `run_cancel.spec.ts` 1. Hosted smoke exits 2 BLOCKED: no credential, nothing attempted. |
 | M3.1 | done | `pytest tests/acceptance/test_m3_1.py` — 10 passed (real PostgreSQL, concurrent writer); `pnpm --filter web test` — 43 passed (10 cursor cases). |
+| M3.2 | done | `pytest tests/acceptance/test_m3_2.py` — 10 passed; `pnpm --filter web test` — 82 passed (39 new: merge, resolution, cache purge, refusal taxonomy); `offline_conflict.spec.ts` 6 + `offline_conflict_phone.spec.ts` 1 (both projects). |
 | Host guard | done | `pytest tests/acceptance/test_host_windowless.py` — 3 passed |
 | Web reducer | done | `pnpm --filter web test` — 8 passed |
 
@@ -133,6 +134,37 @@ cursor below the retention floor answers `410 cursor_expired` with a
 `recovery_action` naming the snapshot, and a cursor exactly at `floor - 1` still
 resumes. Snapshots cut before a delete still contain the object, and one cut
 before a run excludes the run.
+
+## M3.2 — offline persistence and conflict resolution
+
+Artifact: `apps/web/src/sync/conflict_sheet.tsx` (the sheet + a real line-level
+three-way merge), `sync/conflict_resolution.ts` (what each choice sends),
+`sync/cache.ts` (the sign-out purge, and the single description of a storage
+failure), and the extended `sync/outbox.ts` / `sync/draft_cache.ts`.
+
+Proved, server side (`test_m3_2.py`): a queued edit replayed with its original
+`command_id` applies exactly once even when delivered twice; an edit whose
+precondition moved is a 409 naming the target and `current_revision`, and leaves
+no revision, event, receipt or sequence behind; a refused command id can be
+reused once corrected; merging against the freshly read revision is accepted and
+both texts remain in history; forking at the sequence the reader held keeps the
+parent's accepted revision and writes the phone's text on the new branch with the
+same object id; a payload refusal is a different code from a conflict and a 401
+is distinct from both; a second account cannot replay a queued command into the
+notebook. Signing out revokes the session, so a stale cookie can neither read the
+notebook nor replay a queue.
+
+Proved, browser side (`offline_conflict.spec.ts`, `offline_conflict_phone.spec.ts`):
+an offline edit on a phone and an online edit from another device both survive
+reconnection — if the preconditions still hold it applies, and if they do not the
+person gets a sheet, not an error string, with their own words on screen and all
+three choices wired to real writes. Deferring keeps the blocked entry on disk;
+storage denial and quota exhaustion are reported while typing, with different
+advice for each; signing out leaves no `axiom:draft:*` or `axiom:outbox:*` key
+but keeps `axiom.device_id` because layout rows are keyed by it.
+
+The phone sheet gained the editor it never had. Before this ticket the sheet was
+a reader, so "a phone offline edit" was not merely unproven but impossible.
 
 ## M1.2 — manual outline and relationships
 
