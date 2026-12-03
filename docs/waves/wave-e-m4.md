@@ -1,0 +1,98 @@
+# Wave E — M4 Research and retrieval
+
+Established facts for M4, checked against the tree at `177ecf6` **before** dispatching
+any ticket, so later briefs do not re-derive them and do not repeat a collision.
+
+## Migration numbers are already ahead of the handbook
+
+The handbook gives M4.1 `004_sources.sql` and M4.4 `005_search.sql`. Both numbers are
+taken and already applied:
+
+| number | file | owner |
+| --- | --- | --- |
+| 001 | `001_core.sql` | M0 |
+| 002 | `002_runs.sql` | M1 |
+| 003 | `003_sources.sql` | M2.1 — sources, source_versions, passages, claim_evidence |
+| 004 | `004_runs_created_seq.sql` | M3.1 |
+| 005 | `005_object_placements.sql` | M3.1 remediation |
+
+So M4.1 gets `006_*` and M4.4 gets `007_*`. Existing migrations are never renumbered:
+they have run and are recorded in `schema_migrations`.
+
+## Most of M4.1 already exists
+
+`003_sources.sql` already defines:
+
+- `sources` — identity separate from revisions, with `deleted_at`
+- `source_versions` — title, origin, author, digest, rights (4-value CHECK), jurisdiction,
+  scope, blob_key, body, synthetic, published_at, captured_at, deleted_at, and
+  `UNIQUE (notebook_id, digest)`
+- `passages` — locator jsonb, char_start/char_end, body, search_text, `search_vector`
+  tsvector with a GIN index, and a uniqueness constraint on the exact span
+- `claim_evidence` — claim_id + claim_revision + passage_id + stance
+  (`supports` / `contradicts` / `context`)
+
+`research/sources.py` already has `ingest_text`, `section_chunks`, `resolve_passage`,
+`verify_citation`, `delete_source`, `digest_of`, `stable_id`. `research/evidence.py`
+already has `validate_citations`, `claim_evidence_view`, `explain_absence`, and derives an
+`unavailable` status.
+
+`test_m4_2a_attach_packet.py` already proves five things: attaching gives a new notebook
+citable passages; attaching twice imports nothing again; an unknown packet is refused
+rather than guessed; another account cannot attach or read; attachment needs a mutation
+token.
+
+**Therefore M4.1 is a gap-closing ticket, not a build-from-scratch ticket.** What is
+genuinely absent is the *lifecycle*: `superseded` is not modelled at all (there is
+`deleted_at` and a derived `unavailable`, but no way to say "replaced by revision N on
+that date because of Y"), and the "old claim resolves its original quote subject to
+current access" path has never been tested after a supersede, a rights revoke, or a
+delete.
+
+## "Workspace" means notebook
+
+The handbook says workspace access and "a second workspace". In this codebase rows are
+keyed by `notebook_id` and `notebook_access` (001_core.sql) maps user → notebook with
+`revoked_at`. So the isolation clause means: a user with no `notebook_access` row must not
+be able to **enumerate** a notebook's sources or passages either — not merely fail to open
+one ID it guessed.
+
+## M4.4's retrieval is not from scratch either
+
+`research/passage_search.py` already runs PostgreSQL full-text search
+(`search_vector @@ websearch_to_tsquery('english', …)` with a rank), and `passages` has
+the GIN index. What M4.4 adds is the part that is missing and the part that is dangerous:
+workspace / permission / branch / as-of filters applied **before** ranking, bounded graph
+traversal, stable passage IDs, match reasons, provenance within a context budget, and an
+empty-result route that cannot be mistaken for "no evidence exists".
+
+## The M4.5 library is real and its counts check out
+
+`Downloads/AXIOM Engineering Handoff/seed/` holds the supplied library. Its own manifest
+declares, and `reference_cards.json` confirms:
+
+| kind | count |
+| --- | --- |
+| sources | 57 |
+| business_models | 34 |
+| decision_practices | 7 |
+| countercases | 2 |
+| field_studies | 5 |
+| industry_benchmarks | 4 |
+
+`evaluation/development_inputs.json` holds exactly **15** items of `{id, input}` — the
+"15 acceptance fixtures in the development evaluation namespace" the ticket names. So
+M4.5 is well-specified and feasible.
+
+`data/library/` does not exist yet; M4.5 creates it.
+
+**Constraint held throughout:** `evaluation/evaluator_only/` was never opened. The counts
+above come from `seed/manifest.json`, `seed/reference_cards.json` and
+`evaluation/development_inputs.json`, none of which is the evaluator store.
+
+## Status
+
+| ticket | state |
+| --- | --- |
+| M4.1 | in flight — gap-closing on lifecycle and old-claim resolution |
+| M4.2–M4.7 | not started |
