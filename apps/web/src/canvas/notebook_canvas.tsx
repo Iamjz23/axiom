@@ -461,6 +461,7 @@ function nodeStyle(node: Node, selected: boolean, pinned: boolean): React.CSSPro
 
 function edgeColour(edge: Edge): string {
   if (edge.relation === "contradicts") return "#8f3a2c";
-  if (edge.epistemic_status === "hypothesis") return "#8a6414";
+  // Matches --warn, darkened for contrast: #8a6414 measured 4.4756:1 on paper-deep.
+  if (edge.epistemic_status === "hypothesis") return "#7d5a10";
   return "#454a45";
 }

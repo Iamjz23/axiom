@@ -14,7 +14,10 @@
   --focus: #2f5d8a;
   --danger: #8f3a2c;
   --good: #3d6b45;
-  --warn: #8a6414;
+  /* Darkened from #8a6414: that value measured 4.4756:1 on --paper-deep, just under
+     the 4.5 requirement for normal text. This keeps the aged-ink hue and measures
+     5.24:1 on the same background. */
+  --warn: #7d5a10;
   --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
   --sans: "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif;
   --mono: "Cascadia Mono", "SF Mono", Consolas, monospace;

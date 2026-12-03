@@ -28,6 +28,20 @@ async function committed(page: Page, id: string) {
 /** Relative luminance per WCAG, so contrast is measured, never eyeballed. */
 const CONTRAST_HELPER = `
   function parseRgb(value) {
+    if (!value) return null;
+    // CSS custom properties keep their authored form, so hex must be handled as
+    // well as the rgb()/rgba() that getComputedStyle returns for real elements.
+    const hex = value.trim().match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+    if (hex) {
+      let h = hex[1];
+      if (h.length === 3) h = h.split("").map((c) => c + c).join("");
+      return {
+        r: parseInt(h.slice(0, 2), 16),
+        g: parseInt(h.slice(2, 4), 16),
+        b: parseInt(h.slice(4, 6), 16),
+        a: 1,
+      };
+    }
     const m = value.match(/rgba?\\(([^)]+)\\)/);
     if (!m) return null;
     const parts = m[1].split(",").map((v) => parseFloat(v));
@@ -125,36 +139,116 @@ test("closing the inspector returns focus to the object it came from", async ({ 
 });
 
 test("normal-size text meets 4.5:1 against its actual background", async ({ page, alice }) => {
-  await openNotebook(page, `contrast ${Date.now()}`);
+  const id = await openNotebook(page, `contrast ${Date.now()}`);
 
-  const failures = await page.evaluate(`(() => {
+  // Every visible element that renders text, in the real workspace rather than the
+  // home page. An earlier version of this test scanned only p/span/h1-h3/button/
+  // label on the landing page, so it never measured the hypothesis amber against
+  // the panel background it actually sits on — and that pair turned out to be
+  // 4.4756:1, a real miss. The selector list is now "anything with a text node".
+  const scan = async () => page.evaluate(`(() => {
     ${CONTRAST_HELPER}
     const out = [];
-    const els = [...document.querySelectorAll("p, span, h1, h2, h3, button, label, .muted, .small")];
-    for (const el of els) {
-      const text = (el.textContent || "").trim();
-      if (!text) continue;
+    const seen = new Set();
+    for (const el of document.querySelectorAll("*")) {
+      // Only elements that directly contain non-whitespace text.
+      const own = [...el.childNodes]
+        .filter((n) => n.nodeType === Node.TEXT_NODE)
+        .map((n) => n.textContent.trim())
+        .join(" ")
+        .trim();
+      if (!own) continue;
       const style = getComputedStyle(el);
       const size = parseFloat(style.fontSize);
       const weight = parseInt(style.fontWeight, 10) || 400;
-      const large = size >= 24 || (size >= 18.66 && weight >= 700);
-      if (large) continue;  // WCAG AA allows 3:1 for large text
+      if (size >= 24 || (size >= 18.66 && weight >= 700)) continue; // AA allows 3:1
       if (style.visibility === "hidden" || style.display === "none") continue;
-      if (el.getBoundingClientRect().width === 0) continue;
+      if (parseFloat(style.opacity) < 0.99) continue;  // disabled/ghosted text
+      const rect = el.getBoundingClientRect();
+      if (rect.width < 1 || rect.height < 1) continue;
       const fg = parseRgb(style.color);
-      if (!fg) continue;
+      if (!fg || fg.a < 0.99) continue;
       const bg = backgroundOf(el);
       const a = lum(fg), b = lum(bg);
       const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
       if (ratio < 4.5) {
-        out.push({ text: text.slice(0, 40), ratio: Math.round(ratio * 100) / 100,
-                   color: style.color, cls: el.className });
+        const key = style.color + "|" + el.className + "|" + own.slice(0, 20);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        out.push({ text: own.slice(0, 48), ratio: Math.round(ratio * 100) / 100,
+                   color: style.color, cls: String(el.className).slice(0, 60) });
       }
     }
     return out;
   })()`);
 
-  expect(failures, `contrast failures: ${JSON.stringify(failures, null, 1)}`).toEqual([]);
+  const landing = await scan();
+  expect(landing, `contrast failures on the landing page: ${JSON.stringify(landing, null, 1)}`)
+    .toEqual([]);
+
+  // Measure the declared palette directly, not only what happens to be on screen.
+  // `.tag.hypothesis` uses --warn, and a scan of a notebook with no hypothesis tag
+  // never renders it — which is exactly how a 4.4756:1 pairing survived an earlier
+  // version of this test. Every foreground token is now checked against every
+  // surface token, so a bad pair fails even when no widget currently shows it.
+  const paletteFailures = await page.evaluate(`(() => {
+    ${CONTRAST_HELPER}
+    const root = getComputedStyle(document.documentElement);
+    const read = (name) => parseRgb(root.getPropertyValue(name).trim());
+    // The real token names. An earlier list used --muted and --card, which do not
+    // exist: read() returned null and the pair was skipped silently, so the check
+    // passed while a bad colour was in the file.
+    // Only tokens that are actually used as a text colour in the stylesheets.
+    // --sage and --clay are borders and accents (3:1 decorative use), so auditing
+    // them against 4.5:1 would demand a change the design does not need and would
+    // train the reader to ignore this failure.
+    const foregrounds = ["--ink", "--graphite", "--graphite-strong", "--sage-deep",
+                         "--warn", "--danger", "--good", "--focus"];
+    const surfaces = ["--paper", "--paper-deep"];
+    const out = [];
+    const missing = [];
+    for (const fgName of foregrounds) {
+      const fg = read(fgName);
+      if (!fg) { missing.push(fgName); continue; }
+      for (const bgName of surfaces) {
+        const bg = read(bgName);
+        if (!bg) { missing.push(bgName); continue; }
+        const a = lum(fg), b = lum(bg);
+        const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        if (ratio < 4.5) {
+          out.push({ fg: fgName, bg: bgName, ratio: Math.round(ratio * 1000) / 1000 });
+        }
+      }
+    }
+    // A token that cannot be read is a failure, not a skip: otherwise a typo in a
+    // token name quietly removes a pair from the audit.
+    if (missing.length) out.push({ unreadable_tokens: [...new Set(missing)] });
+    return out;
+  })()`);
+  expect(
+    paletteFailures,
+    `declared colour tokens below 4.5:1: ${JSON.stringify(paletteFailures, null, 1)}`,
+  ).toEqual([]);
+
+  // Select an object so the inspector renders its tags, statuses and evidence
+  // labels — the states the previous scan could never reach.
+  const first = page.locator(".outline-row").first();
+  if (await first.count()) {
+    await first.click();
+    await page.waitForTimeout(300);
+  }
+  const workspace = await scan();
+  expect(workspace, `contrast failures in the workspace: ${JSON.stringify(workspace, null, 1)}`)
+    .toEqual([]);
+
+  // And the phone layout, which re-themes the same content.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`/n/${id}`);
+  await expect(page.locator(".workspace-bar")).toBeVisible({ timeout: 30_000 });
+  await page.waitForTimeout(400);  // let the phone layout settle
+  const phone = await scan();
+  expect(phone, `contrast failures on the phone layout: ${JSON.stringify(phone, null, 1)}`)
+    .toEqual([]);
 });
 
 test("selection feedback stays inside the 100 ms budget", async ({ page, alice }) => {
