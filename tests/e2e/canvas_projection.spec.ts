@@ -207,8 +207,14 @@ test("the canvas reports what it is showing and keeps grouping visual", async ({
   // The toolbar states the visible count, so the projection is never a mystery.
   await expect(page.locator(".canvas-toolbar")).toContainText(/visible of/);
 
+  // Select the node, then wait for the action to become enabled. The group button is
+  // disabled until the selection reaches React, so clicking straight after the canvas
+  // click can land while it is still disabled — which passed in isolation and failed
+  // once in a full run.
   await page.locator(`.canvas-node-${node.node_id}`).click();
-  await page.getByRole("button", { name: "Group the selected object visually" }).click();
+  const groupButton = page.getByRole("button", { name: "Group the selected object visually" });
+  await expect(groupButton).toBeEnabled({ timeout: 10_000 });
+  await groupButton.click();
   await expect(page.getByTestId("group-summary")).toContainText("not containment");
 
   // Grouping must not change containment on the server.
