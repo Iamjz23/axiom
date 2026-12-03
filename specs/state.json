@@ -6,9 +6,9 @@
     "M0": {"state": "closed", "tickets": ["M0.1", "M0.2", "M0.3", "M0.4", "M0.5"]},
     "M1": {
       "state": "in_progress",
-      "tickets": ["M1.1", "M1.2", "M1.3"],
-      "built_but_unproven": ["M1.4", "M1.5", "M1.6", "M1.7"],
-      "reason": "M1.1-M1.3 have passing Playwright specs; canvas projection, reconnect, accessibility and scope capture were exercised by hand but have no acceptance spec"
+      "tickets": ["M1.1", "M1.2", "M1.3", "M1.5"],
+      "built_but_unproven": ["M1.4", "M1.6", "M1.7"],
+      "reason": "M1.1-M1.3 and M1.5 have passing specs. M1.5 closed via wave-a: drafts survive reload, offline writes queue and replay once, incoming revisions no longer destroy typing, and history offers undo scoped to invertible changes. M1.4 canvas, M1.6 accessibility and M1.7 scope capture remain unproven."
     },
     "M2": {
       "state": "in_progress",

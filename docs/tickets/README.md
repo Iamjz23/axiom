@@ -14,6 +14,7 @@ on this host, not estimates.
 | M1.1 | done | `playwright test tests/e2e/notebook_lifecycle.spec.ts` — 3 passed (desktop) |
 | M1.3 | done | `playwright test tests/e2e/mobile_reader.spec.ts` — 3 passed (phone) |
 | M1.2 | done | `playwright test tests/e2e/manual_outline.spec.ts` — 2 passed (desktop) |
+| M1.5 | done | wave-a: `autosave.spec.ts` 3 + `outbox.spec.ts` 2 + 5 unit suites + `test_m1_5_sync.py` 5 |
 | M2.1 | done | `pytest tests/acceptance/test_m2_1.py` — 8 passed |
 | M2.2 | done | `pytest tests/acceptance/test_m2_2.py` — 5 passed |
 | M2.3 | done | `pytest tests/acceptance/test_m2_3.py` — 7 passed |

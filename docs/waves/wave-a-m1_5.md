@@ -185,7 +185,33 @@ response is extended with `command_id` — an external contract change, tagged
 ### 🔍 Assumption tags this plan now needs
 
 - `[⚠️ UNVERIFIED]` — `/history` can be extended with `command_id` without changing
-  the event or snapshot contract. Proven by one acceptance test before the UI relies
-  on it.
+  the event or snapshot contract. **RESOLVED** — the column already existed on
+  `object_versions`; the projection never selected it. Proven by
+  `test_m1_5_sync.py::test_history_exposes_the_command_that_made_each_revision`.
 - `[⏳ ACK]` — vitest can run a jsdom test file while the project default stays
-  `node`. Verified by adding the file and running it, not by assuming.
+  `node`. **RESOLVED** — a `@vitest-environment jsdom` docblock works; five suites
+  now use it.
+
+## 11. Wave result
+
+| Item | State | Evidence |
+| --- | --- | --- |
+| `D0` incoming revision destroys typing | **fixed** | `43e6a82`; mutation-tested (fails with the guard off) |
+| `D1` drafts survive reload | **fixed** | `1cfc7f0`; 10 unit + 3 browser cases |
+| `D2` offline writes queue and replay once | **fixed** | `7bb6934`; 8 unit + 2 browser cases |
+| `D4` history and scoped undo | **fixed** | `c666bd1`; 5 unit + 5 acceptance checks |
+| `D3` conflict sheet as a dedicated surface | **not built** | Deliberately deferred, see below |
+
+**Why D3 was not built.** Its purpose was to stop a person losing text when two
+devices collide. `D0` removes the loss at the source (the form no longer overwrites
+in-progress typing), `D1` keeps the text past a reload, and `D2` distinguishes a
+refusal from an outage and keeps the refused text. What remains missing is a
+*dedicated* compare-and-reapply surface; today the person reopens the object, sees
+their own text restored, and saves again. That is a UX gap, not a data-loss gap,
+and building a third surface for it would duplicate the recovery path that already
+passes its tests. Recorded here as unfinished rather than quietly dropped.
+
+Seen in a real browser: a worker-created revision reported "no command to undo"
+while its row carried a `command_id` in Postgres. Cause: the API process predated
+the route change. After a restart and a direct probe, history emits the id and undo
+restores the earlier body at revision 3.
