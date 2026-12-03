@@ -202,7 +202,18 @@ def _merge_patch(version: dict[str, Any], patch: C.NodePatch) -> dict[str, Any]:
 def _emit(state: BranchState, ctx: WriteContext, version: dict[str, Any]) -> None:
     kind = version["object_kind"]
     if kind == "node":
-        ctx.changes.append({"kind": "node_upsert", "value": node_row(version)})
+        # A version row holds content, not placement. Containment and outline
+        # order live on the head, so an edit emitted without them would tell a
+        # replaying client that the node became a root at no particular position
+        # — diverging from every snapshot until a refresh. Merge the head row in
+        # so the event is a complete projection, exactly like `node_row` output.
+        head = state.heads.get(version["object_id"])
+        projected = version if head is None else {
+            **version,
+            "parent_id": head.get("parent_id"),
+            "outline_order": head.get("outline_order"),
+        }
+        ctx.changes.append({"kind": "node_upsert", "value": node_row(projected)})
     elif kind == "edge":
         ctx.changes.append({"kind": "edge_upsert", "value": edge_row(version)})
     else:
@@ -415,10 +426,9 @@ def apply_operation(state: BranchState, ctx: WriteContext, op: Any) -> None:
         state.set_head(ctx, node_uuid, "node", moved["revision"],
                        parent_id=parent_uuid, outline_order=new_order,
                        clear_parent=parent_uuid is None)
-        # The projection carries placement, so re-read it from the head we just wrote.
-        moved["parent_id"] = parent_uuid
-        moved["outline_order"] = new_order
-        ctx.changes.append({"kind": "node_upsert", "value": node_row(moved)})
+        # One projection path: the head now carries the placement, so `_emit`
+        # produces the same complete node row a snapshot would.
+        _emit(state, ctx, moved)
         ctx.affected.append({"object_id": str(node_uuid), "object_kind": "node",
                              "before": version["revision"], "after": moved["revision"]})
 

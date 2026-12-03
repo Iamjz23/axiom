@@ -95,13 +95,17 @@ LIVE_AT = """
 SELECT DISTINCT ON (v.object_id)
        v.notebook_id, v.branch_id, v.object_id, v.object_kind, v.revision,
        v.data, v.epistemic_status, v.actor_id, v.actor_kind, v.recorded_at,
-       h.parent_id, h.outline_order, h.tombstoned
+       h.parent_id, h.outline_order, h.tombstoned, h.updated_seq
 FROM object_versions v
 JOIN object_heads h
   ON h.notebook_id = v.notebook_id AND h.branch_id = v.branch_id
  AND h.object_id = v.object_id
 WHERE v.notebook_id = %(notebook)s AND v.branch_id = %(branch)s
   AND v.committed_seq <= %(at)s
+  -- A tombstone hides an object only from the sequence it was written at.
+  -- Filtering the current flag alone would erase an object deleted later from
+  -- every historical snapshot and fork cut before its deletion.
+  AND (h.tombstoned = false OR h.updated_seq > %(at)s)
 ORDER BY v.object_id, v.revision DESC
 """
 
@@ -111,7 +115,7 @@ def live_objects(conn: Connection, notebook_id: UUID, branch_id: UUID,
     at = at_seq if at_seq is not None else 2**62
     rows = conn.execute(LIVE_AT, {"notebook": notebook_id, "branch": branch_id,
                                   "at": at}).fetchall()
-    return [r for r in rows if not r["tombstoned"]]
+    return [r for r in rows if not (r["tombstoned"] and r["updated_seq"] <= at)]
 
 
 def branch_state(conn: Connection, notebook_id: UUID, branch_id: UUID, at_seq: int) -> dict:

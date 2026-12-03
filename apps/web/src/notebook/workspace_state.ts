@@ -7,6 +7,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { AppState } from "../routes/app";
 import type { Node } from "../api/generated";
 import { NotebookSync, type SyncStatus } from "../sync/notebook_events";
+import type { RunProgress } from "../sync/event_cursor";
 import { ancestors, childrenOf, type BranchModel, type NotebookModel } from "../sync/model";
 
 export type ViewMode = "outline" | "canvas";
@@ -37,6 +38,8 @@ export type WorkspaceState = {
   expanded: Set<string>;
   pending: PendingCommand[];
   syncing: boolean;
+  /** Transient run progress from the stream; never part of canonical state. */
+  progress: RunProgress | null;
   select: (nodeId: string | null, options?: { keepHistory?: boolean }) => void;
   setMode: (mode: ViewMode) => void;
   toggleExpanded: (nodeId: string) => void;
@@ -60,6 +63,7 @@ export function useWorkspace(state: AppState, notebookId: string): WorkspaceStat
   const [mode, setMode] = useState<ViewMode>("outline");
   const [expanded, setExpandedSet] = useState<Set<string>>(new Set());
   const [pending, setPending] = useState<PendingCommand[]>([]);
+  const [progress, setProgress] = useState<RunProgress | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [history, setHistory] = useState<FocusFrame[]>([]);
   const syncRef = useRef<NotebookSync | null>(null);
@@ -153,6 +157,7 @@ export function useWorkspace(state: AppState, notebookId: string): WorkspaceStat
         }
       },
       (next) => setStatus(next),
+      (next) => setProgress(next),
     );
     syncRef.current = sync;
     void sync.start().catch((err) => setError(err instanceof Error ? err.message : "failed"));
@@ -266,6 +271,7 @@ export function useWorkspace(state: AppState, notebookId: string): WorkspaceStat
     expanded,
     pending,
     syncing,
+    progress,
     select,
     setMode,
     toggleExpanded,

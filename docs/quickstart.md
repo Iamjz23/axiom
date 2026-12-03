@@ -44,6 +44,12 @@ cp .env.example .env               # optional overrides; defaults work
 .venv/Scripts/python.exe -m axiom.cli worker                 # separate process
 ```
 
+`serve` binds routes at import and never reloads, so restart it after any source
+change or a request will be answered by the old code. Windowless launchers exist
+for both processes: `python infra/scripts/api.py` and
+`python infra/scripts/worker.py` (each uses `CREATE_NO_WINDOW`; a console process
+pops a Windows Terminal window on this host).
+
 `curl http://127.0.0.1:8000/healthz` reports database reachability, the applied
 schema version and whether a hosted provider is configured.
 

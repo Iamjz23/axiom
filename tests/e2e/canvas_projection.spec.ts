@@ -98,9 +98,15 @@ test("drag and pin survive a reload with identity, parent and outline order inta
   // A row may not exist yet: pinning alone does not necessarily persist a coordinate,
   // so the baseline is "absent" rather than a number. Capturing it before the drag is
   // what lets the assertion below prove the gesture wrote something new.
-  const beforeDragRow = (Object.values(
-    (await snapshot(page, id)).layouts ?? {},
-  ) as Array<{ node_id: string; x: number; y: number }>)
+  // Wait for the pin round-trip to land before reading a baseline: clicking Pin
+  // dispatches an async command, so sampling the snapshot immediately races it and
+  // the row legitimately does not exist yet.
+  await expect
+    .poll(async () => (await snapshot(page, id)).layouts
+      .find((r) => r.node_id === node.node_id)?.pinned ?? false, { timeout: 20_000 })
+    .toBe(true);
+
+  const beforeDragRow = (await snapshot(page, id)).layouts
     .find((r) => r.node_id === node.node_id);
   expect(beforeDragRow, "pinning must store a layout row before the drag").toBeTruthy();
 
@@ -113,26 +119,18 @@ test("drag and pin survive a reload with identity, parent and outline order inta
   await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2 + 40, { steps: 14 });
   await page.mouse.up();
 
-  // Pin is a server-side layout row: it must be there before the reload, and its
+  // Pin is a server-side layout row: it must still be there after the drag, and its
   // coordinate must be the one the drag produced rather than the layout default.
   await expect
-    .poll(async () => {
-      const b = await snapshot(page, id);
-      const rows = Object.values(b.layouts ?? {}) as Array<{
-        node_id: string; pinned: boolean; x: number; y: number;
-      }>;
-      const row = rows.find((r) => r.node_id === node.node_id);
-      return row ? row.pinned : false;
-    }, { timeout: 20_000 })
+    .poll(async () => (await snapshot(page, id)).layouts
+      .find((r) => r.node_id === node.node_id)?.pinned ?? false, { timeout: 20_000 })
     .toBe(true);
 
   // Let the drag's own write settle, then record where the user put it. The drag must
   // have CHANGED the coordinate: if it did not, this test would pass on a canvas that
   // never persisted a gesture.
   await page.waitForTimeout(700);
-  const afterDrag = (Object.values(
-    (await snapshot(page, id)).layouts ?? {},
-  ) as Array<{ node_id: string; pinned: boolean; x: number; y: number }>)
+  const afterDrag = (await snapshot(page, id)).layouts
     .find((r) => r.node_id === node.node_id)!;
   // Pinning stores a row (at 0,0 when nothing has been dragged), so the meaningful
   // claim is that the DRAG moved it — not that a row appeared.

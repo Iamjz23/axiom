@@ -72,6 +72,26 @@ def history_unavailable(message: str) -> AxiomError:
                       recovery_action="refresh_snapshot")
 
 
+def cursor_expired(notebook_id: str, after: int, retained_from: int,
+                   head: int) -> AxiomError:
+    """The client's cursor precedes the retained window; only a snapshot can repair it.
+
+    `recovery_action` is deliberately actionable rather than a code: a client that
+    receives this must fetch the snapshot and resume from its `seq`, not retry the
+    same cursor. 410 is terminal for this cursor.
+    """
+    return AxiomError(
+        "cursor_expired",
+        f"cursor {after} is older than the retained event window "
+        f"(first retained sequence is {retained_from}); the events needed to "
+        f"continue are gone. Fetch a fresh snapshot and resume from its seq.",
+        status=410,
+        current_seq=head,
+        recovery_action=f"fetch /v1/notebooks/{notebook_id}/snapshot and resume "
+                        f"from its seq",
+    )
+
+
 def invalid_operation(message: str, **kw: Any) -> AxiomError:
     return AxiomError("invalid_operation", message, status=422, **kw)
 

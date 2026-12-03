@@ -23,6 +23,7 @@ on this host, not estimates.
 | M2.4 | done | `pytest tests/acceptance/test_m2_4.py` — 6 passed |
 | M2.5 | done | `pytest tests/acceptance/test_m2_5.py` — 6 passed |
 | M2.6 | done (replay) / **blocked** (hosted) | `accounting_journey.spec.ts` 4 passed; `blueprint_profile.spec.ts` 1; `fork_branch.spec.ts` 1; `run_cancel.spec.ts` 1. Hosted smoke exits 2 BLOCKED: no credential, nothing attempted. |
+| M3.1 | done | `pytest tests/acceptance/test_m3_1.py` — 10 passed (real PostgreSQL, concurrent writer); `pnpm --filter web test` — 43 passed (10 cursor cases). |
 | Host guard | done | `pytest tests/acceptance/test_host_windowless.py` — 3 passed |
 | Web reducer | done | `pnpm --filter web test` — 8 passed |
 
@@ -114,6 +115,24 @@ keeps its own revisions; accept moves 2→3 and undo is refused once a later edi
 moved the target (`undo_conflict`, both versions readable); a cancelled run's
 stale worker is refused by fence and generation, and its reservation is released
 rather than charged; resume creates a linked run with its own budget.
+
+## M3.1 — cursor replay
+
+Artifact: `api/events.py` (replay service + `ClientGraph` reference reducer),
+`storage/snapshots.py` (snapshot cut at a sequence + normalization oracle),
+`apps/web/src/sync/event_cursor.ts`, `migrations/004_runs_created_seq.sql`.
+Proved: a captured window replayed after a snapshot normalizes to a fresh
+snapshot even when frames are duplicated, dropped or reordered — duplicates are
+no-ops, a gap stops application at the last contiguous sequence, and the refetch
+from that cursor converges. A subscriber reading before COMMIT sees the previous
+state, and after COMMIT sees the whole commit; paging while a writer publishes
+never yields a page that starts past `cursor + 1` or a head below its last event.
+Heartbeats and run-progress frames carry no `id` and never consume a sequence;
+the real SSE route resumes from `Last-Event-ID` (which wins over `?after`); a
+cursor below the retention floor answers `410 cursor_expired` with a
+`recovery_action` naming the snapshot, and a cursor exactly at `floor - 1` still
+resumes. Snapshots cut before a delete still contain the object, and one cut
+before a run excludes the run.
 
 ## M1.2 — manual outline and relationships
 

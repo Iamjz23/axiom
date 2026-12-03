@@ -213,6 +213,14 @@ def _emit_run_event(conn: Connection, run: dict[str, Any], *, actor_id: UUID,
         "INSERT INTO outbox (outbox_id, notebook_id, seq) VALUES (%s, %s, %s)",
         (uuid4(), run["notebook_id"], seq),
     )
+    # The first event a run emits is the sequence it becomes visible at. Pin it
+    # on the row so a snapshot at an earlier sequence can exclude the run without
+    # consulting an event log that retention may have pruned.
+    conn.execute(
+        "UPDATE runs SET created_seq = coalesce(created_seq, %s) "
+        "WHERE notebook_id = %s AND run_id = %s",
+        (seq, run["notebook_id"], run["run_id"]),
+    )
     conn.execute("UPDATE notebooks SET head_seq = %s, updated_at = now() "
                  "WHERE notebook_id = %s", (seq, run["notebook_id"]))
 

@@ -2,21 +2,19 @@
 
 from __future__ import annotations
 
-import asyncio
-import json
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Query, Request, Response
+from fastapi import APIRouter, Header, Query, Request, Response
 from fastapi.responses import JSONResponse, StreamingResponse
-from psycopg.rows import dict_row
 
 from ..domain import commands as C
-from ..domain.errors import invalid_request
+from ..domain.errors import cursor_expired, invalid_request
 from ..domain.errors import not_found as not_found_error
 from ..storage import writer
 from ..storage.access import require_notebook
-from ..storage.projection import branch_state, run_row
+from ..storage.snapshots import build_snapshot
+from . import events as replay
 from .auth import Context, MutationPrincipal, PrincipalDep, dev_sign_in
 
 router = APIRouter(prefix="/v1")
@@ -122,102 +120,83 @@ def _notebook_uuid(raw: str) -> UUID:
 
 @router.get("/notebooks/{notebook_id}/snapshot")
 def get_snapshot(notebook_id: str, principal: PrincipalDep, ctx: Context):
+    """The authoritative read: rows and `seq` come from one database snapshot."""
     nid = _notebook_uuid(notebook_id)
-    with ctx.db.connection() as conn:
-        summary = require_notebook(conn, nid, principal)
-        seq = int(summary["head_seq"])
-        branches = conn.execute(
-            "SELECT branch_id FROM branches WHERE notebook_id = %s ORDER BY created_seq, branch_id",
-            (nid,),
-        ).fetchall()
-        states = [branch_state(conn, nid, b["branch_id"], seq) for b in branches]
-        runs = conn.execute(
-            "SELECT * FROM runs WHERE notebook_id = %s ORDER BY created_at, run_id", (nid,)
-        ).fetchall() if _has_runs_table(conn) else []
-    return {
-        "schema_version": 1,
-        "notebook_id": str(nid),
-        "title": summary["title"],
-        "seq": seq,
-        "branches": states,
-        "runs": [run_row(r) for r in runs],
-    }
-
-
-def _has_runs_table(conn) -> bool:
-    return conn.execute("SELECT to_regclass('public.runs') AS t").fetchone()["t"] is not None
+    with ctx.db.snapshot() as conn:
+        require_notebook(conn, nid, principal)
+        return build_snapshot(conn, nid)
 
 
 @router.get("/notebooks/{notebook_id}/events")
 def get_events(notebook_id: str, principal: PrincipalDep, ctx: Context,
                after: int = Query(default=0, ge=0)):
+    """A JSON replay page. Same cursor rules as the SSE route, without a socket."""
     nid = _notebook_uuid(notebook_id)
     with ctx.db.connection() as conn:
-        summary = require_notebook(conn, nid, principal)
-        if after > int(summary["head_seq"]):
-            raise invalid_request("cursor is ahead of the notebook head")
-        events = _events_since(conn, nid, after)
+        require_notebook(conn, nid, principal)
+        replay.require_resumable(conn, nid, after)
+        page = replay.read_page(conn, nid, after)
     return {"schema_version": 1, "notebook_id": str(nid),
-            "head_seq": int(summary["head_seq"]), "events": events}
+            "head_seq": page.head_seq, "events": page.events}
 
 
-def _events_since(conn, notebook_id: UUID, after: int, limit: int = 500) -> list[dict]:
-    rows = conn.execute(
-        """SELECT * FROM notebook_events WHERE notebook_id = %s AND seq > %s
-           ORDER BY seq LIMIT %s""",
-        (notebook_id, after, limit),
-    ).fetchall()
-    return [_event_json(r) for r in rows]
+def _cursor_from(after: str | None, last_event_id: str | None) -> int:
+    """Last-Event-ID wins: a browser's native reconnect sends the last id it saw.
 
-
-def _event_json(row: dict[str, Any]) -> dict[str, Any]:
-    return {
-        "schema_version": 1,
-        "notebook_id": str(row["notebook_id"]),
-        "branch_id": str(row["branch_id"]),
-        "seq": int(row["seq"]),
-        "event_kind": row["event_kind"],
-        "command_id": str(row["command_id"]) if row["command_id"] else None,
-        "run_id": str(row["run_id"]) if row["run_id"] else None,
-        "actor_kind": row["actor_kind"],
-        "actor_id": str(row["actor_id"]),
-        "recorded_at": row["recorded_at"].isoformat().replace("+00:00", "Z"),
-        "changes": row["changes"],
-    }
+    The contract makes it an explicit header so a resuming client never has to
+    repeat the query parameter, and requires a cursor on every handshake rather
+    than defaulting to 0 (which would silently replay from the beginning).
+    """
+    raw = last_event_id if last_event_id is not None else after
+    if raw is None:
+        raise invalid_request("a cursor is required: send after or Last-Event-ID")
+    if not raw.isdigit():
+        raise invalid_request("cursor must be a non-negative decimal sequence")
+    return int(raw)
 
 
 @router.get("/notebooks/{notebook_id}/stream")
 async def stream_events(notebook_id: str, request: Request, principal: PrincipalDep,
-                        ctx: Context, after: int = Query(default=0, ge=0)):
-    """Same-origin authenticated SSE. Sequence numbers are durable; heartbeats are not."""
+                        ctx: Context, after: str | None = Query(default=None),
+                        last_event_id: str | None = Header(
+                            default=None, alias="Last-Event-ID")):
+    """Same-origin authenticated SSE. Durable events consume seq; nothing else does.
+
+    The cursor is checked before a single header is written: one below the
+    retention floor gets 410 + snapshot guidance instead of a stream that starts
+    from zero and silently loses the client's real position.
+    """
     nid = _notebook_uuid(notebook_id)
+    cursor = _cursor_from(after, last_event_id)
 
     def authorize() -> int:
         with ctx.db.connection() as conn:
-            summary = require_notebook(conn, nid, principal)
-            return int(summary["head_seq"])
+            require_notebook(conn, nid, principal)
+            return replay.require_resumable(conn, nid, cursor)
 
     head = authorize()
 
+    def load(after_seq: int) -> tuple[list[dict], int]:
+        with ctx.db.connection() as conn:
+            page = replay.read_page(conn, nid, after_seq)
+            # Retention can move while a stream is open. Close so the next
+            # handshake answers 410 instead of serving a hole.
+            if after_seq < page.head_seq and after_seq + 1 < page.retained_from_seq:
+                raise cursor_expired(str(nid), after_seq, page.retained_from_seq,
+                                     page.head_seq)
+            return page.events, page.head_seq
+
+    def load_progress() -> dict:
+        with ctx.db.connection() as conn:
+            return replay.progress_snapshot(conn, nid)
+
     async def generator():
-        cursor = after
-        idle = 0.0
-        while True:
-            if await request.is_disconnected():
-                break
-            with ctx.db.connection() as conn:
-                events = _events_since(conn, nid, cursor)
-            if events:
-                for event in events:
-                    cursor = event["seq"]
-                    yield f"id: {cursor}\nevent: notebook\ndata: {json.dumps(event)}\n\n"
-                idle = 0.0
-            else:
-                idle += 0.25
-                if idle >= 15:
-                    idle = 0.0
-                    yield ": heartbeat\n\n"
-            await asyncio.sleep(0.25)
+        async for frame in replay.replay_frames(
+            after=cursor, load=load, notebook_id=str(nid),
+            load_progress=load_progress,
+            is_disconnected=request.is_disconnected,
+        ):
+            yield frame
 
     return StreamingResponse(generator(), media_type="text/event-stream",
                              headers={"Cache-Control": "no-store",

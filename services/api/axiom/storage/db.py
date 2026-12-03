@@ -52,6 +52,20 @@ class Database:
             with conn.transaction():
                 yield conn
 
+    @contextmanager
+    def snapshot(self) -> Iterator[Connection]:
+        """One repeatable-read transaction: every read sees the same database state.
+
+        A Snapshot's `seq` only means something if the rows come from exactly that
+        state. `SET TRANSACTION` must be the first statement in the transaction,
+        so callers must not run a query on this connection before yielding.
+        """
+        self.open()
+        with self.pool.connection() as conn:
+            with conn.transaction():
+                conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ")
+                yield conn
+
     def scalar(self, sql: str, params: tuple | dict | None = None) -> Any:
         with self.connection() as conn:
             with conn.cursor() as cur:
