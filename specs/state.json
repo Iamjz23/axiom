@@ -38,7 +38,8 @@
       },
       "hosted_gate": "BLOCKED, and reported as blocked: evals/smoke/hosted_accounting.py exits 2 with 'AXIOM_HOSTED_API_KEY is not set; no provider call was made'. The replay results above say nothing about live model behaviour, and the two are never merged into one verdict.",
       "ui_gaps_closed": "Two controls the gate required did not exist: there was no Fork and no Cancel anywhere in the web client, although the API supported both and the M2.5 acceptance tests proved the server behaviour. Both now exist with their own specs. A third defect surfaced with them: the initial branch came from insertion order, so opening a notebook that had been forked could land on the copy instead of the original.",
-      "reason": "All six M2 tasks have a passing acceptance command on the final tree. The hosted half of M2.6 is blocked for lack of a credential and is recorded as blocked rather than passed."
+      "reason": "All six M2 tasks have a passing acceptance command on the final tree. The hosted half of M2.6 is blocked for lack of a credential and is recorded as blocked rather than passed.",
+      "corrected_after_review": "An adversarial review of the M1/M2 slice found two P0 defects that falsified claims this register had already marked proven. (1) A fork discarded every layout row, so the pinned object WAS displaced in the new branch - the M1.4 gate clause was false, and the spec could not see it because it read branches[0] (the parent) and never inspected the fork. (2) The saved camera was never restored: it was loaded in an effect, after React Flow had committed, so every load looked like a first visit. Six further defects are recorded in docs/waves/wave-c-m1_4-m2_6.md. This entry was written too early; the register now says so rather than presenting the original closure as clean."
     },
     "M3": {"state": "not_started", "tickets": []},
     "M4": {"state": "not_started", "tickets": []},
