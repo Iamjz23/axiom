@@ -106,23 +106,6 @@ export function roundCamera(camera: Camera): Camera {
   };
 }
 
-/**
- * Whether a layout pass is allowed to touch a node.
- *
- * Pinned nodes are frozen; nodes with no stored coordinate are free to be placed;
- * everything else keeps what it has until the user asks for a fresh layout. This
- * is the rule that stops a new branch from displacing the current view.
- */
-export function mayReposition(
-  pinned: Set<string>,
-  existing: { x: number; y: number } | undefined,
-  reloaded: boolean,
-): boolean {
-  if (pinned.has("")) return false; // defensive: an empty id is never a pin
-  if (!existing) return true;
-  return reloaded;
-}
-
 export function loadGroups(deviceId: string, viewId: string): Group[] {
   return readRaw(deviceId, viewId).groups;
 }
