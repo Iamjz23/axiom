@@ -13,6 +13,7 @@ on this host, not estimates.
 | M0.5 | done | `pytest tests/acceptance/test_m0_5.py` — 5 passed |
 | M1.1 | done | `playwright test tests/e2e/notebook_lifecycle.spec.ts` — 3 passed (desktop) |
 | M1.3 | done | `playwright test tests/e2e/mobile_reader.spec.ts` — 3 passed (phone) |
+| M1.2 | done | `playwright test tests/e2e/manual_outline.spec.ts` — 2 passed (desktop) |
 | M2.1 | done | `pytest tests/acceptance/test_m2_1.py` — 8 passed |
 | M2.2 | done | `pytest tests/acceptance/test_m2_2.py` — 5 passed |
 | M2.3 | done | `pytest tests/acceptance/test_m2_3.py` — 7 passed |
@@ -109,6 +110,20 @@ keeps its own revisions; accept moves 2→3 and undo is refused once a later edi
 moved the target (`undo_conflict`, both versions readable); a cancelled run's
 stale worker is refused by fence and generation, and its reservation is released
 rather than charged; resume creates a linked run with its own budget.
+
+## M1.2 — manual outline and relationships
+
+Artifact: `apps/web/src/notebook/node_editor.tsx`, the `addNode`/`editNode`/
+`connect` writers in `workspace.tsx`, `tests/e2e/manual_outline.spec.ts`,
+`services/api/tests/acceptance/test_m1_2_manual_outline.py`.
+Proved: a human adds a note (recorded with `actor_kind=owner` and status
+`unknown`), renames it so the revision advances, and connects two objects with a
+typed relation whose direction is preserved. Nesting a node uses `move_outline`
+and never becomes a `contains` edge, so the tree has one source of truth; the
+API refuses `connect_nodes(contains)` and names the supported path. Reparenting a
+node into its own subtree is refused with "cannot place a node inside its own
+subtree" and nothing moves. An edit against a stale revision is `409
+revision_conflict`, and a batch with one bad operation writes nothing.
 
 ## Host guard — no console windows
 

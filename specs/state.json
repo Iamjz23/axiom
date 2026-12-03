@@ -6,9 +6,9 @@
     "M0": {"state": "closed", "tickets": ["M0.1", "M0.2", "M0.3", "M0.4", "M0.5"]},
     "M1": {
       "state": "in_progress",
-      "tickets": ["M1.1", "M1.3"],
-      "built_but_unproven": ["M1.2", "M1.4", "M1.5", "M1.6", "M1.7"],
-      "reason": "M1.1 and M1.3 now have passing Playwright specs; the remaining M1 tickets were exercised by hand but have no acceptance spec"
+      "tickets": ["M1.1", "M1.2", "M1.3"],
+      "built_but_unproven": ["M1.4", "M1.5", "M1.6", "M1.7"],
+      "reason": "M1.1-M1.3 have passing Playwright specs; canvas projection, reconnect, accessibility and scope capture were exercised by hand but have no acceptance spec"
     },
     "M2": {
       "state": "in_progress",
