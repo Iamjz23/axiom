@@ -25,6 +25,7 @@ ROOT = HERE.parents[1]
 OPENAPI = HERE / "openapi.json"
 SOURCE_SCHEMA = HERE / "source.schema.json"
 EVIDENCE_SCHEMA = HERE / "evidence-link.schema.json"
+RETRIEVAL_SCHEMA = HERE / "retrieval-result.schema.json"
 EXAMPLES = HERE / "examples"
 TS_OUT = ROOT / "apps" / "web" / "src" / "api" / "generated.ts"
 
@@ -267,13 +268,64 @@ def _refs(node: Any) -> list[str]:
     return found
 
 
+def check_retrieval_schema() -> list[str]:
+    """The retrieval contract, checked for the rot a schema silently acquires.
+
+    Same reason as the other two, plus three enums that encode the ticket's
+    honesty rules and must not drift: `ResultStatus` keeps the four kinds of empty
+    answer distinct, `TextBasis` keeps "a snippet" separate from "the budget cut
+    this", and `MatchReason` keeps a graph hop distinguishable from a text match.
+    A hand-written artifact that stopped describing those would describe a product
+    that does not exist. Real payloads and the live database are proven in
+    `tests/acceptance/test_m4_4.py`; this runs without PostgreSQL.
+    """
+    if not RETRIEVAL_SCHEMA.exists():
+        return [f"{RETRIEVAL_SCHEMA.name} (missing)"]
+    try:
+        schema = json.loads(RETRIEVAL_SCHEMA.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"{RETRIEVAL_SCHEMA.name} (invalid JSON: {exc.msg})"]
+    drift: list[str] = []
+    defs = schema.get("$defs") or {}
+    for name, definition in defs.items():
+        for ref in _refs(definition):
+            if ref not in defs:
+                drift.append(f"{RETRIEVAL_SCHEMA.name} ($defs.{name} -> {ref})")
+    for ref in _refs(schema.get("properties") or {}):
+        if ref not in defs:
+            drift.append(f"{RETRIEVAL_SCHEMA.name} (properties -> {ref})")
+    if (defs.get("ResultStatus") or {}).get("enum") != [
+        "ok", "empty_no_match", "empty_no_evidence", "empty_unsearchable",
+        "empty_no_neighbours",
+    ]:
+        drift.append(f"{RETRIEVAL_SCHEMA.name} (ResultStatus enum)")
+    if (defs.get("TextBasis") or {}).get("enum") != [
+        "full", "snippet", "budget_clip",
+    ]:
+        drift.append(f"{RETRIEVAL_SCHEMA.name} (TextBasis enum)")
+    if (defs.get("MatchReason") or {}).get("enum") != [
+        "lexical_terms", "neighbour_relation", "evidence_supports",
+        "evidence_contradicts", "evidence_context",
+    ]:
+        drift.append(f"{RETRIEVAL_SCHEMA.name} (MatchReason enum)")
+    if (defs.get("Via") or {}).get("enum") != ["lexical", "graph"]:
+        drift.append(f"{RETRIEVAL_SCHEMA.name} (Via enum)")
+    required = {"status", "answerable", "unsupported_reason", "query", "scope",
+                "items", "counts", "budget", "traversal", "notes"}
+    if not required <= set(schema.get("required") or []):
+        drift.append(f"{RETRIEVAL_SCHEMA.name} (document shape)")
+    return drift
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args(argv)
     contract = load_contract()
     EXAMPLES.mkdir(parents=True, exist_ok=True)
-    drift: list[str] = list(check_source_schema()) + list(check_evidence_schema())
+    drift: list[str] = (list(check_source_schema())
+                        + list(check_evidence_schema())
+                        + list(check_retrieval_schema()))
 
     types = emit_types(contract)
     TS_OUT.parent.mkdir(parents=True, exist_ok=True)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -18,6 +19,7 @@ from ..research.seed_packet import (
     seeding_packet_count,
 )
 from ..research.sources import resolve_passage
+from ..retrieval.search import retrieve
 from ..storage.access import require_notebook
 from .auth import Context, MutationPrincipal, PrincipalDep
 from .routes_notebooks import _notebook_uuid
@@ -95,6 +97,53 @@ def search(notebook_id: str, principal: PrincipalDep, ctx: Context,
          "rights": h.rights, "synthetic": h.synthetic, "lifecycle": h.lifecycle}
         for h in hits
     ], "omitted": 0}
+
+
+@router.get("/retrieval")
+def retrieval(notebook_id: str, principal: PrincipalDep, ctx: Context,
+              q: str | None = Query(default=None, max_length=400),
+              branch: str | None = Query(default=None),
+              seed: str | None = Query(default=None),
+              as_of: str | None = Query(default=None),
+              as_of_seq: int | None = Query(default=None, ge=0),
+              limit: int = Query(default=8, ge=1, le=40),
+              budget_chars: int = Query(default=4000, ge=80, le=20000),
+              max_depth: int = Query(default=2, ge=1, le=4),
+              max_nodes: int = Query(default=12, ge=1, le=48),
+              max_item_chars: int = Query(default=600, ge=80, le=4000)):
+    """Scoped retrieval: ranked passages plus the typed graph around a seed node.
+
+    The scope is decided in SQL, in the same statement that ranks — see
+    `retrieval/search.py`. What arrives here is one question and one answer, never
+    a ranked list somebody else filtered afterwards.
+
+    An empty answer carries `status` and `unsupported_reason`, so "we searched and
+    found nothing", "there is no evidence here at all" and "your query held no
+    searchable words" stay distinguishable.
+    """
+    nid = _notebook_uuid(notebook_id)
+    cut_at: datetime | None = None
+    if as_of:
+        try:
+            cut_at = datetime.fromisoformat(as_of.replace("Z", "+00:00"))
+        except ValueError as exc:
+            raise invalid_request(
+                "as_of must be an ISO-8601 timestamp, e.g. 2026-03-02T09:00:00Z"
+            ) from exc
+        if cut_at.tzinfo is None:
+            raise invalid_request("as_of must carry a timezone offset (use Z for UTC)")
+    if not q and not seed:
+        raise invalid_request("retrieval needs q, seed, or both")
+    with ctx.db.connection() as conn:
+        require_notebook(conn, nid, principal)
+        return retrieve(
+            conn, notebook_id=nid, principal_id=principal.user_id,
+            branch_id=_uuid(branch) if branch else None,
+            query=q, seed_node_id=_uuid(seed) if seed else None,
+            as_of=cut_at, as_of_seq=as_of_seq, limit=limit,
+            context_budget_chars=budget_chars, max_depth=max_depth,
+            max_nodes=max_nodes, max_item_chars=max_item_chars,
+        )
 
 
 @router.get("/passages/{passage_id}")

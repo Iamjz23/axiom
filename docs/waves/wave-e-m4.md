@@ -97,7 +97,34 @@ above come from `seed/manifest.json`, `seed/reference_cards.json` and
 | M4.1 | done — lifecycle persisted, old-claim resolution proven, migration is `006` |
 | M4.2 | done — six-format import with exact offsets, migration-free (schema was already sufficient) |
 | M4.3 | done — grounding, lineage/mirror detection, observation kind, protection; migration is `007` |
-| M4.4–M4.7 | not started |
+| M4.4 | done — scoped lexical + bounded graph retrieval; migration is `008` (access paths only) |
+| M4.5–M4.7 | not started |
+
+## M4.4 established facts (checked before building)
+
+The handbook names `005_search.sql`; `005` is taken, and so are `006` and `007`, so the
+migration is `008_retrieval_scope.sql`. It contains **no new tables and no new columns** —
+the schema already held every fact retrieval needs:
+
+| fact retrieval needs | where it already lives |
+| --- | --- |
+| full-text index | `passages.search_vector` (GIN, 003) |
+| workspace permission | `notebook_access.revoked_at` (001) |
+| branch ownership of evidence | `claim_evidence.branch_id` (003) |
+| supersede time | `source_versions.lifecycle_changed_at` (006) |
+| object sequence | `object_versions.committed_seq`, `object_placements.placement_seq` |
+| graph edges | `object_versions.data->>'from_node_id' / to_node_id` (001) |
+
+`008` adds only the four access paths those predicates need: the branch filter probes
+`claim_evidence (notebook_id, passage_id, branch_id)` (the primary key starts on
+`branch_id`, so a probe by passage could not use it), the two edge endpoints get partial
+expression indexes (traversal asked a jsonb question of a commit-order table), and the
+as-of cut gets a `recorded_at` index. A test asserts the planner actually uses them.
+
+Also established: **forking copies object versions and placements but not
+`claim_evidence` rows.** A fork therefore starts with no evidence links of its own. That
+is why a scoped search in a fork does not see the parent's citations, and it is asserted in
+`test_m4_4.py` rather than left implicit.
 
 ## M4.3 established facts (checked before building)
 
