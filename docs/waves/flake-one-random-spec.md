@@ -83,3 +83,21 @@ bare runner.
 **Conclusion: improved, not proven gone.** Treat any single-spec failure as this flake until
 proven otherwise; capture the failing spec NAME and its `waiting for` line before theorising,
 because the name moved every time it happened.
+
+## Update — the drag failure was a PRODUCT bug, and it is fixed
+
+After this document was written, the `canvas_projection` failure was traced to a real defect
+in `persistPosition` (`apps/web/src/canvas/notebook_canvas.tsx`): it derived
+`expected_revision` from a prop that could still be stale right after a pin, so the drag was
+refused as a revision conflict and the gesture was silently discarded. Full account in
+`docs/waves/drag-silently-discarded.md`; fix in `486624a`.
+
+Result on the fixed tree: **three consecutive gates printed 54 passed / CI OK**, including
+the spec that had failed twice.
+
+That changes the picture for ONE of the four symptoms. It does not explain the ones whose
+signatures were different — `#topic-input` never appearing (session not visible to the app,
+addressed in `fixtures.ts`) and `[data-node-id]` missing after a reload. So the honest state
+is: **two distinct causes found and fixed, three consecutive clean gates, and no claim that
+every future single-spec failure is impossible.** If one appears again, read the failing
+assertion literally before touching the test — that is the mistake this session made twice.
