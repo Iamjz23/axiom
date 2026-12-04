@@ -1,0 +1,111 @@
+{
+  "corpus_id": "axiom.reasoning.development.v1",
+  "cross_partition_duplicates": [],
+  "cross_partition_groups": [],
+  "groups": [
+    {
+      "documents": [
+        "A-WEEK",
+        "B-BATCH",
+        "S-HANDOFF",
+        "S-LOG",
+        "S-PORTAL"
+      ],
+      "group_id": "f7ba9c47258a9b4a",
+      "members": [
+        "accounting.ac-01",
+        "accounting.ac-02",
+        "accounting.ac-03",
+        "accounting.ac-04",
+        "accounting.ac-05",
+        "accounting.ac-06"
+      ],
+      "organization": "accounting.intake-shift.v1",
+      "partitions": [
+        "development"
+      ],
+      "scenarios": [
+        "A-WEEK",
+        "B-BATCH"
+      ]
+    },
+    {
+      "documents": [
+        "assisted-only",
+        "care-access",
+        "compatible-small-jobs",
+        "consignment-cash",
+        "consulting-credit",
+        "cross-chain-invoice",
+        "food-opportunity-cost",
+        "hidden-stockout",
+        "interview-funnel",
+        "inventory-switch",
+        "migration",
+        "sales-vs-earnings",
+        "service-slot",
+        "site-rework",
+        "use-tail"
+      ],
+      "group_id": "abbef045bd8cf02d",
+      "members": [
+        "fixture.assisted-only",
+        "fixture.care-access",
+        "fixture.compatible-small-jobs",
+        "fixture.consignment-cash",
+        "fixture.consulting-credit",
+        "fixture.cross-chain-invoice",
+        "fixture.food-opportunity-cost",
+        "fixture.hidden-stockout",
+        "fixture.interview-funnel",
+        "fixture.inventory-switch",
+        "fixture.migration",
+        "fixture.sales-vs-earnings",
+        "fixture.service-slot",
+        "fixture.site-rework",
+        "fixture.use-tail"
+      ],
+      "organization": "published.fixture",
+      "partitions": [
+        "development"
+      ],
+      "scenarios": [
+        "assisted-only",
+        "care-access",
+        "compatible-small-jobs",
+        "consignment-cash",
+        "consulting-credit",
+        "cross-chain-invoice",
+        "food-opportunity-cost",
+        "hidden-stockout",
+        "interview-funnel",
+        "inventory-switch",
+        "migration",
+        "sales-vs-earnings",
+        "service-slot",
+        "site-rework",
+        "use-tail"
+      ]
+    }
+  ],
+  "label_disagreements": [],
+  "partition_counts": {
+    "development": 21
+  },
+  "protocol_version": 1,
+  "schema_version": 1,
+  "similarity_measure": {
+    "containment": 0.55,
+    "containment_alone": 0.8,
+    "shared_numbers": 2,
+    "shingle_jaccard": 0.3,
+    "shingle_k": 5
+  },
+  "splittability": {
+    "groups_total": 2,
+    "minimum_groups_for_a_split": 2,
+    "reason": "2 independent groups; no group straddles the boundary and no cross-boundary pair is a near-duplicate",
+    "split_possible": true
+  },
+  "verdict": "clean"
+}

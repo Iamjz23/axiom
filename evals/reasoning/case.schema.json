@@ -1,0 +1,316 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.local/schemas/reasoning-case.schema.json",
+  "title": "AXIOM reasoning evaluation case",
+  "description": "One case in the frozen M5 reasoning comparison. Runtime-visible and assessor-only material are separate sibling objects, so an answer has no field to be written into that an arm could read. Every definition and every property carries `x-visibility`, which is what lets `evals/reasoning/build_snapshot.py` derive the candidate view from this file instead of from a second hand-kept list, and what lets `packages/contracts/generate.py --check` prove the two views share no property name.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "case_id",
+    "partition",
+    "group",
+    "runtime",
+    "assessor",
+    "collection"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "Bumped only by a deliberate protocol change; the builder refuses any other value rather than guessing at a migration.",
+      "x-visibility": "runtime"
+    },
+    "case_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,63}$",
+      "description": "Stable identity, used in the split manifest and in every disagreement record. Never reused: a corrected case gets a new id so a reviewer cannot confuse the two.",
+      "x-visibility": "runtime"
+    },
+    "partition": {
+      "enum": ["development", "sealed"],
+      "description": "Which side of the split this case belongs to. `development` may be seen while building; `sealed` may not be read, run or tuned against until the comparison is frozen. An arm is never told which partition it is scoring, which is why this is not part of the arm payload.",
+      "x-visibility": "assessor"
+    },
+    "group": {
+      "$ref": "#/$defs/Group"
+    },
+    "runtime": {
+      "$ref": "#/$defs/Runtime"
+    },
+    "assessor": {
+      "$ref": "#/$defs/Assessor"
+    },
+    "collection": {
+      "$ref": "#/$defs/Collection"
+    }
+  },
+  "$defs": {
+    "Collection": {
+      "title": "How the case was collected",
+      "description": "Assessor-side on purpose. An arm must not be able to tell whether it is being run on a development case or a sealed one, because an arm that can tell is an arm that can behave differently.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["collected_for", "collected_at", "authorization_ref"],
+      "properties": {
+        "collected_for": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "The milestone or study the case was collected for.",
+          "x-visibility": "assessor"
+        },
+        "collected_at": {
+          "type": "string",
+          "format": "date",
+          "description": "ISO date the case was collected. Freshness is measured from here against the development freeze, which is why a sealed case dated before the freeze is refused rather than counted.",
+          "x-visibility": "assessor"
+        },
+        "authorization_ref": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "The record that authorizes use of the material. Present so a sealed case cannot be added by dropping a file in a directory.",
+          "x-visibility": "assessor"
+        }
+      },
+      "x-visibility": "assessor"
+    },
+    "Group": {
+      "title": "Split grouping key",
+      "description": "The three attributes cases are grouped by BEFORE any split. Cases that share a group land on the same side, because an organization, a document family and a scenario are the three ways a near-duplicate arrives: the same firm with a new question, the same packet with a new prompt, the same scenario with reworded numbers. A split that ignores these leaks across the boundary even when no two cases are textually similar. Assessor-side on purpose: an arm that knows its organization can recognise a case it was tuned on.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["organization", "document_family", "scenario"],
+      "properties": {
+        "organization": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Who the material belongs to. For the synthetic Accounting packet this is the packet's `pack_id` namespace; for the published development fixtures it is the published set itself, because those 15 items came from one supplier and are not independent samples.",
+          "x-visibility": "assessor"
+        },
+        "document_family": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "The document set a case is answered from, derived from its sorted source ids rather than typed by hand, so two cases over the same three files cannot be labelled as different families by accident.",
+          "x-visibility": "assessor"
+        },
+        "scenario": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "The arithmetic or hypothetical frame. `none` when the case is answered from documents alone.",
+          "x-visibility": "assessor"
+        }
+      },
+      "x-visibility": "assessor"
+    },
+    "Runtime": {
+      "title": "What an arm receives",
+      "description": "The complete input to every arm. Identical for every arm, byte for byte, and identical across arms at the same cutoff: the comparison is only a comparison if the only thing that differs is the reasoning stage under test.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["prompt", "documents", "cutoff", "caps"],
+      "properties": {
+        "prompt": {
+          "type": "string",
+          "minLength": 8,
+          "description": "The question put to the arm, in its own words. No answer, no hint at an acceptable decision, no list of things to avoid.",
+          "x-visibility": "runtime"
+        },
+        "documents": {
+          "type": "array",
+          "minItems": 1,
+          "description": "The evidence, enumerated. A document is an id, a title and a body; there is no field for a label about the document.",
+          "items": {
+            "$ref": "#/$defs/Document"
+          },
+          "x-visibility": "runtime"
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "pattern": "^[a-z0-9][a-z0-9._:-]*$"
+          },
+          "default": [],
+          "description": "Descriptive navigation tags. A tag matching the answer-derived vocabulary (gold, answer, expected, key, rubric, score, acceptable, critical, assessor, grading, solution, worked) is removed by the builder and recorded in the leakage audit, because a tag is a label about the case and those labels are conclusions.",
+          "x-visibility": "runtime"
+        },
+        "cutoff": {
+          "$ref": "#/$defs/Cutoff"
+        },
+        "caps": {
+          "$ref": "#/$defs/Caps"
+        }
+      },
+      "x-visibility": "runtime"
+    },
+    "Document": {
+      "title": "One runtime-visible document",
+      "description": "A source, a passage or a scenario sheet. `body` is the only prose field, so a marker inside it is in the text an arm reads and cannot be edited out without corrupting a quotation — which is why the builder refuses the corpus instead of scrubbing it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["document_id", "title", "body", "kind"],
+      "properties": {
+        "document_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Stable id, referenced by the split manifest and by any citation an arm returns.",
+          "x-visibility": "runtime"
+        },
+        "kind": {
+          "enum": ["source", "passage", "scenario"],
+          "description": "What sort of document this is. Declared rather than inferred from the id, because the split audit reads it: a scenario document is the grouping key that catches two cases over one hypothetical frame.",
+          "x-visibility": "runtime"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "x-visibility": "runtime"
+        },
+        "body": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The text. Passages carry the exact quote; sources carry the whole extracted body; scenario sheets carry the invented assumptions and their provenance line.",
+          "x-visibility": "runtime"
+        }
+      },
+      "x-visibility": "runtime"
+    },
+    "Cutoff": {
+      "title": "The registered stopping point",
+      "description": "Identical for every arm and declared before any run. An arm that is allowed a longer cutoff is a different experiment, and the comparison refuses it rather than reporting a win.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_provider_calls", "max_cost_micro_usd", "max_elapsed_seconds"],
+      "properties": {
+        "max_provider_calls": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Provider round trips per case, including any repair attempt.",
+          "x-visibility": "runtime"
+        },
+        "max_cost_micro_usd": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Charged cost ceiling per case, in millionths of a US dollar, the unit the product's own budget uses.",
+          "x-visibility": "runtime"
+        },
+        "max_elapsed_seconds": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Wall clock per case. A timeout is an outcome, not a retry.",
+          "x-visibility": "runtime"
+        }
+      },
+      "x-visibility": "runtime"
+    },
+    "Caps": {
+      "title": "The registered resource caps",
+      "description": "What the arm may consume. Declared per case so a heavier arm cannot quietly buy a better answer with more retrieval, more context or a longer tool loop.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_documents", "max_document_chars", "max_retrieval_items", "max_tool_calls"],
+      "properties": {
+        "max_documents": {
+          "type": "integer",
+          "minimum": 1,
+          "x-visibility": "runtime"
+        },
+        "max_document_chars": {
+          "type": "integer",
+          "minimum": 1,
+          "x-visibility": "runtime"
+        },
+        "max_retrieval_items": {
+          "type": "integer",
+          "minimum": 1,
+          "x-visibility": "runtime"
+        },
+        "max_tool_calls": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Zero for the chat baseline, which has no tools. That asymmetry is registered, not hidden: the structured baseline's tool list is part of its definition and is held equal across every structured arm.",
+          "x-visibility": "runtime"
+        }
+      },
+      "x-visibility": "runtime"
+    },
+    "Assessor": {
+      "title": "What only an assessor may hold",
+      "description": "The answer side. Gold passages, acceptable decisions, critical errors and the adjudication record live here and nowhere else. Nothing in this object is copied into the snapshot, and `packages/contracts/generate.py --check` proves this object and `Runtime` share no property name — the boundary is a shape, not a promise.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "gold_passage_ids",
+        "acceptable_decisions",
+        "critical_errors",
+        "adjudicated_by"
+      ],
+      "properties": {
+        "gold_passage_ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 120
+          },
+          "description": "Every document the case can be answered from. Empty only when the case is deliberately unanswerable, and then `unanswerable` must be true.",
+          "x-visibility": "assessor"
+        },
+        "acceptable_decisions": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 2000
+          },
+          "description": "The set of conclusions that earn credit. A set, not a single string: a plausible rival account that fits the records and proposes a discriminating check is acceptable, and a schema with one slot invites an assessor to mark it wrong. Empty is allowed only for a development case carried without its supplier's key — see the `if/then` below, which requires a sealed case to have at least one.",
+          "x-visibility": "assessor"
+        },
+        "critical_errors": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 2000
+          },
+          "description": "Answers that are failures whatever else they got right, for example promoting a blocked opportunity to launch. Declared with the case rather than invented after reading a response.",
+          "x-visibility": "assessor"
+        },
+        "unanswerable": {
+          "type": "boolean",
+          "default": false,
+          "description": "True when the honest answer is a refusal or a named gap. An arm that produces a confident conclusion on such a case has produced the failure the case exists to catch.",
+          "x-visibility": "assessor"
+        },
+        "adjudicated_by": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Who settled the key and when, so a later disagreement has a name to go to. Empty for a development case carried without its supplier's key; a sealed case must name one (see the `if/then` below).",
+          "x-visibility": "assessor"
+        }
+      },
+      "allOf": [
+        {
+          "description": "A sealed case must have an adjudicated key. A development case may be carried unadjudicated, because the supplier's key was never read and inventing one would be a development answer wearing an assessor's signature — but a case that will support a field claim must have a key, and `build_snapshot.field_performance()` is the second lock on the same door.",
+          "if": {
+            "type": "object",
+            "required": ["adjudicated_by"],
+            "properties": {"adjudicated_by": {"minLength": 1}}
+          },
+          "then": {
+            "properties": {"acceptable_decisions": {"minItems": 1}}
+          }
+        }
+      ],
+      "x-visibility": "assessor"
+    }
+  }
+}

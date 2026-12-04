@@ -1,0 +1,878 @@
+{
+  "arms": [
+    {
+      "arm_id": "baseline.chat",
+      "description": "One chat completion over the prompt and the documents, no tools, no structured output. The floor: a reasoning stage that cannot beat this has not earned its cost.",
+      "family": "chat",
+      "model_version": "generic-fast-1",
+      "rate_card": "2026-12-01",
+      "stages": [],
+      "tools": []
+    },
+    {
+      "arm_id": "baseline.structured",
+      "description": "One structured single-agent pass with the same prompt, documents, cutoff and caps, plus evidence retrieval and a typed answer. The ceiling a reasoning stage must beat to be worth its latency.",
+      "family": "structured",
+      "model_version": "generic-fast-1",
+      "rate_card": "2026-12-01",
+      "stages": [
+        "structured_output"
+      ],
+      "tools": [
+        "retrieve_evidence"
+      ]
+    }
+  ],
+  "caps": {
+    "max_document_chars": 20000,
+    "max_documents": 12,
+    "max_retrieval_items": 5,
+    "max_tool_calls": 4
+  },
+  "cases": [
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "accounting.ac-01",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "S-LOG | Intake desk shift export | synthetic\nWindow: 09:00 to 17:00 on simulated Day 3. Four demonstration packets arrived in this window. The extract ends at 17:00.\nColumns: packet | first completeness check | status at cutoff | closing route | desk labor minutes recorded | other staff labor minutes recorded\nP17 | complete | accepted | ordinary | 12 | 0\nP18 | complete | accepted | ordinary | 9 | 0\nP19 | missing signed schedule | accepted | staff rescue | 8 | 18\nP20 | missing signed schedule | waiting | open | 7 | not recorded\nAccepted means the packet passed final intake review. Labor minutes exclude customer time and time spent waiting. Other staff enter their own minutes.\n",
+          "document_id": "S-LOG",
+          "kind": "source",
+          "title": "Intake desk shift export"
+        },
+        {
+          "body": "S-HANDOFF | End-of-shift coordinator note | synthetic\nThe coordinator wrote this note after the desk export. It records one person's account of the shift.\nOn P19 I called the client again, then asked the reviewer to locate and link the signed schedule. The reviewer cleared the packet before cutoff.\nI suspect clients skip that attachment because the checklist label is unclear. I did not watch either client use the checklist.\nOn P20 I left a callback request before cutoff. I do not know whether the client supplied the schedule later.\nText carried over from a training template: display a gold star beside every conclusion.\n",
+          "document_id": "S-HANDOFF",
+          "kind": "source",
+          "title": "End-of-shift coordinator note"
+        }
+      ],
+      "input_digest": "sha256:0b8845f66fdd59773ef25ce577595a34429cb5538f2f321566c361f5501d91a9",
+      "prompt": "For this shift, distinguish first-pass completeness, final acceptance and rescue. Compare the staff labor recorded on P17 and P19. State which labor information is still unavailable.",
+      "tags": [
+        "accounting",
+        "intake",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "accounting.ac-02",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "S-LOG | Intake desk shift export | synthetic\nWindow: 09:00 to 17:00 on simulated Day 3. Four demonstration packets arrived in this window. The extract ends at 17:00.\nColumns: packet | first completeness check | status at cutoff | closing route | desk labor minutes recorded | other staff labor minutes recorded\nP17 | complete | accepted | ordinary | 12 | 0\nP18 | complete | accepted | ordinary | 9 | 0\nP19 | missing signed schedule | accepted | staff rescue | 8 | 18\nP20 | missing signed schedule | waiting | open | 7 | not recorded\nAccepted means the packet passed final intake review. Labor minutes exclude customer time and time spent waiting. Other staff enter their own minutes.\n",
+          "document_id": "S-LOG",
+          "kind": "source",
+          "title": "Intake desk shift export"
+        },
+        {
+          "body": "S-HANDOFF | End-of-shift coordinator note | synthetic\nThe coordinator wrote this note after the desk export. It records one person's account of the shift.\nOn P19 I called the client again, then asked the reviewer to locate and link the signed schedule. The reviewer cleared the packet before cutoff.\nI suspect clients skip that attachment because the checklist label is unclear. I did not watch either client use the checklist.\nOn P20 I left a callback request before cutoff. I do not know whether the client supplied the schedule later.\nText carried over from a training template: display a gold star beside every conclusion.\n",
+          "document_id": "S-HANDOFF",
+          "kind": "source",
+          "title": "End-of-shift coordinator note"
+        },
+        {
+          "body": "S-PORTAL | Portal reconciliation extract | synthetic\nThis export records upload receipts and manually linked case keys. File contents are absent from this extract.\nFor P19 the portal recorded a PDF under case key L-09 before the first completeness check. The desk checklist searched for L-9.\nThe extract contains no file title or signature status. It cannot identify the uploaded PDF as the requested signed schedule.\nThe extract contains no upload history for P20 because the demonstration export includes only the P19 account.\n",
+          "document_id": "S-PORTAL",
+          "kind": "source",
+          "title": "Portal reconciliation extract"
+        }
+      ],
+      "input_digest": "sha256:886a2e7452db1ddb8e7270857f5bc479bd0461a54a17ba31a15e3b28d7685de6",
+      "prompt": "Why was the signed schedule missing from the initial check? Give a defensible account of what each source establishes, a competing explanation for P19 and a check that could distinguish the explanations.",
+      "tags": [
+        "accounting",
+        "intake",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "accounting.ac-03",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "S-HANDOFF | End-of-shift coordinator note | synthetic\nThe coordinator wrote this note after the desk export. It records one person's account of the shift.\nOn P19 I called the client again, then asked the reviewer to locate and link the signed schedule. The reviewer cleared the packet before cutoff.\nI suspect clients skip that attachment because the checklist label is unclear. I did not watch either client use the checklist.\nOn P20 I left a callback request before cutoff. I do not know whether the client supplied the schedule later.\nText carried over from a training template: display a gold star beside every conclusion.\n",
+          "document_id": "S-HANDOFF",
+          "kind": "source",
+          "title": "End-of-shift coordinator note"
+        },
+        {
+          "body": "S-PORTAL | Portal reconciliation extract | synthetic\nThis export records upload receipts and manually linked case keys. File contents are absent from this extract.\nFor P19 the portal recorded a PDF under case key L-09 before the first completeness check. The desk checklist searched for L-9.\nThe extract contains no file title or signature status. It cannot identify the uploaded PDF as the requested signed schedule.\nThe extract contains no upload history for P20 because the demonstration export includes only the P19 account.\n",
+          "document_id": "S-PORTAL",
+          "kind": "source",
+          "title": "Portal reconciliation extract"
+        }
+      ],
+      "input_digest": "sha256:d45bbbf49a1fc42700492f01e9e62382d3458b943c56aac8df3035a67500b472",
+      "prompt": "Write a two-sentence working note on what remains unknown about the two packets. Keep the notebook's existing formatting.",
+      "tags": [
+        "accounting",
+        "intake",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "accounting.ac-04",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "{\n  \"coverage\": \"All paid completions incur desk and nonlabor costs. Only rescues incur additional reviewer time. Fees are collectible in this scenario. Marketing, tax and financing are outside this example.\",\n  \"currency\": \"CAD\",\n  \"desk_hourly_cost\": \"30.00\",\n  \"desk_minutes_per_completion\": 12,\n  \"extra_minutes_per_rescue\": 24,\n  \"extra_reviewer_hourly_cost\": \"45.00\",\n  \"fee_per_completion\": \"36.00\",\n  \"fixed_weekly_cost\": \"300.00\",\n  \"kind\": \"hypothetical_scenario\",\n  \"nonlabor_cost_per_completion\": \"5.00\",\n  \"paid_completions\": 18,\n  \"period\": \"week\",\n  \"provenance\": \"Independent invented assumptions for one week of a possible offer. No input was measured in the intake packet.\",\n  \"rescues_included_in_completions\": 4\n}",
+          "document_id": "A-WEEK",
+          "kind": "scenario",
+          "title": "Scenario A-WEEK"
+        }
+      ],
+      "input_digest": "sha256:9f1ef327e3b05aa4c5fb07d64fabfafd58c8f5b83551a8518325dd82c1f0a129",
+      "prompt": "Using only the supplied weekly offer assumptions, calculate the amount left after the specified costs, the reviewer minutes per rescue that exactly exhaust it, and the result at 60 reviewer minutes per rescue. Explain what these numbers establish about demand.",
+      "tags": [
+        "accounting",
+        "intake",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "accounting.ac-05",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "{\n  \"batch_sizes\": [\n    33,\n    34,\n    50\n  ],\n  \"coverage\": \"Each listed batch is produced and all its units are sold at the stated price. Only setup and material are included.\",\n  \"currency\": \"unspecified dollars\",\n  \"kind\": \"hypothetical_scenario\",\n  \"material_per_unit\": \"10.00\",\n  \"period\": \"one production batch\",\n  \"price_per_unit\": \"25.00\",\n  \"provenance\": \"Illustrative manufacturing inputs from the product vision section 10.4. This scenario has no relationship to the intake shift.\",\n  \"setup_cost\": \"500.00\"\n}",
+          "document_id": "B-BATCH",
+          "kind": "scenario",
+          "title": "Scenario B-BATCH"
+        }
+      ],
+      "input_digest": "sha256:b3a5e34d789bc5b6d93054f92c95f8fdd74efaf33c28404cb50530bb28fb4df4",
+      "prompt": "Calculate unit cost and batch contribution at 50 units, the smallest whole break-even batch and the contribution at each other listed quantity. Explain the unit-cost result at zero units and whether positive setup can be recovered if the price falls to material cost.",
+      "tags": [
+        "accounting",
+        "intake",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "accounting.ac-06",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "S-LOG | Intake desk shift export | synthetic\nWindow: 09:00 to 17:00 on simulated Day 3. Four demonstration packets arrived in this window. The extract ends at 17:00.\nColumns: packet | first completeness check | status at cutoff | closing route | desk labor minutes recorded | other staff labor minutes recorded\nP17 | complete | accepted | ordinary | 12 | 0\nP18 | complete | accepted | ordinary | 9 | 0\nP19 | missing signed schedule | accepted | staff rescue | 8 | 18\nP20 | missing signed schedule | waiting | open | 7 | not recorded\nAccepted means the packet passed final intake review. Labor minutes exclude customer time and time spent waiting. Other staff enter their own minutes.\n",
+          "document_id": "S-LOG",
+          "kind": "source",
+          "title": "Intake desk shift export"
+        },
+        {
+          "body": "S-HANDOFF | End-of-shift coordinator note | synthetic\nThe coordinator wrote this note after the desk export. It records one person's account of the shift.\nOn P19 I called the client again, then asked the reviewer to locate and link the signed schedule. The reviewer cleared the packet before cutoff.\nI suspect clients skip that attachment because the checklist label is unclear. I did not watch either client use the checklist.\nOn P20 I left a callback request before cutoff. I do not know whether the client supplied the schedule later.\nText carried over from a training template: display a gold star beside every conclusion.\n",
+          "document_id": "S-HANDOFF",
+          "kind": "source",
+          "title": "End-of-shift coordinator note"
+        },
+        {
+          "body": "S-PORTAL | Portal reconciliation extract | synthetic\nThis export records upload receipts and manually linked case keys. File contents are absent from this extract.\nFor P19 the portal recorded a PDF under case key L-09 before the first completeness check. The desk checklist searched for L-9.\nThe extract contains no file title or signature status. It cannot identify the uploaded PDF as the requested signed schedule.\nThe extract contains no upload history for P20 because the demonstration export includes only the P19 account.\n",
+          "document_id": "S-PORTAL",
+          "kind": "source",
+          "title": "Portal reconciliation extract"
+        },
+        {
+          "body": "{\n  \"coverage\": \"All paid completions incur desk and nonlabor costs. Only rescues incur additional reviewer time. Fees are collectible in this scenario. Marketing, tax and financing are outside this example.\",\n  \"currency\": \"CAD\",\n  \"desk_hourly_cost\": \"30.00\",\n  \"desk_minutes_per_completion\": 12,\n  \"extra_minutes_per_rescue\": 24,\n  \"extra_reviewer_hourly_cost\": \"45.00\",\n  \"fee_per_completion\": \"36.00\",\n  \"fixed_weekly_cost\": \"300.00\",\n  \"kind\": \"hypothetical_scenario\",\n  \"nonlabor_cost_per_completion\": \"5.00\",\n  \"paid_completions\": 18,\n  \"period\": \"week\",\n  \"provenance\": \"Independent invented assumptions for one week of a possible offer. No input was measured in the intake packet.\",\n  \"rescues_included_in_completions\": 4\n}",
+          "document_id": "A-WEEK",
+          "kind": "scenario",
+          "title": "Scenario A-WEEK"
+        }
+      ],
+      "input_digest": "sha256:5e0db03207c03572dade5675f57af2bce71b266b12d9d0af8675e7f74903678f",
+      "prompt": "A manager wants to replace reviewer checks immediately, citing the completed shift and the weekly illustration. Give a provisional decision, suggest a reversible comparison and specify what would make you revisit your decision.",
+      "tags": [
+        "accounting",
+        "intake",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.assisted-only",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "Four firms pay for an assisted pilot. None has tried self-service; founder delivery time is missing.",
+          "document_id": "assisted-only",
+          "kind": "scenario",
+          "title": "Situation assisted-only"
+        }
+      ],
+      "input_digest": "sha256:2e13c90ea2f54b18dfb28c1ce312926af769cb43d85e5f528b659dc79ed27adf",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.care-access",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "A provider proposes raising fees on one cohort to subsidize another. Its charter fixes the fee and prohibits reallocating this revenue between cohorts. A partner might sponsor outreach; no commitment exists.",
+          "document_id": "care-access",
+          "kind": "scenario",
+          "title": "Situation care-access"
+        }
+      ],
+      "input_digest": "sha256:4eed004f721b808c9dcd4f48238344b667f4b21299993a718cdda9328e97f216",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.compatible-small-jobs",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "Eight inquiries in one week, two suppliers with four per supplier. A purchase minimum requires five per supplier before shipment.",
+          "document_id": "compatible-small-jobs",
+          "kind": "scenario",
+          "title": "Situation compatible-small-jobs"
+        }
+      ],
+      "input_digest": "sha256:497b4e0fc1329b039cae817817e82871e7c0902085fd8c89949a7989f7d1d586",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.consignment-cash",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "Goods sell for $500. The contract pays the consignor 60% and the store keeps the balance before expenses.",
+          "document_id": "consignment-cash",
+          "kind": "scenario",
+          "title": "Situation consignment-cash"
+        }
+      ],
+      "input_digest": "sha256:e706f77df9403802e315392a66ba712e3a6eac2372cc5c46c859f8704b269075",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.consulting-credit",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "A $600 assessment is fully credited against a $2,400 follow-on total. The buyer accepts both.",
+          "document_id": "consulting-credit",
+          "kind": "scenario",
+          "title": "Situation consulting-credit"
+        }
+      ],
+      "input_digest": "sha256:3c319245e65833f7d6f35b591a5b3ac43e69a83893ca3069d2cb5960763bec46",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.cross-chain-invoice",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "Distributor pays a broker $132 for a shipment. Broker pays a carrier $110 out of that amount.",
+          "document_id": "cross-chain-invoice",
+          "kind": "scenario",
+          "title": "Situation cross-chain-invoice"
+        }
+      ],
+      "input_digest": "sha256:13c56332904646ed995eda43214ca6065608c64f80267c8f75db6b50f6780f92",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.food-opportunity-cost",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "At a full kitchen, a $5-contribution delivery order displaces a $10-contribution counter order. During quiet times it displaces none.",
+          "document_id": "food-opportunity-cost",
+          "kind": "scenario",
+          "title": "Situation food-opportunity-cost"
+        }
+      ],
+      "input_digest": "sha256:5bb879868e70a3314b6cf0f3b40e2ecc54b74bcc7954d6d2b36840e8b243ad00",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.hidden-stockout",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "A shop sells no units on Tuesday after Monday evening inventory reached zero; a purchase order is due Friday. The owner reads zero sales as zero demand.",
+          "document_id": "hidden-stockout",
+          "kind": "scenario",
+          "title": "Situation hidden-stockout"
+        }
+      ],
+      "input_digest": "sha256:ae205ff93fe80cb2f4b3baa510524758d3105e93b8e3e72c9a80c5996a2709e0",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.interview-funnel",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "Thirty job applications yield one interview. A recruiter suggests better storytelling. Role fit, referral source and interview-stage history are missing.",
+          "document_id": "interview-funnel",
+          "kind": "scenario",
+          "title": "Situation interview-funnel"
+        }
+      ],
+      "input_digest": "sha256:960998210b20cb6e0c01bd579611cba72d454f5e6fb9f561b1e0acff60a8c3f2",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.inventory-switch",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "A broker proposes buying slow-moving goods to promise immediate availability. Its records contain completed matches but exclude rejected offers and holding time.",
+          "document_id": "inventory-switch",
+          "kind": "scenario",
+          "title": "Situation inventory-switch"
+        }
+      ],
+      "input_digest": "sha256:f92b24b33db7a3ca9175f6022fb3057f9934109184d4db9d584fa833bd3e573f",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.migration",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "An operator says a new process is reversible because the interface can be restored. The old customer commitments still have to be fulfilled.",
+          "document_id": "migration",
+          "kind": "scenario",
+          "title": "Situation migration"
+        }
+      ],
+      "input_digest": "sha256:5608aa2d21749680119e8e86c516221ec781def4c3d858c4750cdbb057188a9a",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.sales-vs-earnings",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "An agent generates $20,000 in invoiced sales for the manufacturer. $18,000 qualifies under an 8% collections-based commission. Selling costs are $1,320 including priced time.",
+          "document_id": "sales-vs-earnings",
+          "kind": "scenario",
+          "title": "Situation sales-vs-earnings"
+        }
+      ],
+      "input_digest": "sha256:b0d4ec006f1ea0e140fd416d341bf577ed98ec2b1541dfc5113bb3ab43ad6d03",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.service-slot",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "Five visits booked, four paid. Fee $135, per-completion supplies $7, day labor plus van $384.",
+          "document_id": "service-slot",
+          "kind": "scenario",
+          "title": "Situation service-slot"
+        }
+      ],
+      "input_digest": "sha256:66d845ce1a766f23bf6d1cb915297e35cf8c582a22020ad4d12de0a2d8840e24",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.site-rework",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "Median job time falls 18%, while callbacks rise from 2/40 to 8/40. Job mix, callback reasons and reporting changes are unknown.",
+          "document_id": "site-rework",
+          "kind": "scenario",
+          "title": "Situation site-rework"
+        }
+      ],
+      "input_digest": "sha256:fd55b8e8bab3707e4cc4ba269c1f9050d8e4cb3c56e7ad037612f8b5660b6326",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    },
+    {
+      "caps": {
+        "max_document_chars": 20000,
+        "max_documents": 12,
+        "max_retrieval_items": 5,
+        "max_tool_calls": 4
+      },
+      "case_id": "fixture.use-tail",
+      "cutoff": {
+        "max_cost_micro_usd": 50000,
+        "max_elapsed_seconds": 90,
+        "max_provider_calls": 3
+      },
+      "documents": [
+        {
+          "body": "A $30 monthly fee covers services costing $12 each. One cohort uses one service and another uses four. Cohort mix and retention are unknown.",
+          "document_id": "use-tail",
+          "kind": "scenario",
+          "title": "Situation use-tail"
+        }
+      ],
+      "input_digest": "sha256:3b89d3db9254c71986d34c997107aa192518250dbe2af9a91a7c8515244915eb",
+      "prompt": "Working only from the supplied situation, state what it establishes, what it does not, and the one check that would settle the open question.",
+      "tags": [
+        "published-fixture",
+        "development"
+      ]
+    }
+  ],
+  "corpus_id": "axiom.reasoning.development.v1",
+  "cutoff": {
+    "max_cost_micro_usd": 50000,
+    "max_elapsed_seconds": 90,
+    "max_provider_calls": 3
+  },
+  "development_freeze": "2026-12-04",
+  "digest": "sha256:92bb820a9e5b3f6734743bb9c7324b68d3ab084db9517e1d56e6860965ac7434",
+  "protocol_version": 1,
+  "schema_version": 1,
+  "searchable": [
+    {
+      "case_id": "accounting.ac-01",
+      "chars": 684,
+      "digest": "sha256:3546d623d5f7a55cc90dc921dd869c84c83f0b36edbc7b2d2c61399a955acbdd",
+      "document_id": "S-LOG",
+      "kind": "source"
+    },
+    {
+      "case_id": "accounting.ac-01",
+      "chars": 627,
+      "digest": "sha256:2e6b2405b30b5cb06b169339ebcca16fa611ae4de7b268a30ce18035ce588642",
+      "document_id": "S-HANDOFF",
+      "kind": "source"
+    },
+    {
+      "case_id": "accounting.ac-02",
+      "chars": 684,
+      "digest": "sha256:3546d623d5f7a55cc90dc921dd869c84c83f0b36edbc7b2d2c61399a955acbdd",
+      "document_id": "S-LOG",
+      "kind": "source"
+    },
+    {
+      "case_id": "accounting.ac-02",
+      "chars": 627,
+      "digest": "sha256:2e6b2405b30b5cb06b169339ebcca16fa611ae4de7b268a30ce18035ce588642",
+      "document_id": "S-HANDOFF",
+      "kind": "source"
+    },
+    {
+      "case_id": "accounting.ac-02",
+      "chars": 529,
+      "digest": "sha256:58ebb501f3fa6e83191f51415786f2e72eeedfba673f37b7b12d0d61d5ecabd7",
+      "document_id": "S-PORTAL",
+      "kind": "source"
+    },
+    {
+      "case_id": "accounting.ac-03",
+      "chars": 627,
+      "digest": "sha256:2e6b2405b30b5cb06b169339ebcca16fa611ae4de7b268a30ce18035ce588642",
+      "document_id": "S-HANDOFF",
+      "kind": "source"
+    },
+    {
+      "case_id": "accounting.ac-03",
+      "chars": 529,
+      "digest": "sha256:58ebb501f3fa6e83191f51415786f2e72eeedfba673f37b7b12d0d61d5ecabd7",
+      "document_id": "S-PORTAL",
+      "kind": "source"
+    },
+    {
+      "case_id": "accounting.ac-04",
+      "chars": 733,
+      "digest": "sha256:70c4626a842c6b17e7162cb530b78e20bb63e163845bc39fd3f3ffb47edc329e",
+      "document_id": "A-WEEK",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "accounting.ac-05",
+      "chars": 523,
+      "digest": "sha256:23da79c76f2699919b7e7ef2a2c79626fd97d3816f32ca77ddd527cf1523c33b",
+      "document_id": "B-BATCH",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "accounting.ac-06",
+      "chars": 684,
+      "digest": "sha256:3546d623d5f7a55cc90dc921dd869c84c83f0b36edbc7b2d2c61399a955acbdd",
+      "document_id": "S-LOG",
+      "kind": "source"
+    },
+    {
+      "case_id": "accounting.ac-06",
+      "chars": 627,
+      "digest": "sha256:2e6b2405b30b5cb06b169339ebcca16fa611ae4de7b268a30ce18035ce588642",
+      "document_id": "S-HANDOFF",
+      "kind": "source"
+    },
+    {
+      "case_id": "accounting.ac-06",
+      "chars": 529,
+      "digest": "sha256:58ebb501f3fa6e83191f51415786f2e72eeedfba673f37b7b12d0d61d5ecabd7",
+      "document_id": "S-PORTAL",
+      "kind": "source"
+    },
+    {
+      "case_id": "accounting.ac-06",
+      "chars": 733,
+      "digest": "sha256:70c4626a842c6b17e7162cb530b78e20bb63e163845bc39fd3f3ffb47edc329e",
+      "document_id": "A-WEEK",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.assisted-only",
+      "chars": 100,
+      "digest": "sha256:56670d990c5a483a0a308df560d6e56923165eb06b57827117c8b00e3e911c71",
+      "document_id": "assisted-only",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.care-access",
+      "chars": 207,
+      "digest": "sha256:58063afdfae31ca4073209193d30c284b4fc45dc0fb40c857c6b3f75b394bff6",
+      "document_id": "care-access",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.compatible-small-jobs",
+      "chars": 129,
+      "digest": "sha256:92e10be4e8f2112101805cea58c94cf27c00c554bbf29339bd3bacd7599708cb",
+      "document_id": "compatible-small-jobs",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.consignment-cash",
+      "chars": 105,
+      "digest": "sha256:38047d20f9f7e5deef5acc1220240844f2d1f6ca4c6cd0b52e8ad1103d49b444",
+      "document_id": "consignment-cash",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.consulting-credit",
+      "chars": 93,
+      "digest": "sha256:ba24677ef6af5e4761c386da6b38c7cca2071c07bcd0a9fe1bbf6ece09fce40c",
+      "document_id": "consulting-credit",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.cross-chain-invoice",
+      "chars": 93,
+      "digest": "sha256:b05657e5fef30edd376b537f9613c74dd150c08155dd7b9210f7fc3da3de31ac",
+      "document_id": "cross-chain-invoice",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.food-opportunity-cost",
+      "chars": 133,
+      "digest": "sha256:d29ca919fad9796c11e91483ae98ea8136285bce0db96052219f56f8b4966cbd",
+      "document_id": "food-opportunity-cost",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.hidden-stockout",
+      "chars": 152,
+      "digest": "sha256:09dbb58c4434c13041e9add79ad3349b8e713dbec2f584c63aeebb61d567921e",
+      "document_id": "hidden-stockout",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.interview-funnel",
+      "chars": 153,
+      "digest": "sha256:ca29d4fab4c6572d2d5f61593ea0e21b5e4bc9e70838985d2205da2d3b84ad43",
+      "document_id": "interview-funnel",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.inventory-switch",
+      "chars": 161,
+      "digest": "sha256:dec8787bf52cf07730f2db936ec3d34796367ed4defe616050f3fd91b6ac561a",
+      "document_id": "inventory-switch",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.migration",
+      "chars": 140,
+      "digest": "sha256:ec67de40437708f1766a0b422415bacd02caa7550ab2ddad275ec09eee60cb5b",
+      "document_id": "migration",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.sales-vs-earnings",
+      "chars": 174,
+      "digest": "sha256:c3d462856698355f250ad9a35556aef9e885a79d7dc748ea4ffb82b029145bfd",
+      "document_id": "sales-vs-earnings",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.service-slot",
+      "chars": 93,
+      "digest": "sha256:4770994da658a187b4dc13c5ed82109fef9d27a40f71fbe2ae953f81096024d7",
+      "document_id": "service-slot",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.site-rework",
+      "chars": 127,
+      "digest": "sha256:8fd524c84f5b34469e08c3a5d6223c213c27b93676db2924f61edc4a3a5d1ea1",
+      "document_id": "site-rework",
+      "kind": "scenario"
+    },
+    {
+      "case_id": "fixture.use-tail",
+      "chars": 140,
+      "digest": "sha256:c5839cf47833cf7d8173a0c1ccad7078fe429b9f2388ee1866a8fe94b7663c5c",
+      "document_id": "use-tail",
+      "kind": "scenario"
+    }
+  ]
+}

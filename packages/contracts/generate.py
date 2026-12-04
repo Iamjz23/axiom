@@ -26,6 +26,7 @@ OPENAPI = HERE / "openapi.json"
 SOURCE_SCHEMA = HERE / "source.schema.json"
 EVIDENCE_SCHEMA = HERE / "evidence-link.schema.json"
 RETRIEVAL_SCHEMA = HERE / "retrieval-result.schema.json"
+REASONING_SCHEMA = ROOT / "evals" / "reasoning" / "case.schema.json"
 EXAMPLES = HERE / "examples"
 TS_OUT = ROOT / "apps" / "web" / "src" / "api" / "generated.ts"
 
@@ -268,6 +269,98 @@ def _refs(node: Any) -> list[str]:
     return found
 
 
+def _runtime_and_assessor_names(node: Any, visible: str = "") -> tuple[set[str], set[str]]:
+    """Property names on each side of a schema's `x-visibility` boundary.
+
+    The reasoning case schema puts an answer in a *sibling object* rather than in
+    a field with a flag, so "does this schema keep the answer away from the arm"
+    becomes a question a schema can be checked for: the two sides must share no
+    property name. A rename that puts an assessor name into the runtime view is
+    then a contract failure, not a code review.
+    """
+    runtime: set[str] = set()
+    assessor: set[str] = set()
+
+    def walk(block: Any, inherited: str) -> None:
+        if not isinstance(block, dict):
+            return
+        visibility = str(block.get("x-visibility") or inherited)
+        for name, prop in (block.get("properties") or {}).items():
+            prop_visibility = str(prop.get("x-visibility") or visibility)
+            (runtime if prop_visibility == "runtime" else assessor).add(name)
+            walk(prop, prop_visibility)
+        if isinstance(block.get("items"), dict):
+            walk(block["items"], visibility)
+
+    walk(node, visible)
+    return runtime, assessor
+
+
+def check_reasoning_schema() -> list[str]:
+    """The reasoning-case contract, checked for the rot a schema silently acquires.
+
+    Same shape as the other three checks, plus the one property this artifact
+    exists for: `Runtime` and `Assessor` must share no property name. That is what
+    makes the runtime/assessor boundary structural rather than conventional — an
+    answer has no field to be written into that an arm could read, whatever a
+    future edit is called.
+
+    Also checked: the three definitions an arm receives carry `x-visibility:
+    runtime` (or the builder derives an empty view and the snapshot is silently
+    useless), `Assessor` carries the four answer fields the ticket names, and a
+    partition enum of exactly two values. The live behaviour is proven against
+    real corpora in `tests/acceptance/test_m5_1.py`; this runs without a database.
+    """
+    if not REASONING_SCHEMA.exists():
+        return [f"evals/reasoning/case.schema.json (missing)"]
+    try:
+        schema = json.loads(REASONING_SCHEMA.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"evals/reasoning/case.schema.json (invalid JSON: {exc.msg})"]
+    drift: list[str] = []
+    defs = schema.get("$defs") or {}
+    for name, definition in defs.items():
+        for ref in _refs(definition):
+            if ref not in defs:
+                drift.append(f"evals/reasoning/case.schema.json ($defs.{name} -> {ref})")
+
+    runtime_block = defs.get("Runtime") or {}
+    assessor_block = defs.get("Assessor") or {}
+    runtime_names, nested_runtime = _runtime_and_assessor_names(runtime_block, "runtime")
+    assessor_names, nested_assessor = _runtime_and_assessor_names(assessor_block, "assessor")
+    shared = (runtime_names | nested_runtime) & (assessor_names | nested_assessor)
+    if shared:
+        drift.append(
+            f"evals/reasoning/case.schema.json (runtime and assessor share "
+            f"{sorted(shared)})")
+
+    for name in ("Runtime", "Document", "Cutoff", "Caps"):
+        block = defs.get(name) or {}
+        if str(block.get("x-visibility")) != "runtime":
+            drift.append(
+                f"evals/reasoning/case.schema.json ($defs.{name} is not "
+                "x-visibility: runtime)")
+    for name in ("Assessor", "Group", "Collection"):
+        block = defs.get(name) or {}
+        if str(block.get("x-visibility")) != "assessor":
+            drift.append(
+                f"evals/reasoning/case.schema.json ($defs.{name} is not "
+                "x-visibility: assessor)")
+
+    answer_fields = {"gold_passage_ids", "acceptable_decisions", "critical_errors",
+                     "adjudicated_by"}
+    if not answer_fields <= set(assessor_block.get("properties") or {}):
+        drift.append(
+            "evals/reasoning/case.schema.json (Assessor is missing an answer field)")
+    partition = (schema.get("properties") or {}).get("partition") or {}
+    if partition.get("enum") != ["development", "sealed"]:
+        drift.append("evals/reasoning/case.schema.json (partition enum)")
+    required = {"runtime", "assessor", "partition", "group", "collection"}
+    if not required <= set(schema.get("required") or []):
+        drift.append("evals/reasoning/case.schema.json (document shape)")
+    return drift
+
+
 def check_retrieval_schema() -> list[str]:
     """The retrieval contract, checked for the rot a schema silently acquires.
 
@@ -325,7 +418,8 @@ def main(argv: list[str] | None = None) -> int:
     EXAMPLES.mkdir(parents=True, exist_ok=True)
     drift: list[str] = (list(check_source_schema())
                         + list(check_evidence_schema())
-                        + list(check_retrieval_schema()))
+                        + list(check_retrieval_schema())
+                        + list(check_reasoning_schema()))
 
     types = emit_types(contract)
     TS_OUT.parent.mkdir(parents=True, exist_ok=True)
