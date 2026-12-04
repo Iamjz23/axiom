@@ -17,6 +17,7 @@ import { createOutbox } from "../sync/outbox";
 import { drafts } from "../sync/draft_cache";
 import { ConflictSheet, type ConflictDecision, type ConflictIntent, type ConflictState } from "../sync/conflict_sheet";
 import { resolveConflict } from "../sync/conflict_resolution";
+import { DiscoveryInbox } from "./DiscoveryInbox";
 import { Outline } from "./outline";
 import { useWorkspace } from "./workspace_state";
 import { childrenOf, type BranchModel } from "../sync/model";
@@ -62,6 +63,9 @@ export function Notebook({ state, notebookId }: Props) {
   const [conflict, setConflict] = useState<ConflictState | null>(null);
   const [resolving, setResolving] = useState(false);
   const [conflictError, setConflictError] = useState<string | null>(null);
+  // The frontier panel is closed by default: a notebook opens on its content, and
+  // a queue of open questions is advice rather than the work itself.
+  const [frontierOpen, setFrontierOpen] = useState(false);
   const identity = useMemo(deviceIdentity, []);
 
   /**
@@ -561,6 +565,15 @@ export function Notebook({ state, notebookId }: Props) {
           <button
             type="button"
             className="quiet small"
+            aria-expanded={frontierOpen}
+            aria-controls="notebook-frontier"
+            onClick={() => setFrontierOpen((open) => !open)}
+          >
+            Frontier
+          </button>
+          <button
+            type="button"
+            className="quiet small"
             aria-expanded={forkOpen}
             onClick={() => setForkOpen((open) => !open)}
             disabled={!branchId}
@@ -577,6 +590,22 @@ export function Notebook({ state, notebookId }: Props) {
         </p>
       )}
       {actionError && <p className="banner danger" role="alert">{actionError}</p>}
+
+      {/*
+        * The frontier lives *inside* the notebook as well as on its own route:
+        * a question is about this branch's claims, so a reader who is already
+        * looking at them should not have to leave to see what is still open.
+        */}
+      {frontierOpen && branchId && (
+        <div id="notebook-frontier" className="notebook-frontier">
+          <DiscoveryInbox
+            state={state}
+            notebookId={notebookId}
+            branchId={branchId}
+            compact
+          />
+        </div>
+      )}
 
       {forkOpen && (
         <form

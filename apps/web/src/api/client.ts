@@ -377,6 +377,35 @@ export class AxiomClient {
     );
   }
 
+  // -- frontier ------------------------------------------------------------
+  /**
+   * The ranked queue, the parked questions and the decision trace, in one read.
+   *
+   * One call rather than three so a caller cannot be shown a ranking with the
+   * parked questions omitted: a frontier that hides what it cannot pursue reads
+   * as a frontier with nothing to say.
+   */
+  async frontier(notebookId: string): Promise<Record<string, unknown>> {
+    return this.request(`/v1/notebooks/${notebookId}/frontier`);
+  }
+
+  /**
+   * Run one frontier pass in the given mode. The server decides whether that is
+   * a hold, a proposal or a dispatch, and records the stop reason either way.
+   */
+  async runFrontier(notebookId: string, body: {
+    branch_id: string;
+    mode: "manual" | "collaborative" | "bounded_autonomous";
+    budget?: { max_dispatches: number; max_cost_microusd: number };
+    approver?: string | null;
+  }): Promise<Record<string, unknown>> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/frontier/run`,
+      { method: "POST", body: JSON.stringify({ schema_version: 1, ...body }) },
+      { mutation: true },
+    );
+  }
+
   async branches(notebookId: string): Promise<{
     items: Array<{ branch_id: string; name: string; parent_branch_id: string | null;
                    base_seq: number | null }>;

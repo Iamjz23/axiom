@@ -14,6 +14,7 @@ import { Library } from "./library";
 import { SettingsRoute } from "./settings";
 import { DiscoveryResults } from "../sources/DiscoveryResults";
 import { ExportRoute } from "./export";
+import { FrontierRoute } from "./frontier";
 
 type Route =
   | { name: "home" }
@@ -21,7 +22,8 @@ type Route =
   | { name: "library" }
   | { name: "settings" }
   | { name: "discovery" }
-  | { name: "export" };
+  | { name: "export" }
+  | { name: "frontier" };
 
 function parseRoute(pathname: string): Route {
   const notebook = pathname.match(/^\/n\/([0-9a-fA-F-]{36})/);
@@ -30,6 +32,7 @@ function parseRoute(pathname: string): Route {
   if (pathname.startsWith("/settings")) return { name: "settings" };
   if (pathname.startsWith("/discovery")) return { name: "discovery" };
   if (pathname.startsWith("/export")) return { name: "export" };
+  if (pathname.startsWith("/frontier")) return { name: "frontier" };
   return { name: "home" };
 }
 
@@ -152,6 +155,16 @@ export function App() {
             Discovery
           </a>
           <a
+            href="/frontier"
+            aria-current={route.name === "frontier" ? "page" : undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              navigate("/frontier");
+            }}
+          >
+            Frontier
+          </a>
+          <a
             href="/export"
             aria-current={route.name === "export" ? "page" : undefined}
             onClick={(event) => {
@@ -182,6 +195,7 @@ export function App() {
         {route.name === "discovery" && <DiscoveryResults state={state} />}
         {route.name === "settings" && <SettingsRoute state={state} />}
         {route.name === "export" && <ExportRoute state={state} />}
+        {route.name === "frontier" && <FrontierRoute state={state} />}
       </main>
       <div aria-live="polite" role="status" className="visually-hidden" data-testid="announcer">
         {announcement}

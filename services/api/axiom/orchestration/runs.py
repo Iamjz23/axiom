@@ -161,13 +161,13 @@ def admit_run(
         """INSERT INTO runs
              (notebook_id, run_id, branch_id, owner_id, objective, selected_node_ids,
               scope_kind, action, user_text, input_seq, budget, provider, model,
-              parent_run_id)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+              parent_run_id, reserved_microusd)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
            RETURNING *""",
         (notebook_id, run_id, branch_id, owner_id, objective,
          json.dumps(selected_node_ids), scope_kind, action, user_text,
          int(head["head_seq"]), json.dumps(effective.as_json()), provider, model,
-         parent_run_id),
+         parent_run_id, effective.max_cost_microusd),
     ).fetchone()
     conn.execute(
         """INSERT INTO run_steps

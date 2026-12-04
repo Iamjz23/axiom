@@ -28,6 +28,9 @@ EXPECTED_TABLES = {
     "proposals_meta", "notebook_events", "schema_migrations",
     "object_placements",  # 005
     "protected_notes",    # 007
+    "frontier_questions",  # 009
+    "frontier_evidence",   # 009
+    "frontier_trace",      # 009
 }
 
 MIGRATIONS_DIR = REPO / "services" / "api" / "axiom" / "storage" / "migrations"
@@ -114,6 +117,11 @@ def main() -> int:
         ("claim_evidence", "observation_kind"),     # 007
         ("claim_evidence", "local_check"),
         ("protected_notes", "reason"),
+        ("frontier_questions", "essential_fingerprint"),  # 009
+        ("frontier_questions", "essential_revision"),
+        ("frontier_questions", "inbox_reason"),
+        ("frontier_evidence", "verdict"),
+        ("frontier_trace", "remaining_question"),
     ]
     for table, column in required_columns:
         if (table, column) not in cols:
