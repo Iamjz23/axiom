@@ -50,6 +50,12 @@ else
   # That happened three times before this check existed, each time costing a full
   # gate run and a false accusation against whatever was last edited. The gate owns
   # the precondition now: if no worker is running it starts one and cleans it up.
+  #
+  # NOTE for anyone running `pnpm exec playwright test` directly: this precondition is
+  # NOT covered there. A bare runner with no worker produces the same eight-failure
+  # cascade and it is easy to mistake for a regression — one such loop in this repo's
+  # history reported "3 clean, 1 broken" when the fourth run simply had no worker.
+  # Either go through this gate, or start a worker first.
   worker_count() {
     if command -v powershell.exe > /dev/null 2>&1; then
       powershell.exe -NoProfile -Command \

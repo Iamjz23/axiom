@@ -53,10 +53,33 @@ sixteen `openNotebook` helpers is deliberate — a per-helper fix would leave th
 
 ## The honest result
 
-After the change: **run A 54 passed, run B 1 failed, run C 54 passed** — so the change did
-not demonstrably eliminate the flake, and run B's failing spec was not captured. Calling
-this fixed on that evidence would be exactly the false-green this project keeps punishing.
+Counted from the actual run logs, not from memory. **After** the fixture change, running the
+full browser suite with a live worker:
 
-**Conclusion: the flake is reduced in likelihood at best, not proven gone.** Treat any
-single-spec gate failure as this flake until proven otherwise; capture the failing spec NAME
-and its `waiting for` line before theorising, because the name moves.
+| run | result |
+| --- | --- |
+| 1 | 54 passed |
+| 2 | **1 failed** (failing spec not captured) |
+| 3 | 54 passed |
+| 4 | 54 passed |
+| 5 | 54 passed |
+| 6 | 54 passed |
+| 7 | invalid — 8 failed, worker count `NONE` |
+
+So: **five clean runs, one failed run, one invalid run.** The flake recurred once *after* the
+fix. That is a real improvement over the earlier roughly-every-other-run rate, and it is not
+elimination.
+
+The seventh run is not evidence of anything: a bare `pnpm exec playwright test` does not
+start a worker, while `infra/ci/verify.sh` does. Its 8 failures all waited on
+`[role="treeitem"]` — the dead-worker cascade signature. Recorded because the temptation is
+to count it as a data point in one direction or the other; it is neither.
+
+Equally important: **the gate itself has not produced a clean 54 since the fixture fix.** The
+five gate logs on disk all show `1 failed` or `7 failed` (one was mid-edit, and one ran
+before the fix). So the fix has not yet been confirmed *through the gate*, only through the
+bare runner.
+
+**Conclusion: improved, not proven gone.** Treat any single-spec failure as this flake until
+proven otherwise; capture the failing spec NAME and its `waiting for` line before theorising,
+because the name moved every time it happened.
