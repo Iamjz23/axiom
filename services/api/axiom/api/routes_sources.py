@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from typing import Any
 from uuid import UUID
@@ -9,6 +10,11 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 
 from ..domain.errors import invalid_request, not_found
+from ..research.discover import (
+    DiscoveryPolicy,
+    latest_coverage_log,
+    run_discovery,
+)
 from ..research.evidence import claim_evidence_view, explain_absence, link_evidence
 from ..research.grounding import protect_local_note
 from ..research.passage_search import search_passages
@@ -253,6 +259,58 @@ def protect_note(notebook_id: str, node_id: str, payload: dict[str, Any],
         protection = protect_local_note(conn, notebook_id=nid, branch_id=_uuid(branch),
                                         node_id=_uuid(node_id), reason=reason)
     return protection
+
+
+@router.get("/discovery")
+def get_discovery(notebook_id: str, principal: PrincipalDep, ctx: Context):
+    """The most recent coverage log, read from storage.
+
+    No run happens on a GET: a read must never retrieve anything. `empty` says
+    the notebook has no discovery log yet, which is different from a log that
+    recorded no sources — the second has a gap table and this does not.
+    """
+    nid = _notebook_uuid(notebook_id)
+    with ctx.db.connection() as conn:
+        require_notebook(conn, nid, principal)
+        log = latest_coverage_log(conn, notebook_id=nid)
+    if log is None:
+        return {"schema_version": 1, "status": "empty", "log": None}
+    return {"schema_version": 1, "status": "ok", **log}
+
+
+@router.post("/discovery", status_code=201)
+def start_discovery(notebook_id: str, payload: dict[str, Any],
+                    principal: MutationPrincipal, ctx: Context):
+    """Run one bounded discovery for a topic and return its coverage log.
+
+    `mode` defaults to `local_only`, which is the mode that makes no outbound
+    request at all: a caller has to ask for `network` explicitly, and in this
+    build that request is refused because there is no live search provider. The
+    refusal is a 503 with a reason, never an empty result — an empty result would
+    read as "the web has nothing", which is the one thing this run cannot say.
+
+    `denied_origins` is a per-run rights decision, applied before a request is
+    made, and a denied origin lands in the gap log rather than vanishing.
+    """
+    nid = _notebook_uuid(notebook_id)
+    topic = str(payload.get("topic") or "").strip()
+    if not topic:
+        raise invalid_request("a discovery run needs a topic")
+    mode = str(payload.get("mode") or "local_only").strip().lower()
+    origins = payload.get("denied_origins")
+    if origins is not None and not isinstance(origins, list):
+        raise invalid_request("denied_origins must be a list of host names")
+    policy = DiscoveryPolicy(
+        mode=mode,
+        denied_origins=tuple(
+            re.sub(r"^[a-z]+://", "", str(item).strip()).split("/", 1)[0].lower()
+            for item in (origins or []) if str(item).strip()),
+        max_results=int(payload.get("max_results") or 8),
+    )
+    with ctx.db.transaction() as conn:
+        require_notebook(conn, nid, principal, minimum="editor")
+        run = run_discovery(conn, notebook_id=nid, topic=topic, policy=policy)
+    return run.to_payload()
 
 
 @router.post("/sources/packet", status_code=201)

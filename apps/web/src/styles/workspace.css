@@ -214,3 +214,25 @@ blockquote {
   .workspace-body { grid-template-columns: minmax(13rem, 17rem) 1fr; }
   .workspace-inspector { grid-column: 1 / -1; position: static; }
 }
+
+/* ---- Discovery ------------------------------------------------------- */
+/* The coverage log is the artifact, so its numbers read as a row of facts and
+   its gap table reads as a table: a reason a reader can scan, not a footnote. */
+.counts {
+  display: flex; flex-wrap: wrap; gap: 0 2rem; margin: 0.4rem 0 0;
+}
+.counts > div { display: grid; gap: 0.1rem; }
+.counts dt { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--graphite); }
+.counts dd { margin: 0; font-family: var(--mono); font-size: 1.35rem; font-variant-numeric: tabular-nums; }
+
+table.gaps { width: 100%; border-collapse: collapse; margin-top: 0.6rem; }
+table.gaps th, table.gaps td {
+  text-align: left; vertical-align: top; padding: 0.5rem 0.6rem;
+  border-bottom: 1px solid var(--line);
+}
+table.gaps th {
+  font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--graphite); border-bottom-color: var(--line-strong);
+}
+table.gaps td.mono { overflow-wrap: anywhere; }
+table.gaps tr:last-child td { border-bottom: none; }

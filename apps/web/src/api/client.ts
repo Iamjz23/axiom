@@ -307,6 +307,76 @@ export class AxiomClient {
     );
   }
 
+  // -- discovery -----------------------------------------------------------
+  /**
+   * The stored coverage log, or `status: "empty"` when no run has happened.
+   *
+   * A read, deliberately: opening the screen must not retrieve anything, so a
+   * reader cannot accidentally cause a fetch by looking.
+   */
+  async discovery(notebookId: string): Promise<{
+    schema_version: number;
+    status: "ok" | "empty";
+    run_id?: string;
+    topic?: string;
+    mode?: string;
+    provider?: { name: string; live: boolean; note: string };
+    counts?: { planned_questions: number; results_seen: number; sources_imported: number;
+               gaps: number; egress_attempts: number };
+    questions?: Array<{ question: string; why: string;
+                        results: Array<{ url: string; title: string; snippet: string;
+                                         rank: number }> }>;
+    sources?: Array<{ source_id: string; revision: number; url: string; title: string;
+                      question: string; rights: string; jurisdiction: string | null;
+                      digest: string; reachability: string; reachable: boolean;
+                      passage_count: number; limitations: string[];
+                      captured_at: string; created: boolean }>;
+    gaps?: Array<{ url: string; reason: string; label: string; detail: string;
+                   question: string | null; recorded_at: string }>;
+    limitations?: string[];
+    log: { source_id: string; revision: number; title: string; stored_at: string } | null;
+  }> {
+    return this.request(`/v1/notebooks/${notebookId}/discovery`);
+  }
+
+  /**
+   * Run one bounded discovery. `mode` is omitted on purpose: the server's default
+   * is `local_only`, the mode that makes no outbound request, and a screen that
+   * silently asked for the network would be asking the wrong question.
+   */
+  async runDiscovery(notebookId: string, input: {
+    topic: string;
+    denied_origins?: string[];
+    max_results?: number;
+  }): Promise<{
+    schema_version: number;
+    run_id: string;
+    topic: string;
+    mode: string;
+    started_at: string;
+    finished_at: string;
+    provider: { name: string; live: boolean; note: string };
+    counts: { planned_questions: number; results_seen: number; sources_imported: number;
+              gaps: number; egress_attempts: number };
+    questions: Array<{ question: string; why: string;
+                       results: Array<{ url: string; title: string; snippet: string;
+                                        rank: number }> }>;
+    sources: Array<{ source_id: string; revision: number; url: string; title: string;
+                     question: string; rights: string; jurisdiction: string | null;
+                     digest: string; reachability: string; reachable: boolean;
+                     passage_count: number; limitations: string[];
+                     captured_at: string; created: boolean }>;
+    gaps: Array<{ url: string; reason: string; label: string; detail: string;
+                  question: string | null; recorded_at: string }>;
+    limitations: string[];
+  }> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/discovery`,
+      { method: "POST", body: JSON.stringify({ schema_version: 1, ...input }) },
+      { mutation: true },
+    );
+  }
+
   async branches(notebookId: string): Promise<{
     items: Array<{ branch_id: string; name: string; parent_branch_id: string | null;
                    base_seq: number | null }>;

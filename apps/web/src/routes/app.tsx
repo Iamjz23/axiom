@@ -12,6 +12,7 @@ import { Home } from "./home";
 import { Notebook } from "../notebook/workspace";
 import { Library } from "./library";
 import { SettingsRoute } from "./settings";
+import { DiscoveryResults } from "../sources/DiscoveryResults";
 import { ExportRoute } from "./export";
 
 type Route =
@@ -19,6 +20,7 @@ type Route =
   | { name: "notebook"; notebookId: string }
   | { name: "library" }
   | { name: "settings" }
+  | { name: "discovery" }
   | { name: "export" };
 
 function parseRoute(pathname: string): Route {
@@ -26,6 +28,7 @@ function parseRoute(pathname: string): Route {
   if (notebook) return { name: "notebook", notebookId: notebook[1]! };
   if (pathname.startsWith("/library")) return { name: "library" };
   if (pathname.startsWith("/settings")) return { name: "settings" };
+  if (pathname.startsWith("/discovery")) return { name: "discovery" };
   if (pathname.startsWith("/export")) return { name: "export" };
   return { name: "home" };
 }
@@ -139,6 +142,16 @@ export function App() {
             Library
           </a>
           <a
+            href="/discovery"
+            aria-current={route.name === "discovery" ? "page" : undefined}
+            onClick={(event) => {
+              event.preventDefault();
+              navigate("/discovery");
+            }}
+          >
+            Discovery
+          </a>
+          <a
             href="/export"
             aria-current={route.name === "export" ? "page" : undefined}
             onClick={(event) => {
@@ -166,6 +179,7 @@ export function App() {
           <Notebook state={state} notebookId={route.notebookId} />
         )}
         {route.name === "library" && <Library state={state} />}
+        {route.name === "discovery" && <DiscoveryResults state={state} />}
         {route.name === "settings" && <SettingsRoute state={state} />}
         {route.name === "export" && <ExportRoute state={state} />}
       </main>
