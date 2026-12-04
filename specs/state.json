@@ -55,7 +55,23 @@
       "state_detail": "M3.1-M3.4 are closed: each acceptance command ran on the final tree. M3.5 is NOT closed, and the gate is NOT satisfied, because its VERIFY clause has two halves that need different evidence. The machine half is proven: both devices recover the same accepted graph, no unresolved data loss, no isolation failure. The human half is pending: 'a participant can find the strongest caveat' and 'time task completion; observe without coaching' require a person, and no participant has been observed, no timing measured, no quote recorded. docs/releases/alpha.md states this in its own header and evals/usability/alpha_script.md is prepared with an empty timing sheet in which BLOCKED is the only permitted substitute for a number.",
       "corrected_after_review": "M3.1 was committed as proven and was not. An adversarial review measured its own VERIFY clause — 'after catch-up the normalized client graph equals a fresh snapshot' — and got NORMALIZED EQUAL: False on the ordinary drag-reorder path, because displaced siblings were renumbered with a bare UPDATE that emitted no event; the outline sorts by outline_order, so the notebook rendered in the wrong order until a full snapshot, which is exactly the silent overwrite the M3 gate forbids. Three P1s shared a second root cause: presence and placement were read from the live head instead of at the requested cut, which also broke forks. All four are fixed in c6279db with migration 005 and a proof-by-reversion each. Three of the ten shipped tests could not fail on the defect they named — every move_outline they performed inserted at the tail, so the renumber loop never ran. Full record: docs/waves/wave-d-m3_1-review.md."
     },
-    "M4": {"state": "not_started", "tickets": []},
+    "M4": {
+      "state": "closed",
+      "tickets": ["M4.1", "M4.2", "M4.3", "M4.4", "M4.5", "M4.6", "M4.7"],
+      "gate": "Evidence can be imported, inspected, retrieved and discovered, and the system is honest about what it could not check",
+      "proof": {
+        "M4.1": "test_m4_1.py — 11 passed (lifecycle 006, revision-scoped passage ids, typed refusals)",
+        "M4.2": "test_m4_2.py — 16 passed (six formats, html.parser stripping, exact offsets, link-clone safety)",
+        "M4.3": "test_m4_3.py — 13 passed (span/scope/jurisdiction, mirror lineage, reported-vs-verified, protection)",
+        "M4.4": "test_m4_4.py — 16 passed (filters before ranking, bounded traversal, four empty states)",
+        "M4.5": "test_m4_5.py — 42 passed (109 records, five-dimension transfer gate, no elevation)",
+        "M4.6": "test_m4_6.py — 31 passed (frozen 27-case benchmark, decision retain_incumbent)",
+        "M4.7": "test_m4_7.py — 47 passed (discovery, gaps as results, 20-URL SSRF refusal, zero-egress measured)"
+      },
+      "state_detail": "All seven tickets closed with an acceptance command that ran on the final tree. Final gate: CI OK, 56 browser journeys, 314 python acceptance, 84 web unit. Two defects found in passing and fixed rather than left: a revision-conflict retry that lost a canvas drag (486624a) and a worker that died on one fenced run (19e46d8).",
+      "corrections_made": "M4.1 was expected to be a build-from-scratch ticket and was a gap-closing one: 003_sources.sql already held sources, revisions, passages and claim_evidence. What was actually broken was that a CHANGED source created a revision with zero passages, because passage ids were derived without the revision and ON CONFLICT DO NOTHING discarded every anchor. M4.6's honest outcome was retain_incumbent, not a challenger win — the graph lane's advantage is reachability on the seeded multihop slice, not better ranking.",
+      "limits_recorded": "The SSRF defence validates the address but does not pin it: fetch_url resolves the name again at connect time, so DNS rebinding could pass the check. Documented in discover.py's header with the fix named (an address/Host override in fetch.py). No live search provider exists, so nothing proves live web behaviour. story_fingerprint detects only prose identical after whitespace/case folding, so a syndicated story with an edited lede is missed."
+    },
     "M5": {"state": "not_started", "tickets": []},
     "M6": {"state": "not_started", "tickets": []},
     "M7": {"state": "not_started", "tickets": []},
@@ -64,20 +80,26 @@
   },
   "verification": {
     "gate": "infra/ci/verify.sh prints CI OK",
-    "python_acceptance": "138 passed on real PostgreSQL 17.6 (as of M3.5)",
+    "python_acceptance": "314 passed on real PostgreSQL 17.6 (as of M4.7)",
     "web_unit": "84 passed in 9 files",
     "web_typecheck": "clean",
     "web_build": "clean",
-    "browser_journeys": "53 passed, 0 skipped (desktop + phone projects)",
+    "browser_journeys": "56 passed, 0 skipped (desktop + phone projects)",
+    "migrations": "008 applied; a fresh database reaches 22/22 tables from empty (check_fresh_migration.py)",
+    "retrieval_decision": "retain_incumbent — lexical+graph 21/26 recall, 0 leaks, p95 5.8ms, 0.23MB; the vector challenger declined because pgvector and an embedding provider are both absent. The graph lane's gain is reachability on the seeded multihop slice, not better ranking.",
     "performance": "workspace: p95 selection feedback 46.4ms laptop / 34.3ms phone at 45 visible of 101 objects. blueprint: 115ms first status paint vs 918ms first meaningful content, reported separately.",
     "hosted": "blocked — no credential; replay results kept separate",
     "real_devices": "UNAVAILABLE — Playwright provides form factors, not hardware. iOS Safari, real Android Chrome, virtual-keyboard layout and a real Wi-Fi-to-LTE handover were never exercised; no real-device defect is recorded because no real device was used."
   },
   "known_gaps": [
-    "notebooks created from the UI have no sources of their own; only seeded notebooks resolve citations (attaching a packet exists, but importing arbitrary source documents is M4.2)",
+    "the SSRF defence in discovery validates the destination address but does not pin it: fetch.fetch_url resolves the name again at connect time, so DNS rebinding could pass the check and connect elsewhere. Fix belongs in fetch.py as an address/Host override, deliberately out of M4.7's write set and documented in discover.py's header",
+    "no live search provider exists — discovery runs on a deterministic replay provider, so nothing demonstrates how a real search API ranks, rate-limits or returns results, and no byte was ever fetched over the network",
+    "story_fingerprint detects mirror lineage only when the prose is identical after whitespace/case folding, so a syndicated story with an edited lede is not detected; declared mirror_of is the escape hatch",
+    "claim_evidence carries created_at but no commit sequence, so an as_of_seq cut cannot order evidence LINKS (a time-scoped as_of does exclude them). Asserted in test_m4_4 rather than hidden",
     "the M3 alpha gate is only half satisfied: its two human clauses (a participant finding the strongest caveat, and timed completion without coaching) have not been performed. The script is ready; nobody has been observed.",
     "real-device behaviour is unproven: Playwright supplies form factors, not hardware. iOS Safari, real Android Chrome, virtual-keyboard layout and real network handover remain untested, so the alpha record contains no device-specific defects rather than a claim that there are none",
     "the hosted half of the M2.6 gate is blocked without AXIOM_HOSTED_API_KEY and proves nothing about live model behaviour until it runs",
+    "evals/performance/*.json are tracked baselines rewritten by the profile specs on every browser run, so they churn ~29 lines in every commit that touches the gate; a decision on whether to stop tracking them is outstanding",
     "care, industry scan, design search, debate, learning, voice and memory are disabled and reported as such by /v1/capabilities"
   ]
 }
