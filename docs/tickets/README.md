@@ -23,13 +23,21 @@ on this host, not estimates.
 | M2.4 | done | `pytest tests/acceptance/test_m2_4.py` — 6 passed |
 | M2.5 | done | `pytest tests/acceptance/test_m2_5.py` — 6 passed |
 | M2.6 | done (replay) / **blocked** (hosted) | `accounting_journey.spec.ts` 4 passed; `blueprint_profile.spec.ts` 1; `fork_branch.spec.ts` 1; `run_cancel.spec.ts` 1. Hosted smoke exits 2 BLOCKED: no credential, nothing attempted. |
-| M3.1 | done | `pytest tests/acceptance/test_m3_1.py` — 10 passed (real PostgreSQL, concurrent writer); `pnpm --filter web test` — 43 passed (10 cursor cases). |
-| M3.2 | done | `pytest tests/acceptance/test_m3_2.py` — 10 passed; `pnpm --filter web test` — 82 passed (39 new: merge, resolution, cache purge, refusal taxonomy); `offline_conflict.spec.ts` 6 + `offline_conflict_phone.spec.ts` 1 (both projects). |
+| M3.1 | done, after a review falsified it | `pytest tests/acceptance/test_m3_1.py` — **15 passed**; `pnpm --filter web test` — 43 passed (10 cursor cases). Committed first as proven at 10 tests; an adversarial review measured the ticket's own VERIFY clause and got `NORMALIZED EQUAL: False` on the ordinary drag-reorder path, because displaced siblings were renumbered with a bare UPDATE that emitted no event. Fixed with migration 005 (`object_placements`) and a proof-by-reversion each; three of the original ten tests could not fail on the defect they named. Full record: `docs/waves/wave-d-m3_1-review.md`. |
+| M3.2 | done | `pytest tests/acceptance/test_m3_2.py` — 10 passed; `pnpm --filter web test` — 82 passed (39 new: merge, resolution, cache purge, refusal taxonomy); `offline_conflict.spec.ts` 6 + `offline_conflict_phone.spec.ts` 1 (both projects). The conflict sheet did not exist before this ticket: a 409 surfaced as a dead-end error string. |
+| M3.3 | done | `pytest tests/acceptance/test_m3_3.py` — 18 passed over five consecutive runs; `test_m2_5.py + test_m3_3.py` 26 passed. Durable leases with a monotonic fence, reservation/settlement with a per-account advisory lock, compare-and-set settle-once, and continuation under a new run id. Six fences were each disabled in turn and the matching test failed with a real message — the settlement one charged 24000 for a 12000 call. |
+| M3.4 | done | `pytest tests/acceptance/test_m3_4.py` — 12 passed over three consecutive runs; `export_import.spec.ts` 3 journeys. Lossless means the notebook's whole HISTORY, not its projection: 16 tables from one repeatable-read transaction, text byte-for-byte because quote offsets must survive, and a second import reports a no-op with counts instead of duplicating. Export refuses to emit if any passage anchor disagrees with its source bytes. |
 | M3.5 | **machine half done / human half pending** | `alpha_recovery.spec.ts` — 1 passed (two contexts: laptop + Pixel 7, own storage each; offline edit → conflict → merge → graph agreement → isolation → cancellation). `infra/ci/verify.sh` — CI OK, 53 journeys; 138 Python acceptance. Requires a human session before the ticket closes; see `docs/releases/alpha.md` and `evals/usability/alpha_script.md`. **Nothing in the register's PASS state covers the usability clause.** |
 | M4.1 | done | `pytest tests/acceptance/test_m4_1.py` — 11 passed (3 consecutive runs); acceptance suite 149 passed; `generate.py --check` clean; `verify.sh` prints CI OK, 53 journeys. Migration is `006_source_lifecycle.sql`, not the handbook's `004_sources.sql` (004 and 005 were already applied). |
-| M4.3 | done | `pytest tests/acceptance/test_m4_3.py` — 13 passed; acceptance suite 178 passed; `generate.py --check` clean; `evidence_grounding.spec.ts` 1 passed desktop + phone; `verify.sh` prints CI OK. Migration is `007_evidence_grounding.sql`. Protection had no representation before this ticket; `protected_notes` is the minimum that makes "a protected note remains intact" testable. |
+| M4.2 | done | `pytest tests/acceptance/test_m4_2.py` — 16 passed; markdown/text/HTML/CSV/JSON/PDF import with `html.parser` stripping (never a tag regex), CSV rows carrying their headers, offsets resolving mechanically, executable content refused by sniffing rather than extension, and reachability as a stored four-state fact so a file with no URL can never be reported reachable. 920,502 bytes imported in 312/386/380 ms against a 2.0 s bound. |
+| M4.3 | done | `pytest tests/acceptance/test_m4_3.py` — 13 passed; acceptance suite 178 passed; `generate.py --check` clean; `evidence_grounding.spec.ts` 1 passed desktop + phone; `verify.sh` prints CI OK. Migration is `007_evidence_grounding.sql`. Protection had no representation before this ticket; `protected_notes` is the minimum that makes "a protected note remains intact" testable. Mirror lineage is a stored fingerprint, not display-time similarity; reported-assertion vs verified-local is enforced by Python AND two Postgres CHECKs. |
+| M4.4 | done | `pytest tests/acceptance/test_m4_4.py` — 16 passed; acceptance suite 194 passed; `verify.sh` CI OK. Migration `008_retrieval_scope.sql` adds access paths only. Scope (workspace, branch, as-of, lifecycle) is in the WHERE of the SAME statement that ranks, so a revoked row cannot be ranked, counted or quoted by `ts_headline`. Four distinct empty states. Ranking uses `ts_rank_cd` normalisation 32 because the raw score grows with passage length. |
+| M4.5 | done | `pytest tests/acceptance/test_m4_5.py` — 42 passed; acceptance suite 236 passed; `import_library --check` reproduces 109 records / 48 precedents / 57 sources byte-for-byte. Boundary audited independently: 230 prose strings ≥40 chars in the withheld store, ZERO in the runtime corpus. `claim_status` is `min(claimed, ceiling)` with the precedent not an operand, so a library fact cannot elevate a target claim. |
+| M4.6 | done | `pytest tests/acceptance/test_m4_6.py` — 31 passed; acceptance suite 314 passed; `verify.sh` CI OK, 56 journeys. Frozen 27-case benchmark (digest `0dae52da…`) over the six required case types. **Decision: `retain_incumbent`** — no challenger cleared the predeclared thresholds. The graph lane's +5/26 is reachability on the seeded multihop slice; identical to lexical on every unseeded slice. The vector arm is declined with both runtime-checked reasons (no pgvector, no embedding provider). |
+| M4.7 | done | `pytest tests/acceptance/test_m4_7.py` — 47 passed; acceptance suite 314 passed; `discovery.spec.ts` 2 journeys; `verify.sh` CI OK, 56 journeys. Gaps are first-class results, not footnotes. Zero egress measured at the single point a request would leave, not read from a flag; 20 hostile URLs refused including decimal/hex/octal/IPv4-mapped loopback and the cloud metadata endpoint. Limit recorded in the module: the address is validated but not pinned, so DNS rebinding could pass — fix belongs in `fetch.py`. |
 | Host guard | done | `pytest tests/acceptance/test_host_windowless.py` — 3 passed |
 | Web reducer | done | `pnpm --filter web test` — 8 passed |
+| M5.1 | done | `pytest tests/acceptance/test_m5_1.py` — 38 passed (3 consecutive runs); whole suite 355 passed; `generate.py --check` clean; `build_snapshot.py --check` clean; `verify.sh` prints CI OK, 56 journeys. Eight proof-by-reversion runs recorded in `evals/reasoning/protocol.md` §6.1. **Field-performance state is `blocked_no_sealed_cases`: no claim is available and the code refuses to produce one.** |
 
 ## M0.1 — development workspace
 
@@ -220,11 +228,39 @@ appeared, then asserts the flag constants by parsing the source.
 
 ## Open work
 
-- M1.2, M1.4–M1.7 (outline editing, canvas projection, reconnect, accessibility,
-  scope capture): the UI for these exists and was exercised manually, but the
-  Playwright specs are not yet written, so those tickets are **not** closed.
-- M2.6, M2.7: no acceptance spec yet.
-- Notebooks created from the UI have no sources; only seeded notebooks cite the
-  Accounting packet. Source import is M4.2.
-- The canvas has no accessibility spec; graph-equivalent outline actions exist
-  but nothing asserts them.
+Corrected at M5.1. The previous text here claimed M1.2, M1.4–M1.7 and M2.6/M2.7 had no
+acceptance specs and that source import was still to come. Every one of those statements had
+become false, and M1.7 and M2.7 do not exist in the backlog at all (M1 has six tasks, M2 has
+six). Left in place, it would have sent a reader to redo finished work — so it is replaced
+rather than appended to.
+
+What is genuinely open, as of `f17558b` plus M5.1:
+
+- **M3.5's human half.** The two-device journey is machine-proven (`alpha_recovery.spec.ts`,
+  two independent browser contexts agreeing on the accepted graph), but "a participant can
+  find the strongest caveat" and timed completion without coaching require a person. Nobody
+  has been observed, no timing measured, no quote recorded. `docs/releases/alpha.md` says so
+  in its own header and `evals/usability/alpha_script.md` is ready with an empty timing
+  sheet in which `BLOCKED` is the only permitted substitute for a number.
+- **Field performance is blocked by design.** M5.1's state is `blocked_no_sealed_cases`: all
+  21 cases are development by definition, so no field-performance claim exists and the code
+  refuses to produce one rather than reporting a number.
+- **Real-device behaviour is unproven.** Playwright supplies form factors, not hardware. iOS
+  Safari, real Android Chrome, virtual-keyboard layout and a real Wi-Fi-to-LTE handover have
+  never been exercised, so the alpha record contains no device-specific defects rather than a
+  claim that there are none.
+- **The hosted half of the M2.6 gate is blocked** without `AXIOM_HOSTED_API_KEY` and proves
+  nothing about live model behaviour until it runs. Replay results are kept separate.
+- **No live search provider exists** for discovery. Nothing demonstrates how a real search
+  API ranks, rate-limits or returns results, and no byte has been fetched over the network.
+- **The SSRF defence is not address-pinned.** `check_destination` validates the address, but
+  `fetch.fetch_url` resolves the name again at connect time, so DNS rebinding could pass the
+  check. The fix belongs in `fetch.py` as an address/Host override; the limit is stated in
+  `discover.py`'s header rather than left to be discovered.
+- **Mirror detection is narrow.** `story_fingerprint` matches only prose identical after
+  whitespace/case folding, so a syndicated story with an edited lede is missed. Declared
+  `mirror_of` is the escape hatch; a similarity threshold was rejected because a confident
+  false negative is worse than an honest miss.
+- **`evals/performance/*.json` churn.** They are tracked baselines rewritten by the profile
+  specs on every browser run, so any gate-touching commit carries ~29 lines of timing noise.
+  A decision on whether to keep tracking them is outstanding.
