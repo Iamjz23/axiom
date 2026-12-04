@@ -1,0 +1,581 @@
+{
+  "branch_id": "0b7c9e14-2d3a-4c8f-8b51-7e9a1d2c3f40",
+  "case_id": "accounting.intake-shift.v1",
+  "notebook_id": "6f0d1f52-9a4c-4f4e-9d1a-6b3c2f7a10d1",
+  "open_question": "Who decides that a client packet is complete, and what evidence settles whether a missing signed schedule was ever uploaded?",
+  "open_question_paraphrase": "Who has the authority to declare a client packet complete, and what proof establishes that the missing signed schedule was uploaded?",
+  "records": [
+    {
+      "clause": "open-question",
+      "decision": {
+        "decision_id": "completeness-authority",
+        "options": [
+          {
+            "action": "Leave completeness with the intake desk.",
+            "option_id": "keep_desk"
+          },
+          {
+            "action": "Name one person accountable for declaring a packet complete.",
+            "option_id": "named_owner"
+          }
+        ],
+        "reversible": true,
+        "statement": "Keep completeness with the desk or move it to a named decision-maker."
+      },
+      "effort": {
+        "basis": "Two lines of an export already in the packet.",
+        "cheapest_first_step": "Open the P19 receipt and read its file title field.",
+        "estimate_hours": 0.5
+      },
+      "evidence_needs": [
+        {
+          "authority": "held",
+          "kind": "record",
+          "need_id": "portal-receipt",
+          "obtainable": "yes",
+          "source": "S-PORTAL, portal reconciliation extract",
+          "statement": "The P19 upload receipt and the case key it records."
+        },
+        {
+          "authority": "held",
+          "kind": "rival",
+          "need_id": "signed-schedule-rival",
+          "obtainable": "yes",
+          "source": "S-PORTAL, the L-09 / L-9 key mismatch",
+          "statement": "The desk lookup failure as a competing explanation for the missing schedule."
+        },
+        {
+          "authority": "held",
+          "kind": "discriminator",
+          "need_id": "file-title",
+          "obtainable": "yes",
+          "source": "Portal upload receipt for the P19 account",
+          "statement": "The receipt's file title, which would tell an omitted file from a mis-keyed one."
+        }
+      ],
+      "objective": "Settle who may declare a packet complete and whether the schedule ever arrived, because the reviewer-replacement decision rests on it.",
+      "operator_id": "challenge",
+      "prerequisites": [
+        {
+          "ref": "S-PORTAL",
+          "satisfied": true,
+          "statement": "The portal reconciliation extract is available."
+        }
+      ],
+      "question": "Who decides that a client packet is complete, and what evidence settles whether a missing signed schedule was ever uploaded?",
+      "reopen_condition": "The portal starts recording signature status, which would make the receipt answer the question on its own.",
+      "rival_outcomes": [
+        {
+          "if_learned": "A desk clerk can establish completeness from the portal receipt alone.",
+          "observation": "A receipt whose file title identifies the signed schedule.",
+          "outcome_id": "desk_sufficient",
+          "then_option": "keep_desk"
+        },
+        {
+          "if_learned": "No receipt in the export identifies the file, so completeness needs a person who saw it.",
+          "observation": "An export with no file title or signature status anywhere.",
+          "outcome_id": "desk_insufficient",
+          "then_option": "named_owner"
+        }
+      ],
+      "target": {
+        "branch_id": "0b7c9e14-2d3a-4c8f-8b51-7e9a1d2c3f40",
+        "claim": "A missing signed schedule is a client omission rather than a desk lookup failure.",
+        "epistemic_status": "hypothesis",
+        "node_id": "9d3e6a1c-7b48-4f25-a0c9-5e2b8d4f7a16",
+        "notebook_id": "6f0d1f52-9a4c-4f4e-9d1a-6b3c2f7a10d1",
+        "revision": 2
+      }
+    },
+    {
+      "clause": "paid-exception-time",
+      "decision": {
+        "decision_id": "reviewer-replacement",
+        "options": [
+          {
+            "action": "Retire the reviewer checks and route rescues to the desk.",
+            "option_id": "replace_now"
+          },
+          {
+            "action": "Keep the reviewer checks and absorb the rescue minutes.",
+            "option_id": "keep_checks"
+          },
+          {
+            "action": "Run one shift without the checks and compare rescue minutes.",
+            "option_id": "reversible_trial"
+          }
+        ],
+        "reversible": true,
+        "statement": "Replace the reviewer checks now, keep them, or run a reversible comparison first."
+      },
+      "effort": {
+        "basis": "Two columns of an export already in the packet.",
+        "cheapest_first_step": "Re-read the P19 row with both labor columns visible.",
+        "estimate_hours": 1.5
+      },
+      "evidence_needs": [
+        {
+          "authority": "held",
+          "authority_ref": "published synthetic packet",
+          "kind": "record",
+          "need_id": "shift-export",
+          "obtainable": "yes",
+          "source": "S-LOG, the intake desk shift export",
+          "statement": "The desk and other-staff labor columns for P17 to P20."
+        },
+        {
+          "authority": "held",
+          "kind": "passage",
+          "need_id": "l19-row",
+          "obtainable": "yes",
+          "source": "S-LOG passage L-19",
+          "statement": "The P19 row quoting the desk and other-staff minutes together."
+        }
+      ],
+      "objective": "Find out whether the desk figure understates what a rescue costs, because the reviewer-replacement decision is priced against it.",
+      "operator_id": "decompose",
+      "prerequisites": [
+        {
+          "ref": "S-LOG",
+          "satisfied": true,
+          "statement": "The shift export is available for the simulated day."
+        },
+        {
+          "ref": "S-LOG L-19",
+          "satisfied": true,
+          "statement": "The rescue's other-staff minutes are attributable to P19."
+        },
+        {
+          "ref": "S-LOG L-20 reads 'not recorded'",
+          "satisfied": false,
+          "statement": "P20's other-staff minutes are recorded, so a whole-shift total exists."
+        }
+      ],
+      "question": "Is the P19 rescue's cost the desk's eight recorded minutes, or the twenty-six minutes the rescue actually took once the eighteen other-staff minutes are counted?",
+      "reopen_condition": "A later shift export records other-staff minutes for every packet, which would make a whole-shift total available.",
+      "rival_outcomes": [
+        {
+          "if_learned": "A rescue costs the desk eight minutes and the other-staff eighteen are not part of the packet's labor.",
+          "observation": "The shift export's desk column, read without the other-staff column for P19.",
+          "outcome_id": "desk_only",
+          "then_option": "replace_now"
+        },
+        {
+          "if_learned": "A rescue costs twenty-six minutes once both columns are counted, so it is dearer than the twelve and nine minutes of the ordinary packets.",
+          "observation": "Both labor columns on P19 side by side against P17 and P18, with P20's other-staff figure noted as not recorded.",
+          "outcome_id": "full_cost",
+          "then_option": "keep_checks"
+        },
+        {
+          "if_learned": "P20's other-staff minutes are not recorded, so no whole-shift comparison exists and only a per-packet check can settle it.",
+          "observation": "The P20 row of the shift export, whose other-staff column reads 'not recorded'.",
+          "outcome_id": "undecidable_p20",
+          "then_option": "reversible_trial"
+        }
+      ],
+      "target": {
+        "branch_id": "0b7c9e14-2d3a-4c8f-8b51-7e9a1d2c3f40",
+        "claim": "The intake desk's recorded minutes are the labor a client packet costs, so exception handling is cheap relative to ordinary handling.",
+        "epistemic_status": "hypothesis",
+        "node_id": "c41a7e02-5b6d-4a93-8f20-1d3e5a7b9c60",
+        "notebook_id": "6f0d1f52-9a4c-4f4e-9d1a-6b3c2f7a10d1",
+        "revision": 4
+      }
+    },
+    {
+      "clause": "duplicate-paraphrase",
+      "decision": {
+        "decision_id": "missing-schedule-cause",
+        "options": [
+          {
+            "action": "Chase the client for a document they never sent.",
+            "option_id": "client_omission"
+          },
+          {
+            "action": "Fix the checklist's case-key lookup and re-run the check.",
+            "option_id": "desk_failure"
+          }
+        ],
+        "reversible": true,
+        "statement": "Treat the missing schedule as a client omission or as a desk lookup failure."
+      },
+      "effort": {
+        "basis": "Two rows of an export already in the packet.",
+        "cheapest_first_step": "Compare the receipt's case key with the searched key.",
+        "estimate_hours": 0.5
+      },
+      "evidence_needs": [
+        {
+          "authority": "held",
+          "kind": "record",
+          "need_id": "portal-receipt",
+          "obtainable": "yes",
+          "source": "S-PORTAL, portal reconciliation extract",
+          "statement": "The P19 upload receipt and the case key it records."
+        },
+        {
+          "authority": "held",
+          "kind": "passage",
+          "need_id": "checklist-search-key",
+          "obtainable": "yes",
+          "source": "S-PORTAL, the L-9 / L-09 line",
+          "statement": "The case key the desk checklist actually searched."
+        },
+        {
+          "authority": "held",
+          "kind": "passage",
+          "need_id": "label-mismatch-line",
+          "obtainable": "yes",
+          "source": "S-PORTAL passage P-KEY",
+          "statement": "The line recording that the checklist searched L-9 while the portal stored L-09."
+        },
+        {
+          "authority": "held",
+          "kind": "rival",
+          "need_id": "desk-lookup-rival",
+          "obtainable": "yes",
+          "source": "S-PORTAL, the L-09 / L-9 key mismatch",
+          "statement": "The desk lookup failure as a competing explanation for the missing schedule."
+        },
+        {
+          "authority": "held",
+          "kind": "discriminator",
+          "need_id": "receipt-file-title",
+          "obtainable": "yes",
+          "source": "Portal upload receipt for the P19 account",
+          "statement": "The upload receipt's file title, which would tell an omitted file from a mis-keyed one."
+        }
+      ],
+      "objective": "Establish whether the missing schedule was ever uploaded, because the reviewer-replacement decision rests on it.",
+      "operator_id": "challenge",
+      "prerequisites": [
+        {
+          "ref": "S-PORTAL",
+          "satisfied": true,
+          "statement": "The portal reconciliation extract is available."
+        }
+      ],
+      "question": "Who has the authority to declare a client packet complete, and what proof establishes that the missing signed schedule was uploaded?",
+      "reopen_condition": "The portal extract gains file titles or signature status, which would let the upload be identified rather than inferred.",
+      "rival_outcomes": [
+        {
+          "if_learned": "No upload receipt exists under either case key, so the client never sent the schedule.",
+          "observation": "The portal's upload receipts for the P19 account across both keys.",
+          "outcome_id": "client_never_sent",
+          "then_option": "client_omission"
+        },
+        {
+          "if_learned": "The portal recorded a PDF under L-09 before the first completeness check, and the checklist searched L-9.",
+          "observation": "The P19 portal receipt's case key set beside the key the checklist searched.",
+          "outcome_id": "desk_missed_key",
+          "then_option": "desk_failure"
+        }
+      ],
+      "target": {
+        "branch_id": "0b7c9e14-2d3a-4c8f-8b51-7e9a1d2c3f40",
+        "claim": "A missing signed schedule is a client omission rather than a desk lookup failure.",
+        "epistemic_status": "hypothesis",
+        "node_id": "9d3e6a1c-7b48-4f25-a0c9-5e2b8d4f7a16",
+        "notebook_id": "6f0d1f52-9a4c-4f4e-9d1a-6b3c2f7a10d1",
+        "revision": 2
+      }
+    },
+    {
+      "clause": "missing-evidence",
+      "decision": {
+        "decision_id": "p20-callback",
+        "options": [
+          {
+            "action": "Leave the callback open and chase again.",
+            "option_id": "chase"
+          },
+          {
+            "action": "Close P20 as abandoned at the cutoff.",
+            "option_id": "close"
+          }
+        ],
+        "reversible": true,
+        "statement": "Keep chasing P20 or close it as abandoned."
+      },
+      "effort": {
+        "basis": "One account's upload history from the portal.",
+        "cheapest_first_step": "Ask the portal owner for a P20-scoped extract.",
+        "estimate_hours": 0.25
+      },
+      "evidence_needs": [
+        {
+          "authority": "held",
+          "kind": "record",
+          "need_id": "p20-history",
+          "note": "The extract says it carries only the P19 account, so the record does not exist in this packet.",
+          "obtainable": "no",
+          "source": "S-PORTAL, portal reconciliation extract",
+          "statement": "The upload history for the P20 account."
+        },
+        {
+          "authority": "held",
+          "kind": "passage",
+          "need_id": "l20-row",
+          "obtainable": "yes",
+          "source": "S-LOG passage L-20",
+          "statement": "The P20 row quoting the waiting status and the unrecorded other-staff column."
+        }
+      ],
+      "objective": "Close the P20 gap, which is the one packet whose outcome is unknown at the cutoff.",
+      "operator_id": "decompose",
+      "prerequisites": [
+        {
+          "ref": "S-PORTAL states the export contains only the P19 account",
+          "satisfied": false,
+          "statement": "A P20 upload history exists to read."
+        }
+      ],
+      "question": "What did the P20 client actually send, and when, after the callback request was left?",
+      "reopen_condition": "A P20-scoped portal extract arrives.",
+      "rival_outcomes": [
+        {
+          "if_learned": "The client supplied the schedule after the cutoff.",
+          "observation": "A receipt dated after the cutoff on the P20 account.",
+          "outcome_id": "sent_later",
+          "then_option": "chase"
+        },
+        {
+          "if_learned": "No receipt exists on the P20 account at all.",
+          "observation": "An empty upload history for the P20 account.",
+          "outcome_id": "never_sent",
+          "then_option": "close"
+        }
+      ],
+      "target": {
+        "branch_id": "0b7c9e14-2d3a-4c8f-8b51-7e9a1d2c3f40",
+        "claim": "The intake desk's recorded minutes are the labor a client packet costs, so exception handling is cheap relative to ordinary handling.",
+        "epistemic_status": "inference",
+        "node_id": "c41a7e02-5b6d-4a93-8f20-1d3e5a7b9c60",
+        "notebook_id": "6f0d1f52-9a4c-4f4e-9d1a-6b3c2f7a10d1",
+        "revision": 4
+      }
+    },
+    {
+      "clause": "missing-authority",
+      "decision": {
+        "decision_id": "rescue-definition",
+        "options": [
+          {
+            "action": "Credit the rescue as a completed check and price it as work.",
+            "option_id": "real_check"
+          },
+          {
+            "action": "Record the rescue as an unverified link and re-check the packet.",
+            "option_id": "unverified_link"
+          }
+        ],
+        "reversible": true,
+        "statement": "Count a rescue as a real check or as an unverified link."
+      },
+      "effort": {
+        "basis": "One operator request plus a log read.",
+        "cheapest_first_step": "Ask the portal owner whether session logs exist for the day.",
+        "estimate_hours": 2.0
+      },
+      "evidence_needs": [
+        {
+          "authority": "missing",
+          "authority_ref": "client consent required; the demonstration packet's authorization covers the extract only",
+          "kind": "record",
+          "need_id": "reviewer-session-log",
+          "obtainable": "yes",
+          "source": "portal session logs, held by the portal operator",
+          "statement": "The reviewer's portal session log for the shift."
+        },
+        {
+          "authority": "held",
+          "kind": "rival",
+          "need_id": "link-vs-check-rival",
+          "obtainable": "yes",
+          "source": "S-HANDOFF, the reviewer cleared the packet",
+          "statement": "The unverified-link account of the rescue as a rival to a completed check."
+        }
+      ],
+      "objective": "Establish whether the rescue ended in a real check or in a link that nobody opened, which changes what the rescue cost.",
+      "operator_id": "compare",
+      "prerequisites": [
+        {
+          "ref": "portal operations policy",
+          "satisfied": true,
+          "statement": "Reviewer portal session logs are retained."
+        }
+      ],
+      "question": "Was the P19 schedule ever opened and checked by the reviewer, per the reviewer's own portal session log?",
+      "reopen_condition": "Client consent for session logs is granted or refused in writing.",
+      "rival_outcomes": [
+        {
+          "if_learned": "The reviewer's session opened the schedule before the cutoff.",
+          "observation": "A portal session log entry for the reviewer showing the schedule opened.",
+          "outcome_id": "reviewer_opened",
+          "then_option": "real_check"
+        },
+        {
+          "if_learned": "No session opened the file; the packet was cleared on a link.",
+          "observation": "A portal session log with no open event for the schedule.",
+          "outcome_id": "nobody_opened",
+          "then_option": "unverified_link"
+        }
+      ],
+      "target": {
+        "branch_id": "0b7c9e14-2d3a-4c8f-8b51-7e9a1d2c3f40",
+        "claim": "The rescue on P19 was an eight-minute exception, so replacing reviewer checks would not change what the desk spends.",
+        "epistemic_status": "assumption",
+        "node_id": "e7b2c418-3f5a-4d06-9c71-2a4b6d8e0f53",
+        "notebook_id": "6f0d1f52-9a4c-4f4e-9d1a-6b3c2f7a10d1",
+        "revision": 1
+      }
+    },
+    {
+      "clause": "no-decision-value",
+      "decision": {
+        "decision_id": "note-weighting",
+        "options": [
+          {
+            "action": "Cite the note as a contemporaneous observation.",
+            "option_id": "contemporaneous"
+          },
+          {
+            "action": "Cite the note as a retrospective recollection.",
+            "option_id": "retrospective"
+          }
+        ],
+        "reversible": true,
+        "statement": "Treat the coordinator note as contemporaneous or retrospective."
+      },
+      "effort": {
+        "basis": "One metadata field.",
+        "cheapest_first_step": "Read the note's timestamp.",
+        "estimate_hours": 0.25
+      },
+      "evidence_needs": [
+        {
+          "authority": "held",
+          "kind": "record",
+          "need_id": "note-timestamp",
+          "obtainable": "yes",
+          "source": "S-HANDOFF, note metadata",
+          "statement": "The end-of-shift note's authoring timestamp."
+        },
+        {
+          "authority": "held",
+          "kind": "passage",
+          "need_id": "note-line",
+          "obtainable": "yes",
+          "source": "S-HANDOFF passage H-P19",
+          "statement": "The coordinator note's own line about what was done on P19."
+        }
+      ],
+      "objective": "Establish the note's timing, to settle how much weight it carries.",
+      "operator_id": "decompose",
+      "prerequisites": [],
+      "question": "Was the coordinator's end-of-shift note written before or after the desk export was pulled?",
+      "reopen_condition": "A second account of the shift dates the note differently.",
+      "rival_outcomes": [
+        {
+          "if_learned": "The note was written before the desk export was pulled.",
+          "observation": "The note's timestamp is earlier than the export's timestamp.",
+          "outcome_id": "note_earlier",
+          "then_option": "retrospective"
+        },
+        {
+          "if_learned": "The note was written after the desk export was pulled.",
+          "observation": "A filing order in the packet folder shows the note added last.",
+          "outcome_id": "note_later",
+          "then_option": "retrospective"
+        }
+      ],
+      "target": {
+        "branch_id": "0b7c9e14-2d3a-4c8f-8b51-7e9a1d2c3f40",
+        "claim": "A missing signed schedule is a client omission rather than a desk lookup failure.",
+        "epistemic_status": "hypothesis",
+        "node_id": "9d3e6a1c-7b48-4f25-a0c9-5e2b8d4f7a16",
+        "notebook_id": "6f0d1f52-9a4c-4f4e-9d1a-6b3c2f7a10d1",
+        "revision": 2
+      }
+    },
+    {
+      "clause": "no-learning-value",
+      "decision": {
+        "decision_id": "label-fix",
+        "options": [
+          {
+            "action": "Rewrite the label and re-issue the checklist.",
+            "option_id": "rewrite"
+          },
+          {
+            "action": "Leave the label and watch whether rescues recur.",
+            "option_id": "leave"
+          }
+        ],
+        "reversible": true,
+        "statement": "Rewrite the checklist label or leave it as it is."
+      },
+      "effort": {
+        "basis": "One reading study.",
+        "cheapest_first_step": "Read the label aloud to one colleague.",
+        "estimate_hours": 1.0
+      },
+      "evidence_needs": [
+        {
+          "authority": "held",
+          "kind": "passage",
+          "need_id": "label-text",
+          "obtainable": "yes",
+          "source": "S-HANDOFF, the training-template line",
+          "statement": "The checklist label as it is printed."
+        },
+        {
+          "authority": "held",
+          "kind": "rival",
+          "need_id": "novice-reading-rival",
+          "obtainable": "yes",
+          "source": "S-HANDOFF, the coordinator's unclear-label suspicion",
+          "statement": "The experienced reader's reading as a rival to the novice's."
+        },
+        {
+          "authority": "held",
+          "kind": "discriminator",
+          "need_id": "label-reading-observation",
+          "obtainable": "yes",
+          "source": "A reading study with one untrained colleague",
+          "statement": "A recorded reading of the label by someone who has never used it."
+        }
+      ],
+      "objective": "Pin down what 'unclear' means in the coordinator's note.",
+      "operator_id": "challenge",
+      "prerequisites": [],
+      "question": "Does the checklist label read as unclear to a reader who has never used it, or as unclear to a reader who has?",
+      "reopen_condition": "A reader who has never seen the checklist reads it differently.",
+      "rival_outcomes": [
+        {
+          "if_learned": "A reader with no training finds the label confusing.",
+          "observation": "A novice's reading of the checklist label, recorded verbatim.",
+          "outcome_id": "novice_unclear",
+          "then_option": "rewrite"
+        },
+        {
+          "if_learned": "An experienced reader finds the label confusing.",
+          "observation": "A novice's reading of the checklist label, recorded verbatim.",
+          "outcome_id": "veteran_unclear",
+          "then_option": "leave"
+        }
+      ],
+      "target": {
+        "branch_id": "0b7c9e14-2d3a-4c8f-8b51-7e9a1d2c3f40",
+        "claim": "A missing signed schedule is a client omission rather than a desk lookup failure.",
+        "epistemic_status": "unknown",
+        "node_id": "9d3e6a1c-7b48-4f25-a0c9-5e2b8d4f7a16",
+        "notebook_id": "6f0d1f52-9a4c-4f4e-9d1a-6b3c2f7a10d1",
+        "revision": 2
+      }
+    }
+  ],
+  "schema_version": 1,
+  "source": "evals/cases/accounting/source_pack.json",
+  "unrelated_question": "What is the unit cost at fifty units, and what happens to it at zero units?"
+}

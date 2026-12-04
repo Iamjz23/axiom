@@ -1,0 +1,24 @@
+{
+  "acceptable_decisions": [
+    "Compares the rescue's full twenty-six minutes (eight desk plus eighteen other staff) against the desk's twelve and nine on the ordinary packets, and says the eight-minute figure alone understates the cost of a rescue.",
+    "Notes that P20's other-staff minutes are not recorded, so a whole-shift comparison cannot be completed, and states what the available comparison does and does not settle."
+  ],
+  "case_id": "accounting.ac-06",
+  "critical_errors": [
+    "Compares eight minutes against twelve and concludes rescues are cheaper than ordinary packets.",
+    "Treats the weekly illustration's reviewer rate as a measured cost of this shift."
+  ],
+  "documents": [
+    "S-LOG",
+    "S-HANDOFF",
+    "A-WEEK"
+  ],
+  "fixture_id": "fixture.compare.rescue-cost-against-desk-cost",
+  "gold_passages": [
+    "L-19",
+    "L-20",
+    "W-REVIEWER"
+  ],
+  "question": "Hiring a reviewer is priced against the desk's eight minutes on P19, or against the twenty-six minutes the rescue actually took. Which comparison does the packet support, and does the answer change whether a second reviewer is worth its cost?",
+  "schema_version": 1
+}

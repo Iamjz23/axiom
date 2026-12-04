@@ -38,6 +38,7 @@ on this host, not estimates.
 | Host guard | done | `pytest tests/acceptance/test_host_windowless.py` — 3 passed |
 | Web reducer | done | `pnpm --filter web test` — 8 passed |
 | M5.1 | done | `pytest tests/acceptance/test_m5_1.py` — 38 passed (3 consecutive runs); whole suite 355 passed; `generate.py --check` clean; `build_snapshot.py --check` clean; `verify.sh` prints CI OK, 56 journeys. Eight proof-by-reversion runs recorded in `evals/reasoning/protocol.md` §6.1. **Field-performance state is `blocked_no_sealed_cases`: no claim is available and the code refuses to produce one.** |
+| M5.2 | done | `pytest tests/acceptance/test_m5_2.py` — 46 passed (3 consecutive runs); whole suite 401 passed; `generate.py --check` clean. Three operators (decompose/challenge/compare), each declaring activation with a refusal reason, inputs, evidence kinds, output and a resolvable on-disk fixture. Admission is ordered value → pins → dedupe → blocked, and `ACTIVE_STATES` has exactly one member so a rejected or blocked question is **not in the queue** rather than last in it. M5.1's case-scale dedupe measure was reused first and **measurably failed** on questions (a question carries no figures, so the shared-number channel is empty), so a question-scale measure was registered with its thresholds set from measurements: 9/9 paraphrases caught, 0/250 negatives fire. |
 
 ## M0.1 — development workspace
 

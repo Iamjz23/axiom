@@ -1,0 +1,480 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.local/schemas/frontier-item.schema.json",
+  "title": "AXIOM frontier item",
+  "description": "One proposal on the reasoning frontier. A frontier item is not a topic: it names the CLAIM REVISION it targets, the DECISION that learning could change, and the RIVAL OUTCOMES that decision is between. If the item cannot say \"if we learn X we do A, if we learn Y we do B\", it is not a frontier item and `services/api/axiom/reasoning/frontier.py` refuses to admit it. Every property is declared here so the acceptance test validates real records against this file rather than against the code that produced them.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "frontier_id",
+    "question",
+    "operator_id",
+    "target",
+    "objective",
+    "decision",
+    "rival_outcomes",
+    "prerequisites",
+    "evidence_needs",
+    "effort",
+    "reopen_condition",
+    "pins",
+    "state"
+  ],
+  "properties": {
+    "schema_version": {
+      "const": 1,
+      "description": "Bumped only by a deliberate change to this contract. The frontier refuses any other value rather than guessing at a migration."
+    },
+    "frontier_id": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,79}$",
+      "description": "Stable identity of the proposal, derived from the question and its target so the same question asked twice about the same revision lands on the same id and deduplication has something to compare."
+    },
+    "question": {
+      "type": "string",
+      "minLength": 12,
+      "maxLength": 400,
+      "description": "The question, in the asker's own words. A question, not a topic: it must be answerable by evidence and its answer must pick between the rival outcomes below."
+    },
+    "operator_id": {
+      "enum": ["decompose", "challenge", "compare"],
+      "description": "Which registered reasoning operator produced this proposal. Closed on purpose: an operator that is not registered has no declared inputs, evidence requirement, output shape or evaluation fixture, so a proposal from it cannot be scored."
+    },
+    "target": {
+      "$ref": "#/$defs/Target"
+    },
+    "objective": {
+      "type": "string",
+      "minLength": 12,
+      "maxLength": 400,
+      "description": "What the asker is trying to achieve by answering this, stated so a reader who disagrees with the question can still see the purpose. Separate from the question because a good question aimed at nothing is still nothing."
+    },
+    "decision": {
+      "$ref": "#/$defs/Decision"
+    },
+    "rival_outcomes": {
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 6,
+      "description": "The outcomes the decision is between. At least two, and they must lead to DIFFERENT actions: two rivals that both select the same option mean nothing can flip, which is the `no_decision_value` rejection.",
+      "items": {
+        "$ref": "#/$defs/RivalOutcome"
+      }
+    },
+    "prerequisites": {
+      "type": "array",
+      "maxItems": 12,
+      "description": "What must be true before the question can be pursued at all. A prerequisite recorded as unsatisfied does not reject the item; it is the visible reason the item cannot start yet.",
+      "items": {
+        "$ref": "#/$defs/Prerequisite"
+      }
+    },
+    "evidence_needs": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 12,
+      "description": "The evidence the question needs. Each need declares separately whether the evidence is OBTAINABLE and whether the AUTHORITY to obtain it exists — two different failures, kept apart because \"we cannot get this\" and \"we are not permitted to get this\" call for different next steps.",
+      "items": {
+        "$ref": "#/$defs/EvidenceNeed"
+      }
+    },
+    "effort": {
+      "$ref": "#/$defs/Effort"
+    },
+    "reopen_condition": {
+      "type": "string",
+      "minLength": 12,
+      "maxLength": 400,
+      "description": "What would make a settled answer to this question wrong again. A decision recorded without one is a decision that will be made once and never revisited, which is how a notebook stops being a notebook."
+    },
+    "pins": {
+      "type": "array",
+      "maxItems": 8,
+      "description": "User pins on this item. A pin is a person saying \"keep this\" and it outranks every automatic rule: a pinned item is never dropped for being a duplicate and never dropped for ranking below the queue, and the deduplication finding is recorded next to it instead of deleting it.",
+      "items": {
+        "$ref": "#/$defs/Pin"
+      }
+    },
+    "state": {
+      "$ref": "#/$defs/State"
+    },
+    "blocked_on": {
+      "type": "array",
+      "maxItems": 12,
+      "description": "The evidence needs that stop this proposal, each with the specific failure it carries. Present whenever the state is a `blocked_*`, and empty otherwise, so \"why can this not proceed\" is a list of named needs rather than one word. A need can be unobtainable and unauthorized at once, and both are recorded rather than collapsed.",
+      "items": {
+        "$ref": "#/$defs/Blockage"
+      }
+    },
+    "duplicate_of": {
+      "type": "string",
+      "pattern": "^[a-z0-9][a-z0-9._-]{2,79}$",
+      "description": "The open item this one restates, when a registered similarity channel fired. Present exactly when the state says so, and present on a pinned duplicate too: the finding is recorded, the pinned record is kept."
+    },
+    "similarity": {
+      "$ref": "#/$defs/Similarity"
+    }
+  },
+  "allOf": [
+    {
+      "description": "A blocked proposal names what blocks it. `blocked_on` is required exactly for the two `blocked_*` states, so \"why can this not proceed\" is a list of named needs rather than a word.",
+      "if": {
+        "properties": {
+          "state": {"properties": {"value": {"enum": ["blocked_missing_evidence", "blocked_missing_authority"]}}}
+        }
+      },
+      "then": {
+        "required": ["blocked_on"],
+        "properties": {"blocked_on": {"minItems": 1}}
+      },
+      "else": {
+        "properties": {"blocked_on": {"maxItems": 0}}
+      }
+    },
+    {
+      "description": "A duplicate names what it restates and carries the measurement. The finding without the address, or the address without the measurement, is a verdict nobody can argue with.",
+      "if": {
+        "properties": {"state": {"properties": {"value": {"const": "duplicate"}}}}
+      },
+      "then": {"required": ["duplicate_of", "similarity"]}
+    }
+  ],
+  "$defs": {
+    "Target": {
+      "title": "The claim revision this proposal is about",
+      "description": "A frontier item targets a real object revision, not a label. `revision` is the revision number the proposal was written against, so an answer that lands after the claim moved can be recognised as answering an older question rather than silently applied to the new one.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["notebook_id", "branch_id", "node_id", "revision", "claim"],
+      "properties": {
+        "notebook_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "UUID of the notebook. The frontier never proposes anything about material outside a notebook it was given."
+        },
+        "branch_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "UUID of the branch. A claim revision exists on a branch, and a proposal written on one branch is not about the other."
+        },
+        "node_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "UUID of the node carrying the claim."
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "The revision number the proposal was written against. Answers are matched to this, not to the node."
+        },
+        "claim": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 4000,
+          "description": "The claim as it reads at that revision. Carried so a reader can tell what changed without a second query, and so a revised claim is visible as a different question rather than the same one re-answered.",
+          "x-not-compared": "Carried for the reader. The similarity measure never reads it: two proposals about one revision are compared on their questions, because the shared target would make every pair look alike."
+        },
+        "epistemic_status": {
+          "enum": [
+            "verified_observation",
+            "sourced_report",
+            "inference",
+            "assumption",
+            "hypothesis",
+            "unknown"
+          ],
+          "description": "The claim's status at that revision, in the repository's own vocabulary (`axiom.domain.commands.EPISTEMIC`). A proposal about a `verified_observation` is asking to re-open a measured fact; one about a `hypothesis` is asking what would test it."
+        }
+      }
+    },
+    "Decision": {
+      "title": "The decision that could flip",
+      "description": "The whole point of a frontier item. `options` are the actions actually available; a decision with fewer than two is not a decision.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision_id", "statement", "options", "reversible"],
+      "properties": {
+        "decision_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{2,79}$",
+          "description": "Stable id for the decision, so two questions that could change the same decision are recognisable as competing for one answer."
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 12,
+          "maxLength": 400,
+          "description": "The decision in one sentence, phrased as a choice somebody has to make."
+        },
+        "options": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 6,
+          "description": "The actions on the table, each with the outcome that would select it. An option with no selecting outcome cannot be chosen on evidence.",
+          "items": {
+            "$ref": "#/$defs/DecisionOption"
+          }
+        },
+        "reversible": {
+          "type": "boolean",
+          "description": "Whether the decision can be undone cheaply. Recorded because an irreversible decision is worth more evidence before it is taken, and that is a different effort budget."
+        }
+      }
+    },
+    "DecisionOption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["option_id", "action"],
+      "properties": {
+        "option_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$"
+        },
+        "action": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 240,
+          "description": "What would be done. Concrete enough that two options cannot be confused for one another."
+        }
+      }
+    },
+    "RivalOutcome": {
+      "title": "One side of the fork",
+      "description": "\"If we learn X, we do A.\" A rival needs an observation that would produce it and the option it selects. Two rivals selecting the same option are one rival written twice.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["outcome_id", "if_learned", "then_option", "observation"],
+      "properties": {
+        "outcome_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$"
+        },
+        "if_learned": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 400,
+          "description": "The finding that would settle it, stated as a claim the evidence could establish."
+        },
+        "then_option": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$",
+          "description": "The `option_id` this finding selects. Must name an option the decision actually offers."
+        },
+        "observation": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 400,
+          "description": "What we would have to observe to learn `if_learned`. Two rivals that predict the same observation cannot be separated by any evidence, which is the `no_learning_value` rejection: the question would cost effort and change nothing."
+        }
+      }
+    },
+    "Prerequisite": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["statement", "satisfied"],
+      "properties": {
+        "statement": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 240
+        },
+        "satisfied": {
+          "type": "boolean",
+          "description": "False means the item is recorded and visibly not startable. Never a reason to drop it: a question that cannot start yet is exactly the kind a reader needs to see before the material arrives."
+        },
+        "ref": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Where the prerequisite is evidenced, when it is."
+        }
+      }
+    },
+    "EvidenceNeed": {
+      "title": "One piece of evidence, and whether it can be had",
+      "description": "The two failures this ticket keeps apart. `obtainable` is about the world: does this evidence exist and can it be got? `authority` is about permission: may we get it? A need can be obtainable and unauthorized, or authorized and unobtainable, and both are visible states rather than one `blocked` flag.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["need_id", "kind", "statement", "source", "obtainable", "authority"],
+      "properties": {
+        "need_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$"
+        },
+        "kind": {
+          "enum": ["passage", "record", "status", "rival", "discriminator", "authority"],
+          "description": "The shape of material this evidence is. Checked against the operator's declared `evidence_required`, so a proposal from an operator that needs a rival cannot be admitted with only a record: the operator's registration is what the proposal is held to, not the proposer's taste."
+        },
+        "statement": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 400,
+          "description": "The evidence itself, named specifically enough that a reader knows what document or record would discharge it."
+        },
+        "source": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 240,
+          "description": "The feasible place it would come from. `feasible` is the ticket's word: a source that does not exist is not a source, and an evidence need without one is a wish."
+        },
+        "obtainable": {
+          "enum": ["yes", "no", "unknown"],
+          "description": "Whether the evidence can actually be got. `unknown` is a distinct answer from `no`: it names a question to ask, while `no` names a dead end that only a different question can route around."
+        },
+        "authority": {
+          "enum": ["held", "missing", "unknown"],
+          "description": "Whether permission to obtain it exists, independent of whether it can be got. `missing` is the state a proposal blocked on authority carries, and it stays visible in the queue rather than being dropped."
+        },
+        "authority_ref": {
+          "type": "string",
+          "maxLength": 240,
+          "description": "Who holds the authority, or the record that would grant it. Present when `authority` is `held` or when a specific denial is known."
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 400,
+          "description": "Free text for the reader. Never the only place a failure is recorded: `obtainable` and `authority` are the machine-read fields, and a test asserts the note does not stand in for them."
+        }
+      }
+    },
+    "Effort": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["estimate_hours", "basis", "cheapest_first_step"],
+      "properties": {
+        "estimate_hours": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 400,
+          "description": "Rough hours to answer, recorded as a number so two proposals can be compared without a meeting."
+        },
+        "basis": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 240,
+          "description": "What the estimate is built from. An estimate with no basis is a number somebody liked."
+        },
+        "cheapest_first_step": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 240,
+          "description": "The smallest action that would already teach something. Every proposal carries one, because a question whose only first step costs the whole estimate is a question that will not be started."
+        }
+      }
+    },
+    "Pin": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target_kind", "target_id", "pinned_by", "reason"],
+      "properties": {
+        "target_kind": {
+          "enum": ["frontier", "node"],
+          "description": "`frontier` keeps this question in the queue. `node` holds a node's revision fixed, and a proposal whose decision could change that node is refused: a person who pinned a node has said the claim is not on the table."
+        },
+        "target_id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "pinned_by": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Who pinned it. A pin with no name is an automatic rule wearing a person's authority."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240
+        }
+      }
+    },
+    "State": {
+      "title": "Where the proposal stands",
+      "description": "A closed set, and the queue filters on it. `rejected_*` is a decision, not a ranking: a question that changes no decision and teaches nothing is out of the active queue with a named reason, not sorted to the bottom of it.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value", "reason"],
+      "properties": {
+        "value": {
+          "enum": [
+            "active",
+            "blocked_missing_evidence",
+            "blocked_missing_authority",
+            "rejected_no_decision_value",
+            "rejected_no_learning_value",
+            "duplicate"
+          ],
+          "description": "`active` is the only state the active queue carries. The two `blocked_*` states are visible and recorded. The three rejection states are terminal for this proposal."
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 400,
+          "description": "Why the state holds, in the reader's language. Typed code in `value`, prose here; a test asserts the prose never contradicts the code."
+        }
+      }
+    },
+    "Blockage": {
+      "title": "One named reason a proposal cannot proceed",
+      "description": "Evidence you cannot get and evidence you are not permitted to get are different failures with different remedies, so each is its own field on the same need rather than one `blocked` flag. Both can hold at once: a portal export that does not exist AND that we would need client consent to pull.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["need_id", "failure", "detail"],
+      "properties": {
+        "need_id": {
+          "type": "string",
+          "pattern": "^[a-z0-9][a-z0-9._-]{0,39}$",
+          "description": "The `need_id` this blockage refers to, so the queue can point at the exact need rather than the whole item."
+        },
+        "failure": {
+          "enum": ["evidence_unobtainable", "evidence_unverified", "authority_missing", "authority_unknown"],
+          "description": "`evidence_unobtainable` is the world refusing; `authority_missing` is permission refusing; the two `unknown` variants are questions to ask rather than dead ends, and they are still not `active`."
+        },
+        "detail": {
+          "type": "string",
+          "minLength": 8,
+          "maxLength": 400
+        }
+      }
+    },
+    "Similarity": {
+      "title": "What the duplicate measure saw",
+      "description": "Attached to a duplicate finding so a reader can argue with the measurement rather than with a verdict. Every firing channel names itself in `because`, the same shape M5.1 registered for case duplicates.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["word_containment", "concept_containment", "shared_concepts", "shingle_jaccard", "duplicate", "because"],
+      "properties": {
+        "word_containment": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "concept_containment": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "shared_concepts": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "shingle_jaccard": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 1
+        },
+        "duplicate": {
+          "type": "boolean"
+        },
+        "because": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400
+        }
+      }
+    }
+  }
+}

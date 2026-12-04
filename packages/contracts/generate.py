@@ -26,6 +26,7 @@ OPENAPI = HERE / "openapi.json"
 SOURCE_SCHEMA = HERE / "source.schema.json"
 EVIDENCE_SCHEMA = HERE / "evidence-link.schema.json"
 RETRIEVAL_SCHEMA = HERE / "retrieval-result.schema.json"
+FRONTIER_SCHEMA = HERE / "frontier-item.schema.json"
 REASONING_SCHEMA = ROOT / "evals" / "reasoning" / "case.schema.json"
 EXAMPLES = HERE / "examples"
 TS_OUT = ROOT / "apps" / "web" / "src" / "api" / "generated.ts"
@@ -361,6 +362,93 @@ def check_reasoning_schema() -> list[str]:
     return drift
 
 
+def check_frontier_schema() -> list[str]:
+    """The frontier-item contract, checked for the rot a schema silently acquires.
+
+    Same shape as the other checks, plus the four properties that make a frontier
+    item a frontier item rather than a topic with fields:
+
+    * **a target revision, not a label** — `Target` requires `node_id` and a
+      `revision >= 1`, so a proposal cannot be about "the claim" in general;
+    * **rival outcomes that can flip something** — `Decision.options` carries at
+      least two, and the top-level `rival_outcomes` at least two, because the
+      frontier rejects a fork whose rivals all select one action;
+    * **evidence and authority as separate fields** — `EvidenceNeed` requires
+      `obtainable` and `authority` as two enums, which is what keeps "cannot get"
+      and "not permitted" from collapsing into one `blocked` flag;
+    * **a typed state and a reason** — `State` requires both, so a proposal out of
+      the queue always says why.
+
+    The live behaviour is proven against the Accounting fixture in
+    `tests/acceptance/test_m5_2.py`; this runs without a database and without
+    importing the service, so the contract can be checked on its own.
+    """
+    if not FRONTIER_SCHEMA.exists():
+        return [f"{FRONTIER_SCHEMA.name} (missing)"]
+    try:
+        schema = json.loads(FRONTIER_SCHEMA.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"{FRONTIER_SCHEMA.name} (invalid JSON: {exc.msg})"]
+    drift: list[str] = []
+    defs = schema.get("$defs") or {}
+    for name, definition in defs.items():
+        for ref in _refs(definition):
+            if ref not in defs:
+                drift.append(f"{FRONTIER_SCHEMA.name} ($defs.{name} -> {ref})")
+    for ref in _refs(schema.get("properties") or {}):
+        if ref not in defs:
+            drift.append(f"{FRONTIER_SCHEMA.name} (properties -> {ref})")
+
+    required = {
+        "schema_version", "frontier_id", "question", "operator_id", "target",
+        "objective", "decision", "rival_outcomes", "prerequisites",
+        "evidence_needs", "effort", "reopen_condition", "pins", "state",
+    }
+    if not required <= set(schema.get("required") or []):
+        drift.append(f"{FRONTIER_SCHEMA.name} (document shape)")
+
+    target = defs.get("Target") or {}
+    if not {"node_id", "revision"} <= set(target.get("required") or []):
+        drift.append(f"{FRONTIER_SCHEMA.name} (Target has no node revision)")
+    revision = (target.get("properties") or {}).get("revision") or {}
+    if revision.get("type") != "integer" or revision.get("minimum") != 1:
+        drift.append(f"{FRONTIER_SCHEMA.name} (Target.revision is not >= 1)")
+
+    decision = defs.get("Decision") or {}
+    options = (decision.get("properties") or {}).get("options") or {}
+    if options.get("minItems") != 2:
+        drift.append(f"{FRONTIER_SCHEMA.name} (Decision.options allows fewer than 2)")
+    rivals = (schema.get("properties") or {}).get("rival_outcomes") or {}
+    if rivals.get("minItems") != 2:
+        drift.append(f"{FRONTIER_SCHEMA.name} (rival_outcomes allows fewer than 2)")
+
+    need = defs.get("EvidenceNeed") or {}
+    need_props = need.get("properties") or {}
+    for field_name in ("obtainable", "authority"):
+        if field_name not in (need.get("required") or []):
+            drift.append(
+                f"{FRONTIER_SCHEMA.name} (EvidenceNeed does not require {field_name})")
+    if need_props.get("obtainable", {}).get("enum") != ["yes", "no", "unknown"]:
+        drift.append(f"{FRONTIER_SCHEMA.name} (obtainable enum)")
+    if need_props.get("authority", {}).get("enum") != ["held", "missing", "unknown"]:
+        drift.append(f"{FRONTIER_SCHEMA.name} (authority enum)")
+
+    state = defs.get("State") or {}
+    state_props = state.get("properties") or {}
+    if sorted(state_props.get("value", {}).get("enum") or []) != sorted([
+        "active", "blocked_missing_authority", "blocked_missing_evidence",
+        "duplicate", "rejected_no_decision_value", "rejected_no_learning_value",
+    ]):
+        drift.append(f"{FRONTIER_SCHEMA.name} (State enum)")
+    if "reason" not in (state.get("required") or []):
+        drift.append(f"{FRONTIER_SCHEMA.name} (State does not require a reason)")
+
+    operator = (schema.get("properties") or {}).get("operator_id") or {}
+    if operator.get("enum") != ["decompose", "challenge", "compare"]:
+        drift.append(f"{FRONTIER_SCHEMA.name} (operator_id enum)")
+    return drift
+
+
 def check_retrieval_schema() -> list[str]:
     """The retrieval contract, checked for the rot a schema silently acquires.
 
@@ -419,6 +507,7 @@ def main(argv: list[str] | None = None) -> int:
     drift: list[str] = (list(check_source_schema())
                         + list(check_evidence_schema())
                         + list(check_retrieval_schema())
+                        + list(check_frontier_schema())
                         + list(check_reasoning_schema()))
 
     types = emit_types(contract)

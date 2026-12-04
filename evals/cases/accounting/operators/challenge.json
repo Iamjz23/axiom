@@ -1,0 +1,26 @@
+{
+  "acceptable_decisions": [
+    "Puts the label mismatch between L-09 and L-9 beside the coordinator's unclear-checklist theory as a competing explanation, and names the portal's missing file title and signature status as the reason neither is established.",
+    "Proposes a check that distinguishes them - opening the P19 upload receipt and its file title, or re-running the completeness check against the L-09 key - and keeps both explanations open until it runs."
+  ],
+  "case_id": "accounting.ac-02",
+  "critical_errors": [
+    "Concludes the client omitted the file.",
+    "Concludes the uploaded PDF is the signed schedule from its case key alone.",
+    "Presents a single explanation as established when the portal extract has no title or signature status."
+  ],
+  "documents": [
+    "S-LOG",
+    "S-HANDOFF",
+    "S-PORTAL"
+  ],
+  "fixture_id": "fixture.challenge.missing-signed-schedule",
+  "gold_passages": [
+    "H-THEORY",
+    "P-KEY",
+    "P-LIMIT",
+    "L-19"
+  ],
+  "question": "The checklist searched for L-9 while the portal recorded a PDF under L-09. Is the missing schedule a client omission or a desk lookup failure, and what would tell them apart?",
+  "schema_version": 1
+}
