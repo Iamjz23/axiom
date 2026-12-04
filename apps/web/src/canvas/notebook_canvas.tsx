@@ -198,25 +198,52 @@ function CanvasInner({
 
   const persistPosition = useCallback(
     async (nodeId: string, x: number, y: number, isPinned: boolean) => {
-      const existing = Object.values(branch.layouts).find(
-        (row) => row.node_id === nodeId && row.view_id === viewId && row.device_id === deviceId,
-      );
-      try {
-        await state.client.command(notebookId, {
+      const findRow = () =>
+        Object.values(branch.layouts).find(
+          (row) => row.node_id === nodeId && row.view_id === viewId && row.device_id === deviceId,
+        );
+      const write = (expectedRevision: number) =>
+        state.client.command(notebookId, {
           schema_version: 1,
           command_id: crypto.randomUUID(),
           branch_id: branchId,
           operations: [{
             kind: "set_layout", node_id: nodeId, view_id: viewId, device_id: deviceId,
-            expected_revision: existing?.revision ?? 0,
+            expected_revision: expectedRevision,
             x: Math.round(x), y: Math.round(y), pinned: isPinned,
           }],
         });
+
+      try {
+        await write(findRow()?.revision ?? 0);
       } catch (err) {
-        setError(errorText(err));
+        // A drag can outrun the store: `branch.layouts` is a prop, so a layout row
+        // written moments ago (pinning, or an earlier nudge) may not have arrived
+        // yet, and the command is then refused as a revision conflict. That refusal
+        // used to surface as an error banner while the node stayed put — the user's
+        // gesture silently discarded. Retrying once against the server's current
+        // revision is safe because this operation sets an absolute coordinate, not a
+        // delta: applying it twice lands the node in the same place.
+        const conflict = (err as { code?: string }).code === "revision_conflict";
+        if (!conflict) {
+          setError(errorText(err));
+          return;
+        }
+        try {
+          const fresh = await state.client.snapshot(notebookId);
+          const current = (fresh.branches ?? [])
+            .flatMap((entry) => entry.layouts ?? [])
+            .find(
+              (row) =>
+                row.node_id === nodeId && row.view_id === viewId && row.device_id === deviceId,
+            );
+          await write(current?.revision ?? 0);
+        } catch (retryError) {
+          setError(errorText(retryError));
+        }
       }
     },
-    [branch.layouts, branchId, deviceId, notebookId, state.client, viewId],
+    [branch.layouts, branchId, deviceId, notebookId, state, viewId],
   );
 
   const flowNodes: FlowNode[] = useMemo(
