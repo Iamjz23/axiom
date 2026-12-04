@@ -1,0 +1,36 @@
+{
+  "fixture_count": 15,
+  "fixture_ids": [
+    "assisted-only",
+    "care-access",
+    "compatible-small-jobs",
+    "consignment-cash",
+    "consulting-credit",
+    "cross-chain-invoice",
+    "food-opportunity-cost",
+    "hidden-stockout",
+    "interview-funnel",
+    "inventory-switch",
+    "migration",
+    "sales-vs-earnings",
+    "service-slot",
+    "site-rework",
+    "use-tail"
+  ],
+  "fixtures_digest": "sha256:bbe3e2e529cad9c18998a9ebea5551919b86eb03880307ea782307987dc1f033",
+  "fixtures_path": "evals/library/development_inputs.json",
+  "fixtures_sha256": "sha256:3906186e79a45cd808a44f0fb6aca2913eaabb1b5cd6f8dee4268a2263868960",
+  "namespace": "axiom.dev_eval.fixture",
+  "notes": [
+    "Inputs only. The development scoring keys are not in this repository and were never read by the import.",
+    "No fixture reference is addressable from the runtime library namespace; the two stores share no prefix."
+  ],
+  "paired_library": {
+    "seed_digest": "sha256:c435f449700cd7a2b448c1aed764a766cfa32fe8d59898e212fa49d0b2f16578",
+    "withheld_path": "evals/library/withheld.json",
+    "withheld_sha256": "sha256:3f0d7811f0a0d1b9709ecc51fd541472727d16b0a32d4d4754fe07b5ee38b474"
+  },
+  "records_digest": "sha256:7f119b10dba4790eb7fabd8c48388e61bef7aac990da1a184a5da39194b51d69",
+  "runtime_visible": false,
+  "schema_version": 1
+}

@@ -98,7 +98,52 @@ above come from `seed/manifest.json`, `seed/reference_cards.json` and
 | M4.2 | done — six-format import with exact offsets, migration-free (schema was already sufficient) |
 | M4.3 | done — grounding, lineage/mirror detection, observation kind, protection; migration is `007` |
 | M4.4 | done — scoped lexical + bounded graph retrieval; migration is `008` (access paths only) |
-| M4.5–M4.7 | not started |
+| M4.5 | done — namespaced library import, five-dimension transfer gate, migration-free |
+| M4.6–M4.7 | not started |
+
+## M4.5 established facts (checked while building)
+
+The library needed no new table: it is a build artefact, not runtime state. A precedent is
+read from `data/library/reference_only/corpus.json`, and its identity is a reference derived
+from the card's own id, so reimporting cannot renumber a citation. `--check` regenerates the
+four artefacts in memory and compares bytes; it is the equivalent of a migration check for a
+file that is committed rather than applied.
+
+**`data/library/` is created by this ticket**, as the feasibility note above said it would be.
+It holds the seed verbatim (`seed/reference_cards.json`, CRLF, pinned by `SUPPLIED_SHA256`),
+the generated `reference_only/corpus.json` and the versioned `manifest.json`. The evaluation
+half lives in `evals/library/`: the 15 `{id, input}` fixtures copied byte-for-byte, the
+paired `dev_manifest.json`, and `withheld.json`.
+
+**The provenance finding, recorded rather than hidden.** `seed/manifest.json` declares
+`original_sha256 = c70d6f75…` for the upstream `AXIOM Research Library.json`. The shipped
+seed hashes to `cc2ff9fd…` in its original CRLF form, and no serialisation of the parsed
+document — 60+ swept: LF/CRLF, BOM, indent 0–9/None, six separator styles, `ensure_ascii`,
+`sort_keys`, four Unicode normalisations, trailing-newline variants — reproduces the declared
+value. The seed is a re-serialisation of the upstream original, so the declared digest
+describes a file this repository does not hold. The import therefore pins what it actually
+consumed (`supplied_sha256`), records the LF form for a checkout-invariant check, records
+the canonical document digest, and carries `declared_original_verified: false` with a note
+saying why. Asserting the supplier's identity would have been a lie in a manifest whose whole
+purpose is to be checkable.
+
+**What the runtime corpus may carry** is a policy, not a filter: `RUNTIME_KEYS` lists every
+key a record may hold, records are built key by key from that list, and the seed is validated
+against a per-family `allowed` set so an unknown field fails the import instead of flowing
+through. The withheld material (mechanism, transfer conditions, probe, stop rule, workflow,
+entry point, collection, decision practice text, countercase diagnostic and challenged
+models, field-study application and limit, benchmark use) is written to
+`evals/library/withheld.json` under `axiom.eval.withheld` — kept, not dropped, because a
+reviewer has to be able to see what was hidden in order to judge whether hiding it was right.
+
+**The transfer check is a refusing check.** `reasoning/transfer.py` requires target evidence
+for payer, costs, rights, risk and capacity, refuses an `asserted` item as evidence, refuses a
+library-origin item outright (`library_is_not_target_evidence`), and names the missing
+dimension with the question that would settle it. The conclusion is the *weakest* of the five
+dimensions measured on `domain/commands.py`'s own `EPISTEMIC` order, and a claim's status is
+`min(claim, that ceiling)` — the precedent is not an operand, so `min` cannot be talked into
+an elevation. Control rights are anchored to a verbatim quote of the precedent's own
+`source_observation`, and a test fails if the quote stops occurring.
 
 ## M4.4 established facts (checked before building)
 

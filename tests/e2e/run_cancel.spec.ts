@@ -42,13 +42,17 @@ test("a run can be cancelled from the interface, and reopening keeps the termina
   await expect(page.locator(".banner.danger")).toHaveCount(0);
 
   // The run must settle, and must never stay running.
+  // Wait for a TERMINAL state, not merely "not running": `queued` is also not
+  // "running", so polling for the negation returned while the worker had not yet
+  // picked the run up, and the assertion below then failed on a healthy queue.
+  // The run is only interesting once it has settled.
   await expect
     .poll(async () => {
       const snapshot = await snap(page, id);
       const run = snapshot.runs[0];
       return run ? run.state : "none";
     }, { timeout: 30_000 })
-    .not.toBe("running");
+    .toMatch(/^(cancelled|completed|failed)$/);
 
   const first = await snap(page, id);
   const run = first.runs[0]!;

@@ -1,0 +1,664 @@
+{
+  "count": 52,
+  "fields_by_family": {
+    "business_model": [
+      "proposed_mechanism",
+      "transfer_conditions",
+      "field_test",
+      "reject_if",
+      "workflow",
+      "entry_point",
+      "collection"
+    ],
+    "countercase": [
+      "challenged_models",
+      "diagnostic",
+      "field_test"
+    ],
+    "decision_practice": [
+      "documented_example",
+      "decision_question",
+      "field_action",
+      "limit"
+    ],
+    "field_study": [
+      "application",
+      "limit"
+    ],
+    "industry_benchmark": [
+      "use"
+    ]
+  },
+  "namespace": "axiom.eval.withheld",
+  "records": [
+    {
+      "card_id": "access-membership",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/access-membership",
+      "withheld": {
+        "field_test": "Price the buyer’s actual basket against substitutes. Test a paid renewal offer after real usage, with high- and low-frequency customers reported separately.",
+        "proposed_mechanism": "The member pays for access and still buys the goods. Frequent purchases can make the fee worthwhile while a concentrated assortment can support purchasing and inventory efficiency.",
+        "reject_if": "No reachable cohort both values renewal and covers benefit, service and acquisition costs through its fee and incremental transaction margin. Check a smaller frequent-buyer segment before closing the option.",
+        "transfer_conditions": "Members must recover the fee through credible savings or service value. Keep fee revenue, transaction margin, renewal and fulfillment cost separate."
+      }
+    },
+    {
+      "card_id": "asset-carriage",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/asset-carriage",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Improve dock appointment coordination, wait-time evidence or matching of compatible return loads with the carrier.",
+        "field_test": "Model the whole vehicle day and next position using loaded and empty miles, actual waits and collectible charges.",
+        "proposed_mechanism": "The customer or broker pays the carrier. Vehicle time, fuel, maintenance, driver cost and unloaded return miles determine the economics.",
+        "reject_if": "The lane works only with an unconfirmed backhaul or uncollectible wait charges.",
+        "transfer_conditions": "A load can look profitable per loaded mile but use the whole day and return empty. A published detention charge may never be collected.",
+        "workflow": "Accept lane → position vehicle → load and wait → haul → unload → document delivery and charges → find next load."
+      }
+    },
+    {
+      "card_id": "assurance-subscription",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/assurance-subscription",
+      "withheld": {
+        "field_test": "Offer a bounded paid support pilot. Log incident arrival rates, minutes per case, severity, uncovered hours and the cost of keeping expertise available.",
+        "proposed_mechanism": "A buyer with an existing tool can pay for a maintained configuration, a dependable escalation path or responsibility for compatibility.",
+        "reject_if": "Buyers only want occasional setup, or a small number of incidents consumes the margin across the whole cohort.",
+        "transfer_conditions": "The buyer must value ongoing accountability. Define supported versions, response hours, exclusions and the owner of difficult cases."
+      }
+    },
+    {
+      "card_id": "buyout-resale",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/buyout-resale",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Specialize sourcing or sorting by category and track each purchase cohort until disposal.",
+        "field_test": "Compare collected resale proceeds, markdowns, unsold cost and labor against a consignment offer for the same quality mix.",
+        "proposed_mechanism": "The store commits cash before resale and keeps the realized selling price. It carries slow-moving stock and markdown exposure.",
+        "reject_if": "The apparent profit disappears once unsold stock and elapsed holding time are included.",
+        "transfer_conditions": "Low-price items can be expensive to inspect and sort. Margin on sold items hides the cost of the ones still on the rack.",
+        "workflow": "Inspect → offer buyout → pay seller → price and display → mark down or dispose → collect."
+      }
+    },
+    {
+      "card_id": "community-design",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/community-design",
+      "withheld": {
+        "field_test": "Collect an independently selected cohort’s priced reservations, track acquisition source and compare reservations with units needed to cover setup and returns.",
+        "proposed_mechanism": "Let potential users propose and curate concepts while the operator retains feasibility, rights, production and pricing decisions.",
+        "reject_if": "Votes concentrate in a creator’s audience but paid commitments fall below a feasible production run.",
+        "transfer_conditions": "The community must represent a reachable buyer group. Participants need clear terms and the business needs a further test at the real price."
+      }
+    },
+    {
+      "card_id": "contingent-recruitment",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/contingent-recruitment",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Specialize in one job family and qualify the hiring manager’s brief before sourcing. An exclusive paid search may fit unusually difficult roles.",
+        "field_test": "Compare vacancies opened, offers accepted, paid fees, replacement hours and days to collection by client.",
+        "proposed_mechanism": "The hiring company pays for the defined placement event. The recruiter funds unsuccessful searches and any covered replacement work.",
+        "reject_if": "The employer will not commit a decision maker or realistic vacancy, or unfilled assignments erase contribution.",
+        "transfer_conditions": "A difficult vacancy can be a poor assignment if the employer has no hiring authority, uses many recruiters or cannot agree on pay.",
+        "workflow": "Take job brief → source → screen → shortlist → facilitate offer → collect or handle replacement."
+      }
+    },
+    {
+      "card_id": "cost-plus-work",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/cost-plus-work",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Provide job-cost reconciliation and weekly owner budget updates for a small contractor with authorized access.",
+        "field_test": "Rebuild one progress invoice from timecards, receipts and approvals; price the reconciliation time and check disputed amounts.",
+        "proposed_mechanism": "The owner reimburses eligible cost plus the agreed fee. Disallowed charges, caps and cash advances depend on the contract.",
+        "reject_if": "Controls are unverifiable or the client needs a hard total price the provider cannot safely offer.",
+        "transfer_conditions": "Poor documentation and an unclear budget can turn a technically profitable job into a dispute. The owner needs visibility before costs accumulate.",
+        "workflow": "Agree eligible costs and fee → authorize work → capture invoices and time → reconcile → bill → review variances."
+      }
+    },
+    {
+      "card_id": "diagnostic-visit",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/diagnostic-visit",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Offer model-number intake or appointment preparation to a qualified shop. Keep diagnosis, regulated work and repair approval with the appropriate people.",
+        "field_test": "Follow ten requests through phone resolution, paid diagnosis, approval, return visits and refunds.",
+        "proposed_mechanism": "The customer buys a professional assessment. Model diagnostic fees and the incremental approved repair separately; check whether the fee is credited.",
+        "reject_if": "The intake adds work without raising first-visit completion or lowering total paid time.",
+        "transfer_conditions": "Long trips, missing model information and parts uncertainty can make a small job unattractive even when the buyer is willing to pay.",
+        "workflow": "Take symptom and model → triage → attend when needed → diagnose → quote → buyer approves, defers or replaces."
+      }
+    },
+    {
+      "card_id": "discovery-project",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/discovery-project",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Package a one-workflow diagnosis with a named decision, data prerequisites, acceptance criteria and revision limit.",
+        "field_test": "Count delivery and revision hours on a trial; ask whether the client would pay if a different firm implemented it.",
+        "proposed_mechanism": "The client pays for a defined deliverable. The consultant carries revision and estimation risk. A later fee credit reduces what remains collectible.",
+        "reject_if": "No buyer owns the decision or the work only pays when an uncertain follow-on sale is assumed.",
+        "transfer_conditions": "Some prospects want free presales. Others will pay for an independent decision but cannot supply data or secure sign-off.",
+        "workflow": "Scope decision → collect client inputs → interview → map current state → deliver roadmap → accept → decide on implementation."
+      }
+    },
+    {
+      "card_id": "embedded-supply",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/embedded-supply",
+      "withheld": {
+        "field_test": "Collect use by item and week at one site. Compare incremental margin with a staffed or scheduled visit, including working capital, shrinkage and lost branch contribution.",
+        "proposed_mechanism": "A supplier can earn on repeated replenishment while reducing the customer’s ordering work. Site labor, stock and replenishment trips become part of delivery.",
+        "reject_if": "An ordinary branch route matches service at lower incremental cost, or the apparent gain is a transfer of existing sales.",
+        "transfer_conditions": "Repeat consumption must be dense enough per site. Determine inventory ownership, replenishment rights and which sales the supplier would already have earned."
+      }
+    },
+    {
+      "card_id": "equipment-hire",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/equipment-hire",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Provide delivery coordination or turnaround scheduling for a small rental yard before buying equipment.",
+        "field_test": "Count paid rental days, unavailable repair days, idle serviceable days, transport and actual damage recoveries.",
+        "proposed_mechanism": "The renter pays for use over time. The owner finances the asset and carries idle days, turnaround work and residual value exposure under the terms.",
+        "reject_if": "Cash and maintenance needs exceed what realistic paid utilization supports.",
+        "transfer_conditions": "A nominally busy unit can spend days unavailable between rentals. Short hires can cost as much handling as longer ones.",
+        "workflow": "Book → inspect and release → customer uses → return and inspect → clean or repair → available again."
+      }
+    },
+    {
+      "card_id": "event-catering",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/event-catering",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Test a drop-off menu or pooled office lunch window with clear minimums, delivery radius and handoff owner.",
+        "field_test": "Compare full-event contribution including sales, kitchen, transport, setup and cleanup against a realistic counter-service baseline.",
+        "proposed_mechanism": "The organizer pays for the agreed event. A guaranteed count protects committed purchases and staffing, but late changes, waste and setup still cost money.",
+        "reject_if": "A discount fills a date that could earn more elsewhere, or the host cannot commit the minimum.",
+        "transfer_conditions": "Small events can require a vehicle, setup and cleanup crew comparable to a larger event. A high per-head quote may be rational.",
+        "workflow": "Quote event → reserve date → confirm deposit and guest count → buy and prepare → transport, serve and clear → settle."
+      }
+    },
+    {
+      "card_id": "farm-share",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/farm-share",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Coordinate a neighborhood pickup point or a limited paid subscription for an established farm with explicit packing and handoff terms.",
+        "field_test": "Track paid shares, boxes collected, substitutions, packing and travel costs, refunds and renewals by pickup site.",
+        "proposed_mechanism": "Households commit to a share. Advance cash helps fund production while creating future fulfillment obligations.",
+        "reject_if": "Preseason cash masks losses over the full season or customers cannot use the pickup window.",
+        "transfer_conditions": "Small, scattered households can cost more per stop than a pickup group. Weather, substitutions and holidays affect the value members receive.",
+        "workflow": "Sell share → plan production → harvest and pack → arrange pickup → handle swaps, missed shares and renewals."
+      }
+    },
+    {
+      "card_id": "fixed-renovation",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/fixed-renovation",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Prepare a small repeatable scope or estimate pack for a contractor; let the contractor set price and approve changes.",
+        "field_test": "Compare estimated and actual labor, committed purchases, approved extras, invoicing and cash dates on comparable jobs.",
+        "proposed_mechanism": "The owner pays for agreed scope. The contractor carries estimation and productivity exposure on that scope, subject to the actual contract.",
+        "reject_if": "The scope varies too much to price consistently or change approval arrives after the cost is incurred.",
+        "transfer_conditions": "Tiny renovations can require almost the same site visit, estimate and coordination as larger ones. Concealed conditions can invalidate an early price.",
+        "workflow": "Survey → estimate inclusions → sign → mobilize → complete milestones → approve changes → hand over."
+      }
+    },
+    {
+      "card_id": "freight-brokerage",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/freight-brokerage",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Manage exception tracking or proof-of-delivery reconciliation for an authorized broker; verify the scope needed before independently arranging freight.",
+        "field_test": "Trace each shipment from tender to final paid invoices, recording carrier cost, accessorial disputes, labor and cash timing.",
+        "proposed_mechanism": "The shipper pays under the brokerage agreement. When the broker buys capacity, the selling price less carrier cost is gross spread before service expense.",
+        "reject_if": "A positive quoted spread turns negative on delivered loads or the business cannot fund carrier payments.",
+        "transfer_conditions": "Thin lanes, failed pickups, escalation work and paying the carrier before the shipper pays can absorb the spread.",
+        "workflow": "Shipper tenders load → qualify carrier → agree rate and terms → track → collect proof of delivery → invoice and settle."
+      }
+    },
+    {
+      "card_id": "hourly-consulting",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/hourly-consulting",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Sell a capped block around one decision with a stop point, a named client owner and a short output.",
+        "field_test": "Divide collected fees by all hours spent winning and delivering the engagement; test the client’s use of the output.",
+        "proposed_mechanism": "The client pays for agreed time. The consultant still funds selling, context switching, preparation and unbilled corrections.",
+        "reject_if": "The fee only works if unpaid preparation or sales time is ignored.",
+        "transfer_conditions": "An owner may value expert help but resist an open-ended engagement. An apparent high hourly rate means little without workable utilization.",
+        "workflow": "Agree question and authority → authorize hours → investigate → present evidence → approve time → bill."
+      }
+    },
+    {
+      "card_id": "hvac-maintenance",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/hvac-maintenance",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Help a shop fill shoulder-season maintenance slots and maintain accurate equipment histories.",
+        "field_test": "Group members by equipment and renewal cohort. Replay visits and covered claims in a peak week including overtime.",
+        "proposed_mechanism": "Homeowners pay periodically. The operator owes visits, priority capacity or covered repairs as specified.",
+        "reject_if": "Promised response or coverage cannot be delivered at a viable cost in that week.",
+        "transfer_conditions": "Signups bring cash before all service is delivered. An extreme-weather week can concentrate requests while technicians are fully booked.",
+        "workflow": "Enroll eligible equipment → schedule seasonal visits → complete checklist → record results → sell approved extra work or honor coverage."
+      }
+    },
+    {
+      "card_id": "local-agent",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/local-agent",
+      "withheld": {
+        "field_test": "Track attempted, failed and completed handoffs by location and hour. Ask each partner for its cost of tying up resources and recovering from shortages.",
+        "proposed_mechanism": "An existing local business can deliver a last-mile service for compensation. The network operator gains reach while agents absorb staffing, working capital or replenishment burden.",
+        "reject_if": "Nominal coverage grows while completion rates stall, or the fee fails to pay the agent for replenishment and idle capacity.",
+        "transfer_conditions": "An authorized agent must be available, trained and resourced at the moment of demand. Use current local rules for any actual financial deployment."
+      }
+    },
+    {
+      "card_id": "local-franchise",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/local-franchise",
+      "withheld": {
+        "field_test": "Give a second operator the manual. Run the same unit of work without founder rescue, cost training and rework, then compare margins for both parties.",
+        "proposed_mechanism": "A central operator can earn for a repeatable method, brand or site while a local operator owns daily execution. Each party needs its own viable economics.",
+        "reject_if": "The local operator cannot earn an acceptable return after fees, or the method depends on one individual’s judgment that has not transferred.",
+        "transfer_conditions": "Training, quality checks, site control and the local operator’s discretionary decisions must be defined. Test the local operator’s capital and earnings after fees."
+      }
+    },
+    {
+      "card_id": "manufacturer-rep",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/manufacturer-rep",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Support a manufacturer in one overlooked territory or vertical with qualified accounts and structured follow-up. Obtain account-credit terms first.",
+        "field_test": "Trace won and lost quotes from one month through collection, returns, commission paid and hours spent.",
+        "proposed_mechanism": "The manufacturer pays the independent rep on the agreement’s eligible base. Account ownership, sales credit, returns and the payout date affect take-home earnings.",
+        "reject_if": "The earned commission, after reversals, cannot cover selling time and travel.",
+        "transfer_conditions": "Small accounts get skipped when travel and follow-up consume the likely commission. An employed salesperson’s base salary and the agency’s revenue belong in separate models.",
+        "workflow": "Qualify account → introduce product → quote → order → reconcile commission statement."
+      }
+    },
+    {
+      "card_id": "marketplace",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/marketplace",
+      "withheld": {
+        "field_test": "Manually match one local cohort. Measure confirmed and completed transactions divided by eligible requests, repeat usage, leakage, refunds and contribution after support.",
+        "proposed_mechanism": "A coordinator can earn transaction fees by matching buyers with available suppliers and making the exchange dependable. Disputes and refunds still create operating work.",
+        "reject_if": "Both sides join but transactions rarely clear, or the support and acquisition costs consume the fee.",
+        "transfer_conditions": "Buyer and supplier must overlap in the same location, time and service specification. After-service responsibility and the reason to stay on-platform must be clear."
+      }
+    },
+    {
+      "card_id": "monthly-close",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/monthly-close",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Own document collection and exception tracking for a bookkeeper. Price historical cleanup separately and agree when the client must respond.",
+        "field_test": "Compare clean and messy accounts on total reviewer hours, unresolved items, client response and on-time close.",
+        "proposed_mechanism": "The owner pays a recurring fee for an agreed service scope. Unrecorded cleanup, missing information and review time can consume it.",
+        "reject_if": "The fee depends on ignoring cleanup labor, or the client cannot provide records or access.",
+        "transfer_conditions": "Two clients with the same transaction count can generate very different work if one has missing receipts, multiple systems or a backlog.",
+        "workflow": "Onboard and clean opening records → receive statements → reconcile → resolve exceptions → deliver monthly close → renew."
+      }
+    },
+    {
+      "card_id": "pick-pack-service",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/pick-pack-service",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Offer a narrowly specified kitting or returns service for merchants whose exceptions a general warehouse declines.",
+        "field_test": "Replay a month of order lines, cartons and returns against two full quotes, including storage and support time.",
+        "proposed_mechanism": "The merchant pays for agreed handling and other fees. The warehouse supplies labor and space; inventory ownership follows the agreement.",
+        "reject_if": "Your landed cost or accuracy fails the merchant’s promise once all exceptions are priced.",
+        "transfer_conditions": "Headline price per order can exclude second items, materials, returns and dead storage. Complex small accounts use disproportionate onboarding time.",
+        "workflow": "Receive inventory → identify and store SKU → pick order → pack and label → hand to carrier → reconcile exceptions and returns."
+      }
+    },
+    {
+      "card_id": "recurring-cleaning",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/recurring-cleaning",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Offer a building-day route or scheduling service for existing crews; get resident consent and account for concierge time.",
+        "field_test": "Compare net receipts per total paid crew-hour on dense and dispersed routes, adjusted for house size and cancellations.",
+        "proposed_mechanism": "The resident pays by the booked visit or time. A repeat discount can work when the routine reduces acquisition, setup and idle travel.",
+        "reject_if": "Discounts and cancellations outweigh the measured travel and setup savings.",
+        "transfer_conditions": "A full calendar spread across town can earn less than a smaller cluster. Cancellations and keys that do not work can cost most of a slot.",
+        "workflow": "Qualify home → first clean → assign regular slot → travel → complete checklist → recover keys or access → reschedule."
+      }
+    },
+    {
+      "card_id": "restaurant-channel",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/restaurant-channel",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Help an owner cost channel-specific menu items and order windows, or improve order handoff and packaging.",
+        "field_test": "Compare matched dishes by channel and time of day using actual payouts, waste, remake and prep time.",
+        "proposed_mechanism": "The diner buys food. Channel fees, packaging, refunds and an occupied kitchen slot can change contribution on the same dish.",
+        "reject_if": "Volume rises but contribution per constrained kitchen hour or service quality falls.",
+        "transfer_conditions": "Off-peak orders can use spare capacity. At the rush, accepting another app order can delay or displace a more valuable counter sale.",
+        "workflow": "Receive counter or app order → schedule kitchen → prepare and pack → hand to guest or courier → reconcile payout/refund."
+      }
+    },
+    {
+      "card_id": "retail-consignment",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/retail-consignment",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Offer intake, photography or settlement help for a specific high-turn category.",
+        "field_test": "Follow an entire intake cohort, including rejects and unsold pieces. Measure shop earnings per handling hour and shelf-week.",
+        "proposed_mechanism": "The shopper pays at sale. The shop keeps its share and reconciles the consignor balance. Upfront inventory purchase is avoided.",
+        "reject_if": "Expected shop share cannot cover the space, handling and settlement workload.",
+        "transfer_conditions": "The owner can still lose money on staff time and shelf space for items that never sell. Items, dates and payouts must stay traceable.",
+        "workflow": "Screen items → tag owner and terms → display → mark down as agreed → sell and settle or resolve unsold item."
+      }
+    },
+    {
+      "card_id": "salon-chair",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/salon-chair",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Build a repeat clientele or pilot a permissible shorter commitment; compare a chair with the actual employment or commission offer.",
+        "field_test": "Count paid repeat appointments after realistic gaps; deduct supplies, rent, processing and nonservice hours.",
+        "proposed_mechanism": "The stylist earns client receipts and owes rent. The studio earns rent and provides the agreed space and facilities.",
+        "reject_if": "A plausible repeat-booking cohort cannot cover the fixed chair cost and the stylist’s target earnings.",
+        "transfer_conditions": "Moving from a commissioned salon to a chair changes who fills the calendar. Walk-ins and client lists are not automatically transferable.",
+        "workflow": "Rent space → attract or rebook clients → schedule → deliver appointment → collect → absorb no-shows and gaps."
+      }
+    },
+    {
+      "card_id": "shared-setup",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/shared-setup",
+      "withheld": {
+        "field_test": "Rebuild four weeks of rejected requests into compatible batches. Obtain a supplier quote and timed commitments from buyers in one batch.",
+        "proposed_mechanism": "Sell a place in a scheduled batch. The operator owns coordination, compatibility checks and the consequences of delaying the batch.",
+        "reject_if": "The best achievable batch loses money after sorting, rework and waiting, or rush buyers leave before the cutoff.",
+        "transfer_conditions": "One setup must genuinely serve multiple jobs. The customers must tolerate the same cutoff, quality conditions and allocation of scarce capacity."
+      }
+    },
+    {
+      "card_id": "temp-staffing",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/temp-staffing",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Start with one recurring shift type and a reliable backup roster or an approved staffing-operations role.",
+        "field_test": "Reconcile billable hours, paid hours, fill rate, payroll burden and collection dates over a full payroll cycle.",
+        "proposed_mechanism": "The client buys approved labor hours. The staffing firm bears recruitment and agreed employment costs and may need cash before the customer pays.",
+        "reject_if": "The client will not guarantee enough usable hours or the payroll cash gap exceeds available funding.",
+        "transfer_conditions": "A quoted hourly spread can vanish on short shifts through recruiting, absences and payroll burden. A placement fee has a different trigger.",
+        "workflow": "Qualify shift → recruit → assign → approve hours → pay worker → bill client → collect."
+      }
+    },
+    {
+      "card_id": "tiered-access",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/tiered-access",
+      "withheld": {
+        "field_test": "Build separate cohort margins including outreach, capital and staffing. Verify who can set prices and test whether the paid cohort still buys under the proposed mix.",
+        "proposed_mechanism": "A paying segment may support access for other customers when shared capacity, scheduling and prices sustain an explicit transfer.",
+        "reject_if": "The surplus disappears at realistic paying volume, policy prevents the transfer, or access increases by reducing service quality.",
+        "transfer_conditions": "The organization must have authority to set the relevant fees, a sufficiently large paying cohort and a service-quality measure for each group."
+      }
+    },
+    {
+      "card_id": "trade-callout",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/trade-callout",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Coordinate same-building appointments with the property manager. Let the qualified tradesperson own scope, work and sign-off.",
+        "field_test": "Time full shifts from departure to return; reconcile bookings to paid completions and callbacks.",
+        "proposed_mechanism": "The property owner pays for attendance and extra approved time or materials. The minimum helps support travel and scarce appointment slots.",
+        "reject_if": "The added stops displace better work or the manager cannot coordinate reliable access.",
+        "transfer_conditions": "A 15-minute task can consume a full slot. Low route density, inaccessible units and callbacks reduce completed jobs per paid day.",
+        "workflow": "Schedule → travel → access site → authorized work → record time and materials → invoice → callback if necessary."
+      }
+    },
+    {
+      "card_id": "trade-subcontract",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/trade-subcontract",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Manage readiness evidence, scheduling or closeout documents for one trade package; the trade retains technical authority.",
+        "field_test": "Inspect planned versus actual starts, lost crew days, signed acceptance and invoice-to-cash lag.",
+        "proposed_mechanism": "The general contractor pays the specialist under their agreement. The prime remains answerable to the owner under the example terms.",
+        "reject_if": "The upstream party cannot supply timely access or the specialist funds delays it cannot absorb.",
+        "transfer_conditions": "Late drawings, a blocked work area or a failed preceding trade can use up a paid crew day. Payment and correction responsibilities must be agreed.",
+        "workflow": "General contractor awards work → clear prerequisites → specialist delivers package → inspection → invoice → rectify defects."
+      }
+    },
+    {
+      "card_id": "usage-risk",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/usage-risk",
+      "withheld": {
+        "field_test": "Replay past events against contract terms and usage. Calculate margin under low usage and several expensive events in the same period, including cash timing.",
+        "proposed_mechanism": "A usage unit aligns payment with operation. The new provider carries the covered service obligations and has an incentive to prevent costly failures.",
+        "reject_if": "The provider cannot control major causes, verify usage or afford a plausible loss cluster. Try a narrower paid maintenance service.",
+        "transfer_conditions": "Usage must be observable, coverage bounded, and the provider able to influence reliability and finance adverse clusters."
+      }
+    },
+    {
+      "card_id": "wholesale-resale",
+      "family": "business_model",
+      "ref": "axiom.library.business_model/wholesale-resale",
+      "withheld": {
+        "collection": "everyday",
+        "entry_point": "Test a narrower starter assortment, pooled orders under supplier-approved terms or a lower-friction reorder service.",
+        "field_test": "Inspect SKU-level sell-through and full delivered margin on the first order and the reorder. Get actual credit terms.",
+        "proposed_mechanism": "The maker sells quantities at a wholesale price; the retail buyer funds inventory until sell-through. Credit shifts cash timing toward the retailer.",
+        "reject_if": "The buyer merely takes an opening promotion and cannot reorder at a profitable quantity.",
+        "transfer_conditions": "A small store can have strong demand for a few items but be unable to absorb the range, minimum or case quantity.",
+        "workflow": "Retailer chooses mix → supplier approves terms → pick case packs → ship and invoice → retailer sells units → reorder."
+      }
+    },
+    {
+      "card_id": "implicit-promise",
+      "family": "decision_practice",
+      "ref": "axiom.library.decision_practice/implicit-promise",
+      "withheld": {
+        "decision_question": "Who will hold us responsible for a failure, even though a partner signed the contract or collected the payment?",
+        "documented_example": "Grove describes Intel initially screening Pentium replacement requests by expected usage, then broadening replacement in December 1994 after the response from computer users and manufacturers.",
+        "field_action": "Ask the buyer, channel and frontline team separately where a complaint would go. Trace a real complaint and cost the remedy in both parties’ models.",
+        "limit": "Complaints expose a missed expectation. Their volume alone cannot estimate how broadly the expectation is shared."
+      }
+    },
+    {
+      "card_id": "manual-delivery",
+      "family": "decision_practice",
+      "ref": "axiom.library.decision_practice/manual-delivery",
+      "withheld": {
+        "decision_question": "Does the buyer reject the outcome, or the effort of using the proposed tool?",
+        "documented_example": "At Viaweb, some merchants declined to build their own online store but let the founders build it. Graham describes discovering missing features while doing that work.",
+        "field_action": "Offer the same outcome as assisted delivery and as self-service at stated terms. Log acceptance, minutes of hidden labor, exceptions and any later unaided use.",
+        "limit": "Acceptance of free founder labor gives weak evidence about market price or self-service adoption."
+      }
+    },
+    {
+      "card_id": "near-miss",
+      "family": "decision_practice",
+      "ref": "axiom.library.decision_practice/near-miss",
+      "withheld": {
+        "decision_question": "Which cases counted as successes only because someone intervened, the customer waited longer, or an expected failure happened not to cause harm?",
+        "documented_example": "In his Challenger Commission appendix, Feynman noted that prior flights had succeeded even though observed damage contradicted the design expectation.",
+        "field_action": "Sample completed cases as well as failures. Compare predicted with observed behavior, record rescues and reproduce the decision with the rescue labor priced in.",
+        "limit": "A near miss challenges the model. Estimating its frequency or severity requires a denominator and further evidence."
+      }
+    },
+    {
+      "card_id": "preserve-option",
+      "family": "decision_practice",
+      "ref": "axiom.library.decision_practice/preserve-option",
+      "withheld": {
+        "decision_question": "Which existing practice carries trust or identity, and could the affected person keep it during a change?",
+        "documented_example": "Hesselbein recounts introducing a new Girl Scouts emblem while promising members who wanted the traditional membership pin that they could continue to obtain it.",
+        "field_action": "Ask an incumbent user and a new user to walk both paths. Cost dual operation, track choice and errors, and agree who owns each version.",
+        "limit": "Parallel systems can produce conflicting records or unsustainable support. Preserve the valued function only where ownership and reconciliation work."
+      }
+    },
+    {
+      "card_id": "protect-capability",
+      "family": "decision_practice",
+      "ref": "axiom.library.decision_practice/protect-capability",
+      "withheld": {
+        "decision_question": "Which capability will the redesigned business need after the immediate cost problem is fixed?",
+        "documented_example": "In a 2005 speech, Mulcahy describes preserving research and development investment while Xerox was cutting expenses and trying to recover.",
+        "field_action": "Model two options side by side: keep limited capacity or remove it. Estimate time to rebuild, which customers depend on it, and who can verify its value.",
+        "limit": "This episode does not justify protecting every legacy budget. Look for a specific future demand signal and a viable way to fund the bridge."
+      }
+    },
+    {
+      "card_id": "reversible",
+      "family": "decision_practice",
+      "ref": "axiom.library.decision_practice/reversible",
+      "withheld": {
+        "decision_question": "Who can undo this action, what remains after reversal, and when would the owner first know it was wrong?",
+        "documented_example": "In the 2016 shareholder letter Bezos advocates lighter review of reversible choices and warns that compliance with a process can replace attention to its result.",
+        "field_action": "Run a shadow trial with an owner, expiry date, detection lag, cost ceiling and rollback rehearsal. Track completed customer outcomes beside process completion.",
+        "limit": "A screen can be reverted after a payment, customer commitment or privacy disclosure has already taken effect. Price those consequences separately."
+      }
+    },
+    {
+      "card_id": "small-field",
+      "family": "decision_practice",
+      "ref": "axiom.library.decision_practice/small-field",
+      "withheld": {
+        "decision_question": "Which narrow cohort naturally uses the entire workflow, from request and approval to delivery and payment?",
+        "documented_example": "Perkins explains that Fusion Books began with school yearbooks because the founders lacked resources to tackle all design. Schools could create yearbooks and receive printed copies.",
+        "field_action": "Pick one cohort and carry its last order through every handoff. Name one dependency specific to the niche and test that dependency in a second cohort before expanding.",
+        "limit": "A complete workflow in one niche can conceal seasonality, procurement or distribution advantages unique to that niche."
+      }
+    },
+    {
+      "card_id": "inventory-principal",
+      "family": "countercase",
+      "ref": "axiom.library.countercase/inventory-principal",
+      "withheld": {
+        "challenged_models": [
+          "marketplace",
+          "embedded-supply"
+        ],
+        "diagnostic": "A company that brokers a transaction changes its downside if it buys the asset, advances cash or guarantees a resale price.",
+        "field_test": "Replay offers using only information then available. Stress longer holding periods and common price declines across inventory. Include work already contracted and identify who funds the loss."
+      }
+    },
+    {
+      "card_id": "usage-exposure",
+      "family": "countercase",
+      "ref": "axiom.library.countercase/usage-exposure",
+      "withheld": {
+        "challenged_models": [
+          "access-membership",
+          "usage-risk",
+          "assurance-subscription"
+        ],
+        "diagnostic": "A subscription can attract frequent users whose use creates additional third-party cost. An access fee for separately purchased goods has a different exposure.",
+        "field_test": "Reprice at the actual distribution of claims per member, including heavy users and incident clusters. Compare bounded coverage, pay-per-use and the current offer."
+      }
+    },
+    {
+      "card_id": "assistance-by-experience",
+      "family": "field_study",
+      "ref": "axiom.library.field_study/assistance-by-experience",
+      "withheld": {
+        "application": "Compare accepted resolutions per paid hour, quality and escalations by operator experience and case type. Include reviewer and correction time.",
+        "limit": "One support operation and a particular tool cannot supply a default productivity multiplier for a new industry."
+      }
+    },
+    {
+      "card_id": "fulfillment-test",
+      "family": "field_study",
+      "ref": "axiom.library.field_study/fulfillment-test",
+      "withheld": {
+        "application": "Test whether people abandon a service between intending to buy and completing the next step. Compare referral alone with booked or assisted fulfillment and observe completed purchases at a fixed horizon.",
+        "limit": "The result concerns this operational intervention in these camps. It does not establish the effect size in another industry or validate the whole Aravind financing model."
+      }
+    },
+    {
+      "card_id": "practice-durability",
+      "family": "field_study",
+      "ref": "axiom.library.field_study/practice-durability",
+      "withheld": {
+        "application": "Measure continued use and performance after the deployment team departs. Ask a backup owner to run the process and compare outcomes on ordinary and busy shifts.",
+        "limit": "The follow-up supports checking persistence in this setting. Explanations given for abandoning practices are reported reasons, not randomized tests of turnover."
+      }
+    },
+    {
+      "card_id": "task-boundary",
+      "family": "field_study",
+      "ref": "axiom.library.field_study/task-boundary",
+      "withheld": {
+        "application": "Break a workflow into decisions. Test AI-assisted and unassisted performance on the same type of record with independent ground truth. Keep a human or deterministic path when assisted errors increase.",
+        "limit": "The negative result is for a particular task, workforce and model. It supports task-level testing, not a blanket verdict on AI assistance."
+      }
+    },
+    {
+      "card_id": "termination-test",
+      "family": "field_study",
+      "ref": "axiom.library.field_study/termination-test",
+      "withheld": {
+        "application": "Record a falsifier and threshold before a test. Reward a system for correctly stopping a weak hypothesis and for revising the right component when evidence changes.",
+        "limit": "The intervention trained entrepreneurs. This study did not test AI agents, AXIOM, model routing or guaranteed commercial performance."
+      }
+    },
+    {
+      "card_id": "consulting-scope",
+      "family": "industry_benchmark",
+      "ref": "axiom.library.industry_benchmark/consulting-scope",
+      "withheld": {
+        "use": "Reconcile how owner compensation is recorded before comparing reported profit with employment income."
+      }
+    },
+    {
+      "card_id": "retail-spread",
+      "family": "industry_benchmark",
+      "ref": "axiom.library.industry_benchmark/retail-spread",
+      "withheld": {
+        "use": "Compare the same accounting line. A merchandise markup or unit contribution differs from a store operating margin."
+      }
+    },
+    {
+      "card_id": "trade-dispersion",
+      "family": "industry_benchmark",
+      "ref": "axiom.library.industry_benchmark/trade-dispersion",
+      "withheld": {
+        "use": "Stratify by trade, geography, company size, owner labor and service mix before borrowing a margin target."
+      }
+    },
+    {
+      "card_id": "wholesale-spread",
+      "family": "industry_benchmark",
+      "ref": "axiom.library.industry_benchmark/wholesale-spread",
+      "withheld": {
+        "use": "Use national aggregates to identify questions about labor, stock and selling expenses. Rebuild the target firm from its own records."
+      }
+    }
+  ],
+  "runtime_visible": false,
+  "schema_version": 1
+}

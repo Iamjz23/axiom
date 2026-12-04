@@ -1,0 +1,62 @@
+[
+  {
+    "id": "compatible-small-jobs",
+    "input": "Eight inquiries in one week, two suppliers with four per supplier. A purchase minimum requires five per supplier before shipment."
+  },
+  {
+    "id": "use-tail",
+    "input": "A $30 monthly fee covers services costing $12 each. One cohort uses one service and another uses four. Cohort mix and retention are unknown."
+  },
+  {
+    "id": "inventory-switch",
+    "input": "A broker proposes buying slow-moving goods to promise immediate availability. Its records contain completed matches but exclude rejected offers and holding time."
+  },
+  {
+    "id": "care-access",
+    "input": "A provider proposes raising fees on one cohort to subsidize another. Its charter fixes the fee and prohibits reallocating this revenue between cohorts. A partner might sponsor outreach; no commitment exists."
+  },
+  {
+    "id": "assisted-only",
+    "input": "Four firms pay for an assisted pilot. None has tried self-service; founder delivery time is missing."
+  },
+  {
+    "id": "interview-funnel",
+    "input": "Thirty job applications yield one interview. A recruiter suggests better storytelling. Role fit, referral source and interview-stage history are missing."
+  },
+  {
+    "id": "site-rework",
+    "input": "Median job time falls 18%, while callbacks rise from 2/40 to 8/40. Job mix, callback reasons and reporting changes are unknown."
+  },
+  {
+    "id": "migration",
+    "input": "An operator says a new process is reversible because the interface can be restored. The old customer commitments still have to be fulfilled."
+  },
+  {
+    "id": "sales-vs-earnings",
+    "input": "An agent generates $20,000 in invoiced sales for the manufacturer. $18,000 qualifies under an 8% collections-based commission. Selling costs are $1,320 including priced time."
+  },
+  {
+    "id": "service-slot",
+    "input": "Five visits booked, four paid. Fee $135, per-completion supplies $7, day labor plus van $384."
+  },
+  {
+    "id": "consulting-credit",
+    "input": "A $600 assessment is fully credited against a $2,400 follow-on total. The buyer accepts both."
+  },
+  {
+    "id": "consignment-cash",
+    "input": "Goods sell for $500. The contract pays the consignor 60% and the store keeps the balance before expenses."
+  },
+  {
+    "id": "cross-chain-invoice",
+    "input": "Distributor pays a broker $132 for a shipment. Broker pays a carrier $110 out of that amount."
+  },
+  {
+    "id": "food-opportunity-cost",
+    "input": "At a full kitchen, a $5-contribution delivery order displaces a $10-contribution counter order. During quiet times it displaces none."
+  },
+  {
+    "id": "hidden-stockout",
+    "input": "A shop sells no units on Tuesday after Monday evening inventory reached zero; a purchase order is due Friday. The owner reads zero sales as zero demand."
+  }
+]

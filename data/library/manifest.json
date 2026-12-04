@@ -1,0 +1,127 @@
+{
+  "corpus": {
+    "cards_digest": "sha256:f87b0ffccd3452120ee30540a1e28ae3b75205c64efad0e8158d7c5cd8093bb0",
+    "document_sha256": "sha256:a46c0b37769b0966058589037689d614fbb7ad242cfdefcf6638b367009ae23d",
+    "path": "data/library/reference_only/corpus.json",
+    "records_digest": "sha256:f47eb65d62983a1d10ef5025513098f997d434d421e482106f6d61163b2d7a5f",
+    "runtime_keys": [
+      "kind",
+      "ref",
+      "record_id",
+      "namespace",
+      "family",
+      "card_id",
+      "title",
+      "triggers",
+      "source_observation",
+      "person",
+      "scope",
+      "observation",
+      "precedent",
+      "source_ids",
+      "sources",
+      "withheld_fields",
+      "content_digest"
+    ],
+    "sha256": "sha256:c52b67aef1a7c8fa338fa147998b1c6c5000dcdda97bc35aed5f582417b1b9f8",
+    "source_keys": [
+      "kind",
+      "ref",
+      "record_id",
+      "namespace",
+      "family",
+      "card_id",
+      "title",
+      "url",
+      "locator",
+      "evidence_type",
+      "content_digest"
+    ]
+  },
+  "counts": {
+    "business_models": 34,
+    "countercases": 2,
+    "decision_practices": 7,
+    "field_studies": 5,
+    "industry_benchmarks": 4,
+    "precedents": 48,
+    "records": 109,
+    "sources": 57
+  },
+  "evaluation": {
+    "dev_fixtures": 15,
+    "dev_inputs": "evals/library/development_inputs.json",
+    "dev_inputs_sha256": "sha256:3906186e79a45cd808a44f0fb6aca2913eaabb1b5cd6f8dee4268a2263868960",
+    "dev_manifest": "evals/library/dev_manifest.json",
+    "dev_records_digest": "sha256:7f119b10dba4790eb7fabd8c48388e61bef7aac990da1a184a5da39194b51d69"
+  },
+  "import": {
+    "as_of": "2026-11-30",
+    "declared_manifest_path": "data/library/seed/manifest.json",
+    "declared_manifest_sha256": "sha256:5598021d5815df961212499d0c4c7914ffa4bf5d5b80d1e72b0c77631a96fa60",
+    "declared_original_note": "The supplier's manifest names `original_sha256` for the upstream `AXIOM Research Library.json`. The shipped seed is a re-serialisation of that document, so its bytes hash differently; this import proves what it actually consumed with `supplied_sha256`, and records the upstream claim as a claim rather than as a verified identity.",
+    "declared_original_sha256": "c70d6f756d4f233add9a209c78780fc74485f0d10cc955a2b96179089b94a8f1",
+    "declared_original_verified": false,
+    "document_sha256": "sha256:c435f449700cd7a2b448c1aed764a766cfa32fe8d59898e212fa49d0b2f16578",
+    "evidence_rule": "Source observations describe the original setting. Mechanisms, target conditions, probes and stop rules are AXIOM research hypotheses. Grade an entry decision using local evidence.",
+    "format_version": "1.1",
+    "name": "axiom-library-import",
+    "original_name": "AXIOM Research Library.json",
+    "seed_path": "data/library/seed/reference_cards.json",
+    "supplied_sha256": "sha256:cc2ff9fd1c4943674831777b97fbac2da4dfe43d83300066f2e192956657c498",
+    "supplied_sha256_lf": "sha256:94af4f85fa039200d591806dbebab5ed22e4016d14e2c2de2f64124189c55f3b",
+    "version": "1.1+m4.5"
+  },
+  "library": "axiom-research-library",
+  "namespaces": {
+    "business_model": "axiom.library.business_model",
+    "countercase": "axiom.library.countercase",
+    "decision_practice": "axiom.library.decision_practice",
+    "development_fixture": "axiom.dev_eval.fixture",
+    "field_study": "axiom.library.field_study",
+    "industry_benchmark": "axiom.library.industry_benchmark",
+    "root": "axiom.library",
+    "source": "axiom.library.source"
+  },
+  "runtime_scope": [
+    "Every runtime record carries source and reference fields only.",
+    "Worked answers, revealing labels and scoring keys are filed under the evaluation namespace and are not addressable from axiom.library.*.",
+    "A precedent is evidence that a mechanism worked in the original setting. It is not evidence about a target, so it cannot raise a target claim's epistemic status; reasoning/transfer.py enforces that."
+  ],
+  "schema_version": 1,
+  "withheld": {
+    "count": 52,
+    "fields_by_family": {
+      "business_model": [
+        "proposed_mechanism",
+        "transfer_conditions",
+        "field_test",
+        "reject_if",
+        "workflow",
+        "entry_point",
+        "collection"
+      ],
+      "countercase": [
+        "challenged_models",
+        "diagnostic",
+        "field_test"
+      ],
+      "decision_practice": [
+        "documented_example",
+        "decision_question",
+        "field_action",
+        "limit"
+      ],
+      "field_study": [
+        "application",
+        "limit"
+      ],
+      "industry_benchmark": [
+        "use"
+      ]
+    },
+    "namespace": "axiom.eval.withheld",
+    "path": "evals/library/withheld.json",
+    "sha256": "sha256:3f0d7811f0a0d1b9709ecc51fd541472727d16b0a32d4d4754fe07b5ee38b474"
+  }
+}

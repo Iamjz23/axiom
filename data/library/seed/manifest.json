@@ -1,0 +1,13 @@
+{
+  "original_name": "AXIOM Research Library.json",
+  "original_sha256": "c70d6f756d4f233add9a209c78780fc74485f0d10cc955a2b96179089b94a8f1",
+  "seed_scope": "Reference material only. Exclude overlapping families from sealed evaluations.",
+  "counts": {
+    "sources": 57,
+    "business_models": 34,
+    "decision_practices": 7,
+    "countercases": 2,
+    "field_studies": 5,
+    "industry_benchmarks": 4
+  }
+}
