@@ -14,6 +14,7 @@ restarts.
 
 from __future__ import annotations
 
+import sys
 import time
 from dataclasses import dataclass
 from typing import Any
@@ -47,6 +48,19 @@ class _ProviderFailure(Exception):
         self.note = note
 
 
+def _log_worker_event(kind: str, detail: str, worker_id: str) -> None:
+    """Record a worker-loop event on stderr, then keep serving.
+
+    Deliberately plain `print(file=sys.stderr)` rather than a logging config: the worker
+    is launched as a bare process by infra/scripts/worker.py, whose stdout/stderr are
+    discarded, so a logging handler would need configuring to be seen at all. This is
+    visible when the worker is run in the foreground, which is when someone is debugging
+    exactly this.
+    """
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    print(f"[worker {worker_id} {stamp}] {kind}: {detail}", file=sys.stderr, flush=True)
+
+
 def run_worker_loop(settings: Settings, *, once: bool = False,
                     poll_seconds: float = 1.0, run_id: str | None = None) -> int:
     db = Database(settings.database_url)
@@ -54,7 +68,30 @@ def run_worker_loop(settings: Settings, *, once: bool = False,
     worker_id = f"worker-{uuid4().hex[:8]}"
     try:
         while True:
-            outcome = execute_once(settings, db, worker_id=worker_id, run_id=run_id)
+            try:
+                outcome = execute_once(settings, db, worker_id=worker_id, run_id=run_id)
+            except leases.FencingError as exc:
+                # A fenced step is NORMAL: a run was cancelled or re-leased while this
+                # worker held it. Losing the lease is the designed outcome, not a fault,
+                # and it must not take the process down. Before this was caught here,
+                # one fenced run killed the worker for the rest of the session and every
+                # subsequent drafted run sat queued — which surfaced as eight phone specs
+                # timing out at ~45s and looked like a regression in unrelated code.
+                _log_worker_event("fenced", str(exc), worker_id)
+                if once:
+                    return 0
+                time.sleep(max(poll_seconds, 0.1))
+                continue
+            except Exception as exc:  # noqa: BLE001 - a worker loop must outlive one run
+                # Anything else is unexpected, but a long-lived worker that dies on a
+                # single bad run converts one failure into a dead queue. Record it and
+                # keep serving; the run itself has already been left in a recoverable
+                # state by execute_once's own handlers.
+                _log_worker_event("error", f"{type(exc).__name__}: {exc}", worker_id)
+                if once:
+                    return 1
+                time.sleep(max(poll_seconds, 0.1))
+                continue
             if once:
                 return 0
             if outcome is None:
@@ -240,10 +277,22 @@ def _publish_and_settle(db: Database, claimed: leases.ClaimedRun, draft: Any,
         except AxiomError as exc:
             if attempt == 1 or exc.code not in {"invalid_operation", "revision_conflict"}:
                 reason = _pause_reason(draft, exc)
-                with db.transaction() as conn:
-                    leases.assert_lease(conn, claimed, claimed.fence)
-                    R.settle(conn, claimed, state="paused", stop_reason=reason,
-                             charged_microusd=draft.charged_microusd)
+                try:
+                    with db.transaction() as conn:
+                        leases.assert_lease(conn, claimed, claimed.fence)
+                        R.settle(conn, claimed, state="paused", stop_reason=reason,
+                                 charged_microusd=draft.charged_microusd)
+                except leases.FencingError as fenced:
+                    # The lease moved between the failure and the settle. Recording a
+                    # pause would now mean writing through a lease we no longer hold,
+                    # so stop instead. This MUST be caught here: it is raised inside a
+                    # handler, and letting it escape reaches run_worker_loop, which
+                    # catches only KeyboardInterrupt — one fenced run then killed the
+                    # worker for the rest of the session, and every later drafted run
+                    # sat queued until phone specs timed out at ~45s. A fenced step is
+                    # expected and normal; only the process dying is not.
+                    return WorkerOutcome(str(claimed.run_id), "cancelled", "fenced", 0,
+                                        None, notes + [f"refused: {fenced.message}"])
                 return WorkerOutcome(str(claimed.run_id), "paused", reason, 0,
                                      draft.charged_microusd, notes + [exc.message])
             draft = draft.repaired(exc)
