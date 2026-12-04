@@ -24,6 +24,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[1]
 OPENAPI = HERE / "openapi.json"
 SOURCE_SCHEMA = HERE / "source.schema.json"
+EVIDENCE_SCHEMA = HERE / "evidence-link.schema.json"
 EXAMPLES = HERE / "examples"
 TS_OUT = ROOT / "apps" / "web" / "src" / "api" / "generated.ts"
 
@@ -209,6 +210,49 @@ def check_source_schema() -> list[str]:
     return drift
 
 
+def check_evidence_schema() -> list[str]:
+    """The inspector's contract, checked for the rot a schema silently acquires.
+
+    Same reason as `check_source_schema`, plus the two enums that encode the
+    ticket's honesty rules: a stance the database does not accept and an
+    observation kind it does not accept would make the artifact describe a product
+    that does not exist. The live database and real payloads are proven in
+    `tests/acceptance/test_m4_3.py`; this check runs without PostgreSQL.
+    """
+    if not EVIDENCE_SCHEMA.exists():
+        return [f"{EVIDENCE_SCHEMA.name} (missing)"]
+    try:
+        schema = json.loads(EVIDENCE_SCHEMA.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"{EVIDENCE_SCHEMA.name} (invalid JSON: {exc.msg})"]
+    drift: list[str] = []
+    defs = schema.get("$defs") or {}
+
+    def walk(node: Any, where: str) -> None:
+        if isinstance(node, dict):
+            ref = node.get("$ref")
+            if isinstance(ref, str) and ref.startswith("#/$defs/"):
+                target = ref.rsplit("/", 1)[-1]
+                if target not in defs:
+                    drift.append(f"{EVIDENCE_SCHEMA.name} ($defs.{where} -> {target})")
+            for key, value in node.items():
+                walk(value, where if not isinstance(value, dict) else where)
+        elif isinstance(node, list):
+            for value in node:
+                walk(value, where)
+
+    for name, definition in defs.items():
+        walk(definition, name)
+    if (defs.get("LinkStance") or {}).get("enum") != ["supports", "contradicts", "context"]:
+        drift.append(f"{EVIDENCE_SCHEMA.name} (LinkStance enum)")
+    if (defs.get("ObservationKind") or {}).get("enum") != ["reported", "verified_local"]:
+        drift.append(f"{EVIDENCE_SCHEMA.name} (ObservationKind enum)")
+    required = {"target", "citations", "stance_summary", "grounding"}
+    if not required <= set(schema.get("required") or []):
+        drift.append(f"{EVIDENCE_SCHEMA.name} (document shape)")
+    return drift
+
+
 def _refs(node: Any) -> list[str]:
     found: list[str] = []
     if isinstance(node, dict):
@@ -229,7 +273,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     contract = load_contract()
     EXAMPLES.mkdir(parents=True, exist_ok=True)
-    drift: list[str] = list(check_source_schema())
+    drift: list[str] = list(check_source_schema()) + list(check_evidence_schema())
 
     types = emit_types(contract)
     TS_OUT.parent.mkdir(parents=True, exist_ok=True)

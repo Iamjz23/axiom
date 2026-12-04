@@ -69,6 +69,10 @@ MIN_READER_VERSION = 1
 PRODUCER = {"app": "axiom-api", "version": "0.1.0"}
 
 RIGHTS_WITHHELD = ("restricted",)
+# What the archive says in place of a protected note's text. Deliberately not
+# empty: an empty body is a legitimate note, and a reader must be able to tell a
+# withheld note from one that was written blank.
+WITHHELD_BODY = "[withheld: this note is local-only and is not exported]"
 EXCLUDED = {
     "users": "deployment identity; the importing account becomes the notebook's owner",
     "devices": "deployment identity; layouts keep their device_id verbatim",
@@ -76,6 +80,9 @@ EXCLUDED = {
     "notebook_access": "deployment grants; import grants the importer ownership",
     "outbox": "delivery queue, not notebook state; a restored notebook enqueues nothing",
     "blobs": "binary originals are not embedded; blob_key is carried verbatim",
+    "protected_notes_bodies": "notes marked local-only keep their identity in the "
+                              "archive and lose their text; the rows are listed "
+                              "under `withheld.protected_notes`",
 }
 
 # Column order is part of the archive format: adding a column means a new
@@ -217,6 +224,10 @@ def export_notebook(conn: Connection, notebook_id: UUID) -> dict[str, Any]:
                            f"SELECT {_select(CLAIM_EVIDENCE_COLUMNS)} FROM claim_evidence "
                            "WHERE notebook_id = %s ORDER BY claim_id, claim_revision, passage_id",
                            (notebook_id,))
+    protected = _rows(conn,
+                      "SELECT node_id, reason, created_at FROM protected_notes "
+                      "WHERE notebook_id = %s ORDER BY node_id",
+                      (notebook_id,))
     commands = _rows(conn,
                      f"SELECT {_select(COMMAND_COLUMNS)} FROM commands "
                      "WHERE notebook_id = %s ORDER BY committed_seq, command_id",
@@ -247,6 +258,7 @@ def export_notebook(conn: Connection, notebook_id: UUID) -> dict[str, Any]:
                    (notebook_id,))
 
     withheld = _withhold_unreadable(sources, source_versions, passages)
+    withheld["protected_notes"] = _withhold_protected_notes(protected, versions)
     _verify_offsets(source_versions, passages, notebook_id=notebook_id)
 
     document = {
@@ -260,6 +272,7 @@ def export_notebook(conn: Connection, notebook_id: UUID) -> dict[str, Any]:
         "source_versions": source_versions,
         "passages": passages,
         "claim_evidence": claim_evidence,
+        "protected_notes": protected,
         "commands": commands,
         "runs": runs,
         "run_steps": run_steps,
@@ -281,6 +294,32 @@ def export_notebook(conn: Connection, notebook_id: UUID) -> dict[str, Any]:
         "notebook": document,
         "content_sha256": content_hash(document),
     }
+
+
+def _withhold_protected_notes(protected: list[dict[str, Any]],
+                              versions: list[dict[str, Any]]) -> int:
+    """Strip the text of every protected note, and count them.
+
+    A protected note keeps its identity, its placement and its revision in the
+    archive — a restored notebook must still show *that* a local-only note exists,
+    or a reader would mistake a withheld note for one that was deleted — but its
+    text is replaced with a marker. The marker is deliberately not empty: an empty
+    body is a legitimate note, and a reader must be able to tell "withheld" from
+    "written blank".
+    """
+    local_only = {str(row["node_id"]) for row in protected}
+    if not local_only:
+        return 0
+    hidden = 0
+    for version in versions:
+        if version["object_kind"] != "node" or str(version["object_id"]) not in local_only:
+            continue
+        data = version.get("data") or {}
+        if data.get("body") == WITHHELD_BODY:
+            continue
+        version["data"] = {**data, "body": WITHHELD_BODY}
+        hidden += 1
+    return hidden
 
 
 def _withheld_key(source_version: dict[str, Any]) -> bool:

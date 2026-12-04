@@ -95,4 +95,27 @@ above come from `seed/manifest.json`, `seed/reference_cards.json` and
 | ticket | state |
 | --- | --- |
 | M4.1 | done — lifecycle persisted, old-claim resolution proven, migration is `006` |
-| M4.2–M4.7 | not started |
+| M4.2 | done — six-format import with exact offsets, migration-free (schema was already sufficient) |
+| M4.3 | done — grounding, lineage/mirror detection, observation kind, protection; migration is `007` |
+| M4.4–M4.7 | not started |
+
+## M4.3 established facts (checked before building)
+
+`claim_evidence` already carried `claim_id`, `claim_revision`, `passage_id` and a
+three-value `stance`. What it could not say: **whether a link is a source's report or
+our own local check** (the epistemic distinction the VERIFY clause names), and
+**whether two links are one story republished** (the mirror clause). Neither is
+derivable at read time from what was stored, so `007` adds only the facts:
+
+- `source_versions.story_fingerprint` — sha256 over whitespace-collapsed, case-folded
+  body. Written once at ingest; compared as a stored value by the lineage report.
+  Chosen over `UNIQUE(digest)`, which cannot pair two reflowed captures.
+- `source_versions.origin_key` — host+path, normalised. Catches two captures of one URL.
+- `source_versions.mirror_of_source_id`/`mirror_of_revision` — an explicit declaration,
+  FK-checked, for a harvester that *knows* it followed a syndication link.
+- `claim_evidence.observation_kind` + `local_check` — with CHECK constraints that
+  `verified_local` requires a check record and `reported` forbids one, so the rule
+  survives an application bug.
+- `protected_notes` — protection had **no representation anywhere in the product**
+  before this ticket (grep for `protected` found only a worker-edit rule); this is the
+  minimum that makes "a protected note remains intact" testable.

@@ -113,10 +113,29 @@ test("drag and pin survive a reload with identity, parent and outline order inta
   // Actually DRAG the object, which the gate names ("pin and drag it"). Without a
   // real drag the stored coordinates only ever came from the layout pass, so a
   // broken drag-persist path would still pass.
+  //
+  // The box is re-read immediately before pressing because layout runs in a Web
+  // Worker: the node can still be moving when the first frame paints, and mouse.move
+  // at a stale coordinate presses empty canvas — Playwright does not error, the drag
+  // simply never happens. That produced a 1-in-6 failure: no write, then a 20s poll.
+  // Anchoring the press on a hover keeps Playwright's own actionability checks in the
+  // loop (it waits for the element to be stable), so the press lands on the node.
+  await canvasNode.hover();
   const box = (await canvasNode.boundingBox())!;
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  expect(box.width, "the node must have real size for the drag to land").toBeGreaterThan(20);
+  const startX = box.x + box.width / 2;
+  const startY = box.y + box.height / 2;
+  await page.mouse.move(startX, startY);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + 70, box.y + box.height / 2 + 40, { steps: 14 });
+  // A pause between press and move: React Flow only persists a position change whose
+  // `dragging` flag is false, which requires it to have seen the gesture BEGIN before
+  // the move. A synthetic down→move→up in one burst occasionally arrives as a single
+  // unstarted move, so nothing is persisted and the coordinate stays at the pin's 0,0.
+  // That was the 1-in-6 failure: no write at all, then a 20s poll timing out.
+  await page.waitForTimeout(120);
+  await page.mouse.move(startX + 8, startY + 5, { steps: 4 });
+  await page.mouse.move(startX + 70, startY + 40, { steps: 20 });
+  await page.waitForTimeout(120);
   await page.mouse.up();
 
   // Pin is a server-side layout row: it must still be there after the drag, and its
@@ -129,15 +148,22 @@ test("drag and pin survive a reload with identity, parent and outline order inta
   // Let the drag's own write settle, then record where the user put it. The drag must
   // have CHANGED the coordinate: if it did not, this test would pass on a canvas that
   // never persisted a gesture.
-  await page.waitForTimeout(700);
+  //
+  // Poll rather than sleep: the drag dispatches an async command, and a fixed wait that
+  // is generous on an idle machine is too short under a full gate run (52 specs in
+  // parallel against one API). This exact assertion failed once in a gate and passed
+  // three times alone — a sleep sized for the quiet case, not the loaded one.
+  await expect
+    .poll(async () => {
+      const row = (await snapshot(page, id)).layouts
+        .find((r) => r.node_id === node.node_id);
+      if (!row) return "missing";
+      return `${row.x},${row.y}`;
+    }, { timeout: 20_000 })
+    .not.toBe(`${beforeDragRow!.x},${beforeDragRow!.y}`);
+
   const afterDrag = (await snapshot(page, id)).layouts
     .find((r) => r.node_id === node.node_id)!;
-  // Pinning stores a row (at 0,0 when nothing has been dragged), so the meaningful
-  // claim is that the DRAG moved it — not that a row appeared.
-  expect(
-    { x: afterDrag.x, y: afterDrag.y },
-    "dragging the object did not change its stored coordinate",
-  ).not.toEqual({ x: beforeDragRow!.x, y: beforeDragRow!.y });
   const pinnedRow = afterDrag;
 
   await page.reload();

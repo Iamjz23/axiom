@@ -261,26 +261,32 @@ export class AxiomClient {
     );
   }
   // -- evidence -----------------------------------------------------------
+  /**
+   * The evidence inspector for one claim revision. The server composes the span,
+   * scope, lineage and epistemic kind; this client deliberately types only what it
+   * displays so a missing field surfaces as a type error rather than `undefined`
+   * rendered as a fact.
+   */
   async evidence(
     notebookId: string,
     nodeId: string,
     branchId: string,
-  ): Promise<{
-    target: { node_id: string; revision: number; title: string; body: string;
-              node_type: string; epistemic_status: string };
-    citations: Array<{
-      passage_id: string;
-      stance: "supports" | "contradicts" | "context";
-      status: "resolved" | "unavailable";
-      quote: string | null;
-      locator?: { kind: string; first?: number; last?: number };
-      source?: { title: string; origin: string; rights: string; synthetic: boolean;
-                 revision: number; digest: string };
-    }>;
-    stance_summary: Record<string, number>;
-  }> {
+    revision?: number,
+  ): Promise<import("../sources/EvidenceInspector").EvidenceView> {
+    const suffix = revision === undefined ? "" : `&revision=${revision}`;
     return this.request(
-      `/v1/notebooks/${notebookId}/nodes/${nodeId}/evidence?branch=${branchId}`,
+      `/v1/notebooks/${notebookId}/nodes/${nodeId}/evidence?branch=${branchId}${suffix}`,
+    );
+  }
+
+  /** Mark a note local-only: withheld from every export, never worker-editable. */
+  async protectNote(notebookId: string, nodeId: string, branchId: string,
+                    reason: string): Promise<{ protected: boolean; reason: string }> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/nodes/${nodeId}/protection`,
+      { method: "POST", body: JSON.stringify({ schema_version: 1, branch_id: branchId,
+                                               reason }) },
+      { mutation: true },
     );
   }
 

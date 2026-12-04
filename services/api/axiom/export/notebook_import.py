@@ -70,6 +70,12 @@ INSERT_ORDER = (
     "notebook_events",
 )
 
+# Tables a later export added. An archive written before them is still readable:
+# `_tables_in` requires only `INSERT_ORDER`, and these are read with `.get`.
+OPTIONAL_TABLES: dict[str, tuple[str, ...]] = {
+    "protected_notes": ("node_id", "reason", "created_at"),
+}
+
 UUID_COLUMNS = {
     "notebook_id", "branch_id", "parent_branch_id", "object_id", "actor_id",
     "command_id", "run_id", "parent_run_id", "step_id", "ledger_id", "account_id",
@@ -144,6 +150,41 @@ def _insert(conn: Connection, *, table: str, columns: tuple[str, ...],
             values.append(_adapt(column, row[column]))
         conn.execute(sql, tuple(values))
     return len(rows)
+
+
+def _fill_grounding(conn: Connection, notebook_id: UUID) -> int:
+    """Derive the grounding facts an archive that predates them cannot carry.
+
+    An archive written before `007` has no story fingerprint, origin key, mirror
+    pointer or observation kind. The bytes it *does* carry prove all but the mirror
+    pointer: the fingerprint and the origin key are pure functions of stored text,
+    and every claim_evidence row it carries is a source's reported assertion —
+    that was the only kind which existed. Filling them here (rather than defaulting
+    them in the reader) keeps one definition of each value for new and old data,
+    which is the difference between a migration and an inconsistency.
+    """
+    from ..research.sources import origin_key, story_fingerprint
+
+    rows = conn.execute(
+        """SELECT source_id, source_revision, body, origin, story_fingerprint, origin_key
+           FROM source_versions WHERE notebook_id = %s""",
+        (notebook_id,),
+    ).fetchall()
+    filled = 0
+    for row in rows:
+        if row["story_fingerprint"] and row["origin_key"] is not None:
+            continue
+        conn.execute(
+            """UPDATE source_versions
+                  SET story_fingerprint = coalesce(story_fingerprint, %s),
+                      origin_key = coalesce(origin_key, %s)
+                WHERE notebook_id = %s AND source_id = %s AND source_revision = %s""",
+            (story_fingerprint(row["body"]) if row["body"] else None,
+             origin_key(row["origin"]), notebook_id, row["source_id"],
+             row["source_revision"]),
+        )
+        filled += 1
+    return filled
 
 
 def _derive_lifecycle(conn: Connection, notebook_id: UUID) -> int:
@@ -437,6 +478,17 @@ def import_archive(conn: Connection, archive: dict[str, Any], *,
             continue
         written[table] = _insert(conn, table=table, columns=shapes[table],
                                  rows=tables[table], notebook_id=notebook_id)
+
+    # An optional table the archive carries (or one a newer export writes) is
+    # restored the same way; a pre-M4.3 archive simply has none of these rows.
+    optional = archive["notebook"].get("protected_notes")
+    if isinstance(optional, list) and optional:
+        written["protected_notes"] = _insert(
+            conn, table="protected_notes", columns=OPTIONAL_TABLES["protected_notes"],
+            rows=optional, notebook_id=notebook_id)
+    written.setdefault("protected_notes", 0)
+
+    _fill_grounding(conn, notebook_id)
 
     # The head sequence is written last. The row was already inserted with the
     # archived value, so this is a restatement rather than a change — but it keeps

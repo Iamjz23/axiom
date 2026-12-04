@@ -1,0 +1,468 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.local/contracts/evidence-link.schema.json",
+  "title": "AXIOM evidence link and its grounding",
+  "description": "What one claim revision rests on, and how much of it is independent. This is the inspector's contract: every citation carries the exact span it was verified against, the scope and jurisdiction the source's rule belongs to, whether the link is a source's reported assertion or this system's own local check, and which other links share its origin. `services/api/tests/acceptance/test_m4_3.py` validates real inspector payloads against it, and proves by reversion that the lineage and observation-kind assertions fail when their mechanism is removed.",
+  "x-axiom-schema-version": 1,
+  "type": "object",
+  "properties": {
+    "target": { "$ref": "#/$defs/Target" },
+    "citations": {
+      "type": "array",
+      "description": "Every link the revision carries, resolved or refused. A refusal keeps its typed reason; it is never dropped from the list.",
+      "items": { "$ref": "#/$defs/Citation" }
+    },
+    "stance_summary": { "$ref": "#/$defs/StanceSummary" },
+    "grounding": { "$ref": "#/$defs/Grounding" }
+  },
+  "required": ["target", "citations", "stance_summary", "grounding"],
+  "additionalProperties": false,
+  "$defs": {
+    "LinkStance": {
+      "type": "string",
+      "description": "supports: the passage argues for the claim. contradicts: it argues against, and is preserved rather than filtered. context: background the claim depends on without arguing either way.",
+      "enum": ["supports", "contradicts", "context"]
+    },
+    "ObservationKind": {
+      "type": "string",
+      "description": "reported: this is a source's assertion about the world, recorded as an assertion. verified_local: this system performed a check of its own, and `verified_local` carries the record of that check. The two are never collapsed: a report rendered as a local observation is the dishonesty this contract exists to prevent.",
+      "enum": ["reported", "verified_local"]
+    },
+    "LinkStatus": {
+      "type": "string",
+      "description": "resolved: the passage exists, is readable and its stored offset still slices to its quote. unavailable: one of the typed refusals applies and no quote is shown.",
+      "enum": ["resolved", "unavailable"]
+    },
+    "RefusalCode": {
+      "type": "string",
+      "description": "rights_revoked: current rights no longer permit display. source_deleted: the owner removed the source. source_unavailable: the capture is intact but the origin cannot be reached. passage_deleted: the passage alone was removed. unknown_passage: the citation names no passage in this notebook. anchor_drift: the stored offset no longer slices to its quote.",
+      "enum": [
+        "rights_revoked",
+        "source_deleted",
+        "source_unavailable",
+        "passage_deleted",
+        "unknown_passage",
+        "anchor_drift"
+      ]
+    },
+    "LocalCheck": {
+      "type": "object",
+      "description": "The record of an actual local check. Required for every verified_local link and forbidden for a reported one: without it there is nothing distinguishing our inspection from a source's claim.",
+      "properties": {
+        "method": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500,
+          "description": "How the check was performed, in the operator's words (for example `replayed the pipeline on 2026-03-02 with the client's own export`)."
+        },
+        "checked_at": { "type": "string", "format": "date-time" },
+        "result": {
+          "type": "string",
+          "enum": ["confirmed", "not_confirmed"],
+          "description": "A check that did not confirm the claim cannot be recorded as support for it."
+        },
+        "artifact": {
+          "type": ["string", "null"],
+          "maxLength": 1000,
+          "description": "Where the check's output lives, when it was kept. Null when the check left no artifact; never invented."
+        }
+      },
+      "required": ["method", "checked_at", "result"],
+      "additionalProperties": false
+    },
+    "Span": {
+      "type": "object",
+      "description": "The verified character range inside the immutable revision the citation names. `slice_matches_quote` is recomputed on every read, so a passage whose bytes drifted is reported rather than rendered.",
+      "properties": {
+        "char_start": { "type": "integer", "minimum": 0 },
+        "char_end": { "type": "integer", "minimum": 1 },
+        "slice_matches_quote": { "type": "boolean" }
+      },
+      "required": ["char_start", "char_end", "slice_matches_quote"],
+      "additionalProperties": false
+    },
+    "SourceScope": {
+      "type": "object",
+      "description": "The workspace scope the capture belongs to. `synthetic` is present on every revision the product writes; at minimum it separates a fixture from an observation of a live counterparty.",
+      "properties": {
+        "synthetic": { "type": "boolean" }
+      },
+      "additionalProperties": true
+    },
+    "CitationSource": {
+      "type": "object",
+      "description": "The revision the quote came from, with the facts a reader needs to judge whether the rule applies to their case.",
+      "properties": {
+        "source_id": { "type": "string", "format": "uuid" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "origin": { "type": "string", "minLength": 1 },
+        "rights": {
+          "type": "string",
+          "enum": ["permitted_synthetic", "permitted_original", "permitted_reference", "restricted"]
+        },
+        "synthetic": { "type": "boolean" },
+        "jurisdiction": {
+          "type": ["string", "null"],
+          "maxLength": 200,
+          "description": "The legal or regulatory jurisdiction the source's rule belongs to. Null when the source does not state one; the inspector then says so rather than assuming the reader's."
+        },
+        "scope": { "$ref": "#/$defs/SourceScope" },
+        "digest": { "type": "string", "pattern": "^sha256:[0-9a-f]{64}$" },
+        "published_at": {
+          "type": ["string", "null"],
+          "format": "date-time",
+          "description": "When the originating document says it was published. Null when it does not say; never inferred from the capture time."
+        },
+        "captured_at": { "type": "string", "format": "date-time" },
+        "lifecycle": { "type": "string", "enum": ["active", "superseded", "unavailable"] },
+        "superseded_by": { "type": ["integer", "null"], "minimum": 2 },
+        "lifecycle_reason": { "type": ["string", "null"], "maxLength": 2000 },
+        "story_fingerprint": {
+          "type": ["string", "null"],
+          "pattern": "^[0-9a-f]{64}$",
+          "description": "sha256 of the body with whitespace collapsed and case folded. Two captures of one syndicated story share it while their byte digests differ; it is written once at ingest and compared as a stored value."
+        },
+        "origin_key": {
+          "type": ["string", "null"],
+          "description": "Host + path of the origin URL, lowercased, with scheme, `www.`, query, fragment and trailing slash removed. Two captures of one address share it."
+        },
+        "mirror_of_source_id": { "type": ["string", "null"], "format": "uuid" },
+        "mirror_of_revision": { "type": ["integer", "null"], "minimum": 1 }
+      },
+      "required": [
+        "source_id",
+        "revision",
+        "title",
+        "origin",
+        "rights",
+        "synthetic",
+        "jurisdiction",
+        "scope",
+        "digest",
+        "published_at",
+        "captured_at",
+        "lifecycle",
+        "superseded_by",
+        "lifecycle_reason",
+        "story_fingerprint",
+        "origin_key",
+        "mirror_of_source_id",
+        "mirror_of_revision"
+      ],
+      "additionalProperties": false
+    },
+    "Lineage": {
+      "type": "object",
+      "description": "One link's membership in an origin group. `independent` is false exactly when another link in the claim shares this link's origin, which is what makes two outlets carrying one wire story count as one piece of evidence.",
+      "properties": {
+        "group_id": { "type": "string", "minLength": 1 },
+        "kind": {
+          "type": "string",
+          "description": "same_source: one source identity. declared_mirror: a revision named the revision it mirrors. syndicated_text: the bodies agree after whitespace/case folding. same_origin_address: the origins resolve to one host and path.",
+          "enum": ["same_source", "declared_mirror", "syndicated_text", "same_origin_address"]
+        },
+        "relation": { "type": "string", "enum": ["origin", "mirror"] },
+        "shares_origin_with": {
+          "type": "array",
+          "items": { "type": "string", "format": "uuid" },
+          "description": "Passage ids in the same group, excluding this one."
+        },
+        "independent": { "type": "boolean" },
+        "origin": {
+          "anyOf": [
+            { "$ref": "#/$defs/LineageOrigin" },
+            { "type": "null" }
+          ]
+        }
+      },
+      "required": ["group_id", "kind", "relation", "shares_origin_with", "independent", "origin"],
+      "additionalProperties": false
+    },
+    "LineageOrigin": {
+      "type": "object",
+      "description": "Which carrier the group treats as the origin, and on what basis. `earliest_capture` is exactly that — the earliest one this notebook holds — not a claim about who published first.",
+      "properties": {
+        "source_id": { "type": "string", "format": "uuid" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string" },
+        "origin": { "type": "string" },
+        "basis": { "type": "string", "enum": ["declared_mirror", "earliest_capture"] }
+      },
+      "required": ["source_id", "revision", "title", "origin", "basis"],
+      "additionalProperties": false
+    },
+    "Citation": {
+      "type": "object",
+      "properties": {
+        "passage_id": { "type": "string" },
+        "stance": { "$ref": "#/$defs/LinkStance" },
+        "status": { "$ref": "#/$defs/LinkStatus" },
+        "quote": { "type": ["string", "null"] },
+        "locator": {
+          "type": "object",
+          "description": "The human-addressable position of the span, verbatim from the passage row.",
+          "properties": { "kind": { "type": "string", "minLength": 1 } },
+          "required": ["kind"],
+          "additionalProperties": true
+        },
+        "span": { "$ref": "#/$defs/Span" },
+        "source": { "$ref": "#/$defs/CitationSource" },
+        "observation": {
+          "type": "object",
+          "properties": {
+            "kind": { "$ref": "#/$defs/ObservationKind" },
+            "local_check": {
+              "anyOf": [{ "$ref": "#/$defs/LocalCheck" }, { "type": "null" }]
+            }
+          },
+          "required": ["kind", "local_check"],
+          "additionalProperties": false
+        },
+        "lineage": { "$ref": "#/$defs/Lineage" },
+        "scope_note": { "type": ["string", "null"] },
+        "reason": { "$ref": "#/$defs/RefusalCode" },
+        "explanation": { "type": "string" },
+        "warning": { "type": "string" }
+      },
+      "required": ["passage_id", "stance", "status", "observation"],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "description": "A resolved link carries a quote, a verified span and its source revision; a refused one carries a typed reason and no quote.",
+          "if": { "properties": { "status": { "const": "resolved" } }, "required": ["status"] },
+          "then": {
+            "required": ["quote", "span", "source", "locator"],
+            "properties": {
+              "quote": { "type": "string", "minLength": 1 },
+              "span": { "properties": { "slice_matches_quote": { "const": true } } }
+            }
+          },
+          "else": {
+            "required": ["reason", "explanation"],
+            "properties": { "quote": { "type": "null" } }
+          }
+        }
+      ]
+    },
+    "GroupMember": {
+      "type": "object",
+      "properties": {
+        "source_id": { "type": "string", "format": "uuid" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string" },
+        "origin": { "type": "string" },
+        "jurisdiction": { "type": ["string", "null"] },
+        "story_fingerprint": { "type": ["string", "null"] },
+        "origin_key": { "type": ["string", "null"] },
+        "mirror_of": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "source_id": { "type": "string", "format": "uuid" },
+                "revision": { "type": ["integer", "null"], "minimum": 1 }
+              },
+              "required": ["source_id", "revision"],
+              "additionalProperties": false
+            },
+            { "type": "null" }
+          ]
+        }
+      },
+      "required": ["source_id", "revision", "title", "origin", "jurisdiction",
+                   "story_fingerprint", "origin_key", "mirror_of"],
+      "additionalProperties": false
+    },
+    "LineageGroup": {
+      "type": "object",
+      "description": "One origin, however many carriers. `shares_origin` is true when more than one source identity is in the group, which is the fact that reduces apparent corroboration.",
+      "properties": {
+        "group_id": { "type": "string", "minLength": 1 },
+        "kind": { "type": "string", "enum": ["same_source", "declared_mirror", "syndicated_text", "same_origin_address"] },
+        "source_ids": { "type": "array", "items": { "type": "string", "format": "uuid" }, "minItems": 1 },
+        "passage_ids": { "type": "array", "items": { "type": "string", "format": "uuid" } },
+        "members": { "type": "array", "items": { "$ref": "#/$defs/GroupMember" }, "minItems": 1 },
+        "origin": {
+          "anyOf": [{ "$ref": "#/$defs/LineageOrigin" }, { "type": "null" }]
+        },
+        "shares_origin": { "type": "boolean" }
+      },
+      "required": ["group_id", "kind", "source_ids", "passage_ids", "members", "origin", "shares_origin"],
+      "additionalProperties": false
+    },
+    "LineageReport": {
+      "type": "object",
+      "description": "`independent` counts origin groups per stance, not links. Two mirrors corroborate once, and that number is what a reader must see.",
+      "properties": {
+        "groups": { "type": "array", "items": { "$ref": "#/$defs/LineageGroup" } },
+        "mirrors": {
+          "type": "array",
+          "description": "Every link whose origin another link shares, with the group that proves it.",
+          "items": { "type": "object", "additionalProperties": true }
+        },
+        "by_link": {
+          "type": "object",
+          "description": "`<passage_id>:<stance>` to that link's lineage record.",
+          "additionalProperties": { "$ref": "#/$defs/Lineage" }
+        },
+        "independent": {
+          "type": "object",
+          "properties": {
+            "supports": { "type": "integer", "minimum": 0 },
+            "contradicts": { "type": "integer", "minimum": 0 },
+            "context": { "type": "integer", "minimum": 0 }
+          },
+          "required": ["supports", "contradicts", "context"],
+          "additionalProperties": false
+        },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["groups", "mirrors", "by_link", "independent", "notes"],
+      "additionalProperties": false
+    },
+    "ScopeReport": {
+      "type": "object",
+      "description": "Where the cited rules apply. `mixed` is true when a claim leans on more than one jurisdiction, which is the case a reader must not miss: a rule that holds in one may not hold in the other.",
+      "properties": {
+        "jurisdictions": { "type": "array", "items": { "type": "string" } },
+        "mixed": { "type": "boolean" },
+        "by_link": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "passage_id": { "type": "string" },
+              "jurisdiction": { "type": ["string", "null"] },
+              "scope": { "$ref": "#/$defs/SourceScope" }
+            },
+            "required": ["passage_id", "jurisdiction", "scope"],
+            "additionalProperties": false
+          }
+        },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["jurisdictions", "mixed", "by_link", "notes"],
+      "additionalProperties": false
+    },
+    "EpistemicReport": {
+      "type": "object",
+      "description": "The claim's status against the kinds of its links. `promotion_detected` is true when a claim marked `verified_observation` is supported only by reports: the status is claiming an observation the links do not contain.",
+      "properties": {
+        "claim_status": { "type": "string", "enum": ["verified_observation", "sourced_report", "inference", "assumption", "hypothesis", "unknown"] },
+        "reported_links": { "type": "integer", "minimum": 0 },
+        "verified_local_links": { "type": "integer", "minimum": 0 },
+        "supporting_reports": { "type": "integer", "minimum": 0 },
+        "supporting_verified_local": { "type": "integer", "minimum": 0 },
+        "promotion_detected": { "type": "boolean" },
+        "note": { "type": ["string", "null"] }
+      },
+      "required": ["claim_status", "reported_links", "verified_local_links",
+                   "supporting_reports", "supporting_verified_local",
+                   "promotion_detected", "note"],
+      "additionalProperties": false
+    },
+    "DissentReport": {
+      "type": "object",
+      "description": "Contradiction is preserved. `mirrored` reduces a contradiction's weight the same way it reduces support's, and `unavailable` records dissent that cannot currently be shown instead of dropping it.",
+      "properties": {
+        "contradicting": { "type": "integer", "minimum": 0 },
+        "mirrored": { "type": "integer", "minimum": 0 },
+        "unavailable": { "type": "integer", "minimum": 0 },
+        "preserved": { "type": "boolean" },
+        "notes": { "type": "array", "items": { "type": "string" } }
+      },
+      "required": ["contradicting", "mirrored", "unavailable", "preserved", "notes"],
+      "additionalProperties": false
+    },
+    "ProposedEdit": {
+      "type": "object",
+      "description": "What to do about one link a source change invalidated. Offered, never applied: applying it is a normal revision edit that keeps the old revision and its old citation in history.",
+      "properties": {
+        "passage_id": { "type": "string" },
+        "stance": { "$ref": "#/$defs/LinkStance" },
+        "observation_kind": { "$ref": "#/$defs/ObservationKind" },
+        "expected_revision": { "type": "integer", "minimum": 1 },
+        "kind": {
+          "type": "string",
+          "description": "re_anchor: the successor revision still contains the words; point the citation at the passage that covers them. re_verify: the capture is intact but the origin is unreachable; re-check the original. re_review: the words are gone, or the source was withheld or deleted; a human must decide.",
+          "enum": ["re_anchor", "re_verify", "re_review"]
+        },
+        "reason": { "type": "string", "minLength": 1 },
+        "match": { "type": "string", "enum": ["exact", "normalized"] },
+        "to_passage_id": { "type": "string" },
+        "to_revision": { "type": "integer", "minimum": 1 },
+        "to_quote": { "type": "string" }
+      },
+      "required": ["passage_id", "stance", "observation_kind", "expected_revision", "kind", "reason"],
+      "additionalProperties": false
+    },
+    "IntegritySeals": {
+      "type": "object",
+      "description": "What the mechanical check actually covered. `offsets_verified` is the count of links whose stored slice equalled their quote on this read; `offset_refused` is the count that did not and were reported as `anchor_drift`.",
+      "properties": {
+        "links": { "type": "integer", "minimum": 0 },
+        "resolved": { "type": "integer", "minimum": 0 },
+        "offsets_verified": { "type": "integer", "minimum": 0 },
+        "offset_refused": { "type": "integer", "minimum": 0 },
+        "ids_rejected": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["links", "resolved", "offsets_verified", "offset_refused", "ids_rejected"],
+      "additionalProperties": false
+    },
+    "Grounding": {
+      "type": "object",
+      "properties": {
+        "lineage": { "$ref": "#/$defs/LineageReport" },
+        "scope": { "$ref": "#/$defs/ScopeReport" },
+        "epistemic": { "$ref": "#/$defs/EpistemicReport" },
+        "dissent": { "$ref": "#/$defs/DissentReport" },
+        "proposed_edits": { "type": "array", "items": { "$ref": "#/$defs/ProposedEdit" } },
+        "integrity": { "$ref": "#/$defs/IntegritySeals" }
+      },
+      "required": ["lineage", "scope", "epistemic", "dissent", "proposed_edits", "integrity"],
+      "additionalProperties": false
+    },
+    "Protection": {
+      "type": "object",
+      "description": "Present exactly when a note is local-only. A protected note stays readable in the notebook and is withheld from every export.",
+      "properties": {
+        "protected": { "type": "boolean" },
+        "reason": { "type": "string", "minLength": 1 },
+        "since": { "type": "string", "format": "date-time" },
+        "note": { "type": "string" }
+      },
+      "required": ["protected", "reason", "since", "note"],
+      "additionalProperties": false
+    },
+    "Target": {
+      "type": "object",
+      "description": "The exact claim revision being inspected.",
+      "properties": {
+        "node_id": { "type": "string", "format": "uuid" },
+        "revision": { "type": "integer", "minimum": 1 },
+        "title": { "type": "string", "minLength": 1 },
+        "body": { "type": "string" },
+        "node_type": { "type": "string", "minLength": 1 },
+        "epistemic_status": { "type": "string", "enum": ["verified_observation", "sourced_report", "inference", "assumption", "hypothesis", "unknown"] },
+        "protection": {
+          "anyOf": [{ "$ref": "#/$defs/Protection" }, { "type": "null" }]
+        }
+      },
+      "required": ["node_id", "revision", "title", "body", "node_type",
+                   "epistemic_status", "protection"],
+      "additionalProperties": false
+    },
+    "StanceSummary": {
+      "type": "object",
+      "properties": {
+        "supports": { "type": "integer", "minimum": 0 },
+        "contradicts": { "type": "integer", "minimum": 0 },
+        "context": { "type": "integer", "minimum": 0 },
+        "unavailable": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["supports", "contradicts", "context", "unavailable"],
+      "additionalProperties": false
+    }
+  }
+}

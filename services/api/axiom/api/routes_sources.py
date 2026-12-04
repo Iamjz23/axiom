@@ -8,9 +8,15 @@ from uuid import UUID
 from fastapi import APIRouter, Query
 
 from ..domain.errors import invalid_request, not_found
-from ..research.evidence import claim_evidence_view, explain_absence
+from ..research.evidence import claim_evidence_view, explain_absence, link_evidence
+from ..research.grounding import protect_local_note
 from ..research.passage_search import search_passages
-from ..research.seed_packet import attach_accounting_packet, packet_source_count
+from ..research.seed_packet import (
+    attach_accounting_packet,
+    attach_grounding_packet,
+    packet_source_count,
+    seeding_packet_count,
+)
 from ..research.sources import resolve_passage
 from ..storage.access import require_notebook
 from .auth import Context, MutationPrincipal, PrincipalDep
@@ -136,6 +142,7 @@ def get_passage(notebook_id: str, passage_id: str, principal: PrincipalDep,
 def node_evidence(notebook_id: str, node_id: str, principal: PrincipalDep,
                   ctx: Context, branch: str | None = None,
                   revision: int | None = None):
+    """The evidence inspector: span, scope, epistemic kind, lineage, dissent."""
     nid = _notebook_uuid(notebook_id)
     if not branch:
         raise invalid_request("branch is required to resolve evidence")
@@ -144,6 +151,59 @@ def node_evidence(notebook_id: str, node_id: str, principal: PrincipalDep,
         view = claim_evidence_view(conn, notebook_id=nid, branch_id=_uuid(branch),
                                    node_id=_uuid(node_id), revision=revision)
     return view
+
+
+@router.post("/nodes/{node_id}/evidence", status_code=201)
+def attach_claim_evidence(notebook_id: str, node_id: str, payload: dict[str, Any],
+                          principal: MutationPrincipal, ctx: Context):
+    """Attach support, contradiction or background links to a claim revision.
+
+    An explicit attach step, because adding dissent is not editing the claim: a
+    reader must be able to put a contradicting passage against a revision without
+    rewriting the words it contradicts. Each link declares whether it is a source's
+    reported assertion or a verified local observation, and the second is refused
+    without the record of the check that justifies it.
+    """
+    nid = _notebook_uuid(notebook_id)
+    branch = str(payload.get("branch_id") or "").strip()
+    if not branch:
+        raise invalid_request("branch_id is required to attach evidence")
+    links = payload.get("links")
+    if not isinstance(links, list) or not links:
+        raise invalid_request("links must be a non-empty list")
+    revision = payload.get("claim_revision")
+    if not isinstance(revision, int) or revision < 1:
+        raise invalid_request("claim_revision must be a positive integer")
+    with ctx.db.transaction() as conn:
+        require_notebook(conn, nid, principal, minimum="editor")
+        view = link_evidence(conn, notebook_id=nid, branch_id=_uuid(branch),
+                             node_id=_uuid(node_id), claim_revision=revision,
+                             links=[link for link in links if isinstance(link, dict)])
+    return view
+
+
+@router.post("/nodes/{node_id}/protection", status_code=201)
+def protect_note(notebook_id: str, node_id: str, payload: dict[str, Any],
+                 principal: MutationPrincipal, ctx: Context):
+    """Mark a note local-only: never exported, never rewritten by an automated writer.
+
+    Protection is a fact about the note, recorded once, with the reason. It is not
+    a patch field, because the frozen node contract has no such field and adding one
+    would change the wire shape of every node for a single flag.
+    """
+    nid = _notebook_uuid(notebook_id)
+    branch = str(payload.get("branch_id") or "").strip()
+    reason = str(payload.get("reason") or "").strip()
+    if not branch:
+        raise invalid_request("branch_id is required to protect a note")
+    if not reason:
+        raise invalid_request("protecting a note needs a reason; the reader has to "
+                             "know why it is withheld")
+    with ctx.db.transaction() as conn:
+        require_notebook(conn, nid, principal, minimum="editor")
+        protection = protect_local_note(conn, notebook_id=nid, branch_id=_uuid(branch),
+                                        node_id=_uuid(node_id), reason=reason)
+    return protection
 
 
 @router.post("/sources/packet", status_code=201)
@@ -161,22 +221,29 @@ def attach_packet(notebook_id: str, payload: dict[str, Any],
     """
     nid = _notebook_uuid(notebook_id)
     packet = str(payload.get("packet") or "").strip()
-    if packet != "accounting-reference-v1":
+    if packet not in ("accounting-reference-v1", "grounding-adversarial-v1"):
         raise invalid_request(
-            "packet must be accounting-reference-v1; other packets need their own "
-            "rights and locator review before import"
+            "packet must be accounting-reference-v1 or grounding-adversarial-v1; "
+            "other packets need their own rights and locator review before import"
         )
     with ctx.db.transaction() as conn:
         require_notebook(conn, nid, principal, minimum="editor")
-        before = packet_source_count(conn, nid)
-        attached = attach_accounting_packet(conn, nid)
-        after = packet_source_count(conn, nid)
+        if packet == "grounding-adversarial-v1":
+            before = seeding_packet_count(conn, nid)
+            attached = attach_grounding_packet(conn, nid)
+            after = seeding_packet_count(conn, nid)
+            passage_count = sum(len(s["passages"]) for s in attached["sources"])
+        else:
+            before = packet_source_count(conn, nid)
+            attached = attach_accounting_packet(conn, nid)
+            after = packet_source_count(conn, nid)
+            passage_count = sum(len(s["passages"]) for s in attached["sources"])
     return {
         "schema_version": 1,
         "notebook_id": str(nid),
         "packet": packet,
         "imported": after > before,
         "source_count": after,
-        "passage_count": sum(len(s["passages"]) for s in attached["sources"]),
+        "passage_count": passage_count,
         "sources": attached["sources"],
     }

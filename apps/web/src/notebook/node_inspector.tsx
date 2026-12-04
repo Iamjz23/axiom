@@ -14,6 +14,7 @@ import {
   ancestors, childrenOf, edgesFor, neighbours, openProposals, type BranchModel,
 } from "../sync/model";
 import { History } from "./history";
+import { EvidenceInspector } from "../sources/EvidenceInspector";
 
 type Props = {
   state: AppState;
@@ -244,11 +245,11 @@ export function NodeInspector(props: Props) {
 
       {tab === "evidence" && (
         <section id="panel-evidence" role="tabpanel" aria-labelledby="tab-evidence">
-          <EvidenceList
+          <EvidenceInspector
             state={state}
             notebookId={props.notebookId}
             branchId={props.branchId}
-            node={node}
+            nodeId={node.node_id}
           />
         </section>
       )}
@@ -338,89 +339,4 @@ function edgeSourceTitle(branch: BranchModel, edge: Edge, current: Node): string
 function edgeTargetTitle(branch: BranchModel, edge: Edge, current: Node): string {
   const to = branch.nodes[edge.to_node_id]?.title ?? "(unknown)";
   return edge.to_node_id === current.node_id ? to : to;
-}
-
-type EvidenceProps = {
-  state: AppState;
-  notebookId: string;
-  branchId: string;
-  node: Node;
-};
-
-type ResolvedCitation = {
-  passage_id: string;
-  stance: "supports" | "contradicts" | "context";
-  status: string;
-  quote: string | null;
-  locator?: { kind: string; first?: number; last?: number };
-  source?: { title: string; origin: string; rights: string; synthetic: boolean; revision: number };
-};
-
-function EvidenceList({ state, notebookId, branchId, node }: EvidenceProps) {
-  const [citations, setCitations] = useState<ResolvedCitation[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setCitations(null);
-    setError(null);
-    state.client
-      .evidence(notebookId, node.node_id, branchId)
-      .then((view) => {
-        if (!cancelled) setCitations(view.citations as ResolvedCitation[]);
-      })
-      .catch((err) => {
-        if (!cancelled) setError(errorText(err));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [branchId, node.node_id, state.client, notebookId]);
-
-  if (error) return <p className="banner danger" role="alert">{error}</p>;
-  if (!citations) return <p className="small muted">Resolving passages…</p>;
-  if (citations.length === 0) {
-    return (
-      <p className="empty">
-        This object has no citation. An unsettled proposition is allowed to stand without
-        support, and it stays marked as such.
-      </p>
-    );
-  }
-  return (
-    <div className="stack">
-      {citations.map((citation) => (
-        <article key={`${citation.passage_id}-${citation.stance}`} className="card passage">
-          <p className="spread">
-            <span className={`tag ${citation.stance}`}>{citation.stance}</span>
-            {citation.status !== "resolved" ? (
-              <span className="tag unknown">unavailable</span>
-            ) : (
-              <span className="small muted">
-                {citation.source?.title} · rev {citation.source?.revision}
-                {citation.source?.synthetic ? " · synthetic" : ""}
-              </span>
-            )}
-          </p>
-          {citation.quote ? (
-            <>
-              <blockquote>{citation.quote}</blockquote>
-              <p className="small muted mono">
-                {citation.locator?.kind === "line_range"
-                  ? `lines ${citation.locator.first}–${citation.locator.last}`
-                  : citation.locator?.kind ?? "locator"}
-                {" · "}
-                {citation.source?.rights}
-              </p>
-            </>
-          ) : (
-            <p className="small muted">
-              This passage cannot be shown under current rights. Its absence is visible rather
-              than silently dropped.
-            </p>
-          )}
-        </article>
-      ))}
-    </div>
-  );
 }

@@ -27,7 +27,10 @@ EXPECTED_TABLES = {
     "usage_ledger", "sources", "source_versions", "passages", "claim_evidence",
     "proposals_meta", "notebook_events", "schema_migrations",
     "object_placements",  # 005
+    "protected_notes",    # 007
 }
+
+MIGRATIONS_DIR = REPO / "services" / "api" / "axiom" / "storage" / "migrations"
 
 
 def main() -> int:
@@ -84,8 +87,14 @@ def main() -> int:
             admin.execute(f'DROP DATABASE IF EXISTS "{FRESH_DB}"')
 
     problems: list[str] = []
-    if len(applied) != 5:
-        problems.append(f"expected 5 migrations applied, got {len(applied)}: {applied}")
+    # Derived from the files rather than hardcoded: a count that names a number goes
+    # stale the moment a migration is added, and then the check fails for the wrong
+    # reason — or, worse, passes while a migration silently did not run.
+    expected_migrations = len(sorted(MIGRATIONS_DIR.glob("*.sql")))
+    if len(applied) != expected_migrations:
+        problems.append(
+            f"expected {expected_migrations} migrations applied, got "
+            f"{len(applied)}: {applied}")
 
     missing = EXPECTED_TABLES - present
     if missing:
@@ -96,6 +105,15 @@ def main() -> int:
         ("object_placements", "placement_seq"),  # 005
         ("object_placements", "tombstoned"),
         ("passages", "search_vector"),
+        ("source_versions", "lifecycle"),        # 006
+        ("source_versions", "superseded_by"),
+        ("source_versions", "status"),
+        ("source_versions", "story_fingerprint"),   # 007
+        ("source_versions", "origin_key"),
+        ("source_versions", "mirror_of_source_id"),
+        ("claim_evidence", "observation_kind"),     # 007
+        ("claim_evidence", "local_check"),
+        ("protected_notes", "reason"),
     ]
     for table, column in required_columns:
         if (table, column) not in cols:

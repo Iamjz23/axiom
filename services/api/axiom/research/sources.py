@@ -65,6 +65,46 @@ def digest_of(text: str) -> str:
     return "sha256:" + hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
+def story_fingerprint(text: str) -> str:
+    """A wire story's own identity, robust to the reflow between mirrors.
+
+    `digest_of` answers "are these the same bytes", which is the wrong question for
+    a syndicated story: the second outlet reflows the paragraphs, swaps the byline
+    wrapper and drops the photo, so the bytes differ while the story does not. This
+    folds whitespace and case and hashes what is left, so two captures of one story
+    share it while their digests do not. It is written once at ingest and compared
+    as a stored value later; no reader re-derives it, and no reader guesses from
+    string similarity at display time.
+
+    The digests being equal is *not* this function's job: identical bytes already
+    collapse onto one revision through `UNIQUE (notebook_id, digest)`, and this
+    fingerprint deliberately returns the same value for that case too.
+    """
+    collapsed = re.sub(r"\s+", " ", text).strip().lower()
+    return hashlib.sha256(collapsed.encode("utf-8")).hexdigest()
+
+
+# Duplicated from `importer.is_http_url` rather than imported: the importer imports
+# this module, so the arrow only points one way. A test asserts the two agree.
+_HTTP_URL_RE = re.compile(r"^https?://[^\s/$.?#][^\s]*$", re.IGNORECASE)
+
+
+def origin_key(origin: str | None) -> str | None:
+    """Host + path of an http(s) origin, lowercased, so its mirrors compare equal.
+
+    Scheme, a `www.` prefix, a tracking query, a fragment and a trailing slash all
+    address the same page: `http://www.example.com/a?utm_source=x` and
+    `https://example.com/a/` are one address. A non-http origin (a file path, an
+    interview label) has no key at all, because there is no address to compare.
+    """
+    if not origin or not _HTTP_URL_RE.match(str(origin).strip()):
+        return None
+    without_scheme = re.sub(r"^[A-Za-z][A-Za-z0-9+.-]*://", "", str(origin).strip())
+    without_query = re.sub(r"[?#].*$", "", without_scheme)
+    without_www = re.sub(r"^www\.", "", without_query, flags=re.IGNORECASE)
+    return without_www.rstrip("/").lower() or None
+
+
 def normalize_search_text(text: str) -> str:
     """A separate search copy: lowercase, collapsed whitespace, no markup.
 
@@ -98,6 +138,7 @@ def ingest_text(
     chunks: list[dict[str, Any]] | None = None,
     supersede_reason: str | None = None,
     scope_extra: dict[str, Any] | None = None,
+    mirror_of: tuple[UUID, int] | None = None,
 ) -> IngestedSource:
     """Store one source version and its passages; idempotent on content digest.
 
@@ -156,15 +197,37 @@ def ingest_text(
         (notebook_id, sid),
     ).fetchone()["rev"]
     revision = int(latest) + 1
+    mirror_source, mirror_revision = (mirror_of if mirror_of else (None, None))
+    if mirror_source is not None:
+        # A declared mirror names a revision that must already exist: a pointer at
+        # a row that is not there would make the origin claim unverifiable while
+        # looking perfectly healthy.
+        origin_row = conn.execute(
+            """SELECT 1 FROM source_versions
+               WHERE notebook_id = %s AND source_id = %s AND source_revision = %s""",
+            (notebook_id, mirror_source, mirror_revision),
+        ).fetchone()
+        if origin_row is None:
+            raise invalid_operation(
+                f"revision {mirror_revision} of source {mirror_source} is not stored, "
+                "so it cannot be named as this capture's origin; store the original first")
+        if mirror_source == sid:
+            raise invalid_operation(
+                "a source cannot be a mirror of itself; a later revision of the same "
+                "source is a supersede, not a mirror")
     conn.execute(
         """INSERT INTO source_versions
              (notebook_id, source_id, source_revision, title, origin, author, digest,
-              rights, jurisdiction, scope, body, synthetic, published_at, captured_at)
-           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now())""",
+              rights, jurisdiction, scope, body, synthetic, published_at, captured_at,
+              story_fingerprint, origin_key, mirror_of_source_id, mirror_of_revision)
+           VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, now(),
+                   %s, %s, %s, %s)""",
         (notebook_id, sid, revision, title, origin, author, digest, rights,
          jurisdiction,
          json.dumps({"synthetic": synthetic, **(scope_extra or {})}),
-         body, synthetic, published_at),
+         body, synthetic, published_at,
+         story_fingerprint(body), origin_key(origin),
+         mirror_source, mirror_revision),
     )
     if revision > 1:
         # The earlier revision is now superseded by a fact we just wrote, not by an
@@ -247,7 +310,9 @@ def resolve_passage(conn: Connection, *, notebook_id: UUID, passage_id: UUID,
         """SELECT p.*, v.title, v.origin, v.rights, v.synthetic, v.jurisdiction,
                   v.digest, v.body AS source_body, v.deleted_at AS source_deleted_at,
                   v.lifecycle, v.lifecycle_reason, v.superseded_by, v.status,
-                  v.author, v.published_at, v.captured_at,
+                  v.author, v.published_at, v.captured_at, v.scope,
+                  v.story_fingerprint, v.origin_key,
+                  v.mirror_of_source_id, v.mirror_of_revision,
                   s.deleted_at AS source_row_deleted_at
            FROM passages p
            JOIN source_versions v
