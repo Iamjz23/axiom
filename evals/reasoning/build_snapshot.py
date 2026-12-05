@@ -817,6 +817,111 @@ def describe_leaks(audit: LeakageAudit) -> str:
 
 
 # --------------------------------------------------------------------------
+# Blinding: the leakage audit, applied to what a blinded scorer receives
+# --------------------------------------------------------------------------
+
+class BlindingBroken(SnapshotRefused):
+    """A payload a blinded scorer receives that could identify an arm."""
+
+
+@dataclass
+class BlindingAudit:
+    """M5.1's leakage audit over the emitted blinded payload, plus identifiers.
+
+    Not a second audit. It *runs* `audit_snapshot` over the blinded drafts —
+    the bytes the scorer actually reads — so the gold-marker, assessor-key and
+    worked-example checks apply unchanged, and then adds the one question M5.1 did
+    not have to ask: can the scorer tell which arm produced this? An arm id, a
+    model name or a stage name anywhere in the payload answers yes, and a blinded
+    comparison that answers yes is not blinded.
+    """
+
+    cases: int = 0
+    strings: int = 0
+    identifiers: list[dict[str, str]] = field(default_factory=list)
+    leakage: LeakageAudit = field(default_factory=LeakageAudit)
+
+    @property
+    def clean(self) -> bool:
+        return not self.identifiers and self.leakage.clean
+
+    def require_clean(self) -> "BlindingAudit":
+        if not self.identifiers and self.leakage.clean:
+            return self
+        parts: list[str] = []
+        parts.extend(f"arm identifier {hit['token']!r} at {hit['where']}"
+                     for hit in self.identifiers[:3])
+        if not self.leakage.clean:
+            parts.append(describe_leaks(self.leakage))
+        raise BlindingBroken(
+            "the blinded payload can identify an arm: " + "; ".join(parts))
+
+    def as_json(self) -> dict[str, Any]:
+        return {
+            "schema_version": SCHEMA_VERSION,
+            "protocol_version": PROTOCOL_VERSION,
+            "payload_cases": self.cases,
+            "scanned_strings": self.strings,
+            "identifiers": self.identifiers,
+            "leakage": {
+                "gold_markers": len(self.leakage.gold_markers),
+                "assessor_keys": len(self.leakage.assessor_keys),
+                "worked_example_overlaps": len(self.leakage.worked_example_overlaps),
+                "verdict": "clean" if self.leakage.clean else "contaminated",
+            },
+            "verdict": "clean" if self.clean else "unblinded",
+        }
+
+
+def find_identifiers(payload: Any, tokens: Iterable[str]) -> list[dict[str, str]]:
+    """Every occurrence of an arm, model or stage name in the payload.
+
+    Matched case-insensitively on a word boundary so a stage name is caught
+    inside a sentence but `chat` does not fire inside `chattel`, and every hit
+    names the path so a report can point at the field that leaked rather than at
+    the payload as a whole.
+    """
+    patterns: list[tuple[str, re.Pattern[str]]] = [
+        (token, re.compile(r"(?<![a-z0-9])" + re.escape(token.lower())
+                           + r"(?![a-z0-9])", re.IGNORECASE))
+        for token in tokens if token.strip()
+    ]
+    findings: list[dict[str, str]] = []
+    for where, text in iter_strings(payload):
+        for token, pattern in patterns:
+            match = pattern.search(text)
+            if match:
+                findings.append({"where": where, "token": token,
+                                 "match": match.group(0)[:80]})
+    return findings
+
+
+def blinding_audit(payload: Any, *, arm_ids: Iterable[str] = (),
+                   model_ids: Iterable[str] = (),
+                   stage_ids: Iterable[str] = (),
+                   cases: Sequence[Mapping[str, Any]] = (),
+                   examples: Sequence[tuple[str, str]] | None = None,
+                   keys: Iterable[str] | None = None) -> BlindingAudit:
+    """Audit a blinded payload before a scorer sees it.
+
+    `cases` is the runtime case list the payload was produced from, and it is used
+    for the leakage half: `audit_snapshot` reports `cases` and `documents` by
+    walking the object it is given, so a payload of drafts is audited on its own
+    terms — what a scorer reads is what is scanned.
+    """
+    tokens = sorted({*arm_ids, *model_ids, *stage_ids})
+    audit = BlindingAudit(
+        cases=len(payload or []),
+        strings=sum(1 for _ in iter_strings(payload)),
+        identifiers=find_identifiers(payload, tokens),
+        leakage=audit_snapshot({"cases": list(payload or [])},
+                               examples=examples, keys=keys),
+    )
+    return audit
+
+
+
+# --------------------------------------------------------------------------
 # Split audit
 # --------------------------------------------------------------------------
 
