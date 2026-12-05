@@ -42,6 +42,150 @@ export type Session = {
   csrf_token: string;
 };
 
+/**
+ * The debate record, as `revision-proposal.schema.json` describes it.
+ *
+ * Declared here rather than generated from `openapi.json` because the debate
+ * routes are deliberately outside that contract — the same reason the frontier and
+ * source artifacts are hand-written: their shapes are richer than the OpenAPI
+ * generator's model, and the schema file is the artifact both sides are proven
+ * against.
+ */
+export type DebateTarget = {
+  kind: "evidence" | "assumption" | "metric" | "objection";
+  ref: string;
+  statement: string;
+};
+
+export type DebateBound = {
+  max_attempts: number;
+  max_hours: number;
+  max_cost_microusd: number;
+  stop_condition: string;
+};
+
+export type DebateCheck = {
+  check_id: string;
+  kind: "verify_evidence" | "test_assumption" | "redefine_metric" | "answer_objection";
+  statement: string;
+  alters: Array<"retain" | "revise">;
+  bound: DebateBound;
+  cost_microusd: number;
+};
+
+export type DebateObjection = {
+  objection_id: string;
+  persona_id: string;
+  statement: string;
+  target: DebateTarget;
+  basis: "evidence" | "assertion" | "none";
+  backed: boolean;
+  admitted_refs: string[];
+};
+
+export type DebateTurn = {
+  index: number;
+  rebuttal_id: string;
+  persona_id: string;
+  objection_id: string;
+  target_kind: string | null;
+  target_ref: string | null;
+  check_id: string | null;
+  status: "resolved" | "awaiting" | "stopped";
+  because: string;
+  disposition?: string;
+  stop_reason?: string;
+  check?: DebateCheck;
+};
+
+export type DebateDissent = {
+  retained: Array<{
+    objection_id: string;
+    persona_id: string;
+    statement: string;
+    target_kind: string;
+    target_ref: string;
+    basis: string;
+    backed: boolean;
+    disposition: string;
+    reason: string;
+    unresolved: boolean;
+  }>;
+  unresolved: string[];
+  dropped: 0;
+  retained_count: number;
+};
+
+export type DebateRevision = {
+  proposal_id: string;
+  node_id: string;
+  expected_revision: number;
+  patch: { title: string; body: string; epistemic_status: string };
+  condition: string;
+  next_observation: string;
+  because_objection: string;
+  supporting_refs: string[];
+  epistemic: Record<string, unknown>;
+};
+
+export type DebateRecord = {
+  schema_version: number;
+  debate_id: string;
+  case_id: string;
+  claim: {
+    node_id: string;
+    revision: number;
+    title: string;
+    body: string;
+    premise: string;
+    epistemic_status: string;
+  };
+  objections: DebateObjection[];
+  evidence: Array<{
+    ref: string; stance: string; status: string;
+    observation_kind: string; quote?: string; reason?: string;
+  }>;
+  rebuttals: Array<Record<string, unknown>>;
+  turns: DebateTurn[];
+  unconsidered: string[];
+  outcome: "retain" | "revise";
+  state: "awaiting_check" | "concluded";
+  stop_reason: string;
+  budget: {
+    max_checks: number; max_cost_microusd: number;
+    checks_run: number; spent_microusd: number;
+  };
+  dissent: DebateDissent;
+  epistemic: Record<string, unknown>;
+  measure: Record<string, unknown>;
+  revision?: DebateRevision;
+  metric?: Record<string, unknown>;
+  history: {
+    revisions: Array<{
+      revision: number; reason: string | null; epistemic_status: string | null;
+      actor_kind: string; origin: string; seq: number;
+    }>;
+    proposals: Array<{
+      proposal_id: string; state: string; condition: string; objection: string;
+    }>;
+    dissent: DebateDissent;
+  };
+};
+
+export type DebateDecision = {
+  schema_version: number;
+  debate_id: string;
+  decision: "accepted" | "declined";
+  receipt: {
+    schema_version: number;
+    notebook_id: string;
+    branch_id: string;
+    command_id: string;
+    seq: number;
+  };
+  record: DebateRecord;
+};
+
 export class AxiomClient {
   private csrf: string | null = null;
 
@@ -411,6 +555,42 @@ export class AxiomClient {
                    base_seq: number | null }>;
   }> {
     return this.request(`/v1/notebooks/${notebookId}/branches`);
+  }
+
+  // -- debate --------------------------------------------------------------
+  /**
+   * Resolve a set of objections against one claim revision. Reads only.
+   *
+   * A debate writes nothing: the decision about it is a separate, deliberate act
+   * through `acceptRevision`/`declineRevision`, and keeping them apart is what
+   * lets a reader see the proposal before anything moves.
+   */
+  async debate(notebookId: string, body: Record<string, unknown>):
+    Promise<DebateRecord> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/debate`,
+      { method: "POST", body: JSON.stringify(body) },
+    );
+  }
+
+  /** Accept the conditional revision. One command: propose, then accept. */
+  async acceptRevision(notebookId: string, debateId: string,
+                       body: Record<string, unknown>): Promise<DebateDecision> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/debate/${debateId}/accept`,
+      { method: "POST", body: JSON.stringify(body) },
+      { mutation: true },
+    );
+  }
+
+  /** Decline it. The claim is untouched; the proposal is recorded as rejected. */
+  async declineRevision(notebookId: string, debateId: string,
+                        body: Record<string, unknown>): Promise<DebateDecision> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/debate/${debateId}/decline`,
+      { method: "POST", body: JSON.stringify(body) },
+      { mutation: true },
+    );
   }
 
   /**

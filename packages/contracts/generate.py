@@ -28,6 +28,7 @@ EVIDENCE_SCHEMA = HERE / "evidence-link.schema.json"
 RETRIEVAL_SCHEMA = HERE / "retrieval-result.schema.json"
 FRONTIER_SCHEMA = HERE / "frontier-item.schema.json"
 OBJECTION_SCHEMA = HERE / "objection.schema.json"
+REVISION_SCHEMA = HERE / "revision-proposal.schema.json"
 REASONING_SCHEMA = ROOT / "evals" / "reasoning" / "case.schema.json"
 EXAMPLES = HERE / "examples"
 TS_OUT = ROOT / "apps" / "web" / "src" / "api" / "generated.ts"
@@ -408,6 +409,153 @@ def check_objection_schema() -> list[str]:
     return drift
 
 
+def check_revision_schema() -> list[str]:
+    """The debate contract, checked for the rot a schema silently acquires.
+
+    Same shape as the other checks, plus the properties this artifact exists for.
+    Each one is a clause of the ticket, and each would be easy to weaken by a
+    well-meaning edit that the code would happily agree with:
+
+    * **the termination condition is a closed set** — `stop_reason` is an enum and
+      `resolve.STOP_REASONS` is compared against it *from the module*, not from a
+      second literal here, so adding a reason to one place fails the check rather
+      than shipping a schema that permits a string nothing computes;
+    * **a bounded test has a bound** — `Check.bound` is required and `Bound`
+      requires all four dimensions, so an unbounded search cannot be expressed in
+      a payload any more than it can in the code;
+    * **a redefinition is not a win** — `MetricRedefinition.rebuttal_win` is
+      `const false`;
+    * **dissent cannot shrink** — `DissentSet.dropped` is `const 0`;
+    * **a revise carries a revision, and an awaiting check names its state** — the
+      two conditional clauses (`allOf`) that keep the outcome and the artifact
+      from disagreeing.
+
+    The live behaviour is proven against the Accounting packet in
+    `tests/acceptance/test_m5_5.py`; this runs without a database and without
+    importing the service package, so the contract can be checked on its own.
+    """
+    if not REVISION_SCHEMA.exists():
+        return [f"{REVISION_SCHEMA.name} (missing)"]
+    try:
+        schema = json.loads(REVISION_SCHEMA.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"{REVISION_SCHEMA.name} (invalid JSON: {exc.msg})"]
+    drift: list[str] = []
+    defs = schema.get("$defs") or {}
+    for name, definition in defs.items():
+        for ref in _refs(definition):
+            if ref not in defs:
+                drift.append(f"{REVISION_SCHEMA.name} ($defs.{name} -> {ref})")
+    for ref in _refs(schema.get("properties") or {}):
+        if ref not in defs:
+            drift.append(f"{REVISION_SCHEMA.name} (properties -> {ref})")
+    for index, clause in enumerate(schema.get("allOf") or []):
+        for ref in _refs(clause):
+            if ref not in defs:
+                drift.append(f"{REVISION_SCHEMA.name} (allOf[{index}] -> {ref})")
+
+    required = {
+        "schema_version", "debate_id", "case_id", "claim", "objections", "evidence",
+        "rebuttals", "turns", "unconsidered", "outcome", "state", "stop_reason",
+        "budget", "dissent", "epistemic", "measure", "history",
+    }
+    if not required <= set(schema.get("required") or []):
+        drift.append(f"{REVISION_SCHEMA.name} (document shape)")
+
+    # Compared against the module's own tuple. A reason added to the code and not
+    # to the contract — or the reverse — is exactly the drift this check exists for.
+    reasons = ((schema.get("properties") or {}).get("stop_reason") or {}).get("enum")
+    if reasons != _debate_reasons():
+        drift.append(
+            f"{REVISION_SCHEMA.name} (stop_reason enum is not "
+            f"resolve.STOP_REASONS)")
+
+    outcome = ((schema.get("properties") or {}).get("outcome") or {}).get("enum")
+    if outcome != ["retain", "revise"]:
+        drift.append(f"{REVISION_SCHEMA.name} (outcome enum)")
+
+    bound = defs.get("Bound") or {}
+    if not {"max_attempts", "max_hours", "max_cost_microusd",
+            "stop_condition"} <= set(bound.get("required") or []):
+        drift.append(f"{REVISION_SCHEMA.name} (Bound is not a bound)")
+    check = defs.get("Check") or {}
+    if "bound" not in (check.get("required") or []):
+        drift.append(f"{REVISION_SCHEMA.name} (Check does not require a bound)")
+    alters = (check.get("properties") or {}).get("alters") or {}
+    if alters.get("minItems") != 1:
+        drift.append(f"{REVISION_SCHEMA.name} (Check.alters may be empty)")
+
+    target = defs.get("Target") or {}
+    if ((target.get("properties") or {}).get("kind") or {}).get("enum") != \
+            ["evidence", "assumption", "metric", "objection"]:
+        drift.append(f"{REVISION_SCHEMA.name} (Target.kind enum)")
+
+    metric = (defs.get("MetricRedefinition") or {}).get("properties") or {}
+    if metric.get("rebuttal_win", {}).get("const") is not False:
+        drift.append(
+            f"{REVISION_SCHEMA.name} (MetricRedefinition.rebuttal_win is not false)")
+
+    dissent = (defs.get("DissentSet") or {}).get("properties") or {}
+    if dissent.get("dropped", {}).get("const") != 0:
+        drift.append(f"{REVISION_SCHEMA.name} (DissentSet.dropped is not const 0)")
+
+    revision = defs.get("ConditionalRevision") or {}
+    revision_props = revision.get("properties") or {}
+    for name in ("condition", "next_observation"):
+        if name not in (revision.get("required") or []):
+            drift.append(
+                f"{REVISION_SCHEMA.name} (ConditionalRevision does not require {name})")
+
+    clauses = schema.get("allOf") or []
+    if not any("revision" in (clause.get("then") or {}).get("required", ())
+               and (clause.get("if") or {}).get("properties", {})
+                   .get("outcome", {}).get("const") == "revise"
+               for clause in clauses):
+        drift.append(
+            f"{REVISION_SCHEMA.name} (a `revise` outcome may carry no revision)")
+
+    if not any((clause.get("if") or {}).get("properties", {})
+               .get("state", {}).get("const") == "awaiting_check"
+               for clause in clauses):
+        drift.append(
+            f"{REVISION_SCHEMA.name} (`awaiting_check` is not tied to its stop "
+            "reason)")
+    return drift
+
+
+def _debate_reasons() -> list[str]:
+    """`resolve.STOP_REASONS`, read without importing the service package.
+
+    The module is parsed rather than imported: `generate.py` runs under the system
+    Python with no project dependencies and no database, and importing
+    `axiom.debate.resolve` would drag in psycopg and pandas for a tuple literal.
+    A small AST walk keeps the check dependency-free while still making the two
+    copies one edit apart.
+    """
+    import ast
+
+    source = (ROOT / "services" / "api" / "axiom" / "debate" / "resolve.py")
+    if not source.exists():
+        return []
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    for node in tree.body:
+        target = None
+        value = None
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            target, value = node.target.id, node.value
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 \
+                and isinstance(node.targets[0], ast.Name):
+            target, value = node.targets[0].id, node.value
+        if target != "STOP_REASONS" or not isinstance(value, ast.Tuple):
+            continue
+        found: list[str] = []
+        for element in value.elts:
+            if isinstance(element, ast.Constant) and isinstance(element.value, str):
+                found.append(element.value)
+        return found
+    return []
+
+
 def check_reasoning_schema() -> list[str]:
     """The reasoning-case contract, checked for the rot a schema silently acquires.
 
@@ -620,6 +768,7 @@ def main(argv: list[str] | None = None) -> int:
                         + list(check_retrieval_schema())
                         + list(check_frontier_schema())
                         + list(check_objection_schema())
+                        + list(check_revision_schema())
                         + list(check_reasoning_schema()))
 
     types = emit_types(contract)

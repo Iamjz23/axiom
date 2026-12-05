@@ -105,7 +105,7 @@ above come from `seed/manifest.json`, `seed/reference_cards.json` and
 | M5.2 | done — operators, frontier items, question-scale dedupe measure |
 | M5.3 | done — budgeted execution, two independent fences; migration is `009` |
 | M5.4 | done — blind stakeholder challenges |
-| M5.5 | in flight — bounded debate state machine and dissent |
+| M5.5 | done — bounded debate state machine, four rebuttal targets, retained dissent |
 | M5.6 | not started |
 
 ## Established before M5.6, checked by running the code

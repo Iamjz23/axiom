@@ -574,6 +574,13 @@ export function Notebook({ state, notebookId }: Props) {
           <button
             type="button"
             className="quiet small"
+            onClick={() => state.navigate("/debate")}
+          >
+            Debate a claim
+          </button>
+          <button
+            type="button"
+            className="quiet small"
             aria-expanded={forkOpen}
             onClick={() => setForkOpen((open) => !open)}
             disabled={!branchId}
