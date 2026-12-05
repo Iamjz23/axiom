@@ -32,6 +32,7 @@ REVISION_SCHEMA = HERE / "revision-proposal.schema.json"
 CALCULATION_SCHEMA = HERE / "calculation.schema.json"
 OPERATING_MODEL_SCHEMA = HERE / "operating-model.schema.json"
 ALTERNATIVE_SCHEMA = HERE / "alternative.schema.json"
+EXPERIMENT_SCHEMA = HERE / "experiment.schema.json"
 REASONING_SCHEMA = ROOT / "evals" / "reasoning" / "case.schema.json"
 EXAMPLES = HERE / "examples"
 TS_OUT = ROOT / "apps" / "web" / "src" / "api" / "generated.ts"
@@ -1342,6 +1343,289 @@ def _module_epistemic() -> list[str]:
     return _module_tuple("services/api/axiom/domain/commands.py", "EPISTEMIC")
 
 
+def check_experiment_schema() -> list[str]:
+    """The field-experiment contract, checked for the rot a schema silently acquires.
+
+    Same shape as the other nine, plus the properties this artifact exists for. Each
+    one is a clause of M6.5, and each would be easy to weaken by a well-meaning edit
+    the code would happily agree with:
+
+    * **three record kinds, closed and enumerated** — `RECORD_KINDS` is compared from
+      the module, and `Payment` is the only definition carrying an `amount`, so an
+      invitation cannot be given one and a gate cannot read interest as money;
+    * **interest cannot satisfy the gate** — `interest_contribution` and
+      `outcome_contribution` are `const "none"`, and `CommitmentAssessment`'s clauses
+      pin `satisfied: true` to at least one accepted payment and a ceiling of
+      `sourced_report` or better, so a payload claiming the test is funded with an
+      empty `accepted` list cannot validate;
+    * **a payment's commitment flag follows its state** — `refunded` pins
+      `commitment: false` and `ceiling: "unknown"`, so a refund cannot be presented as
+      a commitment;
+    * **a stop rule names its dimension** — `cost_ceiling` must declare a currency
+      and be measured in money, and the other three must not carry one, which is what
+      stops a ceiling of 240 being read as 240 hours;
+    * **a terminal record carries a closure, and a closure is terminal** — two `allOf`
+      clauses make both mismatches unrepresentable, so a test cannot close silently
+      or be closed while it is still running;
+    * **a draft is started=false with no readings, and missing owner or authorization
+      is reported** — the three `Declaration` clauses require `draft_reasons` to name
+      whichever nullable field is null;
+    * **the lifecycle is the module's own tuple** — `LIFECYCLE_STATES`,
+      `TERMINAL_STATES`, `CLOSURE_REASONS`, `DRAFT_REASONS`, `REFUSAL_CODES` and the
+      three record kinds are all compared from `experiments.py`, so adding a state to
+      the code and not to the contract fails this check rather than shipping a schema
+      that permits a string nothing computes.
+
+    The live behaviour is proven against the committed case file in
+    `tests/acceptance/test_m6_5.py`; this runs without a database and without
+    importing the service package, so the contract can be checked on its own.
+    """
+    if not EXPERIMENT_SCHEMA.exists():
+        return [f"{EXPERIMENT_SCHEMA.name} (missing)"]
+    try:
+        schema = json.loads(EXPERIMENT_SCHEMA.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"{EXPERIMENT_SCHEMA.name} (invalid JSON: {exc.msg})"]
+    drift: list[str] = []
+    defs = schema.get("$defs") or {}
+    for name, definition in defs.items():
+        for ref in _refs(definition):
+            if ref not in defs:
+                drift.append(f"{EXPERIMENT_SCHEMA.name} ($defs.{name} -> {ref})")
+    for index, clause in enumerate(schema.get("oneOf") or []):
+        for ref in _refs(clause):
+            if ref not in defs:
+                drift.append(f"{EXPERIMENT_SCHEMA.name} (oneOf[{index}] -> {ref})")
+    for index, clause in enumerate(schema.get("allOf") or []):
+        for ref in _refs(clause):
+            if ref not in defs:
+                drift.append(f"{EXPERIMENT_SCHEMA.name} (allOf[{index}] -> {ref})")
+
+    module = "services/api/axiom/reasoning/experiments.py"
+
+    declaration = defs.get("Declaration") or {}
+    required = {
+        "experiment_id", "label", "question", "rival_predictions", "cutoff",
+        "comparison", "owner", "authorization", "budget", "success_boundary",
+        "stop_rules", "rollback", "declared_sources",
+    }
+    if not required <= set(declaration.get("required") or []):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (Declaration does not require every field "
+            "the ticket names)")
+
+    predictions = ((declaration.get("properties") or {})
+                   .get("rival_predictions") or {})
+    if predictions.get("minItems") != 2:
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (a declaration may carry one rival "
+            "prediction, which discriminates nothing)")
+
+    for name in ("owner", "authorization"):
+        block = (declaration.get("properties") or {}).get(name) or {}
+        if "null" not in [item.get("type") for item in block.get("oneOf") or []]:
+            drift.append(
+                f"{EXPERIMENT_SCHEMA.name} (Declaration.{name} cannot be null, so a "
+                "draft is unrepresentable)")
+
+    clauses = declaration.get("allOf") or []
+    for name in ("owner", "authorization"):
+        found = False
+        for clause in clauses:
+            condition = (clause.get("if") or {}).get("properties", {})
+            if condition.get(name, {}).get("type") != "null":
+                continue
+            contained = ((clause.get("then") or {}).get("properties", {})
+                         .get("draft_reasons", {}).get("contains") or {})
+            if str(contained.get("const", "")).startswith("missing_"):
+                found = True
+        if not found:
+            drift.append(
+                f"{EXPERIMENT_SCHEMA.name} (a declaration with no {name} need not "
+                "say it is a draft)")
+
+    record = defs.get("Record") or {}
+    record_required = {
+        "schema_version", "experiment_id", "state", "terminal", "draft_reasons",
+        "started", "attached", "closure", "spend", "currency", "budget",
+    }
+    if not record_required <= set(record.get("required") or []):
+        drift.append(f"{EXPERIMENT_SCHEMA.name} (Record document shape)")
+    states = ((record.get("properties") or {}).get("state") or {}).get("enum")
+    if states != _module_tuple(module, "LIFECYCLE_STATES"):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (Record.state enum is not "
+            "experiments.LIFECYCLE_STATES)")
+
+    closure = defs.get("Closure") or {}
+    closure_states = ((closure.get("properties") or {}).get("state") or {}).get("enum")
+    if closure_states != _module_tuple(module, "TERMINAL_STATES"):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (Closure.state enum is not "
+            "experiments.TERMINAL_STATES)")
+    reasons = ((closure.get("properties") or {}).get("reason") or {}).get("$ref")
+    if reasons != "#/$defs/ClosureReason":
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (Closure.reason is not a ClosureReason)")
+    if ((defs.get("ClosureReason") or {}).get("enum")
+            != _module_tuple(module, "CLOSURE_REASONS")):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (ClosureReason enum is not "
+            "experiments.CLOSURE_REASONS)")
+
+    # A terminal record must carry a closure, and a closure must be terminal. Both
+    # directions, because either one alone leaves `closed_for_review` optional.
+    record_clauses = record.get("allOf") or []
+    terminal = _module_tuple(module, "TERMINAL_STATES")
+    if not any(
+            (clause.get("if") or {}).get("properties", {}).get("state", {})
+            .get("enum") == terminal
+            and "closure" in (clause.get("then") or {}).get("required", ())
+            for clause in record_clauses):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (a terminal record need not carry a closure, "
+            "so a breached stop rule could close silently)")
+    if not any(
+            (clause.get("if") or {}).get("properties", {}).get("state", {})
+            .get("enum") == list(terminal)
+            and (clause.get("then") or {}).get("properties", {})
+                .get("terminal", {}).get("const") is True
+            for clause in record_clauses):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (a terminal record need not report "
+            "terminal=true)")
+
+    payment = defs.get("Payment") or {}
+    if "amount" not in (payment.get("required") or []):
+        drift.append(f"{EXPERIMENT_SCHEMA.name} (Payment does not carry an amount)")
+    invitation = defs.get("Invitation") or {}
+    if "amount" in (invitation.get("properties") or {}):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (Invitation may carry an amount, so interest "
+            "could be written as money)")
+    payment_states = ((payment.get("properties") or {}).get("state") or {}).get("enum")
+    if payment_states != _module_tuple(module, "PAYMENT_STATES"):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (Payment.state enum is not "
+            "experiments.PAYMENT_STATES)")
+    for name in ("committed", "collected", "refunded"):
+        if name not in (payment_states or []):
+            drift.append(
+                f"{EXPERIMENT_SCHEMA.name} (Payment.state cannot express {name})")
+    if not any(
+            (clause.get("if") or {}).get("properties", {}).get("state", {})
+            .get("const") == "refunded"
+            and (clause.get("then") or {}).get("properties", {})
+                .get("commitment", {}).get("const") is False
+            for clause in payment.get("allOf") or []):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (a refunded payment may be recorded as a "
+            "commitment)")
+
+    invitation_states = ((invitation.get("properties") or {})
+                         .get("state") or {}).get("enum")
+    if invitation_states != _module_tuple(module, "INVITATION_STATES"):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (Invitation.state enum is not "
+            "experiments.INVITATION_STATES)")
+    outcome_states = (((defs.get("Outcome") or {}).get("properties") or {})
+                      .get("state") or {}).get("enum")
+    if outcome_states != _module_tuple(module, "OUTCOME_STATES"):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (Outcome.state enum is not "
+            "experiments.OUTCOME_STATES)")
+
+    refusal = (defs.get("AssessmentRefusal") or {}).get("properties", {}).get("code", {})
+    if refusal.get("enum") != _module_tuple(module, "REFUSAL_CODES"):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (AssessmentRefusal.code enum is not "
+            "experiments.REFUSAL_CODES)")
+    if "invitation_is_not_payment" not in (refusal.get("enum") or []):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (the gate cannot refuse an invitation by "
+            "name)")
+
+    assessment = defs.get("CommitmentAssessment") or {}
+    props = assessment.get("properties") or {}
+    for name in ("interest_contribution", "outcome_contribution"):
+        if props.get(name, {}).get("const") != "none":
+            drift.append(
+                f"{EXPERIMENT_SCHEMA.name} (CommitmentAssessment.{name} is not none)")
+    if props.get("decision", {}).get("enum") != _module_tuple(
+            module, "COMMITMENT_DECISIONS"):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (CommitmentAssessment.decision enum is not "
+            "experiments.COMMITMENT_DECISIONS)")
+    if (props.get("claimed_status") or {}).get("enum") != _module_epistemic():
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (claimed_status enum is not "
+            "domain.commands.EPISTEMIC)")
+    if not any(
+            (clause.get("if") or {}).get("properties", {}).get("satisfied", {})
+            .get("const") is True
+            and (clause.get("then") or {}).get("properties", {})
+                .get("accepted", {}).get("minItems") == 1
+            for clause in assessment.get("allOf") or []):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (a funded test need not name a payment)")
+
+    rule = defs.get("StopRule") or {}
+    kinds = ((rule.get("properties") or {}).get("kind") or {}).get("enum")
+    if kinds != _module_tuple(module, "STOP_RULE_KINDS"):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (StopRule.kind enum is not "
+            "experiments.STOP_RULE_KINDS)")
+    for name in ("cost_ceiling", "time_limit", "error_count", "attempt_ceiling"):
+        if name not in (kinds or []):
+            drift.append(
+                f"{EXPERIMENT_SCHEMA.name} (StopRule.kind cannot express {name})")
+    if not any(
+            (clause.get("if") or {}).get("properties", {}).get("kind", {})
+            .get("const") == "cost_ceiling"
+            and "currency" in (clause.get("then") or {}).get("required", ())
+            for clause in rule.get("allOf") or []):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (a cost ceiling need not name its currency)")
+
+    for name, expected in (("PREDICTION_SIDES", "implies"),
+                           ("COMPARATORS", "comparator")):
+        block = (defs.get("Prediction") if name == "PREDICTION_SIDES"
+                 else defs.get("SuccessBoundary")) or {}
+        declared = (((block.get("properties") or {}).get(expected) or {})
+                    .get("enum"))
+        if declared != _module_tuple(module, name):
+            drift.append(
+                f"{EXPERIMENT_SCHEMA.name} ({expected} enum is not "
+                f"experiments.{name})")
+
+    scopes = ((defs.get("Authorization") or {}).get("properties", {})
+              .get("scopes") or {}).get("items", {}).get("enum")
+    if scopes != _module_tuple(module, "AUTHORIZATION_SCOPES"):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (Authorization.scopes enum is not "
+            "experiments.AUTHORIZATION_SCOPES)")
+
+    budget = defs.get("Budget") or {}
+    if not {"max_cost", "max_attempts", "max_hours"} <= set(
+            budget.get("required") or []):
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (Budget does not carry all three dimensions)")
+
+    simulation = defs.get("Simulation") or {}
+    if ((simulation.get("properties") or {}).get("transport") or {}).get(
+            "const") != "none":
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (Simulation.transport is not const none)")
+    proof = (simulation.get("properties") or {}).get("commitment_proof") or {}
+    if ((proof.get("properties") or {}).get("agrees") or {}).get(
+            "const") is not True:
+        drift.append(
+            f"{EXPERIMENT_SCHEMA.name} (a simulation may report that the gate "
+            "disagrees with itself)")
+    return drift
+
+
+
 def _other_schema_defs(name: str) -> dict[str, Any]:
     """One sibling contract's `$defs`, or an empty map if it is absent."""
     path = HERE / name
@@ -1368,7 +1652,8 @@ def main(argv: list[str] | None = None) -> int:
                         + list(check_reasoning_schema())
                         + list(check_calculation_schema())
                         + list(check_operating_model_schema())
-                        + list(check_alternative_schema()))
+                        + list(check_alternative_schema())
+                        + list(check_experiment_schema()))
 
     types = emit_types(contract)
     TS_OUT.parent.mkdir(parents=True, exist_ok=True)

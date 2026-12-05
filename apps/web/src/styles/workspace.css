@@ -278,3 +278,68 @@ table.gaps tr:last-child td { border-bottom: none; }
 /* The origin chip is the whole observed-vs-override distinction made visible. */
 .chip.overridden { background: var(--paper-deep); border-color: var(--focus); }
 .chip.inherited { color: var(--graphite); }
+
+/* ---- Experiments ----------------------------------------------------- */
+/* A field experiment spends money to learn something, so the one distinction the
+   screen must never blur is interest from funding. The three record kinds are
+   rendered in one table with a `counts as` column rather than in three sections,
+   because a reader has to see that an accepted invitation and a signed commitment
+   sit beside each other and are not the same thing. */
+.experiment-card {
+  display: grid; gap: 0.9rem; padding: 0.9rem 1rem;
+  border-top: 1px solid var(--line); background: var(--paper);
+}
+.experiment-card h2 { font-size: var(--step-1); margin: 0; }
+.experiment-case { display: grid; gap: 0.9rem; }
+.experiment-case h3 { font-size: var(--step-0); margin: 0; }
+.experiment-case h4 { font-size: var(--step--1); margin: 0 0 0.35rem;
+  text-transform: uppercase; letter-spacing: 0.04em; color: var(--graphite); }
+.experiment-case table { width: 100%; border-collapse: collapse; }
+.experiment-case th, .experiment-case td {
+  text-align: left; vertical-align: top; padding: 0.35rem 0.5rem;
+  border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums;
+}
+.experiment-case thead th { border-bottom-color: var(--line-strong); }
+.experiment-case tbody th { font-weight: 600; }
+.experiment-case tr:last-child td, .experiment-case tr:last-child th {
+  border-bottom: none;
+}
+/* The state is the finding, so it is a row of its own rather than a chip in a
+   corner: a draft and a closed-for-review record look alike at a glance. */
+.experiment-state {
+  margin: 0.25rem 0 0; padding: 0.35rem 0.5rem;
+  border-left: 3px solid var(--line-strong); background: var(--paper-deep);
+}
+.experiment-case[data-state="draft"] .experiment-state {
+  border-left-color: var(--graphite);
+}
+.experiment-case[data-state="closed_for_review"] .experiment-state {
+  border-left-color: var(--danger, #b3261e);
+}
+.experiment-case[data-state="stopped"] .experiment-state {
+  border-left-color: var(--focus);
+}
+.experiment-picker { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.experiment-picker button { font: inherit; cursor: pointer; background: none; }
+.chip.selected { background: var(--paper-deep); border-color: var(--focus); }
+.chip.quiet { color: var(--graphite); }
+/* The three record kinds. An invitation is interest, a payment is commitment, an
+   outcome is a result — three colours, and only one of them is money. */
+.chip.commitment { border-color: var(--focus); font-weight: 600; }
+.chip.interest { color: var(--graphite); border-style: dashed; }
+.chip.result { border-style: dotted; }
+.chip.refused { border-color: var(--danger, #b3261e); }
+.chip.missing { border-style: dashed; color: var(--graphite); }
+.chip.raise { border-color: var(--focus); }
+.chip.hold { color: var(--graphite); }
+.chip.fall { border-style: dashed; }
+/* A breached reading is marked on its row, like a moved figure on the scenario
+   screen: the row that crossed the boundary must be findable without reading
+   every number. */
+.experiment-case tr[data-breached="true"] td,
+.experiment-case tr[data-breached="true"] th { font-weight: 700; }
+.experiment-steps { margin: 0; padding-left: 1.2rem; display: grid; gap: 0.25rem; }
+.experiment-steps li[data-refused="true"] { color: var(--graphite); }
+.experiment-predictions, .experiment-stop-rules, .experiment-questions {
+  margin: 0; padding-left: 1.1rem;
+}

@@ -186,6 +186,207 @@ export type DebateDecision = {
   record: DebateRecord;
 };
 
+// -- experiments ------------------------------------------------------------
+/** One rival's claim about the comparison. `implies` is what makes a pair discriminate. */
+export type ExperimentPrediction = {
+  prediction_id: string;
+  statement: string;
+  implies: "raise" | "hold" | "fall";
+  ref: string;
+};
+
+/**
+ * The bounded test, with `owner` and `authorization` nullable on purpose.
+ *
+ * A draft is the normal state of a test somebody wrote down and nobody has committed
+ * to, so a type that required them could not express it. `draft_reasons` says which
+ * precondition is missing rather than leaving a reader to infer it from two nulls.
+ */
+export type ExperimentDeclaration = {
+  experiment_id: string;
+  label: string;
+  question: string;
+  rival_predictions: ExperimentPrediction[];
+  cutoff: { at: string; basis: string; ref: string };
+  comparison: {
+    dimension: string;
+    unit: string;
+    arm_a: string;
+    arm_b: string;
+    statement: string;
+  };
+  owner: { person: string; ref: string } | null;
+  authorization: {
+    granted_by: string;
+    scopes: string[];
+    ref: string;
+    granted_at: string;
+  } | null;
+  budget: {
+    max_cost: string;
+    currency: string;
+    max_attempts: number;
+    max_hours: string;
+  };
+  success_boundary: {
+    dimension: string;
+    unit: string;
+    threshold: string;
+    comparator: "at_least" | "at_most";
+    statement: string;
+  };
+  stop_rules: Array<{
+    kind: "cost_ceiling" | "time_limit" | "error_count" | "attempt_ceiling";
+    limit: string;
+    unit: string;
+    currency: string | null;
+    reason: string;
+  }>;
+  rollback: {
+    plan: string;
+    restores: string;
+    cost: string;
+    currency: string;
+    ref: string;
+  };
+  declared_sources: string[];
+  draft_reasons: Array<"missing_owner" | "missing_authorization">;
+};
+
+export type ExperimentReading = {
+  reading_id: string;
+  source: string;
+  statement: string;
+  spend: string;
+  currency: string;
+  elapsed_hours: string;
+  error_count: number;
+  attempt: number;
+};
+
+export type ExperimentClosure = {
+  state: "stopped" | "closed_for_review";
+  reason:
+    | "cost_ceiling_breached"
+    | "time_limit_breached"
+    | "error_count_breached"
+    | "attempt_ceiling_breached"
+    | "owner_stopped";
+  reading_ref: string;
+  because: string;
+};
+
+/** The tracked record. `state` is computed by the server, never written by a caller. */
+export type ExperimentRecord = {
+  schema_version: number;
+  experiment_id: string;
+  state: "draft" | "authorized" | "running" | "stopped" | "closed_for_review";
+  terminal: boolean;
+  draft_reasons: Array<"missing_owner" | "missing_authorization">;
+  started: boolean;
+  attached: ExperimentReading[];
+  closure: ExperimentClosure | null;
+  spend: string;
+  currency: string;
+  budget: ExperimentDeclaration["budget"];
+  breach: {
+    rule_kind: string;
+    reason: string;
+    limit: string;
+    observed: string;
+    unit: string;
+    currency: string | null;
+    reading_ref: string;
+  } | null;
+};
+
+/**
+ * The paid-commitment gate's verdict, and the three record kinds it was shown.
+ *
+ * `accepted` can only ever hold payments: `interest_contribution` and
+ * `outcome_contribution` are both `none`, and `refused` carries what was considered
+ * and not counted, so a reader can see the invitations the gate refused.
+ */
+export type ExperimentCommitment = {
+  decision: "satisfied" | "interest_only" | "refused";
+  satisfied: boolean;
+  accepted: Array<{
+    kind: "payment";
+    payment_id: string;
+    payer: string;
+    state: "committed" | "collected" | "refunded";
+    amount: string;
+    currency: string;
+    ref: string;
+    commitment: boolean;
+    ceiling: string;
+  }>;
+  refused: Array<{
+    code: string;
+    kind: "invitation" | "payment" | "outcome" | "none";
+    ref: string;
+    state: string;
+    message: string;
+  }>;
+  ceiling: string;
+  claimed_status: string;
+  effective_status: string;
+  committed: string | null;
+  collected: string | null;
+  interest_contribution: "none";
+  outcome_contribution: "none";
+  questions: Array<{ question: string }>;
+  notes: string[];
+};
+
+export type ExperimentStep = {
+  step: string;
+  state: ExperimentRecord["state"];
+  refused: string | null;
+  because: string;
+};
+
+export type ExperimentCard = {
+  schema_version: number;
+  case_id: string;
+  transport: "none";
+  declaration: ExperimentDeclaration;
+  record: ExperimentRecord;
+  commitment: ExperimentCommitment;
+  trace: ExperimentStep[];
+  commitment_proof: {
+    with_participants: ExperimentCommitment;
+    payments_only: ExperimentCommitment;
+    agrees: true;
+    interest_contribution: "none";
+    outcome_contribution: "none";
+  };
+};
+
+export type ExperimentList = {
+  schema_version: number;
+  items: ExperimentCard[];
+  counts: {
+    cases: number;
+    satisfied: number;
+    interest_only: number;
+    draft: number;
+    closed_for_review: number;
+  };
+  transport: "none";
+};
+
+export type ExperimentLifecycle = {
+  schema_version: number;
+  case_id: string;
+  transport: "none";
+  state: ExperimentRecord["state"];
+  draft_reasons: Array<"missing_owner" | "missing_authorization">;
+  closure: ExperimentClosure | null;
+  trace: ExperimentStep[];
+  steps: string[];
+};
+
 // -- scenarios --------------------------------------------------------------
 /** One input as a branch sees it: the value, and which of the two it is. */
 export type ScenarioInput = {
@@ -669,6 +870,28 @@ export class AxiomClient {
                    base_seq: number | null }>;
   }> {
     return this.request(`/v1/notebooks/${notebookId}/branches`);
+  }
+
+  // -- experiments ----------------------------------------------------------
+  /**
+   * The committed field-experiment cases, with each one's lifecycle and gate.
+   *
+   * One read, because a state without the gate that funded it — or without the trace
+   * that produced it — is half a finding. Nothing here has a POST: the tracked record
+   * is a value the server simulates locally over synthetic readings, so the screen is
+   * a reader rather than an editor, and a route that could mutate one would be the
+   * first place the "local only" clause stopped being true.
+   */
+  async experiments(): Promise<ExperimentList> {
+    return this.request(`/v1/experiments`);
+  }
+
+  async experiment(caseId: string): Promise<ExperimentCard> {
+    return this.request(`/v1/experiments/${encodeURIComponent(caseId)}`);
+  }
+
+  async experimentLifecycle(caseId: string): Promise<ExperimentLifecycle> {
+    return this.request(`/v1/experiments/${encodeURIComponent(caseId)}/lifecycle`);
   }
 
   // -- scenarios ------------------------------------------------------------
