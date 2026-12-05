@@ -44,6 +44,33 @@ else
     exit 1
   fi
 
+  # ANOTHER PYTEST RUN AGAINST THE SAME DATABASE IS NOT A HARMLESS NEIGHBOUR.
+  # Two acceptance suites share one PostgreSQL and one notebook corpus; the slower run's
+  # journeys then starve on rendering and report a product failure that is really load.
+  # This happened on 2026-12-05: a 9-minute acceptance suite overlapped a 3-minute gate
+  # and the gate reported `accounting_journey.spec.ts:142` timing out at 45s on
+  # `#topic-input` — a spec that passes in 4.3s alone and passed the next gate. The
+  # costly part was not the time lost, it was nearly opening a bug hunt into a screen
+  # that was fine. So the gate refuses to start while another suite is running, and says
+  # which pid to wait for.
+  concurrent_suites() {
+    if command -v powershell.exe > /dev/null 2>&1; then
+      powershell.exe -NoProfile -Command \
+        "(Get-CimInstance Win32_Process -Filter \"name='python.exe'\" | Where-Object { \$_.CommandLine -match 'pytest' -and \$_.CommandLine -match 'axiom' } | Measure-Object).Count" \
+        2>/dev/null | tr -d '\r\n '
+    else
+      pgrep -f "pytest.*axiom" 2>/dev/null | wc -l | tr -d ' '
+    fi
+  }
+  others="$(concurrent_suites || echo 0)"
+  case "$others" in ''|*[!0-9]*) others=0 ;; esac
+  if [ "$others" -gt 0 ]; then
+    echo "FAIL: $others pytest process(es) already running against this PostgreSQL." >&2
+    echo "      Two suites at once starve the journeys and produce false product failures." >&2
+    echo "      Wait for them to finish, then run the gate alone." >&2
+    exit 1
+  fi
+
   # The WORKER is a separate process that nothing supervises, and without it a
   # drafted run never leaves the queue: every spec that waits for drafted objects
   # then times out at the same ~44s and the gate reports eight unrelated failures.
