@@ -186,6 +186,120 @@ export type DebateDecision = {
   record: DebateRecord;
 };
 
+// -- scenarios --------------------------------------------------------------
+/** One input as a branch sees it: the value, and which of the two it is. */
+export type ScenarioInput = {
+  input_id: string;
+  label: string;
+  kind: string;
+  value: string;
+  unit: string | null;
+  /** `inherited` means the notebook's observation; `overridden` means this branch. */
+  origin: "inherited" | "overridden";
+  revision: number;
+  provenance: { source: string; locator: string; kind: string };
+  override: ScenarioOverride | null;
+};
+
+/** A hypothesis about one branch, with the observation it was written against. */
+export type ScenarioOverride = {
+  branch_id: string;
+  input_id: string;
+  value: string;
+  unit: string | null;
+  based_on_revision: number;
+  rationale: string;
+  revision: number;
+  provenance: { source: string; locator: string; kind: string };
+};
+
+export type ScenarioView = {
+  schema_version: number;
+  notebook_id: string;
+  branch_id: string;
+  scenario_id: string;
+  overrides: number;
+  inputs: ScenarioInput[];
+};
+
+export type ScenarioFigure = {
+  node_id: string;
+  label: string;
+  formula_id: string;
+  unit: string;
+  places: number;
+  currency: string | null;
+  value: string | null;
+  reason: string | null;
+  message: string;
+  revision: number;
+};
+
+/** A claim whose wording a moved figure put in question. Carries its text unchanged. */
+export type ScenarioClaim = {
+  claim_id: string;
+  label: string;
+  statement: string;
+  status: "awaiting_review" | "unaffected";
+  reason: "linked_figure_changed" | "linked_figure_became_undefined" | null;
+  claim_revision: number;
+  changed: Array<{ node_id: string; before: string | null; after: string | null }>;
+};
+
+export type ScenarioComparison = {
+  schema_version: number;
+  scenario: {
+    case_id: string;
+    scenario_id: string;
+    quantity: string;
+    unit: string;
+    price: string;
+    variable_cost: string;
+    setup: string;
+    currency: string;
+    note: string;
+  };
+  parent: { branch: { node_id: string; branch_id: string; revision: number };
+            view: ScenarioView; version: number; figures: ScenarioFigure[] };
+  fork: { branch: { node_id: string; branch_id: string; revision: number };
+          view: ScenarioView; version: number; figures: ScenarioFigure[] };
+  figures: Array<{
+    node_id: string;
+    label: string;
+    formula_id: string;
+    unit: string;
+    currency: string | null;
+    before: string | null;
+    after: string | null;
+    before_revision: number;
+    after_revision: number;
+    changed: boolean;
+  }>;
+  inputs: ScenarioInput[];
+  moves: Array<{
+    kind: string;
+    input_id: string;
+    label: string;
+    unit: string | null;
+    before: string;
+    after: string;
+    origin_before: string;
+    origin_after: string;
+  }>;
+  claims: ScenarioClaim[];
+  counter: { visited: number; recomputed: number; presentation: number };
+  identical: boolean;
+  message: string;
+  branches: Array<{
+    branch_id: string;
+    name: string;
+    parent_branch_id: string | null;
+    fork_seq: number | null;
+    created_at: string;
+    last_seq: number;
+  }>;
+};
+
 export class AxiomClient {
   private csrf: string | null = null;
 
@@ -555,6 +669,102 @@ export class AxiomClient {
                    base_seq: number | null }>;
   }> {
     return this.request(`/v1/notebooks/${notebookId}/branches`);
+  }
+
+  // -- scenarios ------------------------------------------------------------
+  /**
+   * The scenario objects a branch holds. A scenario is an ordinary notebook node
+   * (`node_type: "simulation"`), so this is a filtered read rather than a second
+   * store: the same object forks, conflicts and replays like every other node.
+   */
+  async scenarios(notebookId: string, branch?: string): Promise<{
+    branch_id: string;
+    items: Array<{
+      node_id: string;
+      case_id: string;
+      revision: number;
+      usable: boolean;
+      refused?: string;
+      view?: ScenarioView;
+    }>;
+  }> {
+    const query = branch ? `?branch=${encodeURIComponent(branch)}` : "";
+    return this.request(`/v1/notebooks/${notebookId}/scenarios${query}`);
+  }
+
+  /** Declare the scenario from the committed case file. Observations come from it. */
+  async createScenario(
+    notebookId: string,
+    body: { case_id: string; branch_id?: string; node_id?: string },
+  ): Promise<{ node_id: string; case_id: string; seq: number }> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/scenarios`,
+      { method: "POST", body: JSON.stringify(body) },
+      { mutation: true },
+    );
+  }
+
+  /**
+   * Fork the branch and write the fork's overrides in one transaction.
+   * A fork that exists without its overrides would be a branch that disagrees
+   * with nothing, so the two are never observable apart.
+   */
+  async forkScenario(
+    notebookId: string,
+    nodeId: string,
+    body: {
+      name: string;
+      new_branch_id: string;
+      branch_id?: string;
+      overrides: Record<
+        string,
+        { value: string; based_on_revision: number; rationale: string }
+      >;
+    },
+  ): Promise<{ new_branch_id: string; seq: number; overrides: ScenarioOverride[] }> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/scenarios/${nodeId}/fork`,
+      { method: "POST", body: JSON.stringify(body) },
+      { mutation: true },
+    );
+  }
+
+  /**
+   * Override one input on one branch. `expected_revision` is the scenario
+   * revision this edit was written against; a stale one is refused with 409
+   * `revision_conflict` rather than overwriting a newer value.
+   */
+  async overrideScenarioInput(
+    notebookId: string,
+    nodeId: string,
+    body: {
+      branch_id: string;
+      input_id: string;
+      value: string;
+      based_on_revision: number;
+      rationale: string;
+      expected_revision: number;
+    },
+  ): Promise<{ seq: number; overrides: ScenarioOverride[] }> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/scenarios/${nodeId}/override`,
+      { method: "POST", body: JSON.stringify(body) },
+      { mutation: true },
+    );
+  }
+
+  /** Price two branches of one scenario and report exactly what differs. */
+  async compareScenarios(
+    notebookId: string,
+    left: string,
+    right: string,
+    node?: string,
+  ): Promise<ScenarioComparison> {
+    const query = new URLSearchParams({ left, right });
+    if (node) query.set("node", node);
+    return this.request(
+      `/v1/notebooks/${notebookId}/scenarios/compare?${query.toString()}`,
+    );
   }
 
   // -- debate --------------------------------------------------------------

@@ -236,3 +236,45 @@ table.gaps th {
 }
 table.gaps td.mono { overflow-wrap: anywhere; }
 table.gaps tr:last-child td { border-bottom: none; }
+
+/* ---- Scenario -------------------------------------------------------- */
+/* A comparison is three blocks a reader alternates between: the inputs it changed,
+   the figures those imply, and the claims worded about them. The tables are
+   deliberately plain — the numbers are the content, and a decorative grid would
+   make two figures that differ by 250.00 look like two boxes. */
+.scenario-comparison {
+  display: grid; gap: 0.9rem; padding: 0.9rem 1rem;
+  border-top: 1px solid var(--line); background: var(--paper);
+}
+.scenario-comparison h2 { font-size: var(--step-1); margin: 0; }
+.scenario-comparison h3 { font-size: var(--step-0); margin: 0 0 0.35rem; }
+.scenario-comparison table { width: 100%; border-collapse: collapse; }
+.scenario-comparison th, .scenario-comparison td {
+  text-align: left; vertical-align: top; padding: 0.4rem 0.5rem;
+  border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums;
+}
+.scenario-comparison thead th {
+  font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em;
+  color: var(--graphite); border-bottom-color: var(--line-strong);
+}
+.scenario-comparison tbody th { font-weight: 600; }
+.scenario-comparison tr:last-child td, .scenario-comparison tr:last-child th {
+  border-bottom: none;
+}
+/* A figure that moved is the one thing on this screen a reader must not miss, so
+   it is marked on the row rather than only inside the number. */
+.scenario-comparison tr[data-changed="true"] td:nth-child(3) { font-weight: 700; }
+.scenario-fork, .scenario-override { display: grid; gap: 0.4rem; max-width: 34rem; }
+.scenario-fork label, .scenario-override label { font-size: var(--step--1); }
+.scenario-fork input, .scenario-fork textarea,
+.scenario-override input { width: 100%; }
+.scenario-override form { display: flex; gap: 0.5rem; align-items: end; }
+.scenario-override form input { width: 6rem; }
+.chip {
+  display: inline-block; padding: 0.05rem 0.4rem; border-radius: 999px;
+  border: 1px solid var(--line-strong); font-size: 0.72rem;
+  font-family: var(--mono); text-transform: lowercase;
+}
+/* The origin chip is the whole observed-vs-override distinction made visible. */
+.chip.overridden { background: var(--paper-deep); border-color: var(--focus); }
+.chip.inherited { color: var(--graphite); }

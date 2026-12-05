@@ -19,6 +19,7 @@ import { ConflictSheet, type ConflictDecision, type ConflictIntent, type Conflic
 import { resolveConflict } from "../sync/conflict_resolution";
 import { DiscoveryInbox } from "./DiscoveryInbox";
 import { Outline } from "./outline";
+import { ScenarioComparison } from "./ScenarioComparison";
 import { useWorkspace } from "./workspace_state";
 import { childrenOf, type BranchModel } from "../sync/model";
 
@@ -66,6 +67,9 @@ export function Notebook({ state, notebookId }: Props) {
   // The frontier panel is closed by default: a notebook opens on its content, and
   // a queue of open questions is advice rather than the work itself.
   const [frontierOpen, setFrontierOpen] = useState(false);
+  // Likewise the scenario panel: a fork's arithmetic is a question a reader asks,
+  // not the page they land on.
+  const [scenarioOpen, setScenarioOpen] = useState(false);
   const identity = useMemo(deviceIdentity, []);
 
   /**
@@ -581,6 +585,15 @@ export function Notebook({ state, notebookId }: Props) {
           <button
             type="button"
             className="quiet small"
+            aria-expanded={scenarioOpen}
+            aria-controls="notebook-scenario"
+            onClick={() => setScenarioOpen((open) => !open)}
+          >
+            Scenario
+          </button>
+          <button
+            type="button"
+            className="quiet small"
             aria-expanded={forkOpen}
             onClick={() => setForkOpen((open) => !open)}
             disabled={!branchId}
@@ -610,6 +623,20 @@ export function Notebook({ state, notebookId }: Props) {
             notebookId={notebookId}
             branchId={branchId}
             compact
+          />
+        </div>
+      )}
+
+      {/* The scenario panel lives here and on its own route: a fork's arithmetic is
+          about this notebook's branches, so a reader looking at them should not
+          have to leave to price one. */}
+      {scenarioOpen && branchId && (
+        <div id="notebook-scenario" className="notebook-scenario">
+          <ScenarioComparison
+            state={state}
+            notebookId={notebookId}
+            branchId={branchId}
+            onChanged={() => workspace.reload()}
           />
         </div>
       )}
