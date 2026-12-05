@@ -134,3 +134,51 @@ patches have now been applied without a mechanism that explains the residue.
 Recorded rather than smoothed over: this spec is genuinely flaky on this machine and will
 occasionally fail a gate. It has passed the gate on every full run since the second fix, but
 25% standalone suggests that is luck rather than proof.
+
+## Update 3 — the residue is explained: a duplicated worker, measured
+
+The paragraph above is superseded. The cause has been isolated by controlled measurement, and it
+is not the gesture.
+
+**Nothing changed in the product between these two batches. The only difference was how many
+`axiom.cli worker` processes were running.**
+
+| workers | passes / runs | rate |
+| --- | --- | --- |
+| exactly one | **10 / 10** | 100% |
+| two (one started deliberately, nothing else changed) | **7 / 10** | 70% |
+
+Adding one worker produced a 30% failure rate on demand; removing it returned the spec to 10/10.
+That reproduces the 8/12 and 9/12 measured earlier on trees where the process count was never
+checked.
+
+**Why:** a worker claims queued runs. With two, the second can claim the run the spec is waiting
+on and process it elsewhere, so the write the spec polls for arrives on a schedule the spec is not
+watching. It then times out on a coordinate that was never written — indistinguishable, from the
+test's side, from a drag that failed to register.
+
+This also explains why both earlier fixes helped without curing it: the `expected_revision` retry
+(`486624a`) fixed a genuine refusal, and `onNodeDragStop` (`75fde9c`) added a real second persist
+path. Neither can help when the run itself is being consumed by another process.
+
+**The leak that creates it:** `Stop-Process` on the launcher does not reap the interpreter child.
+Killing one launcher left four worker processes (two logical workers) running:
+
+```
+killing pid=24672   (launcher)
+killing pid=22568   (its interpreter — survived)
+```
+
+A subagent that starts a worker and exits leaves it behind, and the next run is measurably
+flakier. One subagent in this session measured its own change as causing a regression because its
+orphaned workers were still consuming runs.
+
+**What to do:** count processes, not logical workers —
+`Get-CimInstance Win32_Process -Filter "Name='python.exe'"` filtered on `axiom.cli worker`; two
+launchers is one worker, four is two. Kill by command line, not by launcher. `infra/ci/verify.sh`
+already owns this precondition for its own run; the gap is manual and subagent runs. And when a
+single spec fails, **check the worker count before touching the test** — three investigations this
+session went into gestures and fixtures while the real variable was a duplicate consumer.
+
+The right description is not "flaky test" but **"sensitive to a second worker consuming its run"**,
+and with one worker it passes 10/10.

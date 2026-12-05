@@ -107,6 +107,19 @@ else
     fi
     echo "  worker: started"
   else
+    # A DUPLICATED WORKER IS NOT A HARMLESS SURPLUS. Two workers race to claim the same queued
+    # run; the loser's write arrives on a schedule the journey is not polling for, and the
+    # journey times out on a value that was never written. Measured on canvas_projection.spec.ts:86
+    # with nothing else changed: one worker 10/10 clean, two workers 7/10. So this is a refused
+    # precondition rather than a warning — a gate that runs anyway reports a product failure that
+    # is really an extra process. Two processes per worker is normal (launcher -> interpreter).
+    if [ "$running" -gt 2 ]; then
+      echo "FAIL: $running axiom.cli worker processes are running, which is more than one worker." >&2
+      echo "      Two workers race for the same run and make the journeys fail intermittently." >&2
+      echo "      Kill them by command line (a launcher's child survives its parent):" >&2
+      echo "        powershell -c \"Get-CimInstance Win32_Process -Filter \\\"name='python.exe'\\\" | Where-Object { \\\$_.CommandLine -match 'axiom.cli worker' } | ForEach-Object { Stop-Process -Id \\\$_.ProcessId -Force }\"" >&2
+      exit 1
+    fi
     echo "  worker: already running"
   fi
 
