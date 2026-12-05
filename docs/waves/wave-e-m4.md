@@ -90,6 +90,36 @@ M4.5 is well-specified and feasible.
 above come from `seed/manifest.json`, `seed/reference_cards.json` and
 `evaluation/development_inputs.json`, none of which is the evaluator store.
 
+## Hostile facts M8.4 must handle, found by probing the live config
+
+Checked by reading `config.py` and `auth.py`, not by assuming. These are the things a
+deployment rehearsal has to get right, and two of them are wrong by default:
+
+1. **`dev_auth_enabled` defaults to `True`.** `AXIOM_DEV_AUTH` defaults to `"1"`, so a
+   deployment that forgets to set it exposes `POST /v1/dev/session`, which mints a session for
+   any handle it is given. The guard exists — `dev_sign_in` raises
+   `forbidden("development identity fixture is disabled")` when the flag is off — but the
+   default is the unsafe side. M8.4 must prove the flag is off in the deployed environment,
+   and ideally refuse to boot when `environment != "development"` and dev auth is enabled.
+2. **`environment` defaults to `"development"`** and nothing compares it against the auth
+   flag. So the two settings can disagree silently.
+3. **The session cookie sets `secure=False` unconditionally**
+   (`routes_notebooks.py`, `dev_session`). Fine over loopback; wrong the moment the app is
+   reached over HTTPS in a rehearsal. It should follow `environment`, and M8.4 should assert
+   the deployed cookie carries `Secure`.
+4. **CSRF itself is sound.** `verify_csrf` uses `secrets.compare_digest` against the token
+   bound to the session row, refusing both a missing and a mismatched token, and **25 mutation
+   routes across 7 routers** take `MutationPrincipal`. That is the part that is right, and it
+   is worth stating so the rehearsal does not "fix" it.
+
+## What this changes about M8.2
+
+M8.2 is "verify privacy, retention and tenant isolation" — cross-account checks through API,
+SSE, search, jobs, export and restore. The tenant boundary it must attack is
+`notebook_role(conn, notebook_id, user_id)` filtered on `revoked_at IS NULL`, plus the 25
+CSRF-gated mutation routes above. Knowing that count now means the M8.2 brief can demand a
+cross-account probe against **every** mutation route rather than a representative sample.
+
 ## Status
 
 | ticket | state |
