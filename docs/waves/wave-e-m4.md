@@ -99,7 +99,31 @@ above come from `seed/manifest.json`, `seed/reference_cards.json` and
 | M4.3 | done — grounding, lineage/mirror detection, observation kind, protection; migration is `007` |
 | M4.4 | done — scoped lexical + bounded graph retrieval; migration is `008` (access paths only) |
 | M4.5 | done — namespaced library import, five-dimension transfer gate, migration-free |
-| M4.6–M4.7 | not started |
+| M4.6 | done — frozen 27-case benchmark; decision `retain_incumbent`, no challenger cleared the bar |
+| M4.7 | done — bounded discovery, gaps as first-class results, zero egress measured |
+| M5.1 | done — frozen protocol, leakage audit, `blocked_no_sealed_cases` |
+| M5.2 | done — operators, frontier items, question-scale dedupe measure |
+| M5.3 | done — budgeted execution, two independent fences; migration is `009` |
+| M5.4 | done — blind stakeholder challenges |
+| M5.5 | in flight — bounded debate state machine and dissent |
+| M5.6 | not started |
+
+## Established before M5.6, checked by running the code
+
+Not read from prose — measured, so the M5.6 brief starts from facts rather than assumptions:
+
+- `build_snapshot.ARMS` holds exactly **two** arms, `baseline.chat` and
+  `baseline.structured`, and the committed snapshot names the same two. So M5.6's "compare the
+  two baselines with stages added individually or cumulatively" is a real matrix.
+- The snapshot carries **21 cases** with a registered cutoff of
+  `{max_cost_micro_usd: 50000, max_elapsed_seconds: 90, max_provider_calls: 3}`.
+- `field_performance(...).state` is **`blocked_no_sealed_cases`** with 0 sealed and 0 fresh
+  sealed cases. M5.6 therefore **cannot** produce a field-performance claim, and any arm
+  reporting one would be lying. Its honest outcome is a development-case ablation plus an
+  explicit "no field claim available" — which is exactly the refusal M5.1 was built for.
+- "An inconclusive comparison retains the simpler policy and names the required follow-up
+  evidence" is consequently likely to be the correct verdict for more than one stage. M5.6
+  must be free to conclude `defer` or `revise`, not steered toward `enable`.
 
 ## M4.5 established facts (checked while building)
 
