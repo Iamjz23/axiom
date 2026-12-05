@@ -167,6 +167,33 @@ scenario to be **declared as fixture data with its own provenance**, and the 128
 those declared inputs and shown to be consistent — never inputs chosen to hit 128, which would be
 fitting the answer rather than computing it.
 
+## Library catalog completeness: resolved, with one orphan
+
+I had the catalog listed as "unverified — 14-family/11-staged with some families empty". Checked
+against the supplier's own manifest rather than against a guess:
+
+| family | expected | shipped |
+| --- | --- | --- |
+| sources | 57 | **57** |
+| business_models | 34 | **34** |
+| decision_practices | 7 | **7** |
+| countercases | 2 | **2** |
+| field_studies | 5 | **5** |
+| industry_benchmarks | 4 | **4** |
+
+All six families match `seed/manifest.json` exactly, and 109 records = 52 cards + 57 sources.
+Referential integrity is clean once refs are compared **namespaced** (`axiom.library.source/<slug>`,
+not the bare slug that `source_ids` uses — comparing the two shapes produces 56 phantom dangling
+refs, which is a mistake I made before checking): **0 dangling `source_ids`, 0 dangling inline
+`sources`**.
+
+**One genuine orphan:** `axiom.library.source/reorder-policy` (Oracle Inventory reorder-point
+method) is imported but cited by **no** card — 56 of 57 sources are cited. This is a fact about
+the catalogue, not a defect: the count matches the supplier's manifest and a reference library may
+legitimately hold an uncited source. But M7.3 ("expose reusable library and projections") should
+know that exposing "the library" surfaces one source no model points at, and decide whether that is
+correct or whether the card that should cite it is missing alongside it.
+
 ## Status
 
 | ticket | state |
