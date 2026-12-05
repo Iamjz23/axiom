@@ -18,6 +18,6 @@ export default defineConfig({
   },
   projects: [
     { name: "desktop", use: { ...devices["Desktop Chrome"], viewport: { width: 1440, height: 900 } } },
-    { name: "phone", use: { ...devices["Pixel 7"] }, testMatch: /(mobile|phone|journey|focus).*\.spec\.ts/ },
+    { name: "phone", use: { ...devices["Pixel 7"] }, testMatch: /(mobile|phone|journey|focus|business_revision).*\.spec\.ts/ },
   ],
 });

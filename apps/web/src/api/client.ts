@@ -387,6 +387,242 @@ export type ExperimentLifecycle = {
   steps: string[];
 };
 
+// -- decisions ---------------------------------------------------------------
+//
+// The release gate's payload. Typed here rather than generated, for the same reason
+// the experiment and scenario payloads are: these routes serve committed eval cases
+// and sit outside the frozen `openapi.json` contract, which covers the notebook and
+// run API. A field added to the gate therefore has to be added here too — and the
+// browser spec reads the same names, so a rename that skipped the screen fails the
+// journey rather than silently rendering `undefined`.
+
+export type DecisionField = {
+  state: "unverified" | "verified";
+  verified: boolean;
+  reason: string;
+  adjudicated_sample: string | null;
+  /** Null unless the state is `verified`; the type has no other numeric field. */
+  value: string | null;
+  unit: string | null;
+  blocker: boolean;
+};
+
+export type DecisionControl = {
+  right: string;
+  holder: string;
+  preserved: boolean;
+  veto: boolean;
+  ref: string;
+  removable: boolean;
+};
+
+export type DecisionAlternative = {
+  alternative_id: string;
+  label: string;
+  kind: string;
+  transformation: string;
+  payer: string;
+  actor: string;
+  net_benefit: string;
+  currency: string;
+  eligible: boolean;
+  ineligible_because: string[];
+  rank: number;
+  controls: DecisionControl[];
+  quality_floor: { basis: string; statement: string; ref: string };
+  flipping_assumption: string;
+};
+
+export type DecisionMovedFigure = {
+  node_id: string;
+  label: string;
+  formula_id: string;
+  currency: string | null;
+  before: string | null;
+  after: string | null;
+  before_revision: number;
+  after_revision: number;
+};
+
+export type DecisionReopening = {
+  observation: {
+    observation_id: string;
+    observed_on: string;
+    input_id: string;
+    unit: string;
+    declared: string;
+    observed: string;
+    multiple: string;
+    ref: string;
+    statement: string;
+    changed: boolean;
+  };
+  version_before: number;
+  version_after: number;
+  recomputed: string[];
+  unchanged: string[];
+  moved: string[];
+  moved_figures: DecisionMovedFigure[];
+  reopened: boolean;
+  executed: number;
+  baseline_preserved: boolean;
+  baseline_digest: string;
+  counter: { visited: number; recomputed: number; presentation: number };
+  claims: Array<{
+    claim_id: string;
+    label: string;
+    statement: string;
+    status: "awaiting_review" | "unaffected";
+    reason: string | null;
+  }>;
+  message: string;
+};
+
+export type DecisionRecord = {
+  decision_id: string;
+  statement: string;
+  effective_statement: string;
+  state: "proposed" | "accepted" | "rejected";
+  head_revision: number;
+  proposed_statement: string | null;
+  proposed_revision: number | null;
+  accepted_by: string;
+  awaiting_acceptance: boolean;
+  because: string;
+};
+
+export type DecisionCase = {
+  case_id: string;
+  kind:
+    | "viable"
+    | "hard_constraint"
+    | "unverified_demand"
+    | "changed_unit_economics"
+    | "unchanged_control";
+  label: string;
+  aim: string;
+  note: string;
+  baseline: {
+    scenario: string;
+    currency: string;
+    net: string;
+    cash_net: string;
+    conclusion: string;
+    accrual: { totals: { revenue: string; costs: string; net: string };
+               charges: Array<{ label: string; amount: string; currency: string }> };
+    cash: { totals: { revenue: string; costs: string; net: string } };
+  };
+  observed_period: {
+    net: string;
+    conclusion: string;
+    delta: string;
+    accrual: { totals: { net: string } };
+  } | null;
+  alternatives: DecisionAlternative[];
+  demand: {
+    decision: string;
+    established: boolean;
+    ceiling: string;
+    effective_status: string;
+    precedent_contribution: string;
+    refused: Array<{ code: string; ref: string; message: string }>;
+  };
+  challenge: {
+    naive_net: string;
+    disciplined_net: string;
+    difference: string;
+    overturned: boolean;
+    sign_off_labour: string;
+    exception_labour: string;
+    flipping_assumption: string;
+    scope: string;
+  };
+  experiment: {
+    case_id: string;
+    label: string;
+    state: string;
+    decision: string;
+    satisfied: boolean;
+    committed: string | null;
+    interest_contribution: string;
+    transport: string;
+  };
+  capacity: {
+    conclusion: string;
+    blocker: string;
+    message: string;
+    requested_net: string;
+    achievable_net: string;
+    per_unit: string;
+    unit: string;
+    capped: boolean;
+  } | null;
+  constraint: {
+    right: string;
+    holder: string;
+    removable: boolean;
+    removal_refused: boolean;
+    refusal_code: string;
+    refusal: string;
+    no_price_lifts_it: string;
+  } | null;
+  decision: DecisionRecord;
+  field_benefit: DecisionField;
+  launch: {
+    launch_recommendations: number;
+    recommended: string | null;
+    recommended_label: string | null;
+    recommended_net: string | null;
+    considered: number;
+    passing: string[];
+    refused: Record<string, string[]>;
+    current_rank: number;
+    current_eligible: boolean;
+  };
+  reopening: DecisionReopening | null;
+  launch_blockers: string[];
+  benefit_blockers: string[];
+  blockers: string[];
+  launch_verdict: "approved" | "refused";
+  benefit_verdict: "verified" | "unverified";
+  formulas: string[];
+};
+
+export type DecisionRelease = {
+  schema_version: number;
+  verdict: "blocked" | "signed";
+  launch_recommendations: number;
+  recommended: Array<{ case_id: string; alternative_id: string }>;
+  launch_blockers: string[];
+  benefit_blockers: string[];
+  blockers: string[];
+  field_benefit: DecisionField;
+  case_kinds: string[];
+  launch_gates: string[];
+  cases: DecisionCase[];
+  counts?: {
+    cases: number;
+    launch_recommendations: number;
+    launch_blockers: number;
+    reopened: number;
+    awaiting_acceptance: number;
+  };
+};
+
+export type DecisionOutcome = {
+  schema_version: number;
+  case_id: string;
+  notebook_id: string;
+  branch_id: string;
+  node_id: string;
+  proposal_id: string;
+  decision: "accept" | "reject";
+  head_revision: number | null;
+  proposal_state: string | null;
+  record: DecisionRecord;
+  receipt: { seq: number; command_id: string };
+};
+
 // -- scenarios --------------------------------------------------------------
 /** One input as a branch sees it: the value, and which of the two it is. */
 export type ScenarioInput = {
@@ -1127,6 +1363,31 @@ export class AxiomClient {
     return this.request<ImportReport>(
       "/v1/notebooks/import",
       { method: "POST", body: JSON.stringify(archive) },
+      { mutation: true },
+    );
+  }
+
+  async decisions(): Promise<DecisionRelease> {
+    return this.request("/v1/decisions");
+  }
+
+  async decision(caseId: string): Promise<DecisionCase> {
+    return this.request(`/v1/decisions/${encodeURIComponent(caseId)}`);
+  }
+
+  /**
+   * Record the person's decision. The server writes `propose_revision` +
+   * `accept_proposal` / `reject_proposal` in one command, so the conclusion moves
+   * only for an accept and a decline leaves the head byte-identical.
+   */
+  async decide(
+    notebookId: string,
+    caseId: string,
+    input: { decision: "accept" | "reject"; by: string; because?: string },
+  ): Promise<DecisionOutcome> {
+    return this.request(
+      `/v1/notebooks/${notebookId}/decisions/${encodeURIComponent(caseId)}`,
+      { method: "POST", body: JSON.stringify(input) },
       { mutation: true },
     );
   }

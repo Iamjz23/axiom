@@ -343,3 +343,56 @@ table.gaps tr:last-child td { border-bottom: none; }
 .experiment-predictions, .experiment-stop-rules, .experiment-questions {
   margin: 0; padding-left: 1.1rem;
 }
+
+/* ---- Release gate ------------------------------------------------------ */
+/* The gate's argument IS the order of its blocks: baseline, alternative,
+   challenge, experiment, decision. So the blocks are numbered and separated by
+   rule rather than collapsed into cards — a reader who skips to the verdict has
+   to scroll past the arithmetic it rests on. */
+.decision-gate { display: grid; gap: 0.9rem; padding: 0.9rem 1rem;
+  border-top: 1px solid var(--line); background: var(--paper); }
+.decision-gate h2 { font-size: var(--step-1); margin: 0; }
+.decision-picker { display: flex; flex-wrap: wrap; gap: 0.35rem; }
+.decision-picker button { font: inherit; cursor: pointer; background: none; }
+.decision-writer { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center;
+  padding: 0.5rem 0; border-bottom: 1px solid var(--line); }
+.decision-writer label { font-size: var(--step--1); color: var(--graphite); }
+.decision-writer select, .decision-writer input {
+  font: inherit; padding: 0.25rem 0.4rem; border: 1px solid var(--line-strong);
+  background: var(--paper); color: inherit; max-width: 22rem; }
+.decision-case { display: grid; gap: 0.9rem; }
+.decision-case h3 { font-size: var(--step-0); margin: 0; }
+.decision-block { display: grid; gap: 0.35rem; }
+.decision-block h4 { font-size: var(--step--1); margin: 0; text-transform: uppercase;
+  letter-spacing: 0.04em; color: var(--graphite); }
+.decision-block table { width: 100%; border-collapse: collapse; }
+.decision-block th, .decision-block td {
+  text-align: left; vertical-align: top; padding: 0.3rem 0.5rem;
+  border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+.decision-block thead th { border-bottom-color: var(--line-strong); }
+.decision-block tbody th { font-weight: 600; }
+.decision-block tr:last-child td, .decision-block tr:last-child th {
+  border-bottom: none; }
+/* An ineligible option keeps its row and loses its emphasis: "considered and
+   cannot be chosen, for this reason" is a finding, and a list that shortened
+   would hide that it was considered at all. */
+.decision-case tr[data-eligible="false"] th,
+.decision-case tr[data-eligible="false"] td { color: var(--graphite); }
+.decision-case tr[data-eligible="false"] th { text-decoration: line-through; }
+/* The two clauses the ticket names, and neither is decoration: reopened says the
+   decision needs a person, preserved says the baseline was not written to. */
+.decision-block[data-testid="decision-reopening"],
+.decision-final[data-decision="proposed"] { border-left: 3px solid var(--focus);
+  padding-left: 0.6rem; }
+.decision-case[data-launch="refused"] .decision-final { border-left-color: var(--danger, #b3261e); }
+.decision-field { margin: 0; padding: 0.35rem 0.5rem; border-left: 3px solid var(--line-strong);
+  background: var(--paper-deep); }
+.decision-field[data-state="unverified"] { border-left-color: var(--danger, #b3261e); }
+.decision-field[data-state="verified"] { border-left-color: var(--focus); }
+.decision-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; padding-top: 0.25rem; }
+.decision-actions button { font: inherit; cursor: pointer; padding: 0.4rem 0.8rem;
+  border: 1px solid var(--line-strong); background: var(--paper-deep); color: inherit; }
+.decision-actions button[data-testid="decision-accept"] { border-color: var(--focus);
+  font-weight: 600; }
+.decision-actions button:disabled { cursor: not-allowed; color: var(--graphite); }
+.decision-verdicts { border-top: 1px solid var(--line-strong); padding-top: 0.5rem; }
