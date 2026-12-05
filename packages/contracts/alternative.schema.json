@@ -1,0 +1,522 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://axiom.local/schemas/alternative.schema.json",
+  "title": "AXIOM alternatives to a rational refusal",
+  "description": "The design that survives a refusal, and the comparison that overturns an automation proposal. Two documents, one artifact, because they are the two halves of the same finding: a DESIGN is three structurally different ways the refused thing could still be done — the current workflow, a credible incumbent adjustment and a distinct partner or entrant — each carrying its payer, actor, control rights, quality floor, cost or liability transfer, required demand and the assumption that would flip the decision; a COMPARISON is one automation proposal priced twice, naively and with its regulated sign-off preserved and its exception review charged, so a proposal that only looked good because a right was priced as a removable task and a labour cost was assumed away is overturned rather than accepted. `services/api/axiom/reasoning/reconstruct.py` refuses to construct either document any other way, and `tests/acceptance/test_m6_4.py` validates real payloads against this file rather than against the code that produced them.",
+  "oneOf": [
+    {"$ref": "#/$defs/Design"},
+    {"$ref": "#/$defs/AutomationComparison"}
+  ],
+  "$defs": {
+    "Money": {
+      "title": "A decimal amount as a string",
+      "description": "`-?(0|[1-9][0-9]*)(.[0-9]+)?` and nothing else. No exponent, no thousands separator, and no JSON number: the value is read by consumers that would otherwise convert it to a float.",
+      "type": "string",
+      "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$"
+    },
+    "Provenance": {
+      "title": "Where a figure came from, in a form a reader can follow",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["source", "locator", "kind"],
+      "properties": {
+        "source": {"type": "string", "minLength": 1, "maxLength": 240},
+        "locator": {"type": "string", "minLength": 1, "maxLength": 240},
+        "kind": {
+          "enum": ["measured", "declared", "derived"],
+          "description": "`formulas.ProvenanceKind`, compared from the module by `generate.py --check`."
+        }
+      }
+    },
+    "Period": {
+      "title": "The span an alternative's economics cover",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "days"],
+      "properties": {
+        "label": {"type": "string", "minLength": 1, "maxLength": 40},
+        "days": {"type": ["string", "null"], "pattern": "^-?(?:0|[1-9][0-9]*)(?:\\.[0-9]+)?$"}
+      }
+    },
+    "Actor": {
+      "title": "One economic actor and the side of a line it is on",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["actor_id", "role"],
+      "properties": {
+        "actor_id": {"type": "string", "minLength": 1, "maxLength": 80},
+        "role": {"enum": ["operator", "client", "reviewer"]}
+      }
+    },
+    "Term": {
+      "title": "One figure a registered formula reported",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "value", "unit", "currency"],
+      "properties": {
+        "name": {"type": "string", "minLength": 1, "maxLength": 60},
+        "value": {"$ref": "#/$defs/Money"},
+        "unit": {"type": "string", "minLength": 1, "maxLength": 24},
+        "currency": {"type": ["string", "null"], "maxLength": 40}
+      }
+    },
+    "Charge": {
+      "title": "One priced line: actor, unit, period, amount, formula",
+      "description": "Every field required, and `formula_id` is the registered formula that priced the line. The shape is deliberately identical to `operating-model.schema.json`'s `Charge`, and `generate.py --check` compares the two required lists so the copies cannot drift.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "label", "actor", "kind", "unit", "quantity", "period", "amount",
+        "currency", "formula_id", "provenance", "terms"
+      ],
+      "properties": {
+        "label": {"type": "string", "pattern": "^[a-z][a-z0-9_]{1,59}$"},
+        "actor": {"$ref": "#/$defs/Actor"},
+        "kind": {"enum": ["revenue", "cost"]},
+        "unit": {"type": "string", "minLength": 1, "maxLength": 24},
+        "quantity": {"$ref": "#/$defs/Money"},
+        "period": {"$ref": "#/$defs/Period"},
+        "amount": {"$ref": "#/$defs/Money"},
+        "currency": {"type": "string", "minLength": 1, "maxLength": 40},
+        "formula_id": {
+          "enum": ["period.total", "batch.contribution", "unit.cost",
+                   "batch.break_even", "labor.cost"],
+          "description": "`formulas.SUPPORTED_FORMULAS`, compared from the module by `generate.py --check`."
+        },
+        "provenance": {"$ref": "#/$defs/Provenance"},
+        "terms": {"type": "array", "items": {"$ref": "#/$defs/Term"}}
+      }
+    },
+    "Economics": {
+      "title": "One alternative's period: revenue, priced cost lines, net",
+      "description": "`net` is `revenue - costs` computed from the lines, so a figure that disagreed with the charges could not exist. `charges` has at least one entry because the current workflow's desk, sign-off and fixed cost are lines too — a baseline with no cost lines would be a free option.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["revenue", "costs", "net", "currency", "charges"],
+      "properties": {
+        "revenue": {"$ref": "#/$defs/Money"},
+        "costs": {"$ref": "#/$defs/Money"},
+        "net": {"$ref": "#/$defs/Money"},
+        "currency": {"type": "string", "minLength": 1, "maxLength": 40},
+        "charges": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/Charge"}
+        }
+      }
+    },
+    "ControlRight": {
+      "title": "Who can veto or must sign off, and whether the right survives",
+      "description": "A right is not a task. `preserved` says whether this alternative keeps it, and the `allOf` clause below makes an alternative that records a regulated sign-off or an exception approval as removed unrepresentable — which is why an automation proposal cannot be expressed as 'the sign-off becomes the system's job'.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["right", "holder", "preserved", "veto", "ref", "removable"],
+      "properties": {
+        "right": {
+          "enum": ["regulated_sign_off", "exception_approval", "fee_setting",
+                   "data_access", "none"],
+          "description": "`reconstruct.CONTROL_RIGHTS`, compared from the module by `generate.py --check`."
+        },
+        "holder": {"type": "string", "minLength": 1, "maxLength": 80},
+        "preserved": {"type": "boolean"},
+        "veto": {"type": "boolean"},
+        "ref": {"type": "string", "maxLength": 120},
+        "removable": {
+          "const": false,
+          "description": "False for every right somebody is accountable for. A right is removable only when it is `none`."
+        }
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "right": {"enum": ["regulated_sign_off", "exception_approval"]}
+            },
+            "required": ["right"]
+          },
+          "then": {
+            "properties": {"preserved": {"const": true}},
+            "required": ["preserved"]
+          }
+        }
+      ]
+    },
+    "QualityFloor": {
+      "title": "The quality level the work must not fall below",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["basis", "statement", "ref"],
+      "properties": {
+        "basis": {
+          "enum": ["regulated_sign_off_preserved", "error_rate_not_worse",
+                   "turnaround_not_worse", "none_declared"],
+          "description": "`reconstruct.QUALITY_FLOORS`, compared from the module by `generate.py --check`. `none_declared` is a floor nobody stated, and `eligible()` refuses it."
+        },
+        "statement": {"type": "string", "minLength": 1, "maxLength": 400},
+        "ref": {"type": "string", "maxLength": 120}
+      }
+    },
+    "CostTransfer": {
+      "title": "A cost or liability that MOVES, and what the receiving actor charges",
+      "description": "`amount` is the moved cost and `charge` is the counter-charge the receiving actor levies for carrying it, so `effective_cost` is amount + charge. A transfer with a zero charge is a claim that the liability is free — the arithmetic an overturn exists to price.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["direction", "to_actor", "liability", "amount", "charge",
+                   "effective_cost", "currency", "provenance"],
+      "properties": {
+        "direction": {
+          "enum": ["to_partner", "to_client", "retained", "removed"],
+          "description": "`reconstruct.TRANSFER_DIRECTIONS`, compared from the module by `generate.py --check`."
+        },
+        "to_actor": {"type": "string", "minLength": 1, "maxLength": 80},
+        "liability": {"type": "string", "minLength": 1, "maxLength": 400},
+        "amount": {"$ref": "#/$defs/Money"},
+        "charge": {"$ref": "#/$defs/Money"},
+        "effective_cost": {"$ref": "#/$defs/Money"},
+        "currency": {"type": "string", "minLength": 1, "maxLength": 40},
+        "provenance": {"$ref": "#/$defs/Provenance"}
+      }
+    },
+    "RequiredDemand": {
+      "title": "How much paying demand the alternative needs, and at what price",
+      "description": "Demand is a quantity at a unit price, comparable with a `Capacity` in the same unit — the way M6.3's `batch_report` compares a batch with a cap. `revenue` is that quantity priced by `period.total`, so it is the registry's figure rather than this document's.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["quantity", "unit", "unit_price", "currency", "revenue",
+                   "statement", "provenance"],
+      "properties": {
+        "quantity": {"$ref": "#/$defs/Money"},
+        "unit": {"type": "string", "minLength": 1, "maxLength": 24},
+        "unit_price": {"$ref": "#/$defs/Money"},
+        "currency": {"type": "string", "minLength": 1, "maxLength": 40},
+        "revenue": {"$ref": "#/$defs/Money"},
+        "statement": {"type": "string", "minLength": 1, "maxLength": 600},
+        "provenance": {"$ref": "#/$defs/Provenance"}
+      }
+    },
+    "Alternative": {
+      "title": "One way the refused thing could still be done",
+      "description": "The seven fields the ticket names — payer, actor, control_rights, quality_floor, cost_or_liability_transfer, required_demand, decision_flipping_assumption — are all required, and `decision_flipping_assumption` has a minimum length because an alternative whose author did not say what would flip the decision is an option rather than a design.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "alternative_id", "label", "kind", "transformation", "payer", "actor",
+        "actors", "control_rights", "quality_floor",
+        "cost_or_liability_transfer", "required_demand",
+        "decision_flipping_assumption", "economics", "net_benefit", "currency",
+        "total_transfer", "notes", "eligible", "ineligible_because", "rank"
+      ],
+      "properties": {
+        "alternative_id": {"type": "string", "minLength": 1, "maxLength": 80},
+        "label": {"type": "string", "minLength": 1, "maxLength": 240},
+        "kind": {
+          "enum": ["current_workflow", "incumbent_adjustment",
+                   "partner_or_entrant"],
+          "description": "`reconstruct.ALTERNATIVE_KINDS`, compared from the module by `generate.py --check`. The current workflow is one of the three so 'do nothing' is a case rather than an omission."
+        },
+        "transformation": {
+          "enum": ["none", "batching", "standardizing", "redistributing"],
+          "description": "`reconstruct.TRANSFORMATIONS`, compared from the module by `generate.py --check`. `none` belongs to the current workflow alone."
+        },
+        "payer": {"type": "string", "minLength": 1, "maxLength": 80},
+        "actor": {"type": "string", "minLength": 1, "maxLength": 80},
+        "actors": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"type": "string", "minLength": 1, "maxLength": 80},
+          "description": "Every actor the option touches. A `partner_or_entrant` names at least two, which is what makes it a different actor doing the work rather than the incumbent doing it differently."
+        },
+        "control_rights": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/ControlRight"}
+        },
+        "quality_floor": {"$ref": "#/$defs/QualityFloor"},
+        "cost_or_liability_transfer": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/CostTransfer"}
+        },
+        "required_demand": {"$ref": "#/$defs/RequiredDemand"},
+        "decision_flipping_assumption": {
+          "type": "string",
+          "minLength": 24,
+          "maxLength": 1200
+        },
+        "economics": {"$ref": "#/$defs/Economics"},
+        "net_benefit": {"$ref": "#/$defs/Money"},
+        "currency": {"type": "string", "minLength": 1, "maxLength": 40},
+        "total_transfer": {"$ref": "#/$defs/Money"},
+        "notes": {"type": "array", "items": {"type": "string"}},
+        "eligible": {
+          "type": "boolean",
+          "description": "Computed from demand, the quality floor, the control rights and the capacity — never from kind or novelty."
+        },
+        "ineligible_because": {
+          "type": "array",
+          "items": {
+            "enum": ["demand_not_established", "quality_floor_unmet",
+                     "control_right_violated", "capacity_exceeded"]
+          },
+          "description": "`reconstruct.INELIGIBILITY_REASONS`, compared from the module by `generate.py --check`."
+        },
+        "rank": {"type": "integer", "minimum": 1}
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"kind": {"const": "current_workflow"}},
+            "required": ["kind"]
+          },
+          "then": {"properties": {"transformation": {"const": "none"}}}
+        },
+        {
+          "if": {
+            "properties": {"kind": {"enum": ["incumbent_adjustment",
+                                            "partner_or_entrant"]}},
+            "required": ["kind"]
+          },
+          "then": {
+            "properties": {"transformation": {"enum": ["batching", "standardizing",
+                                                       "redistributing"]}}
+          }
+        },
+        {
+          "if": {
+            "properties": {"kind": {"const": "partner_or_entrant"}},
+            "required": ["kind"]
+          },
+          "then": {
+            "properties": {"actors": {"minItems": 2}},
+            "required": ["actors"]
+          }
+        }
+      ]
+    },
+    "DemandRecord": {
+      "title": "One piece of evidence about whether a segment pays",
+      "description": "`basis` is what makes the precedent refusal possible. A `named_precedent` is evidence that somebody else's segment paid, and the `allOf` clause below pins `admissible` to false for it: a payload cannot claim a precedent was admitted as paying demand.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["ref", "basis", "statement", "admissible"],
+      "properties": {
+        "ref": {"type": "string", "minLength": 1, "maxLength": 160},
+        "basis": {
+          "enum": ["paid_invoice", "segment_survey", "trial_conversion",
+                   "named_precedent", "assumed"],
+          "description": "`reconstruct.DEMAND_EVIDENCE_KINDS`, compared from the module by `generate.py --check`. The first three can establish paying demand; `named_precedent` and `assumed` are recorded and refused."
+        },
+        "statement": {"type": "string", "minLength": 1, "maxLength": 800},
+        "admissible": {"type": "boolean"},
+        "quantity": {"$ref": "#/$defs/Money"},
+        "unit": {"type": "string", "maxLength": 24}
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"basis": {"const": "named_precedent"}},
+            "required": ["basis"]
+          },
+          "then": {
+            "properties": {"admissible": {"const": false}},
+            "required": ["admissible"]
+          }
+        },
+        {
+          "if": {
+            "properties": {"basis": {"const": "assumed"}},
+            "required": ["basis"]
+          },
+          "then": {
+            "properties": {"admissible": {"const": false}},
+            "required": ["admissible"]
+          }
+        }
+      ]
+    },
+    "DemandRefusal": {
+      "title": "Why a demand record was not counted",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["code", "ref", "basis", "statement", "message"],
+      "properties": {
+        "code": {
+          "enum": ["precedent_is_not_paying_demand", "assumption_is_not_demand",
+                   "no_segment_evidence"],
+          "description": "`reconstruct.REFUSAL_CODES`, compared from the module by `generate.py --check`."
+        },
+        "ref": {"type": "string", "maxLength": 160},
+        "basis": {"type": "string", "maxLength": 40},
+        "statement": {"type": "string", "maxLength": 800},
+        "message": {"type": "string", "minLength": 1, "maxLength": 800}
+      }
+    },
+    "DemandAssessment": {
+      "title": "Whether paying demand is established, with every precedent refused",
+      "description": "`precedent_contribution` is `const \"none\"`, in the same shape as the objection contract's `contribution`: a precedent cannot raise the ceiling, and the field says so rather than leaving a reader to infer it from an absence. `effective_status` is `min(claimed_status, ceiling)`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["decision", "established", "accepted", "refused",
+                   "claimed_status", "ceiling", "effective_status",
+                   "precedent_contribution", "questions", "notes"],
+      "properties": {
+        "decision": {
+          "enum": ["established", "refused", "scoped_question"],
+          "description": "`reconstruct.DEMAND_DECISIONS`, compared from the module by `generate.py --check`."
+        },
+        "established": {"type": "boolean"},
+        "accepted": {"type": "array", "items": {"$ref": "#/$defs/DemandRecord"}},
+        "refused": {"type": "array", "items": {"$ref": "#/$defs/DemandRefusal"}},
+        "claimed_status": {
+          "enum": ["verified_observation", "sourced_report", "inference",
+                   "assumption", "hypothesis", "unknown"],
+          "description": "`domain/commands.py`'s EPISTEMIC, imported by the module rather than redefined."
+        },
+        "ceiling": {
+          "enum": ["verified_observation", "sourced_report", "inference",
+                   "assumption", "hypothesis", "unknown"]
+        },
+        "effective_status": {
+          "enum": ["verified_observation", "sourced_report", "inference",
+                   "assumption", "hypothesis", "unknown"]
+        },
+        "precedent_contribution": {"const": "none"},
+        "questions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["question"],
+            "properties": {"question": {"type": "string", "minLength": 1}}
+          }
+        },
+        "notes": {"type": "array", "items": {"type": "string"}}
+      },
+      "allOf": [
+        {
+          "if": {
+            "properties": {"established": {"const": true}},
+            "required": ["established"]
+          },
+          "then": {
+            "properties": {
+              "accepted": {"minItems": 1},
+              "decision": {"const": "established"}
+            },
+            "required": ["accepted", "decision"]
+          }
+        },
+        {
+          "if": {
+            "properties": {"established": {"const": false}},
+            "required": ["established"]
+          },
+          "then": {
+            "properties": {"decision": {"enum": ["refused", "scoped_question"]}}
+          }
+        }
+      ]
+    },
+    "Capacity": {
+      "title": "A hard ceiling on volume, in the unit required demand is measured in",
+      "description": "The same shape as `operating-model.schema.json`'s `Capacity`, and `generate.py --check` compares the two required lists. `driver_unit` must be the unit the alternative's `required_demand` is stated in, or `compare_with` raises rather than comparing two dimensions.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["limit", "unit", "driver_unit", "per_driver_unit", "driver_cap",
+                   "reason", "provenance"],
+      "properties": {
+        "limit": {"$ref": "#/$defs/Money"},
+        "unit": {"type": "string", "minLength": 1, "maxLength": 24},
+        "driver_unit": {"type": "string", "minLength": 1, "maxLength": 24},
+        "per_driver_unit": {"$ref": "#/$defs/Money"},
+        "driver_cap": {"$ref": "#/$defs/Money"},
+        "reason": {"type": "string", "minLength": 1, "maxLength": 400},
+        "provenance": {"$ref": "#/$defs/Provenance"}
+      }
+    },
+    "Design": {
+      "title": "Three alternatives that survive a refusal",
+      "description": "Exactly three alternatives, one of each kind — not 'at least one' and not 'the interesting ones'. A payload with two entrants and no baseline would have quietly made 'do nothing' ineligible, which is the bias this ticket exists to prevent, so the cardinality is a contract clause rather than a convention.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "case_id", "refusal", "demand", "capacity",
+                   "alternatives", "current_workflow_rank",
+                   "current_workflow_eligible"],
+      "properties": {
+        "schema_version": {"const": 1},
+        "case_id": {"type": "string", "minLength": 1, "maxLength": 160},
+        "refusal": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 800,
+          "description": "The decision this design survives. A design with no named refusal is a brainstorm."
+        },
+        "demand": {"$ref": "#/$defs/DemandAssessment"},
+        "capacity": {
+          "oneOf": [{"$ref": "#/$defs/Capacity"}, {"type": "null"}]
+        },
+        "alternatives": {
+          "type": "array",
+          "minItems": 3,
+          "maxItems": 3,
+          "items": {"$ref": "#/$defs/Alternative"}
+        },
+        "current_workflow_rank": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 3,
+          "description": "Where the baseline placed among the ELIGIBLE options, ordered by net benefit. Recorded so a reader can see whether 'do nothing' won rather than assuming it lost."
+        },
+        "current_workflow_eligible": {"type": "boolean"}
+      }
+    },
+    "AutomationCase": {
+      "title": "One automation proposal, priced on one basis",
+      "description": "`sign_off_labour` and `exception_labour` are both required and both may be 0.00 — a naive case reports 0.00 for each rather than omitting the line, so the two costs the comparison is about are visible in both documents and a reader can subtract them.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "net", "revenue", "costs", "sign_off_labour",
+                   "exception_labour", "preserved_sign_off", "exception_minutes",
+                   "currency", "conclusion", "charges"],
+      "properties": {
+        "label": {"type": "string", "minLength": 1, "maxLength": 120},
+        "net": {"$ref": "#/$defs/Money"},
+        "revenue": {"$ref": "#/$defs/Money"},
+        "costs": {"$ref": "#/$defs/Money"},
+        "sign_off_labour": {"$ref": "#/$defs/Money"},
+        "exception_labour": {"$ref": "#/$defs/Money"},
+        "preserved_sign_off": {"type": "boolean"},
+        "exception_minutes": {"$ref": "#/$defs/Money"},
+        "currency": {"type": "string", "minLength": 1, "maxLength": 40},
+        "conclusion": {
+          "enum": ["surplus", "shortfall", "infeasible_capacity",
+                   "no_finite_break_even"],
+          "description": "`operating_model.CONCLUSIONS`, because each cases' statement is an M6.2 statement and its finding is M6.2's."
+        },
+        "charges": {
+          "type": "array",
+          "minItems": 1,
+          "items": {"$ref": "#/$defs/Charge"}
+        }
+      }
+    },
+    "AutomationComparison": {
+      "title": "One automation proposal priced naively and with its omissions charged",
+      "description": "`overturned` is required, so a payload cannot present the two cases and leave a reader to work out which one stands. It is true exactly when the naive case is positive and the disciplined case is not.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["naive", "disciplined", "overturned", "difference",
+                   "flipping_assumption"],
+      "properties": {
+        "naive": {"$ref": "#/$defs/AutomationCase"},
+        "disciplined": {"$ref": "#/$defs/AutomationCase"},
+        "overturned": {"type": "boolean"},
+        "difference": {"$ref": "#/$defs/Money"},
+        "flipping_assumption": {
+          "type": "string",
+          "minLength": 24,
+          "maxLength": 1200
+        }
+      }
+    }
+  }
+}

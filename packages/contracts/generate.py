@@ -31,6 +31,7 @@ OBJECTION_SCHEMA = HERE / "objection.schema.json"
 REVISION_SCHEMA = HERE / "revision-proposal.schema.json"
 CALCULATION_SCHEMA = HERE / "calculation.schema.json"
 OPERATING_MODEL_SCHEMA = HERE / "operating-model.schema.json"
+ALTERNATIVE_SCHEMA = HERE / "alternative.schema.json"
 REASONING_SCHEMA = ROOT / "evals" / "reasoning" / "case.schema.json"
 EXAMPLES = HERE / "examples"
 TS_OUT = ROOT / "apps" / "web" / "src" / "api" / "generated.ts"
@@ -1129,6 +1130,229 @@ def check_operating_model_schema() -> list[str]:
     return drift
 
 
+def check_alternative_schema() -> list[str]:
+    """The alternatives contract, checked for the rot a schema silently acquires.
+
+    Same shape as the other eight, plus the seven properties this artifact exists
+    for. Each one is a clause of M6.4, and each would be easy to weaken by a
+    well-meaning edit the code would happily agree with:
+
+    * **the seven fields are all required on an alternative** — payer, actor,
+      control_rights, quality_floor, cost_or_liability_transfer, required_demand
+      and decision_flipping_assumption. An "optional" decision-flipping assumption
+      is the field that makes a refusal a dead end;
+    * **the kinds and the transformations are closed** — compared against
+      `reconstruct.ALTERNATIVE_KINDS` and `reconstruct.TRANSFORMATIONS` from the
+      module, and the two `allOf` clauses make "the current workflow performs a
+      transformation" and "an entrant performs none" unrepresentable;
+    * **a partner names at least two actors** — otherwise the kind is an incumbent
+      adjustment wearing an entrant's label;
+    * **a removed regulated sign-off cannot be expressed** — `ControlRight`'s
+      clause pins `preserved` to true for `regulated_sign_off` and
+      `exception_approval`, which is clause 1 made structural;
+    * **a precedent cannot be admissible demand** — `DemandRecord`'s clauses pin
+      `admissible` to false for `named_precedent` and `assumed`, and
+      `DemandAssessment.precedent_contribution` is `const "none"`;
+    * **a design carries exactly three alternatives** — `minItems` and `maxItems`
+      are both 3, because "at least one" would let a generator drop the baseline;
+    * **an overturn says so** — `AutomationComparison.overturned` is required, and
+      `AutomationCase` requires both `sign_off_labour` and `exception_labour` even
+      when they are 0.00.
+
+    The live behaviour is proven against the Accounting intake in
+    `tests/acceptance/test_m6_4.py`; this runs without a database and without
+    importing the service package, so the contract can be checked on its own.
+    """
+    if not ALTERNATIVE_SCHEMA.exists():
+        return [f"{ALTERNATIVE_SCHEMA.name} (missing)"]
+    try:
+        schema = json.loads(ALTERNATIVE_SCHEMA.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"{ALTERNATIVE_SCHEMA.name} (invalid JSON: {exc.msg})"]
+    drift: list[str] = []
+    defs = schema.get("$defs") or {}
+    for name, definition in defs.items():
+        for ref in _refs(definition):
+            if ref not in defs:
+                drift.append(f"{ALTERNATIVE_SCHEMA.name} ($defs.{name} -> {ref})")
+    for index, clause in enumerate(schema.get("oneOf") or []):
+        for ref in _refs(clause):
+            if ref not in defs:
+                drift.append(f"{ALTERNATIVE_SCHEMA.name} (oneOf[{index}] -> {ref})")
+
+    alternative = defs.get("Alternative") or {}
+    required = {
+        "alternative_id", "label", "kind", "transformation", "payer", "actor",
+        "control_rights", "quality_floor", "cost_or_liability_transfer",
+        "required_demand", "decision_flipping_assumption", "economics",
+        "net_benefit", "eligible", "ineligible_because", "rank",
+    }
+    if not required <= set(alternative.get("required") or []):
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (Alternative does not require every field "
+            "the ticket names)")
+
+    props = alternative.get("properties") or {}
+    kinds = (props.get("kind") or {}).get("enum")
+    if kinds != _module_tuple("services/api/axiom/reasoning/reconstruct.py",
+                              "ALTERNATIVE_KINDS"):
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (kind enum is not "
+            "reconstruct.ALTERNATIVE_KINDS)")
+    if kinds != ["current_workflow", "incumbent_adjustment", "partner_or_entrant"]:
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (kind cannot express the three-way "
+            "comparison)")
+
+    transformations = (props.get("transformation") or {}).get("enum")
+    if transformations != _module_tuple(
+            "services/api/axiom/reasoning/reconstruct.py", "TRANSFORMATIONS"):
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (transformation enum is not "
+            "reconstruct.TRANSFORMATIONS)")
+    for name in ("batching", "standardizing", "redistributing"):
+        if name not in (transformations or []):
+            drift.append(
+                f"{ALTERNATIVE_SCHEMA.name} (transformation cannot express {name})")
+
+    reasons = (props.get("ineligible_because") or {}).get("items") or {}
+    if reasons.get("enum") != _module_tuple(
+            "services/api/axiom/reasoning/reconstruct.py",
+            "INELIGIBILITY_REASONS"):
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (ineligible_because enum is not "
+            "reconstruct.INELIGIBILITY_REASONS)")
+
+    right = defs.get("ControlRight") or {}
+    right_props = right.get("properties") or {}
+    if right_props.get("right", {}).get("enum") != _module_tuple(
+            "services/api/axiom/reasoning/reconstruct.py", "CONTROL_RIGHTS"):
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (ControlRight.right enum is not "
+            "reconstruct.CONTROL_RIGHTS)")
+    if right_props.get("removable", {}).get("const") is not False:
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (ControlRight.removable is not const false)")
+    pinned = [
+        clause for clause in right.get("allOf") or []
+        if (clause.get("if") or {}).get("properties", {})
+        .get("right", {}).get("enum") == ["regulated_sign_off",
+                                         "exception_approval"]
+    ]
+    if not pinned:
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (a regulated sign-off may be recorded as "
+            "removed)")
+
+    floor = (defs.get("QualityFloor") or {}).get("properties", {}).get("basis") or {}
+    if floor.get("enum") != _module_tuple(
+            "services/api/axiom/reasoning/reconstruct.py", "QUALITY_FLOORS"):
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (QualityFloor.basis enum is not "
+            "reconstruct.QUALITY_FLOORS)")
+
+    transfer = (defs.get("CostTransfer") or {}).get("properties") or {}
+    if (transfer.get("direction") or {}).get("enum") != _module_tuple(
+            "services/api/axiom/reasoning/reconstruct.py", "TRANSFER_DIRECTIONS"):
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (CostTransfer.direction enum is not "
+            "reconstruct.TRANSFER_DIRECTIONS)")
+    for name in ("amount", "charge", "effective_cost"):
+        if name not in ((defs.get("CostTransfer") or {}).get("required") or []):
+            drift.append(
+                f"{ALTERNATIVE_SCHEMA.name} (CostTransfer does not carry {name}; a "
+                "cost that moves is not a cost that disappears)")
+
+    record = defs.get("DemandRecord") or {}
+    if (record.get("properties") or {}).get("basis", {}).get("enum") != _module_tuple(
+            "services/api/axiom/reasoning/reconstruct.py", "DEMAND_EVIDENCE_KINDS"):
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (DemandRecord.basis enum is not "
+            "reconstruct.DEMAND_EVIDENCE_KINDS)")
+    pinned = [
+        clause for clause in record.get("allOf") or []
+        if (clause.get("if") or {}).get("properties", {})
+        .get("basis", {}).get("const") in ("named_precedent", "assumed")
+        and ((clause.get("then") or {}).get("properties", {})
+             .get("admissible", {}).get("const") is False)
+    ]
+    if len(pinned) != 2:
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (a precedent may be recorded as admissible "
+            "paying demand)")
+
+    refusal = (defs.get("DemandRefusal") or {}).get("properties", {}).get("code") or {}
+    if refusal.get("enum") != _module_tuple(
+            "services/api/axiom/reasoning/reconstruct.py", "REFUSAL_CODES"):
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (DemandRefusal.code enum is not "
+            "reconstruct.REFUSAL_CODES)")
+
+    assessment = defs.get("DemandAssessment") or {}
+    assessment_props = assessment.get("properties") or {}
+    if assessment_props.get("precedent_contribution", {}).get("const") != "none":
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (DemandAssessment.precedent_contribution "
+            "is not none)")
+    if assessment_props.get("decision", {}).get("enum") != _module_tuple(
+            "services/api/axiom/reasoning/reconstruct.py", "DEMAND_DECISIONS"):
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (DemandAssessment.decision enum is not "
+            "reconstruct.DEMAND_DECISIONS)")
+    statuses = assessment_props.get("claimed_status", {}).get("enum")
+    if statuses != _module_epistemic():
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (claimed_status enum is not "
+            "domain.commands.EPISTEMIC)")
+
+    design = defs.get("Design") or {}
+    alternatives = (design.get("properties") or {}).get("alternatives") or {}
+    if alternatives.get("minItems") != 3 or alternatives.get("maxItems") != 3:
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (a design does not carry exactly three "
+            "alternatives)")
+    if "refusal" not in (design.get("required") or []):
+        drift.append(f"{ALTERNATIVE_SCHEMA.name} (a design names no refusal)")
+
+    case = defs.get("AutomationCase") or {}
+    for name in ("sign_off_labour", "exception_labour"):
+        if name not in (case.get("required") or []):
+            drift.append(
+                f"{ALTERNATIVE_SCHEMA.name} (AutomationCase does not report {name})")
+    comparison = defs.get("AutomationComparison") or {}
+    if "overturned" not in (comparison.get("required") or []):
+        drift.append(
+            f"{ALTERNATIVE_SCHEMA.name} (a comparison need not say whether the "
+            "proposal was overturned)")
+
+    # The two Charge shapes and the two Capacity shapes must be the same shape.
+    other = _other_schema_defs("operating-model.schema.json")
+    for name in ("Charge", "Capacity"):
+        mine = sorted((defs.get(name) or {}).get("required") or [])
+        theirs = sorted((other.get(name) or {}).get("required") or [])
+        if mine != theirs:
+            drift.append(
+                f"{ALTERNATIVE_SCHEMA.name} ({name} required list differs from "
+                "operating-model.schema.json)")
+    return drift
+
+
+def _module_epistemic() -> list[str]:
+    """`domain.commands.EPISTEMIC`, read by AST from the module that defines it."""
+    return _module_tuple("services/api/axiom/domain/commands.py", "EPISTEMIC")
+
+
+def _other_schema_defs(name: str) -> dict[str, Any]:
+    """One sibling contract's `$defs`, or an empty map if it is absent."""
+    path = HERE / name
+    if not path.exists():
+        return {}
+    try:
+        return json.loads(path.read_text(encoding="utf-8")).get("$defs") or {}
+    except json.JSONDecodeError:
+        return {}
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
@@ -1143,7 +1367,8 @@ def main(argv: list[str] | None = None) -> int:
                         + list(check_revision_schema())
                         + list(check_reasoning_schema())
                         + list(check_calculation_schema())
-                        + list(check_operating_model_schema()))
+                        + list(check_operating_model_schema())
+                        + list(check_alternative_schema()))
 
     types = emit_types(contract)
     TS_OUT.parent.mkdir(parents=True, exist_ok=True)
