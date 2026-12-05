@@ -120,6 +120,53 @@ SSE, search, jobs, export and restore. The tenant boundary it must attack is
 CSRF-gated mutation routes above. Knowing that count now means the M8.2 brief can demand a
 cross-account probe against **every** mutation route rather than a representative sample.
 
+## M4.4 match reasons: resolved, and better than I had recorded
+
+I had this listed as an open doubt — "it declares each term but only existential tests exist, no
+test that a *wrong* reason fails." Checked, and the answer is stronger than a test:
+
+`retrieval/search.py` builds `match_terms` from `ts_headline`, which runs **in the select list
+of the same statement that does the ranking and the filtering**, with the matched words wrapped
+in deliberately improbable markers. `_split_headline` then reads those markers. So a hit
+*cannot* claim a term PostgreSQL did not match — there is no code path that constructs the term
+list from anything else, and no `term in body.lower()` guess to drift. That is a structural
+impossibility rather than an assertion that could be relaxed.
+
+Two details worth keeping:
+
+- `ts_rank_cd(..., 32)` normalises by rank/(rank+1) instead of the default 0, because
+  `ts_rank_cd` grows with passage *length* and `section_chunks` (~600 tokens) can differ from an
+  importer's own anchors by an order of magnitude inside one notebook. Without it, a long
+  passage outranks a short one holding the same terms more densely.
+- `ts_headline` sits inside the already-scoped statement, so a revoked passage cannot leak
+  through a snippet — the snippet is built from rows the filter already admitted.
+
+`test_m4_4.py` does assert exact equality (`match_reason == "lexical_terms"`,
+`"days" in match_terms`), not mere existence. So the doubt was mine, not the code's.
+
+## M6 starting facts, measured before briefing
+
+- `services/api/axiom/simulation/` exists but holds **only `__init__.py`** — M6.1 is a genuine
+  build, not a gap-close (unlike M4.1).
+- `evals/economics/` **does not exist**; M6.1 and M6.2 both create it.
+- M6.1's arithmetic gate is self-consistent — verified by hand before briefing:
+  contribution 25−10 = 15; 33×15−500 = **−5**, 34×15−500 = **+10**, 50×15−500 = **+250**;
+  break-even 500/15 = 33.33 → first whole unit **34**; unit cost at 50 = (500+50·10)/50 = **20**.
+- The Accounting packet's `A-WEEK` scenario yields the real figures M6.2 needs:
+  revenue 648, nonlabor 90, desk 3.6 h = 108, rescue 1.6 h = 72, fixed 300 → **78 CAD remaining**;
+  the rescue cost that exactly exhausts it is **104 minutes**; at 60 min/rescue the result is
+  **−30 CAD**. These match the evaluator keys already on record (AC-04), so the operating model
+  can be pinned to the case rather than to invented inputs.
+
+### The one input M6.2 does not have
+
+Its VERIFY says *"the library's five-visit day with four paid completions returns 128"*, but
+**that figure appears nowhere else** — not in the repo, not in `source_pack.json`, not in the
+vision or scope documents. There are no inputs behind it. The brief must therefore require the
+scenario to be **declared as fixture data with its own provenance**, and the 128 derived from
+those declared inputs and shown to be consistent — never inputs chosen to hit 128, which would be
+fitting the answer rather than computing it.
+
 ## Status
 
 | ticket | state |
