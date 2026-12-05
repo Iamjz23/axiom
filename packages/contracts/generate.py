@@ -30,6 +30,7 @@ FRONTIER_SCHEMA = HERE / "frontier-item.schema.json"
 OBJECTION_SCHEMA = HERE / "objection.schema.json"
 REVISION_SCHEMA = HERE / "revision-proposal.schema.json"
 CALCULATION_SCHEMA = HERE / "calculation.schema.json"
+OPERATING_MODEL_SCHEMA = HERE / "operating-model.schema.json"
 REASONING_SCHEMA = ROOT / "evals" / "reasoning" / "case.schema.json"
 EXAMPLES = HERE / "examples"
 TS_OUT = ROOT / "apps" / "web" / "src" / "api" / "generated.ts"
@@ -952,6 +953,182 @@ def check_calculation_schema() -> list[str]:
     return drift
 
 
+def check_operating_model_schema() -> list[str]:
+    """The operating-model contract, checked for the rot a schema silently acquires.
+
+    Same shape as the other seven, plus the six properties this artifact exists
+    for. Each one is a clause of M6.2, and each would be easy to weaken by a
+    well-meaning edit the code would happily agree with:
+
+    * **the conclusions are closed and four** — `conclusion` is an enum compared
+      against `operating_model.CONCLUSIONS` *from the module*, and
+      `infeasible_capacity` must be present, because collapsing it into
+      `shortfall` would lose the difference between "unprofitable" and "cannot be
+      reached at any price" — the only actionable part of the finding;
+    * **the two bases are closed and enumerated** — `basis` is `accrual`/`cash`,
+      so a statement has to say which question its `revenue` answers;
+    * **an infeasible statement names its capacity** — the `allOf` clause makes a
+      payload claiming infeasibility with no cap unrepresentable;
+    * **an invoice carries all three amounts** — `amount`,
+      `amount_on_this_basis` and `receivable`, which is what lets a signed
+      uncollected invoice be recognised, contribute 0.00 to cash, and show the
+      gap, in one record;
+    * **every charge is attributed and priced** — `actor`, `unit`, `period`,
+      `formula_id` and `provenance` are all required on a charge, and
+      `formula_id` is `formulas.SUPPORTED_FORMULAS`;
+    * **omissions are required and non-empty** — a statement that priced
+      everything would be lying: tax, financing and marketing are outside every
+      scenario here.
+
+    The live behaviour is proven against the committed case file in
+    `tests/acceptance/test_m6_2.py`; this runs without a database and without
+    importing the service package, so the contract can be checked on its own.
+    """
+    if not OPERATING_MODEL_SCHEMA.exists():
+        return [f"{OPERATING_MODEL_SCHEMA.name} (missing)"]
+    try:
+        schema = json.loads(OPERATING_MODEL_SCHEMA.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"{OPERATING_MODEL_SCHEMA.name} (invalid JSON: {exc.msg})"]
+    drift: list[str] = []
+    defs = schema.get("$defs") or {}
+    for name, definition in defs.items():
+        for ref in _refs(definition):
+            if ref not in defs:
+                drift.append(f"{OPERATING_MODEL_SCHEMA.name} ($defs.{name} -> {ref})")
+    for ref in _refs(schema.get("properties") or {}):
+        if ref not in defs:
+            drift.append(f"{OPERATING_MODEL_SCHEMA.name} (properties -> {ref})")
+    for index, clause in enumerate(schema.get("allOf") or []):
+        for ref in _refs(clause):
+            if ref not in defs:
+                drift.append(
+                    f"{OPERATING_MODEL_SCHEMA.name} (allOf[{index}] -> {ref})")
+
+    required = {
+        "schema_version", "basis", "period", "currency", "conclusion", "totals",
+        "charges", "invoices", "capacity", "omissions", "message",
+    }
+    statement = defs.get("Statement") or {}
+    if not required <= set(statement.get("required") or []):
+        drift.append(f"{OPERATING_MODEL_SCHEMA.name} (Statement document shape)")
+    if not {"schema_version", "requested_quantity", "achievable_quantity",
+            "contribution", "contribution_at_requested", "capped", "conclusion",
+            "omissions"} <= set((defs.get("BatchReport") or {}).get("required")
+                                or []):
+        drift.append(f"{OPERATING_MODEL_SCHEMA.name} (BatchReport document shape)")
+
+    properties = statement.get("properties") or {}
+    conclusions = (properties.get("conclusion") or {}).get("enum")
+    declared = _module_tuple(
+        "services/api/axiom/simulation/operating_model.py", "CONCLUSIONS")
+    if conclusions != declared:
+        drift.append(
+            f"{OPERATING_MODEL_SCHEMA.name} (conclusion enum is not "
+            "operating_model.CONCLUSIONS)")
+    for name in ("infeasible_capacity", "no_finite_break_even", "shortfall",
+                 "surplus"):
+        if name not in (conclusions or []):
+            drift.append(
+                f"{OPERATING_MODEL_SCHEMA.name} (conclusion enum cannot express "
+                f"{name})")
+
+    bases = (properties.get("basis") or {}).get("enum")
+    if bases != _module_tuple(
+            "services/api/axiom/simulation/operating_model.py", "BASES"):
+        drift.append(
+            f"{OPERATING_MODEL_SCHEMA.name} (basis enum is not "
+            "operating_model.BASES)")
+    if bases != ["accrual", "cash"]:
+        drift.append(f"{OPERATING_MODEL_SCHEMA.name} (basis is not accrual/cash)")
+
+    roles = (defs.get("Actor") or {}).get("properties", {}).get("role", {})
+    if roles.get("enum") != _module_tuple(
+            "services/api/axiom/simulation/operating_model.py", "ACTOR_ROLES"):
+        drift.append(
+            f"{OPERATING_MODEL_SCHEMA.name} (Actor.role enum is not "
+            "operating_model.ACTOR_ROLES)")
+
+    statuses = (defs.get("Invoice") or {}).get("properties", {}).get("status", {})
+    if statuses.get("enum") != _module_tuple(
+            "services/api/axiom/simulation/operating_model.py",
+            "INVOICE_STATUSES"):
+        drift.append(
+            f"{OPERATING_MODEL_SCHEMA.name} (Invoice.status enum is not "
+            "operating_model.INVOICE_STATUSES)")
+    for name in ("signed", "collected", "void"):
+        if name not in (statuses.get("enum") or []):
+            drift.append(
+                f"{OPERATING_MODEL_SCHEMA.name} (Invoice.status cannot express "
+                f"{name}); a signed-uncollected invoice is the clause this "
+                "contract exists for")
+
+    # The three amounts a signed uncollected invoice needs in order to be
+    # recognised, contribute nothing to cash, and show the gap.
+    invoice = defs.get("Invoice") or {}
+    if not {"amount", "amount_on_this_basis",
+            "receivable"} <= set(invoice.get("required") or []):
+        drift.append(
+            f"{OPERATING_MODEL_SCHEMA.name} (Invoice does not carry all three of "
+            "amount, amount_on_this_basis and receivable)")
+
+    kinds = (defs.get("Charge") or {}).get("properties", {}).get("kind", {})
+    if kinds.get("enum") != _module_tuple(
+            "services/api/axiom/simulation/operating_model.py", "LINE_KINDS"):
+        drift.append(
+            f"{OPERATING_MODEL_SCHEMA.name} (Charge.kind enum is not "
+            "operating_model.LINE_KINDS)")
+
+    # Every charge is attributed to an actor, a unit and a period, and priced by
+    # a registered formula.
+    charge = defs.get("Charge") or {}
+    for name in ("actor", "unit", "period", "formula_id", "provenance"):
+        if name not in (charge.get("required") or []):
+            drift.append(
+                f"{OPERATING_MODEL_SCHEMA.name} (Charge does not require {name})")
+    formulas = ((charge.get("properties") or {}).get("formula_id") or {}).get("enum")
+    if formulas != _module_tuple("services/api/axiom/simulation/formulas.py",
+                                 "SUPPORTED_FORMULAS"):
+        drift.append(
+            f"{OPERATING_MODEL_SCHEMA.name} (Charge.formula_id enum is not "
+            "formulas.SUPPORTED_FORMULAS)")
+
+    obligations = properties.get("omissions") or {}
+    if obligations.get("minItems") != 1:
+        drift.append(f"{OPERATING_MODEL_SCHEMA.name} (omissions may be empty)")
+
+    totals = defs.get("Totals") or {}
+    if not {"revenue", "costs", "net", "receivables",
+            "cash_received"} <= set(totals.get("required") or []):
+        drift.append(
+            f"{OPERATING_MODEL_SCHEMA.name} (Totals does not carry both bases' "
+            "figures)")
+
+    capacity = defs.get("Capacity") or {}
+    for name in ("per_driver_unit", "driver_unit", "driver_cap"):
+        if name not in (capacity.get("required") or []):
+            drift.append(
+                f"{OPERATING_MODEL_SCHEMA.name} (Capacity does not declare "
+                f"{name})")
+
+    money = (defs.get("Money") or {}).get("pattern")
+    if money != r"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$":
+        drift.append(
+            f"{OPERATING_MODEL_SCHEMA.name} (Money is not the decimal-string "
+            "pattern; a JSON number is a binary float in every consumer)")
+
+    clauses = (defs.get("Statement") or {}).get("allOf") or []
+    if not any(
+            (clause.get("if") or {}).get("properties", {})
+            .get("conclusion", {}).get("const") == "infeasible_capacity"
+            and "capacity" in (clause.get("then") or {}).get("required", ())
+            for clause in clauses):
+        drift.append(
+            f"{OPERATING_MODEL_SCHEMA.name} (an infeasible statement need not "
+            "name the capacity that made it infeasible)")
+    return drift
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
@@ -965,7 +1142,8 @@ def main(argv: list[str] | None = None) -> int:
                         + list(check_objection_schema())
                         + list(check_revision_schema())
                         + list(check_reasoning_schema())
-                        + list(check_calculation_schema()))
+                        + list(check_calculation_schema())
+                        + list(check_operating_model_schema()))
 
     types = emit_types(contract)
     TS_OUT.parent.mkdir(parents=True, exist_ok=True)

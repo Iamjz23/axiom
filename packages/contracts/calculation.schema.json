@@ -27,6 +27,7 @@
     },
     "formula_id": {
       "enum": [
+        "period.total",
         "batch.contribution",
         "unit.cost",
         "batch.break_even",

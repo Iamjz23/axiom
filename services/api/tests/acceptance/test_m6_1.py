@@ -661,7 +661,7 @@ def test_the_registry_is_an_allowlist_and_refuses_an_unknown_id() -> None:
     extra steps. `UnknownFormula` is raised rather than returned as a result,
     because an unregistered id is a caller error, not a condition of the data.
     """
-    assert F.supported() == ("batch.contribution", "unit.cost",
+    assert F.supported() == ("period.total", "batch.contribution", "unit.cost",
                             "batch.break_even", "labor.cost")
     with pytest.raises(F.UnknownFormula) as refused:
         F.run("batch.contribution; import os", {}, rounding=F.RoundingMode.HALF_UP,
@@ -799,7 +799,7 @@ def test_every_committed_case_reproduces_its_expected_result() -> None:
     to make the file pass.
     """
     cases = _cases()
-    assert len(cases) == 17, f"{len(cases)} cases; the file shrank"
+    assert len(cases) == 18, f"{len(cases)} cases; the file shrank"
     seen: list[str] = []
     for case in cases:
         result = F.run_case(case)

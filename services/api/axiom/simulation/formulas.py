@@ -24,7 +24,7 @@ here is a **value object with its dimension welded on**:
 * `RoundingMode` — a required call-site argument. Not a default, because a
   default here silently chooses between `20.00` and `20.01`.
 
-The registry is an **allowlist**: four formulas, each with a declared version, a
+The registry is an **allowlist**: five formulas, each with a declared version, a
 declared input list and a declared output dimension. An id that is not in
 `SUPPORTED_FORMULAS` raises `UnknownFormula` — a caller error, not a data
 condition — and no code path computes anything from a formula object that was not
@@ -984,7 +984,63 @@ def _compute_labor(bound: Mapping[str, Any], rounding: RoundingMode,
         ))
 
 
+def _compute_period_total(bound: Mapping[str, Any], rounding: RoundingMode,
+                          conditions: list[str]) -> _Outcome:
+    """quantity x per_unit_amount. The primitive a revenue or cost line needs.
+
+    Added by M6.2, not guessed at by it: the operating model must price paid
+    completions, non-labour cost, rework and a fixed period cost, and every one of
+    those is `a per-unit amount charged for a quantity`. Without this formula the
+    only registered way to multiply is `batch.contribution`, which would label a
+    revenue line "contribution" — a number wearing the wrong name.
+
+    Zero is defined (0 units at 25.00 is 0.00, not undefined): nothing here
+    divides. A negative amount is refused, because a negative price or cost is
+    usually a sign error.
+    """
+    quantity: Quantity = bound["quantity"]
+    per_unit: Money = bound["per_unit_amount"]
+    _require_non_negative(("quantity", quantity.amount),
+                          ("per_unit_amount", per_unit.amount))
+    total = per_unit.times(quantity.amount)
+    conditions.append(
+        f"{decimal_string(quantity.amount)} {quantity.unit}(s) x "
+        f"{decimal_string(per_unit.amount)} = {decimal_string(total.amount)} "
+        f"{total.currency.label}")
+    return _Outcome(
+        value=total.amount, unit="money", currency=total.currency,
+        terms=(
+            Term("per_unit_amount", per_unit.amount, "money_per_unit",
+                 per_unit.currency.label),
+            Term("quantity", quantity.amount, "quantity", None),
+        ))
+
+
 FORMULAS: tuple[Formula, ...] = (
+    Formula(
+        formula_id="period.total",
+        version=1,
+        milestone="M6.2",
+        summary=("Total of a per-unit amount over a quantity: quantity x "
+                 "per_unit_amount"),
+        inputs=(
+            InputSpec("quantity", InputKind.QUANTITY,
+                      "Units the per-unit amount is charged for; a whole count"),
+            InputSpec("per_unit_amount", InputKind.MONEY,
+                      "Amount charged or incurred for one unit, in the scenario's "
+                      "currency"),
+        ),
+        output_unit="money",
+        output_places=2,
+        coverage=(
+            "The per-unit amount is charged for every unit in the period: no "
+            "tiering, no minimum, no allowance and no volume discount.",
+            "A per-unit amount is money. An hourly rate is not one — pricing a "
+            "rate over time is `labor.cost`'s job, and the two are not "
+            "interchangeable.",
+        ),
+        compute=_compute_period_total,
+    ),
     Formula(
         formula_id="batch.contribution",
         version=1,
@@ -1088,7 +1144,8 @@ FORMULAS: tuple[Formula, ...] = (
 )
 
 SUPPORTED_FORMULAS: tuple[str, ...] = (
-    "batch.contribution", "unit.cost", "batch.break_even", "labor.cost")
+    "period.total", "batch.contribution", "unit.cost", "batch.break_even",
+    "labor.cost")
 
 FORMULA_BY_ID: dict[str, Formula] = {formula.formula_id: formula for formula in FORMULAS}
 

@@ -167,6 +167,16 @@ scenario to be **declared as fixture data with its own provenance**, and the 128
 those declared inputs and shown to be consistent — never inputs chosen to hit 128, which would be
 fitting the answer rather than computing it.
 
+**Resolved by M6.2, and the 128 does not survive.** The day is now declared in
+`evals/economics/operating_cases.jsonl` as `VISIT-DAY.five-visit`, built from A-WEEK's own
+per-unit economics (fee 36.00, nonlabor 5.00, 12 min at 30.00/h, 24 min at 45.00/h) with A-WEEK's
+300.00/week fixed cost spread over five operating days, four paid completions and no rescues. Read
+through the registry it returns **40.00**: 144.00 revenue − 104.00 costs. Reaching the ticket's
+128.00 from those inputs requires a fee of **58.00**, which no document states. The fixture was
+deliberately fitted to 58.00 as a reversion to prove the test bites: it produced exactly 128.00
+and `test_the_five_visit_day_is_computed_not_fitted` failed anyway. So the ticket's figure is
+unreproducible from the repository's own numbers and the honest result is 40.00.
+
 ## Library catalog completeness: resolved, with one orphan
 
 I had the catalog listed as "unverified — 14-family/11-staged with some families empty". Checked
