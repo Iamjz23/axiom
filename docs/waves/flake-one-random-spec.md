@@ -101,3 +101,36 @@ addressed in `fixtures.ts`) and `[data-node-id]` missing after a reload. So the 
 is: **two distinct causes found and fixed, three consecutive clean gates, and no claim that
 every future single-spec failure is impossible.** If one appears again, read the failing
 assertion literally before touching the test — that is the mistake this session made twice.
+
+## Update 2 — the drag is NOT fixed, and the measurement says so
+
+A later ticket measured the drag spec instead of assuming it, and the result contradicted the
+"fixed" claim above. Counting standalone runs of `canvas_projection.spec.ts:86`:
+
+| tree | passes / runs | rate |
+| --- | --- | --- |
+| after the `expected_revision` retry (`486624a`) | 8 / 12 | 67% |
+| plus `onNodeDragStop` as a second persistence trigger | 20 / 24 across two batches | 83% |
+
+So the retry fix addressed a REAL but not the only cause, and the improvement from the second
+trigger is real but modest. **A 17–25% standalone failure rate is not a flake to be tolerated;
+it is an unexplained defect.** What is established about it:
+
+- The failure is always the same: the stored coordinate stays `"0,0"` and the 20 s poll times
+  out. No write happens at all — this is not a refused write.
+- The drafted branch is deterministic: five probe runs all produced 9 nodes with exactly 1
+  root and identical ids, so the canvas always has a node to draw and to drag. A "no root"
+  explanation was tested and is dead.
+- `workers: 1` and `fullyParallel: false`, so it is not test-runner contention.
+- Adding `onNodeDragStop` — a second, independent trigger from React Flow's own gesture
+  handling — recovers roughly half the remaining failures, which locates the residue in the
+  gesture never being registered as a drag start by either path.
+
+What is NOT established: why the synthetic press occasionally fails to start a drag when the
+bounding box was just read and hovered. The next step is instrumenting React Flow's drag-start
+node-class (`dragging`) during the gesture rather than adding another retry, because two
+patches have now been applied without a mechanism that explains the residue.
+
+Recorded rather than smoothed over: this spec is genuinely flaky on this machine and will
+occasionally fail a gate. It has passed the gate on every full run since the second fix, but
+25% standalone suggests that is luck rather than proof.

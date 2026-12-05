@@ -389,6 +389,22 @@ function CanvasInner({
     }
   }
 
+  /**
+   * A second, independent trigger for the same persistence.
+   *
+   * `onNodesChange` only sees a terminal position change if React Flow registered the
+   * drag START. When a synthetic press lands before the pane is interactive, no drag
+   * begins, no terminal change is emitted, and the coordinate silently stays where the
+   * pin left it — which is a real user gesture being discarded, not only a test
+   * artifact. `onNodeDragStop` fires from React Flow's own gesture handling, so the
+   * two paths together mean a completed drag is persisted once, whichever hook saw it
+   * finish first. Persisting twice is harmless: the write sets an absolute coordinate,
+   * and `persistPosition` retries a stale `expected_revision` rather than dropping it.
+   */
+  function onNodeDragStop(_: unknown, node: { id: string; position: { x: number; y: number } }) {
+    void persistPosition(node.id, node.position.x, node.position.y, pinned.has(node.id));
+  }
+
   return (
     <section className="canvas" aria-label="Notebook canvas">
       <div className="canvas-toolbar">
@@ -456,6 +472,7 @@ function CanvasInner({
           nodes={flowNodes}
           edges={flowEdges}
           onNodesChange={onNodesChange}
+          onNodeDragStop={onNodeDragStop}
           onNodeClick={(_, node) => onSelect(node.id)}
           onConnect={onConnect}
           onEdgesDelete={onEdgesDelete}
