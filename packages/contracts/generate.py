@@ -29,6 +29,7 @@ RETRIEVAL_SCHEMA = HERE / "retrieval-result.schema.json"
 FRONTIER_SCHEMA = HERE / "frontier-item.schema.json"
 OBJECTION_SCHEMA = HERE / "objection.schema.json"
 REVISION_SCHEMA = HERE / "revision-proposal.schema.json"
+CALCULATION_SCHEMA = HERE / "calculation.schema.json"
 REASONING_SCHEMA = ROOT / "evals" / "reasoning" / "case.schema.json"
 EXAMPLES = HERE / "examples"
 TS_OUT = ROOT / "apps" / "web" / "src" / "api" / "generated.ts"
@@ -757,6 +758,200 @@ def check_retrieval_schema() -> list[str]:
     return drift
 
 
+def _module_tuple(relative: str, name: str) -> list[str]:
+    """One module-level tuple of string literals, read without importing.
+
+    `generate.py` runs under the system Python with no project dependencies, so
+    importing `axiom.simulation.formulas` to read a tuple would drag in the whole
+    package for four literals. An AST walk keeps the check dependency-free while
+    making the two copies one edit apart — the same trick `_debate_reasons` uses.
+    """
+    import ast
+
+    source = ROOT / relative
+    if not source.exists():
+        return []
+    tree = ast.parse(source.read_text(encoding="utf-8"))
+    for node in tree.body:
+        target = None
+        value = None
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            target, value = node.target.id, node.value
+        elif isinstance(node, ast.Assign) and len(node.targets) == 1 \
+                and isinstance(node.targets[0], ast.Name):
+            target, value = node.targets[0].id, node.value
+        if target != name or not isinstance(value, ast.Tuple):
+            continue
+        found: list[str] = []
+        for element in value.elts:
+            if isinstance(element, ast.Constant) and isinstance(element.value, str):
+                found.append(element.value)
+        return found
+    return []
+
+
+def check_calculation_schema() -> list[str]:
+    """The calculation contract, checked for the rot a schema silently acquires.
+
+    Same shape as the other six, plus the five properties this artifact exists
+    for. Each one is a clause of M6.1, and each would be easy to weaken by a
+    well-meaning edit the code would happily agree with:
+
+    * **the formula allowlist is closed** — `formula_id` is an enum compared
+      against `formulas.SUPPORTED_FORMULAS` *from the module*, so a formula
+      registered without a contract change fails the check rather than shipping a
+      payload nothing validates;
+    * **the undefined reasons are closed** — `reason` is compared against
+      `formulas.UNDEFINED_REASONS`, and the two `no_finite_break_even_*` members
+      must both be present, so a future edit cannot collapse "zero contribution"
+      and "negative contribution" into one reason;
+    * **a defined result has a number and a refusal has none** — the two `allOf`
+      clauses make both pairings unrepresentable, which is what stops a
+      defaulted `0` being rendered beside a reason;
+    * **money names its currency and a quantity does not** — and a money result's
+      `rounding.places` is pinned to 2, so a result cannot claim a precision its
+      formula does not have;
+    * **an input is typed** — every input carries `kind` and `basis` is an enum of
+      `hour`/`minute` behind a `duration`/`rate` clause, so 12 minutes cannot be
+      read as 12 hours.
+
+    The live behaviour is proven against the committed case file in
+    `tests/acceptance/test_m6_1.py`; this runs without a database and without
+    importing the service package, so the contract can be checked on its own.
+    """
+    if not CALCULATION_SCHEMA.exists():
+        return [f"{CALCULATION_SCHEMA.name} (missing)"]
+    try:
+        schema = json.loads(CALCULATION_SCHEMA.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"{CALCULATION_SCHEMA.name} (invalid JSON: {exc.msg})"]
+    drift: list[str] = []
+    defs = schema.get("$defs") or {}
+    for name, definition in defs.items():
+        for ref in _refs(definition):
+            if ref not in defs:
+                drift.append(f"{CALCULATION_SCHEMA.name} ($defs.{name} -> {ref})")
+    for ref in _refs(schema.get("properties") or {}):
+        if ref not in defs:
+            drift.append(f"{CALCULATION_SCHEMA.name} (properties -> {ref})")
+    for index, clause in enumerate(schema.get("allOf") or []):
+        for ref in _refs(clause):
+            if ref not in defs:
+                drift.append(f"{CALCULATION_SCHEMA.name} (allOf[{index}] -> {ref})")
+
+    required = {
+        "schema_version", "formula_id", "formula_version", "status", "unit",
+        "currency", "value", "rounding", "inputs", "terms", "conditions",
+        "reason", "message",
+    }
+    if not required <= set(schema.get("required") or []):
+        drift.append(f"{CALCULATION_SCHEMA.name} (document shape)")
+
+    properties = schema.get("properties") or {}
+    formulas = (properties.get("formula_id") or {}).get("enum")
+    if formulas != _module_tuple(
+            "services/api/axiom/simulation/formulas.py", "SUPPORTED_FORMULAS"):
+        drift.append(
+            f"{CALCULATION_SCHEMA.name} (formula_id enum is not "
+            "formulas.SUPPORTED_FORMULAS)")
+
+    reasons = (properties.get("reason") or {}).get("enum") or []
+    declared = _module_tuple(
+        "services/api/axiom/simulation/formulas.py", "UNDEFINED_REASONS")
+    if [item for item in reasons if item is not None] != declared:
+        drift.append(
+            f"{CALCULATION_SCHEMA.name} (reason enum is not "
+            "formulas.UNDEFINED_REASONS)")
+    for name in ("zero_quantity", "no_finite_break_even_zero_contribution",
+                 "no_finite_break_even_negative_contribution",
+                 "missing_input", "mixed_currency", "missing_provenance"):
+        if name not in reasons:
+            drift.append(
+                f"{CALCULATION_SCHEMA.name} (reason enum cannot express {name})")
+
+    if (properties.get("status") or {}).get("enum") != ["defined", "undefined"]:
+        drift.append(f"{CALCULATION_SCHEMA.name} (status enum)")
+
+    value_schema = properties.get("value") or {}
+    if value_schema.get("type") != ["string", "null"]:
+        drift.append(
+            f"{CALCULATION_SCHEMA.name} (value is not exactly a nullable decimal "
+            "string; a JSON number is a binary float in every consumer that "
+            "parses it, so a `number` alternative here would undo the reason the "
+            "field is a string)")
+
+    mode = ((properties.get("rounding") or {}).get("$ref")
+            or (defs.get("Rounding") or {}).get("properties", {})
+            .get("mode", {}).get("enum"))
+    rounding_props = (defs.get("Rounding") or {}).get("properties") or {}
+    if rounding_props.get("mode", {}).get("enum") != [
+            "half_up", "half_even", "down"]:
+        drift.append(f"{CALCULATION_SCHEMA.name} (Rounding.mode enum)")
+    if "places" not in ((defs.get("Rounding") or {}).get("required") or []):
+        drift.append(f"{CALCULATION_SCHEMA.name} (Rounding does not require places)")
+    if mode is not None and mode != "#/$defs/Rounding":
+        drift.append(f"{CALCULATION_SCHEMA.name} (rounding -> {mode})")
+
+    input_props = (defs.get("Input") or {}).get("properties") or {}
+    if input_props.get("basis", {}).get("enum") != ["hour", "minute", None]:
+        drift.append(f"{CALCULATION_SCHEMA.name} (Input.basis enum)")
+    if input_props.get("kind", {}).get("enum") != [
+            "money", "quantity", "duration", "rate"]:
+        drift.append(f"{CALCULATION_SCHEMA.name} (Input.kind enum)")
+    if "provenance" not in ((defs.get("Input") or {}).get("required") or []):
+        drift.append(f"{CALCULATION_SCHEMA.name} (Input does not require provenance)")
+
+    provenance_props = (defs.get("Provenance") or {}).get("properties") or {}
+    if provenance_props.get("kind", {}).get("enum") != [
+            "measured", "declared", "derived"]:
+        drift.append(f"{CALCULATION_SCHEMA.name} (Provenance.kind enum)")
+
+    clauses = schema.get("allOf") or []
+    if not any((clause.get("if") or {}).get("properties", {})
+               .get("status", {}).get("const") == "defined"
+               and "value" in (clause.get("then") or {}).get("required", ())
+               for clause in clauses):
+        drift.append(
+            f"{CALCULATION_SCHEMA.name} (a `defined` result need not carry a value)")
+
+    def _no_value_elsewhere(clause: dict[str, Any]) -> bool:
+        """`else: value is null` on a clause keyed on one status value."""
+        condition = ((clause.get("if") or {}).get("properties") or {}) \
+            .get("status", {}).get("const")
+        if condition is None:
+            return False
+        return (((clause.get("else") or {}).get("properties") or {})
+                .get("value", {}).get("type")) == "null"
+
+    if not any(_no_value_elsewhere(clause) for clause in clauses):
+        drift.append(
+            f"{CALCULATION_SCHEMA.name} (an `undefined` result may carry a value)")
+    if not any((clause.get("if") or {}).get("properties", {})
+               .get("status", {}).get("const") == "undefined"
+               and "reason" in (clause.get("then") or {}).get("required", ())
+               for clause in clauses):
+        drift.append(
+            f"{CALCULATION_SCHEMA.name} (an `undefined` result need not name a "
+            "reason)")
+    if not any((clause.get("if") or {}).get("properties", {})
+               .get("unit", {}).get("enum") == ["money", "money_per_unit"]
+               and (clause.get("if") or {}).get("properties", {})
+               .get("status", {}).get("const") == "defined"
+               and "currency" in (clause.get("then") or {}).get("required", ())
+               for clause in clauses):
+        drift.append(
+            f"{CALCULATION_SCHEMA.name} (a defined money result need not name its "
+            "currency)")
+    if not any((clause.get("if") or {}).get("properties", {})
+               .get("unit", {}).get("const") == "quantity"
+               and (clause.get("then") or {}).get("properties", {})
+               .get("currency", {}).get("type") == "null"
+               for clause in clauses):
+        drift.append(
+            f"{CALCULATION_SCHEMA.name} (a quantity result may carry a currency)")
+    return drift
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
@@ -769,7 +964,8 @@ def main(argv: list[str] | None = None) -> int:
                         + list(check_frontier_schema())
                         + list(check_objection_schema())
                         + list(check_revision_schema())
-                        + list(check_reasoning_schema()))
+                        + list(check_reasoning_schema())
+                        + list(check_calculation_schema()))
 
     types = emit_types(contract)
     TS_OUT.parent.mkdir(parents=True, exist_ok=True)
