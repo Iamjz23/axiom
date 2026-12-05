@@ -60,15 +60,26 @@ export function DebateRoute({ state }: { state: AppState }) {
   const [observation, setObservation] = useState("");
   const [submitted, setSubmitted] = useState(false);
 
+  // Discovery depends on the session and the client, NOT on `state`'s identity.
+  //
+  // `state` is rebuilt on every App render (app.tsx constructs the object inline), and
+  // `announce()` triggers such a render. Depending on `state` therefore re-ran discovery
+  // after every announcement — including the "Revision accepted" announcement — and the
+  // re-run found no contradiction at the claim's NEW revision, cleared the candidate, and
+  // unmounted the panel. The person who clicked Accept never saw that it worked: the
+  // success erased its own acknowledgement. These two fields are the real inputs.
+  const client = state.client;
+  const session = state.session;
+
   const load = useCallback(async () => {
-    if (!state.session) {
+    if (!session) {
       setLoading(false);
       return;
     }
     try {
-      const list = await state.client.listNotebooks();
+      const list = await client.listNotebooks();
       for (const notebook of list.items) {
-        const snapshot = await state.client.snapshot(notebook.notebook_id);
+        const snapshot = await client.snapshot(notebook.notebook_id);
         const branch = snapshot.branches[0];
         if (!branch) continue;
         for (const node of branch.nodes) {
@@ -107,7 +118,7 @@ export function DebateRoute({ state }: { state: AppState }) {
     } finally {
       setLoading(false);
     }
-  }, [state]);
+  }, [client, session]);
 
   useEffect(() => {
     void load();
