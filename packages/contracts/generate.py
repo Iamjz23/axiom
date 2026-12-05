@@ -27,6 +27,7 @@ SOURCE_SCHEMA = HERE / "source.schema.json"
 EVIDENCE_SCHEMA = HERE / "evidence-link.schema.json"
 RETRIEVAL_SCHEMA = HERE / "retrieval-result.schema.json"
 FRONTIER_SCHEMA = HERE / "frontier-item.schema.json"
+OBJECTION_SCHEMA = HERE / "objection.schema.json"
 REASONING_SCHEMA = ROOT / "evals" / "reasoning" / "case.schema.json"
 EXAMPLES = HERE / "examples"
 TS_OUT = ROOT / "apps" / "web" / "src" / "api" / "generated.ts"
@@ -297,6 +298,116 @@ def _runtime_and_assessor_names(node: Any, visible: str = "") -> tuple[set[str],
     return runtime, assessor
 
 
+def check_objection_schema() -> list[str]:
+    """The stakeholder-challenge contract, checked for the rot a schema silently acquires.
+
+    Same shape as the other four, plus the four properties this artifact exists for.
+    Each one is a clause of the ticket, and each one would be easy to weaken by a
+    well-meaning edit that the code would happily agree with:
+
+    * **blind first pass** — `FirstPass.sealed` is `const true` and there is no
+      field anywhere in the document that could hold a partial panel, so a payload
+      describing an unsealed phase cannot validate;
+    * **a stakeholder is not a source** — `Origin` includes
+      `stakeholder_assertion` so a refusal can be recorded, while `Assertion`
+      pins `origin` to that value and `Refusal.code` names the refusal. Nothing
+      forbids `evidence_refs` from *containing* an assertion at schema level (it is
+      the producer's gate), which is why `test_m5_4.py` proves that half against
+      live payloads;
+    * **no extra weight from duplication or order** — `Cluster.weight` is
+      `const 1`. If it became a number, a consumer could start summing voices;
+    * **conflicting testimony keeps both sides** — `TestimonySet.dropped` is
+      `const 0` and `retained` requires at least one entry, so a payload cannot
+      describe a set that filtered anything out.
+
+    The live behaviour is proven against the Accounting intake in
+    `tests/acceptance/test_m5_4.py`; this runs without a database and without
+    importing the service, so the contract can be checked on its own.
+    """
+    if not OBJECTION_SCHEMA.exists():
+        return [f"{OBJECTION_SCHEMA.name} (missing)"]
+    try:
+        schema = json.loads(OBJECTION_SCHEMA.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        return [f"{OBJECTION_SCHEMA.name} (invalid JSON: {exc.msg})"]
+    drift: list[str] = []
+    defs = schema.get("$defs") or {}
+    for name, definition in defs.items():
+        for ref in _refs(definition):
+            if ref not in defs:
+                drift.append(f"{OBJECTION_SCHEMA.name} ($defs.{name} -> {ref})")
+    for ref in _refs(schema.get("properties") or {}):
+        if ref not in defs:
+            drift.append(f"{OBJECTION_SCHEMA.name} (properties -> {ref})")
+
+    required = {
+        "schema_version", "challenge_id", "case_id", "claim", "panel", "first_pass",
+        "replies", "objections", "consolidation", "testimony", "epistemic",
+    }
+    if not required <= set(schema.get("required") or []):
+        drift.append(f"{OBJECTION_SCHEMA.name} (document shape)")
+
+    first_pass = defs.get("FirstPass") or {}
+    sealed = (first_pass.get("properties") or {}).get("sealed") or {}
+    if sealed.get("const") is not True:
+        drift.append(f"{OBJECTION_SCHEMA.name} (FirstPass.sealed is not const true)")
+
+    assertion = defs.get("Assertion") or {}
+    assertion_props = assertion.get("properties") or {}
+    if assertion_props.get("origin", {}).get("const") != "stakeholder_assertion":
+        drift.append(f"{OBJECTION_SCHEMA.name} (Assertion.origin is not pinned)")
+    origin = (defs.get("EvidenceRef") or {}).get("properties", {}).get("origin") or {}
+    if "stakeholder_assertion" not in (origin.get("enum") or []):
+        drift.append(
+            f"{OBJECTION_SCHEMA.name} (Origin cannot record a stakeholder assertion)")
+    refusal = (defs.get("Refusal") or {}).get("properties", {}).get("code") or {}
+    if "stakeholder_assertion_is_not_evidence" not in (refusal.get("enum") or []):
+        drift.append(f"{OBJECTION_SCHEMA.name} (Refusal.code cannot name the refusal)")
+
+    weight = (defs.get("Cluster") or {}).get("properties", {}).get("weight") or {}
+    if weight.get("const") != 1:
+        drift.append(f"{OBJECTION_SCHEMA.name} (Cluster.weight is not const 1)")
+    consolidation = defs.get("Consolidation") or {}
+    if "duplicates_collapsed" not in (consolidation.get("required") or []):
+        drift.append(
+            f"{OBJECTION_SCHEMA.name} (Consolidation does not report collapsed duplicates)")
+    measure = defs.get("Measure") or {}
+    if not {"word_containment", "concept_containment", "shared_concepts",
+            "shingle_k", "shingle_jaccard"} <= set(measure.get("required") or []):
+        drift.append(f"{OBJECTION_SCHEMA.name} (Measure is not the registered measure)")
+
+    testimony = defs.get("TestimonySet") or {}
+    testimony_props = testimony.get("properties") or {}
+    if testimony_props.get("dropped", {}).get("const") != 0:
+        drift.append(f"{OBJECTION_SCHEMA.name} (TestimonySet.dropped is not const 0)")
+    retained = testimony_props.get("retained") or {}
+    if retained.get("minItems") != 1:
+        drift.append(f"{OBJECTION_SCHEMA.name} (TestimonySet.retained may be empty)")
+
+    epistemic = (defs.get("Epistemic") or {}).get("properties") or {}
+    for name in ("contribution", "challenge_contribution"):
+        if epistemic.get(name, {}).get("const") != "none":
+            drift.append(f"{OBJECTION_SCHEMA.name} (Epistemic.{name} is not none)")
+    if "accepted_refs" not in ((defs.get("Epistemic") or {}).get("required") or []):
+        drift.append(f"{OBJECTION_SCHEMA.name} (Epistemic names no accepted refs)")
+
+    exclusion = (defs.get("Exclusion") or {}).get("properties", {}).get("reason") or {}
+    if set(exclusion.get("enum") or []) != {
+        "not_a_stakeholder_but_an_instrument", "no_declared_stake",
+        "stake_already_represented", "cap_reached",
+    }:
+        drift.append(f"{OBJECTION_SCHEMA.name} (Exclusion.reason enum)")
+
+    basis = (defs.get("Stake") or {}).get("properties", {}).get("basis") or {}
+    if basis.get("enum") != ["pays", "performs", "controls", "bears_loss"]:
+        drift.append(f"{OBJECTION_SCHEMA.name} (Stake.basis enum)")
+    tier = (defs.get("Persona") or {}).get("properties", {}).get("tier") or {}
+    if tier.get("enum") != ["named_by_claim", "attributed_error_owner", "controls",
+                            "covers_unrepresented_basis"]:
+        drift.append(f"{OBJECTION_SCHEMA.name} (Persona.tier enum)")
+    return drift
+
+
 def check_reasoning_schema() -> list[str]:
     """The reasoning-case contract, checked for the rot a schema silently acquires.
 
@@ -508,6 +619,7 @@ def main(argv: list[str] | None = None) -> int:
                         + list(check_evidence_schema())
                         + list(check_retrieval_schema())
                         + list(check_frontier_schema())
+                        + list(check_objection_schema())
                         + list(check_reasoning_schema()))
 
     types = emit_types(contract)

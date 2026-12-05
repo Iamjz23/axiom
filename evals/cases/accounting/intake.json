@@ -1,0 +1,121 @@
+{
+  "schema_version": 1,
+  "case_id": "accounting.intake-shift.v1",
+  "description": "The shared-intake fixture. The intake desk and the client both touch one intake: the client is asked to supply a signed schedule and the desk performs the completeness check on it. The claim under challenge accuses the client of omitting the file, and the material attributes the failure to the desk's L-9 / L-09 key lookup. The panel is derived from the stakes below and contains no hardcoded role list: `services/api/axiom/debate/personas.py` reads who pays, performs, controls and bears loss out of this file.",
+  "claim": {
+    "node_id": "9d3e6a1c-7b48-4f25-a0c9-5e2b8d4f7a16",
+    "revision": 2,
+    "claim": "A missing signed schedule is a client omission rather than a desk lookup failure.",
+    "epistemic_status": "hypothesis",
+    "named_parties": ["client-p19"]
+  },
+  "parties": [
+    {
+      "party_id": "client-p19",
+      "name": "P19 client",
+      "kind": "party",
+      "stakes": [
+        {
+          "basis": "bears_loss",
+          "interest": "The claim says this client failed to send a document it may have sent.",
+          "exposure": "An adverse finding is recorded against this client's conduct, and any delay or rework is charged to the client rather than to the desk.",
+          "refs": ["L-19", "H-RESCUE"]
+        },
+        {
+          "basis": "pays",
+          "interest": "This client is the paying party for the completed intake work.",
+          "exposure": "A completeness failure attributed to the client is a reason to charge for rescue work or to refuse the packet.",
+          "refs": ["P-KEY"]
+        }
+      ],
+      "authority": "Holds no authority over the completeness decision; the client can supply a file and nothing more.",
+      "authority_refs": ["L-TERMS"],
+      "attribution": "",
+      "attribution_refs": []
+    },
+    {
+      "party_id": "intake-desk",
+      "name": "Intake desk",
+      "kind": "party",
+      "stakes": [
+        {
+          "basis": "performs",
+          "interest": "The desk performs the completeness check the claim calls a lookup failure.",
+          "exposure": "If the miss was the desk's lookup, the desk owns the exception minutes the rescue consumed.",
+          "refs": ["L-19", "P-KEY"]
+        },
+        {
+          "basis": "bears_loss",
+          "interest": "The desk carries the rework when a packet is bounced or rescued.",
+          "exposure": "Attributing the miss to the client leaves the desk's search key unexamined, and the same lookup can fail again on the next packet.",
+          "refs": ["L-19"]
+        }
+      ],
+      "authority": "Holds first-pass completeness authority: the desk decides whether a packet passes the first completeness check.",
+      "authority_refs": ["L-TERMS"],
+      "attribution": "The portal recorded the PDF under case key L-09 before the first completeness check, and the desk checklist searched for L-9. The lookup that failed is the desk's.",
+      "attribution_refs": ["P-KEY", "L-19"]
+    },
+    {
+      "party_id": "reviewer",
+      "name": "Reviewer",
+      "kind": "party",
+      "stakes": [
+        {
+          "basis": "controls",
+          "interest": "The reviewer clears a rescued packet and controls final acceptance.",
+          "exposure": "If completeness is attributed to the client, the reviewer's cleared packet is re-opened and the rescue minutes are spent again.",
+          "refs": ["H-RESCUE", "L-19"]
+        }
+      ],
+      "authority": "Holds final acceptance authority: the reviewer cleared P19 before cutoff after locating and linking the schedule.",
+      "authority_refs": ["H-RESCUE", "L-TERMS"],
+      "attribution": "",
+      "attribution_refs": []
+    },
+    {
+      "party_id": "coordinator",
+      "name": "Shift coordinator",
+      "kind": "party",
+      "stakes": [
+        {
+          "basis": "performs",
+          "interest": "The coordinator made the calls to the client and wrote the handoff theory the claim rests on.",
+          "exposure": "The claim generalises the coordinator's suspicion into a finding, and the coordinator did not watch either client use the checklist.",
+          "refs": ["H-THEORY", "H-PENDING"]
+        }
+      ],
+      "authority": "Records an account of the shift and can request a callback; holds no completeness or acceptance authority.",
+      "authority_refs": ["H-RESCUE", "H-PENDING"],
+      "attribution": "",
+      "attribution_refs": []
+    },
+    {
+      "party_id": "portal",
+      "name": "Client intake portal",
+      "kind": "instrument",
+      "stakes": [],
+      "authority": "Records upload receipts and manually linked case keys; it neither decides nor is affected.",
+      "authority_refs": ["P-KEY", "P-LIMIT"],
+      "attribution": "",
+      "attribution_refs": []
+    },
+    {
+      "party_id": "paying-firm",
+      "name": "Firm paying for the intake service",
+      "kind": "party",
+      "stakes": [
+        {
+          "basis": "pays",
+          "interest": "The firm pays for the intake service and for the rescue minutes it consumes.",
+          "exposure": "A client-omission finding justifies charging the client; a desk-lookup finding means the firm is paying for its own rework.",
+          "refs": ["L-19", "L-TERMS"]
+        }
+      ],
+      "authority": "Commissioned the intake service and can change who performs the check; holds no decision on an individual packet.",
+      "authority_refs": ["L-TERMS"],
+      "attribution": "",
+      "attribution_refs": []
+    }
+  ]
+}
