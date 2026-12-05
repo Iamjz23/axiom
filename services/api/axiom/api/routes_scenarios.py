@@ -6,10 +6,12 @@ Four endpoints and the split between them is the ticket's:
   observation block comes from the fixture, not from the request: a caller who could
   type the observations would be declaring the figures the comparison is *about*, and
   the fork would then be measured against its own numbers.
-* `POST /scenarios/{node_id}/fork` forks the branch and, in the **same command**,
-  writes the fork's overrides. One command means one sequence number: a fork that
-  could be observed between "branch exists" and "override applied" would show a
-  reader a fork that disagrees with nothing.
+* `POST /scenarios/{node_id}/fork` forks the branch and writes the fork's overrides in
+  **two commands inside one transaction**. It has to be two: a command is applied
+  against the branch it names, so an `edit_node` batched with the `fork_branch` would
+  write the override into the PARENT — the exact leak this ticket forbids, and it
+  happened here before the split. Sharing the caller's transaction means no reader ever
+  observes a fork without its overrides.
 * `POST /scenarios/{node_id}/override` overrides one input on one branch. It is an
   `edit_node` guarded by `expected_revision`, so a stale concurrent edit is refused by
   the writer's own `revision_conflict` rather than by a second versioning scheme.
