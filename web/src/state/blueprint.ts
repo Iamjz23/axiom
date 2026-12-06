@@ -79,7 +79,7 @@ function routeOf(nodes: BoardNode[]): Route {
 function nextNodeNumberFrom(nodes: BoardNode[]): number {
   let next = 1;
   for (const node of nodes) {
-    const match = node.id.match(/^(?:step|review)-(\d+)$/);
+    const match = node.id.match(/^(?:step|review|evidence|question)-(\d+)$/);
     if (match) next = Math.max(next, Number(match[1]) + 1);
   }
   return next;
@@ -198,7 +198,13 @@ type BlueprintState = {
     attachTo: string | null;
   }) => string;
   addProcess: () => string;
-  insertStepAfter: (targetId: string, title: string, seconds: number) => string | null;
+  insertStepAfter: (
+    targetId: string,
+    title: string,
+    seconds: number,
+    resourceId?: string | null,
+  ) => string | null;
+  addQuestionCard: (targetId: string, text: string) => string | null;
   deleteNode: (id: string) => void;
   deleteEdge: (id: string) => void;
   connect: (sourceId: string, targetId: string, relation: Relation) => boolean;
@@ -966,7 +972,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     return id;
   },
 
-  insertStepAfter: (targetId, title, seconds) => {
+  insertStepAfter: (targetId, title, seconds, resourceId) => {
     get().record();
     const state = get();
     const target = state.nodes.find((node) => node.id === targetId);
@@ -974,6 +980,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     const outgoing = state.edges.find(
       (edge) => edge.relation === "flows_to" && edge.source === targetId,
     );
+    const poolResource = resourceId ?? target.data.resourceId ?? "operator";
     const id = `review-${state.nextNodeNumber}`;
     const node: BoardNode = {
       id,
@@ -987,7 +994,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         artifactIn: target.data.artifactOut ?? "Work item",
         artifactOut: "Checked work",
         owner: "Shop operator",
-        resourceId: target.data.resourceId ?? "operator",
+        resourceId: poolResource,
         batchSize: 1,
         activeSeconds: seconds,
         setupSeconds: 0,
@@ -999,13 +1006,16 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       },
     };
     const edges = state.edges.filter((edge) => edge.id !== outgoing?.id);
-    const resourceEdge = state.edges.find(
-      (edge) => edge.relation === "uses_resource" && edge.target === targetId,
-    );
-    if (resourceEdge) {
+    const poolNode =
+      state.nodes.find(
+        (candidate) =>
+          candidate.data.family === "constraint" &&
+          (candidate.data.resourceId ?? candidate.id) === poolResource,
+      ) ?? state.nodes.find((candidate) => candidate.data.family === "constraint");
+    if (poolNode) {
       edges.push({
         id: `pool-${id}`,
-        source: resourceEdge.source,
+        source: poolNode.id,
         target: id,
         sourceHandle: "resource_out",
         targetHandle: "resource_in",
@@ -1037,6 +1047,43 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       edges,
       selectedId: id,
       nextNodeNumber: state.nextNodeNumber + 1,
+    });
+    get().touch();
+    return id;
+  },
+
+  addQuestionCard: (targetId, text) => {
+    get().record();
+    const state = get();
+    const target = state.nodes.find((node) => node.id === targetId);
+    if (!target) return null;
+    const number = state.nextNodeNumber;
+    const id = `question-${number}`;
+    const node: BoardNode = {
+      id,
+      type: "card",
+      position: { x: target.position.x + 40, y: target.position.y + 220 },
+      data: {
+        family: "action",
+        title: "Open question",
+        verb: "Challenge",
+        detail: text,
+      },
+    };
+    const edge: BoardEdge = {
+      id: `target-${id}`,
+      source: id,
+      target: targetId,
+      sourceHandle: "action_out",
+      targetHandle: "action_in",
+      relation: "targets",
+    };
+    set({
+      nodes: [...state.nodes, node],
+      edges: [...state.edges, edge],
+      nextNodeNumber: number + 1,
+      selectedId: id,
+      connectError: null,
     });
     get().touch();
     return id;

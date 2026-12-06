@@ -27,7 +27,10 @@ test("a Deconstruct preview becomes a child, then Challenge and Re-Wire stay bou
   await expect(page.locator("#challenge-question")).toContainText("when did the final file");
   await page.locator("#accept-challenge").click();
   await expect(page.locator("#action-accepted")).toContainText("child branch");
+  await expect(page.locator("#action-accepted")).toContainText("Kept question");
   await expect(page.locator("#branch-select option")).toHaveCount(3);
+  // T15: the question is a card wired to the challenged process.
+  await expect(page.getByRole("article", { name: /ACTION: Open question/i })).toHaveCount(1);
 
   await page.locator("#action-rewire").click();
   await page.locator("#run-rewire").click();

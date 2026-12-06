@@ -104,6 +104,11 @@ export function BlueprintScreen() {
   }, [hydrate]);
 
   useEffect(() => {
+    // A selected claim list belongs to one branch; switching clears it.
+    setDocumentSelection(null);
+  }, [branchId]);
+
+  useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
       const target = event.target as HTMLElement | null;

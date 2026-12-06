@@ -84,6 +84,7 @@ class EmptyArgs(StrictModel):
 
 class RewireArgs(StrictModel):
     desired_outcome: str | None = Field(default=None, max_length=500)
+    option: Literal["default", "incumbent_responds", "borrow_mechanism"] = "default"
 
 
 class DrillArgs(StrictModel):
@@ -163,9 +164,31 @@ class InsertStep(StrictModel):
     target_id: str = Field(min_length=1, max_length=64)
     title: str = Field(min_length=1, max_length=120)
     seconds: int = Field(ge=0, le=86_400)
+    resource_id: str | None = Field(default=None, max_length=64)
 
 
-RewireEdit = Annotated[Union[SetActiveSeconds, InsertStep], Field(discriminator="op")]
+class SetBatchSize(StrictModel):
+    op: Literal["set_batch_size"]
+    target_id: str = Field(min_length=1, max_length=64)
+    batch_size: int = Field(ge=1, le=10_000)
+
+
+class SetUnitCents(StrictModel):
+    op: Literal["set_unit_cents"]
+    target_id: str = Field(min_length=1, max_length=64)
+    unit_cents: int = Field(ge=0, le=10**12)
+
+
+class SetActor(StrictModel):
+    op: Literal["set_actor"]
+    target_id: str = Field(min_length=1, max_length=64)
+    actor: str = Field(min_length=1, max_length=120)
+
+
+RewireEdit = Annotated[
+    Union[SetActiveSeconds, InsertStep, SetBatchSize, SetUnitCents, SetActor],
+    Field(discriminator="op"),
+]
 
 
 class RewireOut(StrictModel):
@@ -391,6 +414,8 @@ def _validate_refs(action: str, payload: StrictModel, packet: dict[str, Any]) ->
         for edit in payload.edits:  # type: ignore[attr-defined]
             if edit.target_id not in node_ids:
                 raise ValueError("rewire target is not in the branch")
+            if getattr(edit, "resource_id", None) and families.get(edit.resource_id) != "constraint":
+                raise ValueError("rewire insert references a resource that is not a pool")
     if action == "drill":
         args = packet["args"]
         if payload.family not in args.get("families", []):  # type: ignore[attr-defined]

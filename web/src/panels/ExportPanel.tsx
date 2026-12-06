@@ -231,7 +231,7 @@ export function ExportPanel({
             Suggest contents
           </button>
           <button id="print-document" type="button" className="button" onClick={() => window.print()}>
-            Print / PDF
+            Print
           </button>
           <button id="download-markdown" type="button" className="button button--quiet" onClick={download}>
             Download Markdown

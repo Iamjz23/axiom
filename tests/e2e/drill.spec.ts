@@ -18,6 +18,7 @@ test("three families and two phases gate mastery", async ({ page }) => {
   await page.locator("#drill-answer-b").fill("operator");
   await page.locator("#drill-submit").click();
   await expect(page.locator("#drill-result")).toHaveText("2 / 2");
+  await expect(page.locator("#drill-rubric")).toContainText("Rubric");
   await expect(page.locator("#drill-mastery")).toContainText("transfer still open");
 
   // Repeating the same seen mechanism item is still only one variant.

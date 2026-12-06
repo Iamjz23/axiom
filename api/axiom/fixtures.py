@@ -104,21 +104,50 @@ def rewire(packet: dict[str, Any]) -> dict[str, Any]:
     processes = _by_family(packet, "process")
     target = processes[0] if processes else None
     target_id = target["id"] if target else "route"
+    resource_id = (target or {}).get("data", {}).get("resourceId") or None
+    option = packet.get("args", {}).get("option", "default")
+    if target is None:
+        edits: list[dict[str, Any]] = []
+        name = "No process to rewire"
+    elif option == "incumbent_responds":
+        name = "Incumbent response with an owned release"
+        edits = [
+            {"op": "set_actor", "target_id": target_id, "actor": "Incumbent operator"},
+            {
+                "op": "insert_step",
+                "target_id": target_id,
+                "title": "Incumbent response check",
+                "seconds": 90,
+                **({"resource_id": resource_id} if resource_id else {}),
+            },
+        ]
+    elif option == "borrow_mechanism":
+        name = "Borrowed mechanism with a different batch"
+        edits = [
+            {"op": "set_batch_size", "target_id": target_id, "batch_size": 2},
+            {
+                "op": "insert_step",
+                "target_id": target_id,
+                "title": "Borrowed mechanism check",
+                "seconds": 60,
+                **({"resource_id": resource_id} if resource_id else {}),
+            },
+        ]
+    else:
+        name = "Structured intake with a retained review"
+        edits = [
+            {
+                "op": "insert_step",
+                "target_id": target_id,
+                "title": "Reviewer check",
+                "seconds": 60,
+                **({"resource_id": resource_id} if resource_id else {}),
+            }
+        ]
     return {
-        "name": "Structured intake with a retained review",
+        "name": name,
         "target_id": target_id,
-        "edits": (
-            [
-                {
-                    "op": "insert_step",
-                    "target_id": target_id,
-                    "title": "Reviewer check",
-                    "seconds": 60,
-                }
-            ]
-            if target is not None
-            else []
-        ),
+        "edits": edits,
         "assumption": "A short review after intake catches missing fields before sign-off.",
         "new_burden": "The reviewer must spend one minute on every order, including clean ones.",
         "risk": "The review step consumes the same operator pool it was meant to relieve.",

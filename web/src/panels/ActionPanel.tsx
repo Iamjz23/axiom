@@ -8,9 +8,19 @@ import {
 } from "../domain/hydrate";
 import { useBlueprint } from "../state/blueprint";
 
+type RewireEdit = {
+  op: string;
+  target_id: string;
+  seconds?: number;
+  title?: string;
+  resource_id?: string | null;
+  batch_size?: number;
+  unit_cents?: number;
+  actor?: string;
+};
 type RewirePayload = {
   name: string;
-  edits: Array<{ op: string; target_id: string; seconds: number; title?: string }>;
+  edits: RewireEdit[];
   assumption: string;
   new_burden: string;
   risk: string;
@@ -31,6 +41,8 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
   const lens = useBlueprint((state) => state.lens);
   const updateNodeData = useBlueprint((state) => state.updateNodeData);
   const insertStepAfter = useBlueprint((state) => state.insertStepAfter);
+  const addQuestionCard = useBlueprint((state) => state.addQuestionCard);
+  const [rewireOption, setRewireOption] = useState<"default" | "incumbent_responds" | "borrow_mechanism">("default");
 
   const [tab, setTab] = useState<"deconstruct" | "challenge" | "rewire">("deconstruct");
   const [topic, setTopic] = useState("Accounting");
@@ -81,7 +93,17 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const run = async (action: "deconstruct" | "challenge" | "rewire", args: Record<string, unknown>) => {
+  const processTarget = (): string | null => {
+    const state = useBlueprint.getState();
+    const selected = state.nodes.find((node) => node.id === state.selectedId);
+    return selected?.data.family === "process" ? selected.id : null;
+  };
+
+  const run = async (
+    action: "deconstruct" | "challenge" | "rewire",
+    args: Record<string, unknown>,
+    targetId: string | null = null,
+  ) => {
     if (!blueprintId || !branchId) return;
     setError(null);
     setAccepted(null);
@@ -98,7 +120,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
           blueprint_id: state.blueprintId ?? blueprintId,
           branch_id: state.branchId ?? branchId,
           base_rev: state.rev,
-          target_id: null,
+          target_id: targetId,
           source_spans: contextSpans,
           args,
         },
@@ -118,6 +140,19 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
   };
 
   const payload = result?.payload as Record<string, unknown> | undefined;
+
+  const describeEdit = (edit: RewireEdit): string => {
+    if (edit.op === "insert_step") {
+      return `${edit.target_id}: insert “${edit.title ?? "review step"}” (${edit.seconds ?? 60}s)`;
+    }
+    if (edit.op === "set_active_seconds") return `${edit.target_id}: activeSeconds → ${edit.seconds}`;
+    if (edit.op === "set_batch_size") return `${edit.target_id}: batch size → ${edit.batch_size}`;
+    if (edit.op === "set_unit_cents") {
+      return `${edit.target_id}: unit cost → ${edit.unit_cents} cents`;
+    }
+    if (edit.op === "set_actor") return `${edit.target_id}: actor → ${edit.actor}`;
+    return `${edit.target_id}: ${edit.op}`;
+  };
 
   const acceptDeconstruct = async () => {
     if (!payload || previewIsStale()) return;
@@ -144,10 +179,13 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
     if (!payload || previewIsStale()) return;
     const child = await forkCurrent("Challenge: keep question");
     if (!child) return;
-    const state = useBlueprint.getState();
-    const action = state.nodes.find((node) => node.data.family === "action");
-    if (action) updateNodeData(action.id, { detail: String(payload.question ?? "") });
-    setAccepted(`Question kept on child branch ${child}.`);
+    const target = String(payload.target_id ?? "");
+    const created = target ? addQuestionCard(target, String(payload.question ?? "")) : null;
+    setAccepted(
+      created
+        ? `Kept question ${created} on child branch ${child}, wired to ${target}.`
+        : `Question kept on child branch ${child}.`,
+    );
   };
 
   const applyRewire = async () => {
@@ -157,9 +195,20 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
     if (!child) return;
     for (const edit of edits) {
       if (edit.op === "set_active_seconds") {
-        updateNodeData(edit.target_id, { activeSeconds: edit.seconds });
+        updateNodeData(edit.target_id, { activeSeconds: edit.seconds ?? 0 });
       } else if (edit.op === "insert_step") {
-        insertStepAfter(edit.target_id, edit.title ?? "Review step", edit.seconds);
+        insertStepAfter(
+          edit.target_id,
+          edit.title ?? "Review step",
+          edit.seconds ?? 60,
+          edit.resource_id ?? null,
+        );
+      } else if (edit.op === "set_batch_size") {
+        updateNodeData(edit.target_id, { batchSize: edit.batch_size ?? 1 });
+      } else if (edit.op === "set_unit_cents") {
+        updateNodeData(edit.target_id, { unitCents: edit.unit_cents ?? 0 });
+      } else if (edit.op === "set_actor") {
+        updateNodeData(edit.target_id, { actor: edit.actor ?? "unknown" });
       }
     }
     setAccepted(`Applied ${edits.length} edit(s) on child branch ${child}.`);
@@ -269,7 +318,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
         {tab === "challenge" && (
           <>
             <p className="hint">Challenge the selected or first process in this saved branch.</p>
-            <button id="run-challenge" type="button" className="button" disabled={busy} onClick={() => void run("challenge", {})}>
+            <button id="run-challenge" type="button" className="button" disabled={busy} onClick={() => void run("challenge", {}, processTarget())}>
               Run Challenge
             </button>
             {payload && (
@@ -288,18 +337,26 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
 
         {tab === "rewire" && (
           <>
-            <button id="run-rewire" type="button" className="button" disabled={busy} onClick={() => void run("rewire", { desired_outcome: "" })}>
+            <label className="mini-field" htmlFor="rewire-option">
+              <span>Option</span>
+              <select
+                id="rewire-option"
+                value={rewireOption}
+                onChange={(event) => setRewireOption(event.target.value as typeof rewireOption)}
+              >
+                <option value="default">default preset</option>
+                <option value="incumbent_responds">incumbent responds</option>
+                <option value="borrow_mechanism">borrow a mechanism</option>
+              </select>
+            </label>
+            <button id="run-rewire" type="button" className="button" disabled={busy} onClick={() => void run("rewire", { desired_outcome: "", option: rewireOption }, processTarget())}>
               Run Re-Wire
             </button>
             {payload && (
               <div id="rewire-preview" className="action-preview">
                 <p><strong>{String(payload.name)}</strong></p>
-                {((payload.edits as RewirePayload["edits"]) ?? []).map((edit) => (
-                  <p key={`${edit.target_id}-${edit.op}-${edit.seconds}`}>
-                    {edit.op === "insert_step"
-                      ? `${edit.target_id}: insert “${edit.title ?? "review step"}” (${edit.seconds}s)`
-                      : `${edit.target_id}: activeSeconds → ${edit.seconds}`}
-                  </p>
+                {((payload.edits as RewirePayload["edits"]) ?? []).map((edit, index) => (
+                  <p key={`${edit.target_id}-${edit.op}-${index}`}>{describeEdit(edit)}</p>
                 ))}
                 <p><strong>Assumption:</strong> {String(payload.assumption)}</p>
                 <p><strong>New burden:</strong> {String(payload.new_burden)}</p>

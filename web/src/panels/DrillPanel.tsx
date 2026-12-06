@@ -98,7 +98,8 @@ export function DrillPanel({
       });
       setFramingOrigin(response.origin);
       const lead = response.payload.lead_in;
-      setLeadIn(typeof lead === "string" ? lead : null);
+      // A generated lead-in with a number is a leaked answer; use the local one.
+      setLeadIn(typeof lead === "string" && !/\d/.test(lead) ? lead : null);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Could not suggest a framing.");
       setLeadIn(null);
@@ -232,6 +233,13 @@ export function DrillPanel({
         {result && (
           <p id="drill-result" role="status" className="drill-result">
             {result}
+          </p>
+        )}
+        {result && (
+          <p id="drill-rubric" className="hint">
+            {result.startsWith("2")
+              ? "Rubric: you named both keyed checks in the current case. Unexplained and unaided, this attempt counts toward mastery."
+              : "Rubric: name the quantity in the declared unit and the role or field that answers the second check. A hinted attempt stays in practice."}
           </p>
         )}
         {error && (
