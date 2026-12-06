@@ -485,12 +485,18 @@ test.describe("alpha: two devices, one accepted graph", () => {
       await expect(cancel).toBeVisible({ timeout: 30_000 });
       await cancel.click();
 
+      // The poll waits for a TERMINAL state, not for "not running". `not.toBe("running")`
+      // was satisfied by "queued" and by "none" (the run not yet created), so it could
+      // return before the run had started, and the assertion below then read a run that
+      // was still running. Same defect class as run_cancel.spec.ts:59, fixed there and
+      // missed here. A negative assertion on one forbidden value is not a wait for a
+      // final one.
       await expect
         .poll(async () => {
           const now = await snapshotOf(laptop, cancelNotebook);
           return now.runs[0]?.state ?? "none";
         }, { timeout: 40_000 })
-        .not.toBe("running");
+        .toMatch(/^(cancelled|completed|failed)$/);
       const laptopRun = (await snapshotOf(laptop, cancelNotebook)).runs[0]!;
       expect(["cancelled", "completed", "failed"]).toContain(laptopRun.state);
       if (laptopRun.state === "cancelled") {
