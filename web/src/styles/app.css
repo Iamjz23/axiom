@@ -152,6 +152,9 @@
   overflow: hidden;
 }
 
+.segmented--three { grid-template-columns: 1fr 1fr 1fr; }
+.segmented--three button { font-size: 0.72rem; }
+
 .segmented button {
   border: 0;
   border-radius: 0;
@@ -374,6 +377,7 @@
 }
 
 .two-up { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.three-up { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.5rem; }
 .error-text { color: var(--danger); font-size: 0.8rem; }
 
 .source-list,
@@ -573,6 +577,50 @@
 .action-preview button { margin-top: 0.5rem; }
 .good-text { color: var(--good); font-size: 0.82rem; }
 
+.action-context { margin: 0.7rem 0; }
+.context-preview {
+  white-space: pre-wrap;
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  line-height: 1.4;
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  padding: 0.5rem;
+  max-height: 9rem;
+  overflow: auto;
+  margin: 0.35rem 0 0;
+}
+
+.inspector-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+  margin: 0.6rem 0 0.7rem;
+}
+
+.inspector-tabs button {
+  border: 0;
+  border-radius: 0;
+  background: #fffdf8;
+  font-size: 0.7rem;
+  padding: 0.35rem 0.3rem;
+}
+
+.inspector-tabs button + button { border-left: 1px solid var(--line-strong); }
+.inspector-tabs button:nth-child(3) { border-left: 0; border-top: 1px solid var(--line-strong); }
+.inspector-tabs button:nth-child(4) { border-top: 1px solid var(--line-strong); }
+.inspector-tabs button[aria-selected="true"] { background: var(--ink); color: var(--paper); }
+
+.inspector__tab { min-height: 120px; }
+.linked-evidence,
+.mastery-list { list-style: none; margin: 0 0 0.7rem; padding: 0; display: grid; gap: 0.5rem; }
+.linked-evidence li { border-left: 3px solid var(--warn); padding-left: 0.5rem; }
+.linked-evidence p { margin: 0.15rem 0; font-size: 0.78rem; }
+.mastery-list li { display: flex; flex-direction: column; gap: 0.1rem; border-bottom: 1px dotted var(--line); padding: 0.3rem 0; font-size: 0.78rem; }
+.mastery-list strong { font-size: 0.76rem; }
+
 
 
 
@@ -627,6 +675,15 @@
   font-size: 0.72rem;
   color: var(--graphite);
   margin: 0 0 0.4rem;
+}
+
+.card__lens {
+  font-size: 0.72rem;
+  color: var(--sage-deep);
+  border-left: 2px solid var(--sage);
+  padding-left: 0.45rem;
+  margin: 0 0 0.45rem;
+  line-height: 1.35;
 }
 
 .card__metrics {

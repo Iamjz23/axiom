@@ -1,6 +1,7 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import type { BoardNode, CardData, Family } from "../domain/types";
+import type { BoardNode, CardData, Family, Lens } from "../domain/types";
 import { formatMoney, formatMinutes } from "../domain/format";
+import { useBlueprint } from "../state/blueprint";
 
 const FAMILY_LABEL: Record<Family, string> = {
   demand: "Demand",
@@ -39,9 +40,43 @@ function metrics(data: CardData): string[] {
   }
 }
 
+function lensLine(data: CardData, lens: Lens): string {
+  if (lens === "role") {
+    if (data.family === "demand") return `Buyer: ${data.actor ?? "unknown"}`;
+    if (data.family === "process") return `Owner: ${data.owner || data.actor || "unknown"}`;
+    if (data.family === "constraint") return `Pool: ${data.resourceLabel ?? data.resourceId ?? "unknown"}`;
+    if (data.family === "economics") return `Perspective: ${data.perspective ?? "shop"}`;
+    if (data.family === "evidence") return `Reviewer decision: ${data.review ?? "assumed"}`;
+    return "Accountable action";
+  }
+  if (lens === "workflow") {
+    if (data.family === "demand") return "Trigger: a compatible request arrives";
+    if (data.family === "process") {
+      return `${data.artifactIn || "unknown input"} → ${data.artifactOut || "unknown output"}`;
+    }
+    if (data.family === "constraint") return "Scarce time shared across steps";
+    if (data.family === "economics") return "Accepted outcome, measured weekly";
+    if (data.family === "evidence") return "Attached to a specific claim";
+    return "Intervention on the route";
+  }
+  if (data.family === "demand") {
+    return `${data.actor ?? "unknown payer"} pays ${formatMoney(data.unitPriceCents, data.currency ?? "CAD")}`;
+  }
+  if (data.family === "process") {
+    return `${data.tag ?? "untagged"} · earns ${data.artifactOut || "the output"}`;
+  }
+  if (data.family === "constraint") {
+    return `${formatMinutes((data.availableSeconds ?? 0) * 10_000)} minutes available`;
+  }
+  if (data.family === "economics") return `Payer perspective: ${data.perspective ?? "shop"}`;
+  if (data.family === "evidence") return `Claim status: ${data.review ?? "assumed"}`;
+  return "Decision action";
+}
+
 export function CardNode({ data, selected }: NodeProps<BoardNode>) {
   const family = data.family;
   const review = data.review ?? "assumed";
+  const lens = useBlueprint((state) => state.lens);
   return (
     <article
       className={`card card--${family}${selected ? " is-selected" : ""}`}
@@ -97,6 +132,7 @@ export function CardNode({ data, selected }: NodeProps<BoardNode>) {
       </header>
       <h3 className="card__title">{data.title}</h3>
       {data.subtitle && <p className="card__subtitle">{data.subtitle}</p>}
+      <p className="card__lens">{lensLine(data, lens)}</p>
       <dl className="card__metrics">
         {metrics(data).map((line) => (
           <div key={line} className="card__metric">

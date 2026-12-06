@@ -1,12 +1,21 @@
 import { useState } from "react";
 import { api } from "../api/client";
-import { capacityInputs, makeItem, masteryOf, scoreItem, type DrillPhase } from "../domain/mastery";
+import {
+  FAMILIES,
+  capacityInputs,
+  makeItem,
+  masteryOf,
+  scoreItem,
+  type DrillFamily,
+  type DrillPhase,
+} from "../domain/mastery";
 import { useBlueprint } from "../state/blueprint";
 
 /**
- * T09: a local, keyed practice item. The answer key never leaves the client,
- * mastery needs two distinct unaided 2/2 attempts across both phases, and a
- * changed capacity invalidates the old fingerprint.
+ * T09/T16: local keyed practice across three decision families. The answer key
+ * never leaves the client; mastery needs two distinct unaided 2/2 attempts
+ * across both phases for the selected family, and a changed input invalidates
+ * the old fingerprint.
  */
 export function DrillPanel({ onClose }: { onClose: () => void }) {
   const nodes = useBlueprint((state) => state.nodes);
@@ -14,9 +23,10 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
   const drills = useBlueprint((state) => state.drills);
   const addDrill = useBlueprint((state) => state.addDrill);
 
+  const [family, setFamily] = useState<DrillFamily>("capacity_and_bottleneck");
   const [phase, setPhase] = useState<DrillPhase>("mechanism");
-  const [units, setUnits] = useState("");
-  const [resource, setResource] = useState("operator");
+  const [answerA, setAnswerA] = useState("");
+  const [answerB, setAnswerB] = useState("");
   const [hint, setHint] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -25,7 +35,9 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
   const [framingOrigin, setFramingOrigin] = useState<string | null>(null);
 
   const inputs = capacityInputs(nodes, requestedUnits);
-  if (!inputs) {
+  const item = inputs ? makeItem(inputs, phase, family) : null;
+
+  if (!inputs || !item) {
     return (
       <div className="drawer" role="dialog" aria-modal="true" aria-label="Drill">
         <header className="drawer__head">
@@ -36,15 +48,22 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
         </header>
         <section className="drawer__body">
           <p id="drill-unavailable">
-            Add a process with a known active time and a capacity card before drilling.
+            Add a process with a known active time and a capacity card before drilling capacity.
+            The handoff and missing-input families need a process too.
           </p>
         </section>
       </div>
     );
   }
 
-  const item = makeItem(inputs, phase);
   const mastery = masteryOf(drills, item.fingerprint);
+
+  const resetAnswer = () => {
+    setAnswerA("");
+    setAnswerB("");
+    setResult(null);
+    setHint(false);
+  };
 
   const suggest = async () => {
     setError(null);
@@ -73,7 +92,7 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
 
   const submit = async () => {
     setError(null);
-    const scored = scoreItem(item, units, resource);
+    const scored = scoreItem(item, answerA, answerB);
     setBusy(true);
     try {
       await addDrill({
@@ -82,7 +101,7 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
         family: item.family,
         variant_id: item.variantId,
         input_fingerprint: item.fingerprint,
-        answers: [Number(units) || 0, resource],
+        answers: [answerA, answerB],
         score: scored.score,
         assisted: hint,
       });
@@ -103,6 +122,25 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
         </button>
       </header>
       <section className="drawer__body">
+        <label className="mini-field" htmlFor="drill-family">
+          <span>Decision family</span>
+          <select
+            id="drill-family"
+            value={family}
+            onChange={(event) => {
+              setFamily(event.target.value as DrillFamily);
+              setPhase("mechanism");
+              resetAnswer();
+            }}
+          >
+            {FAMILIES.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.label}
+              </option>
+            ))}
+          </select>
+        </label>
+
         <div className="segmented" role="group" aria-label="Drill phase">
           <button
             id="drill-phase-mechanism"
@@ -110,8 +148,7 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
             aria-pressed={phase === "mechanism"}
             onClick={() => {
               setPhase("mechanism");
-              setResult(null);
-              setHint(false);
+              resetAnswer();
             }}
           >
             Mechanism
@@ -122,8 +159,7 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
             aria-pressed={phase === "transfer"}
             onClick={() => {
               setPhase("transfer");
-              setResult(null);
-              setHint(false);
+              resetAnswer();
             }}
           >
             Transfer
@@ -146,24 +182,13 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
           </p>
         )}
 
-        <label className="mini-field" htmlFor="drill-units">
-          <span>Whole orders</span>
-          <input
-            id="drill-units"
-            type="number"
-            min={0}
-            step={1}
-            value={units}
-            onChange={(event) => setUnits(event.target.value)}
-          />
+        <label className="mini-field" htmlFor="drill-answer-a">
+          <span>{item.labelA}</span>
+          <input id="drill-answer-a" type="text" value={answerA} onChange={(event) => setAnswerA(event.target.value)} />
         </label>
-        <label className="mini-field" htmlFor="drill-resource">
-          <span>Binding resource</span>
-          <select id="drill-resource" value={resource} onChange={(event) => setResource(event.target.value)}>
-            <option value="operator">operator time</option>
-            <option value="machine">machine time</option>
-            <option value="supplier">supplier follow-up</option>
-          </select>
+        <label className="mini-field" htmlFor="drill-answer-b">
+          <span>{item.labelB}</span>
+          <input id="drill-answer-b" type="text" value={answerB} onChange={(event) => setAnswerB(event.target.value)} />
         </label>
 
         <div className="row">
@@ -184,8 +209,8 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
         </div>
         {hint && (
           <p id="drill-hint-text" className="hint">
-            Divide available minutes by minutes per order and round down: {item.expectedUnits}. The
-            pool is {item.expectedResource}. A hinted attempt stays in practice.
+            The expected answers are “{item.expectedA}” and “{item.expectedB}”. A hinted attempt
+            stays in practice.
           </p>
         )}
         {result && (
@@ -202,13 +227,15 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
         <div id="drill-mastery" className={`mastery${mastery.green ? " mastery--green" : ""}`}>
           <strong>{mastery.green ? "Mastered" : mastery.reason}</strong>
           <span className="small muted">
-            {mastery.distinctVariants} distinct current variant{mastery.distinctVariants === 1 ? "" : "s"}
+            {mastery.distinctVariants} distinct current variant{mastery.distinctVariants === 1 ? "" : "s"} in
+            this family
           </span>
         </div>
 
         <p className="hint">
-          Mastery needs two distinct, current, unaided 2/2 attempts, one per phase. Changing the
-          capacity, the active time or the requested volume starts a new fingerprint.
+          Mastery needs two distinct, current, unaided 2/2 attempts, one per phase, for the selected
+          family. Changing the capacity, the active time or the requested volume starts a new
+          fingerprint.
         </p>
       </section>
     </div>

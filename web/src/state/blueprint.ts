@@ -7,10 +7,11 @@ import {
 } from "@xyflow/react";
 import { api, ApiError, type BranchMeta, type DrillAttempt, type FieldLog, type SourceSummary } from "../api/client";
 import { relationForHandles, validateConnection } from "../domain/connections";
+import { convertLogValue } from "../domain/fieldlog";
 import { seedEdges, seedNodes } from "../domain/seed";
 import { seedFor, type SeedKind } from "../domain/seeds";
 import { fromGraphPayload, toGraphPayload } from "../domain/snapshot";
-import type { BoardEdge, BoardNode, CardData, Relation } from "../domain/types";
+import type { BoardEdge, BoardNode, CardData, Lens, Relation } from "../domain/types";
 
 export type Route = "individual" | "pooled";
 export type Prediction = "individual" | "pooled" | "neither";
@@ -41,6 +42,14 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let inFlight = false;
 let pendingSave = false;
 let lastSaved = "";
+let saveEpoch = 0;
+
+function clearSaveTimer() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+}
 
 function message(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
@@ -55,6 +64,15 @@ function routeOf(nodes: BoardNode[]): Route {
   return (process?.data.batchSize ?? 1) > 1 ? "pooled" : "individual";
 }
 
+function nextNodeNumberFrom(nodes: BoardNode[]): number {
+  let next = 1;
+  for (const node of nodes) {
+    const match = node.id.match(/^(?:step|review)-(\d+)$/);
+    if (match) next = Math.max(next, Number(match[1]) + 1);
+  }
+  return next;
+}
+
 type BlueprintState = {
   title: string;
   route: Route;
@@ -67,6 +85,7 @@ type BlueprintState = {
   connectError: string | null;
   nextNodeNumber: number;
   focusMode: boolean;
+  lens: Lens;
 
   hydrated: boolean;
   blueprintId: string | null;
@@ -88,6 +107,7 @@ type BlueprintState = {
   forkCurrent: (name: string) => Promise<string | null>;
   touch: () => void;
   saveNow: () => Promise<void>;
+  flushSave: () => Promise<void>;
   retrySave: () => Promise<void>;
   reloadSaved: () => Promise<void>;
   refreshSources: () => Promise<void>;
@@ -112,6 +132,7 @@ type BlueprintState = {
     as_of?: string | null;
     url?: string | null;
     share_scope?: "private" | "shareable";
+    source_key?: string | null;
   }) => Promise<SourceSummary>;
   addLog: (input: {
     node_id: string;
@@ -134,6 +155,7 @@ type BlueprintState = {
 
   setRequestedUnits: (units: number) => void;
   setRoute: (route: Route) => void;
+  setLens: (lens: Lens) => void;
   select: (id: string | null) => void;
   toggleFocus: () => void;
   onNodesChange: (changes: NodeChange<BoardNode>[]) => void;
@@ -167,6 +189,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   connectError: null,
   nextNodeNumber: 1,
   focusMode: false,
+  lens: "business",
 
   hydrated: false,
   blueprintId: null,
@@ -188,26 +211,41 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         set({ hydrated: true, blueprintId: null, branchId: null, saveState: "idle" });
         return;
       }
-      const graph = fromGraphPayload(state.branch.graph);
+      let branch = state.branch;
+      const storageKey = `axiom:branch:${state.blueprint.id}`;
+      const stored =
+        typeof localStorage !== "undefined" ? localStorage.getItem(storageKey) : null;
+      if (stored && stored !== branch.id) {
+        try {
+          const candidate = await api.readBranch(stored);
+          if (candidate.blueprint_id === state.blueprint.id) branch = candidate;
+        } catch {
+          // A deleted or unreadable branch falls back to the baseline.
+        }
+      }
+      const graph = fromGraphPayload(branch.graph);
       lastSaved = snapshot(graph.nodes, graph.edges);
+      clearSaveTimer();
+      saveEpoch += 1;
       set({
         hydrated: true,
         blueprintId: state.blueprint.id,
-        branchId: state.branch.id,
-        rev: state.branch.rev,
+        branchId: branch.id,
+        rev: branch.rev,
         title: state.blueprint.title,
         nodes: graph.nodes,
         edges: graph.edges,
         requestedUnits: graph.requestedUnits,
         route: routeOf(graph.nodes),
+        nextNodeNumber: nextNodeNumberFrom(graph.nodes),
         sources: state.sources,
         saveState: "saved",
         saveError: null,
         selectedId: null,
         predictOpen: false,
         prediction: null,
-        branchName: state.branch.name,
-        parentId: state.branch.parent_id,
+        branchName: branch.name,
+        parentId: branch.parent_id,
         branches: [],
       });
       const detail = await api.readBlueprint(state.blueprint.id);
@@ -230,6 +268,11 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         graph: payload,
       });
       lastSaved = JSON.stringify(payload);
+      clearSaveTimer();
+      saveEpoch += 1;
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(`axiom:branch:${created.blueprint.id}`, created.branch_id);
+      }
       set({
         hydrated: true,
         blueprintId: created.blueprint.id,
@@ -241,11 +284,11 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         requestedUnits:
           typeof demand?.data.requestedUnits === "number" ? demand.data.requestedUnits : 0,
         route: routeOf(seed.nodes),
+        nextNodeNumber: nextNodeNumberFrom(seed.nodes),
         selectedId: null,
         predictOpen: false,
         prediction: null,
         connectError: null,
-        nextNodeNumber: 1,
         focusMode: false,
         sources: [],
         logs: [],
@@ -271,11 +314,16 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   switchBranch: async (id) => {
-    await get().saveNow();
-    if (get().saveState === "conflict") return;
+    await get().flushSave();
+    if (get().saveState === "conflict" || get().saveState === "error") return;
     const branch = await api.readBranch(id);
     const graph = fromGraphPayload(branch.graph);
     lastSaved = snapshot(graph.nodes, graph.edges);
+    clearSaveTimer();
+    saveEpoch += 1;
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(`axiom:branch:${branch.blueprint_id}`, branch.id);
+    }
     set({
       branchId: branch.id,
       branchName: branch.name,
@@ -285,6 +333,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       edges: graph.edges,
       requestedUnits: graph.requestedUnits,
       route: routeOf(graph.nodes),
+      nextNodeNumber: nextNodeNumberFrom(graph.nodes),
       selectedId: null,
       saveState: "saved",
       saveError: null,
@@ -296,7 +345,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   forkCurrent: async (name) => {
-    await get().saveNow();
+    await get().flushSave();
     const state = get();
     if (!state.branchId) return null;
     if (state.saveState === "conflict" || state.saveState === "error") return null;
@@ -330,6 +379,8 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   saveNow: async () => {
     const state = get();
     if (!state.branchId) return;
+    const branchId = state.branchId;
+    const epoch = saveEpoch;
     const payload = toGraphPayload(state.nodes, state.edges);
     const fingerprint = JSON.stringify(payload);
     if (fingerprint === lastSaved) {
@@ -343,12 +394,23 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     inFlight = true;
     set({ saveState: "saving", saveError: null });
     let succeeded = false;
+    let stale = false;
     try {
-      const response = await api.saveBranch(state.branchId, state.rev, payload);
+      const response = await api.saveBranch(branchId, state.rev, payload);
+      if (epoch !== saveEpoch || get().branchId !== branchId) {
+        stale = true;
+        pendingSave = false;
+        return;
+      }
       lastSaved = fingerprint;
       set({ rev: response.rev, saveState: "saved" });
       succeeded = true;
     } catch (error) {
+      if (epoch !== saveEpoch || get().branchId !== branchId) {
+        stale = true;
+        pendingSave = false;
+        return;
+      }
       if (error instanceof ApiError && error.status === 409) {
         set({ saveState: "conflict", saveError: error.message });
       } else {
@@ -358,6 +420,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     } finally {
       inFlight = false;
     }
+    if (stale) return;
     const again = pendingSave || (succeeded && snapshot(get().nodes, get().edges) !== lastSaved);
     pendingSave = false;
     if (again) {
@@ -365,9 +428,17 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     }
   },
 
+  flushSave: async () => {
+    await get().saveNow();
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const state = get();
+      if (state.saveState !== "saving" && state.saveState !== "unsaved") return;
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+  },
+
   retrySave: async () => {
-    const state = get();
-    if (!state.branchId) return;
+    const state = get();    if (!state.branchId) return;
     try {
       const branch = await api.readBranch(state.branchId);
       set({ rev: branch.rev, saveState: "unsaved", saveError: null });
@@ -384,12 +455,15 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       const branch = await api.readBranch(state.branchId);
       const graph = fromGraphPayload(branch.graph);
       lastSaved = snapshot(graph.nodes, graph.edges);
+      clearSaveTimer();
+      saveEpoch += 1;
       set({
         rev: branch.rev,
         nodes: graph.nodes,
         edges: graph.edges,
         requestedUnits: graph.requestedUnits,
         route: routeOf(graph.nodes),
+        nextNodeNumber: nextNodeNumberFrom(graph.nodes),
         saveState: "saved",
         saveError: null,
         selectedId: null,
@@ -447,18 +521,18 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   applyLogInput: (log) => {
-    if (!log.input_key || log.value_text === null) return;
-    const value = Number(log.value_text);
-    if (!Number.isFinite(value) || value < 0) return;
+    if (!log.input_key) return;
+    const value = convertLogValue(log);
+    if (value === null) return;
     const node = get().nodes.find((candidate) => candidate.id === log.node_id);
     if (!node) return;
     const patch: Partial<CardData> = {};
-    if (log.input_key === "activeSeconds") patch.activeSeconds = Math.round(value);
-    else if (log.input_key === "setupSeconds") patch.setupSeconds = Math.round(value);
-    else if (log.input_key === "availableSeconds") patch.availableSeconds = Math.round(value);
-    else if (log.input_key === "unitPriceCents") patch.unitPriceCents = Math.round(value);
-    else if (log.input_key === "fixedWeeklyCents") patch.fixedWeeklyCents = Math.round(value);
-    else if (log.input_key === "requestedUnits") patch.requestedUnits = Math.round(value);
+    if (log.input_key === "activeSeconds") patch.activeSeconds = value;
+    else if (log.input_key === "setupSeconds") patch.setupSeconds = value;
+    else if (log.input_key === "availableSeconds") patch.availableSeconds = value;
+    else if (log.input_key === "unitPriceCents") patch.unitPriceCents = value;
+    else if (log.input_key === "fixedWeeklyCents") patch.fixedWeeklyCents = value;
+    else if (log.input_key === "requestedUnits") patch.requestedUnits = value;
     else return;
     get().updateNodeData(log.node_id, patch);
   },
@@ -493,6 +567,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   select: (id) => set({ selectedId: id }),
+  setLens: (lens) => set({ lens }),
   toggleFocus: () => set((state) => ({ focusMode: !state.focusMode })),
 
   onNodesChange: (changes) => {
@@ -521,6 +596,8 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   addProcess: () => {
     const number = get().nextNodeNumber;
     const id = `step-${number}`;
+    const pool = get().nodes.find((node) => node.data.family === "constraint");
+    const resourceId = pool?.data.resourceId ?? pool?.id ?? "operator";
     const node: BoardNode = {
       id,
       type: "card",
@@ -533,7 +610,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         artifactIn: "Order detail",
         artifactOut: "Checked order",
         owner: "Shop operator",
-        resourceId: "operator",
+        resourceId,
         batchSize: 1,
         activeSeconds: 300,
         setupSeconds: 0,

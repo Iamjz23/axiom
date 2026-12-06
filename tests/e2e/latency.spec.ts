@@ -41,7 +41,7 @@ function graph40() {
         title: `Step ${index}`,
         resourceId: "operator",
         batchSize: 1,
-        activeSeconds: 1,
+        activeSeconds: 20,
         setupSeconds: 0,
         rateCentsPerHour: 0,
         reworkBps: 0,
@@ -87,9 +87,10 @@ function graph40() {
 
 /**
  * T18: the visible path, not the Node benchmark. 100 marked edits on a
- * 40-node board; the gate is p95 below 50 ms.
+ * 40-node board where six orders fit and nine are blocked; each sample waits
+ * for the rendered requested load to change, then asserts p95 below 50 ms.
  */
-test("a 40-node board keeps input-to-frame under 50 ms at p95", async ({ page }) => {
+test("a 40-node board keeps the visible result under 50 ms at p95", async ({ page }) => {
   await page.goto("/");
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   const created = await page.request.post("/api/blueprints", {
@@ -99,21 +100,37 @@ test("a 40-node board keeps input-to-frame under 50 ms at p95", async ({ page })
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await expect(page.locator(".react-flow__node")).toHaveCount(40);
+  await expect(page.locator("#requested-load")).toContainText("74 of 100 min");
 
   const samples = await page.evaluate(async () => {
     const slider = document.querySelector("#orders-slider") as HTMLInputElement | null;
-    if (!slider) return [];
+    const load = document.querySelector("#requested-load");
+    if (!slider || !load) return [];
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
     if (!setter) return [];
-    const frame = () =>
-      new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve())));
     const marks: number[] = [];
     for (let index = 0; index < 110; index += 1) {
-      const value = String(6 + (index % 4));
+      const value = String(index % 2 === 0 ? 9 : 6);
+      const before = load.textContent;
       const start = performance.now();
       setter.call(slider, value);
       slider.dispatchEvent(new Event("input", { bubbles: true }));
-      await frame();
+      await new Promise<void>((resolve, reject) => {
+        let frames = 0;
+        const check = () => {
+          if (load.textContent !== before) {
+            resolve();
+            return;
+          }
+          frames += 1;
+          if (frames > 30) {
+            reject(new Error("the rendered result did not change"));
+            return;
+          }
+          requestAnimationFrame(check);
+        };
+        requestAnimationFrame(check);
+      });
       if (index >= 10) marks.push(performance.now() - start);
     }
     return marks;
@@ -125,7 +142,7 @@ test("a 40-node board keeps input-to-frame under 50 ms at p95", async ({ page })
   const p50 = percentile(0.5);
   const p95 = percentile(0.95);
   console.log(
-    `40-node input-to-frame: p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, n=${ordered.length}`,
+    `40-node visible input-to-result: p50 ${p50.toFixed(2)} ms, p95 ${p95.toFixed(2)} ms, n=${ordered.length}`,
   );
   expect(p95).toBeLessThan(50);
 });

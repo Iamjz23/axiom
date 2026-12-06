@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareSides, sideOf } from "../../src/domain/compare";
+import { compareSides, sensitivity, sideOf } from "../../src/domain/compare";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 import type { BoardNode } from "../../src/domain/types";
 import { ROUTE_PRESETS } from "../../src/state/blueprint";
@@ -68,5 +68,26 @@ describe("fork comparison", () => {
       requestedUnits: 6,
     });
     expect(compareSides(left, other).reasons.join(" ")).toContain("deadline differs");
+  });
+
+  it("evaluates low, base and high volumes without inventing a probability", () => {
+    const left = sideOf({
+      name: "Baseline",
+      nodes: withDeadline(seedNodes, 3),
+      edges: seedEdges,
+      requestedUnits: 10,
+    });
+    const right = sideOf({
+      name: "Pooled",
+      nodes: withDeadline(pooledNodes(5), 3),
+      edges: seedEdges,
+      requestedUnits: 10,
+    });
+    const rows = sensitivity(left, right, 10);
+    expect(rows.map((row) => row.label)).toEqual(["Low", "Base", "High"]);
+    expect(rows.map((row) => row.units)).toEqual([8, 10, 12]);
+    expect(rows[0].leftServed).toBe("8");
+    expect(rows[0].rightServed).toBe("0");
+    expect(rows[2].leftServed).toBe("8");
   });
 });

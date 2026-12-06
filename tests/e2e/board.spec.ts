@@ -89,3 +89,17 @@ test("the route can be rewired, and only volume carries a quantity", async ({ pa
   await expect(page.locator("#connect-error")).toContainText("carries a claim, not volume");
   await expect(page.locator("#contribution")).toHaveText("CAD 78.75");
 });
+
+test("a reloaded branch continues numbering without duplicating a card id", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#add-process").click();
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await expect(page.getByRole("article", { name: /Process: New step 1/ })).toHaveCount(1);
+
+  await page.locator("#add-process").click();
+  await expect(page.getByRole("article", { name: /Process: New step 2/ })).toHaveCount(1);
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+  await expect(page.locator("#save-state")).not.toHaveText("Save failed");
+});

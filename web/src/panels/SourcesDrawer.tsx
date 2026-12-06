@@ -22,6 +22,7 @@ export function SourcesDrawer({ onClose }: { onClose: () => void }) {
   const [result, setResult] = useState<LocateResult | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [sourceKey, setSourceKey] = useState<string | null>(null);
 
   useEffect(() => {
     if (blueprintId) void refreshSources();
@@ -41,10 +42,12 @@ export function SourcesDrawer({ onClose }: { onClose: () => void }) {
         author: author.trim() || null,
         source_type: "pasted",
         share_scope: share,
+        source_key: sourceKey,
       });
       setTitle("");
       setText("");
       setAuthor("");
+      setSourceKey(null);
       setSelected(source as SourceSummary);
       setBody(text);
       setResult(null);
@@ -62,6 +65,7 @@ export function SourcesDrawer({ onClose }: { onClose: () => void }) {
       const detail = await api.readSource(source.id);
       setSelected(source);
       setBody(detail.text);
+      if (sourceKey) setSourceKey(null);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Could not read the source.");
     }
@@ -157,6 +161,27 @@ export function SourcesDrawer({ onClose }: { onClose: () => void }) {
             <p className="small muted">
               {selected.sha256.slice(0, 16)}… · {selected.share_scope} · select a sentence
             </p>
+            <div className="row">
+              <button
+                id="new-version-source"
+                type="button"
+                className="button button--quiet"
+                onClick={() => {
+                  setTitle(selected.title);
+                  setText(body);
+                  setAuthor(selected.author ?? "");
+                  setShare(selected.share_scope === "shareable" ? "shareable" : "private");
+                  setSourceKey(selected.source_key);
+                }}
+              >
+                New version
+              </button>
+              {sourceKey && (
+                <span id="versioning-note" className="chip chip--fixture">
+                  saving as a new version
+                </span>
+              )}
+            </div>
             <textarea id="source-body" className="source-body" readOnly value={body} rows={7} />
             <button id="use-selection" type="button" className="button button--quiet" onClick={() => void useSelection()}>
               Check selected quote

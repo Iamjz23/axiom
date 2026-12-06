@@ -72,4 +72,11 @@ test("an exact quote, a logged observation, and review status that moves no mone
   // The observation is still there after the review change.
   await page.locator("#open-fieldlog").click();
   await expect(page.locator("#log-list li")).toHaveCount(1);
+
+  // A private observation blocks derived figures from the external document.
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.locator("#open-export").click();
+  await expect(page.locator("#export-preview")).toContainText("withheld");
+  await expect(page.locator("#export-preview")).toContainText("private source");
+  await page.getByRole("button", { name: "Close" }).click();
 });

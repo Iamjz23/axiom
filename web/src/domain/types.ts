@@ -1,10 +1,13 @@
 import type { Edge, Node } from "@xyflow/react";
 
 export type Family = "demand" | "process" | "constraint" | "economics" | "evidence" | "action";
+export type Lens = "business" | "role" | "workflow";
 export type GateState = "pass" | "fail" | "unknown";
 export type Relation = "flows_to" | "uses_resource" | "attaches_evidence" | "targets";
 
 export type Gate = { id: string; state: GateState };
+
+export type CandidateCases = { low: string | null; base: string | null; high: string | null };
 
 export type Candidate = {
   id: string;
@@ -18,6 +21,12 @@ export type Candidate = {
   estimatedTestMinutes: number | null;
   proposedBranchId: string | null;
   owner: string;
+  payer?: string;
+  discriminatingTest?: boolean;
+  burdenOwner?: string;
+  newBurden?: string;
+  evidenceClaimIds?: string[];
+  cases?: CandidateCases;
 };
 
 /**

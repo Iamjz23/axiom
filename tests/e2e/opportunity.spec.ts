@@ -18,6 +18,8 @@ test("an accounting packet can name two redesigns without inventing a margin", a
   await page.locator("#opp-stop").fill("Fewer than two clean forms in the sample.");
   await page.locator("#opp-sample").selectOption("available");
   await page.locator("#opp-minutes").fill("45");
+  await page.locator("#opp-owner").fill("Clerk");
+  await page.locator("#opp-case-base").fill("12");
   await page.locator("#opp-add").click();
 
   await page.locator("#opp-mechanism").fill("Normalize the portal case key");

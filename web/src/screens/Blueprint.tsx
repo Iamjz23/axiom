@@ -3,9 +3,11 @@ import { Board } from "../canvas/Board";
 import { edgeLabel } from "../domain/connections";
 import { buildDocument, factsFrom, type DocumentKind, type DocumentView } from "../domain/documents";
 import { formatMinutes, formatMoney, statusLabel } from "../domain/format";
+import { FAMILIES, capacityInputs, makeItem, masteryOf } from "../domain/mastery";
 import { projectGraph, type Projection } from "../domain/project";
+import { firstBreakEven } from "../engine/simulate.mjs";
 import type { SeedKind } from "../domain/seeds";
-import type { BoardEdge, BoardNode, GateState, Relation } from "../domain/types";
+import type { BoardEdge, BoardNode, CardData, GateState, Relation } from "../domain/types";
 import { FieldLogDrawer } from "../panels/FieldLogDrawer";
 import { SourcesDrawer } from "../panels/SourcesDrawer";
 import { ComparePanel } from "../panels/ComparePanel";
@@ -52,6 +54,9 @@ export function BlueprintScreen() {
   const branchName = useBlueprint((state) => state.branchName);
   const saveState = useBlueprint((state) => state.saveState);
   const saveError = useBlueprint((state) => state.saveError);
+  const sources = useBlueprint((state) => state.sources);
+  const logs = useBlueprint((state) => state.logs);
+  const rev = useBlueprint((state) => state.rev);
   const hydrate = useBlueprint((state) => state.hydrate);
   const startSeed = useBlueprint((state) => state.startSeed);
   const switchBranch = useBlueprint((state) => state.switchBranch);
@@ -60,6 +65,8 @@ export function BlueprintScreen() {
   const reloadSaved = useBlueprint((state) => state.reloadSaved);
   const setRequestedUnits = useBlueprint((state) => state.setRequestedUnits);
   const setRoute = useBlueprint((state) => state.setRoute);
+  const setLens = useBlueprint((state) => state.setLens);
+  const lens = useBlueprint((state) => state.lens);
   const addProcess = useBlueprint((state) => state.addProcess);
   const connect = useBlueprint((state) => state.connect);
   const openPredict = useBlueprint((state) => state.openPredict);
@@ -80,6 +87,10 @@ export function BlueprintScreen() {
   const [actionOpen, setActionOpen] = useState(false);
   const [docKind, setDocKind] = useState<DocumentKind>("interview");
   const [feeCents, setFeeCents] = useState<number | null>(null);
+  const [documentSelection, setDocumentSelection] = useState<{
+    claims: string[];
+    questions: string[];
+  } | null>(null);
   const [newKind, setNewKind] = useState<SeedKind>("shelf");
 
   useEffect(() => {
@@ -115,6 +126,11 @@ export function BlueprintScreen() {
     nodes,
     projection,
     feeCents,
+    privateSources: sources.filter((source) => source.share_scope === "private").length,
+    privateLogs: logs.filter((log) => log.share_scope === "private").length,
+    revision: rev,
+    draft: saveState !== "saved",
+    selection: documentSelection,
   });
   const documentView = buildDocument(docKind, documentFacts);
 
@@ -317,6 +333,37 @@ export function BlueprintScreen() {
             </section>
 
             <section>
+              <h2>Lens</h2>
+              <div className="segmented segmented--three" role="group" aria-label="View lens">
+                <button
+                  id="lens-business"
+                  type="button"
+                  aria-pressed={lens === "business"}
+                  onClick={() => setLens("business")}
+                >
+                  Business
+                </button>
+                <button
+                  id="lens-role"
+                  type="button"
+                  aria-pressed={lens === "role"}
+                  onClick={() => setLens("role")}
+                >
+                  Role
+                </button>
+                <button
+                  id="lens-workflow"
+                  type="button"
+                  aria-pressed={lens === "workflow"}
+                  onClick={() => setLens("workflow")}
+                >
+                  Workflow
+                </button>
+              </div>
+              <p className="hint">One graph, three readings. The lens changes no number and no node.</p>
+            </section>
+
+            <section>
               <h2>Connect</h2>
               <div className="connect-form">
                 <label htmlFor="connect-source">
@@ -465,7 +512,14 @@ export function BlueprintScreen() {
           <aside className="inspector" aria-label="Inspector">
             <h2>Inspector</h2>
             {selected ? (
-              <Inspector node={selected} nodes={nodes} edges={edges} />
+              <Inspector
+                node={selected}
+                nodes={nodes}
+                edges={edges}
+                requestedUnits={requestedUnits}
+                onOpenDrill={() => setDrillOpen(true)}
+                onOpenSources={() => setDrawer("sources")}
+              />
             ) : (
               <div className="inspector__empty">
                 <p>Select a card to read and edit its inputs, owner and evidence.</p>
@@ -538,6 +592,7 @@ export function BlueprintScreen() {
           feeCents={feeCents}
           onFee={setFeeCents}
           doc={documentView}
+          onSelection={setDocumentSelection}
           onClose={() => setExportOpen(false)}
         />
       )}
@@ -620,24 +675,58 @@ function NumberField({
   );
 }
 
+function howItWorks(data: CardData): string {
+  switch (data.family) {
+    case "demand":
+      return "This card states who pays, for what unit, over what period. An unknown price stays unknown; it is never filled with a plausible number.";
+    case "process":
+      return `A step takes ${data.artifactIn || "an input"} and returns ${data.artifactOut || "an output"}. ${data.actor || "An unnamed actor"} does the work; ${data.owner || "nobody named"} owns the release. Only occupied time consumes the pool.`;
+    case "constraint":
+      return "A pool is shared by every step assigned to it. A request that fits each step alone can still exceed the pool once the steps are added together.";
+    case "economics":
+      return "This card ends the operating route. The headline uses feasible contribution, not the requested row; fixed weekly costs are charged even at zero orders.";
+    case "evidence":
+      return "An evidence card holds a claim, its literal source quote and a reviewer decision. The decision can change while the arithmetic stays identical.";
+    case "action":
+      return "An action chip is a local verb on a card. It can never be wired as a quantity or counted as a sale; the preview is not a saved change.";
+  }
+}
+
 function Inspector({
   node,
   nodes,
   edges,
+  requestedUnits,
+  onOpenDrill,
+  onOpenSources,
 }: {
   node: BoardNode;
   nodes: BoardNode[];
   edges: BoardEdge[];
+  requestedUnits: number;
+  onOpenDrill: () => void;
+  onOpenSources: () => void;
 }) {
   const data = node.data;
   const update = useBlueprint((state) => state.updateNodeData);
   const remove = useBlueprint((state) => state.deleteNode);
   const focusMode = useBlueprint((state) => state.focusMode);
   const toggleFocus = useBlueprint((state) => state.toggleFocus);
+  const drills = useBlueprint((state) => state.drills);
+  const [tab, setTab] = useState<"how" | "inputs" | "evidence" | "practice">("inputs");
   const linkedEvidence = edges
     .filter((edge) => edge.relation === "attaches_evidence" && edge.target === node.id)
-    .map((edge) => nodes.find((candidate) => candidate.id === edge.source)?.data.title)
-    .filter(Boolean);
+    .map((edge) => nodes.find((candidate) => candidate.id === edge.source))
+    .filter((candidate): candidate is BoardNode => Boolean(candidate));
+  const practiceInputs = capacityInputs(nodes, requestedUnits);
+  const projection = projectGraph(nodes, edges, requestedUnits);
+  const breakEven = projection.scenario ? firstBreakEven(projection.scenario) : null;
+  const masteryRows = practiceInputs
+    ? FAMILIES.map((family) => {
+        const item = makeItem(practiceInputs, "mechanism", family.id);
+        return { family: family.label, mastery: item ? masteryOf(drills, item.fingerprint) : null };
+      })
+    : [];
 
   const gate = data.gates?.find((candidate) => candidate.id === "proof_approved") ?? {
     id: "proof_approved",
@@ -657,6 +746,77 @@ function Inspector({
       >
         Focus neighbors
       </button>
+
+      <div className="inspector-tabs" role="tablist" aria-label="Card drawer">
+        <button id="tab-how" type="button" role="tab" aria-selected={tab === "how"} onClick={() => setTab("how")}>
+          How it works
+        </button>
+        <button id="tab-inputs" type="button" role="tab" aria-selected={tab === "inputs"} onClick={() => setTab("inputs")}>
+          Inputs
+        </button>
+        <button id="tab-evidence" type="button" role="tab" aria-selected={tab === "evidence"} onClick={() => setTab("evidence")}>
+          Evidence
+        </button>
+        <button id="tab-practice" type="button" role="tab" aria-selected={tab === "practice"} onClick={() => setTab("practice")}>
+          Practice
+        </button>
+      </div>
+
+      {tab === "how" && (
+        <div className="inspector__tab" id="panel-how">
+          <p className="inspector__detail">{howItWorks(data)}</p>
+          <p className="hint">
+            The drawer reads this card; only the Inputs tab changes a saved value. Evidence and
+            mastery keep their own state.
+          </p>
+        </div>
+      )}
+
+      {tab === "evidence" && (
+        <div className="inspector__tab" id="panel-evidence">
+          <p className="inspector__detail">
+            Claims attached to this card: {linkedEvidence.length || "none"}.
+          </p>
+          <ul className="linked-evidence">
+            {linkedEvidence.map((evidence) => (
+              <li key={evidence.id}>
+                <strong>{evidence.data.title}</strong>
+                <span className={`badge badge--${evidence.data.review ?? "assumed"}`}>
+                  {evidence.data.review ?? "assumed"}
+                </span>
+                <p>{evidence.data.quote ?? "No quote attached."}</p>
+                <p className="small muted">{evidence.data.sourceTitle ?? "source unknown"}</p>
+              </li>
+            ))}
+          </ul>
+          <button id="evidence-open-sources" type="button" className="button button--quiet" onClick={onOpenSources}>
+            Open Sources
+          </button>
+          <p className="hint">A quoted sentence is literal presence in a source version, not proof of the claim.</p>
+        </div>
+      )}
+
+      {tab === "practice" && (
+        <div className="inspector__tab" id="panel-practice">
+          <ul className="mastery-list">
+            {masteryRows.map((row) => (
+              <li key={row.family}>
+                <span>{row.family}</span>
+                <strong className={row.mastery?.green ? "good-text" : "muted"}>
+                  {row.mastery?.green ? "Mastered" : row.mastery?.reason ?? "needs a process and pool"}
+                </strong>
+              </li>
+            ))}
+          </ul>
+          <button id="practice-open-drill" type="button" className="button button--quiet" onClick={onOpenDrill}>
+            Open Drill
+          </button>
+          <p className="hint">Mastery needs two distinct unaided 2/2 attempts across mechanism and transfer.</p>
+        </div>
+      )}
+
+      {tab === "inputs" && (
+        <>
       {data.family === "demand" && (
         <>
           <TextField
@@ -781,7 +941,7 @@ function Inspector({
             {data.owner ?? "unknown"}
           </p>
           <p className="inspector__detail">
-            Evidence: {linkedEvidence.length ? linkedEvidence.join(", ") : "none attached"}.
+            Evidence: {linkedEvidence.length ? linkedEvidence.map((item) => item.data.title).join(", ") : "none attached"}.
           </p>
         </>
       )}
@@ -823,6 +983,16 @@ function Inspector({
               <option value="USD">USD</option>
             </select>
           </label>
+          <p id="break-even" className="inspector__detail">
+            First cost-covering quantity:{" "}
+            {breakEven === null
+              ? "not computed"
+              : breakEven.state === "found"
+                ? `${breakEven.units} orders`
+                : breakEven.state === "none_in_range"
+                  ? `none in 0 to ${requestedUnits}`
+                  : "unknown"}
+          </p>
         </>
       )}
 
@@ -849,6 +1019,8 @@ function Inspector({
       )}
 
       {data.family === "action" && <p className="inspector__detail">{data.detail ?? "—"}</p>}
+        </>
+      )}
 
       <button
         id="delete-node"
@@ -894,7 +1066,11 @@ function ScoreBar({
     );
   }
 
-  const pool = result.requested.pools.find((candidate) => candidate.id === "operator");
+  const pool = result.requested.pools[0];
+  const blockedPools = result.requested.pools
+    .filter((candidate) => candidate.state === "blocked")
+    .map((candidate) => candidate.id);
+  const binding = blockedPools.length ? blockedPools.join(" + ") : pool?.id ?? "none";
   const availableMinutes = pool?.availableSeconds
     ? formatMinutes(pool.availableSeconds * 10_000)
     : "unknown";
@@ -921,7 +1097,7 @@ function ScoreBar({
         </span>
       </div>
       <div className="scorebar__cell">
-        <span className="scorebar__label">Feasible</span>
+        <span className="scorebar__label">Modeled contribution/week</span>
         <strong id="feasible-units">
           {masked ? "•••" : feasible ? `${feasible.units} served` : "unknown"}
         </strong>
@@ -932,6 +1108,9 @@ function ScoreBar({
       <div className="scorebar__cell scorebar__cell--note">
         <span className="scorebar__label">{route === "pooled" ? "Pooled route" : "Individual route"}</span>
         <span id="result-note">{masked ? "Predict before revealing the result." : explanation}</span>
+        <span id="bottleneck" className="small">
+          Binding: {masked ? "hidden" : binding}
+        </span>
       </div>
       {projection.diagnostics.length > 0 && (
         <ul className="scorebar__diagnostics">

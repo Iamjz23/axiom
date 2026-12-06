@@ -47,6 +47,12 @@ class Position(BaseModel):
         return value
 
 
+class CandidateCases(StrictModel):
+    low: str | None = Field(default=None, max_length=80)
+    base: str | None = Field(default=None, max_length=80)
+    high: str | None = Field(default=None, max_length=80)
+
+
 class CandidateIn(StrictModel):
     id: str = Field(min_length=1, max_length=64)
     mechanism: str = Field(min_length=1, max_length=300)
@@ -61,6 +67,12 @@ class CandidateIn(StrictModel):
     estimatedTestMinutes: int | None = Field(default=None, ge=0, le=100_000)
     proposedBranchId: str | None = Field(default=None, max_length=64)
     owner: str = Field(default="", max_length=120)
+    payer: str = Field(default="", max_length=120)
+    discriminatingTest: bool = True
+    burdenOwner: str = Field(default="", max_length=120)
+    newBurden: str = Field(default="", max_length=300)
+    evidenceClaimIds: list[str] = Field(default_factory=list, max_length=8)
+    cases: CandidateCases = Field(default_factory=CandidateCases)
 
 
 class CardDataIn(StrictModel):

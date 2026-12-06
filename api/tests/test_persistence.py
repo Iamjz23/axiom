@@ -307,3 +307,56 @@ def test_backup_restores_the_branch_source_and_log(tmp_path: Path) -> None:
     assert len(logs) == 1
     assert logs[0]["verdict"] == "contradicted"
     assert logs[0]["value_text"] == "780"
+
+def test_candidate_cases_round_trip(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    graph_payload = graph()
+    economics = next(node for node in graph_payload["nodes"] if node["id"] == "score")
+    economics["data"]["candidates"] = [
+        {
+            "id": "c1",
+            "mechanism": "Structured intake",
+            "nextTest": "Time clean forms",
+            "sampleAccess": "available",
+            "cases": {"low": "4", "base": "6", "high": "8"},
+        }
+    ]
+    response = client.post(
+        "/api/blueprints",
+        json={"title": "Cases", "mode": "business", "graph": graph_payload},
+    )
+    assert response.status_code == 201, response.text
+    branch = client.get(f"/api/branches/{response.json()['branch_id']}").json()
+    score = next(node for node in branch["graph"]["nodes"] if node["id"] == "score")
+    assert score["data"]["candidates"][0]["cases"] == {
+        "low": "4",
+        "base": "6",
+        "high": "8",
+    }
+
+def test_restored_database_serves_the_same_branch_through_the_app(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    source = client.post(
+        f"/api/blueprints/{created['blueprint']['id']}/sources",
+        json={
+            "title": "Shareable note",
+            "text": "Two of four packets were complete on first pass.",
+            "share_scope": "shareable",
+        },
+    )
+    assert source.status_code == 201
+    live = tmp_path / "data" / "axiom.db"
+    restored_path = backup_database(live, tmp_path / "restored-app.db")
+    settings = Settings(
+        root=tmp_path,
+        data_dir=tmp_path / "restored-data",
+        db_path=restored_path,
+        web_dist=tmp_path / "dist",
+    )
+    reopened = TestClient(create_app(settings))
+    state = reopened.get("/api/state").json()
+    assert state["blueprint"]["id"] == created["blueprint"]["id"]
+    assert state["branch"]["id"] == created["branch_id"]
+    assert state["branch"]["rev"] == 0
+    assert state["sources"][0]["title"] == "Shareable note"

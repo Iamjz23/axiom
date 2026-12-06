@@ -9,6 +9,7 @@ export function ExportPanel({
   feeCents,
   onFee,
   doc,
+  onSelection,
   onClose,
 }: {
   kind: DocumentKind;
@@ -16,6 +17,7 @@ export function ExportPanel({
   feeCents: number | null;
   onFee: (cents: number | null) => void;
   doc: DocumentView;
+  onSelection: (selection: { claims: string[]; questions: string[] } | null) => void;
   onClose: () => void;
 }) {
   const [suggestion, setSuggestion] = useState<{
@@ -49,8 +51,22 @@ export function ExportPanel({
           ? (response.payload.question_ids as string[])
           : [],
       });
+      const nodes = useBlueprint.getState().nodes;
+      const titleOf = (id: string) =>
+        nodes.find((node) => node.id === id)?.data.title ?? id;
+      onSelection({
+        claims: (Array.isArray(response.payload.claim_ids)
+          ? (response.payload.claim_ids as string[])
+          : []
+        ).map(titleOf),
+        questions: (Array.isArray(response.payload.question_ids)
+          ? (response.payload.question_ids as string[])
+          : []
+        ).map(titleOf),
+      });
     } catch (problem) {
       setSuggestion(null);
+      onSelection(null);
       setSuggestionError(
         problem instanceof Error ? problem.message : "Falling back to the local order.",
       );

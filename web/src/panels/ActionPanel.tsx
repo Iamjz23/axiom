@@ -20,6 +20,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const branchId = useBlueprint((state) => state.branchId);
   const nodes = useBlueprint((state) => state.nodes);
+  const sources = useBlueprint((state) => state.sources);
   const forkCurrent = useBlueprint((state) => state.forkCurrent);
   const updateNodeData = useBlueprint((state) => state.updateNodeData);
   const insertStepAfter = useBlueprint((state) => state.insertStepAfter);
@@ -30,6 +31,47 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
   const [accepted, setAccepted] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [contextId, setContextId] = useState("");
+  const [contextText, setContextText] = useState<string | null>(null);
+  const [includeContext, setIncludeContext] = useState(false);
+
+  const contextQuote = contextText ? Array.from(contextText).slice(0, 200).join("") : "";
+  const contextSpans =
+    includeContext && contextId && contextQuote.length >= 8
+      ? [{ source_id: contextId, start: 0, end: Array.from(contextQuote).length }]
+      : [];
+  const shareableSources = sources.filter((source) => source.share_scope === "shareable");
+
+  const previewIsStale = (): boolean => {
+    const current = useBlueprint.getState();
+    if (!result) return true;
+    if (result.branch_id !== current.branchId) {
+      setError("This preview belongs to another branch. Run it again on this branch.");
+      return true;
+    }
+    if (result.base_rev !== current.rev) {
+      setError(
+        `This preview was captured at revision ${result.base_rev}; the branch is now at ${current.rev}. Run the preview again.`,
+      );
+      return true;
+    }
+    return false;
+  };
+
+  const chooseContext = async (id: string) => {
+    setContextId(id);
+    setIncludeContext(false);
+    if (!id) {
+      setContextText(null);
+      return;
+    }
+    try {
+      const detail = await api.readSource(id);
+      setContextText(detail.text);
+    } catch {
+      setContextText(null);
+    }
+  };
 
   const run = async (action: "deconstruct" | "challenge" | "rewire", args: Record<string, unknown>) => {
     if (!blueprintId || !branchId) return;
@@ -45,7 +87,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
         branch_id: state.branchId ?? branchId,
         base_rev: state.rev,
         target_id: null,
-        source_spans: [],
+        source_spans: contextSpans,
         args,
       });
       setResult(response);
@@ -59,7 +101,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
   const payload = result?.payload as Record<string, unknown> | undefined;
 
   const acceptDeconstruct = async () => {
-    if (!payload) return;
+    if (!payload || previewIsStale()) return;
     const steps = (payload.steps as Step[]) ?? [];
     const child = await forkCurrent(`Deconstruct: ${topic}`);
     if (!child) return;
@@ -85,14 +127,14 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
   };
 
   const keepQuestion = async () => {
-    if (!payload) return;
+    if (!payload || previewIsStale()) return;
     const action = nodes.find((node) => node.data.family === "action");
     if (action) updateNodeData(action.id, { detail: String(payload.question ?? "") });
     setAccepted("Question kept on the action card.");
   };
 
   const applyRewire = async () => {
-    if (!payload) return;
+    if (!payload || previewIsStale()) return;
     const edits = (payload.edits as RewirePayload["edits"]) ?? [];
     const child = await forkCurrent(`Re-Wire: ${String(payload.name ?? "preset")}`);
     if (!child) return;
@@ -126,6 +168,42 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
           <button id="action-rewire" type="button" aria-pressed={tab === "rewire"} onClick={() => { setTab("rewire"); setResult(null); }}>
             Re-Wire
           </button>
+        </div>
+
+        <div className="action-context">
+          <label className="mini-field" htmlFor="action-source">
+            <span>Source context</span>
+            <select id="action-source" value={contextId} onChange={(event) => void chooseContext(event.target.value)}>
+              <option value="">none</option>
+              {shareableSources.map((source) => (
+                <option key={source.id} value={source.id}>
+                  {source.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          {sources.length > 0 && shareableSources.length === 0 && (
+            <p className="hint" id="no-shareable-source">
+              No shareable source yet. Mark a version shareable before sending an excerpt.
+            </p>
+          )}
+          {contextText && (
+            <>
+              <label className="row" htmlFor="include-context">
+                <input
+                  id="include-context"
+                  type="checkbox"
+                  checked={includeContext}
+                  onChange={(event) => setIncludeContext(event.target.checked)}
+                />
+                <span className="small">Send this exact excerpt with the request</span>
+              </label>
+              <pre id="action-context-preview" className="context-preview">
+                {contextQuote}
+                {contextText.length > contextQuote.length ? "…" : ""}
+              </pre>
+            </>
+          )}
         </div>
 
         {tab === "deconstruct" && (

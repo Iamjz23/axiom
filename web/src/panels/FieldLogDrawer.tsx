@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type { FieldLog } from "../api/client";
+import { canonicalUnit, convertLogValue } from "../domain/fieldlog";
 import type { CardData } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
 
@@ -35,6 +36,8 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
   const [observation, setObservation] = useState("");
   const [value, setValue] = useState("");
   const [unit, setUnit] = useState("seconds");
+  const [numerator, setNumerator] = useState("");
+  const [denominator, setDenominator] = useState("");
   const [verdict, setVerdict] = useState<"supported" | "contradicted" | "unresolved">("unresolved");
   const [share, setShare] = useState<"private" | "shareable">("private");
   const [error, setError] = useState<string | null>(null);
@@ -62,11 +65,15 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
         observation: observation.trim(),
         value_text: value.trim() || null,
         unit: value.trim() ? unit : null,
+        numerator: numerator.trim() ? Number(numerator) : null,
+        denominator: denominator.trim() ? Number(denominator) : null,
         verdict,
         share_scope: share,
       });
       setObservation("");
       setValue("");
+      setNumerator("");
+      setDenominator("");
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Could not save the observation.");
     } finally {
@@ -132,6 +139,16 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
           <label className="mini-field" htmlFor="log-unit">
             <span>Unit</span>
             <input id="log-unit" type="text" value={unit} onChange={(event) => setUnit(event.target.value)} />
+          </label>
+        </div>
+        <div className="two-up">
+          <label className="mini-field" htmlFor="log-numerator">
+            <span>Numerator (optional)</span>
+            <input id="log-numerator" type="number" min={0} value={numerator} onChange={(event) => setNumerator(event.target.value)} />
+          </label>
+          <label className="mini-field" htmlFor="log-denominator">
+            <span>Denominator (optional)</span>
+            <input id="log-denominator" type="number" min={1} value={denominator} onChange={(event) => setDenominator(event.target.value)} />
           </label>
         </div>
         <div className="two-up">
@@ -204,6 +221,10 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
                 {log.node_id}
                 {log.input_key ? ` · ${log.input_key}` : ""}
                 {log.value_text ? ` · ${log.value_text} ${log.unit ?? ""}` : ""} · {log.sample_scope}
+                {log.contact_role ? ` · ${log.contact_role}` : ""}
+                {log.numerator !== null && log.denominator !== null
+                  ? ` · ${log.numerator}/${log.denominator}`
+                  : ""}
               </p>
               {log.input_key && log.value_text && (
                 <button
@@ -225,8 +246,10 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
             <h3>Preview the change</h3>
             <p>
               <code>{preview.input_key}</code> on <strong>{preview.node_id}</strong>:{" "}
-              <span className="old">{oldValue(preview)}</span> → <span className="new">{preview.value_text}</span>{" "}
-              {preview.unit ?? ""}
+              <span className="old">{oldValue(preview)}</span> →{" "}
+              <span className="new">
+                {convertLogValue(preview) ?? "invalid"} {canonicalUnit(preview.input_key)}
+              </span>
             </p>
             <p className="small muted">
               This writes a new branch revision. The observation stays in the log.

@@ -20,17 +20,21 @@ test("the accounting case survives a full manual session and a reload", async ({
   await page.locator("#open-fieldlog").click();
   await page.locator("#log-observation").fill("A signed schedule arrived after the first check.");
   await page.locator("#log-scope").fill("one rescue");
+  await page.locator("#log-role").fill("shop owner");
   await page.locator("#log-node").selectOption("review");
   await page.locator("#log-input").selectOption("activeSeconds");
   await page.locator("#log-value").fill("900");
   await page.locator("#log-unit").fill("seconds");
+  await page.locator("#log-numerator").fill("2");
+  await page.locator("#log-denominator").fill("4");
   await page.locator("#save-log").click();
   await expect(page.locator("#log-list li")).toHaveCount(1);
   await page.getByRole("button", { name: "Close" }).click();
 
   await page.locator("#open-drill").click();
   await expect(page.locator("#drill-question")).toContainText("8 operator minutes per order");
-  await page.locator("#drill-units").fill("15");
+  await page.locator("#drill-answer-a").fill("15");
+  await page.locator("#drill-answer-b").fill("reviewer");
   await page.locator("#drill-submit").click();
   await expect(page.locator("#drill-result")).toHaveText("2 / 2");
   await page.getByRole("button", { name: "Close" }).click();
@@ -42,9 +46,12 @@ test("the accounting case survives a full manual session and a reload", async ({
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await expect(page.locator("#feasible-units")).toHaveText("4 served");
+  await expect(page.locator("#requested-load")).toContainText("104 of 120 min");
   await expect(page.locator(".topbar__title h1")).toContainText("Accounting");
   await page.locator("#open-fieldlog").click();
   await expect(page.locator("#log-list li")).toHaveCount(1);
+  await expect(page.locator("#log-list")).toContainText("shop owner");
+  await expect(page.locator("#log-list")).toContainText("2/4");
   await page.getByRole("button", { name: "Close" }).click();
   await page.locator("#open-sources").click();
   await expect(page.locator("#source-list li")).toHaveCount(1);

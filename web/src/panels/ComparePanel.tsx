@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import { compareSides, sideOf, type CompareSide } from "../domain/compare";
+import { compareSides, sensitivity, sideOf, type CompareSide } from "../domain/compare";
 import { fromGraphPayload } from "../domain/snapshot";
 import { useBlueprint } from "../state/blueprint";
 
@@ -101,6 +101,33 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
               The comparison uses each branch&apos;s own saved inputs. A five-day pooled promise
               fails a three-day buyer deadline even when its contribution is higher.
             </p>
+
+            <h3>Sensitivity</h3>
+            <table className="compare-table" id="sensitivity-table">
+              <thead>
+                <tr>
+                  <th scope="col">Case</th>
+                  <th scope="col">Orders</th>
+                  <th scope="col">{baseline.name} served</th>
+                  <th scope="col">{current.name} served</th>
+                  <th scope="col">{baseline.name} contribution</th>
+                  <th scope="col">{current.name} contribution</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sensitivity(baseline, current, requestedUnits).map((row) => (
+                  <tr key={row.label} data-case={row.label}>
+                    <th scope="row">{row.label}</th>
+                    <td>{row.units}</td>
+                    <td>{row.leftServed}</td>
+                    <td>{row.rightServed}</td>
+                    <td>{row.leftContribution}</td>
+                    <td>{row.rightContribution}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="hint">Three sampled volumes around the saved request, not probabilities.</p>
           </>
         )}
       </section>

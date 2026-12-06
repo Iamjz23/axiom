@@ -24,6 +24,15 @@ export type DocumentFacts = {
   feeCents: number | null;
   date: string;
   engineVersion: string;
+  capacityMinutes: string;
+  ratePerHour: string;
+  processTitles: string[];
+  privateSources: number;
+  privateLogs: number;
+  restricted: boolean;
+  revision: number;
+  draft: boolean;
+  selection: { claims: string[]; questions: string[] } | null;
 };
 
 export type DocumentSection = { heading: string; body: string };
@@ -42,11 +51,20 @@ export function factsFrom(input: {
   projection: Projection;
   feeCents: number | null;
   date?: string;
+  privateSources?: number;
+  privateLogs?: number;
+  revision?: number;
+  draft?: boolean;
+  selection?: { claims: string[]; questions: string[] } | null;
 }): DocumentFacts {
   const result = input.projection.result;
   const feasible = result?.feasible ?? null;
   const demand = input.nodes.find((node) => node.data.family === "demand");
   const evidence = input.nodes.filter((node) => node.data.family === "evidence");
+  const processes = input.nodes.filter((node) => node.data.family === "process");
+  const pool = input.nodes.find((node) => node.data.family === "constraint");
+  const privateSources = input.privateSources ?? 0;
+  const privateLogs = input.privateLogs ?? 0;
   return {
     title: input.title,
     route: input.route,
@@ -67,6 +85,21 @@ export function factsFrom(input: {
     unknownGates: result?.requested.unknownGates ?? [],
     feeCents: input.feeCents,
     engineVersion: ENGINE_VERSION,
+    capacityMinutes:
+      typeof pool?.data.availableSeconds === "number"
+        ? formatMinutes(pool.data.availableSeconds * 10_000)
+        : "unknown",
+    ratePerHour:
+      typeof processes[0]?.data.rateCentsPerHour === "number"
+        ? `${formatMoney(processes[0].data.rateCentsPerHour, "CAD")} / hour`
+        : "unknown",
+    processTitles: processes.map((node) => node.data.title),
+    privateSources,
+    privateLogs,
+    restricted: privateSources > 0 || privateLogs > 0,
+    revision: input.revision ?? 0,
+    draft: input.draft ?? false,
+    selection: input.selection ?? null,
     date:
       input.date ??
       new Date().toLocaleDateString("en-CA", {
@@ -79,6 +112,11 @@ export function factsFrom(input: {
 
 function gaps(facts: DocumentFacts): string {
   const notes: string[] = [];
+  if (facts.restricted) {
+    notes.push(
+      `the numeric result is withheld because ${facts.privateSources} private source(s) and ${facts.privateLogs} private observation(s) exist; export a shareable version first`,
+    );
+  }
   if (facts.unitPrice === "unknown") notes.push("the selling price is unknown");
   if (facts.evidenceSupported === 0) {
     notes.push(`no claim is supported by a reviewer (${facts.evidenceTotal} evidence cards)`);
@@ -96,25 +134,43 @@ function gaps(facts: DocumentFacts): string {
  * cannot write a number here.
  */
 export function buildDocument(kind: DocumentKind, facts: DocumentFacts): DocumentView {
+  const servedText = facts.restricted ? "withheld" : String(facts.served ?? "unknown");
+  const contributionText = facts.restricted ? "withheld" : facts.contribution;
+  const minutesText = facts.restricted ? "withheld" : facts.minutes;
+  const priceText = facts.restricted ? "withheld" : facts.unitPrice;
+  const capacityText = facts.restricted ? "withheld" : facts.capacityMinutes;
+  const rateText = facts.restricted ? "withheld" : facts.ratePerHour;
   const lead =
-    `${facts.served ?? "unknown"} served of ${facts.requestedUnits} requested · ` +
-    `${facts.contribution} modeled ${facts.currency} contribution · ` +
-    `${facts.minutes} operator minutes.`;
+    `${servedText} served of ${facts.requestedUnits} requested · ` +
+    `${contributionText} modeled ${facts.currency} contribution · ` +
+    `${minutesText} operator minutes.`;
   const promise =
     `Promise ${facts.promisedDays ?? "unknown"} days against a buyer deadline of ` +
     `${facts.buyerMaxDays ?? "unknown"} days; the deadline gate is separate from the contribution.`;
+  const revisionLine = `revision ${facts.revision}${facts.draft ? " · LOCAL DRAFT (not saved)" : ""}`;
+  const selectionSection = facts.selection &&
+  (facts.selection.claims.length > 0 || facts.selection.questions.length > 0)
+    ? [
+        {
+          heading: "Selected evidence and questions",
+          body:
+            `Claims: ${facts.selection.claims.join("; ") || "none"}. ` +
+            `Questions: ${facts.selection.questions.join("; ") || "none"}.`,
+        },
+      ]
+    : [];
 
   if (kind === "pilot") {
     return {
       kind,
       title: `Paid pilot proposal — ${facts.title}`,
-      subtitle: `${facts.date} · fixed-fee remote replay · illustrative draft · engine ${facts.engineVersion}`,
+      subtitle: `${facts.date} · fixed-fee remote replay · illustrative draft · ${revisionLine} · engine ${facts.engineVersion}`,
       sections: [
         {
           heading: "Buyer and decision",
           body:
-            "For the shop owner deciding whether to reserve a weekly pooled production slot. " +
-            "The test asks whether enough recent, compatible, approved orders could wait for the pooled cutoff.",
+            `For the owner of “${facts.title}” deciding whether the ${facts.route} route is worth a ` +
+            "bounded test. The test asks whether enough recent, compatible, approved requests could accept the same promise.",
         },
         {
           heading: "Scope and price",
@@ -143,6 +199,7 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
             "ordinary scheduling. This replay changes zero live orders.",
         },
         { heading: "Open conditions", body: gaps(facts) },
+        ...selectionSection,
       ],
     };
   }
@@ -150,25 +207,26 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
   return {
     kind: "interview",
     title: `Interview card — ${facts.title}`,
-    subtitle: `${facts.date} · independent practice case · synthetic weekly shop contribution before unmodeled overhead · engine ${facts.engineVersion}`,
+    subtitle: `${facts.date} · independent practice case · synthetic weekly contribution before unmodeled overhead · ${revisionLine} · engine ${facts.engineVersion}`,
     sections: [
       {
         heading: "Decision",
         body:
-          `Can the shop quote ${facts.requestedUnits} compatible shelf-label orders this week at ` +
-          `${facts.unitPrice} each, on the ${facts.route} route, without promising a date it cannot keep?`,
+          `Can this route quote ${facts.requestedUnits} compatible requests this week at ` +
+          `${priceText} each, on the ${facts.route} route, without promising a date it cannot keep?`,
       },
       {
         heading: "What the job produces",
         body:
-          "A quote a buyer can accept and a production team can fulfill. The estimator checks the " +
-          "specification and flags price, delivery and minimum-order problems before release.",
+          "An output a buyer can accept and a team can deliver. The owner checks the specification " +
+          "and flags price, delivery and availability problems before release.",
       },
       {
         heading: "Handoffs",
         body:
-          "Buyer supplies quantity, stock, deadline and artwork → intake checks the brief → buyer " +
-          "approves a proof revision → production reserves a slot and prints → packer releases the order.",
+          facts.processTitles.length > 0
+            ? facts.processTitles.join(" → ")
+            : "No process step has been saved yet; the route is still a hypothesis.",
       },
       { heading: "What I found", body: `${lead} ${promise}` },
       {
@@ -186,10 +244,11 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
       {
         heading: "Assumption and source",
         body:
-          "100 spare operator minutes; CAD 45/hour; materials per the training fixture. All inputs " +
-          "are synthetic. A source saying approval is required does not establish paid volume.",
+          `${capacityText} available operator minutes; ${rateText}; materials per the ` +
+          "training fixture. All inputs are synthetic. A source saying approval is required does not establish paid volume.",
       },
       { heading: "Open conditions", body: gaps(facts) },
+      ...selectionSection,
     ],
   };
 }

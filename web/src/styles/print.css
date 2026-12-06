@@ -12,6 +12,7 @@
   }
 
   .app-shell { display: none !important; }
+  .drawer { display: none !important; }
 
   .print-sheet {
     display: block;

@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openAccounting } from "./open";
+import { openAccounting, openSeed } from "./open";
 
 /**
  * T14/T15: a preview names its origin, accepts only through a child branch,
@@ -32,4 +32,39 @@ test("a Deconstruct preview becomes a child, then Challenge and Re-Wire stay bou
   await expect(page.locator("#action-accepted")).toContainText("child branch");
   await expect(page.locator("#branch-select option")).toHaveCount(3);
   await expect(page.locator("#save-state")).toHaveText("Saved");
+});
+
+test("a preview from an older revision cannot be applied after an edit", async ({ page }) => {
+  await openAccounting(page);
+  await page.locator("#open-ai").click();
+  await page.locator("#run-deconstruct").click();
+  await expect(page.locator("#deconstruct-steps")).toContainText("Reviewer sign-off");
+
+  // Move the branch forward after the preview was captured.
+  await page.locator("#orders-slider").focus();
+  await page.locator("#orders-slider").press("ArrowRight");
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+
+  await page.locator("#accept-deconstruct").click();
+  await expect(page.locator("#action-error")).toContainText("captured at revision");
+  await expect(page.locator("#branch-select option")).toHaveCount(1);
+});
+
+test("a preview from another branch is refused even at the same revision", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#fork-name").fill("Sibling");
+  await page.locator("#fork-button").click();
+  await expect(page.locator("#branch-select option")).toHaveCount(2);
+
+  await page.locator("#open-ai").click();
+  await page.locator("#run-deconstruct").click();
+  await expect(page.locator("#action-origin")).toHaveText("fixture");
+
+  const baseline = await page.locator("#branch-select option").first().getAttribute("value");
+  if (!baseline) throw new Error("no baseline");
+  await page.selectOption("#branch-select", baseline);
+  await expect(page.locator(".branchbar")).toContainText("baseline");
+
+  await page.locator("#accept-deconstruct").click();
+  await expect(page.locator("#action-error")).toContainText("belongs to another branch");
 });

@@ -4,6 +4,7 @@ export type BlueprintSummary = { id: string; title: string; mode: string };
 export type SourceSummary = {
   id: string;
   title: string;
+  source_key: string;
   author: string | null;
   source_type: string;
   captured_at: string;
@@ -79,6 +80,7 @@ export type DrillAttempt = {
 
 export type ActionResult = {
   request_id: string;
+  branch_id: string;
   base_rev: number;
   origin: "fixture" | "template" | "live";
   payload: Record<string, unknown>;
@@ -163,6 +165,7 @@ export const api = {
       as_of?: string | null;
       url?: string | null;
       share_scope?: "private" | "shareable";
+      source_key?: string | null;
     },
   ) =>
     request<SourceSummary>(`/api/blueprints/${blueprintId}/sources`, {

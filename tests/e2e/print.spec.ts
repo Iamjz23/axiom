@@ -24,4 +24,24 @@ test("both documents are one page at Letter and A4", async ({ page }) => {
   await expect(page.locator("#print-sheet")).toContainText("Paid pilot proposal");
   expect(await pageCount(page, "Letter")).toBe(1);
   expect(await pageCount(page, "A4")).toBe(1);
+
+  // Maximum-length title and an explicit revision on the printed page.
+  await page.emulateMedia({ media: "screen" });
+  const state = await (await page.request.get("/api/state")).json();
+  const longTitle = "Shelf-label decision for a constrained operator week with a deadline".padEnd(
+    120,
+    "x",
+  );
+  const created = await page.request.post("/api/blueprints", {
+    data: { title: longTitle, mode: "business", graph: state.branch.graph },
+  });
+  expect(created.ok()).toBeTruthy();
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("#print-sheet")).toContainText(longTitle);
+  await expect(page.locator("#print-sheet")).toContainText("revision 0");
+  await expect(page.locator("#print-sheet")).toContainText("serial-week/1");
+  expect(await pageCount(page, "Letter")).toBe(1);
+  expect(await pageCount(page, "A4")).toBe(1);
 });

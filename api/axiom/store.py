@@ -35,6 +35,7 @@ def _source_meta(row) -> dict:
     return {
         "id": row["id"],
         "title": row["title"],
+        "source_key": row["source_key"],
         "author": row["author"],
         "source_type": row["source_type"],
         "captured_at": row["captured_at"],

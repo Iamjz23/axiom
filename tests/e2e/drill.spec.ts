@@ -2,10 +2,10 @@ import { expect, test } from "@playwright/test";
 import { openSeed } from "./open";
 
 /**
- * T09: two distinct unaided 2/2 attempts across both phases earn mastery; a
- * repeat, a hint, or a changed capacity does not.
+ * T09: two distinct unaided 2/2 attempts across both phases earn mastery for a
+ * family; a repeat, a hint, a family switch, or a changed capacity does not.
  */
-test("mechanism and transfer must both be passed unaided", async ({ page }) => {
+test("three families and two phases gate mastery", async ({ page }) => {
   await openSeed(page);
   await page.locator("#open-drill").click();
   await expect(page.locator("#drill-panel")).toBeVisible();
@@ -14,8 +14,8 @@ test("mechanism and transfer must both be passed unaided", async ({ page }) => {
   await expect(page.locator("#drill-lead-in")).toContainText("buyer asks");
   await expect(page.locator("#drill-panel")).toContainText("fixture");
 
-  await page.locator("#drill-units").fill("8");
-  await page.locator("#drill-resource").selectOption("operator");
+  await page.locator("#drill-answer-a").fill("8");
+  await page.locator("#drill-answer-b").fill("operator");
   await page.locator("#drill-submit").click();
   await expect(page.locator("#drill-result")).toHaveText("2 / 2");
   await expect(page.locator("#drill-mastery")).toContainText("transfer still open");
@@ -27,13 +27,26 @@ test("mechanism and transfer must both be passed unaided", async ({ page }) => {
 
   await page.locator("#drill-phase-transfer").click();
   await expect(page.locator("#drill-question")).toContainText("220 available minutes");
-  await page.locator("#drill-units").fill("18");
+  await page.locator("#drill-answer-a").fill("18");
+  await page.locator("#drill-answer-b").fill("operator");
   await page.locator("#drill-submit").click();
   await expect(page.locator("#drill-result")).toHaveText("2 / 2");
   await expect(page.locator("#drill-mastery")).toContainText("Mastered");
+
+  // A different family has its own key and its own mastery.
+  await page.locator("#drill-family").selectOption("accountable_handoff");
+  await expect(page.locator("#drill-panel")).toContainText("Accountable approver");
+  await expect(page.locator("#drill-mastery")).toContainText("no unaided 2/2");
+  await page.locator("#drill-answer-a").fill("Shop operator");
+  await page.locator("#drill-answer-b").fill("Printed labels");
+  await page.locator("#drill-submit").click();
+  await expect(page.locator("#drill-result")).toHaveText("2 / 2");
+
+  await page.locator("#drill-family").selectOption("missing_input");
+  await expect(page.locator("#drill-panel")).toContainText("Missing field");
   await page.getByRole("button", { name: "Close" }).click();
 
-  // A changed capacity starts a new fingerprint: mastery reopens.
+  // A changed capacity starts a new fingerprint: capacity mastery reopens.
   await page.getByRole("article", { name: /Constraint: Operator time/ }).click();
   await page.locator("#field-available-minutes").fill("90");
   await expect(page.locator("#save-state")).toHaveText("Saved");

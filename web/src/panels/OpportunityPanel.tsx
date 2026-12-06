@@ -36,8 +36,16 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   const [stopIf, setStopIf] = useState("");
   const [sample, setSample] = useState<Candidate["sampleAccess"]>("unknown");
   const [condition, setCondition] = useState("none");
+  const [metric, setMetric] = useState<Candidate["metric"]>("weekly_contribution_delta");
   const [minutes, setMinutes] = useState("");
   const [owner, setOwner] = useState("");
+  const [caseLow, setCaseLow] = useState("");
+  const [caseBase, setCaseBase] = useState("");
+  const [caseHigh, setCaseHigh] = useState("");
+  const [payer, setPayer] = useState("");
+  const [discriminating, setDiscriminating] = useState(true);
+  const [burdenOwner, setBurdenOwner] = useState("");
+  const [newBurden, setNewBurden] = useState("");
   const [busy, setBusy] = useState(false);
 
   const conditionState = (id: string | null): "pass" | "fail" | "unknown" => {
@@ -50,8 +58,19 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   };
 
   const statusOf = (candidate: Candidate): Status => {
-    if (conditionState(candidate.conditionId) === "fail") return "parked";
-    if (candidate.sampleAccess !== "available") return "check_first";
+    const condition = conditionState(candidate.conditionId);
+    if (condition === "fail") return "parked";
+    if (condition === "unknown") return "check_first";
+    if (
+      candidate.sampleAccess !== "available" ||
+      !candidate.owner ||
+      !candidate.stopIf ||
+      candidate.discriminatingTest === false
+    ) {
+      return "check_first";
+    }
+    const base = Number(candidate.cases?.base ?? "");
+    if (!Number.isFinite(base) || base <= 0) return "check_first";
     return "ready";
   };
 
@@ -75,10 +94,20 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
       stopIf: stopIf.trim(),
       sampleAccess: sample,
       conditionId: condition === "none" ? null : condition,
-      metric: "review_minutes_released",
-      estimatedTestMinutes: minutes.trim() === "" ? null : Number(minutes),
+      metric,
+      estimatedTestMinutes: minutes.trim() === "" ? null : Math.round(Number(minutes)),
       proposedBranchId: null,
       owner: owner.trim(),
+      payer: payer.trim(),
+      discriminatingTest: discriminating,
+      burdenOwner: burdenOwner.trim(),
+      newBurden: newBurden.trim(),
+      evidenceClaimIds: [],
+      cases: {
+        low: caseLow.trim() || null,
+        base: caseBase.trim() || null,
+        high: caseHigh.trim() || null,
+      },
     };
     updateNodeData(economics.id, { candidates: [...candidates, candidate] });
     setMechanism("");
@@ -87,6 +116,13 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
     setStopIf("");
     setMinutes("");
     setOwner("");
+    setCaseLow("");
+    setCaseBase("");
+    setCaseHigh("");
+    setPayer("");
+    setBurdenOwner("");
+    setNewBurden("");
+    setDiscriminating(true);
   };
 
   const remove = (id: string) => {
@@ -142,13 +178,20 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
               <span>Stop if</span>
               <input id="opp-stop" type="text" value={stopIf} onChange={(event) => setStopIf(event.target.value)} />
             </label>
+            <label className="mini-field" htmlFor="opp-sample">
+              <span>Sample access</span>
+              <select id="opp-sample" value={sample} onChange={(event) => setSample(event.target.value as Candidate["sampleAccess"])}>
+                <option value="unknown">unknown</option>
+                <option value="requested">requested</option>
+                <option value="available">available</option>
+              </select>
+            </label>
             <div className="two-up">
-              <label className="mini-field" htmlFor="opp-sample">
-                <span>Sample access</span>
-                <select id="opp-sample" value={sample} onChange={(event) => setSample(event.target.value as Candidate["sampleAccess"])}>
-                  <option value="unknown">unknown</option>
-                  <option value="requested">requested</option>
-                  <option value="available">available</option>
+              <label className="mini-field" htmlFor="opp-metric">
+                <span>Metric</span>
+                <select id="opp-metric" value={metric} onChange={(event) => setMetric(event.target.value as Candidate["metric"])}>
+                  <option value="weekly_contribution_delta">weekly contribution delta</option>
+                  <option value="review_minutes_released">review minutes released</option>
                 </select>
               </label>
               <label className="mini-field" htmlFor="opp-condition">
@@ -162,13 +205,52 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
               </label>
             </div>
             <div className="two-up">
+              <label className="mini-field" htmlFor="opp-payer">
+                <span>Payer</span>
+                <input id="opp-payer" type="text" value={payer} onChange={(event) => setPayer(event.target.value)} />
+              </label>
+              <label className="mini-field" htmlFor="opp-owner">
+                <span>Decision owner</span>
+                <input id="opp-owner" type="text" value={owner} onChange={(event) => setOwner(event.target.value)} />
+              </label>
+            </div>
+            <div className="two-up">
+              <label className="mini-field" htmlFor="opp-burden-owner">
+                <span>New burden owner</span>
+                <input id="opp-burden-owner" type="text" value={burdenOwner} onChange={(event) => setBurdenOwner(event.target.value)} />
+              </label>
+              <label className="mini-field" htmlFor="opp-burden">
+                <span>New burden</span>
+                <input id="opp-burden" type="text" value={newBurden} onChange={(event) => setNewBurden(event.target.value)} />
+              </label>
+            </div>
+            <label className="row" htmlFor="opp-discriminating">
+              <input
+                id="opp-discriminating"
+                type="checkbox"
+                checked={discriminating}
+                onChange={(event) => setDiscriminating(event.target.checked)}
+              />
+              <span className="small">The proposed observation distinguishes the rival cause</span>
+            </label>
+            <div className="two-up">
               <label className="mini-field" htmlFor="opp-minutes">
                 <span>Test minutes</span>
                 <input id="opp-minutes" type="number" min={0} value={minutes} onChange={(event) => setMinutes(event.target.value)} />
               </label>
-              <label className="mini-field" htmlFor="opp-owner">
-                <span>Owner</span>
-                <input id="opp-owner" type="text" value={owner} onChange={(event) => setOwner(event.target.value)} />
+            </div>
+            <div className="three-up">
+              <label className="mini-field" htmlFor="opp-case-low">
+                <span>Low case</span>
+                <input id="opp-case-low" type="text" value={caseLow} onChange={(event) => setCaseLow(event.target.value)} />
+              </label>
+              <label className="mini-field" htmlFor="opp-case-base">
+                <span>Base case</span>
+                <input id="opp-case-base" type="text" value={caseBase} onChange={(event) => setCaseBase(event.target.value)} />
+              </label>
+              <label className="mini-field" htmlFor="opp-case-high">
+                <span>High case</span>
+                <input id="opp-case-high" type="text" value={caseHigh} onChange={(event) => setCaseHigh(event.target.value)} />
               </label>
             </div>
             <button id="opp-add" type="button" className="button" onClick={add}>
@@ -186,11 +268,19 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
                       <span className={`badge badge--opp-${status}`}>{STATUS_LABEL[status]}</span>
                     </div>
                     {candidate.rival && <p>Rival: {candidate.rival}</p>}
+                    <p className="small muted">
+                      Payer: {candidate.payer || "unknown"} · Owner: {candidate.owner || "unassigned"} ·
+                      Burden: {candidate.burdenOwner || "unassigned"}
+                    </p>
                     <p className="small muted">Next test: {candidate.nextTest}</p>
                     {candidate.stopIf && <p className="small muted">Stop if: {candidate.stopIf}</p>}
                     <p className="small muted">
                       Sample: {candidate.sampleAccess} · {candidate.estimatedTestMinutes ?? "?"} min ·{" "}
                       {candidate.proposedBranchId ? `fork ${candidate.proposedBranchId}` : "no fork yet"}
+                    </p>
+                    <p className="small muted">
+                      Cases: {candidate.cases?.low ?? "?"} / {candidate.cases?.base ?? "?"} /{" "}
+                      {candidate.cases?.high ?? "?"}
                     </p>
                     <div className="row">
                       <button

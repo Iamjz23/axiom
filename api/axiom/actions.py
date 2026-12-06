@@ -185,6 +185,12 @@ def _resolve_spans(db, body: ActionBase) -> list[dict[str, Any]]:
             ).fetchone()
             if row is None or row["blueprint_id"] != body.blueprint_id:
                 raise ApiProblem(422, "invalid_reference", "That source is not in this blueprint.")
+            if row["share_scope"] != "shareable":
+                raise ApiProblem(
+                    422,
+                    "private_source",
+                    "That source is private. Mark a shareable version before sending an excerpt.",
+                )
             text = row["source_text"]
             if not (0 <= span.start < span.end <= len(text)):
                 raise ApiProblem(422, "invalid_span", "The selected span is outside the source.")
@@ -210,6 +216,17 @@ def _target(packet: dict[str, Any], body: ActionBase) -> dict[str, Any] | None:
         (node for node in nodes if node["data"].get("family") == "process"),
         None,
     )
+
+
+def _public_nodes(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Strip local evidence prose and private notes before any provider call."""
+    cleaned: list[dict[str, Any]] = []
+    for node in nodes:
+        data = dict(node["data"])
+        for key in ("quote", "sourceTitle", "detail"):
+            data.pop(key, None)
+        cleaned.append({**node, "data": data})
+    return cleaned
 
 
 def _reserve(
@@ -303,13 +320,24 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             "revision_conflict",
             f"The branch is at revision {branch['rev']}, not {body.base_rev}.",
         )
+    with db.connection() as connection:
+        private_logs = connection.execute(
+            "SELECT COUNT(*) FROM field_logs WHERE blueprint_id=? AND share_scope='private'",
+            (body.blueprint_id,),
+        ).fetchone()[0]
+    if private_logs:
+        raise ApiProblem(
+            422,
+            "private_observation",
+            "This blueprint has a private Field Log observation. Mark a shareable summary before sending a request.",
+        )
 
     spans = _resolve_spans(db, body)
     packet: dict[str, Any] = {
         "blueprint_id": body.blueprint_id,
         "branch_id": body.branch_id,
         "base_rev": body.base_rev,
-        "nodes": branch["graph"]["nodes"],
+        "nodes": _public_nodes(branch["graph"]["nodes"]),
         "spans": spans,
         "args": body.args.model_dump(mode="json"),
     }
@@ -338,6 +366,7 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     _settle(db, body.request_id, charged)
     return {
         "request_id": body.request_id,
+        "branch_id": body.branch_id,
         "base_rev": body.base_rev,
         "origin": origin,
         "payload": payload.model_dump(mode="json"),

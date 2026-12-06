@@ -31,6 +31,15 @@ export type CompareResult = {
   reasons: string[];
 };
 
+export type ScenarioRow = {
+  label: "Low" | "Base" | "High";
+  units: number;
+  leftServed: string;
+  rightServed: string;
+  leftContribution: string;
+  rightContribution: string;
+};
+
 export function sideOf(input: {
   name: string;
   nodes: BoardNode[];
@@ -41,7 +50,6 @@ export function sideOf(input: {
   const result = projection.result;
   const economics = input.nodes.find((node) => node.data.family === "economics");
   const demand = input.nodes.find((node) => node.data.family === "demand");
-  const pool = result?.requested.pools.find((candidate) => candidate.id === "operator");
   return {
     name: input.name,
     nodes: input.nodes,
@@ -50,9 +58,8 @@ export function sideOf(input: {
     projection,
     served: result?.feasible?.units ?? null,
     contributionCents: result?.feasible?.profitCents ?? null,
-    minutesTicks: result?.feasible?.pools.find((candidate) => candidate.id === "operator")?.usedTicks
-      ?? pool?.usedTicks
-      ?? null,
+    minutesTicks:
+      result?.feasible?.pools[0]?.usedTicks ?? result?.requested.pools[0]?.usedTicks ?? null,
     status: result?.requested.status ?? null,
     currency: result?.currency ?? "CAD",
     perspective: economics?.data.perspective ?? "shop",
@@ -141,6 +148,44 @@ export function compareSides(left: CompareSide, right: CompareSide): CompareResu
   ];
 
   return { rows, comparable, reasons };
+}
+
+/**
+ * Three sampled volumes around the saved branch's request. These are scenarios,
+ * not probabilities: the point is to show whether the ranking reverses.
+ */
+export function sensitivity(
+  left: CompareSide,
+  right: CompareSide,
+  requestedUnits: number,
+): ScenarioRow[] {
+  const cases: Array<{ label: ScenarioRow["label"]; units: number }> = [
+    { label: "Low", units: Math.max(0, requestedUnits - 2) },
+    { label: "Base", units: requestedUnits },
+    { label: "High", units: Math.min(10_000, requestedUnits + 2) },
+  ];
+  return cases.map(({ label, units }) => {
+    const leftSide = sideOf({
+      name: left.name,
+      nodes: left.nodes,
+      edges: left.edges,
+      requestedUnits: units,
+    });
+    const rightSide = sideOf({
+      name: right.name,
+      nodes: right.nodes,
+      edges: right.edges,
+      requestedUnits: units,
+    });
+    return {
+      label,
+      units,
+      leftServed: leftSide.served === null ? "unknown" : String(leftSide.served),
+      rightServed: rightSide.served === null ? "unknown" : String(rightSide.served),
+      leftContribution: formatMoney(leftSide.contributionCents, leftSide.currency),
+      rightContribution: formatMoney(rightSide.contributionCents, rightSide.currency),
+    };
+  });
 }
 
 export type { Projection };

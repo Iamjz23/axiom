@@ -55,7 +55,7 @@ test("the first practice loop: six to ten, both routes, predict, print", async (
   await expect(sheet).toContainText("What I found");
   await expect(sheet).toContainText("8 served");
   await expect(sheet).toContainText("CAD 96");
-  await expect(sheet).toContainText("100 spare operator minutes");
+  await expect(sheet).toContainText("100 available operator minutes");
   await expect(sheet).toContainText("Three questions");
   await page.emulateMedia({ media: "screen" });
 });

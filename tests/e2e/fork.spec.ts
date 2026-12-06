@@ -35,6 +35,12 @@ test("a fork can test a five-day pool against a three-day buyer deadline", async
   await expect(page.locator("#compare-warning")).toHaveCount(0);
   await page.getByRole("button", { name: "Close" }).click();
 
+  // The selected child survives a reload; the baseline remains one select away.
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await expect(page.locator(".branchbar")).toContainText("child of baseline");
+  await expect(page.locator("#feasible-units")).toHaveText("0 served");
+
   const baseline = await page.locator("#branch-select option").first().getAttribute("value");
   if (!baseline) throw new Error("no baseline option");
   await page.selectOption("#branch-select", baseline);
