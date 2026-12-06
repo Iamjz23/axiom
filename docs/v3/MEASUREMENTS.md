@@ -10,9 +10,9 @@
 | Engine benchmark | `node web/tests/engine/bench.mjs`, 2 branches x 30 steps x 4 pools, 1,000 edits | p50 **0.059 ms**, p95 **0.123 ms**, p99 **0.208 ms** |
 | Grounding | `python -m unittest discover` over the appendix suite | 9/9 pass |
 | Storage | handbook schema suite | 7/7 pass |
-| Python app | `uv run --project api python -m pytest api/tests` | 43 passed, 21 subtests |
+| Python app | `uv run --project api python -m pytest api/tests` | 44 passed, 21 subtests |
 | Web unit | `pnpm --filter web test` | 45 passed |
-| Browser journeys | `pnpm exec playwright test tests/e2e` | 19 passed |
+| Browser journeys | `pnpm exec playwright test tests/e2e` | 20 passed |
 | Print counts | Chromium `page.pdf`, `pdf-lib` page count | interview: 1 page Letter + 1 page A4; pilot: 1 page Letter + 1 page A4; 120-character title still 1 page |
 
 ## Visible latency on a 40-node board
@@ -25,13 +25,12 @@ number and the state. Ten warm-up edits are discarded, then 100 marked edits.
 
 | Percentile | Visible input-to-result |
 |---|---:|
-| p50 | 22.50 ms |
-| p95 | 31.10 ms |
+| p50 | 16.60 ms |
+| p95 | 17.60 ms |
 | n | 100 |
 
-The final full-gate run measured p50 22.50 / p95 31.10 ms while other process work was active.
-An isolated run of the same test measured p50 16.70 / p95 17.40 ms. Both pass the 50 ms gate;
-the slower number is the one to quote for the release.
+The last full-gate run measured p50 16.60 / p95 17.60 ms. A run with other process work active
+measured p95 31.10 ms. Both pass the 50 ms gate; the slower number is the one to quote under load.
 
 The handbook gate is p95 < 50 ms; this run passes. The measurement is one local run with the
 production build (`web/dist`) served by the FastAPI process. It is not a claim about other

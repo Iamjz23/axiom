@@ -176,6 +176,26 @@ export function SourcesDrawer({ onClose }: { onClose: () => void }) {
               >
                 New version
               </button>
+              <button
+                id="toggle-source-share"
+                type="button"
+                className="button button--quiet"
+                onClick={async () => {
+                  try {
+                    const next =
+                      selected.share_scope === "shareable" ? "private" : "shareable";
+                    const updated = await api.setSourceShare(selected.id, next);
+                    setSelected(updated);
+                    await refreshSources();
+                  } catch (problem) {
+                    setError(
+                      problem instanceof Error ? problem.message : "Could not change the share scope.",
+                    );
+                  }
+                }}
+              >
+                {selected.share_scope === "shareable" ? "Make private" : "Make shareable"}
+              </button>
               {sourceKey && (
                 <span id="versioning-note" className="chip chip--fixture">
                   saving as a new version

@@ -407,10 +407,18 @@ def test_a_private_observation_blocks_a_request(tmp_path: Path) -> None:
         assert connection.execute("SELECT COUNT(*) FROM ai_runs").fetchone()[0] == 0
 
 
-def test_duplicate_request_id_is_refused(tmp_path: Path) -> None:
+def test_duplicate_request_id_replays_the_same_preview(tmp_path: Path) -> None:
     client, created = setup(tmp_path)
     payload = body(created, "Accounting")
     assert client.post("/api/deconstruct", json=payload).status_code == 200
     duplicate = client.post("/api/deconstruct", json=payload)
-    assert duplicate.status_code == 409
-    assert duplicate.json()["code"] == "duplicate_request"
+    assert duplicate.status_code == 200
+    assert duplicate.json()["request_id"] == payload["request_id"]
+    with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
+        assert connection.execute("SELECT COUNT(*) FROM ai_runs").fetchone()[0] == 1
+    conflict = client.post(
+        "/api/deconstruct",
+        json={**payload, "args": {"topic": "service dispatch", "mode": "business"}},
+    )
+    assert conflict.status_code == 409
+    assert conflict.json()["code"] == "request_conflict"

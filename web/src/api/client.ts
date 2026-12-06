@@ -175,6 +175,12 @@ export const api = {
 
   readSource: (sourceId: string) => request<SourceDetail>(`/api/sources/${sourceId}`),
 
+  setSourceShare: (sourceId: string, shareScope: "private" | "shareable") =>
+    request<SourceSummary>(`/api/sources/${sourceId}/share`, {
+      method: "PATCH",
+      body: JSON.stringify({ share_scope: shareScope }),
+    }),
+
   locate: (sourceId: string, input: { start: number; end: number; quote: string }) =>
     request<LocateResult>(`/api/sources/${sourceId}/locate`, {
       method: "POST",

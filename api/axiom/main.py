@@ -17,7 +17,7 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
-from .actions import router as actions_router
+from .actions import PreviewCache, router as actions_router
 from .config import Settings
 from .db import Database
 from .errors import ApiProblem
@@ -51,6 +51,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.state.settings = settings
     app.state.database = database
     app.state.provider = provider or provider_for(settings)
+    app.state.preview_cache = PreviewCache()
 
     @app.middleware("http")
     async def loopback_guard(request: Request, call_next):

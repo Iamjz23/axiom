@@ -16,6 +16,7 @@ export type CompareSide = {
   perspective: string;
   buyerMaxDays: number | null;
   promisedDays: number | null;
+  pools: Array<{ id: string; state: string; used: string; available: string }>;
 };
 
 export type CompareRow = {
@@ -67,6 +68,13 @@ export function sideOf(input: {
       typeof demand?.data.buyerMaxDays === "number" ? demand.data.buyerMaxDays : null,
     promisedDays:
       typeof demand?.data.promisedDays === "number" ? demand.data.promisedDays : null,
+    pools: (result?.requested.pools ?? []).map((pool) => ({
+      id: pool.id,
+      state: pool.state,
+      used: formatMinutes(pool.usedTicks ?? pool.minimumTicks),
+      available:
+        pool.availableSeconds === null ? "unknown" : formatMinutes(pool.availableSeconds * 10_000),
+    })),
   };
 }
 
@@ -143,6 +151,22 @@ export function compareSides(left: CompareSide, right: CompareSide): CompareResu
       label: "Buyer deadline",
       left: left.buyerMaxDays === null ? "unknown" : `${left.buyerMaxDays} days`,
       right: right.buyerMaxDays === null ? "unknown" : `${right.buyerMaxDays} days`,
+      delta: null,
+    },
+    {
+      label: "Pools",
+      left:
+        left.pools.length === 0
+          ? "unknown"
+          : left.pools
+              .map((pool) => `${pool.id}: ${pool.used}/${pool.available} (${pool.state})`)
+              .join(" · "),
+      right:
+        right.pools.length === 0
+          ? "unknown"
+          : right.pools
+              .map((pool) => `${pool.id}: ${pool.used}/${pool.available} (${pool.state})`)
+              .join(" · "),
       delta: null,
     },
   ];

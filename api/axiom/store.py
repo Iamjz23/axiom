@@ -343,6 +343,25 @@ def get_source(db: Database, source_id: str) -> dict:
     return {**_source_meta(row), "text": row["source_text"]}
 
 
+def set_source_share(db: Database, source_id: str, share_scope: str) -> dict:
+    """Permission is withdrawable on an existing immutable version.
+
+    The schema trigger deliberately guards text and identity fields but not
+    share_scope, so this update cannot rewrite the source bytes.
+    """
+    if share_scope not in {"private", "shareable"}:
+        raise ApiProblem(422, "invalid_scope", "Choose private or shareable.")
+    with db.write() as connection:
+        row = connection.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
+        if row is None:
+            raise ApiProblem(404, "not_found", "That source does not exist.")
+        connection.execute(
+            "UPDATE sources SET share_scope=? WHERE id=?", (share_scope, source_id)
+        )
+        updated = connection.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
+    return _source_meta(updated)
+
+
 def list_sources(db: Database, blueprint_id: str) -> dict:
     with db.connection() as connection:
         rows = connection.execute(

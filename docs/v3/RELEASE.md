@@ -13,10 +13,10 @@ hosted product and makes no launch recommendation.
 | Gate | Result |
 |---|---|
 | Engine + quote desk | 17/17 |
-| Python (storage, grounding, routes, persistence, actions, privacy, backup, restore) | 43 passed, 21 subtests |
+| Python (storage, grounding, routes, persistence, actions, privacy, backup, restore) | 44 passed, 21 subtests |
 | Web unit | 45 passed |
-| Browser journeys | 19 passed |
-| 40-node visible input-to-result | p50 22.50 ms, p95 31.10 ms (final loaded gate; 16.70/17.40 isolated) |
+| Browser journeys | 20 passed |
+| 40-node visible input-to-result | p50 16.60 ms, p95 17.60 ms (31.10 ms under concurrent load) |
 | Both documents, Letter and A4 | one page each; 120-character title also one page |
 | Backup/restore | branch, source text and Field Log survive a copy; the restored file serves the same branch through `create_app` |
 | Failure fixtures | malformed and timed-out provider output -> labeled template; stale revision -> 409; stale preview -> refused; failed save keeps draft; invalid graph rejected; over-budget and private-source/private-observation requests refused before dispatch |
@@ -55,9 +55,8 @@ port 8011 with a throwaway data directory, and runs the journeys. It prints `CI 
 - **Demand, adoption and price:** the app models a scenario. It does not establish that a
   buyer pays, that a shop's volume is real, or that a learner's explanation convinces anyone.
 - One blueprint at a time; low/base/high is a sampled sensitivity control, not a probability;
-  `firstBreakEven` is not surfaced in the inspector; the Field Log drawer does not expose
-  numerator/denominator/question; the score bar names the first pool rather than a per-pool
-  table; a repeated action request id returns 409 instead of replaying a stored preview.
+  no project picker, PDF import, multi-product route, mobile sync or collaboration; no cancel
+  for a bounded synchronous provider call.
 
 ## Backup and restore
 

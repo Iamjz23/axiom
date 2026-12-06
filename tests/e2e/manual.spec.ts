@@ -7,6 +7,8 @@ import { openAccounting } from "./open";
  */
 test("the accounting case survives a full manual session and a reload", async ({ page }) => {
   await openAccounting(page);
+  await expect(page.locator("#pool-table")).toContainText("reviewer");
+  await expect(page.locator('[data-pool="reviewer"]')).toContainText("104 / 120 min");
 
   await page.locator("#open-sources").click();
   await page.locator("#source-title").fill("Accounting packet sample");
@@ -21,6 +23,7 @@ test("the accounting case survives a full manual session and a reload", async ({
   await page.locator("#log-observation").fill("A signed schedule arrived after the first check.");
   await page.locator("#log-scope").fill("one rescue");
   await page.locator("#log-role").fill("shop owner");
+  await page.locator("#log-question").fill("q-cutoff");
   await page.locator("#log-node").selectOption("review");
   await page.locator("#log-input").selectOption("activeSeconds");
   await page.locator("#log-value").fill("900");
@@ -51,6 +54,7 @@ test("the accounting case survives a full manual session and a reload", async ({
   await page.locator("#open-fieldlog").click();
   await expect(page.locator("#log-list li")).toHaveCount(1);
   await expect(page.locator("#log-list")).toContainText("shop owner");
+  await expect(page.locator("#log-list")).toContainText("q-cutoff");
   await expect(page.locator("#log-list")).toContainText("2/4");
   await page.getByRole("button", { name: "Close" }).click();
   await page.locator("#open-sources").click();

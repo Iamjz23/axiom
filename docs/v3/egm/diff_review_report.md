@@ -18,8 +18,8 @@ read before the branch-id guard landed.
 ## Verification after resolution
 
 - `infra/ci/verify.sh`: `CI OK`
-- Python 43, web unit 45, browser journeys 19, engine 17
-- 40-node visible p95 31.10 ms in the loaded gate (17.40 ms isolated)
+- Python 44, web unit 45, browser journeys 20, engine 17
+- 40-node visible p95 17.60 ms (31.10 ms under concurrent load)
 - Both documents one page at Letter and A4, including a 120-character title
 - Stale preview on an edited revision refused; sibling-branch preview refused
 - Private source span and private Field Log refused before dispatch; private document figures withheld

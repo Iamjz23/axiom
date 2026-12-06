@@ -1112,6 +1112,32 @@ function ScoreBar({
           Binding: {masked ? "hidden" : binding}
         </span>
       </div>
+      <table className="pool-table" id="pool-table" aria-label="Resource pools">
+        <thead>
+          <tr>
+            <th scope="col">Pool</th>
+            <th scope="col">State</th>
+            <th scope="col">Used / available</th>
+          </tr>
+        </thead>
+        <tbody>
+          {result.requested.pools.map((candidate) => (
+            <tr key={candidate.id} data-pool={candidate.id}>
+              <td>{candidate.id}</td>
+              <td>{masked ? "hidden" : candidate.state}</td>
+              <td>
+                {masked
+                  ? "•••"
+                  : `${formatMinutes(candidate.usedTicks ?? candidate.minimumTicks)} / ${
+                      candidate.availableSeconds === null
+                        ? "unknown"
+                        : formatMinutes(candidate.availableSeconds * 10_000)
+                    } min`}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
       {projection.diagnostics.length > 0 && (
         <ul className="scorebar__diagnostics">
           {projection.diagnostics.map((diagnostic) => (

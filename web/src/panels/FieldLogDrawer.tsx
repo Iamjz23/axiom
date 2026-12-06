@@ -31,6 +31,7 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
   const [sourceId, setSourceId] = useState("");
   const [observedAt, setObservedAt] = useState(new Date().toISOString().slice(0, 10));
   const [role, setRole] = useState("");
+  const [questionId, setQuestionId] = useState("");
   const [sourceType, setSourceType] = useState("operator_report");
   const [scope, setScope] = useState("one timed run");
   const [observation, setObservation] = useState("");
@@ -60,6 +61,7 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
         source_id: sourceId || null,
         observed_at: observedAt,
         contact_role: role.trim() || null,
+        question_id: questionId.trim() || null,
         source_type: sourceType,
         sample_scope: scope,
         observation: observation.trim(),
@@ -109,6 +111,10 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
             <input id="log-role" type="text" value={role} placeholder="shop owner (illustrative)" onChange={(event) => setRole(event.target.value)} />
           </label>
         </div>
+        <label className="mini-field" htmlFor="log-question">
+          <span>Question ID (optional)</span>
+          <input id="log-question" type="text" value={questionId} onChange={(event) => setQuestionId(event.target.value)} />
+        </label>
         <div className="two-up">
           <label className="mini-field" htmlFor="log-node">
             <span>Card</span>
@@ -222,6 +228,7 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
                 {log.input_key ? ` · ${log.input_key}` : ""}
                 {log.value_text ? ` · ${log.value_text} ${log.unit ?? ""}` : ""} · {log.sample_scope}
                 {log.contact_role ? ` · ${log.contact_role}` : ""}
+                {log.question_id ? ` · ${log.question_id}` : ""}
                 {log.numerator !== null && log.denominator !== null
                   ? ` · ${log.numerator}/${log.denominator}`
                   : ""}

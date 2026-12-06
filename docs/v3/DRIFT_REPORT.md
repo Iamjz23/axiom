@@ -59,8 +59,19 @@ gate and a second diff review.
   result. Proven by `tests/e2e/handbook.spec.ts`.
 - **G5 - timeout/malformed-provider fixtures.** A raising provider and a malformed-output
   provider both fall back with no branch write. Proven by `api/tests/test_actions.py`.
-- **G7 - contact role not visible.** The Field Log list renders the contact role, and the
-  manual journey asserts it survives reload. Proven by `tests/e2e/manual.spec.ts`.
+- **G7 - contact role not visible.** The Field Log list renders the contact role, question id and
+  numerator/denominator, and the manual journey asserts they survive reload.
+- **T07/G4 - source permission could not change.** `PATCH /api/sources/{id}/share` withdraws or
+  grants permission without touching the immutable text; the drawer exposes it. Proven by
+  `test_source_permission_can_change_without_touching_text` and the handbook journey.
+- **T13/G4 - action excerpt preview.** A shareable source can be selected in the Preview drawer,
+  its exact 200-code-point excerpt shown before sending, and only then included in the packet.
+  Proven by `tests/e2e/preview.spec.ts`.
+- **T05 - multi-pool display.** The score bar renders a pool table with state and used/available
+  minutes, and Compare adds a Pools row. Proven by `tests/e2e/manual.spec.ts`.
+- **T13 - repeated request id.** A repeated request id with the same fingerprint returns the
+  in-memory preview and does not reserve again; a different fingerprint returns 409. Proven by
+  `test_duplicate_request_id_replays_the_same_preview`.
 - **G3 - latency proof measured frame cadence.** The journey now waits for the rendered
   requested-load text to change and uses a blocked workload; p95 is 17.40 ms. Proven by
   `tests/e2e/latency.spec.ts`.
@@ -71,9 +82,6 @@ gate and a second diff review.
   intentionally blank. This is a release condition, not a software defect.
 - **Hosted provider is not exercised.** The Gemini adapter exists but no key has been used;
   fixture mode is the release contract.
-- **Multi-pool display is a summary.** The score bar names the first pool and lists blocked
-  pools; it does not render a per-pool table.
-- **Repeated action request id returns 409.** It does not replay a stored preview.
 - **One blueprint at a time.** The handbook's personal edition assumes one operator; branch
   selection is supported, a project picker is not.
 - **No cancel for a live provider call.** The app makes one bounded synchronous request; the

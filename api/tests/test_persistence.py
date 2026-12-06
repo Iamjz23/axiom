@@ -360,3 +360,23 @@ def test_restored_database_serves_the_same_branch_through_the_app(tmp_path: Path
     assert state["branch"]["id"] == created["branch_id"]
     assert state["branch"]["rev"] == 0
     assert state["sources"][0]["title"] == "Shareable note"
+
+def test_source_permission_can_change_without_touching_text(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    text = "Buyer approval is required before printing."
+    source = client.post(
+        f"/api/blueprints/{created['blueprint']['id']}/sources",
+        json={"title": "Private note", "text": text},
+    ).json()
+    assert source["share_scope"] == "private"
+    changed = client.patch(
+        f"/api/sources/{source['id']}/share", json={"share_scope": "shareable"}
+    )
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["share_scope"] == "shareable"
+    assert client.get(f"/api/sources/{source['id']}").json()["text"] == text
+    withdrawn = client.patch(
+        f"/api/sources/{source['id']}/share", json={"share_scope": "private"}
+    )
+    assert withdrawn.json()["share_scope"] == "private"

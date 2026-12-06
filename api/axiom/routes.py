@@ -59,6 +59,10 @@ class LocateIn(StrictModel):
     quote: str = Field(min_length=0, max_length=240)
 
 
+class ShareIn(StrictModel):
+    share_scope: Literal["private", "shareable"]
+
+
 class FieldLogIn(StrictModel):
     base_rev: int = Field(ge=0)
     node_id: str = Field(min_length=1, max_length=64)
@@ -178,6 +182,11 @@ def add_source(blueprint_id: str, payload: SourceIn, request: Request) -> dict:
 @router.get("/sources/{source_id}")
 def read_source(source_id: str, request: Request) -> dict:
     return store.get_source(_db(request), source_id)
+
+
+@router.patch("/sources/{source_id}/share")
+def share_source(source_id: str, payload: ShareIn, request: Request) -> dict:
+    return store.set_source_share(_db(request), source_id, payload.share_scope)
 
 
 @router.post("/sources/{source_id}/locate")

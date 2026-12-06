@@ -68,3 +68,24 @@ test("a preview from another branch is refused even at the same revision", async
   await page.locator("#accept-deconstruct").click();
   await expect(page.locator("#action-error")).toContainText("belongs to another branch");
 });
+
+test("only a shareable excerpt is previewed and sent", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-sources").click();
+  await page.locator("#source-title").fill("Context note");
+  await page.locator("#source-text").fill("Buyer approval is required before printing.");
+  await page.locator("#source-share").selectOption("shareable");
+  await page.locator("#save-source").click();
+  await expect(page.locator("#source-list li")).toHaveCount(1);
+  await page.getByRole("button", { name: "Close" }).click();
+
+  await page.locator("#open-ai").click();
+  await page.selectOption("#action-source", { label: "Context note" });
+  await page.locator("#include-context").check();
+  await expect(page.locator("#action-context-preview")).toContainText(
+    "Buyer approval is required",
+  );
+  await page.locator("#run-deconstruct").click();
+  await expect(page.locator("#action-origin")).toHaveText("fixture");
+  await expect(page.locator("#deconstruct-preview")).toContainText("Client");
+});

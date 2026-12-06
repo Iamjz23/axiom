@@ -8,8 +8,8 @@
 ## Now
 
 **M1-M8 closed. M9 (T20-T21) is human-gated and deliberately open.** The machine-verifiable
-release is green: 43 Python tests, 45 web unit tests, 19 browser journeys, 17 engine tests,
-a 40-node visible p95 of 31.10 ms in the final loaded gate (17.40 ms isolated) and one printed
+release is green: 44 Python tests, 45 web unit tests, 20 browser journeys, 17 engine tests,
+a 40-node visible p95 of 17.60 ms in the last gate (31.10 ms under concurrent load) and one printed
 page per document in both paper sizes.
 The EGM drift/review pass closed the gaps found in the first audit (privacy, three practice
 families, lenses, drawer tabs, sensitivity, source versions, save races, print integrity).
@@ -33,12 +33,12 @@ The next step is a real six-hour rehearsal by a person; see `REHEARSAL.md`.
 | Stage | Result |
 |---|---|
 | Node reference engine (`simulate` + quote desk) | **17 passed, 0 failed** |
-| Python (storage, grounding, routes, persistence, actions, privacy, backup, restore) | **43 passed**, 21 subtests passed |
+| Python (storage, grounding, routes, persistence, actions, privacy, backup, restore) | **44 passed**, 21 subtests passed |
 | Web typecheck | clean |
 | Web unit (projection, connections, focus, state, format, compare, mastery, field log, documents) | **45 passed** |
 | Web build | 86 modules, `web/dist` produced |
-| Browser journeys + print proof | **19 passed** |
-| 40-node visible input-to-result | p50 **22.50 ms**, p95 **31.10 ms**, n=100 (final gate; isolated run 16.70/17.40) |
+| Browser journeys + print proof | **20 passed** |
+| 40-node visible input-to-result | p50 **16.60 ms**, p95 **17.60 ms**, n=100 (31.10 ms under concurrent load) |
 | Print counts | interview and pilot: **1 page** Letter and A4 |
 
 Reference benchmark on this laptop: Node 24.15.0, p50 **0.059 ms**, p95 **0.123 ms**,
@@ -81,20 +81,19 @@ p99 **0.208 ms** for two branches x 30 steps x 1,000 edits.
   leaves the selling price unknown.
 - `api/tests/` - storage, grounding, routes, persistence, action contracts, privacy, timeout,
   backup and restore through the app.
-- `tests/e2e/` - eighteen journeys covering T01-T19, keyboard slider, lens/drawer/source
-  version, sensitivity, print integrity and stale preview refusal.
+- `tests/e2e/` - twenty journeys covering T01-T19, keyboard, lens/drawer/source version,
+  sensitivity, print integrity and stale preview refusal.
 - `infra/ci/verify.sh` - self-starts its own server on 8011 with a throwaway data directory.
 
 ## Known limitations at this point
 
 - No hosted model has ever run here; `mode` is `fixture`, and the live adapter is unexercised.
 - M9 needs a real posting and a human answer. It cannot be closed by the agent.
-- The inspector does not yet surface `firstBreakEven`; the engine export exists and is tested.
-- The Field Log API accepts numerator/denominator/question, but the drawer does not expose them.
-- The score bar names the first pool; a multi-pool board reports ties in the binding list but
-  not a per-pool table.
-- A repeated action `request_id` returns 409 rather than replaying the stored preview.
-- One blueprint at a time; no PDF import, multi-product route, mobile sync or collaboration.
+- One blueprint at a time; no project picker, PDF import, multi-product route, mobile sync or
+  collaboration.
+- No cancel for a bounded synchronous provider call; the 30-second timeout is the stop path.
+- A repeated action request id replays the in-memory preview; after a process restart it is a
+  409 because the preview is not persisted.
 
 ## Next action
 

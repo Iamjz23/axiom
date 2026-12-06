@@ -32,6 +32,22 @@ FIXTURE_MICROUSD = 1_000
 _GENERATION_LOCK = threading.Lock()
 
 
+class PreviewCache:
+    """In-memory replay for repeated request ids, scoped to one app instance."""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._items: dict[str, tuple[str, dict[str, Any]]] = {}
+
+    def get(self, request_id: str) -> tuple[str, dict[str, Any]] | None:
+        with self._lock:
+            return self._items.get(request_id)
+
+    def put(self, request_id: str, request_hash: str, response: dict[str, Any]) -> None:
+        with self._lock:
+            self._items[request_id] = (request_hash, response)
+
+
 class SourceSpanIn(StrictModel):
     source_id: str = Field(min_length=1, max_length=64)
     start: int = Field(ge=0)
@@ -343,9 +359,21 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     }
     packet["target"] = _target(packet, body)
 
+    request_hash = _hash(body)
+    cache: PreviewCache = request.app.state.preview_cache
+    cached = cache.get(body.request_id)
+    if cached is not None:
+        if cached[0] != request_hash:
+            raise ApiProblem(
+                409,
+                "request_conflict",
+                "That request id already belongs to a different request.",
+            )
+        return cached[1]
+
     provider = request.app.state.provider
     amount = FIXTURE_MICROUSD if isinstance(provider, FixtureProvider) else settings.request_budget_microusd
-    _reserve(db, body, action, _hash(body), amount, settings.daily_budget_microusd)
+    _reserve(db, body, action, request_hash, amount, settings.daily_budget_microusd)
 
     origin = "fixture" if isinstance(provider, FixtureProvider) else "live"
     warnings: list[str] = []
@@ -364,7 +392,7 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             f"({type(error).__name__})"
         )
     _settle(db, body.request_id, charged)
-    return {
+    response = {
         "request_id": body.request_id,
         "branch_id": body.branch_id,
         "base_rev": body.base_rev,
@@ -372,6 +400,8 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         "payload": payload.model_dump(mode="json"),
         "warnings": warnings,
     }
+    cache.put(body.request_id, request_hash, response)
+    return response
 
 
 @router.post("/deconstruct")

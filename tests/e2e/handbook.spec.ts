@@ -38,6 +38,8 @@ test("lenses, drawer tabs and a new source version stay on one graph", async ({ 
   await page.locator("#save-source").click();
   await expect(page.locator("#source-list li")).toHaveCount(2);
   await expect(page.locator("#source-list")).toContainText("v2");
+  await page.locator("#toggle-source-share").click();
+  await expect(page.locator("#toggle-source-share")).toHaveText("Make private");
   await page.getByRole("button", { name: "Close" }).click();
 });
 

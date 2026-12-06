@@ -853,6 +853,29 @@
   border-top: 1px solid #3a3d39;
 }
 
+.pool-table {
+  grid-column: 1 / -1;
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.72rem;
+  color: #d8d2c4;
+  border-top: 1px solid #3a3d39;
+}
+
+.pool-table th,
+.pool-table td {
+  text-align: left;
+  padding: 0.25rem 1.1rem;
+  border-bottom: 1px solid #3a3d39;
+}
+
+.pool-table thead th {
+  color: #a9a496;
+  font-size: 0.62rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
 .scorebar--error {
   display: block;
   padding: 0.8rem 1.1rem;
