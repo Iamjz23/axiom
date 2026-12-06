@@ -1,7 +1,7 @@
 # AXIOM v3 - release record
 
 **Version:** 3.0.0 · **Branch:** `v3` · **Release date:** 2026-12-05
-**Release commit:** the EGM closure commit (baseline `0ab4a70`); see `git log`
+**Release commit:** `0314aa8` (EGM closure; baseline `0ab4a70`) · see `git log`
 **Shape:** one local service, one operator, loopback only; client served by FastAPI at
 `http://127.0.0.1:8000`; SQLite at `data/axiom.db`.
 
