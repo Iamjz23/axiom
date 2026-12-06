@@ -74,12 +74,34 @@ def _create(client: TestClient, headers: dict[str, str]):
     )
 
 
-def test_a_loopback_origin_on_any_port_can_mutate(tmp_path: Path) -> None:
-    """The CLI accepts any `--port`; the browser's same-origin Origin must pass."""
+def test_the_release_origin_can_mutate_on_any_port(tmp_path: Path) -> None:
+    """A packaged release sends Origin == Host; that must pass on any chosen port."""
     client = make_client(tmp_path)
-    response = _create(client, {"origin": "http://127.0.0.1:8099"})
+    response = _create(
+        client, {"origin": "http://127.0.0.1:8099", "host": "127.0.0.1:8099"}
+    )
     assert response.status_code == 201, response.text
     assert client.get("/api/state").json()["blueprint"]["title"] == "Loopback check"
+
+
+def test_the_documented_dev_origin_can_mutate(tmp_path: Path) -> None:
+    """The Vite proxy origin from handbook 205 stays allowed."""
+    client = make_client(tmp_path)
+    response = _create(
+        client, {"origin": "http://127.0.0.1:5173", "host": "127.0.0.1:8000"}
+    )
+    assert response.status_code == 201, response.text
+
+
+def test_another_loopback_port_is_refused(tmp_path: Path) -> None:
+    """A different local page is a different origin and cannot write."""
+    client = make_client(tmp_path)
+    response = _create(
+        client, {"origin": "http://127.0.0.1:9000", "host": "127.0.0.1:8099"}
+    )
+    assert response.status_code == 403
+    assert response.json()["code"] == "forbidden_origin"
+    assert client.get("/api/state").json()["blueprint"] is None
 
 
 def test_a_foreign_origin_is_refused_before_a_write(tmp_path: Path) -> None:

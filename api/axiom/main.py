@@ -27,20 +27,31 @@ from .routes import router as api_router
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
 LOOPBACK_ORIGINS = {"127.0.0.1", "localhost", "::1"}
+DOCUMENTED_DEV_ORIGINS = {
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+}
 MUTATIONS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
-def _loopback_origin(origin: str) -> bool:
-    """Any port on this machine is the same operator; a foreign origin is not.
+def _allowed_origin(origin: str, host: str) -> bool:
+    """The app's own origin, plus the two documented dev origins (handbook 205).
 
-    The port is deliberately not pinned: the CLI accepts any `--port`, and a
-    browser sends `Origin` on its own same-origin POSTs.
+    A packaged release is served from one origin, so the browser's own Origin
+    equals the Host it connects to; that is allowed on any port. In development
+    the Vite origin posts to the API, so the two documented origins stay
+    allowed. Any other page on this machine is a different origin and is
+    refused, which is the CSRF boundary the strict list was protecting.
     """
     try:
         parsed = urlsplit(origin)
     except ValueError:
         return False
-    return parsed.scheme in {"http", "https"} and parsed.hostname in LOOPBACK_ORIGINS
+    if parsed.scheme not in {"http", "https"} or parsed.hostname not in LOOPBACK_ORIGINS:
+        return False
+    if origin.rstrip("/") in DOCUMENTED_DEV_ORIGINS:
+        return True
+    return parsed.netloc.lower() == host.lower()
 
 
 def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
@@ -70,7 +81,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
                     content={"code": "forbidden_host", "message": "This app serves loopback only."},
                 )
             origin = request.headers.get("origin")
-            if origin and not _loopback_origin(origin):
+            if origin and not _allowed_origin(origin, request.headers.get("host") or ""):
                 return JSONResponse(
                     status_code=403,
                     content={"code": "forbidden_origin", "message": "Unexpected origin for a mutation."},
