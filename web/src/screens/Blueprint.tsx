@@ -4,7 +4,7 @@ import { edgeLabel } from "../domain/connections";
 import { buildDocument, factsFrom, type DocumentKind, type DocumentView } from "../domain/documents";
 import { formatMinutes, formatMoney, statusLabel } from "../domain/format";
 import { FAMILIES, capacityInputs, makeItem, masteryOf } from "../domain/mastery";
-import { projectGraph, type Projection } from "../domain/project";
+import { capacityKey, projectGraph, type Projection } from "../domain/project";
 import { firstBreakEven } from "../engine/simulate.mjs";
 import type { SeedKind } from "../domain/seeds";
 import type { BoardEdge, BoardNode, CardData, GateState, Relation } from "../domain/types";
@@ -589,7 +589,9 @@ export function BlueprintScreen() {
       {drawer === "sources" && <SourcesDrawer onClose={() => setDrawer(null)} />}
       {drawer === "fieldlog" && <FieldLogDrawer onClose={() => setDrawer(null)} />}
       {compareOpen && <ComparePanel onClose={() => setCompareOpen(false)} />}
-      {drillOpen && <DrillPanel onClose={() => setDrillOpen(false)} />}
+      {drillOpen && (
+        <DrillPanel onClose={() => setDrillOpen(false)} projection={projection} />
+      )}
       {exportOpen && (
         <ExportPanel
           kind={docKind}
@@ -724,8 +726,13 @@ function Inspector({
     .filter((edge) => edge.relation === "attaches_evidence" && edge.target === node.id)
     .map((edge) => nodes.find((candidate) => candidate.id === edge.source))
     .filter((candidate): candidate is BoardNode => Boolean(candidate));
-  const practiceInputs = capacityInputs(nodes, requestedUnits);
   const projection = projectGraph(nodes, edges, requestedUnits);
+  const practiceProcess = nodes.find((candidate) => candidate.data.family === "process");
+  const practiceInputs = capacityInputs(
+    nodes,
+    requestedUnits,
+    capacityKey(projection.scenario, practiceProcess?.data.resourceId ?? ""),
+  );
   const breakEven = projection.scenario ? firstBreakEven(projection.scenario) : null;
   const masteryRows = practiceInputs
     ? FAMILIES.map((family) => {

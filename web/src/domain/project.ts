@@ -188,3 +188,34 @@ export function projectGraph(
 export function poolFor(result: Simulation | null, resourceId: string) {
   return result?.requested.pools.find((pool) => pool.id === resourceId) ?? null;
 }
+
+/**
+ * The keyed capacity answer for the practice item: the most whole orders the
+ * current scenario can serve as it stands, and with one extra operator shift
+ * (+120 minutes on the process's pool). It asks the engine, so a batch setup
+ * or a rework rate cannot drift the practice key away from the canvas.
+ */
+export function capacityKey(
+  scenario: Scenario | null,
+  resourceId: string,
+): { now: number | null; transfer: number | null } {
+  if (!scenario) return { now: null, transfer: null };
+  const horizon = 10_000;
+  try {
+    const now =
+      simulate({ ...scenario, requestedUnits: horizon }).feasible?.units ?? null;
+    const transfer =
+      simulate({
+        ...scenario,
+        requestedUnits: horizon,
+        resources: scenario.resources.map((resource) =>
+          resource.id === resourceId && typeof resource.availableSeconds === "number"
+            ? { ...resource, availableSeconds: resource.availableSeconds + 7_200 }
+            : resource,
+        ),
+      }).feasible?.units ?? null;
+    return { now, transfer };
+  } catch {
+    return { now: null, transfer: null };
+  }
+}

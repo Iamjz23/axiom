@@ -61,3 +61,43 @@ def test_built_client_is_mounted_at_root_after_the_api(tmp_path: Path) -> None:
     page = client.get("/")
     assert page.status_code == 200
     assert "built" in page.text
+
+
+EMPTY_GRAPH = {"schema_version": 1, "nodes": [], "edges": []}
+
+
+def _create(client: TestClient, headers: dict[str, str]):
+    return client.post(
+        "/api/blueprints",
+        headers=headers,
+        json={"title": "Loopback check", "mode": "business", "graph": EMPTY_GRAPH},
+    )
+
+
+def test_a_loopback_origin_on_any_port_can_mutate(tmp_path: Path) -> None:
+    """The CLI accepts any `--port`; the browser's same-origin Origin must pass."""
+    client = make_client(tmp_path)
+    response = _create(client, {"origin": "http://127.0.0.1:8099"})
+    assert response.status_code == 201, response.text
+    assert client.get("/api/state").json()["blueprint"]["title"] == "Loopback check"
+
+
+def test_a_foreign_origin_is_refused_before_a_write(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    response = _create(client, {"origin": "http://evil.example"})
+    assert response.status_code == 403
+    assert response.json()["code"] == "forbidden_origin"
+    assert client.get("/api/state").json()["blueprint"] is None
+
+
+def test_a_loopback_host_with_a_foreign_scheme_is_refused(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    response = _create(client, {"origin": "file://127.0.0.1"})
+    assert response.status_code == 403
+
+
+def test_a_foreign_host_is_refused(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    response = _create(client, {"host": "evil.example"})
+    assert response.status_code == 403
+    assert response.json()["code"] == "forbidden_host"

@@ -54,3 +54,33 @@ test("three families and two phases gate mastery", async ({ page }) => {
   await expect(page.locator("#drill-mastery")).toContainText("no unaided 2/2");
   await expect(page.locator("#drill-mastery")).not.toContainText("Mastered");
 });
+
+/**
+ * T09: the key is the engine's answer. On the pooled route the batch setup is
+ * part of the arithmetic, so 12 cannot fit and must not score.
+ */
+test("the packed-batch practice key matches the engine's own capacity", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#route-pooled").click();
+
+  const slider = page.locator("#orders-slider");
+  await slider.focus();
+  for (let step = 0; step < 4; step += 1) await slider.press("ArrowRight");
+  await expect(page.locator("#feasible-units")).toHaveText("10 served");
+
+  await page.locator("#open-drill").click();
+  await expect(page.locator("#drill-question")).toContainText(
+    "16 setup minutes per 10-order batch",
+  );
+
+  // 100 available / 8 minutes per order = 12, which the batch setup makes impossible.
+  await page.locator("#drill-answer-a").fill("12");
+  await page.locator("#drill-answer-b").fill("operator");
+  await page.locator("#drill-submit").click();
+  await expect(page.locator("#drill-result")).toHaveText("1 / 2");
+
+  // The engine's answer is ten whole orders.
+  await page.locator("#drill-answer-a").fill("10");
+  await page.locator("#drill-submit").click();
+  await expect(page.locator("#drill-result")).toHaveText("2 / 2");
+});

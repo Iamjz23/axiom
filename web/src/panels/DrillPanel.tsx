@@ -9,15 +9,23 @@ import {
   type DrillFamily,
   type DrillPhase,
 } from "../domain/mastery";
+import { capacityKey, type Projection } from "../domain/project";
 import { useBlueprint } from "../state/blueprint";
 
 /**
  * T09/T16: local keyed practice across three decision families. The answer key
  * never leaves the client; mastery needs two distinct unaided 2/2 attempts
  * across both phases for the selected family, and a changed input invalidates
- * the old fingerprint.
+ * the old fingerprint. The capacity key is the engine's own answer, so the
+ * practice item cannot disagree with the canvas about setup or batch cost.
  */
-export function DrillPanel({ onClose }: { onClose: () => void }) {
+export function DrillPanel({
+  onClose,
+  projection,
+}: {
+  onClose: () => void;
+  projection: Projection;
+}) {
   const nodes = useBlueprint((state) => state.nodes);
   const requestedUnits = useBlueprint((state) => state.requestedUnits);
   const drills = useBlueprint((state) => state.drills);
@@ -34,7 +42,12 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
   const [leadIn, setLeadIn] = useState<string | null>(null);
   const [framingOrigin, setFramingOrigin] = useState<string | null>(null);
 
-  const inputs = capacityInputs(nodes, requestedUnits);
+  const process = nodes.find((node) => node.data.family === "process");
+  const inputs = capacityInputs(
+    nodes,
+    requestedUnits,
+    capacityKey(projection.scenario, process?.data.resourceId ?? ""),
+  );
   const item = inputs ? makeItem(inputs, phase, family) : null;
 
   if (!inputs || !item) {

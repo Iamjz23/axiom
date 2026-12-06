@@ -1,4 +1,4 @@
-﻿# AXIOM v3 - status
+# AXIOM v3 - status
 
 **Updated:** 2026-12-05 (phase 8 + EGM gap-closure pass)
 **Branch:** `v3` (v2 preserved at tag `v2-final`, commit `740c744`)
@@ -8,11 +8,14 @@
 ## Now
 
 **M1-M8 closed. M9 (T20-T21) is human-gated and deliberately open.** The machine-verifiable
-release is green: 44 Python tests, 46 web unit tests, 22 browser journeys, 17 engine tests,
-a 40-node visible p95 of 17.30 ms in the last gate (31.20 ms under concurrent load) and one printed
+release is green: 48 Python tests, 48 web unit tests, 23 browser journeys, 17 engine tests,
+a 40-node visible p95 of 17.60 ms in the last gate (31.20 ms under concurrent load) and one printed
 page per document in both paper sizes.
 The EGM drift/review pass closed the gaps found in the first audit (privacy, three practice
 families, lenses, drawer tabs, sensitivity, source versions, save races, print integrity).
+An independent check then found and fixed two defects outside the suite's reach — the practice
+key disagreed with the engine on batch routes, and writes failed on any port outside a
+hard-coded list; see `FIX_PASS.md`.
 The next step is a real six-hour rehearsal by a person; see `REHEARSAL.md`.
 
 ## Environment (measured, not assumed)
@@ -33,12 +36,12 @@ The next step is a real six-hour rehearsal by a person; see `REHEARSAL.md`.
 | Stage | Result |
 |---|---|
 | Node reference engine (`simulate` + quote desk) | **17 passed, 0 failed** |
-| Python (storage, grounding, routes, persistence, actions, privacy, backup, restore) | **44 passed**, 21 subtests passed |
+| Python (storage, grounding, routes, persistence, actions, privacy, backup, restore) | **48 passed**, 21 subtests passed |
 | Web typecheck | clean |
-| Web unit (projection, connections, focus, state, format, compare, mastery, field log, documents) | **46 passed** |
+| Web unit (projection, connections, focus, state, format, compare, mastery, field log, documents) | **48 passed** |
 | Web build | 86 modules, `web/dist` produced |
-| Browser journeys + print proof | **22 passed** |
-| 40-node visible input-to-result | p50 **16.70 ms**, p95 **17.30 ms**, n=100 (31.20 ms under concurrent load) |
+| Browser journeys + print proof | **23 passed** |
+| 40-node visible input-to-result | p50 **16.60 ms**, p95 **17.60 ms**, n=100 (31.20 ms under concurrent load) |
 | Print counts | interview and pilot: **1 page** Letter and A4 |
 
 Reference benchmark on this laptop: Node 24.15.0, p50 **0.059 ms**, p95 **0.123 ms**,

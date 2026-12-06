@@ -35,8 +35,10 @@ test("the accounting case survives a full manual session and a reload", async ({
   await page.getByRole("button", { name: "Close" }).click();
 
   await page.locator("#open-drill").click();
-  await expect(page.locator("#drill-question")).toContainText("8 operator minutes per order");
-  await page.locator("#drill-answer-a").fill("15");
+  // Two steps share the reviewer pool (8 + 18 minutes), so 120 minutes serve 4.
+  await expect(page.locator("#drill-question")).toContainText("current route's timings");
+  await expect(page.locator("#drill-question")).toContainText("120 available minutes");
+  await page.locator("#drill-answer-a").fill("4");
   await page.locator("#drill-answer-b").fill("reviewer");
   await page.locator("#drill-submit").click();
   await expect(page.locator("#drill-result")).toHaveText("2 / 2");

@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { capacityInputs, makeItem, masteryOf, scoreItem } from "../../src/domain/mastery";
+import { capacityKey } from "../../src/domain/project";
+import { printShop } from "../../src/engine/fixtures.mjs";
+
+// What the engine says the seed route can serve now and with +120 minutes.
+const keys = { now: 8, transfer: 18 };
 
 const nodes = [
   {
@@ -34,7 +39,7 @@ const nodes = [
   },
 ];
 
-const inputs = capacityInputs(nodes, 10)!;
+const inputs = capacityInputs(nodes, 10, keys)!;
 
 describe("three keyed practice families", () => {
   it("computes capacity from frozen inputs in both phases", () => {
@@ -64,6 +69,7 @@ describe("three keyed practice families", () => {
           : node,
       ),
       10,
+      keys,
     )!;
     const item = makeItem(missing, "mechanism", "missing_input")!;
     expect(item.expectedA).toBe("buyer maximum days");
@@ -81,7 +87,7 @@ describe("three keyed practice families", () => {
           ? { ...node, data: { ...node.data, resourceId: "reviewer" } }
           : node,
     );
-    const reviewer = capacityInputs(reviewerNodes, 10)!;
+    const reviewer = capacityInputs(reviewerNodes, 10, keys)!;
     const item = makeItem(reviewer, "mechanism", "capacity_and_bottleneck")!;
     expect(item.expectedB).toBe("reviewer");
     expect(scoreItem(item, "8", "reviewer").score).toBe(2);
@@ -96,6 +102,7 @@ describe("three keyed practice families", () => {
           : node,
       ),
       10,
+      keys,
     )!;
     const item = makeItem(complete, "mechanism", "missing_input")!;
     expect(item.expectedA).toBe("none");
@@ -139,8 +146,36 @@ describe("three keyed practice families", () => {
           : node,
       ),
       10,
+      keys,
     )!;
     expect(makeItem(unknown, "mechanism", "capacity_and_bottleneck")).toBeNull();
     expect(makeItem(unknown, "mechanism", "missing_input")).not.toBeNull();
+  });
+
+  it("keys the packed-batch route from the engine, not per-order minutes alone", () => {
+    const pooled = nodes.map((node) =>
+      node.id === "print"
+        ? {
+            ...node,
+            data: { ...node.data, activeSeconds: 480, setupSeconds: 960, batchSize: 10 },
+          }
+        : node,
+    );
+    // The naive per-order arithmetic would key 12; the engine serves 10.
+    const engine = capacityKey(printShop("pooled", 100), "operator");
+    expect(engine).toEqual({ now: 10, transfer: 21 });
+    const item = makeItem(
+      capacityInputs(pooled, 10, engine)!,
+      "mechanism",
+      "capacity_and_bottleneck",
+    )!;
+    expect(item.expectedA).toBe("10");
+    expect(item.question).toContain("16 setup minutes per 10-order batch");
+    const transfer = makeItem(
+      capacityInputs(pooled, 10, engine)!,
+      "transfer",
+      "capacity_and_bottleneck",
+    )!;
+    expect(transfer.expectedA).toBe("21");
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { projectGraph } from "../../src/domain/project";
+import { capacityKey, projectGraph } from "../../src/domain/project";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 import { ROUTE_PRESETS } from "../../src/state/blueprint";
 
@@ -166,5 +166,16 @@ describe("graph projection into the reference engine", () => {
     const projection = projectGraph(nodes, seedEdges, 10);
     expect(projection.result).toBeNull();
     expect(projection.diagnostics.some((item) => item.code === "unassigned_pool")).toBe(true);
+  });
+
+  it("keys practice capacity from the engine on both routes", () => {
+    // Individual: 12 min/order against 100 min, then 220 min.
+    expect(capacityKey(run(6).scenario, "operator")).toEqual({ now: 8, transfer: 18 });
+    // Pooled: a 10-order batch paid 16 setup minutes each, so 12 orders cannot fit.
+    expect(capacityKey(run(6, "pooled").scenario, "operator")).toEqual({
+      now: 10,
+      transfer: 21,
+    });
+    expect(capacityKey(null, "operator")).toEqual({ now: null, transfer: null });
   });
 });

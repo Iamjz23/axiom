@@ -7,11 +7,20 @@ export type DrillFamily =
   | "accountable_handoff"
   | "missing_input";
 
+export type CapacityKey = { now: number | null; transfer: number | null };
+
 export type DrillInputs = {
   nodeId: string;
   resourceId: string;
   perOrderMinutes: number | null;
   availableMinutes: number | null;
+  setupMinutes: number | null;
+  batchSize: number;
+  /** More than one process means no single "minutes per order" figure is honest. */
+  processCount: number;
+  /** The engine's own answer: most whole orders that fit now and with +120 min. */
+  maxUnits: number | null;
+  maxUnitsTransfer: number | null;
   requestedUnits: number;
   approver: string;
   artifact: string;
@@ -61,6 +70,7 @@ function firstMissingField(
 export function capacityInputs(
   nodes: BoardNode[],
   requestedUnits: number,
+  capacity: CapacityKey,
 ): DrillInputs | null {
   const process = nodes.find((node) => node.data.family === "process");
   const pools = nodes.filter((node) => node.data.family === "constraint");
@@ -82,6 +92,15 @@ export function capacityInputs(
       typeof availableSeconds === "number" && availableSeconds > 0
         ? availableSeconds / 60
         : null,
+    setupMinutes:
+      typeof process.data.setupSeconds === "number" ? process.data.setupSeconds / 60 : null,
+    batchSize:
+      typeof process.data.batchSize === "number" && process.data.batchSize > 0
+        ? process.data.batchSize
+        : 1,
+    processCount: nodes.filter((node) => node.data.family === "process").length,
+    maxUnits: capacity.now,
+    maxUnitsTransfer: capacity.transfer,
     requestedUnits,
     approver: process.data.owner || process.data.actor || "unassigned",
     artifact: process.data.artifactOut || "the accepted artifact",
@@ -99,7 +118,7 @@ export function makeItem(
   phase: DrillPhase,
   family: DrillFamily = "capacity_and_bottleneck",
 ): DrillItem | null {
-  const fingerprint = [
+  const fingerprintParts = [
     family,
     inputs.perOrderMinutes ?? "?",
     inputs.availableMinutes ?? "?",
@@ -109,22 +128,45 @@ export function makeItem(
     inputs.missingField,
     inputs.nodeId,
     inputs.resourceId,
-  ].join("|");
+  ];
+  // The capacity key is the engine's answer, so it depends on the whole route.
+  // Only the capacity family must reopen when that answer changes; a handoff or
+  // missing-input pass stays valid when a setup time moves.
+  if (family === "capacity_and_bottleneck") {
+    fingerprintParts.push(
+      `units:${inputs.maxUnits ?? "?"}`,
+      `transfer:${inputs.maxUnitsTransfer ?? "?"}`,
+      `setup:${inputs.setupMinutes ?? "?"}`,
+      `batch:${inputs.batchSize}`,
+    );
+  }
+  const fingerprint = fingerprintParts.join("|");
 
   if (family === "capacity_and_bottleneck") {
     if (inputs.perOrderMinutes === null || inputs.availableMinutes === null) return null;
     const available = phase === "transfer" ? inputs.availableMinutes + 120 : inputs.availableMinutes;
-    const units = Math.floor(available / inputs.perOrderMinutes);
+    const units = phase === "transfer" ? inputs.maxUnitsTransfer : inputs.maxUnits;
+    if (units === null) return null;
+    const shape =
+      inputs.batchSize > 1 || (inputs.setupMinutes !== null && inputs.setupMinutes > 0)
+        ? `, ${inputs.setupMinutes ?? "unknown"} setup minutes per ${inputs.batchSize}-order batch`
+        : "";
+    // A route with several steps has no single per-order time; ask about the
+    // route itself rather than print arithmetic that ignores the other steps.
+    const basis =
+      inputs.processCount > 1
+        ? "With the current route's timings"
+        : `At ${inputs.perOrderMinutes} operator minutes per order${shape}`;
     return {
       family,
       phase,
       nodeId: inputs.nodeId,
-      variantId: `cap-${phase}-${inputs.perOrderMinutes}-${available}-${inputs.requestedUnits}`,
+      variantId: `cap-${phase}-${inputs.perOrderMinutes}-${available}-${inputs.requestedUnits}-${units}`,
       fingerprint,
       question:
         phase === "transfer"
-          ? `A second operator frees 120 more minutes this week. At ${inputs.perOrderMinutes} minutes per order and ${available} available minutes, how many whole orders fit, and which pool binds?`
-          : `At ${inputs.perOrderMinutes} operator minutes per order and ${available} available minutes this week, how many whole orders fit, and which pool binds?`,
+          ? `A second operator frees 120 more minutes this week. ${basis} and ${available} available minutes, how many whole orders fit, and which pool binds?`
+          : `${basis} and ${available} available minutes this week, how many whole orders fit, and which pool binds?`,
       context: `Requested: ${inputs.requestedUnits} orders. Capacity and time are the only inputs; price is not part of this item.`,
       labelA: "Whole orders",
       labelB: "Binding resource",

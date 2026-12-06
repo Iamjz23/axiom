@@ -11,6 +11,7 @@ That is the whole access model for this release: one operator, one laptop.
 from __future__ import annotations
 
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
@@ -25,15 +26,21 @@ from .llm import provider_for
 from .routes import router as api_router
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
-ALLOWED_ORIGINS = {
-    "http://127.0.0.1:5173",
-    "http://localhost:5173",
-    "http://127.0.0.1:8000",
-    "http://localhost:8000",
-    "http://127.0.0.1:8011",
-    "http://localhost:8011",
-}
+LOOPBACK_ORIGINS = {"127.0.0.1", "localhost", "::1"}
 MUTATIONS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _loopback_origin(origin: str) -> bool:
+    """Any port on this machine is the same operator; a foreign origin is not.
+
+    The port is deliberately not pinned: the CLI accepts any `--port`, and a
+    browser sends `Origin` on its own same-origin POSTs.
+    """
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return False
+    return parsed.scheme in {"http", "https"} and parsed.hostname in LOOPBACK_ORIGINS
 
 
 def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
@@ -63,7 +70,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
                     content={"code": "forbidden_host", "message": "This app serves loopback only."},
                 )
             origin = request.headers.get("origin")
-            if origin and origin not in ALLOWED_ORIGINS:
+            if origin and not _loopback_origin(origin):
                 return JSONResponse(
                     status_code=403,
                     content={"code": "forbidden_origin", "message": "Unexpected origin for a mutation."},
