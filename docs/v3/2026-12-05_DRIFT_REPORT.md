@@ -1,4 +1,4 @@
-# 2026-12-05 - AXIOM v3 drift report
+﻿# 2026-12-05 - AXIOM v3 drift report
 
 Method: six fresh-context Goldfish lanes audited the handbook against the tree at `v3`/`32ca716`
 (code read, tests opened, claims checked), then three fresh Goldfish reviewers certified the
@@ -339,3 +339,17 @@ question (D03/D45), and the printed deliverable lacks the book's required conten
   evidence); M9 not run (accepted).
 - Sequencing (handbook 1007-1016, T21): the next change on the product should be earned by the
   six-hour rehearsal, not by a fix sprint. The release blockers above are the exception.
+
+**Post-audit resolution (v3 tranches, 2026-12-06).** Every machine-verifiable finding above was
+closed after this snapshot: T14 hydration; the five-action packet/schema/privacy/budget/target
+boundary; evidence anchors, review context and contradiction reopen; the document stamp,
+contents, currency, pilot offer and money split; the opportunity contract, readiness, sibling
+forks and dominance; undo, pool diagnostics, gate provenance, the resource-wire authority and
+labelled context wires; discriminated card variants and per-field units/claim references; the
+drill fingerprint and the decision driver; the assist-with-review preset; save/fork settlement;
+the print proof with private evidence; and the display nits (separate layouts, family-based
+route toggle, recents order, precision rejection, aria-live announcement, Battle Card fallback
+priority, start scripts). Gates: G1-G9 PASS, G10 unproven (human). Milestones: M1-M8 closed,
+M9 not run. Accepted/open by design: D68 (M9), the hosted provider and other-hardware
+measurement. D07's render scan is allowed by handbook 911 and the mounted-Inspector path
+measures p95 17.50 ms. The final gate is `CI OK` with 65 Python, 65 web unit and 31 journeys.

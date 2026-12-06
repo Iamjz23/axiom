@@ -58,6 +58,28 @@ let saveEpoch = 0;
 /** Resolves flushSave as soon as the current write lands, however long it takes. */
 let saveWaiters: Array<() => void> = [];
 
+const RECENTS_KEY = "axiom:recents";
+
+function readRecents(): Record<string, number> {
+  if (typeof localStorage === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(RECENTS_KEY) ?? "{}") as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+
+function rememberProject(id: string | null | undefined): void {
+  if (!id || typeof localStorage === "undefined") return;
+  try {
+    const recents = readRecents();
+    recents[id] = Date.now();
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(recents));
+  } catch {
+    // Local storage is optional; the API order remains the fallback.
+  }
+}
+
 function clearSaveTimer() {
   if (saveTimer) {
     clearTimeout(saveTimer);
@@ -188,6 +210,11 @@ type BlueprintState = {
   undo: () => void;
   redo: () => void;
   applyHydration: (hydration: Hydration) => void;
+  applyGraph: (graph: {
+    nodes: BoardNode[];
+    edges: BoardEdge[];
+    nextNodeNumber: number;
+  }) => void;
   addEvidence: (input: {
     title: string;
     quote: string;
@@ -278,6 +305,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         return;
       }
       let branch = state.branch;
+      rememberProject(state.blueprint.id);
       const storageKey = `axiom:branch:${state.blueprint.id}`;
       const stored =
         typeof localStorage !== "undefined" ? localStorage.getItem(storageKey) : null;
@@ -336,6 +364,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         graph: payload,
       });
       lastSaved = JSON.stringify(payload);
+      rememberProject(created.blueprint.id);
       clearSaveTimer();
       saveEpoch += 1;
       if (typeof localStorage !== "undefined") {
@@ -372,6 +401,28 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         saveError: null,
       });
       void get().refreshProjects();
+      if (kind === "accounting") {
+        // Handbook 723: three short synthetic source texts the learner can
+        // select, so the rescue case does not have to be retyped.
+        const synthetic = [
+          "Of four packets, two were complete on first pass and three were accepted by cutoff.",
+          "The reviewer checks job specifications before releasing a packet to the client.",
+          "A signed schedule arrived after the first check; the packet waited for it.",
+        ];
+        for (const [index, text] of synthetic.entries()) {
+          try {
+            await api.addSource(created.blueprint.id, {
+              title: `Synthetic packet note ${index + 1}`,
+              text,
+              source_type: "synthetic",
+              share_scope: "shareable",
+            });
+          } catch {
+            // The seed remains usable even if a test environment blocks writes.
+          }
+        }
+        await get().refreshSources();
+      }
     } catch (error) {
       set({ saveState: "error", saveError: message(error) });
     }
@@ -380,7 +431,12 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   refreshProjects: async () => {
     try {
       const response = await api.listBlueprints();
-      set({ projects: response.items });
+      const recents = readRecents();
+      set({
+        projects: [...response.items].sort(
+          (left, right) => (recents[right.id] ?? 0) - (recents[left.id] ?? 0),
+        ),
+      });
     } catch {
       // A project list failure must not block the working blueprint.
     }
@@ -413,6 +469,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       saveEpoch += 1;
       if (typeof localStorage !== "undefined") {
         localStorage.setItem("axiom:blueprint", id);
+        rememberProject(id);
         localStorage.setItem(`axiom:branch:${id}`, branch.id);
       }
       set({
@@ -770,18 +827,23 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
 
   setRoute: (route) => {
     get().record();
-    set((state) => ({
-      route,
-      nodes: state.nodes.map((node) => {
-        if (node.id === "demand") {
-          return { ...node, data: { ...node.data, promisedDays: ROUTE_PROMISE[route] } };
-        }
-        if (node.id === "print") {
-          return { ...node, data: { ...node.data, ...ROUTE_PRESETS[route] } };
-        }
-        return node;
-      }),
-    }));
+    set((state) => {
+      // By family, not by the seed's literal ids: a renamed or hydrated card
+      // must still be the route the toggle changes.
+      const firstProcess = state.nodes.find((node) => node.data.family === "process");
+      return {
+        route,
+        nodes: state.nodes.map((node) => {
+          if (node.data.family === "demand") {
+            return { ...node, data: { ...node.data, promisedDays: ROUTE_PROMISE[route] } };
+          }
+          if (firstProcess && node.id === firstProcess.id) {
+            return { ...node, data: { ...node.data, ...ROUTE_PRESETS[route] } };
+          }
+          return node;
+        }),
+      };
+    });
     get().touch();
   },
 
@@ -898,6 +960,18 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       nextNodeNumber: hydration.nextNodeNumber,
       selectedId:
         hydration.nodes.find((node) => node.data.family === "process")?.id ?? null,
+      connectError: null,
+    });
+    get().touch();
+  },
+
+  applyGraph: (graph) => {
+    get().record();
+    set({
+      nodes: graph.nodes,
+      edges: graph.edges,
+      nextNodeNumber: graph.nextNodeNumber,
+      selectedId: null,
       connectError: null,
     });
     get().touch();

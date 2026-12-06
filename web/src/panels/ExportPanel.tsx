@@ -41,6 +41,30 @@ export function ExportPanel({
   } | null>(null);
   const [suggestionError, setSuggestionError] = useState<string | null>(null);
 
+  const localSelection = () => {
+    const nodes = useBlueprint.getState().nodes;
+    const rank: Record<string, number> = {
+      supported: 0,
+      assumed: 1,
+      unresolved: 2,
+      contradicted: 3,
+    };
+    const claims = nodes
+      .filter((node) => node.data.family === "evidence")
+      .sort(
+        (left, right) =>
+          (rank[left.data.review ?? "assumed"] ?? 1) -
+          (rank[right.data.review ?? "assumed"] ?? 1),
+      )
+      .map((node) => node.data.title)
+      .slice(0, 4);
+    const questions = nodes
+      .filter((node) => node.data.family === "action")
+      .map((node) => node.data.title)
+      .slice(0, 3);
+    onSelection({ claims, questions });
+  };
+
   const suggest = async () => {
     setSuggestionError(null);
     try {
@@ -80,7 +104,8 @@ export function ExportPanel({
       });
     } catch (problem) {
       setSuggestion(null);
-      onSelection(null);
+      // Deterministic local priority: supported, assumed, unresolved, then contradicted.
+      localSelection();
       setSuggestionError(
         problem instanceof Error ? problem.message : "Falling back to the local order.",
       );

@@ -40,16 +40,16 @@ and any launch recommendation.
 | T21 | M9 | 4.0 | Reserve | earliest failing gate fixed and re-run; release record written | human-gated |
 
 **2026-12-05 handbook audit, closed 2026-12-06.** The independent EGM audit re-checked every
-Done-when and every addition the handbook assigns to an existing ticket. The v3 tranches then
-closed the machine-verifiable findings: Deconstruct hydration, the five-action boundary,
-evidence anchors and reopen, the document contract and pilot offer, the opportunity contract
-and dominance, undo, pool diagnostics, gate provenance, the resource wire, save/fork
-robustness, the print proof with private evidence, and the board/compare contract (labelled
-context wires, node/field diff, cohort, perspective, branch fields and per-input provenance).
-All eight machine-verifiable milestones are closed; **M9 is human-gated**. Remaining depth
-items are recorded in `2026-12-05_DRIFT_REPORT.md` (per-field units/claim references,
-discriminated card variants, the unresolved-input driver, the assist preset, G8 cash fields,
-and display nits) and are not ticket Done-whens.
+Done-when and every addition the handbook assigns to an existing ticket. The v3 tranches closed
+every machine-verifiable finding: Deconstruct hydration, the five-action boundary, evidence
+anchors and reopen, the document contract and pilot offer, the opportunity contract and
+dominance, undo, pool diagnostics, gate provenance, the resource wire, save/fork robustness,
+the print proof with private evidence, the board/compare contract, discriminated card variants,
+per-field metadata, the drill fingerprint, the decision driver, the money split, the
+assist-with-review preset and the display nits. All eight machine-verifiable milestones are
+closed; **M9 is human-gated**. The only open items are the human rehearsal, the hosted provider
+(no key) and other-hardware measurement; the accepted record is
+`2026-12-05_DRIFT_REPORT.md`.
 
 ## Per-ticket acceptance
 

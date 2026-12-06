@@ -102,6 +102,11 @@ test("a 40-node board keeps the visible result under 50 ms at p95", async ({ pag
   await expect(page.locator(".react-flow__node")).toHaveCount(40);
   await expect(page.locator("#requested-load")).toContainText("74 of 100 min");
 
+  // The economics Inspector runs the break-even scan and the capacity key on
+  // every store change; keep it mounted so the visible path includes them.
+  await page.locator('.react-flow__node[data-id="score"]').click();
+  await expect(page.getByTestId("inspector-body")).toBeVisible();
+
   const samples = await page.evaluate(async () => {
     const slider = document.querySelector("#orders-slider") as HTMLInputElement | null;
     const load = document.querySelector("#requested-load");

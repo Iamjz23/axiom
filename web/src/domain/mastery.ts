@@ -7,7 +7,12 @@ export type DrillFamily =
   | "accountable_handoff"
   | "missing_input";
 
-export type CapacityKey = { now: number | null; transfer: number | null };
+export type CapacityKey = {
+  now: number | null;
+  transfer: number | null;
+  binding?: string | null;
+  bindingTransfer?: string | null;
+};
 
 export type DrillInputs = {
   nodeId: string;
@@ -21,6 +26,8 @@ export type DrillInputs = {
   /** The engine's own answer: most whole orders that fit now and with +120 min. */
   maxUnits: number | null;
   maxUnitsTransfer: number | null;
+  bindingResource: string;
+  bindingTransfer: string;
   requestedUnits: number;
   approver: string;
   artifact: string;
@@ -104,6 +111,9 @@ export function capacityInputs(
     processCount: nodes.filter((node) => node.data.family === "process").length,
     maxUnits: capacity.now,
     maxUnitsTransfer: capacity.transfer,
+    bindingResource: capacity.binding ?? process.data.resourceId ?? "operator",
+    bindingTransfer:
+      capacity.bindingTransfer ?? capacity.binding ?? process.data.resourceId ?? "operator",
     requestedUnits,
     approver: process.data.owner || process.data.actor || "unassigned",
     artifact: process.data.artifactOut || "the accepted artifact",
@@ -151,6 +161,8 @@ export function makeItem(
       `batch:${inputs.batchSize}`,
       `evidence:${inputs.evidenceRefs}`,
       `cohort:${inputs.cohort}`,
+      `binding:${inputs.bindingResource}`,
+      `bindingTransfer:${inputs.bindingTransfer}`,
     );
   }
   const fingerprint = fingerprintParts.join("|");
@@ -184,7 +196,10 @@ export function makeItem(
       labelA: "Whole orders",
       labelB: "Binding resource",
       expectedA: String(units),
-      expectedB: inputs.resourceId.toLowerCase(),
+      expectedB: (phase === "transfer"
+        ? inputs.bindingTransfer
+        : inputs.bindingResource
+      ).toLowerCase(),
     };
   }
 

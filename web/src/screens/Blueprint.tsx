@@ -15,6 +15,7 @@ import { DrillPanel } from "../panels/DrillPanel";
 import { ExportPanel } from "../panels/ExportPanel";
 import { OpportunityPanel } from "../panels/OpportunityPanel";
 import { ProjectsPanel } from "../panels/ProjectsPanel";
+import { api } from "../api/client";
 import { TemplatePanel } from "../panels/TemplatePanel";
 import { ActionPanel } from "../panels/ActionPanel";
 import { useBlueprint } from "../state/blueprint";
@@ -100,6 +101,15 @@ export function BlueprintScreen() {
     questions: string[];
   } | null>(null);
   const [newKind, setNewKind] = useState<SeedKind>("shelf");
+  const [announcement, setAnnouncement] = useState("");
+  const announceResult = () => {
+    const result = projection.result;
+    setAnnouncement(
+      `${requestedUnits} requested, ${result?.feasible?.units ?? "unknown"} feasible, ${
+        result ? statusLabel(result.requested.status) : "not computed"
+      }.`,
+    );
+  };
 
   useEffect(() => {
     void hydrate();
@@ -174,6 +184,36 @@ export function BlueprintScreen() {
     setSourceId("demand");
     setTargetId(id);
     setRelation("flows_to");
+  };
+
+  const runLocalBattleCard = async () => {
+    const state = useBlueprint.getState();
+    if (!state.blueprintId || !state.branchId) {
+      setExportOpen(true);
+      return;
+    }
+    try {
+      await state.saveNow();
+      const response = await api.runAction("battle-card", {
+        request_id: crypto.randomUUID(),
+        blueprint_id: state.blueprintId,
+        branch_id: state.branchId,
+        base_rev: state.rev,
+        target_id: null,
+        source_spans: [],
+        args: { format: docKind },
+      });
+      const titleOf = (id: string) =>
+        state.nodes.find((node) => node.id === id)?.data.title ?? id;
+      const ids = (value: unknown) => (Array.isArray(value) ? (value as string[]) : []);
+      setDocumentSelection({
+        claims: ids(response.payload.claim_ids).map(titleOf),
+        questions: ids(response.payload.question_ids).map(titleOf),
+      });
+    } catch {
+      setDocumentSelection(null);
+    }
+    setExportOpen(true);
   };
 
   return (
@@ -354,6 +394,8 @@ export function BlueprintScreen() {
                 step={1}
                 value={requestedUnits}
                 onChange={(event) => setRequestedUnits(Number(event.target.value))}
+                onPointerUp={() => announceResult()}
+                onKeyUp={() => announceResult()}
               />
               <div className="scale" aria-hidden="true">
                 {[0, 6, 8, 10].map((mark) => (
@@ -620,6 +662,9 @@ export function BlueprintScreen() {
           hasFixedCosts={(economicsNode?.data.fixedWeeklyCents ?? 0) > 0}
           driver={decisionDriver(nodes, projection)}
         />
+        <p id="result-announcement" role="status" aria-live="polite" className="sr-only">
+          {announcement}
+        </p>
 
         {!hydrated && (
           <div className="start-gate" id="start-gate">
@@ -686,7 +731,7 @@ export function BlueprintScreen() {
         <TemplatePanel
           onClose={() => setTemplateOpen(false)}
           onDrill={() => setDrillOpen(true)}
-          onExport={() => setExportOpen(true)}
+          onBattleCard={() => void runLocalBattleCard()}
         />
       )}
       {actionOpen && <ActionPanel onClose={() => setActionOpen(false)} />}
@@ -734,6 +779,7 @@ function NumberField({
   onChange: (value: number | null) => void;
 }) {
   const display = value === null || value === undefined ? "" : String(value / scale);
+  const [invalid, setInvalid] = useState(false);
   return (
     <label className="mini-field" htmlFor={id}>
       <span>{label}</span>
@@ -744,19 +790,33 @@ function NumberField({
           min={0}
           step={step}
           value={display}
+          aria-invalid={invalid}
           onChange={(event) => {
             const raw = event.target.value;
             if (raw === "") {
+              setInvalid(false);
               onChange(null);
               return;
             }
             const parsed = Number(raw);
             if (!Number.isFinite(parsed) || parsed < 0) return;
-            onChange(Math.round(parsed * scale));
+            const scaled = parsed * scale;
+            if (Math.abs(scaled - Math.round(scaled)) > 1e-6) {
+              // Reject out-of-scale input instead of silently rounding it.
+              setInvalid(true);
+              return;
+            }
+            setInvalid(false);
+            onChange(Math.round(scaled));
           }}
         />
         {suffix && <span className="mini-field__suffix">{suffix}</span>}
       </span>
+      {invalid && (
+        <span id={`${id}-precision`} className="hint error-text" role="alert">
+          Use the declared precision (at most {scale === 1 ? "a whole number" : "two decimals"}).
+        </span>
+      )}
     </label>
   );
 }
@@ -1523,23 +1583,55 @@ function ScoreBar({
 }
 
 
-function PrintSheet({ doc }: { doc: DocumentView }) {
+function SheetSections({ doc }: { doc: DocumentView }) {
   return (
-    <article className="print-sheet" id="print-sheet" aria-label="Printable document">
-      <header>
-        <p className="print-kicker">
-          AXIOM · {doc.kind === "pilot" ? "pilot proposal" : "interview card"}
-        </p>
-        <h1>{doc.title}</h1>
-        <p className="print-meta">{doc.subtitle}</p>
-      </header>
+    <>
       {doc.sections.map((section) => (
         <section key={section.heading}>
           <h2>{section.heading}</h2>
           <p>{section.body}</p>
         </section>
       ))}
+    </>
+  );
+}
+
+/** The interview card owns its fixed layout; the pilot proposal its own. */
+function InterviewSheet({ doc }: { doc: DocumentView }) {
+  return (
+    <article
+      className="print-sheet print-sheet--interview"
+      id="print-sheet"
+      aria-label="Printable interview card"
+    >
+      <header>
+        <p className="print-kicker">AXIOM · interview card</p>
+        <h1>{doc.title}</h1>
+        <p className="print-meta">{doc.subtitle}</p>
+      </header>
+      <SheetSections doc={doc} />
     </article>
   );
+}
+
+function PilotSheet({ doc }: { doc: DocumentView }) {
+  return (
+    <article
+      className="print-sheet print-sheet--pilot"
+      id="print-sheet"
+      aria-label="Printable pilot proposal"
+    >
+      <header>
+        <p className="print-kicker">AXIOM · pilot proposal</p>
+        <h1>{doc.title}</h1>
+        <p className="print-meta">{doc.subtitle}</p>
+      </header>
+      <SheetSections doc={doc} />
+    </article>
+  );
+}
+
+function PrintSheet({ doc }: { doc: DocumentView }) {
+  return doc.kind === "pilot" ? <PilotSheet doc={doc} /> : <InterviewSheet doc={doc} />;
 }
 

@@ -187,12 +187,24 @@ describe("graph projection into the reference engine", () => {
   });
 
   it("keys practice capacity from the engine on both routes", () => {    // Individual: 12 min/order against 100 min, then 220 min.
-    expect(capacityKey(run(6).scenario, "operator")).toEqual({ now: 8, transfer: 18 });
+    expect(capacityKey(run(6).scenario, "operator")).toEqual({
+      now: 8,
+      transfer: 18,
+      binding: "operator",
+      bindingTransfer: "operator",
+    });
     // Pooled: a 10-order batch paid 16 setup minutes each, so 12 orders cannot fit.
     expect(capacityKey(run(6, "pooled").scenario, "operator")).toEqual({
       now: 10,
       transfer: 21,
+      binding: "operator",
+      bindingTransfer: "operator",
     });
-    expect(capacityKey(null, "operator")).toEqual({ now: null, transfer: null });
+    expect(capacityKey(null, "operator")).toEqual({
+      now: null,
+      transfer: null,
+      binding: null,
+      bindingTransfer: null,
+    });
   });
 });

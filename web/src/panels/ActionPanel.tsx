@@ -45,7 +45,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
   const [rewireOption, setRewireOption] = useState<"default" | "incumbent_responds" | "borrow_mechanism">("default");
 
   const [tab, setTab] = useState<"deconstruct" | "challenge" | "rewire">("deconstruct");
-  const [topic, setTopic] = useState("Accounting");
+  const [topic, setTopic] = useState("");
   const [result, setResult] = useState<ActionResult | null>(null);
   const [accepted, setAccepted] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);

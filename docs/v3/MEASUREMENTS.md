@@ -1,6 +1,6 @@
-# AXIOM v3 - measurements
+﻿# AXIOM v3 - measurements
 
-**Date:** 2026-12-05 · **Machine:** ASUS ROG Flow Z13 (GZ301VIC), Intel Core i9-13900H,
+**Date:** 2026-12-05 Â· **Machine:** ASUS ROG Flow Z13 (GZ301VIC), Intel Core i9-13900H,
 14 cores / 20 logical processors, Windows. **Runtime:** Node 24.15.0, Playwright 1.65.1
 (bundled headless Chromium), viewport 1440x900. These are local observations, not CI claims.
 
@@ -31,8 +31,11 @@ number and the state. Ten warm-up edits are discarded, then 100 marked edits.
 
 The 2026-12-05 full-gate run measured p50 16.70 / p95 17.30 ms with 44 Python, 46 web unit and
 22 journey tests. The 2026-12-06 run after the origin fix measured p50 16.60 / p95 17.50 ms with
-50 Python, 48 web unit and 23 journey tests. A run with other process work active measured p95
-31.20 ms. All pass the 50 ms gate; the slower number is the one to quote under load.
+50 Python, 48 web unit and 23 journey tests. The final 2026-12-06 run after all v3 tranches,
+with the economics Inspector mounted (so the break-even scan and the capacity key are on the
+path), measured p50 16.60 / p95 17.50 ms with 65 Python, 65 web unit and 31 journey tests. A
+run with other process work active measured p95 31.20 ms. All pass the 50 ms gate; the slower
+number is the one to quote under load.
 
 The handbook gate is p95 < 50 ms; this run passes. The measurement is one local run with the
 production build (`web/dist`) served by the FastAPI process. It is not a claim about other

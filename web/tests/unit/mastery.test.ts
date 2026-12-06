@@ -163,7 +163,12 @@ describe("three keyed practice families", () => {
     );
     // The naive per-order arithmetic would key 12; the engine serves 10.
     const engine = capacityKey(printShop("pooled", 100), "operator");
-    expect(engine).toEqual({ now: 10, transfer: 21 });
+    expect(engine).toEqual({
+      now: 10,
+      transfer: 21,
+      binding: "operator",
+      bindingTransfer: "operator",
+    });
     const item = makeItem(
       capacityInputs(pooled, 10, engine)!,
       "mechanism",

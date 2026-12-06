@@ -512,6 +512,12 @@ def test_restored_database_serves_the_same_branch_through_the_app(tmp_path: Path
     assert state["branch"]["id"] == created["branch_id"]
     assert state["branch"]["rev"] == 0
     assert state["sources"][0]["title"] == "Shareable note"
+    # The restored tree pairs the same contribution inputs with the same engine.
+    health = reopened.get("/api/health").json()
+    assert health["engine_version"] == "serial-week/1"
+    original = client.get(f"/api/branches/{created['branch_id']}").json()["graph"]
+    restored = reopened.get(f"/api/branches/{created['branch_id']}").json()["graph"]
+    assert restored == original
 
 def test_source_permission_can_change_without_touching_text(tmp_path: Path) -> None:
     client = make_client(tmp_path)

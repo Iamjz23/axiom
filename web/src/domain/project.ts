@@ -268,24 +268,48 @@ export function decisionDriver(nodes: BoardNode[], projection: Projection): stri
 export function capacityKey(
   scenario: Scenario | null,
   resourceId: string,
-): { now: number | null; transfer: number | null } {
-  if (!scenario) return { now: null, transfer: null };
+): {
+  now: number | null;
+  transfer: number | null;
+  binding: string | null;
+  bindingTransfer: string | null;
+} {
+  if (!scenario) {
+    return { now: null, transfer: null, binding: null, bindingTransfer: null };
+  }
   const horizon = 10_000;
+  const bindingOf = (result: Simulation | null): string | null => {
+    const pools = result?.requested.pools ?? [];
+    const blocked = pools.filter((pool) => pool.state === "blocked");
+    const considered =
+      blocked.length > 0
+        ? blocked
+        : pools.filter(
+            (pool) => typeof pool.availableSeconds === "number" && (pool.availableSeconds ?? 0) > 0,
+          );
+    if (considered.length === 0) return null;
+    const utilisation = (pool: (typeof pools)[number]) =>
+      Number(pool.usedTicks ?? pool.minimumTicks ?? "0") / (pool.availableSeconds ?? 1);
+    return [...considered].sort((left, right) => utilisation(right) - utilisation(left))[0]?.id ?? null;
+  };
   try {
-    const now =
-      simulate({ ...scenario, requestedUnits: horizon }).feasible?.units ?? null;
-    const transfer =
-      simulate({
-        ...scenario,
-        requestedUnits: horizon,
-        resources: scenario.resources.map((resource) =>
-          resource.id === resourceId && typeof resource.availableSeconds === "number"
-            ? { ...resource, availableSeconds: resource.availableSeconds + 7_200 }
-            : resource,
-        ),
-      }).feasible?.units ?? null;
-    return { now, transfer };
+    const nowResult = simulate({ ...scenario, requestedUnits: horizon });
+    const transferResult = simulate({
+      ...scenario,
+      requestedUnits: horizon,
+      resources: scenario.resources.map((resource) =>
+        resource.id === resourceId && typeof resource.availableSeconds === "number"
+          ? { ...resource, availableSeconds: resource.availableSeconds + 7_200 }
+          : resource,
+      ),
+    });
+    return {
+      now: nowResult.feasible?.units ?? null,
+      transfer: transferResult.feasible?.units ?? null,
+      binding: bindingOf(nowResult),
+      bindingTransfer: bindingOf(transferResult),
+    };
   } catch {
-    return { now: null, transfer: null };
+    return { now: null, transfer: null, binding: null, bindingTransfer: null };
   }
 }

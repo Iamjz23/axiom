@@ -10,6 +10,7 @@ test("a Deconstruct preview becomes a child, then Challenge and Re-Wire stay bou
   await page.locator("#open-ai").click();
   await expect(page.locator("#action-panel")).toBeVisible();
 
+  await page.locator("#deconstruct-topic").fill("Accounting");
   await page.locator("#run-deconstruct").click();
   await expect(page.locator("#action-origin")).toHaveText("fixture");
   await expect(page.locator("#deconstruct-steps")).toContainText("Reviewer sign-off");
@@ -45,6 +46,7 @@ test("a Deconstruct preview becomes a child, then Challenge and Re-Wire stay bou
 test("a preview from an older revision cannot be applied after an edit", async ({ page }) => {
   await openAccounting(page);
   await page.locator("#open-ai").click();
+  await page.locator("#deconstruct-topic").fill("Accounting");
   await page.locator("#run-deconstruct").click();
   await expect(page.locator("#deconstruct-steps")).toContainText("Reviewer sign-off");
 
@@ -65,6 +67,7 @@ test("a preview from another branch is refused even at the same revision", async
   await expect(page.locator("#branch-select option")).toHaveCount(2);
 
   await page.locator("#open-ai").click();
+  await page.locator("#deconstruct-topic").fill("Accounting");
   await page.locator("#run-deconstruct").click();
   await expect(page.locator("#action-origin")).toHaveText("fixture");
 
@@ -96,6 +99,7 @@ test("only a shareable excerpt is previewed and sent", async ({ page }) => {
   const previewText = (await preview.textContent()) ?? "";
   expect(previewText.endsWith("…")).toBe(true);
   expect(Array.from(previewText).length).toBe(201);
+  await page.locator("#deconstruct-topic").fill("Accounting");
   await page.locator("#run-deconstruct").click();
   await expect(page.locator("#action-origin")).toHaveText("fixture");
   await expect(page.locator("#deconstruct-preview")).toContainText("Client");
@@ -119,6 +123,7 @@ test("a running preview can be cancelled without a branch write", async ({ page 
       // The client aborted; the delayed route has nothing left to fulfil.
     }
   });
+  await page.locator("#deconstruct-topic").fill("Accounting");
   await page.locator("#run-deconstruct").click();
   await expect(page.locator("#cancel-action")).toBeVisible();
   await page.locator("#cancel-action").click();

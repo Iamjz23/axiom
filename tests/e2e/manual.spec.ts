@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openAccounting } from "./open";
+import { openAccounting, openSeed } from "./open";
 
 /**
  * T12: the manual edition — source, observation, a drill, a printable card and
@@ -16,7 +16,7 @@ test("the accounting case survives a full manual session and a reload", async ({
     .locator("#source-text")
     .fill("Of four packets, two were complete on first pass and three were accepted by cutoff.");
   await page.locator("#save-source").click();
-  await expect(page.locator("#source-list li")).toHaveCount(1);
+  await expect(page.locator("#source-list li")).toHaveCount(4);
   await page.getByRole("button", { name: "Close" }).click();
 
   await page.locator("#open-fieldlog").click();
@@ -60,5 +60,17 @@ test("the accounting case survives a full manual session and a reload", async ({
   await expect(page.locator("#log-list")).toContainText("2/4");
   await page.getByRole("button", { name: "Close" }).click();
   await page.locator("#open-sources").click();
-  await expect(page.locator("#source-list li")).toHaveCount(1);
+  await expect(page.locator("#source-list li")).toHaveCount(4);
+});
+
+/** Handbook 939: the assist-with-review preset is a child branch, not a mutation. */
+test("the assist preset adds a machine step and a human review on a child", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-actions").click();
+  await page.locator("#template-assist").click();
+  await expect(page.locator("#template-preview")).toContainText("Assist with review");
+  await expect(page.getByRole("article", { name: /Process:/ })).toHaveCount(3);
+  await expect(page.getByRole("article", { name: /Constraint: Machine minutes/ })).toHaveCount(1);
+  await expect(page.locator("#branch-select option")).toHaveCount(2);
+  await expect(page.locator("#save-state")).toHaveText("Saved");
 });

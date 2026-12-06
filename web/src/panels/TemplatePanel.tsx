@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { assistWithReview } from "../domain/presets";
 import { useBlueprint } from "../state/blueprint";
 
 /**
@@ -9,11 +10,11 @@ import { useBlueprint } from "../state/blueprint";
 export function TemplatePanel({
   onClose,
   onDrill,
-  onExport,
+  onBattleCard,
 }: {
   onClose: () => void;
   onDrill: () => void;
-  onExport: () => void;
+  onBattleCard: () => void;
 }) {
   const nodes = useBlueprint((state) => state.nodes);
   const forkCurrent = useBlueprint((state) => state.forkCurrent);
@@ -88,8 +89,7 @@ export function TemplatePanel({
   };
 
   return (
-    <div className="drawer" role="dialog" aria-modal="true" aria-label="Local action templates" id="template-panel">
-      <header className="drawer__head">
+    <div className="drawer" role="dialog" aria-modal="true" aria-label="Local action templates" id="template-panel">      <header className="drawer__head">
         <h2>Actions</h2>
         <span className="chip chip--fixture">Template</span>
         <button type="button" className="quiet small" onClick={onClose}>
@@ -124,10 +124,37 @@ export function TemplatePanel({
             className="button button--quiet"
             onClick={() => {
               onClose();
-              onExport();
+              onBattleCard();
             }}
           >
             Battle Card
+          </button>
+          <button
+            id="template-assist"
+            type="button"
+            className="button button--quiet"
+            disabled={busy}
+            onClick={async () => {
+              setBusy(true);
+              try {
+                const child = await forkCurrent("Template: assist with review");
+                if (!child) return;
+                const state = useBlueprint.getState();
+                const preset = assistWithReview(
+                  state.nodes,
+                  state.edges,
+                  state.nextNodeNumber,
+                );
+                state.applyGraph(preset);
+                setPreview(
+                  "Assist with review applied on a new child: machine extraction and human review in the shared pool.",
+                );
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            Assist preset
           </button>
         </div>
         {preview && (
