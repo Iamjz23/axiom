@@ -20,6 +20,7 @@ const EDGE_LOOK: Record<Relation, { stroke: string; dash?: string; label?: strin
   uses_resource: { stroke: "#6f8468", dash: "4 4", label: "minutes" },
   attaches_evidence: { stroke: "#a8862f", dash: "2 5", label: "claim" },
   targets: { stroke: "#6d5b8c", dash: "7 4" },
+  context: { stroke: "#8a6f4d", dash: "1 4" },
 };
 
 function styledEdges(edges: BoardEdge[]): BoardEdge[] {
@@ -28,7 +29,7 @@ function styledEdges(edges: BoardEdge[]): BoardEdge[] {
     return {
       ...edge,
       type: "smoothstep",
-      label: look.label,
+      label: edge.relation === "context" ? edge.contextLabel ?? "context" : look.label,
       labelStyle: { fill: look.stroke, fontSize: 11 },
       labelBgStyle: { fill: "#f7f4ed", fillOpacity: 0.9 },
       style: { stroke: look.stroke, strokeWidth: 1.6, strokeDasharray: look.dash },

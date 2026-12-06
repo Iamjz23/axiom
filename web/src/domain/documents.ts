@@ -95,6 +95,13 @@ export function factsFrom(input: {
   }));
   const assumptions: string[] = [];
   if (typeof demand?.data.unitPriceCents !== "number") assumptions.push("selling price unknown");
+  for (const node of input.nodes) {
+    for (const [field, tag] of Object.entries(node.data.provenance ?? {})) {
+      if (tag === "unknown" || tag === "disputed") {
+        assumptions.push(`${node.data.title} ${field} is ${tag}`);
+      }
+    }
+  }
   for (const process of processes) {
     if (typeof process.data.activeSeconds !== "number") {
       assumptions.push(`${process.data.title} active time unknown`);

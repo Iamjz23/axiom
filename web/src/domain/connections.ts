@@ -1,4 +1,4 @@
-import type { BoardEdge, BoardNode, Family, Relation } from "./types";
+import type { BoardEdge, BoardNode, ContextLabel, Family, Relation } from "./types";
 
 export type ConnectionCheck =
   | { ok: true; sourceHandle: string; targetHandle: string }
@@ -9,6 +9,7 @@ const HANDLES: Record<Relation, { sourceHandle: string; targetHandle: string }> 
   uses_resource: { sourceHandle: "resource_out", targetHandle: "resource_in" },
   attaches_evidence: { sourceHandle: "evidence_out", targetHandle: "evidence_in" },
   targets: { sourceHandle: "action_out", targetHandle: "action_in" },
+  context: { sourceHandle: "context_out", targetHandle: "context_in" },
 };
 
 const FROM_HANDLES: Record<string, Relation> = {
@@ -16,6 +17,7 @@ const FROM_HANDLES: Record<string, Relation> = {
   "resource_out->resource_in": "uses_resource",
   "evidence_out->evidence_in": "attaches_evidence",
   "action_out->action_in": "targets",
+  "context_out->context_in": "context",
 };
 
 export function relationForHandles(
@@ -41,7 +43,7 @@ function familyOf(node: BoardNode): Family {
 export function validateConnection(
   nodes: BoardNode[],
   edges: BoardEdge[],
-  attempt: { sourceId: string; targetId: string; relation: Relation },
+  attempt: { sourceId: string; targetId: string; relation: Relation; contextLabel?: ContextLabel },
 ): ConnectionCheck {
   const source = nodes.find((node) => node.id === attempt.sourceId);
   const target = nodes.find((node) => node.id === attempt.targetId);
@@ -95,6 +97,17 @@ export function validateConnection(
     }
   }
 
+  if (attempt.relation === "context") {
+    const annotatable = new Set<Family>(["demand", "process", "constraint", "economics"]);
+    if (!annotatable.has(sourceFamily) || !annotatable.has(targetFamily)) {
+      return {
+        ok: false,
+        message:
+          "A context wire annotates operating cards with money, information, material or decision rights; evidence and action cards are attached by their own wire.",
+      };
+    }
+  }
+
   if (attempt.relation === "uses_resource") {
     if (sourceFamily !== "constraint") {
       return { ok: false, message: "Only a capacity card supplies minutes to a process." };
@@ -126,7 +139,9 @@ export function validateConnection(
     (edge) =>
       edge.relation === attempt.relation &&
       edge.source === attempt.sourceId &&
-      edge.target === attempt.targetId,
+      edge.target === attempt.targetId &&
+      (attempt.relation !== "context" ||
+        (edge.contextLabel ?? "information") === (attempt.contextLabel ?? "information")),
   );
   if (duplicate) {
     return { ok: false, message: "That wire already exists." };
@@ -145,6 +160,8 @@ export function edgeLabel(edge: BoardEdge, nodes: BoardNode[]): string {
         ? "minutes"
         : edge.relation === "attaches_evidence"
           ? "claim"
-          : "targets";
+          : edge.relation === "context"
+            ? `context: ${edge.contextLabel ?? "information"}`
+            : "targets";
   return `${source} → ${target} (${relation})`;
 }

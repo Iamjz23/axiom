@@ -8,6 +8,24 @@ function check(sourceId: string, targetId: string, relation: BoardEdge["relation
 }
 
 describe("typed connection rules", () => {
+  it("accepts a labelled context wire and refuses an unannotatable pair", () => {
+    const ok = validateConnection(seedNodes, seedEdges, {
+      sourceId: "demand",
+      targetId: "print",
+      relation: "context",
+      contextLabel: "money",
+    });
+    expect(ok.ok).toBe(true);
+    if (ok.ok) expect(ok.sourceHandle).toBe("context_out");
+    expect(relationForHandles("context_out", "context_in")).toBe("context");
+    const bad = validateConnection(seedNodes, seedEdges, {
+      sourceId: "proof-evidence",
+      targetId: "print",
+      relation: "context",
+    });
+    expect(bad.ok).toBe(false);
+  });
+
   it("joins the four known port pairs to their relations", () => {
     expect(relationForHandles("volume_out", "volume_in")).toBe("flows_to");
     expect(relationForHandles("resource_out", "resource_in")).toBe("uses_resource");

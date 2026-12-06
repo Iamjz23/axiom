@@ -347,6 +347,49 @@ def test_the_locate_context_shows_the_surrounding_sentences(tmp_path: Path) -> N
     assert "Fourth sentence." in located["context"]["suffix"]
 
 
+def test_a_context_edge_needs_its_label(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    payload = graph()
+    payload["edges"].append(
+        {
+            "id": "ctx-money",
+            "source": "demand",
+            "target": "print",
+            "sourceHandle": "context_out",
+            "targetHandle": "context_in",
+            "relation": "context",
+            "contextLabel": "money",
+        }
+    )
+    created = client.post(
+        "/api/blueprints",
+        json={"title": "Context", "mode": "business", "graph": payload},
+    )
+    assert created.status_code == 201, created.text
+    stored = client.get(f"/api/branches/{created.json()['branch_id']}").json()["graph"]
+    assert any(
+        edge["relation"] == "context" and edge.get("contextLabel") == "money"
+        for edge in stored["edges"]
+    )
+
+    unlabelled = graph()
+    unlabelled["edges"].append(
+        {
+            "id": "ctx-unlabelled",
+            "source": "demand",
+            "target": "print",
+            "sourceHandle": "context_out",
+            "targetHandle": "context_in",
+            "relation": "context",
+        }
+    )
+    refused = client.post(
+        "/api/blueprints",
+        json={"title": "Context", "mode": "business", "graph": unlabelled},
+    )
+    assert refused.status_code == 422
+
+
 def test_backup_restores_the_branch_source_and_log(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     created = create(client)

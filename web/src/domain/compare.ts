@@ -16,6 +16,7 @@ export type CompareSide = {
   perspective: string;
   buyerMaxDays: number | null;
   promisedDays: number | null;
+  cohort: string | null;
   pools: Array<{ id: string; state: string; used: string; available: string }>;
 };
 
@@ -26,10 +27,19 @@ export type CompareRow = {
   delta: string | null;
 };
 
+export type FieldChange = {
+  nodeId: string;
+  title: string;
+  field: string;
+  left: string;
+  right: string;
+};
+
 export type CompareResult = {
   rows: CompareRow[];
   comparable: boolean;
   reasons: string[];
+  nodeChanges: FieldChange[];
 };
 
 export type ScenarioRow = {
@@ -129,6 +139,7 @@ export function sideOf(input: {
       typeof demand?.data.buyerMaxDays === "number" ? demand.data.buyerMaxDays : null,
     promisedDays:
       typeof demand?.data.promisedDays === "number" ? demand.data.promisedDays : null,
+    cohort: demand?.data.cohort?.trim() ? demand.data.cohort.trim() : null,
     pools: (result?.requested.pools ?? []).map((pool) => ({
       id: pool.id,
       state: pool.state,
@@ -169,7 +180,70 @@ export function compareSides(left: CompareSide, right: CompareSide): CompareResu
   if (left.buyerMaxDays !== right.buyerMaxDays) {
     reasons.push("The buyer's mandatory deadline differs.");
   }
+  if ((left.cohort ?? "") !== (right.cohort ?? "")) {
+    reasons.push("The eligible cohorts differ.");
+  }
   const comparable = reasons.length === 0;
+
+  // T08: a node/field diff, not just aggregate rows. A fork that changes one
+  // card's actor and another's seconds must stay visible.
+  const DIFF_FIELDS = [
+    "title",
+    "actor",
+    "owner",
+    "activeSeconds",
+    "setupSeconds",
+    "batchSize",
+    "rateCentsPerHour",
+    "unitCents",
+    "availableSeconds",
+    "unitPriceCents",
+    "fixedWeeklyCents",
+    "promisedDays",
+    "buyerMaxDays",
+    "resourceId",
+    "perspective",
+  ];
+  const nodeChanges: FieldChange[] = [];
+  for (const node of left.nodes) {
+    const counterpart = right.nodes.find((candidate) => candidate.id === node.id);
+    if (!counterpart) {
+      nodeChanges.push({
+        nodeId: node.id,
+        title: node.data.title,
+        field: "card",
+        left: "present",
+        right: "removed",
+      });
+      continue;
+    }
+    for (const field of DIFF_FIELDS) {
+      const leftValue = node.data[field];
+      const rightValue = counterpart.data[field];
+      const asText = (value: unknown) =>
+        value === null || value === undefined || value === "" ? "unknown" : String(value);
+      if (asText(leftValue) !== asText(rightValue)) {
+        nodeChanges.push({
+          nodeId: node.id,
+          title: node.data.title,
+          field,
+          left: asText(leftValue),
+          right: asText(rightValue),
+        });
+      }
+    }
+  }
+  for (const node of right.nodes) {
+    if (!left.nodes.some((candidate) => candidate.id === node.id)) {
+      nodeChanges.push({
+        nodeId: node.id,
+        title: node.data.title,
+        field: "card",
+        left: "removed",
+        right: "present",
+      });
+    }
+  }
 
   const rows: CompareRow[] = [
     {
@@ -232,7 +306,7 @@ export function compareSides(left: CompareSide, right: CompareSide): CompareResu
     },
   ];
 
-  return { rows, comparable, reasons };
+  return { rows, comparable, reasons, nodeChanges };
 }
 
 /**

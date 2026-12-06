@@ -1,4 +1,4 @@
-import type { BoardEdge, BoardNode, CardData, Relation } from "../domain/types";
+import type { BoardEdge, BoardNode, CardData, ContextLabel, Relation } from "../domain/types";
 
 /** The wire shape shared with `api/axiom/graph.py`. */
 export type GraphPayload = {
@@ -16,6 +16,7 @@ export type GraphPayload = {
     sourceHandle?: string | null;
     targetHandle?: string | null;
     relation: Relation;
+    contextLabel?: ContextLabel | null;
   }>;
 };
 
@@ -35,6 +36,7 @@ export function toGraphPayload(nodes: BoardNode[], edges: BoardEdge[]): GraphPay
       sourceHandle: edge.sourceHandle ?? null,
       targetHandle: edge.targetHandle ?? null,
       relation: edge.relation,
+      ...(edge.contextLabel ? { contextLabel: edge.contextLabel } : {}),
     })),
   };
 }
@@ -57,6 +59,7 @@ export function fromGraphPayload(graph: GraphPayload): {
     sourceHandle: edge.sourceHandle ?? undefined,
     targetHandle: edge.targetHandle ?? undefined,
     relation: edge.relation,
+    ...(edge.contextLabel ? { contextLabel: edge.contextLabel } : {}),
   }));
   const demand = nodes.find((node) => node.data.family === "demand");
   return {

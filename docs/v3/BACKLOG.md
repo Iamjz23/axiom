@@ -20,11 +20,11 @@ and any launch recommendation.
 | T01 | M1 | 1.0 | Thin shell | hard refresh serves app + version from one origin; README works from a new shell | **done** |
 | T02 | M1 | 1.5 | Wire reference economics | 6- and 10-order rows match worked example in browser and Node | **done** |
 | T03 | M1 | 2.5 | First practice loop | try 6→10, explain block, print page with assumption + question | **done** |
-| T04 | M2 | 2.5 | Interactive board | wire intake between trigger and print; mismatched connection explained | **partial** (audit 2026-12-05: D53 - the section 8 addition for this ticket is absent) |
+| T04 | M2 | 2.5 | Interactive board | wire intake between trigger and print; mismatched connection explained | **done** (2026-12-06: labelled money/information/material/decision context wires, what-breaks field) |
 | T05 | M2 | 2.5 | Compile operating slice | actor-only swap changes 0 dollars; review consumes capacity; disconnected process cannot sell | **done** |
 | T06 | M3 | 2.5 | SQLite CRUD + save ordering | refresh restores settings/positions; stale tab 409; failed save keeps draft | **done** |
 | T07 | M3 | 2.5 | Evidence + Field Log | retrieve source sentence; reject near-identical quote; status change keeps number | **done** |
-| T08 | M4 | 2.0 | Fork and compare | baseline reloads unchanged; 3-day deadline invalidates 5-day option | **partial** (audit 2026-12-05: D18, D19, D54) |
+| T08 | M4 | 2.0 | Fork and compare | baseline reloads unchanged; 3-day deadline invalidates 5-day option | **done** (2026-12-06: node/field diff, cohort gate, perspective editor, loss condition) |
 | T09 | M4 | 1.5 | Practice and memory | two distinct unaided 2/2 across both phases; repeats/hints never grant mastery | **done** |
 | T10 | M4 | 1.5 | Interview card + pilot | both render without API key, same contribution as board, one page each | **done** |
 | T11 | M5 | 2.5 | Unfamiliar domain + opportunities | trace accounting packet, two redesigns, park one, export card without invented margin | **done** (2026-12-06: candidate contract, readiness, sibling forks, dominance, analogy and scenario cards) |
@@ -44,10 +44,12 @@ Done-when and every addition the handbook assigns to an existing ticket. The v3 
 closed the machine-verifiable findings: Deconstruct hydration, the five-action boundary,
 evidence anchors and reopen, the document contract and pilot offer, the opportunity contract
 and dominance, undo, pool diagnostics, gate provenance, the resource wire, save/fork
-robustness and the print proof with private evidence. Two tickets remain partial: **T04** (the
-labelled money/information/material/decision-right context edges) and **T08** (a node-level
-diff and the cohort field). Milestones: M1, M3, M5, M6, M7 and M8 closed; M2 and M4 partial;
-M9 human-gated. The full gap list is `2026-12-05_DRIFT_REPORT.md`.
+robustness, the print proof with private evidence, and the board/compare contract (labelled
+context wires, node/field diff, cohort, perspective, branch fields and per-input provenance).
+All eight machine-verifiable milestones are closed; **M9 is human-gated**. Remaining depth
+items are recorded in `2026-12-05_DRIFT_REPORT.md` (per-field units/claim references,
+discriminated card variants, the unresolved-input driver, the assist preset, G8 cash fields,
+and display nits) and are not ticket Done-whens.
 
 ## Per-ticket acceptance
 

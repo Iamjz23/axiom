@@ -12,7 +12,7 @@ import type { Hydration } from "../domain/hydrate";
 import { seedEdges, seedNodes } from "../domain/seed";
 import { seedFor, type SeedKind } from "../domain/seeds";
 import { fromGraphPayload, toGraphPayload } from "../domain/snapshot";
-import type { BoardEdge, BoardNode, CardData, Lens, Relation } from "../domain/types";
+import type { BoardEdge, BoardNode, CardData, ContextLabel, Lens, Relation } from "../domain/types";
 
 export type Route = "individual" | "pooled";
 export type Prediction = "individual" | "pooled" | "neither";
@@ -209,7 +209,12 @@ type BlueprintState = {
   addQuestionCard: (targetId: string, text: string) => string | null;
   deleteNode: (id: string) => void;
   deleteEdge: (id: string) => void;
-  connect: (sourceId: string, targetId: string, relation: Relation) => boolean;
+  connect: (
+    sourceId: string,
+    targetId: string,
+    relation: Relation,
+    contextLabel?: ContextLabel,
+  ) => boolean;
   connectFromConnection: (connection: {
     source: string | null;
     target: string | null;
@@ -1142,20 +1147,30 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     get().touch();
   },
 
-  connect: (sourceId, targetId, relation) => {
+  connect: (sourceId, targetId, relation, contextLabel) => {
     const state = get();
-    const check = validateConnection(state.nodes, state.edges, { sourceId, targetId, relation });
+    const check = validateConnection(state.nodes, state.edges, {
+      sourceId,
+      targetId,
+      relation,
+      contextLabel,
+    });
     if (!check.ok) {
       set({ connectError: check.message });
       return false;
     }
     const edge: BoardEdge = {
-      id: `wire-${relation}-${sourceId}-${targetId}`,
+      id: `wire-${relation}-${sourceId}-${targetId}${
+        relation === "context" ? `-${contextLabel ?? "information"}` : ""
+      }`,
       source: sourceId,
       target: targetId,
       sourceHandle: check.sourceHandle,
       targetHandle: check.targetHandle,
       relation,
+      ...(relation === "context"
+        ? { contextLabel: contextLabel ?? "information" }
+        : {}),
     };
     get().record();
     set({ edges: [...state.edges, edge], connectError: null, selectedId: null });
@@ -1176,7 +1191,12 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       });
       return false;
     }
-    return get().connect(connection.source, connection.target, relation);
+    return get().connect(
+      connection.source,
+      connection.target,
+      relation,
+      relation === "context" ? "information" : undefined,
+    );
   },
 
   clearConnectError: () => set({ connectError: null }),

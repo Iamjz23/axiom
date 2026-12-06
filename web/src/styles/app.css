@@ -738,6 +738,7 @@
 .port--pool { border-color: var(--sage-deep); }
 .port--evidence { border-color: var(--warn); }
 .port--action { border-color: #67558a; }
+.port--context { border-color: #8a6f4d; }
 
 .react-flow__edge-textbg { fill: var(--paper); }
 .react-flow__controls { box-shadow: none; }

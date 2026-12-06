@@ -3,7 +3,14 @@ import type { Edge, Node } from "@xyflow/react";
 export type Family = "demand" | "process" | "constraint" | "economics" | "evidence" | "action";
 export type Lens = "business" | "role" | "workflow";
 export type GateState = "pass" | "fail" | "unknown";
-export type Relation = "flows_to" | "uses_resource" | "attaches_evidence" | "targets";
+export type Relation =
+  | "flows_to"
+  | "uses_resource"
+  | "attaches_evidence"
+  | "targets"
+  | "context";
+export type ContextLabel = "money" | "information" | "material" | "decision";
+export type Provenance = "observed" | "assumed" | "unknown" | "disputed";
 
 export type Gate = {
   id: string;
@@ -76,6 +83,10 @@ export interface CardData extends Record<string, unknown> {
   unitPriceCents?: number | null;
   promisedDays?: number | null;
   buyerMaxDays?: number | null;
+  cohort?: string;
+  unitOfWork?: string;
+  committedLoad?: string;
+  qualityFloor?: string;
 
   // process
   actor?: string;
@@ -128,7 +139,8 @@ export interface CardData extends Record<string, unknown> {
   pilotOffer?: PilotOffer;
   analogy?: string;
   scenarios?: ScenarioCard[];
+  provenance?: Record<string, Provenance>;
 }
 
 export type BoardNode = Node<CardData, "card">;
-export type BoardEdge = Edge & { relation: Relation };
+export type BoardEdge = Edge & { relation: Relation; contextLabel?: ContextLabel };

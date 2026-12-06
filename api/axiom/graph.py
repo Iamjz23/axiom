@@ -16,13 +16,21 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 from .schemas import Gate, StrictModel
 
 Family = Literal["demand", "process", "constraint", "economics", "evidence", "action"]
-Relation = Literal["flows_to", "uses_resource", "attaches_evidence", "targets"]
+Relation = Literal[
+    "flows_to",
+    "uses_resource",
+    "attaches_evidence",
+    "targets",
+    "context",
+]
+ContextLabel = Literal["money", "information", "material", "decision"]
 
 RELATION_HANDLES: dict[str, tuple[str, str]] = {
     "flows_to": ("volume_out", "volume_in"),
     "uses_resource": ("resource_out", "resource_in"),
     "attaches_evidence": ("evidence_out", "evidence_in"),
     "targets": ("action_out", "action_in"),
+    "context": ("context_out", "context_in"),
 }
 
 _ALLOWED: dict[str, tuple[set[str], set[str]]] = {
@@ -30,6 +38,11 @@ _ALLOWED: dict[str, tuple[set[str], set[str]]] = {
     "uses_resource": ({"constraint"}, {"process"}),
     "attaches_evidence": ({"evidence"}, {"demand", "process", "economics"}),
     "targets": ({"action"}, {"demand", "process", "constraint", "economics", "evidence"}),
+    # A context edge is an annotation: it never enters the simulator.
+    "context": (
+        {"demand", "process", "constraint", "economics"},
+        {"demand", "process", "constraint", "economics"},
+    ),
 }
 
 
@@ -113,6 +126,11 @@ class CardDataIn(StrictModel):
     unitPriceCents: int | None = Field(default=None, ge=0, le=10**12)
     promisedDays: int | None = Field(default=None, ge=0, le=365)
     buyerMaxDays: int | None = Field(default=None, ge=0, le=365)
+    cohort: str | None = Field(default=None, max_length=120)
+    unitOfWork: str | None = Field(default=None, max_length=200)
+    period: str | None = Field(default=None, max_length=80)
+    committedLoad: str | None = Field(default=None, max_length=200)
+    qualityFloor: str | None = Field(default=None, max_length=200)
 
     actor: str | None = Field(default=None, max_length=120)
     tag: str | None = Field(default=None, max_length=80)
@@ -160,6 +178,9 @@ class CardDataIn(StrictModel):
     pilotOffer: PilotOffer | None = None
     analogy: str | None = Field(default=None, max_length=1000)
     scenarios: list[ScenarioCard] = Field(default_factory=list, max_length=2)
+    provenance: dict[str, Literal["observed", "assumed", "unknown", "disputed"]] = Field(
+        default_factory=dict
+    )
 
 
 class NodeIn(StrictModel):
@@ -176,6 +197,15 @@ class EdgeIn(StrictModel):
     sourceHandle: str | None = Field(default=None, max_length=32)
     targetHandle: str | None = Field(default=None, max_length=32)
     relation: Relation
+    contextLabel: ContextLabel | None = None
+
+    @model_validator(mode="after")
+    def context_needs_a_label(self) -> "EdgeIn":
+        if self.relation == "context" and self.contextLabel is None:
+            raise ValueError("a context edge needs a money/information/material/decision label")
+        if self.relation != "context" and self.contextLabel is not None:
+            raise ValueError("only a context edge carries a context label")
+        return self
 
 
 class GraphIn(StrictModel):

@@ -7,7 +7,7 @@ import { FAMILIES, capacityInputs, makeItem, masteryOf } from "../domain/mastery
 import { capacityKey, projectGraph, type Projection } from "../domain/project";
 import { firstBreakEven } from "../engine/simulate.mjs";
 import type { SeedKind } from "../domain/seeds";
-import type { BoardEdge, BoardNode, CardData, GateState, Relation } from "../domain/types";
+import type { BoardEdge, BoardNode, CardData, ContextLabel, GateState, Provenance, Relation } from "../domain/types";
 import { FieldLogDrawer } from "../panels/FieldLogDrawer";
 import { SourcesDrawer } from "../panels/SourcesDrawer";
 import { ComparePanel } from "../panels/ComparePanel";
@@ -27,6 +27,7 @@ const RELATION_LABEL: Record<Relation, string> = {
   uses_resource: "takes minutes from",
   attaches_evidence: "evidence attaches to",
   targets: "action targets",
+  context: "context annotation",
 };
 
 const SAVE_LABEL: Record<string, string> = {
@@ -83,6 +84,7 @@ export function BlueprintScreen() {
   const [sourceId, setSourceId] = useState("demand");
   const [targetId, setTargetId] = useState("print");
   const [relation, setRelation] = useState<Relation>("flows_to");
+  const [contextLabel, setContextLabel] = useState<ContextLabel>("information");
   const [drawer, setDrawer] = useState<"sources" | "fieldlog" | null>(null);
   const [forkName, setForkName] = useState("");
   const [compareOpen, setCompareOpen] = useState(false);
@@ -162,7 +164,7 @@ export function BlueprintScreen() {
     draft: saveState !== "saved",
     selection: documentSelection,
     branch: branchName,
-    timeBasis: "one week",
+    timeBasis: demand?.data.period?.trim() || "one week",
     evidenceCutoff: evidenceCutoff ? evidenceCutoff.slice(0, 10) : "no source yet",
   });
   const documentView = buildDocument(docKind, documentFacts);
@@ -448,6 +450,21 @@ export function BlueprintScreen() {
                     ))}
                   </select>
                 </label>
+                {relation === "context" && (
+                  <label htmlFor="connect-context-label">
+                    <span>Context</span>
+                    <select
+                      id="connect-context-label"
+                      value={contextLabel}
+                      onChange={(event) => setContextLabel(event.target.value as ContextLabel)}
+                    >
+                      <option value="money">money</option>
+                      <option value="information">information</option>
+                      <option value="material">material</option>
+                      <option value="decision">decision rights</option>
+                    </select>
+                  </label>
+                )}
                 <label htmlFor="connect-target">
                   <span>To</span>
                   <select
@@ -466,7 +483,14 @@ export function BlueprintScreen() {
                   id="connect-button"
                   type="button"
                   className="button button--quiet"
-                  onClick={() => connect(sourceId, targetId, relation)}
+                  onClick={() =>
+                    connect(
+                      sourceId,
+                      targetId,
+                      relation,
+                      relation === "context" ? contextLabel : undefined,
+                    )
+                  }
                 >
                   Connect
                 </button>
@@ -807,6 +831,28 @@ function Inspector({
     ) ?? { id: "proof_approved", state: "pass" as GateState };
     update(node.id, { gates: [{ ...existing, ...patch }] });
   };
+  const provenanceField = (key: string, label: string) => (
+    <label className="mini-field" htmlFor={`field-prov-${key}`} key={key}>
+      <span>{label}</span>
+      <select
+        id={`field-prov-${key}`}
+        value={data.provenance?.[key] ?? "unknown"}
+        onChange={(event) =>
+          update(node.id, {
+            provenance: {
+              ...(data.provenance ?? {}),
+              [key]: event.target.value as Provenance,
+            },
+          })
+        }
+      >
+        <option value="observed">observed</option>
+        <option value="assumed">assumed</option>
+        <option value="unknown">unknown</option>
+        <option value="disputed">disputed</option>
+      </select>
+    </label>
+  );
 
   return (
     <div className="inspector__body" data-testid="inspector-body">
@@ -925,6 +971,40 @@ function Inspector({
             suffix="days"
             onChange={(value) => update(node.id, { buyerMaxDays: value })}
           />
+          <TextField
+            id="field-cohort"
+            label="Eligible cohort"
+            value={data.cohort ?? ""}
+            onChange={(value) => update(node.id, { cohort: value })}
+          />
+          <TextField
+            id="field-unit-of-work"
+            label="Unit of work"
+            value={data.unitOfWork ?? ""}
+            onChange={(value) => update(node.id, { unitOfWork: value })}
+          />
+          <TextField
+            id="field-period"
+            label="Observation period"
+            value={data.period ?? ""}
+            onChange={(value) => update(node.id, { period: value })}
+          />
+          <TextField
+            id="field-committed-load"
+            label="Committed load"
+            value={data.committedLoad ?? ""}
+            onChange={(value) => update(node.id, { committedLoad: value })}
+          />
+          <TextField
+            id="field-quality-floor"
+            label="Quality floor"
+            value={data.qualityFloor ?? ""}
+            onChange={(value) => update(node.id, { qualityFloor: value })}
+          />
+          <div className="two-up">
+            {provenanceField("unitPriceCents", "Price provenance")}
+            {provenanceField("requestedUnits", "Volume provenance")}
+          </div>
           <p className="hint">Requested volume is the slider, not this card.</p>
         </>
       )}
@@ -995,6 +1075,11 @@ function Inspector({
             step={5}
             onChange={(value) => update(node.id, { rateCentsPerHour: value })}
           />
+          <div className="two-up">
+            {provenanceField("activeSeconds", "Time provenance")}
+            {provenanceField("rateCentsPerHour", "Rate provenance")}
+          </div>
+          {provenanceField("unitCents", "Material cost provenance")}
           <label className="mini-field" htmlFor="field-gate">
             <span>Proof approval</span>
             <select
@@ -1067,6 +1152,7 @@ function Inspector({
             step={5}
             onChange={(value) => update(node.id, { availableSeconds: value })}
           />
+          {provenanceField("availableSeconds", "Capacity provenance")}
         </>
       )}
 
@@ -1092,6 +1178,20 @@ function Inspector({
               <option value="USD">USD</option>
             </select>
           </label>
+          <label className="mini-field" htmlFor="field-perspective">
+            <span>Perspective</span>
+            <select
+              id="field-perspective"
+              value={data.perspective ?? "shop"}
+              onChange={(event) => update(node.id, { perspective: event.target.value })}
+            >
+              <option value="shop">shop</option>
+              <option value="buyer">buyer</option>
+              <option value="operator">operator</option>
+              <option value="career">career</option>
+            </select>
+          </label>
+          {provenanceField("fixedWeeklyCents", "Fixed cost provenance")}
           <label className="mini-field" htmlFor="field-loss-condition">
             <span>Plain-language loss condition</span>
             <input

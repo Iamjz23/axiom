@@ -83,6 +83,46 @@ describe("fork comparison", () => {
     expect(compareSides(left, other).reasons.join(" ")).toContain("deadline differs");
   });
 
+  it("lists node-level field changes and refuses a cohort delta", () => {
+    const left = sideOf({
+      name: "Baseline",
+      nodes: seedNodes,
+      edges: seedEdges,
+      requestedUnits: 6,
+    });
+    const changed = seedNodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, unitCents: 2900 } } : node,
+    );
+    const right = sideOf({
+      name: "Fork",
+      nodes: changed,
+      edges: seedEdges,
+      requestedUnits: 6,
+    });
+    const result = compareSides(left, right);
+    expect(
+      result.nodeChanges.some(
+        (change) =>
+          change.nodeId === "print" &&
+          change.field === "unitCents" &&
+          change.left === "2700" &&
+          change.right === "2900",
+      ),
+    ).toBe(true);
+
+    const cohort = sideOf({
+      name: "Cohort",
+      nodes: seedNodes.map((node) =>
+        node.id === "demand"
+          ? { ...node, data: { ...node.data, cohort: "rush only" } }
+          : node,
+      ),
+      edges: seedEdges,
+      requestedUnits: 6,
+    });
+    expect(compareSides(left, cohort).reasons.join(" ")).toContain("cohorts differ");
+  });
+
   it("evaluates low, base and high volumes without inventing a probability", () => {
     const left = sideOf({
       name: "Baseline",

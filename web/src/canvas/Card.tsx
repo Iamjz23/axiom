@@ -93,7 +93,11 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       }}
     >
       {family === "demand" && (
-        <Handle type="source" position={Position.Right} id="volume_out" className="port port--flow" />
+        <>
+          <Handle type="source" position={Position.Right} id="volume_out" className="port port--flow" />
+          <Handle type="target" position={Position.Left} id="context_in" className="port port--context" style={{ top: "78%" }} />
+          <Handle type="source" position={Position.Bottom} id="context_out" className="port port--context" />
+        </>
       )}
       {family === "process" && (
         <>
@@ -120,13 +124,23 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
             style={{ top: "74%" }}
           />
           <Handle type="target" position={Position.Bottom} id="action_in" className="port port--action" />
+          <Handle type="target" position={Position.Top} id="context_in" className="port port--context" style={{ left: "30%" }} />
+          <Handle type="source" position={Position.Top} id="context_out" className="port port--context" style={{ left: "70%" }} />
         </>
       )}
       {family === "constraint" && (
-        <Handle type="source" position={Position.Left} id="resource_out" className="port port--pool" />
+        <>
+          <Handle type="source" position={Position.Left} id="resource_out" className="port port--pool" />
+          <Handle type="target" position={Position.Bottom} id="context_in" className="port port--context" style={{ left: "35%" }} />
+          <Handle type="source" position={Position.Bottom} id="context_out" className="port port--context" style={{ left: "65%" }} />
+        </>
       )}
       {family === "economics" && (
-        <Handle type="target" position={Position.Left} id="volume_in" className="port port--flow" />
+        <>
+          <Handle type="target" position={Position.Left} id="volume_in" className="port port--flow" />
+          <Handle type="target" position={Position.Top} id="context_in" className="port port--context" style={{ left: "35%" }} />
+          <Handle type="source" position={Position.Top} id="context_out" className="port port--context" style={{ left: "65%" }} />
+        </>
       )}
       {family === "evidence" && (
         <Handle type="source" position={Position.Right} id="evidence_out" className="port port--evidence" />

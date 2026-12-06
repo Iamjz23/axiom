@@ -106,6 +106,15 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                 ))}
               </tbody>
             </table>
+            <h3>Node changes</h3>
+            <ul id="node-changes">
+              {comparison.nodeChanges.map((change) => (
+                <li key={`${change.nodeId}-${change.field}`}>
+                  {change.title} · {change.field}: {change.left} → {change.right}
+                </li>
+              ))}
+              {comparison.nodeChanges.length === 0 && <li className="hint">No field changed.</li>}
+            </ul>
             <p className="hint">
               The comparison uses each branch&apos;s own saved inputs. A five-day pooled promise
               fails a three-day buyer deadline even when its contribution is higher.

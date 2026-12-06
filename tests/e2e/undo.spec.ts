@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+﻿import { expect, test } from "@playwright/test";
 import { openSeed } from "./open";
 
 /**
@@ -62,4 +62,32 @@ test("a card can be selected by keyboard", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("inspector-body")).toContainText("Printed labels");
   await expect(page.locator("#field-active-minutes")).toHaveValue("12");
+});
+
+/** T04: a labelled context wire never enters the simulator, and the branch
+ * contract fields plus input provenance survive a reload. */
+test("a labelled context wire and the branch contract persist", async ({ page }) => {
+  await openSeed(page);
+  await page.selectOption("#connect-source", "demand");
+  await page.selectOption("#connect-relation", "context");
+  await expect(page.locator("#connect-context-label")).toBeVisible();
+  await page.selectOption("#connect-context-label", "money");
+  await page.selectOption("#connect-target", "print");
+  await page.locator("#connect-button").click();
+  await expect(page.locator(".wire-list")).toContainText("context: money");
+
+  await page.getByRole("article", { name: /Demand: Shelf-label orders/ }).click();
+  await page.locator("#field-cohort").fill("standard stock buyers");
+  await page.locator("#field-period").fill("one week");
+  await page.locator("#field-unit-of-work").fill("one completed order");
+  await page.locator("#field-prov-unitPriceCents").selectOption("observed");
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await page.getByRole("article", { name: /Demand: Shelf-label orders/ }).click();
+  await expect(page.locator("#field-cohort")).toHaveValue("standard stock buyers");
+  await expect(page.locator("#field-unit-of-work")).toHaveValue("one completed order");
+  await expect(page.locator("#field-prov-unitPriceCents")).toHaveValue("observed");
+  await expect(page.locator(".wire-list")).toContainText("context: money");
 });
