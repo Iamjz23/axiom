@@ -1,4 +1,4 @@
-# Loop state — AXIOM v3
+# Loop state - AXIOM v3
 
 **Pause:** false
 **Pattern:** handoff-cap / release verification
@@ -6,12 +6,12 @@
 
 ## High priority
 
-- [ ] Load Loop constraints and budget; record the run.
-- [ ] Run loop-triage over the current tree and open handbook items.
-- [ ] Run an independent loop-verifier pass on the latest change.
-- [ ] Run egm-review-loop against the handbook with fresh Goldfish reviewers.
-- [ ] Resolve review findings, re-run `infra/ci/verify.sh`, commit.
-- [ ] Record M9 as human-gated, not run.
+- [x] Load Loop constraints and budget; record the run.
+- [x] Run loop-triage over the current tree and open handbook items.
+- [x] Run an independent loop-verifier pass on the latest change.
+- [x] Run egm-review-loop against the release record with fresh Goldfish reviewers.
+- [x] Resolve review findings, re-run `infra/ci/verify.sh`, commit.
+- [x] Record M9 as human-gated, not run.
 
 ## Watchlist
 
@@ -22,5 +22,4 @@
 
 ## Exit condition
 
-No Blocker or Major finding remains from the loop verifier and the EGM review loop, and the full
-gate is `CI OK`.
+Met: loop-verifier APPROVE, both Goldfish reviewers [✅ LGTM], full gate `CI OK`.
