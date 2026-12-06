@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "../api/client";
-import { compareSides, sensitivity, sideOf, type CompareSide } from "../domain/compare";
+import { compareSides, dominance, sensitivity, sideOf, type CompareSide } from "../domain/compare";
 import { fromGraphPayload } from "../domain/snapshot";
 import { useBlueprint } from "../state/blueprint";
 
@@ -77,6 +77,9 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                 <strong>No headline delta.</strong> {comparison.reasons.join(" ")}
               </div>
             )}
+            <p id="dominance" className="small muted">
+              {dominance(baseline, current).reason}
+            </p>
             <table className="compare-table">
               <thead>
                 <tr>

@@ -19,7 +19,10 @@ test("an accounting packet can name two redesigns without inventing a margin", a
   await page.locator("#opp-sample").selectOption("available");
   await page.locator("#opp-minutes").fill("45");
   await page.locator("#opp-owner").fill("Clerk");
+  await page.locator("#opp-case-low").fill("8");
   await page.locator("#opp-case-base").fill("12");
+  await page.locator("#opp-case-high").fill("16");
+  await page.locator("#opp-case-unit").fill("contribution");
   await page.locator("#opp-add").click();
 
   await page.locator("#opp-mechanism").fill("Normalize the portal case key");
@@ -36,6 +39,16 @@ test("an accounting packet can name two redesigns without inventing a margin", a
   await expect(items.nth(1)).toHaveAttribute("data-status", "check_first");
   await expect(items.nth(1)).toContainText("Check first");
 
+  // The analogy and two dated scenarios are branch state, not drawer state.
+  await page.locator("#opp-analogy").fill("Like a hospital intake form that names its owner.");
+  await page.locator("#scenario-0-signal").fill("Posting asks who owns the checklist");
+  await page.locator("#scenario-0-comparator").fill("the current posting");
+  await page.locator("#scenario-0-threshold").fill("two postings in a month");
+  await page.locator("#scenario-0-action").fill("Build the work sample");
+  await page.locator("#scenario-0-revisit").fill("2026-12-20");
+  await page.locator("#scenario-0-evidence").fill("evidence-1");
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+
   await items.nth(0).getByRole("button", { name: "Fork this design" }).click();
   await expect(page.locator("#branch-select option")).toHaveCount(2);
   await items.nth(1).getByRole("button", { name: "Fork this design" }).click();
@@ -45,4 +58,14 @@ test("an accounting packet can name two redesigns without inventing a margin", a
   await page.locator("#open-export").click();
   await expect(page.locator("#export-preview")).toContainText("selling price is unknown");
   await expect(page.locator("#export-preview")).not.toContainText("CAD 0");
+  await page.getByRole("button", { name: "Close" }).click();
+
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await page.locator("#open-opportunities").click();
+  await expect(page.locator("#opp-analogy")).toHaveValue(
+    "Like a hospital intake form that names its owner.",
+  );
+  await expect(page.locator("#scenario-0-action")).toHaveValue("Build the work sample");
+  await expect(page.locator("#scenario-0-revisit")).toHaveValue("2026-12-20");
 });

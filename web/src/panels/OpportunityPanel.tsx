@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { projectGraph } from "../domain/project";
-import type { Candidate } from "../domain/types";
+import type { Candidate, ScenarioCard } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
 
 type Status = "ready" | "check_first" | "parked";
@@ -13,6 +13,21 @@ const STATUS_LABEL: Record<Status, string> = {
 
 const ORDER: Record<Status, number> = { ready: 0, check_first: 1, parked: 2 };
 
+const EMPTY_SCENARIO: ScenarioCard = {
+  signal: "",
+  comparator: "",
+  threshold: "",
+  action: "",
+  revisit: "",
+  evidenceRefs: "",
+};
+
+function numeric(value: string | null | undefined): number | null {
+  if (value === null || value === undefined || value.trim() === "") return null;
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : null;
+}
+
 /**
  * T11's shortlist. It is deliberately a small, pure ordering: a failed
  * condition parks a candidate; missing sample access keeps it in check-first;
@@ -24,11 +39,14 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   const edges = useBlueprint((state) => state.edges);
   const requestedUnits = useBlueprint((state) => state.requestedUnits);
   const updateNodeData = useBlueprint((state) => state.updateNodeData);
-  const forkCurrent = useBlueprint((state) => state.forkCurrent);
+  const branches = useBlueprint((state) => state.branches);
+  const forkFrom = useBlueprint((state) => state.forkFrom);
 
   const economics = nodes.find((node) => node.data.family === "economics");
   const candidates = economics?.data.candidates ?? [];
   const projection = projectGraph(nodes, edges, requestedUnits);
+  const baseline = branches.find((branch) => branch.parent_id === null) ?? null;
+  const processNodes = nodes.filter((node) => node.data.family === "process");
 
   const [mechanism, setMechanism] = useState("");
   const [rival, setRival] = useState("");
@@ -46,6 +64,9 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   const [discriminating, setDiscriminating] = useState(true);
   const [burdenOwner, setBurdenOwner] = useState("");
   const [newBurden, setNewBurden] = useState("");
+  const [kind, setKind] = useState<"workflow" | "business">("workflow");
+  const [nodeId, setNodeId] = useState("");
+  const [caseUnit, setCaseUnit] = useState("contribution");
   const [busy, setBusy] = useState(false);
 
   const conditionState = (id: string | null): "pass" | "fail" | "unknown" => {
@@ -58,9 +79,23 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   };
 
   const statusOf = (candidate: Candidate): Status => {
-    const condition = conditionState(candidate.conditionId);
-    if (condition === "fail") return "parked";
-    if (condition === "unknown") return "check_first";
+    const required = candidate.requiredConditions?.length
+      ? candidate.requiredConditions
+      : candidate.conditionId
+        ? [candidate.conditionId]
+        : [];
+    const states = required.map(conditionState);
+    if (states.includes("fail")) return "parked";
+    const cases = [
+      numeric(candidate.cases?.low),
+      numeric(candidate.cases?.base),
+      numeric(candidate.cases?.high),
+    ];
+    // Handbook 706-710: a non-positive outcome parks the candidate; a missing
+    // or unknown outcome keeps it in check-first; only all three positive and
+    // an obtainable, decision-changing observation make it Ready.
+    if (cases.some((value) => value !== null && value <= 0)) return "parked";
+    if (states.includes("unknown") || cases.some((value) => value === null)) return "check_first";
     if (
       candidate.sampleAccess !== "available" ||
       !candidate.owner ||
@@ -69,8 +104,6 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
     ) {
       return "check_first";
     }
-    const base = Number(candidate.cases?.base ?? "");
-    if (!Number.isFinite(base) || base <= 0) return "check_first";
     return "ready";
   };
 
@@ -108,6 +141,11 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
         base: caseBase.trim() || null,
         high: caseHigh.trim() || null,
       },
+      requiredConditions: condition === "none" ? [] : [condition],
+      nodeId: nodeId || processNodes[0]?.id || null,
+      baselineBranchId: baseline?.id ?? null,
+      caseUnit,
+      kind,
     };
     updateNodeData(economics.id, { candidates: [...candidates, candidate] });
     setMechanism("");
@@ -133,10 +171,15 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   const fork = async (candidate: Candidate) => {
     setBusy(true);
     try {
-      const child = await forkCurrent(`Opportunity: ${candidate.mechanism}`);
-      if (!child) return;
       const state = useBlueprint.getState();
-      const currentEconomics = state.nodes.find((node) => node.data.family === "economics");
+      const base = candidate.baselineBranchId ?? state.branchId;
+      if (!base) return;
+      // A candidate forks its recorded baseline, so two candidates are
+      // siblings of one route rather than a chain of edits.
+      const child = await forkFrom(base, `Opportunity: ${candidate.mechanism}`);
+      if (!child) return;
+      const current = useBlueprint.getState();
+      const currentEconomics = current.nodes.find((node) => node.data.family === "economics");
       if (!currentEconomics) return;
       const currentCandidates = currentEconomics.data.candidates ?? [];
       updateNodeData(currentEconomics.id, {
@@ -147,6 +190,16 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
     } finally {
       setBusy(false);
     }
+  };
+
+  const scenarios = economics?.data.scenarios ?? [];
+  const scenarioAt = (index: number): ScenarioCard => scenarios[index] ?? EMPTY_SCENARIO;
+  const setScenario = (index: number, patch: Partial<ScenarioCard>) => {
+    if (!economics) return;
+    const list = [0, 1].map((position) =>
+      position === index ? { ...scenarioAt(position), ...patch } : scenarioAt(position),
+    );
+    updateNodeData(economics.id, { scenarios: list });
   };
 
   return (
@@ -234,9 +287,33 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
               <span className="small">The proposed observation distinguishes the rival cause</span>
             </label>
             <div className="two-up">
+              <label className="mini-field" htmlFor="opp-kind">
+                <span>Change kind</span>
+                <select id="opp-kind" value={kind} onChange={(event) => setKind(event.target.value as typeof kind)}>
+                  <option value="workflow">workflow</option>
+                  <option value="business">business</option>
+                </select>
+              </label>
+              <label className="mini-field" htmlFor="opp-node">
+                <span>Target step</span>
+                <select id="opp-node" value={nodeId} onChange={(event) => setNodeId(event.target.value)}>
+                  <option value="">first process</option>
+                  {processNodes.map((node) => (
+                    <option key={node.id} value={node.id}>
+                      {node.data.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+            <div className="two-up">
               <label className="mini-field" htmlFor="opp-minutes">
                 <span>Test minutes</span>
                 <input id="opp-minutes" type="number" min={0} value={minutes} onChange={(event) => setMinutes(event.target.value)} />
+              </label>
+              <label className="mini-field" htmlFor="opp-case-unit">
+                <span>Case unit</span>
+                <input id="opp-case-unit" type="text" value={caseUnit} onChange={(event) => setCaseUnit(event.target.value)} />
               </label>
             </div>
             <div className="three-up">
@@ -256,6 +333,83 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
             <button id="opp-add" type="button" className="button" onClick={add}>
               Add candidate
             </button>
+
+            <h3>Analogy and two dated scenarios</h3>
+            <label className="mini-field" htmlFor="opp-analogy">
+              <span>Analogy from another field</span>
+              <textarea
+                id="opp-analogy"
+                rows={2}
+                value={economics.data.analogy ?? ""}
+                onChange={(event) => updateNodeData(economics.id, { analogy: event.target.value })}
+              />
+            </label>
+            {[0, 1].map((index) => {
+              const scenario = scenarioAt(index);
+              return (
+                <div key={index} className="scenario-card" data-scenario={index}>
+                  <h4>Scenario {index + 1}</h4>
+                  <label className="mini-field" htmlFor={`scenario-${index}-signal`}>
+                    <span>Signal</span>
+                    <input
+                      id={`scenario-${index}-signal`}
+                      type="text"
+                      value={scenario.signal}
+                      onChange={(event) => setScenario(index, { signal: event.target.value })}
+                    />
+                  </label>
+                  <div className="two-up">
+                    <label className="mini-field" htmlFor={`scenario-${index}-comparator`}>
+                      <span>Comparator</span>
+                      <input
+                        id={`scenario-${index}-comparator`}
+                        type="text"
+                        value={scenario.comparator}
+                        onChange={(event) => setScenario(index, { comparator: event.target.value })}
+                      />
+                    </label>
+                    <label className="mini-field" htmlFor={`scenario-${index}-threshold`}>
+                      <span>Threshold</span>
+                      <input
+                        id={`scenario-${index}-threshold`}
+                        type="text"
+                        value={scenario.threshold}
+                        onChange={(event) => setScenario(index, { threshold: event.target.value })}
+                      />
+                    </label>
+                  </div>
+                  <label className="mini-field" htmlFor={`scenario-${index}-action`}>
+                    <span>If/then action</span>
+                    <input
+                      id={`scenario-${index}-action`}
+                      type="text"
+                      value={scenario.action}
+                      onChange={(event) => setScenario(index, { action: event.target.value })}
+                    />
+                  </label>
+                  <div className="two-up">
+                    <label className="mini-field" htmlFor={`scenario-${index}-revisit`}>
+                      <span>Revisit date</span>
+                      <input
+                        id={`scenario-${index}-revisit`}
+                        type="date"
+                        value={scenario.revisit}
+                        onChange={(event) => setScenario(index, { revisit: event.target.value })}
+                      />
+                    </label>
+                    <label className="mini-field" htmlFor={`scenario-${index}-evidence`}>
+                      <span>Evidence references</span>
+                      <input
+                        id={`scenario-${index}-evidence`}
+                        type="text"
+                        value={scenario.evidenceRefs}
+                        onChange={(event) => setScenario(index, { evidenceRefs: event.target.value })}
+                      />
+                    </label>
+                  </div>
+                </div>
+              );
+            })}
 
             <h3>Shortlist</h3>
             <ul className="opportunity-list" id="opportunity-list">
@@ -279,8 +433,18 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
                       {candidate.proposedBranchId ? `fork ${candidate.proposedBranchId}` : "no fork yet"}
                     </p>
                     <p className="small muted">
-                      Cases: {candidate.cases?.low ?? "?"} / {candidate.cases?.base ?? "?"} /{" "}
-                      {candidate.cases?.high ?? "?"}
+                      {candidate.kind ?? "workflow"} · step {candidate.nodeId ?? "unassigned"} · baseline{" "}
+                      {candidate.baselineBranchId ? "recorded" : "current"} · conditions{" "}
+                      {(candidate.requiredConditions?.length
+                        ? candidate.requiredConditions
+                        : candidate.conditionId
+                          ? [candidate.conditionId]
+                          : []
+                      ).join(", ") || "none"}
+                    </p>
+                    <p className="small muted">
+                      Cases ({candidate.caseUnit || "unit"}): {candidate.cases?.low ?? "?"} /{" "}
+                      {candidate.cases?.base ?? "?"} / {candidate.cases?.high ?? "?"}
                     </p>
                     <div className="row">
                       <button

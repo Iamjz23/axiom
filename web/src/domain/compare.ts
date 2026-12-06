@@ -41,6 +41,67 @@ export type ScenarioRow = {
   rightContribution: string;
 };
 
+export type Dominance = {
+  dominates: boolean;
+  basis: string[];
+  reason: string;
+};
+
+/**
+ * Handbook 715: a route is dominated only when a feasible competitor is at
+ * least as good on every chosen measure and strictly better on at least one.
+ * The caller displays which measures established it.
+ */
+export function dominance(left: CompareSide, right: CompareSide): Dominance {
+  if (!left.projection.result || !right.projection.result) {
+    return { dominates: false, basis: [], reason: "One side has no computed result." };
+  }
+  const measures: Array<{ name: string; left: number; right: number; higher: boolean }> = [];
+  const push = (name: string, a: number | null, b: number | null, higher: boolean) => {
+    if (a !== null && b !== null) measures.push({ name, left: a, right: b, higher });
+  };
+  push("served units", left.served, right.served, true);
+  push(
+    "contribution",
+    left.contributionCents === null ? null : Number(left.contributionCents),
+    right.contributionCents === null ? null : Number(right.contributionCents),
+    true,
+  );
+  push(
+    "operator minutes",
+    left.minutesTicks === null ? null : Number(left.minutesTicks),
+    right.minutesTicks === null ? null : Number(right.minutesTicks),
+    false,
+  );
+  push("promise days", left.promisedDays, right.promisedDays, false);
+  if (measures.length === 0) {
+    return { dominates: false, basis: [], reason: "No comparable measure on both routes." };
+  }
+  const better: string[] = [];
+  const worse: string[] = [];
+  for (const measure of measures) {
+    const leftValue = measure.higher ? measure.left : -measure.left;
+    const rightValue = measure.higher ? measure.right : -measure.right;
+    if (leftValue > rightValue) better.push(measure.name);
+    else if (leftValue < rightValue) worse.push(measure.name);
+  }
+  if (worse.length > 0) {
+    return {
+      dominates: false,
+      basis: better,
+      reason: `${right.name} is better on ${worse.join(", ")}; neither route dominates.`,
+    };
+  }
+  if (better.length === 0) {
+    return { dominates: false, basis: [], reason: "The routes tie on every comparable measure." };
+  }
+  return {
+    dominates: true,
+    basis: better,
+    reason: `${left.name} dominates ${right.name}: at least as good on every comparable measure and better on ${better.join(", ")}.`,
+  };
+}
+
 export function sideOf(input: {
   name: string;
   nodes: BoardNode[];

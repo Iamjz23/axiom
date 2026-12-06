@@ -53,6 +53,17 @@ class CandidateCases(StrictModel):
     high: str | None = Field(default=None, max_length=80)
 
 
+class ScenarioCard(StrictModel):
+    """A dated if/then card for one release decision (handbook 814)."""
+
+    signal: str = Field(default="", max_length=200)
+    comparator: str = Field(default="", max_length=200)
+    threshold: str = Field(default="", max_length=120)
+    action: str = Field(default="", max_length=300)
+    revisit: str = Field(default="", max_length=40)
+    evidenceRefs: str = Field(default="", max_length=300)
+
+
 class PilotOffer(StrictModel):
     """The editable pilot record lives with the branch, not the open drawer."""
 
@@ -86,6 +97,11 @@ class CandidateIn(StrictModel):
     newBurden: str = Field(default="", max_length=300)
     evidenceClaimIds: list[str] = Field(default_factory=list, max_length=8)
     cases: CandidateCases = Field(default_factory=CandidateCases)
+    nodeId: str | None = Field(default=None, max_length=64)
+    baselineBranchId: str | None = Field(default=None, max_length=64)
+    requiredConditions: list[str] = Field(default_factory=list, max_length=8)
+    caseUnit: str = Field(default="", max_length=40)
+    kind: Literal["workflow", "business"] = "workflow"
 
 
 class CardDataIn(StrictModel):
@@ -140,6 +156,8 @@ class CardDataIn(StrictModel):
     gates: list[Gate] = Field(default_factory=list, max_length=20)
     candidates: list[CandidateIn] = Field(default_factory=list, max_length=20)
     pilotOffer: PilotOffer | None = None
+    analogy: str | None = Field(default=None, max_length=1000)
+    scenarios: list[ScenarioCard] = Field(default_factory=list, max_length=2)
 
 
 class NodeIn(StrictModel):

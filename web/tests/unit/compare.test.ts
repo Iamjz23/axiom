@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { compareSides, sensitivity, sideOf } from "../../src/domain/compare";
+import { compareSides, dominance, sensitivity, sideOf } from "../../src/domain/compare";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 import type { BoardNode } from "../../src/domain/types";
 import { ROUTE_PRESETS } from "../../src/state/blueprint";
@@ -19,6 +19,19 @@ function withDeadline(nodes: BoardNode[], days: number) {
 }
 
 describe("fork comparison", () => {
+  it("marks a route dominated only when no comparable measure is worse", () => {
+    const worse = seedNodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, unitCents: 3700 } } : node,
+    );
+    const good = sideOf({ name: "Individual", nodes: seedNodes, edges: seedEdges, requestedUnits: 10 });
+    const bad = sideOf({ name: "Costly", nodes: worse, edges: seedEdges, requestedUnits: 10 });
+    const verdict = dominance(good, bad);
+    expect(verdict.dominates).toBe(true);
+    expect(verdict.basis).toContain("contribution");
+    expect(verdict.reason).toContain("dominates");
+    expect(dominance(bad, good).dominates).toBe(false);
+  });
+
   it("shows eight individual orders against a blocked five-day pool", () => {
     const left = sideOf({
       name: "Baseline",

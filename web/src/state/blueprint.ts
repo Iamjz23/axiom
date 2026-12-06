@@ -110,6 +110,7 @@ type BlueprintState = {
   refreshBranches: () => Promise<void>;
   switchBranch: (id: string) => Promise<void>;
   forkCurrent: (name: string) => Promise<string | null>;
+  forkFrom: (branchId: string, name: string) => Promise<string | null>;
   touch: () => void;
   saveNow: () => Promise<void>;
   flushSave: () => Promise<void>;
@@ -462,6 +463,38 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         name,
         base_rev: state.rev,
         graph: toGraphPayload(state.nodes, state.edges),
+      });
+      await get().refreshBranches();
+      await get().switchBranch(child.id);
+      return child.id;
+    } catch (error) {
+      set({ saveState: "error", saveError: message(error) });
+      return null;
+    }
+  },
+
+  forkFrom: async (branchId, name) => {
+    await get().flushSave();
+    let baseRev: number | null = null;
+    try {
+      // The branch list can lag behind saves; the fork CAS needs the live rev.
+      const parent = await api.readBranch(branchId);
+      baseRev = parent.rev;
+    } catch (error) {
+      const known = get().branches.find((branch) => branch.id === branchId);
+      if (known) baseRev = known.rev;
+      else {
+        set({ saveState: "error", saveError: message(error) });
+        return null;
+      }
+    }
+    const childId = `br_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    try {
+      // No graph payload: the server copies the named parent's stored graph.
+      const child = await api.forkBranch(branchId, {
+        child_id: childId,
+        name,
+        base_rev: baseRev,
       });
       await get().refreshBranches();
       await get().switchBranch(child.id);

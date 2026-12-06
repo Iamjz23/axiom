@@ -9,6 +9,15 @@ export type Gate = { id: string; state: GateState };
 
 export type CandidateCases = { low: string | null; base: string | null; high: string | null };
 
+export type ScenarioCard = {
+  signal: string;
+  comparator: string;
+  threshold: string;
+  action: string;
+  revisit: string;
+  evidenceRefs: string;
+};
+
 /** The pilot offer is branch state, not a form field: it survives reload. */
 export type PilotOffer = {
   feeCents: number | null;
@@ -39,6 +48,11 @@ export type Candidate = {
   newBurden?: string;
   evidenceClaimIds?: string[];
   cases?: CandidateCases;
+  nodeId?: string | null;
+  baselineBranchId?: string | null;
+  requiredConditions?: string[];
+  caseUnit?: string;
+  kind?: "workflow" | "business";
 };
 
 /**
@@ -104,6 +118,8 @@ export interface CardData extends Record<string, unknown> {
   gates?: Gate[];
   candidates?: Candidate[];
   pilotOffer?: PilotOffer;
+  analogy?: string;
+  scenarios?: ScenarioCard[];
 }
 
 export type BoardNode = Node<CardData, "card">;
