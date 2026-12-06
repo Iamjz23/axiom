@@ -27,8 +27,8 @@ and any launch recommendation.
 | T08 | M4 | 2.0 | Fork and compare | baseline reloads unchanged; 3-day deadline invalidates 5-day option | **done** |
 | T09 | M4 | 1.5 | Practice and memory | two distinct unaided 2/2 across both phases; repeats/hints never grant mastery | **done** |
 | T10 | M4 | 1.5 | Interview card + pilot | both render without API key, same contribution as board, one page each | **done** |
-| T11 | M5 | 2.5 | Unfamiliar domain + opportunities | trace accounting packet, two redesigns, park one, export card without invented margin | todo |
-| T12 | M5 | 2.5 | Qualify manual edition | full offline flow survives restart + backup/restore to fresh data folder | todo |
+| T11 | M5 | 2.5 | Unfamiliar domain + opportunities | trace accounting packet, two redesigns, park one, export card without invented margin | **done** |
+| T12 | M5 | 2.5 | Qualify manual edition | full offline flow survives restart + backup/restore to fresh data folder | **done** |
 | T13 | M6 | 3.0 | Five-action boundary | fixture works for new topic; over-budget cannot dispatch; malformed JSON → fallback, no writes | todo |
 | T14 | M6 | 2.0 | Paste-to-graph Deconstruct | two dissimilar postings differ; one word yields unknowns; fabricated quote never supported | todo |
 | T15 | M7 | 2.0 | Challenge + Re-Wire | reject leaves baseline; new review joins shared pool; old-revision reply cannot rewrite | todo |

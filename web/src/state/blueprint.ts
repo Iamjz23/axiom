@@ -8,6 +8,7 @@ import {
 import { api, ApiError, type BranchMeta, type DrillAttempt, type FieldLog, type SourceSummary } from "../api/client";
 import { relationForHandles, validateConnection } from "../domain/connections";
 import { seedEdges, seedNodes } from "../domain/seed";
+import { seedFor, type SeedKind } from "../domain/seeds";
 import { fromGraphPayload, toGraphPayload } from "../domain/snapshot";
 import type { BoardEdge, BoardNode, CardData, Relation } from "../domain/types";
 
@@ -81,10 +82,10 @@ type BlueprintState = {
   parentId: string | null;
 
   hydrate: () => Promise<void>;
-  startSeed: () => Promise<void>;
+  startSeed: (kind?: SeedKind) => Promise<void>;
   refreshBranches: () => Promise<void>;
   switchBranch: (id: string) => Promise<void>;
-  forkCurrent: (name: string) => Promise<boolean>;
+  forkCurrent: (name: string) => Promise<string | null>;
   touch: () => void;
   saveNow: () => Promise<void>;
   retrySave: () => Promise<void>;
@@ -217,11 +218,14 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     }
   },
 
-  startSeed: async () => {
-    const payload = toGraphPayload(seedNodes, seedEdges);
+  startSeed: async (kind = "shelf") => {
+    const seed = seedFor(kind);
+    const payload = toGraphPayload(seed.nodes, seed.edges);
+    const demand = seed.nodes.find((node) => node.data.family === "demand");
     try {
       const created = await api.createBlueprint({
-        title: "Shelf labels — one week",
+        title: seed.title,
+        mode: seed.mode,
         graph: payload,
       });
       lastSaved = JSON.stringify(payload);
@@ -231,10 +235,11 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         branchId: created.branch_id,
         rev: created.rev,
         title: created.blueprint.title,
-        nodes: seedNodes,
-        edges: seedEdges,
-        requestedUnits: 6,
-        route: "individual",
+        nodes: seed.nodes,
+        edges: seed.edges,
+        requestedUnits:
+          typeof demand?.data.requestedUnits === "number" ? demand.data.requestedUnits : 0,
+        route: routeOf(seed.nodes),
         selectedId: null,
         predictOpen: false,
         prediction: null,
@@ -292,8 +297,8 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   forkCurrent: async (name) => {
     await get().saveNow();
     const state = get();
-    if (!state.branchId) return false;
-    if (state.saveState === "conflict" || state.saveState === "error") return false;
+    if (!state.branchId) return null;
+    if (state.saveState === "conflict" || state.saveState === "error") return null;
     const childId = `br_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
     try {
       const child = await api.forkBranch(state.branchId, {
@@ -304,10 +309,10 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       });
       await get().refreshBranches();
       await get().switchBranch(child.id);
-      return true;
+      return child.id;
     } catch (error) {
       set({ saveState: "error", saveError: message(error) });
-      return false;
+      return null;
     }
   },
 

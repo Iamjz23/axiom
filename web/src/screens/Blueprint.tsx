@@ -1,15 +1,18 @@
-﻿import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Board } from "../canvas/Board";
 import { edgeLabel } from "../domain/connections";
 import { buildDocument, factsFrom, type DocumentKind, type DocumentView } from "../domain/documents";
 import { formatMinutes, formatMoney, statusLabel } from "../domain/format";
 import { projectGraph, type Projection } from "../domain/project";
+import type { SeedKind } from "../domain/seeds";
 import type { BoardEdge, BoardNode, GateState, Relation } from "../domain/types";
 import { FieldLogDrawer } from "../panels/FieldLogDrawer";
 import { SourcesDrawer } from "../panels/SourcesDrawer";
 import { ComparePanel } from "../panels/ComparePanel";
 import { DrillPanel } from "../panels/DrillPanel";
 import { ExportPanel } from "../panels/ExportPanel";
+import { OpportunityPanel } from "../panels/OpportunityPanel";
+import { TemplatePanel } from "../panels/TemplatePanel";
 import { useBlueprint } from "../state/blueprint";
 import type { Route } from "../state/blueprint";
 
@@ -71,8 +74,11 @@ export function BlueprintScreen() {
   const [compareOpen, setCompareOpen] = useState(false);
   const [drillOpen, setDrillOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [opportunityOpen, setOpportunityOpen] = useState(false);
+  const [templateOpen, setTemplateOpen] = useState(false);
   const [docKind, setDocKind] = useState<DocumentKind>("interview");
   const [feeCents, setFeeCents] = useState<number | null>(null);
+  const [newKind, setNewKind] = useState<SeedKind>("shelf");
 
   useEffect(() => {
     void hydrate();
@@ -150,7 +156,28 @@ export function BlueprintScreen() {
             <button id="open-drill" type="button" className="button button--quiet" onClick={() => setDrillOpen(true)}>
               Drill
             </button>
-            <button id="new-seed" type="button" className="button button--quiet" onClick={() => void startSeed()}>
+            <button
+              id="open-opportunities"
+              type="button"
+              className="button button--quiet"
+              onClick={() => setOpportunityOpen(true)}
+            >
+              Opportunities
+            </button>
+            <button id="open-actions" type="button" className="button button--quiet" onClick={() => setTemplateOpen(true)}>
+              Actions
+            </button>
+            <select
+              id="new-seed-kind"
+              aria-label="New seed kind"
+              value={newKind}
+              onChange={(event) => setNewKind(event.target.value as SeedKind)}
+            >
+              <option value="shelf">shelf</option>
+              <option value="accounting">accounting</option>
+              <option value="blank">one word</option>
+            </select>
+            <button id="new-seed" type="button" className="button button--quiet" onClick={() => void startSeed(newKind)}>
               New seed
             </button>
             <button id="print-card" type="button" className="button" onClick={() => window.print()}>
@@ -468,9 +495,27 @@ export function BlueprintScreen() {
                 One approved order, one operator pool, one week. Everything is synthetic and
                 editable. The app stores it in a local SQLite file.
               </p>
-              <button id="start-seed" type="button" className="button" onClick={() => void startSeed()}>
-                Try the shelf-label seed
-              </button>
+              <div className="start-choices">
+                <button id="start-seed" type="button" className="button" onClick={() => void startSeed("shelf")}>
+                  Try the shelf-label seed
+                </button>
+                <button
+                  id="start-accounting"
+                  type="button"
+                  className="button button--quiet"
+                  onClick={() => void startSeed("accounting")}
+                >
+                  Trace a bookkeeping packet
+                </button>
+                <button
+                  id="start-blank"
+                  type="button"
+                  className="button button--quiet"
+                  onClick={() => void startSeed("blank")}
+                >
+                  Start from one word
+                </button>
+              </div>
               {saveError && <p role="alert">{saveError}</p>}
             </div>
           </div>
@@ -489,6 +534,14 @@ export function BlueprintScreen() {
           onFee={setFeeCents}
           doc={documentView}
           onClose={() => setExportOpen(false)}
+        />
+      )}
+      {opportunityOpen && <OpportunityPanel onClose={() => setOpportunityOpen(false)} />}
+      {templateOpen && (
+        <TemplatePanel
+          onClose={() => setTemplateOpen(false)}
+          onDrill={() => setDrillOpen(true)}
+          onExport={() => setExportOpen(true)}
         />
       )}
 

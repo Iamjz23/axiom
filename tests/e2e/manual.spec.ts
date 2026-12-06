@@ -1,0 +1,51 @@
+import { expect, test } from "@playwright/test";
+import { openAccounting } from "./open";
+
+/**
+ * T12: the manual edition — source, observation, a drill, a printable card and
+ * a reload — with no provider key and no network generation anywhere.
+ */
+test("the accounting case survives a full manual session and a reload", async ({ page }) => {
+  await openAccounting(page);
+
+  await page.locator("#open-sources").click();
+  await page.locator("#source-title").fill("Accounting packet sample");
+  await page
+    .locator("#source-text")
+    .fill("Of four packets, two were complete on first pass and three were accepted by cutoff.");
+  await page.locator("#save-source").click();
+  await expect(page.locator("#source-list li")).toHaveCount(1);
+  await page.getByRole("button", { name: "Close" }).click();
+
+  await page.locator("#open-fieldlog").click();
+  await page.locator("#log-observation").fill("A signed schedule arrived after the first check.");
+  await page.locator("#log-scope").fill("one rescue");
+  await page.locator("#log-node").selectOption("review");
+  await page.locator("#log-input").selectOption("activeSeconds");
+  await page.locator("#log-value").fill("900");
+  await page.locator("#log-unit").fill("seconds");
+  await page.locator("#save-log").click();
+  await expect(page.locator("#log-list li")).toHaveCount(1);
+  await page.getByRole("button", { name: "Close" }).click();
+
+  await page.locator("#open-drill").click();
+  await expect(page.locator("#drill-question")).toContainText("8 operator minutes per order");
+  await page.locator("#drill-units").fill("15");
+  await page.locator("#drill-submit").click();
+  await expect(page.locator("#drill-result")).toHaveText("2 / 2");
+  await page.getByRole("button", { name: "Close" }).click();
+
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("#print-sheet")).toContainText("Accounting");
+  await page.emulateMedia({ media: "screen" });
+
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await expect(page.locator("#feasible-units")).toHaveText("4 served");
+  await expect(page.locator(".topbar__title h1")).toContainText("Accounting");
+  await page.locator("#open-fieldlog").click();
+  await expect(page.locator("#log-list li")).toHaveCount(1);
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.locator("#open-sources").click();
+  await expect(page.locator("#source-list li")).toHaveCount(1);
+});

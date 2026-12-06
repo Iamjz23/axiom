@@ -16,3 +16,18 @@ export async function openSeed(page: Page): Promise<void> {
   await expect(page.locator("#feasible-units")).toHaveText("6 served");
   await expect(page.locator("#save-state")).toHaveText("Saved");
 }
+
+/** The accounting packet: four cases, reviewer minutes, no selling price. */
+export async function openAccounting(page: Page): Promise<void> {
+  await page.goto("/");
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  if (await page.locator("#start-accounting").count()) {
+    await page.locator("#start-accounting").click();
+  } else {
+    await page.locator("#new-seed-kind").selectOption("accounting");
+    await page.locator("#new-seed").click();
+  }
+  await expect(page.locator("#feasible-units")).toHaveText("4 served");
+  await expect(page.locator("#contribution")).toHaveText("unknown");
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+}

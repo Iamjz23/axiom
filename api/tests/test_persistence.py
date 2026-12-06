@@ -6,7 +6,9 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
+from axiom import store
 from axiom.config import Settings
+from axiom.db import Database, backup_database
 from axiom.main import create_app
 
 
@@ -264,3 +266,44 @@ def test_drill_attempt_is_anchored_and_kept(tmp_path: Path) -> None:
     )
     assert stale.status_code == 422
     assert stale.json()["code"] == "stale_anchor"
+
+
+def test_backup_restores_the_branch_source_and_log(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    blueprint = created["blueprint"]["id"]
+    branch = created["branch_id"]
+    source = client.post(
+        f"/api/blueprints/{blueprint}/sources",
+        json={"title": "Packet note", "text": "Of four packets, two were complete on first pass."},
+    ).json()
+    client.post(
+        f"/api/branches/{branch}/logs",
+        json={
+            "base_rev": 0,
+            "node_id": "print",
+            "input_key": "activeSeconds",
+            "source_id": source["id"],
+            "observed_at": "2026-12-01",
+            "source_type": "synthetic",
+            "sample_scope": "one rescue",
+            "observation": "The signed schedule arrived after the first check.",
+            "value_text": "780",
+            "unit": "seconds",
+            "verdict": "contradicted",
+        },
+    )
+    live = tmp_path / "data" / "axiom.db"
+    restored_path = backup_database(live, tmp_path / "restored.db")
+    restored = Database(restored_path)
+    restored.initialize()
+
+    state = store.get_state(restored)
+    assert state["blueprint"]["id"] == blueprint
+    assert state["branch"]["id"] == branch
+    assert state["branch"]["rev"] == 0
+    assert store.get_source(restored, source["id"])["text"].startswith("Of four packets")
+    logs = store.list_field_logs(restored, branch)["items"]
+    assert len(logs) == 1
+    assert logs[0]["verdict"] == "contradicted"
+    assert logs[0]["value_text"] == "780"

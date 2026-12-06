@@ -47,6 +47,22 @@ class Position(BaseModel):
         return value
 
 
+class CandidateIn(StrictModel):
+    id: str = Field(min_length=1, max_length=64)
+    mechanism: str = Field(min_length=1, max_length=300)
+    rival: str = Field(default="", max_length=300)
+    nextTest: str = Field(min_length=1, max_length=300)
+    stopIf: str = Field(default="", max_length=300)
+    sampleAccess: Literal["available", "requested", "unknown"] = "unknown"
+    conditionId: str | None = Field(default=None, max_length=64)
+    metric: Literal["weekly_contribution_delta", "review_minutes_released"] = (
+        "weekly_contribution_delta"
+    )
+    estimatedTestMinutes: int | None = Field(default=None, ge=0, le=100_000)
+    proposedBranchId: str | None = Field(default=None, max_length=64)
+    owner: str = Field(default="", max_length=120)
+
+
 class CardDataIn(StrictModel):
     family: Family
     title: str = Field(min_length=1, max_length=120)
@@ -87,6 +103,7 @@ class CardDataIn(StrictModel):
     detail: str | None = Field(default=None, max_length=500)
 
     gates: list[Gate] = Field(default_factory=list, max_length=20)
+    candidates: list[CandidateIn] = Field(default_factory=list, max_length=20)
 
 
 class NodeIn(StrictModel):

@@ -6,6 +6,20 @@ export type Relation = "flows_to" | "uses_resource" | "attaches_evidence" | "tar
 
 export type Gate = { id: string; state: GateState };
 
+export type Candidate = {
+  id: string;
+  mechanism: string;
+  rival: string;
+  nextTest: string;
+  stopIf: string;
+  sampleAccess: "available" | "requested" | "unknown";
+  conditionId: string | null;
+  metric: "weekly_contribution_delta" | "review_minutes_released";
+  estimatedTestMinutes: number | null;
+  proposedBranchId: string | null;
+  owner: string;
+};
+
 /**
  * One card's editable content. Numeric fields are nullable on purpose: an
  * unknown input is saved as null and only suppresses the conclusion that needs
@@ -57,6 +71,7 @@ export interface CardData extends Record<string, unknown> {
   detail?: string;
 
   gates?: Gate[];
+  candidates?: Candidate[];
 }
 
 export type BoardNode = Node<CardData, "card">;

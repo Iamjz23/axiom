@@ -338,6 +338,7 @@
 
 .start-gate h2 { margin: 0 0 0.5rem; }
 .start-gate p { font-size: 0.88rem; }
+.start-choices { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.6rem; }
 
 .drawer {
   position: fixed;
@@ -507,6 +508,58 @@
 
 .mastery--green { border-color: var(--good); background: #eef3ee; }
 .mastery--green strong { color: var(--good); }
+
+/* ---- opportunities ------------------------------------------------------ */
+
+.topbar__actions select {
+  font-size: 0.74rem;
+  padding: 0.28rem 0.3rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: #fffdf8;
+}
+
+.opportunity-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.opportunity-list li {
+  border: 1px solid var(--line);
+  background: #fffdf8;
+  padding: 0.55rem 0.65rem;
+}
+
+.opp__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.opp__head strong { font-size: 0.9rem; }
+.opportunity-list p { margin: 0.25rem 0; font-size: 0.8rem; }
+.badge--opp-ready { border-color: var(--good); color: var(--good); }
+.badge--opp-check_first { border-color: var(--warn); color: var(--warn); }
+.badge--opp-parked { border-color: var(--danger); color: var(--danger); }
+
+.template-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; margin-bottom: 0.8rem; }
+.template-grid button:last-child { grid-column: 1 / -1; }
+.template-preview {
+  white-space: pre-wrap;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  background: #fffdf8;
+  border: 1px solid var(--line-strong);
+  padding: 0.7rem;
+  margin: 0 0 0.7rem;
+  overflow-wrap: anywhere;
+}
+
 
 
 
