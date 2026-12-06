@@ -1,0 +1,27 @@
+import { PDFDocument } from "pdf-lib";
+import { expect, test, type Page } from "@playwright/test";
+import { openSeed } from "./open";
+
+async function pageCount(page: Page, format: "Letter" | "A4"): Promise<number> {
+  const pdf = await page.pdf({ format, printBackground: true });
+  const document = await PDFDocument.load(pdf);
+  return document.getPageCount();
+}
+
+/** T18: both outputs fit one printed page in both supported paper sizes. */
+test("both documents are one page at Letter and A4", async ({ page }) => {
+  await openSeed(page);
+  await page.emulateMedia({ media: "print" });
+  expect(await pageCount(page, "Letter")).toBe(1);
+  expect(await pageCount(page, "A4")).toBe(1);
+
+  await page.emulateMedia({ media: "screen" });
+  await page.locator("#open-export").click();
+  await page.locator("#doc-pilot").click();
+  await page.locator("#pilot-fee").fill("60");
+  await page.getByRole("button", { name: "Close" }).click();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("#print-sheet")).toContainText("Paid pilot proposal");
+  expect(await pageCount(page, "Letter")).toBe(1);
+  expect(await pageCount(page, "A4")).toBe(1);
+});

@@ -13,6 +13,9 @@ test("the interview card and the pilot proposal both render offline", async ({ p
   await expect(page.locator("#export-preview")).toContainText("Interview card");
   await expect(page.locator("#export-preview")).toContainText("What I found");
   await expect(page.locator("#export-preview")).toContainText("CAD 72");
+  await page.locator("#suggest-contents").click();
+  await expect(page.locator("#battle-origin")).toHaveText("fixture");
+  await expect(page.locator("#battle-ids")).toContainText("proof-evidence");
 
   await page.locator("#doc-pilot").click();
   await expect(page.locator("#export-preview")).toContainText("Fee to agree");

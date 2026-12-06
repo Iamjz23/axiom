@@ -29,13 +29,13 @@ and any launch recommendation.
 | T10 | M4 | 1.5 | Interview card + pilot | both render without API key, same contribution as board, one page each | **done** |
 | T11 | M5 | 2.5 | Unfamiliar domain + opportunities | trace accounting packet, two redesigns, park one, export card without invented margin | **done** |
 | T12 | M5 | 2.5 | Qualify manual edition | full offline flow survives restart + backup/restore to fresh data folder | **done** |
-| T13 | M6 | 3.0 | Five-action boundary | fixture works for new topic; over-budget cannot dispatch; malformed JSON → fallback, no writes | todo |
-| T14 | M6 | 2.0 | Paste-to-graph Deconstruct | two dissimilar postings differ; one word yields unknowns; fabricated quote never supported | todo |
-| T15 | M7 | 2.0 | Challenge + Re-Wire | reject leaves baseline; new review joins shared pool; old-revision reply cannot rewrite | todo |
-| T16 | M7 | 1.5 | Drill framing | scoring identical live/offline; changed transfer variant needs new decision | todo |
-| T17 | M7 | 1.5 | Battle Card selection | one-click print makes no network call; AI cannot override numbers | todo |
-| T18 | M8 | 2.5 | Interaction + print targets | 40 nodes, p95 < 50 ms recorded with hardware; Letter/A4 one page each | todo |
-| T19 | M8 | 2.5 | Package, restore, failure fixtures | fresh start reaches board; restored branch reproduces contribution with same engine version | todo |
+| T13 | M6 | 3.0 | Five-action boundary | fixture works for new topic; over-budget cannot dispatch; malformed JSON → fallback, no writes | **done** |
+| T14 | M6 | 2.0 | Paste-to-graph Deconstruct | two dissimilar postings differ; one word yields unknowns; fabricated quote never supported | **done** |
+| T15 | M7 | 2.0 | Challenge + Re-Wire | reject leaves baseline; new review joins shared pool; old-revision reply cannot rewrite | **done** |
+| T16 | M7 | 1.5 | Drill framing | scoring identical live/offline; changed transfer variant needs new decision | **done** |
+| T17 | M7 | 1.5 | Battle Card selection | one-click print makes no network call; AI cannot override numbers | **done** |
+| T18 | M8 | 2.5 | Interaction + print targets | 40 nodes, p95 < 50 ms recorded with hardware; Letter/A4 one page each | **done** |
+| T19 | M8 | 2.5 | Package, restore, failure fixtures | fresh start reaches board; restored branch reproduces contribution with same engine version | **done** |
 | T20 | M9 | 6.0 | First real rehearsal | evidence, rubric outcome and one unanswered question recorded | human-gated |
 | T21 | M9 | 4.0 | Reserve | earliest failing gate fixed and re-run; release record written | human-gated |
 

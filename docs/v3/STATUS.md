@@ -1,14 +1,15 @@
 # AXIOM v3 — status
 
-**Updated:** 2026-12-05 (phase 5)
+**Updated:** 2026-12-05 (phase 8)
 **Branch:** `v3` (v2 preserved at tag `v2-final`, commit `740c744`)
 **Spec:** `docs/v3/AXIOM-v3-Handbook.md` · **Map:** `MIGRATION_MAP.md` · **Work:** `BACKLOG.md`
 
 ## Now
 
-Phases 1–5 closed — M1 first usable case, M2 editable simulator, M3 durable evidence,
-M4 practice/proposal, and **M5 · Manual edition (T11–T12)**. Next: T13, the five-action
-boundary and the fixture provider.
+**M1–M8 closed. M9 (T20–T21) is human-gated and deliberately open.** The machine-verifiable
+release is green: 37 Python tests, 38 web unit tests, 13 browser journeys, 17 engine tests,
+a 40-node p95 of 34.30 ms and one printed page per document in both paper sizes. The next
+step is a real six-hour rehearsal by a person; see `REHEARSAL.md`.
 
 ## Environment (measured, not assumed)
 
@@ -28,11 +29,13 @@ boundary and the fixture provider.
 | Stage | Result |
 |---|---|
 | Node reference engine (`simulate` + quote desk) | **17 passed, 0 failed** |
-| Python (`storage` 7 + `grounding` 9 + routes 3 + persistence 8) | **27 passed**, 21 subtests passed |
+| Python (storage, grounding, routes, persistence, actions, backup) | **37 passed**, 21 subtests passed |
 | Web typecheck | clean |
 | Web unit (projection, connections, focus, state, format, compare, mastery, documents) | **38 passed** |
-| Web build | 82 modules, `web/dist` produced |
-| Browser journeys + print proof | **10 passed** (M1–M5, both seeds, fork, drill, exports, save/reload/conflict) |
+| Web build | 84 modules, `web/dist` produced |
+| Browser journeys + print proof | **13 passed** |
+| 40-node input-to-frame | p50 **33.30 ms**, p95 **34.30 ms**, n=100 |
+| Print counts | interview and pilot: **1 page** Letter and A4 |
 
 Reference benchmark on this laptop: Node 24.15.0, p50 **0.057 ms**, p95 **0.117 ms**,
 p99 **0.199 ms** for two branches × 30 steps × 1,000 edits.
@@ -46,7 +49,10 @@ p99 **0.199 ms** for two branches × 30 steps × 1,000 edits.
 | M3 Durable evidence | T06–T07 | **closed** |
 | M4 Practice and proposal | T08–T10 | **closed** |
 | M5 Manual edition | T11–T12 | **closed** |
-| M6 First live draft | T13–T14 | next |
+| M6 First live draft | T13–T14 | **closed** (fixture mode) |
+| M7 Five actions | T15–T17 | **closed** (fixture mode) |
+| M8 Personal release | T18–T19 | **closed** |
+| M9 First real day | T20–T21 | **human-gated, not run** |
 | M3 Durable evidence | T06–T07 | not started |
 | M4 Practice and proposal | T08–T10 | not started |
 | M5 Manual edition | T11–T12 | not started |
@@ -76,20 +82,25 @@ p99 **0.199 ms** for two branches × 30 steps × 1,000 edits.
   ordering, a failed condition parks, a missing sample stays in check-first, one-click fork.
 - `web/src/panels/TemplatePanel.tsx` — the five local actions labelled `Template`; Re-Wire
   applies only as a child.
-- `api/tests/` — storage, grounding, routes, persistence and a SQLite backup/restore proof.
-- `tests/e2e/` — ten journeys covering T01–T12.
+- `web/src/panels/ActionPanel.tsx` — Deconstruct, Challenge and Re-Wire previews with an
+  origin chip, warnings, and Accept/Apply as a child branch only.
+- `api/axiom/actions.py` — five strict routes; `ai_runs` reservation/settlement; a stale
+  revision is refused before dispatch; malformed output falls back and costs zero graph writes.
+- `api/axiom/fixtures.py` — labeled local payloads, including a typed `insert_step` rewrite.
+- `docs/v3/MEASUREMENTS.md`, `RELEASE.md`, `REHEARSAL.md` — measured results, release record
+  and the unfilled human rehearsal form.
+- `tests/e2e/` — thirteen journeys covering T01–T19.
 - `infra/ci/verify.sh` — self-starts its own server on 8011 with a throwaway data directory.
 
 ## Known limitations at this point
 
-- One blueprint at a time; opportunities are stored on the economics card and order by
-  condition/sample access, not by a modeled probability.
-- The low/base/high sensitivity control is not yet a UI surface.
-- No hosted model has ever run here; `mode` is `fixture`. T13 introduces the provider seam.
-- M9 (T20–T21) needs a real posting and a human answer. It cannot be closed by the agent.
+- No hosted model has ever run here; `mode` is `fixture`, and the live adapter is unexercised.
+- The low/base/high sensitivity control is not yet a UI surface; compare is a two-branch snapshot.
+- One blueprint at a time; no PDF import, multi-product route, mobile sync or collaboration.
+- M9 needs a real posting and a human answer. It cannot be closed by the agent.
 
 ## Next action
 
-T13: strict Pydantic request/response types for the five actions, versioned fixture responses,
-a previewed excerpt filter, timeouts, budget preflight and a reservation transaction, with a
-labeled fallback and no graph write on a preview.
+Run `REHEARSAL.md` on a posting you would actually apply to. Fill the record from the real
+session, score the five-point rubric, and name the one question the app could not answer.
+Only then choose the next change; do not turn a missed question into a new feature first.

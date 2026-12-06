@@ -140,6 +140,7 @@ type BlueprintState = {
   onEdgesChange: (changes: EdgeChange<BoardEdge>[]) => void;
   updateNodeData: (id: string, patch: Partial<CardData>) => void;
   addProcess: () => string;
+  insertStepAfter: (targetId: string, title: string, seconds: number) => string | null;
   deleteNode: (id: string) => void;
   deleteEdge: (id: string) => void;
   connect: (sourceId: string, targetId: string, relation: Relation) => boolean;
@@ -549,6 +550,68 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       nextNodeNumber: number + 1,
       connectError: null,
     }));
+    get().touch();
+    return id;
+  },
+
+  insertStepAfter: (targetId, title, seconds) => {
+    const state = get();
+    const target = state.nodes.find((node) => node.id === targetId);
+    if (!target) return null;
+    const outgoing = state.edges.find(
+      (edge) => edge.relation === "flows_to" && edge.source === targetId,
+    );
+    const id = `review-${state.nextNodeNumber}`;
+    const node: BoardNode = {
+      id,
+      type: "card",
+      position: { x: target.position.x + 40, y: target.position.y + 170 },
+      data: {
+        family: "process",
+        title,
+        actor: "Shop operator",
+        tag: "Human Liability",
+        artifactIn: target.data.artifactOut ?? "Work item",
+        artifactOut: "Checked work",
+        owner: "Shop operator",
+        resourceId: target.data.resourceId ?? "operator",
+        batchSize: 1,
+        activeSeconds: seconds,
+        setupSeconds: 0,
+        rateCentsPerHour: target.data.rateCentsPerHour ?? 4500,
+        reworkBps: 0,
+        unitCents: 0,
+        repeatCents: 0,
+        setupCents: 0,
+      },
+    };
+    const edges = state.edges.filter((edge) => edge.id !== outgoing?.id);
+    if (outgoing) {
+      edges.push(
+        {
+          id: `wire-flows_to-${targetId}-${id}`,
+          source: targetId,
+          target: id,
+          sourceHandle: "volume_out",
+          targetHandle: "volume_in",
+          relation: "flows_to",
+        },
+        {
+          id: `wire-flows_to-${id}-${outgoing.target}`,
+          source: id,
+          target: outgoing.target,
+          sourceHandle: "volume_out",
+          targetHandle: "volume_in",
+          relation: "flows_to",
+        },
+      );
+    }
+    set({
+      nodes: [...state.nodes, node],
+      edges,
+      selectedId: id,
+      nextNodeNumber: state.nextNodeNumber + 1,
+    });
     get().touch();
     return id;
   },

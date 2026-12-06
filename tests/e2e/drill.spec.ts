@@ -10,6 +10,9 @@ test("mechanism and transfer must both be passed unaided", async ({ page }) => {
   await page.locator("#open-drill").click();
   await expect(page.locator("#drill-panel")).toBeVisible();
   await expect(page.locator("#drill-question")).toContainText("100 available minutes");
+  await page.locator("#drill-suggest").click();
+  await expect(page.locator("#drill-lead-in")).toContainText("buyer asks");
+  await expect(page.locator("#drill-panel")).toContainText("fixture");
 
   await page.locator("#drill-units").fill("8");
   await page.locator("#drill-resource").selectOption("operator");

@@ -1,3 +1,4 @@
+import { ENGINE_VERSION } from "../engine/simulate.mjs";
 import { formatMinutes, formatMoney, statusLabel } from "./format";
 import type { Projection } from "./project";
 import type { BoardNode } from "./types";
@@ -22,6 +23,7 @@ export type DocumentFacts = {
   unknownGates: string[];
   feeCents: number | null;
   date: string;
+  engineVersion: string;
 };
 
 export type DocumentSection = { heading: string; body: string };
@@ -64,6 +66,7 @@ export function factsFrom(input: {
     failedGates: result?.requested.failedGates ?? [],
     unknownGates: result?.requested.unknownGates ?? [],
     feeCents: input.feeCents,
+    engineVersion: ENGINE_VERSION,
     date:
       input.date ??
       new Date().toLocaleDateString("en-CA", {
@@ -105,7 +108,7 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
     return {
       kind,
       title: `Paid pilot proposal — ${facts.title}`,
-      subtitle: `${facts.date} · fixed-fee remote replay · illustrative draft`,
+      subtitle: `${facts.date} · fixed-fee remote replay · illustrative draft · engine ${facts.engineVersion}`,
       sections: [
         {
           heading: "Buyer and decision",
@@ -147,7 +150,7 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
   return {
     kind: "interview",
     title: `Interview card — ${facts.title}`,
-    subtitle: `${facts.date} · independent practice case · synthetic weekly shop contribution before unmodeled overhead`,
+    subtitle: `${facts.date} · independent practice case · synthetic weekly shop contribution before unmodeled overhead · engine ${facts.engineVersion}`,
     sections: [
       {
         heading: "Decision",

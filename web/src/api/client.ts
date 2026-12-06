@@ -77,6 +77,14 @@ export type DrillAttempt = {
   created_at: string;
 };
 
+export type ActionResult = {
+  request_id: string;
+  base_rev: number;
+  origin: "fixture" | "template" | "live";
+  payload: Record<string, unknown>;
+  warnings: string[];
+};
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -218,6 +226,23 @@ export const api = {
     },
   ) =>
     request<DrillAttempt>(`/api/branches/${branchId}/drill-attempts`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  runAction: (
+    action: "deconstruct" | "challenge" | "rewire" | "drill" | "battle-card",
+    input: {
+      request_id: string;
+      blueprint_id: string;
+      branch_id: string;
+      base_rev: number;
+      target_id?: string | null;
+      source_spans?: Array<{ source_id: string; start: number; end: number }>;
+      args: Record<string, unknown>;
+    },
+  ) =>
+    request<ActionResult>(`/api/${action}`, {
       method: "POST",
       body: JSON.stringify(input),
     }),

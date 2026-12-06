@@ -17,9 +17,11 @@ from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
+from .actions import router as actions_router
 from .config import Settings
 from .db import Database
 from .errors import ApiProblem
+from .llm import provider_for
 from .routes import router as api_router
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
@@ -34,7 +36,7 @@ ALLOWED_ORIGINS = {
 MUTATIONS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
-def create_app(settings: Settings | None = None) -> FastAPI:
+def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     settings = settings or Settings.from_env()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     database = Database(settings.db_path)
@@ -48,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.settings = settings
     app.state.database = database
+    app.state.provider = provider or provider_for(settings)
 
     @app.middleware("http")
     async def loopback_guard(request: Request, call_next):
@@ -74,6 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     app.include_router(api_router)
+    app.include_router(actions_router)
 
     dist = Path(settings.web_dist)
     if dist.is_dir():

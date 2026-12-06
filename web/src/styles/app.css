@@ -560,6 +560,19 @@
   overflow-wrap: anywhere;
 }
 
+.action-preview {
+  border-left: 3px solid var(--sage);
+  background: #f4f6f1;
+  padding: 0.6rem 0.75rem;
+  margin: 0.7rem 0;
+  font-size: 0.82rem;
+}
+.action-preview p { margin: 0.25rem 0; }
+.action-preview ol { margin: 0.3rem 0 0.5rem; padding-left: 1.1rem; }
+.action-preview li { margin: 0.15rem 0; }
+.action-preview button { margin-top: 0.5rem; }
+.good-text { color: var(--good); font-size: 0.82rem; }
+
 
 
 

@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { api } from "../api/client";
 import { capacityInputs, makeItem, masteryOf, scoreItem, type DrillPhase } from "../domain/mastery";
 import { useBlueprint } from "../state/blueprint";
 
@@ -20,6 +21,8 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [leadIn, setLeadIn] = useState<string | null>(null);
+  const [framingOrigin, setFramingOrigin] = useState<string | null>(null);
 
   const inputs = capacityInputs(nodes, requestedUnits);
   if (!inputs) {
@@ -42,6 +45,31 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
 
   const item = makeItem(inputs, phase);
   const mastery = masteryOf(drills, item.fingerprint);
+
+  const suggest = async () => {
+    setError(null);
+    try {
+      await useBlueprint.getState().saveNow();
+      const state = useBlueprint.getState();
+      if (!state.blueprintId || !state.branchId) return;
+      const response = await api.runAction("drill", {
+        request_id: crypto.randomUUID(),
+        blueprint_id: state.blueprintId,
+        branch_id: state.branchId,
+        base_rev: state.rev,
+        target_id: item.nodeId,
+        source_spans: [],
+        args: { phase: item.phase },
+      });
+      setFramingOrigin(response.origin);
+      const lead = response.payload.lead_in;
+      setLeadIn(typeof lead === "string" ? lead : null);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Could not suggest a framing.");
+      setLeadIn(null);
+      setFramingOrigin("template");
+    }
+  };
 
   const submit = async () => {
     setError(null);
@@ -106,6 +134,17 @@ export function DrillPanel({ onClose }: { onClose: () => void }) {
           {item.question}
         </p>
         <p className="hint">{item.context}</p>
+        <div className="row">
+          <button id="drill-suggest" type="button" className="button button--quiet" onClick={() => void suggest()}>
+            Suggest framing
+          </button>
+          {framingOrigin && <span className="chip chip--fixture">{framingOrigin}</span>}
+        </div>
+        {leadIn && (
+          <p id="drill-lead-in" className="hint">
+            {leadIn}
+          </p>
+        )}
 
         <label className="mini-field" htmlFor="drill-units">
           <span>Whole orders</span>

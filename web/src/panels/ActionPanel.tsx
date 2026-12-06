@@ -1,0 +1,229 @@
+import { useState } from "react";
+import { api, type ActionResult } from "../api/client";
+import { useBlueprint } from "../state/blueprint";
+
+type Step = { key: string; title: string; actor: string; tag: string };
+type RewirePayload = {
+  name: string;
+  edits: Array<{ op: string; target_id: string; seconds: number; title?: string }>;
+  assumption: string;
+  new_burden: string;
+  risk: string;
+  falsifier: string;
+};
+
+/**
+ * T14/T15: every preview has an origin, a revision and a warning list. Accept
+ * is the only path to a saved change, and it always creates a child branch.
+ */
+export function ActionPanel({ onClose }: { onClose: () => void }) {
+  const blueprintId = useBlueprint((state) => state.blueprintId);
+  const branchId = useBlueprint((state) => state.branchId);
+  const nodes = useBlueprint((state) => state.nodes);
+  const forkCurrent = useBlueprint((state) => state.forkCurrent);
+  const updateNodeData = useBlueprint((state) => state.updateNodeData);
+  const insertStepAfter = useBlueprint((state) => state.insertStepAfter);
+
+  const [tab, setTab] = useState<"deconstruct" | "challenge" | "rewire">("deconstruct");
+  const [topic, setTopic] = useState("Accounting");
+  const [result, setResult] = useState<ActionResult | null>(null);
+  const [accepted, setAccepted] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const run = async (action: "deconstruct" | "challenge" | "rewire", args: Record<string, unknown>) => {
+    if (!blueprintId || !branchId) return;
+    setError(null);
+    setAccepted(null);
+    setBusy(true);
+    try {
+      await useBlueprint.getState().saveNow();
+      const state = useBlueprint.getState();
+      const response = await api.runAction(action, {
+        request_id: crypto.randomUUID(),
+        blueprint_id: state.blueprintId ?? blueprintId,
+        branch_id: state.branchId ?? branchId,
+        base_rev: state.rev,
+        target_id: null,
+        source_spans: [],
+        args,
+      });
+      setResult(response);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The preview did not run.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const payload = result?.payload as Record<string, unknown> | undefined;
+
+  const acceptDeconstruct = async () => {
+    if (!payload) return;
+    const steps = (payload.steps as Step[]) ?? [];
+    const child = await forkCurrent(`Deconstruct: ${topic}`);
+    if (!child) return;
+    const state = useBlueprint.getState();
+    const demand = state.nodes.find((node) => node.data.family === "demand");
+    const economics = state.nodes.find((node) => node.data.family === "economics");
+    const action = state.nodes.find((node) => node.data.family === "action");
+    if (demand) {
+      updateNodeData(demand.id, {
+        title: String(payload.trigger ?? demand.data.title),
+        actor: String(payload.payer ?? demand.data.actor ?? ""),
+      });
+    }
+    if (economics) updateNodeData(economics.id, { title: String(payload.outcome ?? economics.data.title) });
+    state.nodes
+      .filter((node) => node.data.family === "process")
+      .forEach((node, index) => {
+        const step = steps[index];
+        if (step) updateNodeData(node.id, { title: step.title, tag: step.tag });
+      });
+    if (action) updateNodeData(action.id, { detail: String(payload.open_question ?? "") });
+    setAccepted(`Accepted on child branch ${child}.`);
+  };
+
+  const keepQuestion = async () => {
+    if (!payload) return;
+    const action = nodes.find((node) => node.data.family === "action");
+    if (action) updateNodeData(action.id, { detail: String(payload.question ?? "") });
+    setAccepted("Question kept on the action card.");
+  };
+
+  const applyRewire = async () => {
+    if (!payload) return;
+    const edits = (payload.edits as RewirePayload["edits"]) ?? [];
+    const child = await forkCurrent(`Re-Wire: ${String(payload.name ?? "preset")}`);
+    if (!child) return;
+    for (const edit of edits) {
+      if (edit.op === "set_active_seconds") {
+        updateNodeData(edit.target_id, { activeSeconds: edit.seconds });
+      } else if (edit.op === "insert_step") {
+        insertStepAfter(edit.target_id, edit.title ?? "Review step", edit.seconds);
+      }
+    }
+    setAccepted(`Applied ${edits.length} edit(s) on child branch ${child}.`);
+  };
+
+  return (
+    <div className="drawer" role="dialog" aria-modal="true" aria-label="Action preview" id="action-panel">
+      <header className="drawer__head">
+        <h2>Preview</h2>
+        {result && <span id="action-origin" className={`chip chip--${result.origin === "template" ? "offline" : "fixture"}`}>{result.origin}</span>}
+        <button type="button" className="quiet small" onClick={onClose}>
+          Close
+        </button>
+      </header>
+      <section className="drawer__body">
+        <div className="segmented" role="group" aria-label="Action">
+          <button id="action-deconstruct" type="button" aria-pressed={tab === "deconstruct"} onClick={() => { setTab("deconstruct"); setResult(null); }}>
+            Deconstruct
+          </button>
+          <button id="action-challenge" type="button" aria-pressed={tab === "challenge"} onClick={() => { setTab("challenge"); setResult(null); }}>
+            Challenge
+          </button>
+          <button id="action-rewire" type="button" aria-pressed={tab === "rewire"} onClick={() => { setTab("rewire"); setResult(null); }}>
+            Re-Wire
+          </button>
+        </div>
+
+        {tab === "deconstruct" && (
+          <>
+            <label className="mini-field" htmlFor="deconstruct-topic">
+              <span>Topic or posting excerpt</span>
+              <textarea id="deconstruct-topic" rows={3} value={topic} onChange={(event) => setTopic(event.target.value)} />
+            </label>
+            <button id="run-deconstruct" type="button" className="button" disabled={busy || !topic.trim()} onClick={() => void run("deconstruct", { topic, mode: "business" })}>
+              Run Deconstruct
+            </button>
+            {payload && (
+              <div id="deconstruct-preview" className="action-preview">
+                <p><strong>Payer:</strong> {String(payload.payer)}</p>
+                <p><strong>Outcome:</strong> {String(payload.outcome)}</p>
+                <ol id="deconstruct-steps">
+                  {((payload.steps as Step[]) ?? []).map((step) => (
+                    <li key={step.key}>
+                      {step.title} · {step.actor} · {step.tag}
+                    </li>
+                  ))}
+                </ol>
+                <p><strong>Open question:</strong> {String(payload.open_question)}</p>
+                <button id="accept-deconstruct" type="button" className="button" onClick={() => void acceptDeconstruct()}>
+                  Accept as child branch
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {tab === "challenge" && (
+          <>
+            <p className="hint">Challenge the selected or first process in this saved branch.</p>
+            <button id="run-challenge" type="button" className="button" disabled={busy} onClick={() => void run("challenge", {})}>
+              Run Challenge
+            </button>
+            {payload && (
+              <div id="challenge-preview" className="action-preview">
+                <p><strong>Rival:</strong> {String(payload.rival)}</p>
+                <p><strong>Prediction:</strong> {String(payload.prediction)}</p>
+                <p id="challenge-question"><strong>Question:</strong> {String(payload.question)}</p>
+                <p><strong>If ignored:</strong> {String(payload.failure_if_ignored)}</p>
+                <button id="accept-challenge" type="button" className="button" onClick={() => void keepQuestion()}>
+                  Keep question
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {tab === "rewire" && (
+          <>
+            <button id="run-rewire" type="button" className="button" disabled={busy} onClick={() => void run("rewire", { desired_outcome: "" })}>
+              Run Re-Wire
+            </button>
+            {payload && (
+              <div id="rewire-preview" className="action-preview">
+                <p><strong>{String(payload.name)}</strong></p>
+                {((payload.edits as RewirePayload["edits"]) ?? []).map((edit) => (
+                  <p key={`${edit.target_id}-${edit.op}-${edit.seconds}`}>
+                    {edit.op === "insert_step"
+                      ? `${edit.target_id}: insert “${edit.title ?? "review step"}” (${edit.seconds}s)`
+                      : `${edit.target_id}: activeSeconds → ${edit.seconds}`}
+                  </p>
+                ))}
+                <p><strong>Assumption:</strong> {String(payload.assumption)}</p>
+                <p><strong>New burden:</strong> {String(payload.new_burden)}</p>
+                <p><strong>Risk:</strong> {String(payload.risk)}</p>
+                <p><strong>Falsifier:</strong> {String(payload.falsifier)}</p>
+                <button id="apply-rewire-action" type="button" className="button" onClick={() => void applyRewire()}>
+                  Apply as child branch
+                </button>
+              </div>
+            )}
+          </>
+        )}
+
+        {result?.warnings.map((warning) => (
+          <p key={warning} className="banner" role="status">
+            {warning}
+          </p>
+        ))}
+        {accepted && (
+          <p id="action-accepted" role="status" className="good-text">
+            {accepted}
+          </p>
+        )}
+        {error && (
+          <p id="action-error" role="alert" className="error-text">
+            {error}
+          </p>
+        )}
+        <p className="hint">
+          A preview is never a saved change. Accept and Apply always fork; the branch revision in the
+          request is checked before the provider is reached.
+        </p>
+      </section>
+    </div>
+  );
+}

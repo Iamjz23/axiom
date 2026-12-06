@@ -18,6 +18,7 @@
     "gate": "bash infra/ci/verify.sh"
   },
   "devDependencies": {
-    "@playwright/test": "^1.57.0"
+    "@playwright/test": "^1.57.0",
+    "pdf-lib": "^1.17.1"
   }
 }
