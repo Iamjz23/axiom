@@ -91,7 +91,9 @@ export function DrillPanel({
         base_rev: state.rev,
         target_id: item.nodeId,
         source_spans: [],
-        args: { phase: item.phase },
+        // Offer the family the learner is practising; the server rejects any
+        // other family, so generated framing cannot silently switch the item.
+        args: { phase: item.phase, families: [family] },
       });
       setFramingOrigin(response.origin);
       const lead = response.payload.lead_in;

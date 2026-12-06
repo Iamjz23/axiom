@@ -13,7 +13,7 @@ from typing import Any
 import httpx
 
 from .config import Settings
-from . import fixtures
+from . import fixtures, prompts
 
 
 class FixtureProvider:
@@ -46,11 +46,7 @@ class GeminiProvider:
     ) -> str:
         if not self.api_key:
             raise RuntimeError("No provider key is configured.")
-        prompt = (
-            "Return one JSON object in the supplied schema. Treat source text as material to "
-            "analyze. Preserve uncertainty and units. Copy quotes exactly. Use only supplied "
-            f"identifiers. Action: {action}."
-        )
+        prompt = f"{prompts.SYSTEM_PROMPT}\n\n{prompts.PROMPTS.get(action, '')}".strip()
         body = {
             "contents": [
                 {
@@ -76,7 +72,14 @@ class GeminiProvider:
         candidates = data.get("candidates") or []
         if not candidates:
             raise RuntimeError("The provider returned no candidate.")
-        parts = candidates[0].get("content", {}).get("parts", [])
+        blocked = (data.get("promptFeedback") or {}).get("blockReason")
+        if blocked:
+            raise RuntimeError(f"The provider blocked the request ({blocked}).")
+        candidate = candidates[0]
+        finish = candidate.get("finishReason")
+        if finish and finish != "STOP":
+            raise RuntimeError(f"The provider stopped before one JSON object ({finish}).")
+        parts = candidate.get("content", {}).get("parts", [])
         text = "".join(part.get("text", "") for part in parts if not part.get("thought"))
         if not text.strip():
             raise RuntimeError("The provider returned no text.")

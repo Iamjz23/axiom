@@ -144,9 +144,11 @@ class CaptureProvider:
 
     def __init__(self):
         self.packets = []
+        self.schemas = []
 
     def generate(self, action, packet, response_schema=None, settings=None):
         self.packets.append(packet)
+        self.schemas.append(response_schema)
         return json.dumps(fixtures.payload(action, packet))
 
 
@@ -263,6 +265,114 @@ def test_provider_timeout_falls_back_without_a_graph_write(tmp_path: Path) -> No
     assert response.json()["origin"] == "template"
     assert response.json()["warnings"]
     assert client.get(f"/api/branches/{created['branch_id']}").json()["rev"] == 0
+    with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
+        row = connection.execute(
+            "SELECT status, charged_microusd, reserved_microusd FROM ai_runs"
+        ).fetchone()
+    assert row[0] == "uncertain"
+    assert row[1] is None
+    assert row[2] > 0
+
+
+def test_malformed_output_settles_the_reservation_for_a_live_provider(tmp_path: Path) -> None:
+    client, created = setup(tmp_path, provider=BadProvider())
+    response = client.post("/api/deconstruct", json=body(created, "Accounting"))
+    assert response.status_code == 200
+    with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
+        row = connection.execute(
+            "SELECT status, charged_microusd FROM ai_runs"
+        ).fetchone()
+    assert row[0] == "settled"
+    assert row[1] > 0
+
+
+def test_the_provider_receives_the_action_response_schema(tmp_path: Path) -> None:
+    provider = CaptureProvider()
+    client, created = setup(tmp_path, provider=provider)
+    assert client.post("/api/deconstruct", json=body(created, "Accounting")).status_code == 200
+    assert provider.schemas[0] is not None
+    assert provider.schemas[0]["type"] == "OBJECT"
+    assert "steps" in provider.schemas[0]["properties"]
+
+
+def test_the_packet_is_the_target_and_six_neighbours() -> None:
+    from axiom.actions import _neighbourhood
+
+    nodes = [{"id": f"n{index}", "data": {}} for index in range(20)]
+    edges = [{"source": "n0", "target": f"n{index}"} for index in range(1, 15)]
+    packet = _neighbourhood(nodes, edges, "n0")
+    assert len(packet) == 7
+    assert packet[0]["id"] == "n0"
+    assert len(_neighbourhood(nodes, edges, None)) == 20
+
+
+def test_more_than_three_excerpts_is_a_validation_error(tmp_path: Path) -> None:
+    client, created = setup(tmp_path)
+    spans = [
+        {"source_id": f"src-{index}", "start": 0, "end": 10} for index in range(4)
+    ]
+    response = client.post(
+        "/api/deconstruct", json={**body(created, "Accounting"), "source_spans": spans}
+    )
+    assert response.status_code == 422
+
+
+def test_excerpt_text_is_capped_at_twelve_thousand_characters(tmp_path: Path) -> None:
+    provider = CaptureProvider()
+    client, created = setup(tmp_path, provider=provider)
+    text = "A sentence about a packet. " * 1_000
+    source = client.post(
+        f"/api/blueprints/{created['blueprint']['id']}/sources",
+        json={"title": "Long note", "text": text, "share_scope": "shareable"},
+    ).json()
+    response = client.post(
+        "/api/deconstruct",
+        json={
+            **body(created, "Accounting"),
+            "source_spans": [{"source_id": source["id"], "start": 0, "end": len(text)}],
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert len(provider.packets[0]["spans"][0]["quote"]) == 12_000
+
+
+def test_challenge_target_must_be_a_process_card(tmp_path: Path) -> None:
+    client, created = setup(tmp_path)
+    invalid = {
+        "request_id": "req-challenge-evidence",
+        "blueprint_id": created["blueprint"]["id"],
+        "branch_id": created["branch_id"],
+        "base_rev": 0,
+        "target_id": "evidence",
+        "args": {},
+    }
+    response = client.post("/api/challenge", json=invalid)
+    assert response.status_code == 422
+    assert response.json()["code"] == "invalid_target"
+
+    valid = {**invalid, "request_id": "req-challenge-review", "target_id": "review"}
+    response = client.post("/api/challenge", json=valid)
+    assert response.status_code == 200, response.text
+    assert response.json()["payload"]["target_id"] == "review"
+
+
+def test_drill_returns_a_family_from_the_offered_catalog(tmp_path: Path) -> None:
+    client, created = setup(tmp_path)
+    response = client.post(
+        "/api/drill",
+        json={
+            "request_id": "req-drill",
+            "blueprint_id": created["blueprint"]["id"],
+            "branch_id": created["branch_id"],
+            "base_rev": 0,
+            "args": {"phase": "transfer", "families": ["accountable_handoff"]},
+        },
+    )
+    assert response.status_code == 200, response.text
+    payload = response.json()["payload"]
+    assert payload["family"] == "accountable_handoff"
+    assert payload["phase"] == "transfer"
+    assert "approver" in payload["lead_in"].lower()
 
 
 def test_a_citation_outside_the_selected_span_falls_back(tmp_path: Path) -> None:
@@ -385,8 +495,9 @@ def test_provider_packet_strips_local_evidence_prose(tmp_path: Path) -> None:
     assert response.json()["branch_id"] == created["branch_id"]
 
 
-def test_a_private_observation_blocks_a_request(tmp_path: Path) -> None:
-    client, created = setup(tmp_path)
+def test_a_private_observation_is_excluded_not_blocking(tmp_path: Path) -> None:
+    provider = CaptureProvider()
+    client, created = setup(tmp_path, provider=provider)
     log = client.post(
         f"/api/branches/{created['branch_id']}/logs",
         json={
@@ -401,10 +512,15 @@ def test_a_private_observation_blocks_a_request(tmp_path: Path) -> None:
     )
     assert log.status_code == 201, log.text
     response = client.post("/api/deconstruct", json=body(created, "Accounting"))
-    assert response.status_code == 422
-    assert response.json()["code"] == "private_observation"
+    assert response.status_code == 200, response.text
+    assert response.json()["origin"] == "live"
+    assert "A private timing note." not in json.dumps(provider.packets)
     with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
-        assert connection.execute("SELECT COUNT(*) FROM ai_runs").fetchone()[0] == 0
+        row = connection.execute(
+            "SELECT status, charged_microusd FROM ai_runs WHERE request_id=?",
+            ("req-Accounting-0",),
+        ).fetchone()
+    assert row[0] in {"settled", "reserved"}
 
     shared = client.patch(
         f"/api/logs/{log.json()['id']}/share", json={"share_scope": "shareable"}
@@ -415,6 +531,45 @@ def test_a_private_observation_blocks_a_request(tmp_path: Path) -> None:
         json={**body(created, "Accounting"), "request_id": "req-after-share"},
     )
     assert retried.status_code == 200, retried.text
+
+
+def test_fixture_payloads_are_versioned() -> None:
+    from axiom import fixtures
+
+    assert fixtures.FIXTURE_VERSION.startswith("v1-")
+
+
+class BadRiskProvider:
+    name = "bad-risk"
+
+    def generate(self, action, packet, response_schema=None, settings=None):
+        if action == "battle-card":
+            return json.dumps(
+                {
+                    "format": "interview",
+                    "claim_ids": ["evidence"],
+                    "risk_ids": ["not-a-node"],
+                    "question_ids": ["challenge"],
+                    "experiment_id": None,
+                }
+            )
+        return json.dumps(fixtures.payload(action, packet))
+
+
+def test_battle_card_rejects_an_unresolved_risk_id(tmp_path: Path) -> None:
+    client, created = setup(tmp_path, provider=BadRiskProvider())
+    response = client.post(
+        "/api/battle-card",
+        json={
+            "request_id": "req-card-bad-risk",
+            "blueprint_id": created["blueprint"]["id"],
+            "branch_id": created["branch_id"],
+            "base_rev": 0,
+            "args": {"format": "interview"},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["origin"] == "template"
 
 
 def test_duplicate_request_id_replays_the_same_preview(tmp_path: Path) -> None:

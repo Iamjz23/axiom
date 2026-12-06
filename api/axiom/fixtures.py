@@ -7,7 +7,13 @@ contract. Every value is derived from the packet or explicitly unknown.
 
 from __future__ import annotations
 
+import hashlib
+import json
 from typing import Any
+
+from . import fixtures_v1
+
+FIXTURE_VERSION = fixtures_v1.VERSION
 
 
 def _nodes(packet: dict[str, Any]) -> list[dict[str, Any]]:
@@ -36,21 +42,18 @@ def deconstruct(packet: dict[str, Any]) -> dict[str, Any]:
     economics = _by_family(packet, "economics")[0] if _by_family(packet, "economics") else None
 
     if "account" in lowered:
-        steps = [
-            {"key": "intake", "title": "Capture packet", "actor": "Client", "tag": "Unstructured Intake"},
-            {"key": "identify", "title": "Identify case", "actor": "Desk clerk", "tag": "Rule Check"},
-            {"key": "signoff", "title": "Reviewer sign-off", "actor": "Reviewer", "tag": "Human Liability"},
-        ]
-        payer, trigger, outcome = "Client", "Client packet", "Accepted packet"
-        question = "Which packet misses the first check because the file is under another key?"
+        topic_set = fixtures_v1.TOPICS["accounting"]
     elif "dispatch" in lowered:
-        steps = [
-            {"key": "call", "title": "Take the call", "actor": "Dispatcher", "tag": "Unstructured Intake"},
-            {"key": "window", "title": "Check the access window", "actor": "Dispatcher", "tag": "Rule Check"},
-            {"key": "crew", "title": "Dispatch crew", "actor": "Crew lead", "tag": "Physical Cap"},
-        ]
-        payer, trigger, outcome = "Homeowner", "Service request", "Completed visit"
-        question = "Which access window fails first when the crew is already booked?"
+        topic_set = fixtures_v1.TOPICS["dispatch"]
+    else:
+        topic_set = None
+
+    if topic_set is not None:
+        steps = [dict(step) for step in topic_set["steps"]]
+        payer = topic_set["payer"]
+        trigger = topic_set["trigger"]
+        outcome = topic_set["outcome"]
+        question = topic_set["question"]
     elif processes:
         steps = [
             {
@@ -124,11 +127,19 @@ def rewire(packet: dict[str, Any]) -> dict[str, Any]:
 
 
 def drill(packet: dict[str, Any]) -> dict[str, Any]:
-    phase = packet.get("args", {}).get("phase", "mechanism")
+    args = packet.get("args", {})
+    phase = args.get("phase", "mechanism")
+    families = args.get("families") or ["capacity_and_bottleneck"]
+    seed = json.dumps(
+        {key: packet.get(key) for key in ("branch_id", "base_rev", "args")},
+        sort_keys=True,
+    )
+    digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()
+    family = families[int(digest[:8], 16) % len(families)]
     return {
-        "family": "capacity_and_bottleneck",
+        "family": family,
         "phase": phase,
-        "lead_in": "A buyer asks for one more order before the weekly cutoff.",
+        "lead_in": fixtures_v1.LEAD_INS[family],
     }
 
 
