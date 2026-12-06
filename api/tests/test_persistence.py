@@ -273,6 +273,80 @@ def test_drill_attempt_is_anchored_and_kept(tmp_path: Path) -> None:
     assert stale.json()["code"] == "stale_anchor"
 
 
+def test_a_field_log_verdict_can_change_and_the_record_can_be_deleted(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    branch = created["branch_id"]
+    body = {
+        "base_rev": 0,
+        "node_id": "print",
+        "observed_at": "2026-12-01",
+        "source_type": "operator_report",
+        "sample_scope": "one timed run",
+        "observation": "The proof step took two extra minutes.",
+        "verdict": "unresolved",
+    }
+    saved = client.post(f"/api/branches/{branch}/logs", json=body)
+    assert saved.status_code == 201, saved.text
+    log_id = saved.json()["id"]
+
+    changed = client.patch(f"/api/logs/{log_id}", json={"verdict": "contradicted"})
+    assert changed.status_code == 200, changed.text
+    assert changed.json()["verdict"] == "contradicted"
+    assert client.get(f"/api/branches/{branch}/logs").json()["items"][0]["verdict"] == "contradicted"
+
+    assert client.delete(f"/api/logs/{log_id}").status_code == 200
+    assert client.get(f"/api/branches/{branch}/logs").json()["items"] == []
+    assert client.delete(f"/api/logs/{log_id}").status_code == 404
+
+
+def test_a_drill_attempt_can_be_deleted(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    branch = created["branch_id"]
+    body = {
+        "base_rev": 0,
+        "node_id": "print",
+        "phase": "mechanism",
+        "family": "capacity_and_bottleneck",
+        "variant_id": "cap-mechanism-12-100-10",
+        "input_fingerprint": "cap|12|100|10|print",
+        "answers": [8, "operator"],
+        "score": 2,
+        "assisted": False,
+    }
+    saved = client.post(f"/api/branches/{branch}/drill-attempts", json=body)
+    assert saved.status_code == 201, saved.text
+    attempt_id = saved.json()["id"]
+    assert (
+        client.delete(f"/api/branches/{branch}/drill-attempts/{attempt_id}").status_code == 200
+    )
+    assert client.get(f"/api/branches/{branch}/drill-attempts").json()["items"] == []
+
+
+def test_the_locate_context_shows_the_surrounding_sentences(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    blueprint = created["blueprint"]["id"]
+    text = (
+        "First sentence here. Second sentence here. "
+        "Approval is required before printing. Fourth sentence. Fifth sentence."
+    )
+    source = client.post(
+        f"/api/blueprints/{blueprint}/sources",
+        json={"title": "Profile", "text": text, "source_type": "posting"},
+    ).json()
+    quote = "Approval is required before printing."
+    start = text.index(quote)
+    located = client.post(
+        f"/api/sources/{source['id']}/locate",
+        json={"start": start, "end": start + len(quote), "quote": quote},
+    ).json()
+    assert located["status"] == "matched"
+    assert "Second sentence here." in located["context"]["prefix"]
+    assert "Fourth sentence." in located["context"]["suffix"]
+
+
 def test_backup_restores_the_branch_source_and_log(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     created = create(client)

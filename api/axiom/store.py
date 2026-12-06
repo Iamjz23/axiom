@@ -464,6 +464,37 @@ def set_log_share(db: Database, log_id: str, share_scope: str) -> dict:
     return _log(updated)
 
 
+def set_log_verdict(db: Database, log_id: str, verdict: str) -> dict:
+    """Supports, Contradicts or Keep as context: the interpretation moves, the record stays."""
+    if verdict not in {"supported", "contradicted", "unresolved"}:
+        raise ApiProblem(422, "invalid_verdict", "Choose supported, contradicted or unresolved.")
+    with db.write() as connection:
+        row = connection.execute("SELECT * FROM field_logs WHERE id=?", (log_id,)).fetchone()
+        if row is None:
+            raise ApiProblem(404, "not_found", "That observation does not exist.")
+        connection.execute("UPDATE field_logs SET verdict=? WHERE id=?", (verdict, log_id))
+        updated = connection.execute(
+            "SELECT * FROM field_logs WHERE id=?", (log_id,)
+        ).fetchone()
+    return _log(updated)
+
+
+def delete_field_log(db: Database, log_id: str) -> None:
+    with db.write() as connection:
+        cursor = connection.execute("DELETE FROM field_logs WHERE id=?", (log_id,))
+        if cursor.rowcount != 1:
+            raise ApiProblem(404, "not_found", "That observation does not exist.")
+
+
+def delete_drill_attempt(db: Database, branch_id: str, attempt_id: str) -> None:
+    with db.write() as connection:
+        cursor = connection.execute(
+            "DELETE FROM drill_attempts WHERE id=? AND branch_id=?", (attempt_id, branch_id)
+        )
+        if cursor.rowcount != 1:
+            raise ApiProblem(404, "not_found", "That attempt does not exist.")
+
+
 def _drill(row) -> dict:
     return {
         "id": row["id"],

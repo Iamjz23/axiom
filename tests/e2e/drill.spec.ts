@@ -83,4 +83,9 @@ test("the packed-batch practice key matches the engine's own capacity", async ({
   await page.locator("#drill-answer-a").fill("10");
   await page.locator("#drill-submit").click();
   await expect(page.locator("#drill-result")).toHaveText("2 / 2");
+
+  // A personal attempt can be deleted without touching the graph.
+  await expect(page.locator("#drill-attempts li")).toHaveCount(2);
+  await page.locator('#drill-attempts button:has-text("Delete")').first().click();
+  await expect(page.locator("#drill-attempts li")).toHaveCount(1);
 });

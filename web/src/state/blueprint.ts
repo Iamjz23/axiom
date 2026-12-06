@@ -167,6 +167,17 @@ type BlueprintState = {
   onEdgesChange: (changes: EdgeChange<BoardEdge>[]) => void;
   updateNodeData: (id: string, patch: Partial<CardData>) => void;
   applyHydration: (hydration: Hydration) => void;
+  addEvidence: (input: {
+    title: string;
+    quote: string;
+    sourceId: string;
+    sourceTitle: string;
+    sourceStart: number;
+    sourceEnd: number;
+    sourceSha256: string;
+    quoteContext: string;
+    attachTo: string | null;
+  }) => string;
   addProcess: () => string;
   insertStepAfter: (targetId: string, title: string, seconds: number) => string | null;
   deleteNode: (id: string) => void;
@@ -709,6 +720,58 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       connectError: null,
     });
     get().touch();
+  },
+
+  addEvidence: (input) => {
+    const state = get();
+    const taken = new Set(state.nodes.map((node) => node.id));
+    let number = state.nextNodeNumber;
+    while (taken.has(`evidence-${number}`)) number += 1;
+    const id = `evidence-${number}`;
+    const lane = state.nodes.filter((node) => node.data.family === "evidence").length;
+    const node: BoardNode = {
+      id,
+      type: "card",
+      position: { x: 40, y: 300 + lane * 140 },
+      data: {
+        family: "evidence",
+        title: input.title,
+        quote: input.quote,
+        sourceTitle: input.sourceTitle,
+        review: "unresolved",
+        sourceId: input.sourceId,
+        sourceStart: input.sourceStart,
+        sourceEnd: input.sourceEnd,
+        sourceSha256: input.sourceSha256,
+        quoteContext: input.quoteContext,
+      },
+    };
+    const anchor =
+      input.attachTo && state.nodes.some((candidate) => candidate.id === input.attachTo)
+        ? input.attachTo
+        : null;
+    const edges = anchor
+      ? [
+          ...state.edges,
+          {
+            id: `evidence-${id}`,
+            source: id,
+            target: anchor,
+            sourceHandle: "evidence_out",
+            targetHandle: "evidence_in",
+            relation: "attaches_evidence",
+          } as BoardEdge,
+        ]
+      : state.edges;
+    set({
+      nodes: [...state.nodes, node],
+      edges,
+      nextNodeNumber: number + 1,
+      selectedId: id,
+      connectError: null,
+    });
+    get().touch();
+    return id;
   },
 
   addProcess: () => {

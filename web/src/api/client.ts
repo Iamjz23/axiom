@@ -105,7 +105,14 @@ export class ApiError extends Error {
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body) headers.set("Content-Type", "application/json");
-  const response = await fetch(path, { ...init, headers, credentials: "same-origin" });
+  // One local operator: a stale cached list after a delete is a lie, so never
+  // let the browser answer an API read from its cache.
+  const response = await fetch(path, {
+    cache: "no-store",
+    ...init,
+    headers,
+    credentials: "same-origin",
+  });
   const text = await response.text();
   const body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
   if (!response.ok) {
@@ -225,6 +232,20 @@ export const api = {
     request<FieldLog>(`/api/logs/${logId}/share`, {
       method: "PATCH",
       body: JSON.stringify({ share_scope: shareScope }),
+    }),
+
+  setLogVerdict: (logId: string, verdict: "supported" | "contradicted" | "unresolved") =>
+    request<FieldLog>(`/api/logs/${logId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ verdict }),
+    }),
+
+  deleteLog: (logId: string) =>
+    request<{ deleted: string }>(`/api/logs/${logId}`, { method: "DELETE" }),
+
+  deleteDrill: (branchId: string, attemptId: string) =>
+    request<{ deleted: string }>(`/api/branches/${branchId}/drill-attempts/${attemptId}`, {
+      method: "DELETE",
     }),
 
   listDrills: (branchId: string) =>

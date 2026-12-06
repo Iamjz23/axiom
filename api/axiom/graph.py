@@ -110,6 +110,16 @@ class CardDataIn(StrictModel):
     quote: str | None = Field(default=None, max_length=500)
     sourceTitle: str | None = Field(default=None, max_length=200)
     review: Literal["assumed", "supported", "contradicted", "unresolved"] | None = None
+    sourceId: str | None = Field(default=None, max_length=64)
+    sourceStart: int | None = Field(default=None, ge=0)
+    sourceEnd: int | None = Field(default=None, ge=0)
+    sourceSha256: str | None = Field(default=None, min_length=64, max_length=64)
+    quoteContext: str | None = Field(default=None, max_length=600)
+    subject: str | None = Field(default=None, max_length=200)
+    period: str | None = Field(default=None, max_length=120)
+    units: str | None = Field(default=None, max_length=80)
+    eligibility: str | None = Field(default=None, max_length=200)
+    direction: str | None = Field(default=None, max_length=120)
 
     verb: str | None = Field(default=None, max_length=80)
     detail: str | None = Field(default=None, max_length=500)

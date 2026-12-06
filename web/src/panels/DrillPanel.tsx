@@ -30,6 +30,7 @@ export function DrillPanel({
   const requestedUnits = useBlueprint((state) => state.requestedUnits);
   const drills = useBlueprint((state) => state.drills);
   const addDrill = useBlueprint((state) => state.addDrill);
+  const refreshDrills = useBlueprint((state) => state.refreshDrills);
 
   const [family, setFamily] = useState<DrillFamily>("capacity_and_bottleneck");
   const [phase, setPhase] = useState<DrillPhase>("mechanism");
@@ -246,6 +247,41 @@ export function DrillPanel({
             this family
           </span>
         </div>
+
+        {drills.length > 0 && (
+          <div id="drill-attempts">
+            <p className="hint">Recent attempts. Deleting one removes the personal record, not the graph.</p>
+            <ul>
+              {drills.map((attempt) => (
+                <li key={attempt.id}>
+                  <span className="small">
+                    {attempt.phase} · {attempt.family} · {attempt.score}/2 ·{" "}
+                    {attempt.assisted ? "assisted" : "unaided"}
+                  </span>{" "}
+                  <button
+                    id={`delete-drill-${attempt.id}`}
+                    type="button"
+                    className="quiet small"
+                    onClick={async () => {
+                      const state = useBlueprint.getState();
+                      if (!state.branchId) return;
+                      try {
+                        await api.deleteDrill(state.branchId, attempt.id);
+                        await refreshDrills();
+                      } catch (problem) {
+                        setError(
+                          problem instanceof Error ? problem.message : "Could not delete the attempt.",
+                        );
+                      }
+                    }}
+                  >
+                    Delete
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <p className="hint">
           Mastery needs two distinct, current, unaided 2/2 attempts, one per phase, for the selected

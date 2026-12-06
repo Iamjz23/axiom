@@ -74,6 +74,16 @@ export interface CardData extends Record<string, unknown> {
   quote?: string;
   sourceTitle?: string;
   review?: "assumed" | "supported" | "contradicted" | "unresolved";
+  sourceId?: string;
+  sourceStart?: number;
+  sourceEnd?: number;
+  sourceSha256?: string;
+  quoteContext?: string;
+  subject?: string;
+  period?: string;
+  units?: string;
+  eligibility?: string;
+  direction?: string;
 
   // action
   verb?: string;

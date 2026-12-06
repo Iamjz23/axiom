@@ -12,6 +12,7 @@ export function SourcesDrawer({ onClose }: { onClose: () => void }) {
   const sources = useBlueprint((state) => state.sources);
   const refreshSources = useBlueprint((state) => state.refreshSources);
   const addSource = useBlueprint((state) => state.addSource);
+  const addEvidence = useBlueprint((state) => state.addEvidence);
 
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
@@ -20,6 +21,7 @@ export function SourcesDrawer({ onClose }: { onClose: () => void }) {
   const [selected, setSelected] = useState<SourceSummary | null>(null);
   const [body, setBody] = useState("");
   const [result, setResult] = useState<LocateResult | null>(null);
+  const [attached, setAttached] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [sourceKey, setSourceKey] = useState<string | null>(null);
@@ -85,6 +87,7 @@ export function SourcesDrawer({ onClose }: { onClose: () => void }) {
     const startPoint = Array.from(body.slice(0, start)).length;
     const endPoint = startPoint + Array.from(quote).length;
     setError(null);
+    setAttached(null);
     try {
       const located = await api.locate(selected.id, {
         start: startPoint,
@@ -95,6 +98,23 @@ export function SourcesDrawer({ onClose }: { onClose: () => void }) {
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Could not check the quote.");
     }
+  };
+
+  const attachClaim = () => {
+    if (!selected || !result?.context || !result.span) return;
+    const context = result.context;
+    const id = addEvidence({
+      title: `${selected.title}: claim`,
+      quote: context.match,
+      sourceId: selected.id,
+      sourceTitle: selected.title,
+      sourceStart: result.span.start,
+      sourceEnd: result.span.end,
+      sourceSha256: result.source_sha256,
+      quoteContext: `${context.prefix}${context.match}${context.suffix}`,
+      attachTo: useBlueprint.getState().selectedId,
+    });
+    setAttached(id);
   };
 
   return (
@@ -221,6 +241,18 @@ export function SourcesDrawer({ onClose }: { onClose: () => void }) {
                       ? "That phrase occurs more than once in the excerpt; select a longer one."
                       : "Those exact characters are not inside the selected excerpt."}
                   </p>
+                )}
+              </div>
+            )}
+            {result?.status === "matched" && result.span && (
+              <div className="row">
+                <button id="attach-claim" type="button" className="button" onClick={attachClaim}>
+                  Attach as claim card
+                </button>
+                {attached && (
+                  <span id="attach-note" className="hint">
+                    Attached as {attached}; the claim keeps its source version, span and hash.
+                  </span>
                 )}
               </div>
             )}

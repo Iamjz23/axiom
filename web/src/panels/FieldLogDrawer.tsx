@@ -26,6 +26,7 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
   const addLog = useBlueprint((state) => state.addLog);
   const applyLogInput = useBlueprint((state) => state.applyLogInput);
   const refreshLogs = useBlueprint((state) => state.refreshLogs);
+  const updateNodeData = useBlueprint((state) => state.updateNodeData);
 
   const [nodeId, setNodeId] = useState("print");
   const [inputKey, setInputKey] = useState<string>("activeSeconds");
@@ -89,6 +90,34 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
     if (!node || !log.input_key) return "unknown";
     const current = node.data[log.input_key as keyof CardData];
     return typeof current === "number" ? String(current) : "unknown";
+  };
+
+  const setVerdictFor = async (
+    log: FieldLog,
+    next: "supported" | "contradicted" | "unresolved",
+  ) => {
+    try {
+      await api.setLogVerdict(log.id, next);
+      if (next === "contradicted") {
+        // A contradiction reopens the claim it points at, not just the log.
+        const node = nodes.find((candidate) => candidate.id === log.node_id);
+        if (node?.data.family === "evidence") {
+          updateNodeData(node.id, { review: "contradicted" });
+        }
+      }
+      await refreshLogs();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Could not change the verdict.");
+    }
+  };
+
+  const deleteRow = async (log: FieldLog) => {
+    try {
+      await api.deleteLog(log.id);
+      await refreshLogs();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Could not delete the observation.");
+    }
   };
 
   return (
@@ -257,6 +286,41 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
                 >
                   {log.share_scope === "shareable" ? "Make private" : "Make shareable"}
                 </button>
+                <button
+                  id={`log-supports-${log.id}`}
+                  type="button"
+                  className="button button--quiet"
+                  aria-pressed={log.verdict === "supported"}
+                  onClick={() => void setVerdictFor(log, "supported")}
+                >
+                  Supports
+                </button>
+                <button
+                  id={`log-contradicts-${log.id}`}
+                  type="button"
+                  className="button button--quiet"
+                  aria-pressed={log.verdict === "contradicted"}
+                  onClick={() => void setVerdictFor(log, "contradicted")}
+                >
+                  Contradicts
+                </button>
+                <button
+                  id={`log-context-${log.id}`}
+                  type="button"
+                  className="button button--quiet"
+                  aria-pressed={log.verdict === "unresolved"}
+                  onClick={() => void setVerdictFor(log, "unresolved")}
+                >
+                  Keep as context
+                </button>
+                <button
+                  id={`delete-log-${log.id}`}
+                  type="button"
+                  className="button button--quiet danger"
+                  onClick={() => void deleteRow(log)}
+                >
+                  Delete
+                </button>
                 {log.input_key && log.value_text && (
                   <button
                     id={`use-log-${log.id}`}
@@ -270,8 +334,8 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
               </div>
             </li>
           ))}
-          {logs.length === 0 && <li className="hint">No observations yet.</li>}
         </ul>
+        {logs.length === 0 && <p className="hint">No observations yet.</p>}
 
         {preview && (
           <div className="input-preview" id="input-preview" role="dialog" aria-label="Input preview">

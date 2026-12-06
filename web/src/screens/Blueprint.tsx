@@ -1013,6 +1013,16 @@ function Inspector({
         <>
           <p className="inspector__detail">“{data.quote ?? "No quote"}”</p>
           <p className="inspector__detail">Source: {data.sourceTitle ?? "unknown"}</p>
+          {data.quoteContext && (
+            <p id="review-context" className="inspector__detail">
+              …{data.quoteContext}…
+            </p>
+          )}
+          {data.sourceId && data.sourceSha256 && (
+            <p className="inspector__detail">
+              Anchored at {data.sourceStart}–{data.sourceEnd} · sha {data.sourceSha256.slice(0, 12)}…
+            </p>
+          )}
           <p className="inspector__detail">Review: {data.review ?? "assumed"}</p>
           <div className="review-buttons" role="group" aria-label="Review support">
             {(["supported", "contradicted", "unresolved"] as const).map((state) => (
@@ -1027,6 +1037,55 @@ function Inspector({
               </button>
             ))}
           </div>
+          <div className="two-up">
+            <label className="mini-field" htmlFor="field-claim-subject">
+              <span>Subject</span>
+              <input
+                id="field-claim-subject"
+                type="text"
+                value={data.subject ?? ""}
+                onChange={(event) => update(node.id, { subject: event.target.value })}
+              />
+            </label>
+            <label className="mini-field" htmlFor="field-claim-period">
+              <span>Period</span>
+              <input
+                id="field-claim-period"
+                type="text"
+                value={data.period ?? ""}
+                onChange={(event) => update(node.id, { period: event.target.value })}
+              />
+            </label>
+          </div>
+          <div className="two-up">
+            <label className="mini-field" htmlFor="field-claim-units">
+              <span>Units</span>
+              <input
+                id="field-claim-units"
+                type="text"
+                value={data.units ?? ""}
+                onChange={(event) => update(node.id, { units: event.target.value })}
+              />
+            </label>
+            <label className="mini-field" htmlFor="field-claim-eligibility">
+              <span>Eligibility</span>
+              <input
+                id="field-claim-eligibility"
+                type="text"
+                value={data.eligibility ?? ""}
+                onChange={(event) => update(node.id, { eligibility: event.target.value })}
+              />
+            </label>
+          </div>
+          <label className="mini-field" htmlFor="field-claim-direction">
+            <span>Direction</span>
+            <input
+              id="field-claim-direction"
+              type="text"
+              value={data.direction ?? ""}
+              onChange={(event) => update(node.id, { direction: event.target.value })}
+            />
+          </label>
           <p className="hint">Review status is independent of every number.</p>
         </>
       )}

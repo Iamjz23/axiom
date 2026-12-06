@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, Request
@@ -65,6 +66,10 @@ class ShareIn(StrictModel):
 
 class LogShareIn(StrictModel):
     share_scope: Literal["private", "shareable"]
+
+
+class LogVerdictIn(StrictModel):
+    verdict: Literal["supported", "contradicted", "unresolved"]
 
 
 class FieldLogIn(StrictModel):
@@ -198,6 +203,39 @@ def share_log(log_id: str, payload: LogShareIn, request: Request) -> dict:
     return store.set_log_share(_db(request), log_id, payload.share_scope)
 
 
+@router.patch("/logs/{log_id}")
+def set_log_verdict(log_id: str, payload: LogVerdictIn, request: Request) -> dict:
+    return store.set_log_verdict(_db(request), log_id, payload.verdict)
+
+
+@router.delete("/logs/{log_id}")
+def delete_log(log_id: str, request: Request) -> dict:
+    store.delete_field_log(_db(request), log_id)
+    return {"deleted": log_id}
+
+
+@router.delete("/branches/{branch_id}/drill-attempts/{attempt_id}")
+def delete_drill(branch_id: str, attempt_id: str, request: Request) -> dict:
+    store.delete_drill_attempt(_db(request), branch_id, attempt_id)
+    return {"deleted": attempt_id}
+
+
+_SENTENCE = re.compile(r"(?<=[.!?])\s+")
+
+
+def _sentence_window(text: str, start: int, end: int, sentences: int = 2) -> tuple[str, str, str]:
+    """The exact match plus up to two surrounding sentences on each side."""
+    before = [match.end() for match in _SENTENCE.finditer(text[:start])]
+    prefix_start = before[-sentences - 1] if len(before) > sentences else 0
+    after = [match.end() for match in _SENTENCE.finditer(text[end:])]
+    suffix_end = (
+        end + after[sentences - 1] if len(after) >= sentences else len(text)
+    )
+    prefix = text[max(prefix_start, start - 300) : start]
+    suffix = text[end:suffix_end][:300]
+    return prefix, text[start:end], suffix
+
+
 @router.post("/sources/{source_id}/locate")
 def locate(source_id: str, payload: LocateIn, request: Request) -> dict:
     source = store.get_source(_db(request), source_id)
@@ -211,15 +249,16 @@ def locate(source_id: str, payload: LocateIn, request: Request) -> dict:
             "context": None,
         }
     start, end = span
+    prefix, match, suffix = _sentence_window(text, start, end)
     return {
         "status": "matched",
         "source_id": source_id,
         "source_sha256": source["sha256"],
         "span": {"start": start, "end": end},
         "context": {
-            "prefix": text[max(0, start - 90) : start],
-            "match": text[start:end],
-            "suffix": text[end : end + 90],
+            "prefix": prefix,
+            "match": match,
+            "suffix": suffix,
         },
     }
 

@@ -88,3 +88,68 @@ test("an exact quote, a logged observation, and review status that moves no mone
   await expect(page.locator("#export-preview")).toContainText("withheld");
   await page.getByRole("button", { name: "Close" }).click();
 });
+
+/**
+ * T07: an anchored claim keeps its source version, span, hash and surrounding
+ * sentences; a contradiction reopens it; deleting the observation leaves the
+ * claim in place.
+ */
+test("an anchored claim survives reload and a contradiction reopens it", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-sources").click();
+  await page.locator("#source-title").fill("Estimator profile");
+  const text =
+    "First note here. Second note here. Packing follows the approved proof. Fourth note. Fifth note.";
+  await page.locator("#source-text").fill(text);
+  await page.locator("#save-source").click();
+  await page.locator("#source-list button").first().click();
+
+  const body = page.locator("#source-body");
+  await body.evaluate((element, needle) => {
+    const area = element as HTMLTextAreaElement;
+    const start = area.value.indexOf(needle as string);
+    area.focus();
+    area.setSelectionRange(start, start + (needle as string).length);
+  }, "Packing follows the approved proof.");
+  await page.locator("#use-selection").click();
+  await expect(page.locator("#locate-result")).toContainText("matched");
+  await page.locator("#attach-claim").click();
+  await expect(page.locator("#attach-note")).toContainText("Attached");
+  await page.getByRole("button", { name: "Close" }).click();
+
+  const claim = page.locator('.react-flow__node:has-text("Estimator profile: claim")');
+  await expect(claim).toHaveCount(1);
+  const claimId = await claim.getAttribute("data-id");
+  if (!claimId) throw new Error("claim has no node id");
+  await claim.click();
+  await expect(page.locator("#review-context")).toContainText("Packing follows the approved proof.");
+  await expect(page.locator("#review-context")).toContainText("Second note here.");
+  await page.locator("#field-claim-subject").fill("Employer requirement");
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  const afterReload = page.locator('.react-flow__node:has-text("Estimator profile: claim")');
+  await afterReload.click();
+  await expect(page.locator("#review-context")).toContainText("Packing follows the approved proof.");
+  await expect(page.locator("#field-claim-subject")).toHaveValue("Employer requirement");
+
+  await page.locator("#open-fieldlog").click();
+  await page.locator("#log-observation").fill("The profile does not require approval.");
+  await page.locator("#log-scope").fill("one review");
+  await page.locator("#log-node").selectOption(claimId);
+  await page.locator("#log-verdict").selectOption("unresolved");
+  await page.locator("#save-log").click();
+  await expect(page.locator("#log-list li")).toHaveCount(1);
+  await page.locator('#log-list button:has-text("Contradicts")').click();
+  await expect(page.locator("#log-list .badge")).toHaveText("contradicted");
+  await page.getByRole("button", { name: "Close" }).click();
+
+  await afterReload.click();
+  await expect(afterReload.locator(".badge")).toHaveText("contradicted");
+
+  // The personal record can be deleted; the claim stays.
+  await page.locator("#open-fieldlog").click();
+  await page.locator('#log-list button:has-text("Delete")').click();
+  await expect(page.locator("#log-list li")).toHaveCount(0);
+});
