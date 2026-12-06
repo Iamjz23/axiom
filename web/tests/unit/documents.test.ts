@@ -61,4 +61,47 @@ describe("document selectors", () => {
     expect(text).toContain("## Scope and price");
     expect(text).toContain("CAD 60");
   });
+
+  it("stamps branch, revision, currency, time basis and evidence cutoff", () => {
+    const doc = buildDocument("pilot", facts);
+    expect(doc.subtitle).toContain("this branch");
+    expect(doc.subtitle).toContain("revision 0");
+    expect(doc.subtitle).toContain("one week");
+    expect(doc.subtitle).toContain("evidence to no source yet");
+    expect(doc.subtitle).toContain("CAD");
+    expect(doc.subtitle).toContain("serial-week/1");
+  });
+
+  it("prints every claim with its reviewer decision", () => {
+    const doc = buildDocument("interview", facts);
+    const claims = doc.sections.find((section) => section.heading === "Claims and review decisions");
+    expect(claims?.body).toContain("Proof approval (assumed)");
+  });
+
+  it("uses the branch currency for the price and the hourly rate", () => {
+    const usd = seedNodes.map((node) =>
+      node.id === "score"
+        ? { ...node, data: { ...node.data, currency: "USD" as const } }
+        : node,
+    );
+    const priced = factsFrom({
+      title: "Shelf labels",
+      route: "individual",
+      requestedUnits: 10,
+      nodes: usd,
+      projection: projectGraph(usd, seedEdges, 10),
+      feeCents: 6000,
+    });
+    const doc = buildDocument("interview", priced);
+    expect(JSON.stringify(doc.sections)).toContain("USD 48");
+    expect(JSON.stringify(doc.sections)).toContain("USD 45 / hour");
+    expect(JSON.stringify(doc.sections)).not.toContain("CAD 48");
+  });
+
+  it("asks for an edit before printing when the title or page is over budget", () => {
+    const doc = buildDocument("interview", { ...facts, titleTooLong: true });
+    expect(doc.printPrompt).toContain("Before printing");
+    expect(doc.printPrompt).toContain("60 characters");
+    expect(doc.wordCount).toBeGreaterThan(0);
+  });
 });

@@ -69,6 +69,7 @@ export function BlueprintScreen() {
   const setLens = useBlueprint((state) => state.setLens);
   const lens = useBlueprint((state) => state.lens);
   const addProcess = useBlueprint((state) => state.addProcess);
+  const updateNodeData = useBlueprint((state) => state.updateNodeData);
   const connect = useBlueprint((state) => state.connect);
   const openPredict = useBlueprint((state) => state.openPredict);
   const answerPredict = useBlueprint((state) => state.answerPredict);
@@ -88,7 +89,6 @@ export function BlueprintScreen() {
   const [actionOpen, setActionOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
   const [docKind, setDocKind] = useState<DocumentKind>("interview");
-  const [feeCents, setFeeCents] = useState<number | null>(null);
   const [documentSelection, setDocumentSelection] = useState<{
     claims: string[];
     questions: string[];
@@ -119,6 +119,12 @@ export function BlueprintScreen() {
     [nodes, edges, requestedUnits],
   );
   const demand = nodes.find((node) => node.data.family === "demand");
+  const economicsNode = nodes.find((node) => node.data.family === "economics");
+  const pilotOffer = economicsNode?.data.pilotOffer ?? null;
+  const evidenceCutoff = sources.reduce(
+    (latest, source) => (source.captured_at > latest ? source.captured_at : latest),
+    "",
+  );
   const selected = nodes.find((node) => node.id === selectedId) ?? null;
   const masked = predictOpen && prediction === null;
   const documentFacts = factsFrom({
@@ -127,12 +133,15 @@ export function BlueprintScreen() {
     requestedUnits,
     nodes,
     projection,
-    feeCents,
+    feeCents: pilotOffer?.feeCents ?? null,
     privateSources: sources.filter((source) => source.share_scope === "private").length,
     privateLogs: privateLogCount,
     revision: rev,
     draft: saveState !== "saved",
     selection: documentSelection,
+    branch: branchName,
+    timeBasis: "one week",
+    evidenceCutoff: evidenceCutoff ? evidenceCutoff.slice(0, 10) : "no source yet",
   });
   const documentView = buildDocument(docKind, documentFacts);
 
@@ -596,8 +605,11 @@ export function BlueprintScreen() {
         <ExportPanel
           kind={docKind}
           onKind={setDocKind}
-          feeCents={feeCents}
-          onFee={setFeeCents}
+          pilot={pilotOffer}
+          onPilot={(next) => {
+            if (!economicsNode) return;
+            updateNodeData(economicsNode.id, { pilotOffer: next });
+          }}
           doc={documentView}
           onSelection={setDocumentSelection}
           onClose={() => setExportOpen(false)}

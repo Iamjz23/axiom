@@ -1,25 +1,39 @@
 import { useState } from "react";
 import { api } from "../api/client";
 import { documentMarkdown, type DocumentKind, type DocumentView } from "../domain/documents";
+import type { PilotOffer } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
+
+const EMPTY_OFFER: PilotOffer = {
+  feeCents: null,
+  deliverable: "",
+  duration: "",
+  ownerInputs: "",
+  paymentTrigger: "",
+  successRule: "",
+  stopRule: "",
+  rollback: "",
+};
 
 export function ExportPanel({
   kind,
   onKind,
-  feeCents,
-  onFee,
+  pilot,
+  onPilot,
   doc,
   onSelection,
   onClose,
 }: {
   kind: DocumentKind;
   onKind: (kind: DocumentKind) => void;
-  feeCents: number | null;
-  onFee: (cents: number | null) => void;
+  pilot: PilotOffer | null;
+  onPilot: (next: PilotOffer) => void;
   doc: DocumentView;
   onSelection: (selection: { claims: string[]; questions: string[] } | null) => void;
   onClose: () => void;
 }) {
+  const offer = pilot ?? EMPTY_OFFER;
+  const setOffer = (patch: Partial<PilotOffer>) => onPilot({ ...offer, ...patch });
   const [suggestion, setSuggestion] = useState<{
     origin: string;
     claims: string[];
@@ -102,25 +116,100 @@ export function ExportPanel({
         </div>
 
         {kind === "pilot" && (
-          <label className="mini-field" htmlFor="pilot-fee">
-            <span>Fee (CAD)</span>
-            <input
-              id="pilot-fee"
-              type="number"
-              min={0}
-              step={5}
-              value={feeCents === null ? "" : feeCents / 100}
-              onChange={(event) => {
-                const raw = event.target.value;
-                if (raw === "") {
-                  onFee(null);
-                  return;
-                }
-                const parsed = Number(raw);
-                if (Number.isFinite(parsed) && parsed >= 0) onFee(Math.round(parsed * 100));
-              }}
-            />
-          </label>
+          <>
+            <label className="mini-field" htmlFor="pilot-fee">
+              <span>Fee ({doc.subtitle.includes("USD") ? "USD" : "CAD"})</span>
+              <input
+                id="pilot-fee"
+                type="number"
+                min={0}
+                step={5}
+                value={offer.feeCents === null ? "" : offer.feeCents / 100}
+                onChange={(event) => {
+                  const raw = event.target.value;
+                  if (raw === "") {
+                    setOffer({ feeCents: null });
+                    return;
+                  }
+                  const parsed = Number(raw);
+                  if (Number.isFinite(parsed) && parsed >= 0) setOffer({ feeCents: Math.round(parsed * 100) });
+                }}
+              />
+            </label>
+            <div className="two-up">
+              <label className="mini-field" htmlFor="pilot-deliverable">
+                <span>Deliverable</span>
+                <input
+                  id="pilot-deliverable"
+                  type="text"
+                  value={offer.deliverable}
+                  onChange={(event) => setOffer({ deliverable: event.target.value })}
+                />
+              </label>
+              <label className="mini-field" htmlFor="pilot-duration">
+                <span>Duration</span>
+                <input
+                  id="pilot-duration"
+                  type="text"
+                  value={offer.duration}
+                  onChange={(event) => setOffer({ duration: event.target.value })}
+                />
+              </label>
+            </div>
+            <label className="mini-field" htmlFor="pilot-owner-inputs">
+              <span>Owner inputs</span>
+              <input
+                id="pilot-owner-inputs"
+                type="text"
+                value={offer.ownerInputs}
+                onChange={(event) => setOffer({ ownerInputs: event.target.value })}
+              />
+            </label>
+            <label className="mini-field" htmlFor="pilot-payment-trigger">
+              <span>Payment trigger</span>
+              <input
+                id="pilot-payment-trigger"
+                type="text"
+                value={offer.paymentTrigger}
+                onChange={(event) => setOffer({ paymentTrigger: event.target.value })}
+              />
+            </label>
+            <div className="two-up">
+              <label className="mini-field" htmlFor="pilot-success-rule">
+                <span>Minimum success</span>
+                <input
+                  id="pilot-success-rule"
+                  type="text"
+                  value={offer.successRule}
+                  onChange={(event) => setOffer({ successRule: event.target.value })}
+                />
+              </label>
+              <label className="mini-field" htmlFor="pilot-stop-rule">
+                <span>Stop rule</span>
+                <input
+                  id="pilot-stop-rule"
+                  type="text"
+                  value={offer.stopRule}
+                  onChange={(event) => setOffer({ stopRule: event.target.value })}
+                />
+              </label>
+            </div>
+            <label className="mini-field" htmlFor="pilot-rollback">
+              <span>Rollback</span>
+              <input
+                id="pilot-rollback"
+                type="text"
+                value={offer.rollback}
+                onChange={(event) => setOffer({ rollback: event.target.value })}
+              />
+            </label>
+          </>
+        )}
+
+        {doc.printPrompt && (
+          <p id="print-prompt" role="status" className="banner">
+            {doc.printPrompt}
+          </p>
         )}
 
         <article className="export-preview" id="export-preview" aria-label="Document preview">

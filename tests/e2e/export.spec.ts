@@ -66,3 +66,28 @@ test("the interview card and the pilot proposal both render offline", async ({ p
   await expect(sheet).not.toContainText("Interview card");
   await page.emulateMedia({ media: "screen" });
 });
+
+/**
+ * T10: the pilot offer is branch state, not drawer state. Reload must keep the
+ * fee, deliverable, payment trigger and stop rule.
+ */
+test("the pilot offer survives a reload", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-export").click();
+  await page.locator("#doc-pilot").click();
+  await page.locator("#pilot-fee").fill("60");
+  await page.locator("#pilot-deliverable").fill("Two-hour diagnostic");
+  await page.locator("#pilot-payment-trigger").fill("On delivery of the replay");
+  await page.locator("#pilot-stop-rule").fill("Stop if the data is missing");
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await page.locator("#open-export").click();
+  await page.locator("#doc-pilot").click();
+  await expect(page.locator("#pilot-fee")).toHaveValue("60");
+  await expect(page.locator("#pilot-deliverable")).toHaveValue("Two-hour diagnostic");
+  await expect(page.locator("#export-preview")).toContainText("Two-hour diagnostic");
+  await expect(page.locator("#export-preview")).toContainText("On delivery of the replay");
+  await expect(page.locator("#export-preview")).toContainText("Stop if the data is missing");
+});

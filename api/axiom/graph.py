@@ -53,6 +53,19 @@ class CandidateCases(StrictModel):
     high: str | None = Field(default=None, max_length=80)
 
 
+class PilotOffer(StrictModel):
+    """The editable pilot record lives with the branch, not the open drawer."""
+
+    feeCents: int | None = Field(default=None, ge=0, le=10**12)
+    deliverable: str = Field(default="", max_length=300)
+    duration: str = Field(default="", max_length=120)
+    ownerInputs: str = Field(default="", max_length=300)
+    paymentTrigger: str = Field(default="", max_length=300)
+    successRule: str = Field(default="", max_length=300)
+    stopRule: str = Field(default="", max_length=300)
+    rollback: str = Field(default="", max_length=300)
+
+
 class CandidateIn(StrictModel):
     id: str = Field(min_length=1, max_length=64)
     mechanism: str = Field(min_length=1, max_length=300)
@@ -126,6 +139,7 @@ class CardDataIn(StrictModel):
 
     gates: list[Gate] = Field(default_factory=list, max_length=20)
     candidates: list[CandidateIn] = Field(default_factory=list, max_length=20)
+    pilotOffer: PilotOffer | None = None
 
 
 class NodeIn(StrictModel):
