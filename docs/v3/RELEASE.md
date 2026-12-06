@@ -1,7 +1,7 @@
-﻿# AXIOM v3 - release record
+# AXIOM v3 - release record
 
 **Version:** 3.0.0 · **Branch:** `v3` · **Release date:** 2026-12-05
-**Release commit:** pending the final code commit (see `git log`; this record follows it)
+**Release commit:** `dd429f6` (verified code tree; this record and review notes follow it)
 **Shape:** one local service, one operator, loopback only; client served by FastAPI at
 `http://127.0.0.1:8000`; SQLite at `data/axiom.db`.
 
