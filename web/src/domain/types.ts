@@ -5,7 +5,13 @@ export type Lens = "business" | "role" | "workflow";
 export type GateState = "pass" | "fail" | "unknown";
 export type Relation = "flows_to" | "uses_resource" | "attaches_evidence" | "targets";
 
-export type Gate = { id: string; state: GateState };
+export type Gate = {
+  id: string;
+  state: GateState;
+  reviewer?: string;
+  condition?: string;
+  measured?: string;
+};
 
 export type CandidateCases = { low: string | null; base: string | null; high: string | null };
 

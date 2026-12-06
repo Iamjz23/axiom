@@ -159,13 +159,22 @@ describe("graph projection into the reference engine", () => {
     expect(projection.diagnostics[0].code).toBe("topology");
   });
 
-  it("refuses a process whose pool has no capacity card", () => {
+  it("refuses a process whose pool field disagrees with its resource wire", () => {
     const nodes = graph().map((node) =>
       node.id === "print" ? { ...node, data: { ...node.data, resourceId: "ghost" } } : node,
     );
     const projection = projectGraph(nodes, seedEdges, 10);
     expect(projection.result).toBeNull();
-    expect(projection.diagnostics.some((item) => item.code === "unassigned_pool")).toBe(true);
+    expect(projection.diagnostics.some((item) => item.code === "resource_mismatch")).toBe(true);
+  });
+
+  it("uses the resource wire as the authority when no field disagrees", () => {
+    const nodes = graph().map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, resourceId: undefined } } : node,
+    );
+    const projection = projectGraph(nodes, seedEdges, 10);
+    expect(projection.result).not.toBeNull();
+    expect(projection.result?.requested.pools[0].id).toBe("operator");
   });
 
   it("keys practice capacity from the engine on both routes", () => {

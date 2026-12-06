@@ -18,6 +18,17 @@ export type Route = "individual" | "pooled";
 export type Prediction = "individual" | "pooled" | "neither";
 export type SaveState = "idle" | "saving" | "saved" | "unsaved" | "conflict" | "error";
 
+/** One reversible graph edit. A slider drag coalesces into one entry. */
+export type GraphSnapshot = {
+  nodes: BoardNode[];
+  edges: BoardEdge[];
+  requestedUnits: number;
+  nextNodeNumber: number;
+};
+
+const HISTORY_LIMIT = 20;
+const EDIT_COALESCE_MS = 600;
+
 export const ROUTE_PRESETS: Record<Route, Partial<CardData>> = {
   individual: {
     title: "Print labels",
@@ -167,6 +178,13 @@ type BlueprintState = {
   onNodesChange: (changes: NodeChange<BoardNode>[]) => void;
   onEdgesChange: (changes: EdgeChange<BoardEdge>[]) => void;
   updateNodeData: (id: string, patch: Partial<CardData>) => void;
+  history: GraphSnapshot[];
+  future: GraphSnapshot[];
+  lastEditKey: string | null;
+  lastEditAt: number;
+  record: (key?: string) => void;
+  undo: () => void;
+  redo: () => void;
   applyHydration: (hydration: Hydration) => void;
   addEvidence: (input: {
     title: string;
@@ -201,6 +219,10 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   requestedUnits: 6,
   nodes: seedNodes,
   edges: seedEdges,
+  history: [],
+  future: [],
+  lastEditKey: null,
+  lastEditAt: 0,
   selectedId: null,
   predictOpen: false,
   prediction: null,
@@ -688,6 +710,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   setRequestedUnits: (units) => {
+    get().record("units");
     const clamped = Math.max(0, Math.min(10_000, Math.trunc(units) || 0));
     set((state) => ({
       requestedUnits: clamped,
@@ -701,6 +724,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   setRoute: (route) => {
+    get().record();
     set((state) => ({
       route,
       nodes: state.nodes.map((node) => {
@@ -721,6 +745,9 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   toggleFocus: () => set((state) => ({ focusMode: !state.focusMode })),
 
   onNodesChange: (changes) => {
+    if (changes.some((change) => ["remove", "add", "replace"].includes(change.type))) {
+      get().record();
+    }
     set((state) => ({ nodes: applyNodeChanges<BoardNode>(changes, state.nodes) }));
     if (changes.some((change) => ["position", "remove", "add", "replace"].includes(change.type))) {
       get().touch();
@@ -728,13 +755,88 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   onEdgesChange: (changes) => {
+    if (changes.some((change) => ["remove", "add", "replace"].includes(change.type))) {
+      get().record();
+    }
     set((state) => ({ edges: applyEdgeChanges<BoardEdge>(changes, state.edges) }));
     if (changes.some((change) => ["remove", "add", "replace"].includes(change.type))) {
       get().touch();
     }
   },
 
+  record: (key) => {
+    const state = get();
+    const now = Date.now();
+    if (
+      key &&
+      key === state.lastEditKey &&
+      now - state.lastEditAt < EDIT_COALESCE_MS
+    ) {
+      set({ lastEditAt: now });
+      return;
+    }
+    const snapshot: GraphSnapshot = {
+      nodes: state.nodes,
+      edges: state.edges,
+      requestedUnits: state.requestedUnits,
+      nextNodeNumber: state.nextNodeNumber,
+    };
+    set({
+      history: [...state.history, snapshot].slice(-HISTORY_LIMIT),
+      future: [],
+      lastEditKey: key ?? null,
+      lastEditAt: now,
+    });
+  },
+
+  undo: () => {
+    const state = get();
+    const previous = state.history[state.history.length - 1];
+    if (!previous) return;
+    const current: GraphSnapshot = {
+      nodes: state.nodes,
+      edges: state.edges,
+      requestedUnits: state.requestedUnits,
+      nextNodeNumber: state.nextNodeNumber,
+    };
+    set({
+      history: state.history.slice(0, -1),
+      future: [current, ...state.future].slice(0, HISTORY_LIMIT),
+      nodes: previous.nodes,
+      edges: previous.edges,
+      requestedUnits: previous.requestedUnits,
+      nextNodeNumber: previous.nextNodeNumber,
+      selectedId: null,
+      lastEditKey: null,
+    });
+    get().touch();
+  },
+
+  redo: () => {
+    const state = get();
+    const next = state.future[0];
+    if (!next) return;
+    const current: GraphSnapshot = {
+      nodes: state.nodes,
+      edges: state.edges,
+      requestedUnits: state.requestedUnits,
+      nextNodeNumber: state.nextNodeNumber,
+    };
+    set({
+      history: [...state.history, current].slice(-HISTORY_LIMIT),
+      future: state.future.slice(1),
+      nodes: next.nodes,
+      edges: next.edges,
+      requestedUnits: next.requestedUnits,
+      nextNodeNumber: next.nextNodeNumber,
+      selectedId: null,
+      lastEditKey: null,
+    });
+    get().touch();
+  },
+
   updateNodeData: (id, patch) => {
+    get().record(`node:${id}:${Object.keys(patch).sort().join(",")}`);
     set((state) => ({
       nodes: state.nodes.map((node) =>
         node.id === id ? { ...node, data: { ...node.data, ...patch } } : node,
@@ -744,6 +846,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   applyHydration: (hydration) => {
+    get().record();
     set({
       nodes: hydration.nodes,
       edges: hydration.edges,
@@ -756,6 +859,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   addEvidence: (input) => {
+    get().record();
     const state = get();
     const taken = new Set(state.nodes.map((node) => node.id));
     let number = state.nextNodeNumber;
@@ -808,6 +912,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   addProcess: () => {
+    get().record();
     const number = get().nextNodeNumber;
     const id = `step-${number}`;
     const pool = get().nodes.find((node) => node.data.family === "constraint");
@@ -835,17 +940,34 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         setupCents: 0,
       },
     };
-    set((state) => ({
-      nodes: [...state.nodes, node],
-      selectedId: id,
-      nextNodeNumber: number + 1,
-      connectError: null,
-    }));
+    set((state) => {
+      const edges = pool
+        ? [
+            ...state.edges,
+            {
+              id: `pool-${id}`,
+              source: pool.id,
+              target: id,
+              sourceHandle: "resource_out",
+              targetHandle: "resource_in",
+              relation: "uses_resource",
+            } as BoardEdge,
+          ]
+        : state.edges;
+      return {
+        nodes: [...state.nodes, node],
+        edges,
+        selectedId: id,
+        nextNodeNumber: number + 1,
+        connectError: null,
+      };
+    });
     get().touch();
     return id;
   },
 
   insertStepAfter: (targetId, title, seconds) => {
+    get().record();
     const state = get();
     const target = state.nodes.find((node) => node.id === targetId);
     if (!target) return null;
@@ -877,6 +999,19 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       },
     };
     const edges = state.edges.filter((edge) => edge.id !== outgoing?.id);
+    const resourceEdge = state.edges.find(
+      (edge) => edge.relation === "uses_resource" && edge.target === targetId,
+    );
+    if (resourceEdge) {
+      edges.push({
+        id: `pool-${id}`,
+        source: resourceEdge.source,
+        target: id,
+        sourceHandle: "resource_out",
+        targetHandle: "resource_in",
+        relation: "uses_resource",
+      } as BoardEdge);
+    }
     if (outgoing) {
       edges.push(
         {
@@ -908,6 +1043,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   deleteNode: (id) => {
+    get().record();
     set((state) => ({
       nodes: state.nodes.filter((node) => node.id !== id),
       edges: state.edges.filter((edge) => edge.source !== id && edge.target !== id),
@@ -917,6 +1053,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   deleteEdge: (id) => {
+    get().record();
     set((state) => ({
       edges: state.edges.filter((edge) => edge.id !== id),
       connectError: null,
@@ -939,6 +1076,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       targetHandle: check.targetHandle,
       relation,
     };
+    get().record();
     set({ edges: [...state.edges, edge], connectError: null, selectedId: null });
     get().touch();
     return true;

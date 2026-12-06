@@ -23,6 +23,9 @@ class StrictModel(BaseModel):
 class Gate(StrictModel):
     id: str = Field(min_length=1, max_length=64)
     state: GateState
+    reviewer: str | None = Field(default=None, max_length=120)
+    condition: str | None = Field(default=None, max_length=300)
+    measured: str | None = Field(default=None, max_length=300)
 
 
 class HealthOut(StrictModel):

@@ -73,6 +73,10 @@ export function BlueprintScreen() {
   const connect = useBlueprint((state) => state.connect);
   const openPredict = useBlueprint((state) => state.openPredict);
   const answerPredict = useBlueprint((state) => state.answerPredict);
+  const undo = useBlueprint((state) => state.undo);
+  const redo = useBlueprint((state) => state.redo);
+  const history = useBlueprint((state) => state.history);
+  const future = useBlueprint((state) => state.future);
 
   const [health, setHealth] = useState<Health | null>(null);
   const [healthFailed, setHealthFailed] = useState(false);
@@ -98,6 +102,19 @@ export function BlueprintScreen() {
   useEffect(() => {
     void hydrate();
   }, [hydrate]);
+
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "z") return;
+      const target = event.target as HTMLElement | null;
+      if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
+      event.preventDefault();
+      if (event.shiftKey) redo();
+      else undo();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [undo, redo]);
 
   useEffect(() => {
     let live = true;
@@ -284,6 +301,24 @@ export function BlueprintScreen() {
             >
               Compare
             </button>
+            <button
+              id="undo-edit"
+              type="button"
+              className="button button--quiet"
+              disabled={history.length === 0}
+              onClick={() => undo()}
+            >
+              Undo
+            </button>
+            <button
+              id="redo-edit"
+              type="button"
+              className="button button--quiet"
+              disabled={future.length === 0}
+              onClick={() => redo()}
+            >
+              Redo
+            </button>
             <span className="small muted">
               {branchName}
               {branches.find((branch) => branch.id === branchId)?.parent_id
@@ -308,7 +343,7 @@ export function BlueprintScreen() {
                 className="slider"
                 type="range"
                 min={0}
-                max={11}
+                max={10_000}
                 step={1}
                 value={requestedUnits}
                 onChange={(event) => setRequestedUnits(Number(event.target.value))}
@@ -553,6 +588,7 @@ export function BlueprintScreen() {
           masked={masked}
           promisedDays={demand?.data.promisedDays ?? null}
           buyerMaxDays={demand?.data.buyerMaxDays ?? null}
+          hasFixedCosts={(economicsNode?.data.fixedWeeklyCents ?? 0) > 0}
         />
 
         {!hydrated && (
@@ -757,6 +793,15 @@ function Inspector({
     id: "proof_approved",
     state: "pass" as GateState,
   };
+  const setGate = (patch: Partial<typeof gate>) => {
+    const current = useBlueprint
+      .getState()
+      .nodes.find((candidate) => candidate.id === node.id);
+    const existing = current?.data.gates?.find(
+      (candidate) => candidate.id === "proof_approved",
+    ) ?? { id: "proof_approved", state: "pass" as GateState };
+    update(node.id, { gates: [{ ...existing, ...patch }] });
+  };
 
   return (
     <div className="inspector__body" data-testid="inspector-body">
@@ -950,16 +995,41 @@ function Inspector({
             <select
               id="field-gate"
               value={gate.state}
-              onChange={(event) =>
-                update(node.id, {
-                  gates: [{ ...gate, state: event.target.value as GateState }],
-                })
-              }
+              onChange={(event) => setGate({ state: event.target.value as GateState })}
             >
               <option value="pass">pass</option>
               <option value="fail">fail</option>
               <option value="unknown">unknown</option>
             </select>
+          </label>
+          <div className="two-up">
+            <label className="mini-field" htmlFor="field-gate-reviewer">
+              <span>Gate reviewer</span>
+              <input
+                id="field-gate-reviewer"
+                type="text"
+                value={gate.reviewer ?? ""}
+                onChange={(event) => setGate({ reviewer: event.target.value })}
+              />
+            </label>
+            <label className="mini-field" htmlFor="field-gate-condition">
+              <span>Pass condition</span>
+              <input
+                id="field-gate-condition"
+                type="text"
+                value={gate.condition ?? ""}
+                onChange={(event) => setGate({ condition: event.target.value })}
+              />
+            </label>
+          </div>
+          <label className="mini-field" htmlFor="field-gate-measured">
+            <span>Measured value or source</span>
+            <input
+              id="field-gate-measured"
+              type="text"
+              value={gate.measured ?? ""}
+              onChange={(event) => setGate({ measured: event.target.value })}
+            />
           </label>
           <p className="inspector__detail">
             {data.artifactIn ?? "unknown input"} → {data.artifactOut ?? "unknown output"} · owner{" "}
@@ -1125,6 +1195,7 @@ function ScoreBar({
   masked,
   promisedDays,
   buyerMaxDays,
+  hasFixedCosts,
 }: {
   projection: Projection;
   route: Route;
@@ -1132,6 +1203,7 @@ function ScoreBar({
   masked: boolean;
   promisedDays: number | null;
   buyerMaxDays: number | null;
+  hasFixedCosts: boolean;
 }) {
   const result = projection.result;
   if (!result) {
@@ -1151,10 +1223,44 @@ function ScoreBar({
   }
 
   const pool = result.requested.pools[0];
-  const blockedPools = result.requested.pools
-    .filter((candidate) => candidate.state === "blocked")
-    .map((candidate) => candidate.id);
-  const binding = blockedPools.length ? blockedPools.join(" + ") : pool?.id ?? "none";
+  const usedOf = (candidate: { usedTicks?: string | null; minimumTicks?: string | null }) =>
+    Number(candidate.usedTicks ?? candidate.minimumTicks ?? "0") / 10_000;
+  const stateOfPool = (candidate: {
+    state: string;
+    usedTicks?: string | null;
+    minimumTicks?: string | null;
+    availableSeconds: number | null;
+  }) => {
+    const used = usedOf(candidate);
+    const available = candidate.availableSeconds ?? 0;
+    if (available === 0 && used === 0) return "Idle";
+    if (available === 0 && used > 0) return "No capacity";
+    return candidate.state;
+  };
+  const blockedPools = result.requested.pools.filter((candidate) => candidate.state === "blocked");
+  const nearest = [...result.requested.pools]
+    .filter((candidate) => (candidate.availableSeconds ?? 0) > 0)
+    .sort((left, right) => {
+      const leftRatio = usedOf(left) / (left.availableSeconds ?? 1);
+      const rightRatio = usedOf(right) / (right.availableSeconds ?? 1);
+      return rightRatio - leftRatio;
+    })[0];
+  const binding = blockedPools.length
+    ? blockedPools.map((candidate) => candidate.id).join(" + ")
+    : nearest
+      ? `${nearest.id} (nearest, ${Math.round((usedOf(nearest) / (nearest.availableSeconds ?? 1)) * 100)}% used)`
+      : "none";
+  const contributors = (projection.scenario?.steps ?? [])
+    .map((step) => {
+      const batches = Math.ceil(requestedUnits / Math.max(1, step.batchSize ?? 1));
+      const seconds =
+        batches * (step.setupSeconds ?? 0) + requestedUnits * (step.activeSeconds ?? 0);
+      return { resourceId: step.resourceId, minutes: Math.round(seconds / 60) };
+    })
+    .sort((left, right) => right.minutes - left.minutes)
+    .slice(0, 4)
+    .map((entry) => `${entry.resourceId} ${entry.minutes} min`)
+    .join(", ");
   const availableMinutes = pool?.availableSeconds
     ? formatMinutes(pool.availableSeconds * 10_000)
     : "unknown";
@@ -1181,7 +1287,9 @@ function ScoreBar({
         </span>
       </div>
       <div className="scorebar__cell">
-        <span className="scorebar__label">Modeled contribution/week</span>
+        <span className="scorebar__label">
+          {hasFixedCosts ? "Modeled operating profit/week" : "Modeled shop contribution/week"}
+        </span>
         <strong id="feasible-units">
           {masked ? "•••" : feasible ? `${feasible.units} served` : "unknown"}
         </strong>
@@ -1208,7 +1316,7 @@ function ScoreBar({
           {result.requested.pools.map((candidate) => (
             <tr key={candidate.id} data-pool={candidate.id}>
               <td>{candidate.id}</td>
-              <td>{masked ? "hidden" : candidate.state}</td>
+              <td>{masked ? "hidden" : stateOfPool(candidate)}</td>
               <td>
                 {masked
                   ? "•••"
@@ -1222,6 +1330,9 @@ function ScoreBar({
           ))}
         </tbody>
       </table>
+      <p id="pool-contributors" className="small muted">
+        Contributors: {masked ? "hidden" : contributors || "no requested load"}
+      </p>
       {projection.diagnostics.length > 0 && (
         <ul className="scorebar__diagnostics">
           {projection.diagnostics.map((diagnostic) => (

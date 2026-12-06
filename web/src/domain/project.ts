@@ -92,6 +92,18 @@ export function projectGraph(
     return fail("missing_resource", "Add a capacity card and assign the process to its pool.");
   }
 
+  // Handbook 285: a resource wire associates a process with one pool. When a
+  // wire exists it wins; a mismatched pool field is a structural error. A card
+  // with no wire still projects from its field so an older draft remains
+  // editable, and a note names the missing wire.
+  const wiredPool = new Map<string, string>();
+  for (const edge of edges) {
+    if (edge.relation !== "uses_resource") continue;
+    const source = nodes.find((candidate) => candidate.id === edge.source);
+    if (!source || source.data.family !== "constraint") continue;
+    wiredPool.set(edge.target, source.data.resourceId ?? source.id);
+  }
+
   const steps: Scenario["steps"] = [];
   for (const id of processIds) {
     const node = nodes.find((candidate) => candidate.id === id);
@@ -101,7 +113,22 @@ export function projectGraph(
     if (typeof batchSize !== "number" || !Number.isInteger(batchSize) || batchSize <= 0) {
       return fail("batch_size", `“${data.title}” needs a whole batch size greater than zero.`);
     }
-    const resourceId = data.resourceId ?? "";
+    const fieldPool = data.resourceId ?? "";
+    const wirePool = wiredPool.get(id);
+    if (wirePool && fieldPool && wirePool !== fieldPool) {
+      return fail(
+        "resource_mismatch",
+        `“${data.title}” is wired to “${wirePool}” but its pool field says “${fieldPool}”. Reconcile the wire or the field.`,
+      );
+    }
+    if (!wirePool && fieldPool) {
+      diagnostics.push({
+        severity: "note",
+        code: "missing_resource_wire",
+        message: `“${data.title}” has no resource wire; the pool field “${fieldPool}” is used.`,
+      });
+    }
+    const resourceId = wirePool ?? fieldPool;
     if (!resourceId || !seenResources.has(resourceId)) {
       return fail(
         "unassigned_pool",
