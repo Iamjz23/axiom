@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import threading
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal, Union
 
@@ -26,6 +27,9 @@ from .schemas import StrictModel
 router = APIRouter(prefix="/api")
 
 FIXTURE_MICROUSD = 1_000
+# One generation at a time per local app. A second click waits here instead of
+# opening a second provider call.
+_GENERATION_LOCK = threading.Lock()
 
 
 class SourceSpanIn(StrictModel):
@@ -319,7 +323,8 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     warnings: list[str] = []
     charged = amount
     try:
-        raw = provider.generate(action, packet)
+        with _GENERATION_LOCK:
+            raw = provider.generate(action, packet)
         payload = response_model.model_validate_json(raw)
         _validate_refs(action, payload, packet)
     except Exception as error:  # noqa: BLE001 - one boundary owns all provider failure
