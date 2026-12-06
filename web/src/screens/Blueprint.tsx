@@ -14,6 +14,7 @@ import { ComparePanel } from "../panels/ComparePanel";
 import { DrillPanel } from "../panels/DrillPanel";
 import { ExportPanel } from "../panels/ExportPanel";
 import { OpportunityPanel } from "../panels/OpportunityPanel";
+import { ProjectsPanel } from "../panels/ProjectsPanel";
 import { TemplatePanel } from "../panels/TemplatePanel";
 import { ActionPanel } from "../panels/ActionPanel";
 import { useBlueprint } from "../state/blueprint";
@@ -85,6 +86,7 @@ export function BlueprintScreen() {
   const [opportunityOpen, setOpportunityOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
   const [actionOpen, setActionOpen] = useState(false);
+  const [projectsOpen, setProjectsOpen] = useState(false);
   const [docKind, setDocKind] = useState<DocumentKind>("interview");
   const [feeCents, setFeeCents] = useState<number | null>(null);
   const [documentSelection, setDocumentSelection] = useState<{
@@ -187,6 +189,9 @@ export function BlueprintScreen() {
             </button>
             <button id="open-ai" type="button" className="button button--quiet" onClick={() => setActionOpen(true)}>
               Preview
+            </button>
+            <button id="open-projects" type="button" className="button button--quiet" onClick={() => setProjectsOpen(true)}>
+              Projects
             </button>
             <select
               id="new-seed-kind"
@@ -605,6 +610,7 @@ export function BlueprintScreen() {
         />
       )}
       {actionOpen && <ActionPanel onClose={() => setActionOpen(false)} />}
+      {projectsOpen && <ProjectsPanel onClose={() => setProjectsOpen(false)} />}
 
       <PrintSheet doc={documentView} />
     </>

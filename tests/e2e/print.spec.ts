@@ -36,6 +36,11 @@ test("both documents are one page at Letter and A4", async ({ page }) => {
     data: { title: longTitle, mode: "business", graph: state.branch.graph },
   });
   expect(created.ok()).toBeTruthy();
+  const createdBody = (await created.json()) as { blueprint: { id: string } };
+  await page.evaluate(
+    (id) => localStorage.setItem("axiom:blueprint", id),
+    createdBody.blueprint.id,
+  );
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await page.emulateMedia({ media: "print" });

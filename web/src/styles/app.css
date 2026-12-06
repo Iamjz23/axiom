@@ -876,6 +876,12 @@
   text-transform: uppercase;
 }
 
+.project-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.55rem; }
+.project-list li { border: 1px solid var(--line); background: #fffdf8; padding: 0.6rem 0.7rem; }
+.project__head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+.project__head strong { font-size: 0.9rem; }
+.project-list p { margin: 0.2rem 0 0.45rem; font-size: 0.76rem; }
+
 .scorebar--error {
   display: block;
   padding: 0.8rem 1.1rem;

@@ -8,8 +8,8 @@
 ## Now
 
 **M1-M8 closed. M9 (T20-T21) is human-gated and deliberately open.** The machine-verifiable
-release is green: 44 Python tests, 45 web unit tests, 20 browser journeys, 17 engine tests,
-a 40-node visible p95 of 17.60 ms in the last gate (31.10 ms under concurrent load) and one printed
+release is green: 44 Python tests, 45 web unit tests, 21 browser journeys, 17 engine tests,
+a 40-node visible p95 of 31.20 ms in the final gate (17.60 ms isolated) and one printed
 page per document in both paper sizes.
 The EGM drift/review pass closed the gaps found in the first audit (privacy, three practice
 families, lenses, drawer tabs, sensitivity, source versions, save races, print integrity).
@@ -37,8 +37,8 @@ The next step is a real six-hour rehearsal by a person; see `REHEARSAL.md`.
 | Web typecheck | clean |
 | Web unit (projection, connections, focus, state, format, compare, mastery, field log, documents) | **45 passed** |
 | Web build | 86 modules, `web/dist` produced |
-| Browser journeys + print proof | **20 passed** |
-| 40-node visible input-to-result | p50 **16.60 ms**, p95 **17.60 ms**, n=100 (31.10 ms under concurrent load) |
+| Browser journeys + print proof | **21 passed** |
+| 40-node visible input-to-result | p50 **23.40 ms**, p95 **31.20 ms**, n=100 (17.60 ms isolated) |
 | Print counts | interview and pilot: **1 page** Letter and A4 |
 
 Reference benchmark on this laptop: Node 24.15.0, p50 **0.059 ms**, p95 **0.123 ms**,
@@ -89,9 +89,9 @@ p99 **0.208 ms** for two branches x 30 steps x 1,000 edits.
 
 - No hosted model has ever run here; `mode` is `fixture`, and the live adapter is unexercised.
 - M9 needs a real posting and a human answer. It cannot be closed by the agent.
-- One blueprint at a time; no project picker, PDF import, multi-product route, mobile sync or
-  collaboration.
-- No cancel for a bounded synchronous provider call; the 30-second timeout is the stop path.
+- One active blueprint at a time; the project list can switch, but there is no concurrent
+  workspace, PDF import, multi-product route, mobile sync or collaboration.
+- Cancel discards the client preview; the bounded server request may still finish and settle.
 - A repeated action request id replays the in-memory preview; after a process restart it is a
   409 because the preview is not persisted.
 

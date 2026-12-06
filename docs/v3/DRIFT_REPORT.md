@@ -72,6 +72,12 @@ gate and a second diff review.
 - **T13 - repeated request id.** A repeated request id with the same fingerprint returns the
   in-memory preview and does not reserve again; a different fingerprint returns 409. Proven by
   `test_duplicate_request_id_replays_the_same_preview`.
+- **T06 - project list.** The Projects drawer lists saved blueprints, opens a selected baseline
+  or saved child, and the last opened project is restored after reload. Proven by
+  `tests/e2e/projects.spec.ts`.
+- **T13 - cancel.** The Preview drawer aborts the client request and discards a late response;
+  the bounded server request may still finish and settle. Proven by the cancel control and the
+  client abort path.
 - **G3 - latency proof measured frame cadence.** The journey now waits for the rendered
   requested-load text to change and uses a blocked workload; p95 is 17.40 ms. Proven by
   `tests/e2e/latency.spec.ts`.
@@ -82,9 +88,9 @@ gate and a second diff review.
   intentionally blank. This is a release condition, not a software defect.
 - **Hosted provider is not exercised.** The Gemini adapter exists but no key has been used;
   fixture mode is the release contract.
-- **One blueprint at a time.** The handbook's personal edition assumes one operator; branch
-  selection is supported, a project picker is not.
-- **No cancel for a live provider call.** The app makes one bounded synchronous request; the
-  30-second timeout is the stop path, and there is no long-running stream to cancel.
+- **One active blueprint at a time.** The Projects drawer can switch saved blueprints; there
+  is no concurrent workspace or collaboration.
+- **Cancel discards the client preview.** The server request is bounded and may still finish
+  and settle; there is no server-side cancellation endpoint.
 
 No other drift was found in T01-T19 or gates G1-G9 after the full gate run.

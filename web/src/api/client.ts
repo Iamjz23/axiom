@@ -25,6 +25,7 @@ export type Branch = {
   graph: GraphPayload;
 };
 export type BranchMeta = { id: string; name: string; parent_id: string | null; rev: number };
+export type BlueprintListItem = BlueprintSummary & { branches: BranchMeta[] };
 export type BlueprintDetail = {
   blueprint: BlueprintSummary;
   branches: BranchMeta[];
@@ -135,6 +136,8 @@ export const api = {
 
   readBlueprint: (blueprintId: string) =>
     request<BlueprintDetail>(`/api/blueprints/${blueprintId}`),
+
+  listBlueprints: () => request<{ items: BlueprintListItem[] }>("/api/blueprints"),
 
   saveBranch: (branchId: string, baseRev: number, graph: GraphPayload) =>
     request<{ id: string; rev: number }>(`/api/branches/${branchId}`, {
@@ -250,9 +253,11 @@ export const api = {
       source_spans?: Array<{ source_id: string; start: number; end: number }>;
       args: Record<string, unknown>;
     },
+    signal?: AbortSignal,
   ) =>
     request<ActionResult>(`/api/${action}`, {
       method: "POST",
       body: JSON.stringify(input),
+      signal,
     }),
 };

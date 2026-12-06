@@ -5,7 +5,7 @@ import {
   type EdgeChange,
   type NodeChange,
 } from "@xyflow/react";
-import { api, ApiError, type BranchMeta, type DrillAttempt, type FieldLog, type SourceSummary } from "../api/client";
+import { api, ApiError, type BranchMeta, type BlueprintListItem, type DrillAttempt, type FieldLog, type SourceSummary } from "../api/client";
 import { relationForHandles, validateConnection } from "../domain/connections";
 import { convertLogValue } from "../domain/fieldlog";
 import { seedEdges, seedNodes } from "../domain/seed";
@@ -99,9 +99,12 @@ type BlueprintState = {
   branches: BranchMeta[];
   branchName: string;
   parentId: string | null;
+  projects: BlueprintListItem[];
 
   hydrate: () => Promise<void>;
   startSeed: (kind?: SeedKind) => Promise<void>;
+  refreshProjects: () => Promise<void>;
+  openBlueprint: (id: string) => Promise<boolean>;
   refreshBranches: () => Promise<void>;
   switchBranch: (id: string) => Promise<void>;
   forkCurrent: (name: string) => Promise<string | null>;
@@ -203,9 +206,21 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   branches: [],
   branchName: "Baseline",
   parentId: null,
+  projects: [],
 
   hydrate: async () => {
     try {
+      const storedBlueprint =
+        typeof localStorage !== "undefined"
+          ? localStorage.getItem("axiom:blueprint")
+          : null;
+      if (storedBlueprint) {
+        const opened = await get().openBlueprint(storedBlueprint);
+        if (opened) return;
+        if (typeof localStorage !== "undefined") {
+          localStorage.removeItem("axiom:blueprint");
+        }
+      }
       const state = await api.state();
       if (!state.blueprint || !state.branch) {
         set({ hydrated: true, blueprintId: null, branchId: null, saveState: "idle" });
@@ -252,6 +267,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       set({ branches: detail.branches });
       await get().refreshLogs();
       await get().refreshDrills();
+      await get().refreshProjects();
     } catch (error) {
       set({ hydrated: true, saveState: "error", saveError: message(error) });
     }
@@ -272,6 +288,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       saveEpoch += 1;
       if (typeof localStorage !== "undefined") {
         localStorage.setItem(`axiom:branch:${created.blueprint.id}`, created.branch_id);
+        localStorage.setItem("axiom:blueprint", created.blueprint.id);
       }
       set({
         hydrated: true,
@@ -301,8 +318,79 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         saveState: "saved",
         saveError: null,
       });
+      void get().refreshProjects();
     } catch (error) {
       set({ saveState: "error", saveError: message(error) });
+    }
+  },
+
+  refreshProjects: async () => {
+    try {
+      const response = await api.listBlueprints();
+      set({ projects: response.items });
+    } catch {
+      // A project list failure must not block the working blueprint.
+    }
+  },
+
+  openBlueprint: async (id) => {
+    await get().flushSave();
+    if (get().saveState === "conflict" || get().saveState === "error") return false;
+    try {
+      const detail = await api.readBlueprint(id);
+      const baseline =
+        detail.branches.find((branch) => branch.parent_id === null) ?? detail.branches[0];
+      if (!baseline) return false;
+      let branch = await api.readBranch(baseline.id);
+      const storedBranch =
+        typeof localStorage !== "undefined"
+          ? localStorage.getItem(`axiom:branch:${id}`)
+          : null;
+      if (storedBranch && storedBranch !== baseline.id) {
+        try {
+          const candidate = await api.readBranch(storedBranch);
+          if (candidate.blueprint_id === id) branch = candidate;
+        } catch {
+          // The saved child was deleted; fall back to the baseline.
+        }
+      }
+      const graph = fromGraphPayload(branch.graph);
+      lastSaved = snapshot(graph.nodes, graph.edges);
+      clearSaveTimer();
+      saveEpoch += 1;
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem("axiom:blueprint", id);
+        localStorage.setItem(`axiom:branch:${id}`, branch.id);
+      }
+      set({
+        hydrated: true,
+        blueprintId: id,
+        branchId: branch.id,
+        rev: branch.rev,
+        title: detail.blueprint.title,
+        nodes: graph.nodes,
+        edges: graph.edges,
+        requestedUnits: graph.requestedUnits,
+        route: routeOf(graph.nodes),
+        nextNodeNumber: nextNodeNumberFrom(graph.nodes),
+        sources: detail.sources,
+        branches: detail.branches,
+        branchName: branch.name,
+        parentId: branch.parent_id,
+        saveState: "saved",
+        saveError: null,
+        selectedId: null,
+        predictOpen: false,
+        prediction: null,
+        connectError: null,
+      });
+      await get().refreshLogs();
+      await get().refreshDrills();
+      await get().refreshProjects();
+      return true;
+    } catch (error) {
+      set({ hydrated: true, saveState: "error", saveError: message(error) });
+      return false;
     }
   },
 

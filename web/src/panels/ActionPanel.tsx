@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { api, type ActionResult } from "../api/client";
 import { useBlueprint } from "../state/blueprint";
 
@@ -34,6 +34,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
   const [contextId, setContextId] = useState("");
   const [contextText, setContextText] = useState<string | null>(null);
   const [includeContext, setIncludeContext] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
 
   const contextQuote = contextText ? Array.from(contextText).slice(0, 200).join("") : "";
   const contextSpans =
@@ -78,22 +79,33 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
     setError(null);
     setAccepted(null);
     setBusy(true);
+    const controller = new AbortController();
+    abortRef.current = controller;
     try {
       await useBlueprint.getState().saveNow();
       const state = useBlueprint.getState();
-      const response = await api.runAction(action, {
-        request_id: crypto.randomUUID(),
-        blueprint_id: state.blueprintId ?? blueprintId,
-        branch_id: state.branchId ?? branchId,
-        base_rev: state.rev,
-        target_id: null,
-        source_spans: contextSpans,
-        args,
-      });
+      const response = await api.runAction(
+        action,
+        {
+          request_id: crypto.randomUUID(),
+          blueprint_id: state.blueprintId ?? blueprintId,
+          branch_id: state.branchId ?? branchId,
+          base_rev: state.rev,
+          target_id: null,
+          source_spans: contextSpans,
+          args,
+        },
+        controller.signal,
+      );
       setResult(response);
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "The preview did not run.");
+      if (controller.signal.aborted) {
+        setError("Preview cancelled. Nothing was written.");
+      } else {
+        setError(problem instanceof Error ? problem.message : "The preview did not run.");
+      }
     } finally {
+      abortRef.current = null;
       setBusy(false);
     }
   };
@@ -282,6 +294,16 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
           </>
         )}
 
+        {busy && (
+          <button
+            id="cancel-action"
+            type="button"
+            className="button button--quiet"
+            onClick={() => abortRef.current?.abort()}
+          >
+            Cancel preview
+          </button>
+        )}
         {result?.warnings.map((warning) => (
           <p key={warning} className="banner" role="status">
             {warning}

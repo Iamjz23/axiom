@@ -12,7 +12,7 @@
 | Storage | handbook schema suite | 7/7 pass |
 | Python app | `uv run --project api python -m pytest api/tests` | 44 passed, 21 subtests |
 | Web unit | `pnpm --filter web test` | 45 passed |
-| Browser journeys | `pnpm exec playwright test tests/e2e` | 20 passed |
+| Browser journeys | `pnpm exec playwright test tests/e2e` | 21 passed |
 | Print counts | Chromium `page.pdf`, `pdf-lib` page count | interview: 1 page Letter + 1 page A4; pilot: 1 page Letter + 1 page A4; 120-character title still 1 page |
 
 ## Visible latency on a 40-node board
@@ -25,12 +25,13 @@ number and the state. Ten warm-up edits are discarded, then 100 marked edits.
 
 | Percentile | Visible input-to-result |
 |---|---:|
-| p50 | 16.60 ms |
-| p95 | 17.60 ms |
+| p50 | 23.40 ms |
+| p95 | 31.20 ms |
 | n | 100 |
 
-The last full-gate run measured p50 16.60 / p95 17.60 ms. A run with other process work active
-measured p95 31.10 ms. Both pass the 50 ms gate; the slower number is the one to quote under load.
+The final full-gate run measured p50 23.40 / p95 31.20 ms with other process work active. An
+isolated run measured p50 16.60 / p95 17.60 ms. Both pass the 50 ms gate; the slower number is
+the one to quote under load.
 
 The handbook gate is p95 < 50 ms; this run passes. The measurement is one local run with the
 production build (`web/dist`) served by the FastAPI process. It is not a claim about other
