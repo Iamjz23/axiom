@@ -22,8 +22,8 @@ and any launch recommendation.
 | T03 | M1 | 2.5 | First practice loop | try 6→10, explain block, print page with assumption + question | **done** |
 | T04 | M2 | 2.5 | Interactive board | wire intake between trigger and print; mismatched connection explained | **done** |
 | T05 | M2 | 2.5 | Compile operating slice | actor-only swap changes 0 dollars; review consumes capacity; disconnected process cannot sell | **done** |
-| T06 | M3 | 2.5 | SQLite CRUD + save ordering | refresh restores settings/positions; stale tab 409; failed save keeps draft | todo |
-| T07 | M3 | 2.5 | Evidence + Field Log | retrieve source sentence; reject near-identical quote; status change keeps number | todo |
+| T06 | M3 | 2.5 | SQLite CRUD + save ordering | refresh restores settings/positions; stale tab 409; failed save keeps draft | **done** |
+| T07 | M3 | 2.5 | Evidence + Field Log | retrieve source sentence; reject near-identical quote; status change keeps number | **done** |
 | T08 | M4 | 2.0 | Fork and compare | baseline reloads unchanged; 3-day deadline invalidates 5-day option | todo |
 | T09 | M4 | 1.5 | Practice and memory | two distinct unaided 2/2 across both phases; repeats/hints never grant mastery | todo |
 | T10 | M4 | 1.5 | Interview card + pilot | both render without API key, same contribution as board, one page each | todo |

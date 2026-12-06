@@ -1,0 +1,238 @@
+"""Persistence and route proof: revision CAS, fork independence, sources, anchors."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from fastapi.testclient import TestClient
+
+from axiom.config import Settings
+from axiom.main import create_app
+
+
+def make_client(tmp_path: Path) -> TestClient:
+    return TestClient(create_app(Settings.for_test(tmp_path)))
+
+
+def graph(units: int = 6, price: int | None = 4800) -> dict:
+    return {
+        "schema_version": 1,
+        "nodes": [
+            {
+                "id": "demand",
+                "type": "card",
+                "position": {"x": 40, "y": 40},
+                "data": {
+                    "family": "demand",
+                    "title": "Shelf-label orders",
+                    "requestedUnits": units,
+                    "unitPriceCents": price,
+                },
+            },
+            {
+                "id": "print",
+                "type": "card",
+                "position": {"x": 400, "y": 300},
+                "data": {
+                    "family": "process",
+                    "title": "Print labels",
+                    "resourceId": "operator",
+                    "batchSize": 1,
+                    "activeSeconds": 720,
+                    "setupSeconds": 0,
+                    "rateCentsPerHour": 4500,
+                    "reworkBps": 0,
+                    "unitCents": 2700,
+                    "repeatCents": 0,
+                    "setupCents": 0,
+                    "gates": [{"id": "proof_approved", "state": "pass"}],
+                },
+            },
+            {
+                "id": "operator-pool",
+                "type": "card",
+                "position": {"x": 760, "y": 300},
+                "data": {
+                    "family": "constraint",
+                    "title": "Operator time",
+                    "resourceId": "operator",
+                    "availableSeconds": 6000,
+                },
+            },
+            {
+                "id": "score",
+                "type": "card",
+                "position": {"x": 760, "y": 40},
+                "data": {
+                    "family": "economics",
+                    "title": "Shop contribution",
+                    "currency": "CAD",
+                    "fixedWeeklyCents": 0,
+                },
+            },
+        ],
+        "edges": [
+            {
+                "id": "flow-demand-print",
+                "source": "demand",
+                "target": "print",
+                "sourceHandle": "volume_out",
+                "targetHandle": "volume_in",
+                "relation": "flows_to",
+            },
+            {
+                "id": "flow-print-score",
+                "source": "print",
+                "target": "score",
+                "sourceHandle": "volume_out",
+                "targetHandle": "volume_in",
+                "relation": "flows_to",
+            },
+            {
+                "id": "pool-print",
+                "source": "operator-pool",
+                "target": "print",
+                "sourceHandle": "resource_out",
+                "targetHandle": "resource_in",
+                "relation": "uses_resource",
+            },
+        ],
+    }
+
+
+def create(client: TestClient, payload: dict | None = None) -> dict:
+    response = client.post(
+        "/api/blueprints",
+        json={"title": "Shelf labels", "mode": "business", "graph": graph()},
+    )
+    assert response.status_code == 201, response.text
+    return response.json()
+
+
+def test_empty_state_then_create_and_read(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    assert client.get("/api/state").json() == {"blueprint": None, "branch": None, "sources": []}
+    created = create(client)
+    state = client.get("/api/state").json()
+    assert state["blueprint"]["id"] == created["blueprint"]["id"]
+    assert state["branch"]["id"] == created["branch_id"]
+    assert state["branch"]["rev"] == 0
+    assert state["branch"]["graph"]["nodes"][1]["data"]["activeSeconds"] == 720
+
+
+def test_save_advances_one_revision_and_a_stale_writer_gets_409(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    branch = created["branch_id"]
+    first = client.put(
+        f"/api/branches/{branch}", json={"base_rev": 0, "graph": graph(10)}
+    )
+    assert first.status_code == 200
+    assert first.json()["rev"] == 1
+    stale = client.put(f"/api/branches/{branch}", json={"base_rev": 0, "graph": graph(6)})
+    assert stale.status_code == 409
+    assert stale.json()["code"] == "revision_conflict"
+    current = client.get(f"/api/branches/{branch}").json()
+    assert current["rev"] == 1
+    assert current["graph"]["nodes"][0]["data"]["requestedUnits"] == 10
+
+
+def test_fork_is_a_child_at_the_captured_revision(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    parent = created["branch_id"]
+    client.put(f"/api/branches/{parent}", json={"base_rev": 0, "graph": graph(6)})
+    fork = client.post(
+        f"/api/branches/{parent}/fork",
+        json={"child_id": "child-1", "name": "Pooled", "base_rev": 1, "graph": graph(10)},
+    )
+    assert fork.status_code == 201, fork.text
+    child = fork.json()
+    assert child["parent_id"] == parent
+    assert child["parent_rev"] == 1
+    assert child["name"] == "Pooled"
+    assert child["graph"]["nodes"][0]["data"]["requestedUnits"] == 10
+    parent_now = client.get(f"/api/branches/{parent}").json()
+    assert parent_now["graph"]["nodes"][0]["data"]["requestedUnits"] == 6
+
+
+def test_a_malformed_graph_is_rejected_before_storage(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    broken = graph()
+    broken["edges"][0]["sourceHandle"] = "cash"
+    response = client.put(
+        f"/api/branches/{created['branch_id']}", json={"base_rev": 0, "graph": broken}
+    )
+    assert response.status_code == 422
+    assert client.get(f"/api/branches/{created['branch_id']}").json()["rev"] == 0
+
+    unknown = graph()
+    unknown["nodes"][0]["data"]["invented_field"] = 1
+    response = client.put(
+        f"/api/branches/{created['branch_id']}", json={"base_rev": 0, "graph": unknown}
+    )
+    assert response.status_code == 422
+
+
+def test_sources_are_immutable_and_quote_anchors_are_exact(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    blueprint = created["blueprint"]["id"]
+    text = "Buyer approval is required before printing. Packing follows. Buyer approval is required before printing."
+    response = client.post(
+        f"/api/blueprints/{blueprint}/sources",
+        json={"title": "Estimator profile", "text": text, "source_type": "posting"},
+    )
+    assert response.status_code == 201, response.text
+    source = response.json()
+    assert len(source["sha256"]) == 64
+    assert client.get(f"/api/sources/{source['id']}").json()["text"] == text
+
+    quote = "Buyer approval is required"
+    matched = client.post(
+        f"/api/sources/{source['id']}/locate",
+        json={"start": 0, "end": len(quote), "quote": quote},
+    ).json()
+    assert matched["status"] == "matched"
+    assert matched["context"]["match"] == quote
+
+    missing = client.post(
+        f"/api/sources/{source['id']}/locate",
+        json={"start": 0, "end": len(text), "quote": "Buyer approval is required!"},
+    ).json()
+    assert missing["status"] == "missing"
+
+    repeated = client.post(
+        f"/api/sources/{source['id']}/locate",
+        json={"start": 0, "end": len(text), "quote": quote},
+    ).json()
+    assert repeated["status"] == "ambiguous"
+
+
+def test_field_log_needs_the_current_node_and_keeps_its_revision(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    branch = created["branch_id"]
+    body = {
+        "base_rev": 0,
+        "node_id": "print",
+        "input_key": "activeSeconds",
+        "observed_at": "2026-12-01",
+        "source_type": "operator_report",
+        "sample_scope": "one timed run",
+        "observation": "The proof step took two extra minutes.",
+        "value_text": "840",
+        "unit": "seconds",
+        "verdict": "supported",
+    }
+    saved = client.post(f"/api/branches/{branch}/logs", json=body)
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["branch_rev"] == 0
+    items = client.get(f"/api/branches/{branch}/logs").json()["items"]
+    assert len(items) == 1
+    assert items[0]["verdict"] == "supported"
+
+    stale = client.post(f"/api/branches/{branch}/logs", json={**body, "node_id": "ghost"})
+    assert stale.status_code == 422
+    assert stale.json()["code"] == "stale_anchor"

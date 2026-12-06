@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { openSeed } from "./open";
 
 /**
  * T04–T05: a typed board, an explained rejection, a review step that consumes
@@ -6,7 +7,7 @@ import { expect, test } from "@playwright/test";
  * process that cannot silently sell.
  */
 test("the route can be rewired, and only volume carries a quantity", async ({ page }) => {
-  await page.goto("/");
+  await openSeed(page);
   await expect(page.locator("#contribution")).toHaveText("CAD 72");
 
   // A new process is disconnected: the result is cleared, not guessed.

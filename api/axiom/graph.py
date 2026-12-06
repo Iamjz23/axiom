@@ -1,0 +1,153 @@
+"""Graph boundary types and structural validation.
+
+A saved graph may be incomplete: a person can save a route that does not yet
+compile. What it may not be is malformed — unknown relations, wrong port kinds,
+missing endpoints, duplicate ids or self-wires are refused before storage. The
+economic engine is never invoked here; that is the projection's job.
+"""
+
+from __future__ import annotations
+
+import json
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from .schemas import Gate, StrictModel
+
+Family = Literal["demand", "process", "constraint", "economics", "evidence", "action"]
+Relation = Literal["flows_to", "uses_resource", "attaches_evidence", "targets"]
+
+RELATION_HANDLES: dict[str, tuple[str, str]] = {
+    "flows_to": ("volume_out", "volume_in"),
+    "uses_resource": ("resource_out", "resource_in"),
+    "attaches_evidence": ("evidence_out", "evidence_in"),
+    "targets": ("action_out", "action_in"),
+}
+
+_ALLOWED: dict[str, tuple[set[str], set[str]]] = {
+    "flows_to": ({"demand", "process"}, {"process", "economics"}),
+    "uses_resource": ({"constraint"}, {"process"}),
+    "attaches_evidence": ({"evidence"}, {"demand", "process", "economics"}),
+    "targets": ({"action"}, {"demand", "process", "constraint", "economics", "evidence"}),
+}
+
+
+class Position(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    x: float
+    y: float
+
+    @field_validator("x", "y")
+    @classmethod
+    def finite(cls, value: float) -> float:
+        if value != value or value in (float("inf"), float("-inf")):
+            raise ValueError("position must be finite")
+        return value
+
+
+class CardDataIn(StrictModel):
+    family: Family
+    title: str = Field(min_length=1, max_length=120)
+    subtitle: str | None = Field(default=None, max_length=200)
+
+    requestedUnits: int | None = Field(default=None, ge=0, le=10_000)
+    unitPriceCents: int | None = Field(default=None, ge=0, le=10**12)
+
+    actor: str | None = Field(default=None, max_length=120)
+    tag: str | None = Field(default=None, max_length=80)
+    artifactIn: str | None = Field(default=None, max_length=200)
+    artifactOut: str | None = Field(default=None, max_length=200)
+    owner: str | None = Field(default=None, max_length=120)
+    activeSeconds: int | None = Field(default=None, ge=0, le=10**9)
+    setupSeconds: int | None = Field(default=None, ge=0, le=10**9)
+    batchSize: int | None = Field(default=None, ge=1, le=10_000)
+    reworkBps: int | None = Field(default=None, ge=0, le=10_000)
+    rateCentsPerHour: int | None = Field(default=None, ge=0, le=10**12)
+    unitCents: int | None = Field(default=None, ge=0, le=10**12)
+    repeatCents: int | None = Field(default=None, ge=0, le=10**12)
+    setupCents: int | None = Field(default=None, ge=0, le=10**12)
+    resourceId: str | None = Field(default=None, max_length=64)
+
+    resourceLabel: str | None = Field(default=None, max_length=120)
+    availableSeconds: int | None = Field(default=None, ge=0, le=10**9)
+
+    fixedWeeklyCents: int | None = Field(default=None, ge=0, le=10**12)
+    currency: Literal["CAD", "USD"] | None = None
+
+    quote: str | None = Field(default=None, max_length=500)
+    sourceTitle: str | None = Field(default=None, max_length=200)
+    review: Literal["assumed", "supported", "contradicted", "unresolved"] | None = None
+
+    verb: str | None = Field(default=None, max_length=80)
+    detail: str | None = Field(default=None, max_length=500)
+
+    gates: list[Gate] = Field(default_factory=list, max_length=20)
+
+
+class NodeIn(StrictModel):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    type: Literal["card"] = "card"
+    position: Position
+    data: CardDataIn
+
+
+class EdgeIn(StrictModel):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,96}$")
+    source: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    target: str = Field(pattern=r"^[A-Za-z0-9_-]{1,64}$")
+    sourceHandle: str | None = Field(default=None, max_length=32)
+    targetHandle: str | None = Field(default=None, max_length=32)
+    relation: Relation
+
+
+class GraphIn(StrictModel):
+    schema_version: Literal[1] = 1
+    nodes: list[NodeIn] = Field(default_factory=list, max_length=200)
+    edges: list[EdgeIn] = Field(default_factory=list, max_length=400)
+
+    @model_validator(mode="after")
+    def structurally_valid(self) -> "GraphIn":
+        nodes = {node.id: node for node in self.nodes}
+        if len(nodes) != len(self.nodes):
+            raise ValueError("duplicate node id")
+        edge_ids = set()
+        flows_out: dict[str, str] = {}
+        flows_in: dict[str, str] = {}
+        for edge in self.edges:
+            if edge.id in edge_ids:
+                raise ValueError(f"duplicate edge id {edge.id}")
+            edge_ids.add(edge.id)
+            if edge.source not in nodes or edge.target not in nodes:
+                raise ValueError(f"edge {edge.id} references a missing node")
+            if edge.source == edge.target:
+                raise ValueError(f"edge {edge.id} connects a node to itself")
+            source_family = nodes[edge.source].data.family
+            target_family = nodes[edge.target].data.family
+            allowed_source, allowed_target = _ALLOWED[edge.relation]
+            if source_family not in allowed_source or target_family not in allowed_target:
+                raise ValueError(
+                    f"edge {edge.id}: {edge.relation} cannot join {source_family} to {target_family}"
+                )
+            source_handle, target_handle = RELATION_HANDLES[edge.relation]
+            if (edge.sourceHandle or source_handle) != source_handle or (
+                edge.targetHandle or target_handle
+            ) != target_handle:
+                raise ValueError(f"edge {edge.id}: wrong ports for {edge.relation}")
+            if edge.relation == "flows_to":
+                if edge.source in flows_out:
+                    raise ValueError(f"node {edge.source} has more than one volume-out wire")
+                if edge.target in flows_in:
+                    raise ValueError(f"node {edge.target} has more than one volume-in wire")
+                flows_out[edge.source] = edge.target
+                flows_in[edge.target] = edge.source
+        return self
+
+
+def dump_graph(graph: GraphIn) -> str:
+    return json.dumps(graph.model_dump(mode="json"), ensure_ascii=False, separators=(",", ":"))
+
+
+def load_graph(text: str) -> GraphIn:
+    return GraphIn.model_validate_json(text)

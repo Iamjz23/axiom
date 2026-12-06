@@ -288,6 +288,143 @@
 
 .button.danger { color: var(--danger); border-color: var(--danger); margin-top: 0.8rem; }
 
+/* ---- persistence and drawers ------------------------------------------- */
+
+.topbar__actions {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.topbar__actions .button { font-size: 0.78rem; padding: 0.25rem 0.55rem; }
+
+.chip--save-saved { border-color: var(--good); color: var(--good); }
+.chip--save-unsaved,
+.chip--save-saving { border-color: var(--warn); color: var(--warn); }
+.chip--save-conflict,
+.chip--save-error { border-color: var(--danger); color: var(--danger); }
+
+.save-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  padding: 0.45rem 1.1rem;
+  background: #fbeeea;
+  border-bottom: 1px solid var(--danger);
+  color: var(--danger);
+  font-size: 0.82rem;
+}
+
+.save-banner span { flex: 1; }
+
+.start-gate {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  background: rgba(247, 244, 237, 0.86);
+}
+
+.start-gate > div {
+  max-width: 470px;
+  padding: 1.6rem 1.7rem;
+  background: #fffdf8;
+  border: 1px solid var(--line-strong);
+  box-shadow: 0 20px 50px -30px rgba(29, 31, 28, 0.6);
+}
+
+.start-gate h2 { margin: 0 0 0.5rem; }
+.start-gate p { font-size: 0.88rem; }
+
+.drawer {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: min(540px, 94vw);
+  z-index: 50;
+  background: var(--paper);
+  border-left: 1px solid var(--line-strong);
+  box-shadow: -20px 0 50px -40px rgba(29, 31, 28, 0.8);
+  display: flex;
+  flex-direction: column;
+}
+
+.drawer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.drawer__head h2 { margin: 0; font-size: 1.1rem; }
+.drawer__body { padding: 0.9rem 1rem 2rem; overflow-y: auto; }
+.drawer h3 {
+  font-family: var(--sans);
+  font-size: 0.72rem;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+  color: var(--graphite);
+  margin: 1rem 0 0.5rem;
+}
+
+.two-up { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; }
+.error-text { color: var(--danger); font-size: 0.8rem; }
+
+.source-list,
+.log-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 0.4rem; }
+.source-list li { display: flex; flex-direction: column; gap: 0.1rem; padding: 0.35rem 0; border-bottom: 1px dotted var(--line); }
+.source-list button { text-align: left; border: 0; background: transparent; padding: 0.1rem 0; min-height: 24px; font-weight: 600; }
+.source-list button:hover { color: var(--sage-deep); }
+
+.source-reader { margin-top: 1rem; border-top: 1px solid var(--line); padding-top: 0.6rem; }
+.source-body {
+  width: 100%;
+  font-family: var(--mono);
+  font-size: 0.78rem;
+  line-height: 1.5;
+  background: #fffdf8;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 0.5rem;
+}
+
+.locate {
+  margin-top: 0.55rem;
+  padding: 0.5rem 0.65rem;
+  border-left: 3px solid var(--good);
+  background: #eef3ee;
+  font-size: 0.8rem;
+}
+.locate p { margin: 0.25rem 0 0; }
+.locate--missing,
+.locate--ambiguous { border-color: var(--warn); background: #fbf5e6; }
+.locate mark { background: #f3e4b5; color: var(--ink); }
+
+.log { border-bottom: 1px dotted var(--line); padding: 0.5rem 0; }
+.log__meta { display: flex; align-items: center; gap: 0.45rem; font-size: 0.74rem; }
+.log p { margin: 0.25rem 0; font-size: 0.82rem; }
+.log button { font-size: 0.72rem; padding: 0.15rem 0.45rem; }
+
+.input-preview {
+  margin-top: 0.8rem;
+  border: 1px solid var(--line-strong);
+  background: #fffdf8;
+  padding: 0.75rem 0.85rem;
+}
+.input-preview h3 { margin-top: 0; }
+.input-preview .old { color: var(--graphite); text-decoration: line-through; }
+.input-preview .new { color: var(--good); font-weight: 600; }
+
+.review-buttons { display: flex; gap: 0.3rem; margin: 0.45rem 0; flex-wrap: wrap; }
+.review-buttons button { font-size: 0.72rem; padding: 0.2rem 0.5rem; }
+.review-buttons button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
+
+
 /* ---- cards -------------------------------------------------------------- */
 
 .card {

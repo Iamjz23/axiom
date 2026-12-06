@@ -1,0 +1,424 @@
+"""SQLite operations for blueprints, branches, sources and field logs.
+
+Every write is one short transaction. A branch save is a single compare-and-swap
+statement; a fork selects the parent and inserts the child in one statement. The
+schema triggers, not this module, enforce revision advance, source immutability
+and the field-log anchor.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from datetime import datetime, timezone
+from pathlib import Path
+from uuid import uuid4
+
+from .db import Database
+from .errors import ApiProblem
+from .graph import GraphIn, dump_graph, load_graph
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _new(prefix: str) -> str:
+    return f"{prefix}_{uuid4().hex[:12]}"
+
+
+def _blueprint(row) -> dict:
+    return {"id": row["id"], "title": row["title"], "mode": row["mode"]}
+
+
+def _source_meta(row) -> dict:
+    return {
+        "id": row["id"],
+        "title": row["title"],
+        "author": row["author"],
+        "source_type": row["source_type"],
+        "captured_at": row["captured_at"],
+        "as_of": row["as_of"],
+        "url": row["url"],
+        "sha256": row["sha256"],
+        "share_scope": row["share_scope"],
+        "version": row["version"],
+    }
+
+
+def _log(row) -> dict:
+    return {
+        "id": row["id"],
+        "branch_id": row["branch_id"],
+        "branch_rev": row["branch_rev"],
+        "node_id": row["node_id"],
+        "input_key": row["input_key"],
+        "source_id": row["source_id"],
+        "observed_at": row["observed_at"],
+        "contact_role": row["contact_role"],
+        "question_id": row["question_id"],
+        "source_type": row["source_type"],
+        "sample_scope": row["sample_scope"],
+        "observation": row["observation"],
+        "value_text": row["value_text"],
+        "unit": row["unit"],
+        "numerator": row["numerator"],
+        "denominator": row["denominator"],
+        "verdict": row["verdict"],
+        "share_scope": row["share_scope"],
+    }
+
+
+def create_blueprint(
+    db: Database,
+    *,
+    title: str,
+    mode: str,
+    graph: GraphIn,
+    blueprint_id: str | None = None,
+    branch_id: str | None = None,
+) -> dict:
+    blueprint_id = blueprint_id or _new("bp")
+    branch_id = branch_id or _new("br")
+    graph_json = dump_graph(graph)
+    try:
+        with db.write() as connection:
+            connection.execute(
+                "INSERT INTO blueprints(id,title,mode) VALUES(?,?,?)",
+                (blueprint_id, title, mode),
+            )
+            connection.execute(
+                "INSERT INTO branches(id,blueprint_id,name,rev,graph_json) VALUES(?,?,?,0,?)",
+                (branch_id, blueprint_id, "Baseline", graph_json),
+            )
+    except Exception as error:
+        if "UNIQUE" in str(error):
+            raise ApiProblem(409, "exists", "That blueprint or branch id already exists.") from error
+        raise
+    return {
+        "blueprint": {"id": blueprint_id, "title": title, "mode": mode},
+        "branch_id": branch_id,
+        "rev": 0,
+    }
+
+
+def get_state(db: Database) -> dict:
+    """The most recent blueprint and its baseline, or `null`.
+
+    A one-blueprint release: the UI opens what it last used. Branches are still
+    listed so a later forked child can be selected by id.
+    """
+    with db.connection() as connection:
+        blueprint = connection.execute(
+            "SELECT * FROM blueprints ORDER BY rowid DESC LIMIT 1"
+        ).fetchone()
+        if blueprint is None:
+            return {"blueprint": None, "branch": None, "sources": []}
+        branch = connection.execute(
+            "SELECT * FROM branches WHERE blueprint_id=? AND parent_id IS NULL "
+            "ORDER BY rowid LIMIT 1",
+            (blueprint["id"],),
+        ).fetchone()
+        sources = connection.execute(
+            "SELECT * FROM sources WHERE blueprint_id=? ORDER BY rowid DESC",
+            (blueprint["id"],),
+        ).fetchall()
+    if branch is None:
+        raise ApiProblem(500, "no_baseline", "The blueprint has no baseline branch.")
+    return {
+        "blueprint": _blueprint(blueprint),
+        "branch": _branch(branch),
+        "sources": [_source_meta(row) for row in sources],
+    }
+
+
+def _branch(row) -> dict:
+    return {
+        "id": row["id"],
+        "blueprint_id": row["blueprint_id"],
+        "name": row["name"],
+        "parent_id": row["parent_id"],
+        "parent_rev": row["parent_rev"],
+        "rev": row["rev"],
+        "graph": load_graph(row["graph_json"]).model_dump(mode="json"),
+    }
+
+
+def get_branch(db: Database, branch_id: str) -> dict:
+    with db.connection() as connection:
+        row = connection.execute("SELECT * FROM branches WHERE id=?", (branch_id,)).fetchone()
+    if row is None:
+        raise ApiProblem(404, "not_found", "That branch does not exist.")
+    return _branch(row)
+
+
+def list_blueprints(db: Database) -> dict:
+    with db.connection() as connection:
+        rows = connection.execute("SELECT * FROM blueprints ORDER BY rowid DESC").fetchall()
+        items = []
+        for row in rows:
+            branches = connection.execute(
+                "SELECT id,name,parent_id,rev FROM branches WHERE blueprint_id=? ORDER BY rowid",
+                (row["id"],),
+            ).fetchall()
+            items.append(
+                {
+                    **_blueprint(row),
+                    "branches": [
+                        {
+                            "id": branch["id"],
+                            "name": branch["name"],
+                            "parent_id": branch["parent_id"],
+                            "rev": branch["rev"],
+                        }
+                        for branch in branches
+                    ],
+                }
+            )
+    return {"items": items}
+
+
+def get_blueprint(db: Database, blueprint_id: str) -> dict:
+    with db.connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM blueprints WHERE id=?", (blueprint_id,)
+        ).fetchone()
+        if row is None:
+            raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+        branches = connection.execute(
+            "SELECT id,name,parent_id,rev FROM branches WHERE blueprint_id=? ORDER BY rowid",
+            (blueprint_id,),
+        ).fetchall()
+        sources = connection.execute(
+            "SELECT * FROM sources WHERE blueprint_id=? ORDER BY rowid DESC",
+            (blueprint_id,),
+        ).fetchall()
+    return {
+        "blueprint": _blueprint(row),
+        "branches": [
+            {
+                "id": branch["id"],
+                "name": branch["name"],
+                "parent_id": branch["parent_id"],
+                "rev": branch["rev"],
+            }
+            for branch in branches
+        ],
+        "sources": [_source_meta(source) for source in sources],
+    }
+
+
+def save_branch(db: Database, branch_id: str, base_rev: int, graph: GraphIn) -> dict:
+    graph_json = dump_graph(graph)
+    with db.write() as connection:
+        cursor = connection.execute(
+            "UPDATE branches SET graph_json=?, rev=rev+1 WHERE id=? AND rev=?",
+            (graph_json, branch_id, base_rev),
+        )
+        if cursor.rowcount == 1:
+            row = connection.execute(
+                "SELECT rev FROM branches WHERE id=?", (branch_id,)
+            ).fetchone()
+            return {"id": branch_id, "rev": row["rev"]}
+        current = connection.execute(
+            "SELECT rev FROM branches WHERE id=?", (branch_id,)
+        ).fetchone()
+    if current is None:
+        raise ApiProblem(404, "not_found", "That branch does not exist.")
+    raise ApiProblem(
+        409,
+        "revision_conflict",
+        f"The branch is at revision {current['rev']}, not {base_rev}. The draft was kept.",
+    )
+
+
+def fork_branch(
+    db: Database,
+    parent_id: str,
+    *,
+    child_id: str,
+    name: str,
+    base_rev: int,
+    graph: GraphIn | None = None,
+) -> dict:
+    graph_json = dump_graph(graph) if graph is not None else None
+    try:
+        with db.write() as connection:
+            cursor = connection.execute(
+                """INSERT INTO branches(id,blueprint_id,name,parent_id,parent_rev,rev,graph_json)
+                   SELECT ?,blueprint_id,?,id,rev,0,COALESCE(?,graph_json) FROM branches
+                   WHERE id=? AND rev=?""",
+                (child_id, name, graph_json, parent_id, base_rev),
+            )
+            if cursor.rowcount == 1:
+                row = connection.execute(
+                    "SELECT * FROM branches WHERE id=?", (child_id,)
+                ).fetchone()
+                return _branch(row)
+            parent = connection.execute(
+                "SELECT rev FROM branches WHERE id=?", (parent_id,)
+            ).fetchone()
+    except Exception as error:
+        if "UNIQUE" in str(error):
+            raise ApiProblem(409, "exists", "That child branch id already exists.") from error
+        raise
+    if parent is None:
+        raise ApiProblem(404, "not_found", "The parent branch does not exist.")
+    raise ApiProblem(
+        409,
+        "revision_conflict",
+        f"The parent is at revision {parent['rev']}, not {base_rev}. Fork from the current one.",
+    )
+
+
+def add_source(
+    db: Database,
+    blueprint_id: str,
+    *,
+    title: str,
+    text: str,
+    author: str | None = None,
+    source_type: str = "pasted",
+    captured_at: str | None = None,
+    as_of: str | None = None,
+    url: str | None = None,
+    share_scope: str = "private",
+    source_key: str | None = None,
+    source_id: str | None = None,
+) -> dict:
+    if not text.strip():
+        raise ApiProblem(422, "empty_source", "A source needs some text.")
+    if len(text) > 200_000:
+        raise ApiProblem(413, "source_too_large", "Keep a pasted source under 200,000 characters.")
+    digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+    source_id = source_id or _new("src")
+    source_key = source_key or _new("key")
+    captured_at = captured_at or _now()
+    with db.write() as connection:
+        blueprint = connection.execute(
+            "SELECT id FROM blueprints WHERE id=?", (blueprint_id,)
+        ).fetchone()
+        if blueprint is None:
+            raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+        prior = connection.execute(
+            "SELECT COALESCE(MAX(version),0) FROM sources WHERE blueprint_id=? AND source_key=?",
+            (blueprint_id, source_key),
+        ).fetchone()[0]
+        version = int(prior) + 1
+        try:
+            connection.execute(
+                """INSERT INTO sources(id,blueprint_id,source_key,version,title,author,source_type,
+                                       captured_at,as_of,url,source_text,sha256,share_scope)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    source_id,
+                    blueprint_id,
+                    source_key,
+                    version,
+                    title,
+                    author,
+                    source_type,
+                    captured_at,
+                    as_of,
+                    url,
+                    text,
+                    digest,
+                    share_scope,
+                ),
+            )
+        except Exception as error:
+            if "UNIQUE" in str(error):
+                raise ApiProblem(409, "exists", "That source version already exists.") from error
+            raise
+        row = connection.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
+    return _source_meta(row)
+
+
+def get_source(db: Database, source_id: str) -> dict:
+    with db.connection() as connection:
+        row = connection.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
+    if row is None:
+        raise ApiProblem(404, "not_found", "That source does not exist.")
+    return {**_source_meta(row), "text": row["source_text"]}
+
+
+def list_sources(db: Database, blueprint_id: str) -> dict:
+    with db.connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM sources WHERE blueprint_id=? ORDER BY rowid DESC",
+            (blueprint_id,),
+        ).fetchall()
+    return {"items": [_source_meta(row) for row in rows]}
+
+
+def add_field_log(db: Database, branch_id: str, payload: dict) -> dict:
+    with db.write() as connection:
+        branch = connection.execute(
+            "SELECT blueprint_id,rev FROM branches WHERE id=?", (branch_id,)
+        ).fetchone()
+        if branch is None:
+            raise ApiProblem(404, "not_found", "That branch does not exist.")
+        revision = payload.get("base_rev", branch["rev"])
+        if revision != branch["rev"]:
+            raise ApiProblem(
+                409,
+                "revision_conflict",
+                f"The branch is at revision {branch['rev']}, not {revision}.",
+            )
+        log_id = payload.get("id") or _new("log")
+        try:
+            connection.execute(
+                """INSERT INTO field_logs(id,blueprint_id,branch_id,branch_rev,node_id,input_key,
+                                          source_id,observed_at,contact_role,question_id,source_type,
+                                          sample_scope,observation,value_text,unit,numerator,
+                                          denominator,verdict,share_scope)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    log_id,
+                    branch["blueprint_id"],
+                    branch_id,
+                    revision,
+                    payload["node_id"],
+                    payload.get("input_key"),
+                    payload.get("source_id"),
+                    payload["observed_at"],
+                    payload.get("contact_role"),
+                    payload.get("question_id"),
+                    payload["source_type"],
+                    payload["sample_scope"],
+                    payload["observation"],
+                    payload.get("value_text"),
+                    payload.get("unit"),
+                    payload.get("numerator"),
+                    payload.get("denominator"),
+                    payload["verdict"],
+                    payload.get("share_scope", "private"),
+                ),
+            )
+        except Exception as error:
+            text = str(error)
+            if "field log requires a current node" in text:
+                raise ApiProblem(
+                    422,
+                    "stale_anchor",
+                    "That card is not in the branch at this revision. Save the graph, then log.",
+                ) from error
+            if "FOREIGN KEY" in text:
+                raise ApiProblem(422, "invalid_reference", "The source or branch is not in this notebook.") from error
+            raise
+        row = connection.execute("SELECT * FROM field_logs WHERE id=?", (log_id,)).fetchone()
+    return _log(row)
+
+
+def list_field_logs(db: Database, branch_id: str) -> dict:
+    with db.connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM field_logs WHERE branch_id=? ORDER BY rowid DESC", (branch_id,)
+        ).fetchall()
+    return {"items": [_log(row) for row in rows]}
+
+
+def backup(db: Database, destination: str | Path) -> Path:
+    from .db import backup_database
+
+    return backup_database(db.path, destination)

@@ -1,13 +1,13 @@
 # AXIOM v3 — status
 
-**Updated:** 2026-12-05 (phase 2)
+**Updated:** 2026-12-05 (phase 3)
 **Branch:** `v3` (v2 preserved at tag `v2-final`, commit `740c744`)
 **Spec:** `docs/v3/AXIOM-v3-Handbook.md` · **Map:** `MIGRATION_MAP.md` · **Work:** `BACKLOG.md`
 
 ## Now
 
-Phases 1–2 closed — **M1 · First usable case (T01–T03)** and **M2 · Editable simulator
-(T04–T05)**. Next: T06, SQLite CRUD and save ordering.
+Phases 1–3 closed — **M1 · First usable case (T01–T03)**, **M2 · Editable simulator
+(T04–T05)** and **M3 · Durable evidence (T06–T07)**. Next: T08, fork and compare.
 
 ## Environment (measured, not assumed)
 
@@ -27,11 +27,11 @@ Phases 1–2 closed — **M1 · First usable case (T01–T03)** and **M2 · Edit
 | Stage | Result |
 |---|---|
 | Node reference engine (`simulate` + quote desk) | **17 passed, 0 failed** |
-| Python (`storage` 7 + `grounding` 9 + routes 3) | **19 passed**, 21 subtests passed |
+| Python (`storage` 7 + `grounding` 9 + routes 3 + persistence 6) | **25 passed**, 21 subtests passed |
 | Web typecheck | clean |
 | Web unit (projection, connections, focus, state, format) | **26 passed** |
-| Web build | 70 modules, `web/dist` produced |
-| Browser journeys + print proof | **2 passed** (first practice loop; typed rewire) |
+| Web build | 72 modules, `web/dist` produced |
+| Browser journeys + print proof | **5 passed** (practice loop, typed rewire, evidence/log, save/reload, failed save) |
 
 Reference benchmark on this laptop: Node 24.15.0, p50 **0.057 ms**, p95 **0.117 ms**,
 p99 **0.199 ms** for two branches × 30 steps × 1,000 edits.
@@ -42,7 +42,8 @@ p99 **0.199 ms** for two branches × 30 steps × 1,000 edits.
 |---|---|---|
 | M1 First usable case | T01–T03 | **closed** |
 | M2 Editable simulator | T04–T05 | **closed** |
-| M3 Durable evidence | T06–T07 | next |
+| M3 Durable evidence | T06–T07 | **closed** |
+| M4 Practice and proposal | T08–T10 | next |
 | M3 Durable evidence | T06–T07 | not started |
 | M4 Practice and proposal | T08–T10 | not started |
 | M5 Manual edition | T11–T12 | not started |
@@ -56,23 +57,28 @@ p99 **0.199 ms** for two branches × 30 steps × 1,000 edits.
 - `web/` — React 19 + Vite 7 + React Flow 12 + Zustand; the six-card seed, typed handles,
   inspector editing (actor, minutes, batch, money, gate, pool), typed connection validator,
   add/remove card, add/remove wire, one-hop focus, route toggle, slider, masked prediction,
-  score bar, print sheet.
-- `web/src/domain/connections.ts` — the single connection contract; a rejection names the
-  reason and the old edge stays.
-- `web/src/engine/` — the handbook's `simulate.mjs`, fixtures, declarations, quote desk.
+  score bar, print sheet, save state/conflict banner, Source and Field Log drawers.
+- `web/src/api/client.ts` — the twelve-route wire client; `domain/snapshot.ts` is the only
+  graph serializer.
 - `api/axiom/` — FastAPI factory, config, SQLite connection/backup, the handbook schema,
-  exact quote grounding.
-- `api/tests/` — the handbook's storage and grounding suites in their final paths, plus routes.
-- `tests/e2e/acceptance.spec.ts` — the T01–T03 journey.
+  strict graph validation, blueprint/branch/source/log store, quote anchoring, loopback and
+  mutation-origin guard.
+- `api/tests/` — the handbook's storage and grounding suites in their final paths, plus
+  route and persistence tests (revision CAS, fork independence, source hashes, log anchors).
+- `tests/e2e/` — five journeys: practice loop, typed rewire, evidence/log, save/reload and
+  stale tab, failed save and retry.
 - `infra/ci/verify.sh` — self-starts its own server on 8011 with a throwaway data directory.
 
 ## Known limitations at this point
 
-- Nothing is persisted yet: the seed is in memory and the guard still speaks of a future save.
+- One blueprint at a time; the fork/compare UI and drill attempts are T08–T09.
+- The Field Log can write a value into the graph, but the preview is local and synchronous;
+  a log entry's own source is optional and not yet rendered beside its quote.
 - No hosted model has ever run here; `mode` is `fixture`.
 - M9 (T20–T21) needs a real posting and a human answer. It cannot be closed by the agent.
 
 ## Next action
 
-T06: install the handbook schema behind create/list/open/save, one in-flight save per branch,
-pending/saved/retry states, and a stale-tab 409 that keeps the draft.
+T08: fork a saved branch in one transaction, apply typed changes to the child, and compare
+served units, capacity, money, service time and open assumptions with a disabled headline
+delta when the scopes differ.

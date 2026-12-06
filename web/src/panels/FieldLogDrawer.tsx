@@ -1,0 +1,255 @@
+import { useState } from "react";
+import type { FieldLog } from "../api/client";
+import type { CardData } from "../domain/types";
+import { useBlueprint } from "../state/blueprint";
+
+const INPUTS: Array<{ key: keyof CardData; label: string; unit: string }> = [
+  { key: "activeSeconds", label: "Active time", unit: "seconds / order" },
+  { key: "setupSeconds", label: "Setup time", unit: "seconds / batch" },
+  { key: "availableSeconds", label: "Pool availability", unit: "seconds / week" },
+  { key: "unitPriceCents", label: "Price", unit: "cents / order" },
+  { key: "fixedWeeklyCents", label: "Fixed weekly cost", unit: "cents" },
+  { key: "requestedUnits", label: "Requested volume", unit: "orders / week" },
+];
+
+/**
+ * The Field Log keeps observations apart from the graph and from evidence
+ * review. Saving a log changes nothing; "Use this input" is a second, explicit
+ * act with an old→new preview. A contradiction can be stored without erasing
+ * the observation it disagrees with.
+ */
+export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
+  const nodes = useBlueprint((state) => state.nodes);
+  const sources = useBlueprint((state) => state.sources);
+  const logs = useBlueprint((state) => state.logs);
+  const addLog = useBlueprint((state) => state.addLog);
+  const applyLogInput = useBlueprint((state) => state.applyLogInput);
+
+  const [nodeId, setNodeId] = useState("print");
+  const [inputKey, setInputKey] = useState<string>("activeSeconds");
+  const [sourceId, setSourceId] = useState("");
+  const [observedAt, setObservedAt] = useState(new Date().toISOString().slice(0, 10));
+  const [role, setRole] = useState("");
+  const [sourceType, setSourceType] = useState("operator_report");
+  const [scope, setScope] = useState("one timed run");
+  const [observation, setObservation] = useState("");
+  const [value, setValue] = useState("");
+  const [unit, setUnit] = useState("seconds");
+  const [verdict, setVerdict] = useState<"supported" | "contradicted" | "unresolved">("unresolved");
+  const [share, setShare] = useState<"private" | "shareable">("private");
+  const [error, setError] = useState<string | null>(null);
+  const [preview, setPreview] = useState<FieldLog | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const numeric = INPUTS.find((entry) => entry.key === inputKey);
+
+  const save = async () => {
+    setError(null);
+    if (!observation.trim() || !scope.trim()) {
+      setError("An observation needs a sample scope and a sentence.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await addLog({
+        node_id: nodeId,
+        input_key: inputKey || null,
+        source_id: sourceId || null,
+        observed_at: observedAt,
+        contact_role: role.trim() || null,
+        source_type: sourceType,
+        sample_scope: scope,
+        observation: observation.trim(),
+        value_text: value.trim() || null,
+        unit: value.trim() ? unit : null,
+        verdict,
+        share_scope: share,
+      });
+      setObservation("");
+      setValue("");
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Could not save the observation.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const oldValue = (log: FieldLog): string => {
+    const node = nodes.find((candidate) => candidate.id === log.node_id);
+    if (!node || !log.input_key) return "unknown";
+    const current = node.data[log.input_key as keyof CardData];
+    return typeof current === "number" ? String(current) : "unknown";
+  };
+
+  return (
+    <div className="drawer" role="dialog" aria-modal="true" aria-label="Field log">
+      <header className="drawer__head">
+        <h2>Field log</h2>
+        <button type="button" className="quiet small" onClick={onClose}>
+          Close
+        </button>
+      </header>
+
+      <section className="drawer__body">
+        <h3>Record an observation</h3>
+        <div className="two-up">
+          <label className="mini-field" htmlFor="log-date">
+            <span>Observed</span>
+            <input id="log-date" type="date" value={observedAt} onChange={(event) => setObservedAt(event.target.value)} />
+          </label>
+          <label className="mini-field" htmlFor="log-role">
+            <span>Contact role</span>
+            <input id="log-role" type="text" value={role} placeholder="shop owner (illustrative)" onChange={(event) => setRole(event.target.value)} />
+          </label>
+        </div>
+        <div className="two-up">
+          <label className="mini-field" htmlFor="log-node">
+            <span>Card</span>
+            <select id="log-node" value={nodeId} onChange={(event) => setNodeId(event.target.value)}>
+              {nodes.map((node) => (
+                <option key={node.id} value={node.id}>
+                  {node.data.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="mini-field" htmlFor="log-input">
+            <span>Bears on</span>
+            <select id="log-input" value={inputKey} onChange={(event) => setInputKey(event.target.value)}>
+              {INPUTS.map((entry) => (
+                <option key={String(entry.key)} value={String(entry.key)}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
+        <div className="two-up">
+          <label className="mini-field" htmlFor="log-value">
+            <span>Value ({numeric?.unit ?? "native unit"})</span>
+            <input id="log-value" type="text" inputMode="numeric" value={value} onChange={(event) => setValue(event.target.value)} />
+          </label>
+          <label className="mini-field" htmlFor="log-unit">
+            <span>Unit</span>
+            <input id="log-unit" type="text" value={unit} onChange={(event) => setUnit(event.target.value)} />
+          </label>
+        </div>
+        <div className="two-up">
+          <label className="mini-field" htmlFor="log-source">
+            <span>Source</span>
+            <select id="log-source" value={sourceId} onChange={(event) => setSourceId(event.target.value)}>
+              <option value="">none</option>
+              {sources.map((source) => (
+                <option key={source.id} value={source.id}>
+                  {source.title}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="mini-field" htmlFor="log-source-type">
+            <span>Basis</span>
+            <select id="log-source-type" value={sourceType} onChange={(event) => setSourceType(event.target.value)}>
+              <option value="synthetic">synthetic</option>
+              <option value="public_document">public document</option>
+              <option value="operator_report">operator report</option>
+              <option value="observed_record">observed record</option>
+            </select>
+          </label>
+        </div>
+        <label className="mini-field" htmlFor="log-scope">
+          <span>Sample scope</span>
+          <input id="log-scope" type="text" value={scope} onChange={(event) => setScope(event.target.value)} />
+        </label>
+        <label className="mini-field" htmlFor="log-observation">
+          <span>Observation</span>
+          <textarea id="log-observation" rows={3} value={observation} onChange={(event) => setObservation(event.target.value)} />
+        </label>
+        <div className="two-up">
+          <label className="mini-field" htmlFor="log-verdict">
+            <span>Verdict</span>
+            <select id="log-verdict" value={verdict} onChange={(event) => setVerdict(event.target.value as typeof verdict)}>
+              <option value="unresolved">unresolved</option>
+              <option value="supported">supported</option>
+              <option value="contradicted">contradicted</option>
+            </select>
+          </label>
+          <label className="mini-field" htmlFor="log-share">
+            <span>Share</span>
+            <select id="log-share" value={share} onChange={(event) => setShare(event.target.value as typeof share)}>
+              <option value="private">private</option>
+              <option value="shareable">shareable</option>
+            </select>
+          </label>
+        </div>
+        <button id="save-log" type="button" className="button" disabled={busy} onClick={() => void save()}>
+          Save observation
+        </button>
+        {error && (
+          <p id="log-error" role="alert" className="error-text">
+            {error}
+          </p>
+        )}
+
+        <h3>Observations</h3>
+        <ul className="log-list" id="log-list">
+          {logs.map((log) => (
+            <li key={log.id} className={`log log--${log.verdict}`}>
+              <div className="log__meta">
+                <span>{log.observed_at}</span>
+                <span className={`badge badge--${log.verdict}`}>{log.verdict}</span>
+                <span className="small muted">{log.source_type}</span>
+              </div>
+              <p>{log.observation}</p>
+              <p className="small muted">
+                {log.node_id}
+                {log.input_key ? ` · ${log.input_key}` : ""}
+                {log.value_text ? ` · ${log.value_text} ${log.unit ?? ""}` : ""} · {log.sample_scope}
+              </p>
+              {log.input_key && log.value_text && (
+                <button
+                  id={`use-log-${log.id}`}
+                  type="button"
+                  className="button button--quiet"
+                  onClick={() => setPreview(log)}
+                >
+                  Use this input
+                </button>
+              )}
+            </li>
+          ))}
+          {logs.length === 0 && <li className="hint">No observations yet.</li>}
+        </ul>
+
+        {preview && (
+          <div className="input-preview" id="input-preview" role="dialog" aria-label="Input preview">
+            <h3>Preview the change</h3>
+            <p>
+              <code>{preview.input_key}</code> on <strong>{preview.node_id}</strong>:{" "}
+              <span className="old">{oldValue(preview)}</span> → <span className="new">{preview.value_text}</span>{" "}
+              {preview.unit ?? ""}
+            </p>
+            <p className="small muted">
+              This writes a new branch revision. The observation stays in the log.
+            </p>
+            <div className="row">
+              <button
+                id="apply-input"
+                type="button"
+                className="button"
+                onClick={() => {
+                  applyLogInput(preview);
+                  setPreview(null);
+                }}
+              >
+                Use this input
+              </button>
+              <button id="cancel-input" type="button" className="button button--quiet" onClick={() => setPreview(null)}>
+                Cancel
+              </button>
+            </div>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+}

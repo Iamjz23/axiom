@@ -3,18 +3,35 @@
 One origin in production: the built client is mounted at `/` after `/api`. In
 development Vite proxies `/api` here, so the browser never needs a second origin
 and no CORS configuration exists to get wrong.
+
+Mutations are accepted only from loopback Hosts and documented loopback Origins.
+That is the whole access model for this release: one operator, one laptop.
 """
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from fastapi import APIRouter, FastAPI
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .config import Settings
 from .db import Database
+from .errors import ApiProblem
+from .routes import router as api_router
+
+ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
+ALLOWED_ORIGINS = {
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+    "http://127.0.0.1:8000",
+    "http://localhost:8000",
+    "http://127.0.0.1:8011",
+    "http://localhost:8011",
+}
+MUTATIONS = {"POST", "PUT", "PATCH", "DELETE"}
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -32,19 +49,31 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.database = database
 
-    api = APIRouter(prefix="/api")
+    @app.middleware("http")
+    async def loopback_guard(request: Request, call_next):
+        if request.method in MUTATIONS:
+            host = (request.headers.get("host") or "").split(":")[0]
+            if host not in ALLOWED_HOSTS:
+                return JSONResponse(
+                    status_code=403,
+                    content={"code": "forbidden_host", "message": "This app serves loopback only."},
+                )
+            origin = request.headers.get("origin")
+            if origin and origin not in ALLOWED_ORIGINS:
+                return JSONResponse(
+                    status_code=403,
+                    content={"code": "forbidden_origin", "message": "Unexpected origin for a mutation."},
+                )
+        return await call_next(request)
 
-    @api.get("/health")
-    def health() -> dict[str, object]:
-        return {
-            "ok": True,
-            "version": __version__,
-            "schema_version": 1,
-            "engine_version": "serial-week/1",
-            "mode": settings.mode,
-        }
+    @app.exception_handler(ApiProblem)
+    async def problem_handler(_request: Request, problem: ApiProblem) -> JSONResponse:
+        return JSONResponse(
+            status_code=problem.status,
+            content={"code": problem.code, "message": problem.message},
+        )
 
-    app.include_router(api)
+    app.include_router(api_router)
 
     dist = Path(settings.web_dist)
     if dist.is_dir():

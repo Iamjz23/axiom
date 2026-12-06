@@ -4,6 +4,8 @@ import { edgeLabel } from "../domain/connections";
 import { formatMinutes, formatMoney, statusLabel } from "../domain/format";
 import { projectGraph, type Projection } from "../domain/project";
 import type { BoardEdge, BoardNode, GateState, Relation } from "../domain/types";
+import { FieldLogDrawer } from "../panels/FieldLogDrawer";
+import { SourcesDrawer } from "../panels/SourcesDrawer";
 import { useBlueprint } from "../state/blueprint";
 import type { Route } from "../state/blueprint";
 
@@ -16,6 +18,15 @@ const RELATION_LABEL: Record<Relation, string> = {
   targets: "action targets",
 };
 
+const SAVE_LABEL: Record<string, string> = {
+  idle: "Draft",
+  saving: "Saving…",
+  saved: "Saved",
+  unsaved: "Unsaved",
+  conflict: "Conflict",
+  error: "Save failed",
+};
+
 export function BlueprintScreen() {
   const title = useBlueprint((state) => state.title);
   const route = useBlueprint((state) => state.route);
@@ -26,6 +37,14 @@ export function BlueprintScreen() {
   const predictOpen = useBlueprint((state) => state.predictOpen);
   const prediction = useBlueprint((state) => state.prediction);
   const connectError = useBlueprint((state) => state.connectError);
+  const hydrated = useBlueprint((state) => state.hydrated);
+  const blueprintId = useBlueprint((state) => state.blueprintId);
+  const saveState = useBlueprint((state) => state.saveState);
+  const saveError = useBlueprint((state) => state.saveError);
+  const hydrate = useBlueprint((state) => state.hydrate);
+  const startSeed = useBlueprint((state) => state.startSeed);
+  const retrySave = useBlueprint((state) => state.retrySave);
+  const reloadSaved = useBlueprint((state) => state.reloadSaved);
   const setRequestedUnits = useBlueprint((state) => state.setRequestedUnits);
   const setRoute = useBlueprint((state) => state.setRoute);
   const addProcess = useBlueprint((state) => state.addProcess);
@@ -38,6 +57,11 @@ export function BlueprintScreen() {
   const [sourceId, setSourceId] = useState("demand");
   const [targetId, setTargetId] = useState("print");
   const [relation, setRelation] = useState<Relation>("flows_to");
+  const [drawer, setDrawer] = useState<"sources" | "fieldlog" | null>(null);
+
+  useEffect(() => {
+    void hydrate();
+  }, [hydrate]);
 
   useEffect(() => {
     let live = true;
@@ -70,7 +94,7 @@ export function BlueprintScreen() {
 
   return (
     <>
-      <div className="app-shell">
+      <div className="app-shell" data-hydrated={hydrated ? "true" : "false"}>
         <header className="topbar">
           <div className="brand">
             <span className="brand__mark">AXIOM</span>
@@ -85,10 +109,45 @@ export function BlueprintScreen() {
               {health ? `${health.mode} · v${health.version}` : healthFailed ? "API offline" : "connecting…"}
             </span>
           </div>
-          <button id="print-card" type="button" className="button" onClick={() => window.print()}>
-            Print card
-          </button>
+          <div className="topbar__actions">
+            <span id="save-state" className={`chip chip--save-${saveState}`}>
+              {SAVE_LABEL[saveState]}
+            </span>
+            <button id="open-sources" type="button" className="button button--quiet" onClick={() => setDrawer("sources")}>
+              Sources
+            </button>
+            <button id="open-fieldlog" type="button" className="button button--quiet" onClick={() => setDrawer("fieldlog")}>
+              Field log
+            </button>
+            <button id="new-seed" type="button" className="button button--quiet" onClick={() => void startSeed()}>
+              New seed
+            </button>
+            <button id="print-card" type="button" className="button" onClick={() => window.print()}>
+              Print card
+            </button>
+          </div>
         </header>
+
+        {(saveState === "conflict" || saveState === "error") && (
+          <div className="save-banner" role="alert">
+            <span>{saveError ?? "The save did not complete."}</span>
+            {saveState === "conflict" && (
+              <>
+                <button id="reload-saved" type="button" className="button button--quiet" onClick={() => void reloadSaved()}>
+                  Reload saved
+                </button>
+                <button id="retry-save" type="button" className="button button--quiet" onClick={() => void retrySave()}>
+                  Keep my draft
+                </button>
+              </>
+            )}
+            {saveState === "error" && (
+              <button id="retry-save" type="button" className="button button--quiet" onClick={() => void retrySave()}>
+                Retry
+              </button>
+            )}
+          </div>
+        )}
 
         <main className="workbench">
           <aside className="rail" aria-label="Inputs">
@@ -311,7 +370,31 @@ export function BlueprintScreen() {
           requestedUnits={requestedUnits}
           masked={masked}
         />
+
+        {!hydrated && (
+          <div className="start-gate" id="start-gate">
+            <p>Loading the notebook…</p>
+          </div>
+        )}
+        {hydrated && !blueprintId && (
+          <div className="start-gate" id="start-gate">
+            <div>
+              <h2>Start with the shelf-label seed</h2>
+              <p>
+                One approved order, one operator pool, one week. Everything is synthetic and
+                editable. The app stores it in a local SQLite file.
+              </p>
+              <button id="start-seed" type="button" className="button" onClick={() => void startSeed()}>
+                Try the shelf-label seed
+              </button>
+              {saveError && <p role="alert">{saveError}</p>}
+            </div>
+          </div>
+        )}
       </div>
+
+      {drawer === "sources" && <SourcesDrawer onClose={() => setDrawer(null)} />}
+      {drawer === "fieldlog" && <FieldLogDrawer onClose={() => setDrawer(null)} />}
 
       <PrintSheet
         projection={projection}
@@ -582,6 +665,20 @@ function Inspector({
           <p className="inspector__detail">“{data.quote ?? "No quote"}”</p>
           <p className="inspector__detail">Source: {data.sourceTitle ?? "unknown"}</p>
           <p className="inspector__detail">Review: {data.review ?? "assumed"}</p>
+          <div className="review-buttons" role="group" aria-label="Review support">
+            {(["supported", "contradicted", "unresolved"] as const).map((state) => (
+              <button
+                key={state}
+                id={`review-${state}`}
+                type="button"
+                aria-pressed={data.review === state}
+                onClick={() => update(node.id, { review: state })}
+              >
+                {state}
+              </button>
+            ))}
+          </div>
+          <p className="hint">Review status is independent of every number.</p>
         </>
       )}
 

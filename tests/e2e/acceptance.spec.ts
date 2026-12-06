@@ -1,11 +1,12 @@
 import { expect, test } from "@playwright/test";
+import { openSeed } from "./open";
 
 /**
  * T01–T03: one origin, the reference economics, and the first practice loop.
  * The numbers here are the handbook's worked rows, not a screenshot's opinion.
  */
 test("the first practice loop: six to ten, both routes, predict, print", async ({ page }) => {
-  await page.goto("/");
+  await openSeed(page);
 
   // T01: the page and the version come from the same origin.
   await expect(page.locator("#health-version")).toContainText("fixture");
