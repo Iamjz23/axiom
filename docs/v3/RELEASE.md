@@ -1,5 +1,7 @@
 # AXIOM v3 - release record
 
+**Post-release audit (2026-12-05):** an independent handbook audit of the branch found open requirements that this record predates. Read it with `2026-12-05_DRIFT_REPORT.md`; the closed scope below describes commit `dd429f6`, not the current tip.
+
 **Version:** 3.0.0 · **Branch:** `v3` · **Release date:** 2026-12-05
 **Release commit:** `dd429f6` (verified code tree; this record and review notes follow it)
 **Shape:** one local service, one operator, loopback only; client served by FastAPI at

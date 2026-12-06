@@ -20,24 +20,31 @@ and any launch recommendation.
 | T01 | M1 | 1.0 | Thin shell | hard refresh serves app + version from one origin; README works from a new shell | **done** |
 | T02 | M1 | 1.5 | Wire reference economics | 6- and 10-order rows match worked example in browser and Node | **done** |
 | T03 | M1 | 2.5 | First practice loop | try 6→10, explain block, print page with assumption + question | **done** |
-| T04 | M2 | 2.5 | Interactive board | wire intake between trigger and print; mismatched connection explained | **done** |
+| T04 | M2 | 2.5 | Interactive board | wire intake between trigger and print; mismatched connection explained | **partial** (audit 2026-12-05: D53 - the section 8 addition for this ticket is absent) |
 | T05 | M2 | 2.5 | Compile operating slice | actor-only swap changes 0 dollars; review consumes capacity; disconnected process cannot sell | **done** |
 | T06 | M3 | 2.5 | SQLite CRUD + save ordering | refresh restores settings/positions; stale tab 409; failed save keeps draft | **done** |
 | T07 | M3 | 2.5 | Evidence + Field Log | retrieve source sentence; reject near-identical quote; status change keeps number | **done** |
-| T08 | M4 | 2.0 | Fork and compare | baseline reloads unchanged; 3-day deadline invalidates 5-day option | **done** |
+| T08 | M4 | 2.0 | Fork and compare | baseline reloads unchanged; 3-day deadline invalidates 5-day option | **partial** (audit 2026-12-05: D18, D19, D54) |
 | T09 | M4 | 1.5 | Practice and memory | two distinct unaided 2/2 across both phases; repeats/hints never grant mastery | **done** |
 | T10 | M4 | 1.5 | Interview card + pilot | both render without API key, same contribution as board, one page each | **done** |
-| T11 | M5 | 2.5 | Unfamiliar domain + opportunities | trace accounting packet, two redesigns, park one, export card without invented margin | **done** |
+| T11 | M5 | 2.5 | Unfamiliar domain + opportunities | trace accounting packet, two redesigns, park one, export card without invented margin | **partial** (audit 2026-12-05: D28-D33, D55) |
 | T12 | M5 | 2.5 | Qualify manual edition | full offline flow survives restart + backup/restore to fresh data folder | **done** |
 | T13 | M6 | 3.0 | Five-action boundary | fixture works for new topic; over-budget cannot dispatch; malformed JSON → fallback, no writes | **done** |
-| T14 | M6 | 2.0 | Paste-to-graph Deconstruct | two dissimilar postings differ; one word yields unknowns; fabricated quote never supported | **done** |
-| T15 | M7 | 2.0 | Challenge + Re-Wire | reject leaves baseline; new review joins shared pool; old-revision reply cannot rewrite | **done** |
-| T16 | M7 | 1.5 | Drill framing | scoring identical live/offline; changed transfer variant needs new decision | **done** |
+| T14 | M6 | 2.0 | Paste-to-graph Deconstruct | two dissimilar postings differ; one word yields unknowns; fabricated quote never supported | **partial** (audit 2026-12-05: D40-D42 - accepting a preview renames cards instead of hydrating the graph) |
+| T15 | M7 | 2.0 | Challenge + Re-Wire | reject leaves baseline; new review joins shared pool; old-revision reply cannot rewrite | **partial** (audit 2026-12-05: D43-D45, D56) |
+| T16 | M7 | 1.5 | Drill framing | scoring identical live/offline; changed transfer variant needs new decision | **partial** (audit 2026-12-05: D38, D47) |
 | T17 | M7 | 1.5 | Battle Card selection | one-click print makes no network call; AI cannot override numbers | **done** |
-| T18 | M8 | 2.5 | Interaction + print targets | 40 nodes, p95 < 50 ms recorded with hardware; Letter/A4 one page each | **done** |
+| T18 | M8 | 2.5 | Interaction + print targets | 40 nodes, p95 < 50 ms recorded with hardware; Letter/A4 one page each | **partial** (audit 2026-12-05: D50 - no page count with a private observation) |
 | T19 | M8 | 2.5 | Package, restore, failure fixtures | fresh start reaches board; restored branch reproduces contribution with same engine version | **done** |
 | T20 | M9 | 6.0 | First real rehearsal | evidence, rubric outcome and one unanswered question recorded | human-gated |
 | T21 | M9 | 4.0 | Reserve | earliest failing gate fixed and re-run; release record written | human-gated |
+
+**2026-12-05 handbook audit.** An independent EGM audit re-checked every Done-when and every
+addition the handbook assigns to an existing ticket (lines 812-815). The tickets marked
+`partial` above each have an open requirement recorded in `2026-12-05_DRIFT_REPORT.md`; the
+remaining `done` tickets pass their Done-when but carry open contract findings (for example
+T10's report stamp and T13's provider boundary). Milestones follow: M1 and M3 are closed;
+M2, M4, M5, M6, M7 and M8 are partial; M9 is human-gated.
 
 ## Per-ticket acceptance
 
