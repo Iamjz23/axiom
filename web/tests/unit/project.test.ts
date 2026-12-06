@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { capacityKey, projectGraph } from "../../src/domain/project";
+import { capacityKey, decisionDriver, projectGraph } from "../../src/domain/project";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 import { ROUTE_PRESETS } from "../../src/state/blueprint";
 
@@ -177,8 +177,16 @@ describe("graph projection into the reference engine", () => {
     expect(projection.result?.requested.pools[0].id).toBe("operator");
   });
 
-  it("keys practice capacity from the engine on both routes", () => {
-    // Individual: 12 min/order against 100 min, then 220 min.
+  it("names the unresolved input that changes the decision", () => {
+    expect(decisionDriver(graph(), run(10))).toContain("operator");
+    const noPrice = graph().map((node) =>
+      node.id === "demand" ? { ...node, data: { ...node.data, unitPriceCents: null } } : node,
+    );
+    const driver = decisionDriver(noPrice, projectGraph(noPrice, seedEdges, 6));
+    expect(driver).toContain("selling price");
+  });
+
+  it("keys practice capacity from the engine on both routes", () => {    // Individual: 12 min/order against 100 min, then 220 min.
     expect(capacityKey(run(6).scenario, "operator")).toEqual({ now: 8, transfer: 18 });
     // Pooled: a 10-order batch paid 16 setup minutes each, so 12 orders cannot fit.
     expect(capacityKey(run(6, "pooled").scenario, "operator")).toEqual({

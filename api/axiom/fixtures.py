@@ -173,17 +173,36 @@ def drill(packet: dict[str, Any]) -> dict[str, Any]:
 
 
 def battle_card(packet: dict[str, Any]) -> dict[str, Any]:
-    evidence = [node["id"] for node in _by_family(packet, "evidence")][:4]
+    args = packet.get("args", {})
+    fmt = args.get("format", "interview")
+    evidence = _by_family(packet, "evidence")
+    supported = [node["id"] for node in evidence if node["data"].get("review") == "supported"]
+    assumed = [
+        node["id"]
+        for node in evidence
+        if node["data"].get("review") in (None, "assumed")
+    ]
+    contradicted = [
+        node["id"] for node in evidence if node["data"].get("review") == "contradicted"
+    ]
     questions = [node["id"] for node in _by_family(packet, "action")][:3]
     candidates = []
     for node in _by_family(packet, "economics"):
         candidates = [item.get("id") for item in node["data"].get("candidates", [])]
+    if fmt == "pilot":
+        claim_ids = (supported + assumed)[:3]
+        risk_ids = contradicted[:3]
+        experiment = candidates[0] if candidates else None
+    else:
+        claim_ids = (supported + assumed)[:4]
+        risk_ids = contradicted[:2]
+        experiment = None
     return {
-        "format": packet.get("args", {}).get("format", "interview"),
-        "claim_ids": evidence,
-        "risk_ids": [],
+        "format": fmt,
+        "claim_ids": claim_ids,
+        "risk_ids": risk_ids,
         "question_ids": questions,
-        "experiment_id": candidates[0] if candidates else None,
+        "experiment_id": experiment,
     }
 
 

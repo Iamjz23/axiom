@@ -390,6 +390,36 @@ def test_a_context_edge_needs_its_label(tmp_path: Path) -> None:
     assert refused.status_code == 422
 
 
+def test_a_card_rejects_another_family_field(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    payload = graph()
+    payload["nodes"][0]["data"]["activeSeconds"] = 60
+    refused = client.post(
+        "/api/blueprints",
+        json={"title": "Wrong family", "mode": "business", "graph": payload},
+    )
+    assert refused.status_code == 422
+
+
+def test_unicode_quote_anchors_through_the_route(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    blueprint = created["blueprint"]["id"]
+    text = "Tailleur — approbation requise avant l’impression. Le dossier suit."
+    source = client.post(
+        f"/api/blueprints/{blueprint}/sources",
+        json={"title": "Unicode", "text": text, "source_type": "posting"},
+    ).json()
+    quote = "approbation requise"
+    start = text.index(quote)
+    located = client.post(
+        f"/api/sources/{source['id']}/locate",
+        json={"start": start, "end": start + len(quote), "quote": quote},
+    ).json()
+    assert located["status"] == "matched"
+    assert located["context"]["match"] == quote
+
+
 def test_backup_restores_the_branch_source_and_log(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     created = create(client)

@@ -217,6 +217,49 @@ export function poolFor(result: Simulation | null, resourceId: string) {
 }
 
 /**
+ * Handbook 796: name the unresolved input that would change the decision, and
+ * why. It reads the same projection the score does; it never guesses a value.
+ */
+export function decisionDriver(nodes: BoardNode[], projection: Projection): string {
+  const unknowns: string[] = [];
+  for (const node of nodes) {
+    if (node.data.family === "process" && typeof node.data.activeSeconds !== "number") {
+      unknowns.push(`${node.data.title} active time`);
+    }
+    if (node.data.family === "constraint" && typeof node.data.availableSeconds !== "number") {
+      unknowns.push(`${node.data.resourceId ?? node.id} capacity`);
+    }
+    if (node.data.family === "demand" && typeof node.data.unitPriceCents !== "number") {
+      unknowns.push("selling price");
+    }
+    for (const gate of node.data.gates ?? []) {
+      if (gate.state === "unknown") unknowns.push(`${gate.id} approval`);
+    }
+  }
+  const status = projection.result?.requested.status;
+  const blocked = (projection.result?.requested.pools ?? []).filter(
+    (pool) => pool.state === "blocked",
+  );
+  if (status === "blocked" && blocked.length > 0) {
+    return (
+      `The binding pool is ${blocked.map((pool) => pool.id).join(" + ")}. ` +
+      (unknowns.length
+        ? `Relieving it changes feasibility; the next unresolved input is ${unknowns[0]}.`
+        : "Relieving it changes feasibility; every other input is present.")
+    );
+  }
+  if (status === "unknown") {
+    return unknowns.length
+      ? `The result is open because ${unknowns[0]} is unknown. Resolving it changes the decision.`
+      : "The result is unknown; check the gates and time inputs.";
+  }
+  if (unknowns.length > 0) {
+    return `The result is feasible today; ${unknowns[0]} is the unresolved input most likely to change it.`;
+  }
+  return "No unresolved input changes the decision today.";
+}
+
+/**
  * The keyed capacity answer for the practice item: the most whole orders the
  * current scenario can serve as it stands, and with one extra operator shift
  * (+120 minutes on the process's pool). It asks the engine, so a batch setup

@@ -45,6 +45,9 @@ export type DocumentFacts = {
   claims: Array<{ title: string; review: string }>;
   assumptions: string[];
   titleTooLong: boolean;
+  actualCashCents: number | null;
+  assumedBenefitCents: number | null;
+  measuredResultCents: number | null;
 };
 
 export type DocumentSection = { heading: string; body: string };
@@ -181,6 +184,9 @@ export function factsFrom(input: {
     claims,
     assumptions,
     titleTooLong: input.title.length > TITLE_LIMIT,
+    actualCashCents: economics?.data.actualCashCents ?? null,
+    assumedBenefitCents: economics?.data.assumedBenefitCents ?? null,
+    measuredResultCents: economics?.data.measuredResultCents ?? null,
     date:
       input.date ??
       new Date().toLocaleDateString("en-CA", {
@@ -304,6 +310,16 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
         body:
           `Stop if the necessary approvals or timestamps are missing (${pilot?.stopRule || "define the stop rule before the run"}). ` +
           `Rollback: ${pilot?.rollback || "restore ordinary scheduling"}. This replay changes zero live orders.`,
+      },
+      {
+        heading: "Money in separate fields",
+        body:
+          `Modeled result: ${contributionText}. ` +
+          `Assumed benefit: ${formatMoney(facts.assumedBenefitCents, facts.currency)}. ` +
+          `Fee: ${pilotFee}. ` +
+          `Measured result: ${formatMoney(facts.measuredResultCents, facts.currency)}. ` +
+          `Actual cash: ${formatMoney(facts.actualCashCents, facts.currency)}. ` +
+          "Only the actual cash is money received; the rest are estimates or proposals.",
       },
       {
         heading: "Next decision requiring real evidence",

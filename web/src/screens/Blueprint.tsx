@@ -4,7 +4,7 @@ import { edgeLabel } from "../domain/connections";
 import { buildDocument, factsFrom, type DocumentKind, type DocumentView } from "../domain/documents";
 import { formatMinutes, formatMoney, statusLabel } from "../domain/format";
 import { FAMILIES, capacityInputs, makeItem, masteryOf } from "../domain/mastery";
-import { capacityKey, projectGraph, type Projection } from "../domain/project";
+import { capacityKey, decisionDriver, projectGraph, type Projection } from "../domain/project";
 import { firstBreakEven } from "../engine/simulate.mjs";
 import type { SeedKind } from "../domain/seeds";
 import type { BoardEdge, BoardNode, CardData, ContextLabel, GateState, Provenance, Relation } from "../domain/types";
@@ -618,6 +618,7 @@ export function BlueprintScreen() {
           promisedDays={demand?.data.promisedDays ?? null}
           buyerMaxDays={demand?.data.buyerMaxDays ?? null}
           hasFixedCosts={(economicsNode?.data.fixedWeeklyCents ?? 0) > 0}
+          driver={decisionDriver(nodes, projection)}
         />
 
         {!hydrated && (
@@ -831,27 +832,53 @@ function Inspector({
     ) ?? { id: "proof_approved", state: "pass" as GateState };
     update(node.id, { gates: [{ ...existing, ...patch }] });
   };
+  const updateFieldMeta = (key: string, patch: { unit?: string; claimId?: string }) => {
+    const existing = data.fieldMeta?.[key] ?? {};
+    update(node.id, {
+      fieldMeta: { ...(data.fieldMeta ?? {}), [key]: { ...existing, ...patch } },
+    });
+  };
   const provenanceField = (key: string, label: string) => (
-    <label className="mini-field" htmlFor={`field-prov-${key}`} key={key}>
-      <span>{label}</span>
-      <select
-        id={`field-prov-${key}`}
-        value={data.provenance?.[key] ?? "unknown"}
-        onChange={(event) =>
-          update(node.id, {
-            provenance: {
-              ...(data.provenance ?? {}),
-              [key]: event.target.value as Provenance,
-            },
-          })
-        }
-      >
-        <option value="observed">observed</option>
-        <option value="assumed">assumed</option>
-        <option value="unknown">unknown</option>
-        <option value="disputed">disputed</option>
-      </select>
-    </label>
+    <div className="three-up" key={key}>
+      <label className="mini-field" htmlFor={`field-prov-${key}`}>
+        <span>{label}</span>
+        <select
+          id={`field-prov-${key}`}
+          value={data.provenance?.[key] ?? "unknown"}
+          onChange={(event) =>
+            update(node.id, {
+              provenance: {
+                ...(data.provenance ?? {}),
+                [key]: event.target.value as Provenance,
+              },
+            })
+          }
+        >
+          <option value="observed">observed</option>
+          <option value="assumed">assumed</option>
+          <option value="unknown">unknown</option>
+          <option value="disputed">disputed</option>
+        </select>
+      </label>
+      <label className="mini-field" htmlFor={`field-claim-${key}`}>
+        <span>Claim ref</span>
+        <input
+          id={`field-claim-${key}`}
+          type="text"
+          value={data.fieldMeta?.[key]?.claimId ?? ""}
+          onChange={(event) => updateFieldMeta(key, { claimId: event.target.value })}
+        />
+      </label>
+      <label className="mini-field" htmlFor={`field-unit-${key}`}>
+        <span>Unit</span>
+        <input
+          id={`field-unit-${key}`}
+          type="text"
+          value={data.fieldMeta?.[key]?.unit ?? ""}
+          onChange={(event) => updateFieldMeta(key, { unit: event.target.value })}
+        />
+      </label>
+    </div>
   );
 
   return (
@@ -1001,10 +1028,8 @@ function Inspector({
             value={data.qualityFloor ?? ""}
             onChange={(value) => update(node.id, { qualityFloor: value })}
           />
-          <div className="two-up">
-            {provenanceField("unitPriceCents", "Price provenance")}
-            {provenanceField("requestedUnits", "Volume provenance")}
-          </div>
+          {provenanceField("unitPriceCents", "Price")}
+          {provenanceField("requestedUnits", "Volume")}
           <p className="hint">Requested volume is the slider, not this card.</p>
         </>
       )}
@@ -1075,11 +1100,9 @@ function Inspector({
             step={5}
             onChange={(value) => update(node.id, { rateCentsPerHour: value })}
           />
-          <div className="two-up">
-            {provenanceField("activeSeconds", "Time provenance")}
-            {provenanceField("rateCentsPerHour", "Rate provenance")}
-          </div>
-          {provenanceField("unitCents", "Material cost provenance")}
+          {provenanceField("activeSeconds", "Time")}
+          {provenanceField("rateCentsPerHour", "Rate")}
+          {provenanceField("unitCents", "Material cost")}
           <label className="mini-field" htmlFor="field-gate">
             <span>Proof approval</span>
             <select
@@ -1191,7 +1214,34 @@ function Inspector({
               <option value="career">career</option>
             </select>
           </label>
-          {provenanceField("fixedWeeklyCents", "Fixed cost provenance")}
+          {provenanceField("fixedWeeklyCents", "Fixed cost")}
+          <NumberField
+            id="field-actual-cash"
+            label="Actual cash received"
+            value={data.actualCashCents ?? null}
+            scale={100}
+            suffix="CAD"
+            step={5}
+            onChange={(value) => update(node.id, { actualCashCents: value })}
+          />
+          <NumberField
+            id="field-assumed-benefit"
+            label="Assumed benefit"
+            value={data.assumedBenefitCents ?? null}
+            scale={100}
+            suffix="CAD"
+            step={5}
+            onChange={(value) => update(node.id, { assumedBenefitCents: value })}
+          />
+          <NumberField
+            id="field-measured-result"
+            label="Measured result"
+            value={data.measuredResultCents ?? null}
+            scale={100}
+            suffix="CAD"
+            step={5}
+            onChange={(value) => update(node.id, { measuredResultCents: value })}
+          />
           <label className="mini-field" htmlFor="field-loss-condition">
             <span>Plain-language loss condition</span>
             <input
@@ -1319,6 +1369,7 @@ function ScoreBar({
   promisedDays,
   buyerMaxDays,
   hasFixedCosts,
+  driver,
 }: {
   projection: Projection;
   route: Route;
@@ -1327,6 +1378,7 @@ function ScoreBar({
   promisedDays: number | null;
   buyerMaxDays: number | null;
   hasFixedCosts: boolean;
+  driver: string;
 }) {
   const result = projection.result;
   if (!result) {
@@ -1425,6 +1477,9 @@ function ScoreBar({
         <span id="result-note">{masked ? "Predict before revealing the result." : explanation}</span>
         <span id="bottleneck" className="small">
           Binding: {masked ? "hidden" : binding}
+        </span>
+        <span id="decision-driver" className="small muted">
+          {masked ? "hidden" : driver}
         </span>
       </div>
       <table className="pool-table" id="pool-table" aria-label="Resource pools">

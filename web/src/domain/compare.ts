@@ -17,6 +17,8 @@ export type CompareSide = {
   buyerMaxDays: number | null;
   promisedDays: number | null;
   cohort: string | null;
+  owners: string[];
+  openAssumptions: number;
   pools: Array<{ id: string; state: string; used: string; available: string }>;
 };
 
@@ -140,6 +142,21 @@ export function sideOf(input: {
     promisedDays:
       typeof demand?.data.promisedDays === "number" ? demand.data.promisedDays : null,
     cohort: demand?.data.cohort?.trim() ? demand.data.cohort.trim() : null,
+    owners: Array.from(
+      new Set(
+        input.nodes
+          .filter((node) => node.data.family === "process")
+          .map((node) => node.data.owner || node.data.actor || "unassigned"),
+      ),
+    ),
+    openAssumptions: input.nodes.reduce((count, node) => {
+      let missing = 0;
+      if (node.data.family === "process" && typeof node.data.activeSeconds !== "number") missing += 1;
+      if (node.data.family === "constraint" && typeof node.data.availableSeconds !== "number") missing += 1;
+      if (node.data.family === "demand" && typeof node.data.unitPriceCents !== "number") missing += 1;
+      for (const gate of node.data.gates ?? []) if (gate.state === "unknown") missing += 1;
+      return count + missing;
+    }, 0),
     pools: (result?.requested.pools ?? []).map((pool) => ({
       id: pool.id,
       state: pool.state,
@@ -287,6 +304,18 @@ export function compareSides(left: CompareSide, right: CompareSide): CompareResu
       left: left.buyerMaxDays === null ? "unknown" : `${left.buyerMaxDays} days`,
       right: right.buyerMaxDays === null ? "unknown" : `${right.buyerMaxDays} days`,
       delta: null,
+    },
+    {
+      label: "Owners",
+      left: left.owners.length ? left.owners.join(", ") : "unassigned",
+      right: right.owners.length ? right.owners.join(", ") : "unassigned",
+      delta: null,
+    },
+    {
+      label: "Open assumptions",
+      left: String(left.openAssumptions),
+      right: String(right.openAssumptions),
+      delta: deltaNumber(left.openAssumptions, right.openAssumptions),
     },
     {
       label: "Pools",

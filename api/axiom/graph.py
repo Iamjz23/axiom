@@ -9,7 +9,7 @@ economic engine is never invoked here; that is the projection's job.
 from __future__ import annotations
 
 import json
-from typing import Literal
+from typing import Annotated, Literal, Union
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -117,11 +117,31 @@ class CandidateIn(StrictModel):
     kind: Literal["workflow", "business"] = "workflow"
 
 
-class CardDataIn(StrictModel):
-    family: Family
+class FieldMeta(StrictModel):
+    """Each editable field records its unit and the claim it came from."""
+
+    unit: str | None = Field(default=None, max_length=40)
+    claimId: str | None = Field(default=None, max_length=64)
+
+
+class CommonCard(StrictModel):
+    """Fields every card may carry. Variants below add their own payload."""
+
     title: str = Field(min_length=1, max_length=120)
     subtitle: str | None = Field(default=None, max_length=200)
+    actor: str | None = Field(default=None, max_length=120)
+    tag: str | None = Field(default=None, max_length=80)
+    detail: str | None = Field(default=None, max_length=500)
+    currency: Literal["CAD", "USD"] | None = None
+    gates: list[Gate] = Field(default_factory=list, max_length=20)
+    provenance: dict[str, Literal["observed", "assumed", "unknown", "disputed"]] = Field(
+        default_factory=dict
+    )
+    fieldMeta: dict[str, FieldMeta] = Field(default_factory=dict)
 
+
+class DemandCard(CommonCard):
+    family: Literal["demand"]
     requestedUnits: int | None = Field(default=None, ge=0, le=10_000)
     unitPriceCents: int | None = Field(default=None, ge=0, le=10**12)
     promisedDays: int | None = Field(default=None, ge=0, le=365)
@@ -132,8 +152,9 @@ class CardDataIn(StrictModel):
     committedLoad: str | None = Field(default=None, max_length=200)
     qualityFloor: str | None = Field(default=None, max_length=200)
 
-    actor: str | None = Field(default=None, max_length=120)
-    tag: str | None = Field(default=None, max_length=80)
+
+class ProcessCard(CommonCard):
+    family: Literal["process"]
     artifactIn: str | None = Field(default=None, max_length=200)
     artifactOut: str | None = Field(default=None, max_length=200)
     owner: str | None = Field(default=None, max_length=120)
@@ -148,14 +169,30 @@ class CardDataIn(StrictModel):
     setupCents: int | None = Field(default=None, ge=0, le=10**12)
     resourceId: str | None = Field(default=None, max_length=64)
 
+
+class ConstraintCard(CommonCard):
+    family: Literal["constraint"]
+    resourceId: str | None = Field(default=None, max_length=64)
     resourceLabel: str | None = Field(default=None, max_length=120)
     availableSeconds: int | None = Field(default=None, ge=0, le=10**9)
 
+
+class EconomicsCard(CommonCard):
+    family: Literal["economics"]
     fixedWeeklyCents: int | None = Field(default=None, ge=0, le=10**12)
-    currency: Literal["CAD", "USD"] | None = None
     perspective: str | None = Field(default=None, max_length=120)
     lossCondition: str | None = Field(default=None, max_length=300)
+    actualCashCents: int | None = Field(default=None, ge=0, le=10**12)
+    assumedBenefitCents: int | None = Field(default=None, ge=0, le=10**12)
+    measuredResultCents: int | None = Field(default=None, ge=0, le=10**12)
+    candidates: list[CandidateIn] = Field(default_factory=list, max_length=20)
+    pilotOffer: PilotOffer | None = None
+    analogy: str | None = Field(default=None, max_length=1000)
+    scenarios: list[ScenarioCard] = Field(default_factory=list, max_length=2)
 
+
+class EvidenceCard(CommonCard):
+    family: Literal["evidence"]
     quote: str | None = Field(default=None, max_length=500)
     sourceTitle: str | None = Field(default=None, max_length=200)
     review: Literal["assumed", "supported", "contradicted", "unresolved"] | None = None
@@ -170,17 +207,23 @@ class CardDataIn(StrictModel):
     eligibility: str | None = Field(default=None, max_length=200)
     direction: str | None = Field(default=None, max_length=120)
 
-    verb: str | None = Field(default=None, max_length=80)
-    detail: str | None = Field(default=None, max_length=500)
 
-    gates: list[Gate] = Field(default_factory=list, max_length=20)
-    candidates: list[CandidateIn] = Field(default_factory=list, max_length=20)
-    pilotOffer: PilotOffer | None = None
-    analogy: str | None = Field(default=None, max_length=1000)
-    scenarios: list[ScenarioCard] = Field(default_factory=list, max_length=2)
-    provenance: dict[str, Literal["observed", "assumed", "unknown", "disputed"]] = Field(
-        default_factory=dict
-    )
+class ActionCard(CommonCard):
+    family: Literal["action"]
+    verb: str | None = Field(default=None, max_length=80)
+
+
+CardDataIn = Annotated[
+    Union[
+        DemandCard,
+        ProcessCard,
+        ConstraintCard,
+        EconomicsCard,
+        EvidenceCard,
+        ActionCard,
+    ],
+    Field(discriminator="family"),
+]
 
 
 class NodeIn(StrictModel):

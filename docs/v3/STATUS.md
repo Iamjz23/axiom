@@ -1,26 +1,29 @@
-# AXIOM v3 - status
+﻿# AXIOM v3 - status
 
 **Updated:** 2026-12-05 (phase 8 + EGM gap-closure pass)
 **Branch:** `v3` (v2 preserved at tag `v2-final`, commit `740c744`)
-**Spec:** `docs/v3/AXIOM-v3-Handbook.md` · **Map:** `MIGRATION_MAP.md` · **Work:** `BACKLOG.md`
+**Spec:** `docs/v3/AXIOM-v3-Handbook.md` Â· **Map:** `MIGRATION_MAP.md` Â· **Work:** `BACKLOG.md`
 **EGM record:** `docs/v3/DRIFT_REPORT.md`, `docs/v3/egm/`, `egm_lite_checklist.md`
 
 ## Now
 
 **M1-M8 are closed. M9 (T20-T21) is human-gated and deliberately open.** The machine-verifiable
-gate is green: 63 Python tests, 60 web unit tests, 30 browser journeys, 17 engine tests,
-a 40-node visible p95 of 17.70 ms in the last gate (31.20 ms under concurrent load) and one
+gate is green: 65 Python tests, 62 web unit tests, 30 browser journeys, 17 engine tests,
+a 40-node visible p95 of 17.60 ms in the last gate (31.20 ms under concurrent load) and one
 printed page per document in both paper sizes.
 The 2026-12-05 handbook audit's machine-verifiable findings were closed in the v3 tranches:
 Deconstruct hydrates the accepted draft into cards and edges, the five-action boundary enforces
 its packet, schema, privacy and budget, evidence keeps its source anchor and a contradiction
-reopens it, the documents carry the branch, the offer and the claim decisions, the shortlist
-carries its contract and dominance, the graph has undo, pool diagnostics, gate provenance, a
-resource wire that wins over the field and labelled context wires, and compare carries a
-node/field diff with a cohort gate. The remaining audit depth items (per-field claim
-references, discriminated card variants, the unresolved-input driver, the assist preset, G8
-cash fields and display nits) are recorded in `2026-12-05_DRIFT_REPORT.md` and are not ticket
-Done-whens.
+reopens it, the documents carry the branch, the offer, the claim decisions and the money split,
+the shortlist carries its contract and dominance, the graph has undo, pool diagnostics, gate
+provenance, a resource wire that wins over the field, labelled context wires, discriminated
+card variants and per-field units/claim references, and compare carries a node/field diff with
+a cohort gate, owners and open assumptions. The decision driver names the unresolved input that
+would change the result.
+The remaining audit depth items are the assist-with-review preset and display nits (separate
+print layouts, route-toggle ids, recents order, precision rejection, committed-result
+announcement, Battle Card fallback priority); they are recorded in
+`2026-12-05_DRIFT_REPORT.md` and are not ticket Done-whens.
 The next step is a real six-hour rehearsal by a person; see `REHEARSAL.md`.
 
 ## Environment (measured, not assumed)
@@ -41,12 +44,12 @@ The next step is a real six-hour rehearsal by a person; see `REHEARSAL.md`.
 | Stage | Result |
 |---|---|
 | Node reference engine (`simulate` + quote desk) | **17 passed, 0 failed** |
-| Python (storage, grounding, routes, persistence, actions, privacy, backup, restore) | **63 passed**, 21 subtests passed |
+| Python (storage, grounding, routes, persistence, actions, privacy, backup, restore) | **65 passed**, 21 subtests passed |
 | Web typecheck | clean |
-| Web unit (projection, connections, focus, state, format, compare, mastery, field log, documents, hydrate) | **60 passed** |
+| Web unit (projection, connections, focus, state, format, compare, mastery, field log, documents, hydrate) | **62 passed** |
 | Web build | 86 modules, `web/dist` produced |
 | Browser journeys + print proof | **30 passed** |
-| 40-node visible input-to-result | p50 **16.60 ms**, p95 **17.70 ms**, n=100 (31.20 ms under concurrent load) |
+| 40-node visible input-to-result | p50 **16.60 ms**, p95 **17.60 ms**, n=100 (31.20 ms under concurrent load) |
 | Print counts | interview and pilot: **1 page** Letter and A4 |
 
 Reference benchmark on this laptop: Node 24.15.0, p50 **0.059 ms**, p95 **0.123 ms**,

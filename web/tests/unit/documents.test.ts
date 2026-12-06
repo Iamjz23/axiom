@@ -98,6 +98,36 @@ describe("document selectors", () => {
     expect(JSON.stringify(doc.sections)).not.toContain("CAD 48");
   });
 
+  it("splits modeled, assumed, fee and actual cash", () => {
+    const withCash = seedNodes.map((node) =>
+      node.id === "score"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              actualCashCents: 1000,
+              assumedBenefitCents: 2000,
+              measuredResultCents: 1500,
+            },
+          }
+        : node,
+    );
+    const cashFacts = factsFrom({
+      title: "Shelf labels",
+      route: "individual",
+      requestedUnits: 10,
+      nodes: withCash,
+      projection: projectGraph(withCash, seedEdges, 10),
+      feeCents: 6000,
+    });
+    const doc = buildDocument("pilot", cashFacts);
+    const section = doc.sections.find((item) => item.heading === "Money in separate fields");
+    expect(section?.body).toContain("Actual cash: CAD 10");
+    expect(section?.body).toContain("Assumed benefit: CAD 20");
+    expect(section?.body).toContain("Measured result: CAD 15");
+    expect(section?.body).toContain("Fee: CAD 60");
+  });
+
   it("asks for an edit before printing when the title or page is over budget", () => {
     const doc = buildDocument("interview", { ...facts, titleTooLong: true });
     expect(doc.printPrompt).toContain("Before printing");

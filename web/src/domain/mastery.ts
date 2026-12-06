@@ -25,6 +25,9 @@ export type DrillInputs = {
   approver: string;
   artifact: string;
   missingField: string;
+  /** Source versions and reviewer decisions the current item depends on. */
+  evidenceRefs: string;
+  cohort: string;
 };
 
 export type DrillItem = {
@@ -105,6 +108,14 @@ export function capacityInputs(
     approver: process.data.owner || process.data.actor || "unassigned",
     artifact: process.data.artifactOut || "the accepted artifact",
     missingField: firstMissingField(process, pool, demand),
+    evidenceRefs: nodes
+      .filter((node) => node.data.family === "evidence")
+      .map(
+        (node) =>
+          `${node.id}:${node.data.review ?? "assumed"}:${node.data.sourceSha256 ?? "no-source"}`,
+      )
+      .join("|"),
+    cohort: demand?.data.cohort?.trim() ?? "",
   };
 }
 
@@ -138,6 +149,8 @@ export function makeItem(
       `transfer:${inputs.maxUnitsTransfer ?? "?"}`,
       `setup:${inputs.setupMinutes ?? "?"}`,
       `batch:${inputs.batchSize}`,
+      `evidence:${inputs.evidenceRefs}`,
+      `cohort:${inputs.cohort}`,
     );
   }
   const fingerprint = fingerprintParts.join("|");

@@ -11,6 +11,7 @@ export type Relation =
   | "context";
 export type ContextLabel = "money" | "information" | "material" | "decision";
 export type Provenance = "observed" | "assumed" | "unknown" | "disputed";
+export type FieldMeta = { unit?: string; claimId?: string };
 
 export type Gate = {
   id: string;
@@ -114,6 +115,9 @@ export interface CardData extends Record<string, unknown> {
   currency?: "CAD" | "USD";
   perspective?: string;
   lossCondition?: string;
+  actualCashCents?: number | null;
+  assumedBenefitCents?: number | null;
+  measuredResultCents?: number | null;
 
   // evidence
   quote?: string;
@@ -140,6 +144,7 @@ export interface CardData extends Record<string, unknown> {
   analogy?: string;
   scenarios?: ScenarioCard[];
   provenance?: Record<string, Provenance>;
+  fieldMeta?: Record<string, FieldMeta>;
 }
 
 export type BoardNode = Node<CardData, "card">;
