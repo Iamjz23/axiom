@@ -1,4 +1,4 @@
-# EGM Goldfish diff review - resolution
+﻿# EGM Goldfish diff review - resolution
 
 **Target:** working tree after baseline `0ab4a70` (branch `v3`).
 **Reviewers:** three fresh-context audits, then two structural diff Goldfish.
@@ -18,8 +18,8 @@ read before the branch-id guard landed.
 ## Verification after resolution
 
 - `infra/ci/verify.sh`: `CI OK`
-- Python 44, web unit 45, browser journeys 21, engine 17
-- 40-node visible p95 31.20 ms in the loaded gate (17.60 ms isolated)
+- Python 44, web unit 46, browser journeys 22, engine 17
+- 40-node visible p95 17.30 ms (31.20 ms under concurrent load)
 - Both documents one page at Letter and A4, including a 120-character title
 - Stale preview on an edited revision refused; sibling-branch preview refused
 - Private source span and private Field Log refused before dispatch; private document figures withheld
@@ -33,3 +33,11 @@ read before the branch-id guard landed.
 - One blueprint at a time.
 
 No P0 remained open at the end of the round.
+
+## Final verifier round
+
+The independent loop-verifier rejected the first final tree on five points: an outdated release
+commit pin, Challenge writing the current branch, no Field Log share remedy, branch-scoped
+export privacy, and requested-volume apply not updating the live engine. All five were fixed
+and re-tested; the final gate is `CI OK` with 44 Python / 46 unit / 22 journeys.
+

@@ -406,6 +406,16 @@ def test_a_private_observation_blocks_a_request(tmp_path: Path) -> None:
     with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
         assert connection.execute("SELECT COUNT(*) FROM ai_runs").fetchone()[0] == 0
 
+    shared = client.patch(
+        f"/api/logs/{log.json()['id']}/share", json={"share_scope": "shareable"}
+    )
+    assert shared.status_code == 200, shared.text
+    retried = client.post(
+        "/api/deconstruct",
+        json={**body(created, "Accounting"), "request_id": "req-after-share"},
+    )
+    assert retried.status_code == 200, retried.text
+
 
 def test_duplicate_request_id_replays_the_same_preview(tmp_path: Path) -> None:
     client, created = setup(tmp_path)

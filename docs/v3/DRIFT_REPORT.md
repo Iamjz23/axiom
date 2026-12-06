@@ -76,8 +76,22 @@ gate and a second diff review.
   or saved child, and the last opened project is restored after reload. Proven by
   `tests/e2e/projects.spec.ts`.
 - **T13 - cancel.** The Preview drawer aborts the client request and discards a late response;
-  the bounded server request may still finish and settle. Proven by the cancel control and the
-  client abort path.
+  the bounded server request may still finish and settle. Proven by the cancel control, the
+  client abort path and `tests/e2e/preview.spec.ts` "cancelled".
+- **T15 - Challenge preview wrote the current branch.** "Keep question" now forks first and
+  writes the question on the child; the journey asserts the branch count moves from 2 to 3.
+- **T07/G4 - Field Log permission.** `PATCH /api/logs/{id}/share` can make an observation
+  shareable or private; the drawer exposes it, so the refusal message's remedy now exists.
+  Proven by `test_a_private_observation_blocks_a_request` (block, share, retry succeeds).
+- **G4 - export privacy across a fork.** The state/detail payload carries a blueprint-wide
+  private-observation count; the document redacts it on a child branch too. Proven by the
+  evidence journey's fork-and-export assertion.
+- **T07 - requested volume apply.** A requested-volume log now updates the top-level engine
+  input as well as the demand card; the result changes immediately and matches the save.
+  Proven by the state unit test.
+- **T19 - gate preconditions.** `verify.sh` clears `AXIOM_E2E_BASE`, `AXIOM_DB` and
+  `AXIOM_WEB_DIST`, so it cannot silently test an arbitrary origin or database; the release
+  rehearsal lists the install steps for a fresh checkout.
 - **G3 - latency proof measured frame cadence.** The journey now waits for the rendered
   requested-load text to change and uses a blocked workload; p95 is 17.40 ms. Proven by
   `tests/e2e/latency.spec.ts`.

@@ -89,5 +89,8 @@ describe("fork comparison", () => {
     expect(rows[0].leftServed).toBe("8");
     expect(rows[0].rightServed).toBe("0");
     expect(rows[2].leftServed).toBe("8");
+    const pools = compareSides(left, right).rows.find((row) => row.label === "Pools");
+    expect(pools?.left).toContain("operator");
+    expect(pools?.right).toContain("operator");
   });
 });

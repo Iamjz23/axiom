@@ -30,11 +30,13 @@ export type BlueprintDetail = {
   blueprint: BlueprintSummary;
   branches: BranchMeta[];
   sources: SourceSummary[];
+  private_logs: number;
 };
 export type StatePayload = {
   blueprint: BlueprintSummary | null;
   branch: Branch | null;
   sources: SourceSummary[];
+  private_logs: number;
 };
 export type FieldLog = {
   id: string;
@@ -217,6 +219,12 @@ export const api = {
     request<FieldLog>(`/api/branches/${branchId}/logs`, {
       method: "POST",
       body: JSON.stringify(input),
+    }),
+
+  setLogShare: (logId: string, shareScope: "private" | "shareable") =>
+    request<FieldLog>(`/api/logs/${logId}/share`, {
+      method: "PATCH",
+      body: JSON.stringify({ share_scope: shareScope }),
     }),
 
   listDrills: (branchId: string) =>

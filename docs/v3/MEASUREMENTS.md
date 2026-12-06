@@ -1,4 +1,4 @@
-# AXIOM v3 - measurements
+﻿# AXIOM v3 - measurements
 
 **Date:** 2026-12-05 · **Machine:** ASUS ROG Flow Z13 (GZ301VIC), Intel Core i9-13900H,
 14 cores / 20 logical processors, Windows. **Runtime:** Node 24.15.0, Playwright 1.65.1
@@ -11,8 +11,8 @@
 | Grounding | `python -m unittest discover` over the appendix suite | 9/9 pass |
 | Storage | handbook schema suite | 7/7 pass |
 | Python app | `uv run --project api python -m pytest api/tests` | 44 passed, 21 subtests |
-| Web unit | `pnpm --filter web test` | 45 passed |
-| Browser journeys | `pnpm exec playwright test tests/e2e` | 21 passed |
+| Web unit | `pnpm --filter web test` | 46 passed |
+| Browser journeys | `pnpm exec playwright test tests/e2e` | 22 passed |
 | Print counts | Chromium `page.pdf`, `pdf-lib` page count | interview: 1 page Letter + 1 page A4; pilot: 1 page Letter + 1 page A4; 120-character title still 1 page |
 
 ## Visible latency on a 40-node board
@@ -25,13 +25,12 @@ number and the state. Ten warm-up edits are discarded, then 100 marked edits.
 
 | Percentile | Visible input-to-result |
 |---|---:|
-| p50 | 23.40 ms |
-| p95 | 31.20 ms |
+| p50 | 16.70 ms |
+| p95 | 17.30 ms |
 | n | 100 |
 
-The final full-gate run measured p50 23.40 / p95 31.20 ms with other process work active. An
-isolated run measured p50 16.60 / p95 17.60 ms. Both pass the 50 ms gate; the slower number is
-the one to quote under load.
+The last full-gate run measured p50 16.70 / p95 17.30 ms. A run with other process work active
+measured p95 31.20 ms. Both pass the 50 ms gate; the slower number is the one to quote under load.
 
 The handbook gate is p95 < 50 ms; this run passes. The measurement is one local run with the
 production build (`web/dist`) served by the FastAPI process. It is not a claim about other
@@ -43,3 +42,4 @@ hardware, other browsers, or a phone.
 - No learner rehearsal has been run; M9 remains human-gated (see `REHEARSAL.md`).
 - The 33 reference tests prove arithmetic and quote anchoring, not demand, adoption or the
   correctness of a real shop's inputs.
+

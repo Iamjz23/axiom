@@ -19,7 +19,6 @@ type RewirePayload = {
 export function ActionPanel({ onClose }: { onClose: () => void }) {
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const branchId = useBlueprint((state) => state.branchId);
-  const nodes = useBlueprint((state) => state.nodes);
   const sources = useBlueprint((state) => state.sources);
   const forkCurrent = useBlueprint((state) => state.forkCurrent);
   const updateNodeData = useBlueprint((state) => state.updateNodeData);
@@ -100,7 +99,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
       setResult(response);
     } catch (problem) {
       if (controller.signal.aborted) {
-        setError("Preview cancelled. Nothing was written.");
+        setError("Preview cancelled. No branch change was applied; the server request may still settle.");
       } else {
         setError(problem instanceof Error ? problem.message : "The preview did not run.");
       }
@@ -140,9 +139,12 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
 
   const keepQuestion = async () => {
     if (!payload || previewIsStale()) return;
-    const action = nodes.find((node) => node.data.family === "action");
+    const child = await forkCurrent("Challenge: keep question");
+    if (!child) return;
+    const state = useBlueprint.getState();
+    const action = state.nodes.find((node) => node.data.family === "action");
     if (action) updateNodeData(action.id, { detail: String(payload.question ?? "") });
-    setAccepted("Question kept on the action card.");
+    setAccepted(`Question kept on child branch ${child}.`);
   };
 
   const applyRewire = async () => {

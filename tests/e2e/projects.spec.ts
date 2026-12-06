@@ -7,6 +7,11 @@ import { openSeed } from "./open";
  */
 test("a saved project can be reopened and survives reload", async ({ page }) => {
   await openSeed(page);
+  await page.locator("#fork-name").fill("Child");
+  await page.locator("#fork-button").click();
+  await expect(page.locator("#branch-select option")).toHaveCount(2);
+  await expect(page.locator(".branchbar")).toContainText("child of baseline");
+
   await page.locator("#new-seed-kind").selectOption("accounting");
   await page.locator("#new-seed").click();
   await expect(page.locator(".topbar__title h1")).toContainText("Accounting");
@@ -22,11 +27,12 @@ test("a saved project can be reopened and survives reload", async ({ page }) => 
     .first();
   await shelf.click();
   await expect(page.locator(".topbar__title h1")).toContainText("Shelf labels");
-  await expect(page.locator("#feasible-units")).toHaveText("6 served");
+  await expect(page.locator("#branch-select option")).toHaveCount(2);
+  await expect(page.locator(".branchbar")).toContainText("child of baseline");
   await expect(page.locator("#save-state")).toHaveText("Saved");
 
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await expect(page.locator(".topbar__title h1")).toContainText("Shelf labels");
-  await expect(page.locator("#feasible-units")).toHaveText("6 served");
+  await expect(page.locator(".branchbar")).toContainText("child of baseline");
 });

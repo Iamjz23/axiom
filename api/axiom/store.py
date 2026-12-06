@@ -114,7 +114,7 @@ def get_state(db: Database) -> dict:
             "SELECT * FROM blueprints ORDER BY rowid DESC LIMIT 1"
         ).fetchone()
         if blueprint is None:
-            return {"blueprint": None, "branch": None, "sources": []}
+            return {"blueprint": None, "branch": None, "sources": [], "private_logs": 0}
         branch = connection.execute(
             "SELECT * FROM branches WHERE blueprint_id=? AND parent_id IS NULL "
             "ORDER BY rowid LIMIT 1",
@@ -124,12 +124,17 @@ def get_state(db: Database) -> dict:
             "SELECT * FROM sources WHERE blueprint_id=? ORDER BY rowid DESC",
             (blueprint["id"],),
         ).fetchall()
+        private_logs = connection.execute(
+            "SELECT COUNT(*) FROM field_logs WHERE blueprint_id=? AND share_scope='private'",
+            (blueprint["id"],),
+        ).fetchone()[0]
     if branch is None:
         raise ApiProblem(500, "no_baseline", "The blueprint has no baseline branch.")
     return {
         "blueprint": _blueprint(blueprint),
         "branch": _branch(branch),
         "sources": [_source_meta(row) for row in sources],
+        "private_logs": private_logs,
     }
 
 
@@ -194,6 +199,10 @@ def get_blueprint(db: Database, blueprint_id: str) -> dict:
             "SELECT * FROM sources WHERE blueprint_id=? ORDER BY rowid DESC",
             (blueprint_id,),
         ).fetchall()
+        private_logs = connection.execute(
+            "SELECT COUNT(*) FROM field_logs WHERE blueprint_id=? AND share_scope='private'",
+            (blueprint_id,),
+        ).fetchone()[0]
     return {
         "blueprint": _blueprint(row),
         "branches": [
@@ -206,6 +215,7 @@ def get_blueprint(db: Database, blueprint_id: str) -> dict:
             for branch in branches
         ],
         "sources": [_source_meta(source) for source in sources],
+        "private_logs": private_logs,
     }
 
 
@@ -436,6 +446,22 @@ def list_field_logs(db: Database, branch_id: str) -> dict:
             "SELECT * FROM field_logs WHERE branch_id=? ORDER BY rowid DESC", (branch_id,)
         ).fetchall()
     return {"items": [_log(row) for row in rows]}
+
+
+def set_log_share(db: Database, log_id: str, share_scope: str) -> dict:
+    if share_scope not in {"private", "shareable"}:
+        raise ApiProblem(422, "invalid_scope", "Choose private or shareable.")
+    with db.write() as connection:
+        row = connection.execute("SELECT * FROM field_logs WHERE id=?", (log_id,)).fetchone()
+        if row is None:
+            raise ApiProblem(404, "not_found", "That observation does not exist.")
+        connection.execute(
+            "UPDATE field_logs SET share_scope=? WHERE id=?", (share_scope, log_id)
+        )
+        updated = connection.execute(
+            "SELECT * FROM field_logs WHERE id=?", (log_id,)
+        ).fetchone()
+    return _log(updated)
 
 
 def _drill(row) -> dict:

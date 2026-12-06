@@ -9,6 +9,9 @@ ROOT="$PWD"
 unset PYTHONPATH
 unset AXIOM_LIVE_MODEL
 unset GEMINI_API_KEY
+unset AXIOM_E2E_BASE
+unset AXIOM_DB
+unset AXIOM_WEB_DIST
 
 if command -v pnpm > /dev/null 2>&1; then
   PNPM=pnpm

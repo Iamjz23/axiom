@@ -22,7 +22,8 @@ test("a Deconstruct preview becomes a child, then Challenge and Re-Wire stay bou
   await page.locator("#run-challenge").click();
   await expect(page.locator("#challenge-question")).toContainText("when did the final file");
   await page.locator("#accept-challenge").click();
-  await expect(page.locator("#action-accepted")).toContainText("Question kept");
+  await expect(page.locator("#action-accepted")).toContainText("child branch");
+  await expect(page.locator("#branch-select option")).toHaveCount(3);
 
   await page.locator("#action-rewire").click();
   await page.locator("#run-rewire").click();
@@ -30,7 +31,7 @@ test("a Deconstruct preview becomes a child, then Challenge and Re-Wire stay bou
   await expect(page.locator("#rewire-preview")).toContainText("insert");
   await page.locator("#apply-rewire-action").click();
   await expect(page.locator("#action-accepted")).toContainText("child branch");
-  await expect(page.locator("#branch-select option")).toHaveCount(3);
+  await expect(page.locator("#branch-select option")).toHaveCount(4);
   await expect(page.locator("#save-state")).toHaveText("Saved");
 });
 
@@ -71,9 +72,10 @@ test("a preview from another branch is refused even at the same revision", async
 
 test("only a shareable excerpt is previewed and sent", async ({ page }) => {
   await openSeed(page);
+  const longText = "Buyer approval is required before printing. ".repeat(6);
   await page.locator("#open-sources").click();
   await page.locator("#source-title").fill("Context note");
-  await page.locator("#source-text").fill("Buyer approval is required before printing.");
+  await page.locator("#source-text").fill(longText);
   await page.locator("#source-share").selectOption("shareable");
   await page.locator("#save-source").click();
   await expect(page.locator("#source-list li")).toHaveCount(1);
@@ -82,10 +84,31 @@ test("only a shareable excerpt is previewed and sent", async ({ page }) => {
   await page.locator("#open-ai").click();
   await page.selectOption("#action-source", { label: "Context note" });
   await page.locator("#include-context").check();
-  await expect(page.locator("#action-context-preview")).toContainText(
-    "Buyer approval is required",
-  );
+  const preview = page.locator("#action-context-preview");
+  await expect(preview).toContainText("Buyer approval is required");
+  const previewText = (await preview.textContent()) ?? "";
+  expect(previewText.endsWith("…")).toBe(true);
+  expect(Array.from(previewText).length).toBe(201);
   await page.locator("#run-deconstruct").click();
   await expect(page.locator("#action-origin")).toHaveText("fixture");
   await expect(page.locator("#deconstruct-preview")).toContainText("Client");
+});
+
+test("a running preview can be cancelled without a branch write", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-ai").click();
+  await page.route("**/api/deconstruct", async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 1200));
+    try {
+      await route.continue();
+    } catch {
+      // The client aborted; the delayed route has nothing left to fulfil.
+    }
+  });
+  await page.locator("#run-deconstruct").click();
+  await expect(page.locator("#cancel-action")).toBeVisible();
+  await page.locator("#cancel-action").click();
+  await expect(page.locator("#action-error")).toContainText("cancelled");
+  await expect(page.locator("#action-origin")).toHaveCount(0);
+  await expect(page.locator("#branch-select option")).toHaveCount(1);
 });

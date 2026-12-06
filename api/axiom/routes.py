@@ -63,6 +63,10 @@ class ShareIn(StrictModel):
     share_scope: Literal["private", "shareable"]
 
 
+class LogShareIn(StrictModel):
+    share_scope: Literal["private", "shareable"]
+
+
 class FieldLogIn(StrictModel):
     base_rev: int = Field(ge=0)
     node_id: str = Field(min_length=1, max_length=64)
@@ -187,6 +191,11 @@ def read_source(source_id: str, request: Request) -> dict:
 @router.patch("/sources/{source_id}/share")
 def share_source(source_id: str, payload: ShareIn, request: Request) -> dict:
     return store.set_source_share(_db(request), source_id, payload.share_scope)
+
+
+@router.patch("/logs/{log_id}/share")
+def share_log(log_id: str, payload: LogShareIn, request: Request) -> dict:
+    return store.set_log_share(_db(request), log_id, payload.share_scope)
 
 
 @router.post("/sources/{source_id}/locate")

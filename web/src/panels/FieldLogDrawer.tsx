@@ -1,5 +1,5 @@
 import { useState } from "react";
-import type { FieldLog } from "../api/client";
+import { api, type FieldLog } from "../api/client";
 import { canonicalUnit, convertLogValue } from "../domain/fieldlog";
 import type { CardData } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
@@ -25,6 +25,7 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
   const logs = useBlueprint((state) => state.logs);
   const addLog = useBlueprint((state) => state.addLog);
   const applyLogInput = useBlueprint((state) => state.applyLogInput);
+  const refreshLogs = useBlueprint((state) => state.refreshLogs);
 
   const [nodeId, setNodeId] = useState("print");
   const [inputKey, setInputKey] = useState<string>("activeSeconds");
@@ -233,16 +234,40 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
                   ? ` · ${log.numerator}/${log.denominator}`
                   : ""}
               </p>
-              {log.input_key && log.value_text && (
+              <div className="row">
                 <button
-                  id={`use-log-${log.id}`}
+                  id={`toggle-log-share-${log.id}`}
                   type="button"
                   className="button button--quiet"
-                  onClick={() => setPreview(log)}
+                  onClick={async () => {
+                    try {
+                      await api.setLogShare(
+                        log.id,
+                        log.share_scope === "shareable" ? "private" : "shareable",
+                      );
+                      await refreshLogs();
+                    } catch (problem) {
+                      setError(
+                        problem instanceof Error
+                          ? problem.message
+                          : "Could not change the observation scope.",
+                      );
+                    }
+                  }}
                 >
-                  Use this input
+                  {log.share_scope === "shareable" ? "Make private" : "Make shareable"}
                 </button>
-              )}
+                {log.input_key && log.value_text && (
+                  <button
+                    id={`use-log-${log.id}`}
+                    type="button"
+                    className="button button--quiet"
+                    onClick={() => setPreview(log)}
+                  >
+                    Use this input
+                  </button>
+                )}
+              </div>
             </li>
           ))}
           {logs.length === 0 && <li className="hint">No observations yet.</li>}

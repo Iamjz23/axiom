@@ -79,4 +79,12 @@ test("an exact quote, a logged observation, and review status that moves no mone
   await expect(page.locator("#export-preview")).toContainText("withheld");
   await expect(page.locator("#export-preview")).toContainText("private source");
   await page.getByRole("button", { name: "Close" }).click();
+
+  // The same private observation still withholds figures on a forked child.
+  await page.locator("#fork-name").fill("Privacy child");
+  await page.locator("#fork-button").click();
+  await expect(page.locator(".branchbar")).toContainText("child of baseline");
+  await page.locator("#open-export").click();
+  await expect(page.locator("#export-preview")).toContainText("withheld");
+  await page.getByRole("button", { name: "Close" }).click();
 });

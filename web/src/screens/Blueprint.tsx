@@ -56,7 +56,7 @@ export function BlueprintScreen() {
   const saveState = useBlueprint((state) => state.saveState);
   const saveError = useBlueprint((state) => state.saveError);
   const sources = useBlueprint((state) => state.sources);
-  const logs = useBlueprint((state) => state.logs);
+  const privateLogCount = useBlueprint((state) => state.privateLogCount);
   const rev = useBlueprint((state) => state.rev);
   const hydrate = useBlueprint((state) => state.hydrate);
   const startSeed = useBlueprint((state) => state.startSeed);
@@ -129,7 +129,7 @@ export function BlueprintScreen() {
     projection,
     feeCents,
     privateSources: sources.filter((source) => source.share_scope === "private").length,
-    privateLogs: logs.filter((log) => log.share_scope === "private").length,
+    privateLogs: privateLogCount,
     revision: rev,
     draft: saveState !== "saved",
     selection: documentSelection,

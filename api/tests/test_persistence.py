@@ -113,7 +113,12 @@ def create(client: TestClient, payload: dict | None = None) -> dict:
 
 def test_empty_state_then_create_and_read(tmp_path: Path) -> None:
     client = make_client(tmp_path)
-    assert client.get("/api/state").json() == {"blueprint": None, "branch": None, "sources": []}
+    assert client.get("/api/state").json() == {
+        "blueprint": None,
+        "branch": None,
+        "sources": [],
+        "private_logs": 0,
+    }
     created = create(client)
     state = client.get("/api/state").json()
     assert state["blueprint"]["id"] == created["blueprint"]["id"]

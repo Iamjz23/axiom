@@ -96,6 +96,7 @@ type BlueprintState = {
   sources: SourceSummary[];
   logs: FieldLog[];
   drills: DrillAttempt[];
+  privateLogCount: number;
   branches: BranchMeta[];
   branchName: string;
   parentId: string | null;
@@ -203,6 +204,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   sources: [],
   logs: [],
   drills: [],
+  privateLogCount: 0,
   branches: [],
   branchName: "Baseline",
   parentId: null,
@@ -254,6 +256,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         route: routeOf(graph.nodes),
         nextNodeNumber: nextNodeNumberFrom(graph.nodes),
         sources: state.sources,
+        privateLogCount: state.private_logs,
         saveState: "saved",
         saveError: null,
         selectedId: null,
@@ -310,6 +313,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         sources: [],
         logs: [],
         drills: [],
+        privateLogCount: 0,
         branches: [
           { id: created.branch_id, name: "Baseline", parent_id: null, rev: created.rev },
         ],
@@ -375,6 +379,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         nextNodeNumber: nextNodeNumberFrom(graph.nodes),
         sources: detail.sources,
         branches: detail.branches,
+        privateLogCount: detail.private_logs,
         branchName: branch.name,
         parentId: branch.parent_id,
         saveState: "saved",
@@ -569,10 +574,19 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   refreshLogs: async () => {
-    const branchId = get().branchId;
-    if (!branchId) return;
-    const response = await api.listLogs(branchId);
-    set({ logs: response.items });
+    const state = get();
+    if (!state.branchId) return;
+    const response = await api.listLogs(state.branchId);
+    let privateLogCount = state.privateLogCount;
+    if (state.blueprintId) {
+      try {
+        const detail = await api.readBlueprint(state.blueprintId);
+        privateLogCount = detail.private_logs;
+      } catch {
+        // Keep the last known count if the detail read fails.
+      }
+    }
+    set({ logs: response.items, privateLogCount });
   },
 
   refreshDrills: async () => {
@@ -620,8 +634,10 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     else if (log.input_key === "availableSeconds") patch.availableSeconds = value;
     else if (log.input_key === "unitPriceCents") patch.unitPriceCents = value;
     else if (log.input_key === "fixedWeeklyCents") patch.fixedWeeklyCents = value;
-    else if (log.input_key === "requestedUnits") patch.requestedUnits = value;
-    else return;
+    else if (log.input_key === "requestedUnits") {
+      patch.requestedUnits = value;
+      set({ requestedUnits: value });
+    } else return;
     get().updateNodeData(log.node_id, patch);
   },
 

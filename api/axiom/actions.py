@@ -35,6 +35,8 @@ _GENERATION_LOCK = threading.Lock()
 class PreviewCache:
     """In-memory replay for repeated request ids, scoped to one app instance."""
 
+    MAX_ENTRIES = 50
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._items: dict[str, tuple[str, dict[str, Any]]] = {}
@@ -45,6 +47,9 @@ class PreviewCache:
 
     def put(self, request_id: str, request_hash: str, response: dict[str, Any]) -> None:
         with self._lock:
+            if request_id not in self._items and len(self._items) >= self.MAX_ENTRIES:
+                oldest = next(iter(self._items))
+                self._items.pop(oldest, None)
             self._items[request_id] = (request_hash, response)
 
 

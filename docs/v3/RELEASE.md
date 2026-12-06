@@ -1,7 +1,7 @@
-# AXIOM v3 - release record
+﻿# AXIOM v3 - release record
 
 **Version:** 3.0.0 · **Branch:** `v3` · **Release date:** 2026-12-05
-**Release commit:** `0314aa8` (EGM closure; baseline `0ab4a70`) · see `git log`
+**Release commit:** pending the final code commit (see `git log`; this record follows it)
 **Shape:** one local service, one operator, loopback only; client served by FastAPI at
 `http://127.0.0.1:8000`; SQLite at `data/axiom.db`.
 
@@ -14,28 +14,33 @@ hosted product and makes no launch recommendation.
 |---|---|
 | Engine + quote desk | 17/17 |
 | Python (storage, grounding, routes, persistence, actions, privacy, backup, restore) | 44 passed, 21 subtests |
-| Web unit | 45 passed |
-| Browser journeys | 21 passed |
-| 40-node visible input-to-result | p50 23.40 ms, p95 31.20 ms (final gate; 17.60 ms isolated) |
+| Web unit | 46 passed |
+| Browser journeys | 22 passed |
+| 40-node visible input-to-result | p50 16.70 ms, p95 17.30 ms (31.20 ms under concurrent load) |
 | Both documents, Letter and A4 | one page each; 120-character title also one page |
 | Backup/restore | branch, source text and Field Log survive a copy; the restored file serves the same branch through `create_app` |
 | Failure fixtures | malformed and timed-out provider output -> labeled template; stale revision -> 409; stale preview -> refused; failed save keeps draft; invalid graph rejected; over-budget and private-source/private-observation requests refused before dispatch |
 
-The authority is `infra/ci/verify.sh`, which builds the client, starts its own server on
-port 8011 with a throwaway data directory, and runs the journeys. It prints `CI OK`.
+The authority is `infra/ci/verify.sh`. It clears ambient database/origin overrides, builds the
+client, and Playwright starts its own server on port 8011 with a throwaway data directory. It
+prints `CI OK`.
 
 ## What works with no API key
 
 - Create the shelf-label, accounting or one-word seed; edit typed cards; connect only
   allowlisted ports; see requested versus feasible, capacity, gates and three result states.
+- Open the project list, switch between saved blueprints, and restore the last opened project
+  and branch after reload.
 - Switch business / role / workflow lenses without changing the graph.
 - Open the four-tab card drawer: How it works, Inputs, Evidence, Practice.
 - Save with compare-and-swap revision; reload; restore the selected branch; open a stale tab,
   get 409 and keep the draft; a failed save keeps an editable draft.
-- Paste immutable sources, create a new version, select an exact sentence, and check a quote.
-- Record a Field Log observation (with a role and a unit), preview old -> new in canonical
-  seconds/cents, and apply it as a new branch revision.
-- Fork, compare two saved branches with a deadline gate and low/base/high sampled scenarios.
+- Paste immutable sources, create a new version, grant or withdraw share permission without
+  changing the text, select an exact sentence, and check a quote.
+- Record a Field Log observation (with a role, question, counts and a unit), preview old -> new
+  in canonical seconds/cents, make it shareable, and apply it as a new branch revision.
+- Fork, compare two saved branches with a deadline gate and low/base/high sampled scenarios;
+  the score bar and comparison list every resource pool.
 - Practice capacity, accountable-handoff and missing-input families; mastery needs two
   distinct unaided 2/2 attempts across mechanism and transfer.
 - Record an opportunity shortlist with payer, owner, burden, discriminating test and cases;
@@ -43,8 +48,11 @@ port 8011 with a throwaway data directory, and runs the journeys. It prints `CI 
 - Print or download the interview card and pilot proposal with gaps labeled; private evidence
   withholds derived figures from the external page; printing makes no API call.
 - Run all five preview routes in fixture mode: `origin=fixture`; malformed/timeout output
-  becomes `origin=template`. A preview never writes; Accept/Apply always forks and a stale
-  preview is refused.
+  becomes `origin=template`. A preview never mutates a branch; it records one ledger
+  reservation. Accept/Apply forks; Challenge "Keep question" also forks. A stale preview is
+  refused, and Cancel discards the client response while the bounded server request may settle.
+- A private source or private observation is refused before provider dispatch; the document
+  withholds derived figures blueprint-wide until the evidence is shareable.
 
 ## What is not verified
 
@@ -70,6 +78,9 @@ reopen the same branch, source span and drill attempt before replacing a working
 ## Release rehearsal
 
 ```sh
+uv sync --project api
+corepack pnpm install
+corepack pnpm exec playwright install chromium
 corepack pnpm build
 uv run --project api python -m axiom serve --port 8000
 # open http://127.0.0.1:8000
@@ -82,3 +93,4 @@ Run the six-hour field guide on one real posting with a human answer, score the 
 rubric, and record the one question that could not be answered. Only then decide whether the
 next change is a model adapter, a new decision family, or no change. A launch, a paid pilot or
 a hiring claim is outside what this repository can establish.
+

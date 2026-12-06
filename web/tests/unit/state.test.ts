@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import type { FieldLog } from "../../src/api/client";
 import { ROUTE_PRESETS, useBlueprint } from "../../src/state/blueprint";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 
@@ -52,5 +53,32 @@ describe("blueprint input state", () => {
       "title",
       "unitCents",
     ]);
+  });
+
+  it("applies a requested-volume log to the live engine value", () => {
+    const log = {
+      id: "log-1",
+      branch_id: "branch",
+      branch_rev: 0,
+      node_id: "demand",
+      input_key: "requestedUnits",
+      source_id: null,
+      observed_at: "2026-12-01",
+      contact_role: null,
+      question_id: null,
+      source_type: "synthetic",
+      sample_scope: "one case",
+      observation: "Eight requests arrived.",
+      value_text: "8",
+      unit: "orders",
+      numerator: null,
+      denominator: null,
+      verdict: "supported",
+      share_scope: "private",
+    } satisfies FieldLog;
+    useBlueprint.getState().applyLogInput(log);
+    expect(useBlueprint.getState().requestedUnits).toBe(8);
+    const demand = useBlueprint.getState().nodes.find((node) => node.id === "demand");
+    expect(demand?.data.requestedUnits).toBe(8);
   });
 });
