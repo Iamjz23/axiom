@@ -207,6 +207,87 @@
   inset: 0;
 }
 
+.board-toolbar {
+  position: absolute;
+  z-index: 5;
+  top: 0.6rem;
+  left: 0.6rem;
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  max-width: calc(100% - 1.2rem);
+  padding: 0.3rem 0.45rem;
+  background: rgba(247, 244, 237, 0.94);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.board-toolbar .hint { margin: 0; }
+
+.connect-error {
+  position: absolute;
+  z-index: 6;
+  top: 3.4rem;
+  left: 0.6rem;
+  right: 0.6rem;
+  margin: 0;
+  max-width: 620px;
+  border-left: 3px solid var(--danger);
+  background: #fbeeea;
+  padding: 0.5rem 0.7rem;
+  font-size: 0.82rem;
+  color: var(--danger);
+}
+
+.connect-form { display: grid; gap: 0.45rem; }
+.connect-form label { display: grid; gap: 0.15rem; font-size: 0.76rem; color: var(--graphite); }
+.connect-form select { font-size: 0.82rem; padding: 0.35rem 0.4rem; }
+.connect-form button { margin-top: 0.1rem; }
+
+.wire-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.74rem;
+}
+
+.wire-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  padding: 0.2rem 0;
+  border-bottom: 1px dotted var(--line);
+}
+
+.wire-list li span { color: var(--graphite-strong); overflow-wrap: anywhere; }
+.wire-list button { min-height: 26px; padding: 0.05rem 0.35rem; font-size: 0.7rem; }
+
+.mini-field {
+  display: grid;
+  gap: 0.15rem;
+  font-size: 0.76rem;
+  color: var(--graphite);
+  margin-bottom: 0.5rem;
+}
+
+.mini-field__control { display: flex; align-items: center; gap: 0.35rem; }
+.mini-field__control input { width: 100%; }
+.mini-field__suffix { font-size: 0.7rem; color: var(--graphite); white-space: nowrap; }
+.mini-field input,
+.mini-field select {
+  font-size: 0.82rem;
+  padding: 0.3rem 0.4rem;
+  background: #fffdf8;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  width: 100%;
+}
+
+.button.danger { color: var(--danger); border-color: var(--danger); margin-top: 0.8rem; }
+
 /* ---- cards -------------------------------------------------------------- */
 
 .card {
@@ -298,6 +379,7 @@
 }
 
 .react-flow__node-card { border: 0; background: transparent; padding: 0; }
+.react-flow__node.is-dimmed { opacity: 0.22; }
 
 .react-flow__handle {
   width: 9px;

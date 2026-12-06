@@ -8,6 +8,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { CardNode } from "./Card";
+import { neighborIds } from "../domain/focus";
 import type { BoardEdge } from "../domain/types";
 import type { Relation } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
@@ -46,13 +47,28 @@ export function Board() {
   const edges = useBlueprint((state) => state.edges);
   const onNodesChange = useBlueprint((state) => state.onNodesChange);
   const onEdgesChange = useBlueprint((state) => state.onEdgesChange);
+  const onConnect = useBlueprint((state) => state.connectFromConnection);
   const select = useBlueprint((state) => state.select);
   const selectedId = useBlueprint((state) => state.selectedId);
+  const focusMode = useBlueprint((state) => state.focusMode);
 
   const drawnEdges = useMemo(() => styledEdges(edges), [edges]);
+  const visible = useMemo(
+    () => (focusMode ? neighborIds(edges, selectedId) : null),
+    [focusMode, edges, selectedId],
+  );
   const drawnNodes = useMemo(
-    () => nodes.map((node) => ({ ...node, selected: node.id === selectedId })),
-    [nodes, selectedId],
+    () =>
+      nodes.map((node) => {
+        const dimmed = visible !== null && !visible.has(node.id);
+        return {
+          ...node,
+          selected: node.id === selectedId,
+          className: dimmed ? "is-dimmed" : undefined,
+          style: { ...node.style, opacity: dimmed ? 0.22 : 1 },
+        };
+      }),
+    [nodes, selectedId, visible],
   );
 
   return (
@@ -65,7 +81,10 @@ export function Board() {
         onEdgesChange={onEdgesChange}
         onNodeClick={(_event, node) => select(node.id)}
         onPaneClick={() => select(null)}
-        nodesConnectable={false}
+        onConnect={onConnect}
+        nodesConnectable
+        deleteKeyCode={null}
+        connectionLineStyle={{ stroke: "#454a45", strokeWidth: 1.6 }}
         fitView
         fitViewOptions={{ padding: 0.18 }}
         minZoom={0.3}

@@ -43,7 +43,8 @@ test("the first practice loop: six to ten, both routes, predict, print", async (
   // The inspector reads from the selected card, not from the score.
   await page.getByRole("article", { name: /Process: Print labels/ }).click();
   await expect(page.getByTestId("inspector-body")).toContainText("Physical Cap");
-  await expect(page.getByTestId("inspector-body")).toContainText("12 min per order");
+  await expect(page.locator("#field-tag")).toHaveValue("Physical Cap");
+  await expect(page.locator("#field-active-minutes")).toHaveValue("12");
 
   // T03 print proof: the app chrome disappears and the card keeps the numbers.
   await page.emulateMedia({ media: "print" });

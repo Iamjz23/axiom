@@ -1,0 +1,150 @@
+import type { BoardEdge, BoardNode, Family, Relation } from "./types";
+
+export type ConnectionCheck =
+  | { ok: true; sourceHandle: string; targetHandle: string }
+  | { ok: false; message: string };
+
+const HANDLES: Record<Relation, { sourceHandle: string; targetHandle: string }> = {
+  flows_to: { sourceHandle: "volume_out", targetHandle: "volume_in" },
+  uses_resource: { sourceHandle: "resource_out", targetHandle: "resource_in" },
+  attaches_evidence: { sourceHandle: "evidence_out", targetHandle: "evidence_in" },
+  targets: { sourceHandle: "action_out", targetHandle: "action_in" },
+};
+
+const FROM_HANDLES: Record<string, Relation> = {
+  "volume_out->volume_in": "flows_to",
+  "resource_out->resource_in": "uses_resource",
+  "evidence_out->evidence_in": "attaches_evidence",
+  "action_out->action_in": "targets",
+};
+
+export function relationForHandles(
+  sourceHandle: string | null | undefined,
+  targetHandle: string | null | undefined,
+): Relation | null {
+  return FROM_HANDLES[`${sourceHandle ?? ""}->${targetHandle ?? ""}`] ?? null;
+}
+
+function label(node: BoardNode): string {
+  return `“${node.data.title}”`;
+}
+
+function familyOf(node: BoardNode): Family {
+  return node.data.family;
+}
+
+/**
+ * The connection contract. A wire is rejected with the reason a person can act
+ * on, and the old edge stays where it was. Volume is the only relation that can
+ * carry a quantity; evidence, pools and action chips never do.
+ */
+export function validateConnection(
+  nodes: BoardNode[],
+  edges: BoardEdge[],
+  attempt: { sourceId: string; targetId: string; relation: Relation },
+): ConnectionCheck {
+  const source = nodes.find((node) => node.id === attempt.sourceId);
+  const target = nodes.find((node) => node.id === attempt.targetId);
+  if (!source || !target) {
+    return { ok: false, message: "That connection refers to a card that is no longer here." };
+  }
+  if (source.id === target.id) {
+    return { ok: false, message: "A card cannot wire to itself. Add a separate step instead." };
+  }
+
+  const sourceFamily = familyOf(source);
+  const targetFamily = familyOf(target);
+
+  if (attempt.relation === "flows_to") {
+    if (sourceFamily === "evidence") {
+      return { ok: false, message: "Evidence carries a claim, not volume. Attach it with an evidence wire." };
+    }
+    if (sourceFamily === "constraint") {
+      return { ok: false, message: "A constraint supplies minutes, not orders. Use a resource wire." };
+    }
+    if (sourceFamily === "action") {
+      return { ok: false, message: "An action chip cannot produce volume. Use an action wire." };
+    }
+    if (sourceFamily === "economics") {
+      return { ok: false, message: "The economics card is the end of the route; it has no volume out." };
+    }
+    if (targetFamily === "demand") {
+      return { ok: false, message: "Volume flows forward from demand; a demand card cannot receive a volume wire." };
+    }
+    if (targetFamily === "constraint") {
+      return { ok: false, message: "A capacity card is not a step. Send volume to a process or the economics card." };
+    }
+    if (targetFamily === "evidence" || targetFamily === "action") {
+      return { ok: false, message: "Volume ends at the economics card, not at an evidence or action card." };
+    }
+    const outgoing = edges.find((edge) => edge.relation === "flows_to" && edge.source === source.id);
+    if (outgoing) {
+      const other = nodes.find((node) => node.id === outgoing.target);
+      return {
+        ok: false,
+        message: `${label(source)} already sends its volume to ${other ? label(other) : "another step"}. Remove that wire first.`,
+      };
+    }
+    const incoming = edges.find((edge) => edge.relation === "flows_to" && edge.target === target.id);
+    if (incoming) {
+      const other = nodes.find((node) => node.id === incoming.source);
+      return {
+        ok: false,
+        message: `${label(target)} already receives volume from ${other ? label(other) : "another card"}. A step takes one incoming wire.`,
+      };
+    }
+  }
+
+  if (attempt.relation === "uses_resource") {
+    if (sourceFamily !== "constraint") {
+      return { ok: false, message: "Only a capacity card supplies minutes to a process." };
+    }
+    if (targetFamily !== "process") {
+      return { ok: false, message: "A capacity card attaches to a process, not to demand or economics." };
+    }
+  }
+
+  if (attempt.relation === "attaches_evidence") {
+    if (sourceFamily !== "evidence") {
+      return { ok: false, message: "Only an evidence card can attach a claim." };
+    }
+    if (!["demand", "process", "economics"].includes(targetFamily)) {
+      return { ok: false, message: "A claim attaches to a demand, process or economics card." };
+    }
+  }
+
+  if (attempt.relation === "targets") {
+    if (sourceFamily !== "action") {
+      return { ok: false, message: "Only an action chip targets a card." };
+    }
+    if (targetFamily === "action") {
+      return { ok: false, message: "An action chip targets a work card, not another action." };
+    }
+  }
+
+  const duplicate = edges.find(
+    (edge) =>
+      edge.relation === attempt.relation &&
+      edge.source === attempt.sourceId &&
+      edge.target === attempt.targetId,
+  );
+  if (duplicate) {
+    return { ok: false, message: "That wire already exists." };
+  }
+
+  return { ok: true, ...HANDLES[attempt.relation] };
+}
+
+export function edgeLabel(edge: BoardEdge, nodes: BoardNode[]): string {
+  const source = nodes.find((node) => node.id === edge.source)?.data.title ?? edge.source;
+  const target = nodes.find((node) => node.id === edge.target)?.data.title ?? edge.target;
+  const relation =
+    edge.relation === "flows_to"
+      ? "volume"
+      : edge.relation === "uses_resource"
+        ? "minutes"
+        : edge.relation === "attaches_evidence"
+          ? "claim"
+          : "targets";
+  return `${source} → ${target} (${relation})`;
+}

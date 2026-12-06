@@ -66,6 +66,54 @@ describe("graph projection into the reference engine", () => {
     expect(result?.feasible?.profitCents).toBeNull();
   });
 
+  it("charges a review step to the same operator pool", () => {
+    const nodes = [
+      ...graph(),
+      {
+        id: "review",
+        type: "card" as const,
+        position: { x: 0, y: 0 },
+        data: {
+          family: "process" as const,
+          title: "Review proof",
+          resourceId: "operator",
+          batchSize: 1,
+          activeSeconds: 60,
+          setupSeconds: 0,
+          rateCentsPerHour: 4500,
+          reworkBps: 0,
+          unitCents: 0,
+          repeatCents: 0,
+          setupCents: 0,
+        },
+      },
+    ];
+    const edges = [
+      ...seedEdges.filter((edge) => edge.id !== "flow-demand-print"),
+      {
+        id: "flow-demand-review",
+        source: "demand",
+        target: "review",
+        sourceHandle: "volume_out",
+        targetHandle: "volume_in",
+        relation: "flows_to" as const,
+      },
+      {
+        id: "flow-review-print",
+        source: "review",
+        target: "print",
+        sourceHandle: "volume_out",
+        targetHandle: "volume_in",
+        relation: "flows_to" as const,
+      },
+    ];
+    const { result } = projectGraph(nodes, edges, 10);
+    expect(result?.requested.status).toBe("blocked");
+    expect(result?.feasible?.units).toBe(7);
+    expect(result?.feasible?.profitCents).toBe("7875");
+    expect(result?.requested.pools[0].usedTicks).toBe("78000000");
+  });
+
   it("returns a topology diagnostic for a disconnected process, never a number", () => {
     const nodes = [
       ...graph(),

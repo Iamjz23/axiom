@@ -1,11 +1,20 @@
 import { useEffect, useMemo, useState } from "react";
 import { Board } from "../canvas/Board";
+import { edgeLabel } from "../domain/connections";
 import { formatMinutes, formatMoney, statusLabel } from "../domain/format";
 import { projectGraph, type Projection } from "../domain/project";
-import type { BoardNode } from "../domain/types";
-import { useBlueprint, type Route } from "../state/blueprint";
+import type { BoardEdge, BoardNode, GateState, Relation } from "../domain/types";
+import { useBlueprint } from "../state/blueprint";
+import type { Route } from "../state/blueprint";
 
 type Health = { ok: boolean; version: string; mode: string };
+
+const RELATION_LABEL: Record<Relation, string> = {
+  flows_to: "volume flows to",
+  uses_resource: "takes minutes from",
+  attaches_evidence: "evidence attaches to",
+  targets: "action targets",
+};
 
 export function BlueprintScreen() {
   const title = useBlueprint((state) => state.title);
@@ -16,13 +25,19 @@ export function BlueprintScreen() {
   const selectedId = useBlueprint((state) => state.selectedId);
   const predictOpen = useBlueprint((state) => state.predictOpen);
   const prediction = useBlueprint((state) => state.prediction);
+  const connectError = useBlueprint((state) => state.connectError);
   const setRequestedUnits = useBlueprint((state) => state.setRequestedUnits);
   const setRoute = useBlueprint((state) => state.setRoute);
+  const addProcess = useBlueprint((state) => state.addProcess);
+  const connect = useBlueprint((state) => state.connect);
   const openPredict = useBlueprint((state) => state.openPredict);
   const answerPredict = useBlueprint((state) => state.answerPredict);
 
   const [health, setHealth] = useState<Health | null>(null);
   const [healthFailed, setHealthFailed] = useState(false);
+  const [sourceId, setSourceId] = useState("demand");
+  const [targetId, setTargetId] = useState("print");
+  const [relation, setRelation] = useState<Relation>("flows_to");
 
   useEffect(() => {
     let live = true;
@@ -46,162 +61,256 @@ export function BlueprintScreen() {
   const selected = nodes.find((node) => node.id === selectedId) ?? null;
   const masked = predictOpen && prediction === null;
 
+  const addStep = () => {
+    const id = addProcess();
+    setSourceId("demand");
+    setTargetId(id);
+    setRelation("flows_to");
+  };
+
   return (
     <>
       <div className="app-shell">
         <header className="topbar">
-        <div className="brand">
-          <span className="brand__mark">AXIOM</span>
-          <span className="brand__sub">decision notebook</span>
-        </div>
-        <div className="topbar__title">
-          <h1>{title}</h1>
-          <span
-            className={`chip ${healthFailed ? "chip--offline" : "chip--fixture"}`}
-            id="health-version"
-          >
-            {health ? `${health.mode} · v${health.version}` : healthFailed ? "API offline" : "connecting…"}
-          </span>
-        </div>
-        <button id="print-card" type="button" className="button" onClick={() => window.print()}>
-          Print card
-        </button>
-      </header>
+          <div className="brand">
+            <span className="brand__mark">AXIOM</span>
+            <span className="brand__sub">decision notebook</span>
+          </div>
+          <div className="topbar__title">
+            <h1>{title}</h1>
+            <span
+              className={`chip ${healthFailed ? "chip--offline" : "chip--fixture"}`}
+              id="health-version"
+            >
+              {health ? `${health.mode} · v${health.version}` : healthFailed ? "API offline" : "connecting…"}
+            </span>
+          </div>
+          <button id="print-card" type="button" className="button" onClick={() => window.print()}>
+            Print card
+          </button>
+        </header>
 
-      <main className="workbench">
-        <aside className="rail" aria-label="Inputs">
-          <section>
-            <h2>Inputs</h2>
-            <label className="field" htmlFor="orders-slider">
-              <span>Compatible orders requested / week</span>
-              <output htmlFor="orders-slider" className="field__value">
-                {requestedUnits}
-              </output>
-            </label>
-            <input
-              id="orders-slider"
-              className="slider"
-              type="range"
-              min={0}
-              max={11}
-              step={1}
-              value={requestedUnits}
-              onChange={(event) => setRequestedUnits(Number(event.target.value))}
-            />
-            <div className="scale" aria-hidden="true">
-              {[0, 6, 8, 10].map((mark) => (
-                <span key={mark}>{mark}</span>
-              ))}
-            </div>
-          </section>
+        <main className="workbench">
+          <aside className="rail" aria-label="Inputs">
+            <section>
+              <h2>Inputs</h2>
+              <label className="field" htmlFor="orders-slider">
+                <span>Compatible orders requested / week</span>
+                <output htmlFor="orders-slider" className="field__value">
+                  {requestedUnits}
+                </output>
+              </label>
+              <input
+                id="orders-slider"
+                className="slider"
+                type="range"
+                min={0}
+                max={11}
+                step={1}
+                value={requestedUnits}
+                onChange={(event) => setRequestedUnits(Number(event.target.value))}
+              />
+              <div className="scale" aria-hidden="true">
+                {[0, 6, 8, 10].map((mark) => (
+                  <span key={mark}>{mark}</span>
+                ))}
+              </div>
+            </section>
 
-          <section>
-            <h2>Route</h2>
-            <div className="segmented" role="group" aria-label="Production route">
-              <button
-                id="route-individual"
-                type="button"
-                aria-pressed={route === "individual"}
-                onClick={() => setRoute("individual")}
-              >
-                Individual
-              </button>
-              <button
-                id="route-pooled"
-                type="button"
-                aria-pressed={route === "pooled"}
-                onClick={() => setRoute("pooled")}
-              >
-                Pooled
-              </button>
-            </div>
-            <p className="hint">
-              The route is a hypothesis. Switching it changes the same operator pool, not the
-              price or the buyer.
-            </p>
-          </section>
+            <section>
+              <h2>Route</h2>
+              <div className="segmented" role="group" aria-label="Production route">
+                <button
+                  id="route-individual"
+                  type="button"
+                  aria-pressed={route === "individual"}
+                  onClick={() => setRoute("individual")}
+                >
+                  Individual
+                </button>
+                <button
+                  id="route-pooled"
+                  type="button"
+                  aria-pressed={route === "pooled"}
+                  onClick={() => setRoute("pooled")}
+                >
+                  Pooled
+                </button>
+              </div>
+              <p className="hint">
+                The route is a hypothesis. Switching it changes the same operator pool, not the
+                price or the buyer.
+              </p>
+            </section>
 
-          <section>
-            <h2>Predict</h2>
-            {!predictOpen && (
-              <button id="predict-button" type="button" className="button button--quiet" onClick={openPredict}>
-                Predict the ten-order result
-              </button>
-            )}
-            {predictOpen && (
-              <div id="predict-panel" className="predict">
-                {prediction === null ? (
-                  <>
-                    <p>At ten orders, which route can serve all ten?</p>
-                    <div className="predict__choices">
-                      <button type="button" onClick={() => answerPredict("individual")}>
-                        Individual serves ten
-                      </button>
-                      <button type="button" onClick={() => answerPredict("pooled")}>
-                        Pooled serves ten
-                      </button>
-                      <button type="button" onClick={() => answerPredict("neither")}>
-                        Neither serves ten
-                      </button>
+            <section>
+              <h2>Connect</h2>
+              <div className="connect-form">
+                <label htmlFor="connect-source">
+                  <span>From</span>
+                  <select
+                    id="connect-source"
+                    value={sourceId}
+                    onChange={(event) => setSourceId(event.target.value)}
+                  >
+                    {nodes.map((node) => (
+                      <option key={node.id} value={node.id}>
+                        {node.data.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label htmlFor="connect-relation">
+                  <span>Relation</span>
+                  <select
+                    id="connect-relation"
+                    value={relation}
+                    onChange={(event) => setRelation(event.target.value as Relation)}
+                  >
+                    {(Object.keys(RELATION_LABEL) as Relation[]).map((key) => (
+                      <option key={key} value={key}>
+                        {RELATION_LABEL[key]}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label htmlFor="connect-target">
+                  <span>To</span>
+                  <select
+                    id="connect-target"
+                    value={targetId}
+                    onChange={(event) => setTargetId(event.target.value)}
+                  >
+                    {nodes.map((node) => (
+                      <option key={node.id} value={node.id}>
+                        {node.data.title}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <button
+                  id="connect-button"
+                  type="button"
+                  className="button button--quiet"
+                  onClick={() => connect(sourceId, targetId, relation)}
+                >
+                  Connect
+                </button>
+              </div>
+              <p className="hint">The form and a drag between ports run the same validator.</p>
+            </section>
+
+            <section>
+              <h2>Wires</h2>
+              <ul className="wire-list">
+                {edges.map((edge) => (
+                  <li key={edge.id}>
+                    <span>{edgeLabel(edge, nodes)}</span>
+                    <button
+                      id={`delete-${edge.id}`}
+                      type="button"
+                      className="quiet small"
+                      aria-label={`Remove wire: ${edgeLabel(edge, nodes)}`}
+                      onClick={() => useBlueprint.getState().deleteEdge(edge.id)}
+                    >
+                      Remove
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+
+            <section>
+              <h2>Predict</h2>
+              {!predictOpen && (
+                <button id="predict-button" type="button" className="button button--quiet" onClick={openPredict}>
+                  Predict the ten-order result
+                </button>
+              )}
+              {predictOpen && (
+                <div id="predict-panel" className="predict">
+                  {prediction === null ? (
+                    <>
+                      <p>At ten orders, which route can serve all ten?</p>
+                      <div className="predict__choices">
+                        <button type="button" onClick={() => answerPredict("individual")}>
+                          Individual serves ten
+                        </button>
+                        <button type="button" onClick={() => answerPredict("pooled")}>
+                          Pooled serves ten
+                        </button>
+                        <button type="button" onClick={() => answerPredict("neither")}>
+                          Neither serves ten
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <div id="predict-result" role="status">
+                      <p className={prediction === "pooled" ? "good" : "warn"}>
+                        {prediction === "pooled"
+                          ? "Correct."
+                          : "Not this time — the cap binds the individual route."}
+                      </p>
+                      <p>
+                        Individual printing needs 12 minutes an order, so ten requests ask for 120
+                        of the 100 spare minutes and only eight fit. Pooling needs 8 minutes an
+                        order plus one 16-minute setup: ten orders use 96 minutes, <em>if</em> the
+                        buyers accept the longer promise.
+                      </p>
                     </div>
-                  </>
-                ) : (
-                  <div id="predict-result" role="status">
-                    <p className={prediction === "pooled" ? "good" : "warn"}>
-                      {prediction === "pooled"
-                        ? "Correct."
-                        : "Not this time — the cap binds the individual route."}
-                    </p>
-                    <p>
-                      Individual printing needs 12 minutes an order, so ten requests ask for 120
-                      of the 100 spare minutes and only eight fit. Pooling needs 8 minutes an
-                      order plus one 16-minute setup: ten orders use 96 minutes, <em>if</em> the
-                      buyers accept the longer promise.
-                    </p>
-                  </div>
-                )}
+                  )}
+                </div>
+              )}
+            </section>
+
+            <section className="assumptions">
+              <h2>Assumptions</h2>
+              <ul>
+                <li>CAD 48 per approved order.</li>
+                <li>100 spare operator minutes this week.</li>
+                <li>CAD 45/hour operator time; remake reserve already in materials.</li>
+                <li>All amounts synthetic; contribution before unmodeled overhead.</li>
+              </ul>
+            </section>
+          </aside>
+
+          <section className="canvas-column" aria-label="Blueprint canvas">
+            <div className="board-toolbar">
+              <button id="add-process" type="button" className="button button--quiet" onClick={addStep}>
+                + Process step
+              </button>
+              <span className="hint">Drag between ports, or use Connect. Volume is the only wire with a quantity.</span>
+            </div>
+            {connectError && (
+              <p id="connect-error" className="connect-error" role="alert">
+                {connectError}
+              </p>
+            )}
+            <Board />
+          </section>
+
+          <aside className="inspector" aria-label="Inspector">
+            <h2>Inspector</h2>
+            {selected ? (
+              <Inspector node={selected} nodes={nodes} edges={edges} />
+            ) : (
+              <div className="inspector__empty">
+                <p>Select a card to read and edit its inputs, owner and evidence.</p>
+                <p className="hint">
+                  Only the connected serial route enters the arithmetic. Dashed wires carry
+                  evidence or a pool, never volume.
+                </p>
               </div>
             )}
-          </section>
+          </aside>
+        </main>
 
-          <section className="assumptions">
-            <h2>Assumptions</h2>
-            <ul>
-              <li>CAD 48 per approved order.</li>
-              <li>100 spare operator minutes this week.</li>
-              <li>CAD 45/hour operator time; remake reserve already in materials.</li>
-              <li>All amounts synthetic; contribution before unmodeled overhead.</li>
-            </ul>
-          </section>
-        </aside>
-
-        <section className="canvas-column" aria-label="Blueprint canvas">
-          <Board />
-        </section>
-
-        <aside className="inspector" aria-label="Inspector">
-          <h2>Inspector</h2>
-          {selected ? (
-            <Inspector node={selected} />
-          ) : (
-            <div className="inspector__empty">
-              <p>Select a card to read its inputs, owner and evidence.</p>
-              <p className="hint">
-                Only the connected serial route enters the arithmetic. Dashed wires carry
-                evidence or a pool, never volume.
-              </p>
-            </div>
-          )}
-        </aside>
-      </main>
-
-      <ScoreBar
-        projection={projection}
-        route={route}
-        requestedUnits={requestedUnits}
-        masked={masked}
-      />
-
+        <ScoreBar
+          projection={projection}
+          route={route}
+          requestedUnits={requestedUnits}
+          masked={masked}
+        />
       </div>
 
       <PrintSheet
@@ -214,58 +323,278 @@ export function BlueprintScreen() {
   );
 }
 
-function Inspector({ node }: { node: BoardNode }) {
+function TextField({
+  id,
+  label,
+  value,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="mini-field" htmlFor={id}>
+      <span>{label}</span>
+      <input id={id} type="text" value={value} onChange={(event) => onChange(event.target.value)} />
+    </label>
+  );
+}
+
+function NumberField({
+  id,
+  label,
+  value,
+  scale,
+  suffix,
+  step = 1,
+  onChange,
+}: {
+  id: string;
+  label: string;
+  value: number | null | undefined;
+  scale: number;
+  suffix?: string;
+  step?: number;
+  onChange: (value: number | null) => void;
+}) {
+  const display = value === null || value === undefined ? "" : String(value / scale);
+  return (
+    <label className="mini-field" htmlFor={id}>
+      <span>{label}</span>
+      <span className="mini-field__control">
+        <input
+          id={id}
+          type="number"
+          min={0}
+          step={step}
+          value={display}
+          onChange={(event) => {
+            const raw = event.target.value;
+            if (raw === "") {
+              onChange(null);
+              return;
+            }
+            const parsed = Number(raw);
+            if (!Number.isFinite(parsed) || parsed < 0) return;
+            onChange(Math.round(parsed * scale));
+          }}
+        />
+        {suffix && <span className="mini-field__suffix">{suffix}</span>}
+      </span>
+    </label>
+  );
+}
+
+function Inspector({
+  node,
+  nodes,
+  edges,
+}: {
+  node: BoardNode;
+  nodes: BoardNode[];
+  edges: BoardEdge[];
+}) {
   const data = node.data;
-  const rows: Array<[string, string]> = [];
-  if (data.family === "demand") {
-    rows.push(["Payer", data.actor ?? "unknown"]);
-    rows.push(["Unit", "one approved label order"]);
-    rows.push(["Price", formatMoney(data.unitPriceCents, data.currency ?? "CAD")]);
-    rows.push(["Period", "one week"]);
-  }
-  if (data.family === "process") {
-    rows.push(["Actor", data.actor ?? "unknown"]);
-    rows.push(["Leverage", data.tag ?? "untagged"]);
-    rows.push(["Input", data.artifactIn ?? "unknown"]);
-    rows.push(["Output", data.artifactOut ?? "unknown"]);
-    rows.push(["Owner", data.owner ?? "unknown"]);
-    rows.push(["Active", `${formatMinutes((data.activeSeconds ?? 0) * 10_000)} min per order`]);
-    rows.push(["Setup", `${formatMinutes((data.setupSeconds ?? 0) * 10_000)} min per batch`]);
-    rows.push(["Batch", String(data.batchSize ?? 1)]);
-    rows.push(["Rate", `${formatMoney(data.rateCentsPerHour, "CAD")} / hour`]);
-    rows.push(["Gates", (data.gates ?? []).map((gate) => `${gate.id}: ${gate.state}`).join(", ") || "none"]);
-  }
-  if (data.family === "constraint") {
-    rows.push(["Pool", data.resourceId ?? "unknown"]);
-    rows.push(["Available", `${formatMinutes((data.availableSeconds ?? 0) * 10_000)} min`]);
-  }
-  if (data.family === "economics") {
-    rows.push(["Metric", "weekly contribution"]);
-    rows.push(["Currency", data.currency ?? "CAD"]);
-    rows.push(["Fixed weekly", formatMoney(data.fixedWeeklyCents, data.currency ?? "CAD")]);
-  }
-  if (data.family === "evidence") {
-    rows.push(["Claim", data.title]);
-    rows.push(["Source", data.sourceTitle ?? "unknown"]);
-    rows.push(["Review", data.review ?? "assumed"]);
-  }
-  if (data.family === "action") {
-    rows.push(["Action", data.verb ?? "action"]);
-    rows.push(["Detail", data.detail ?? "—"]);
-  }
+  const update = useBlueprint((state) => state.updateNodeData);
+  const remove = useBlueprint((state) => state.deleteNode);
+  const focusMode = useBlueprint((state) => state.focusMode);
+  const toggleFocus = useBlueprint((state) => state.toggleFocus);
+  const linkedEvidence = edges
+    .filter((edge) => edge.relation === "attaches_evidence" && edge.target === node.id)
+    .map((edge) => nodes.find((candidate) => candidate.id === edge.source)?.data.title)
+    .filter(Boolean);
+
+  const gate = data.gates?.find((candidate) => candidate.id === "proof_approved") ?? {
+    id: "proof_approved",
+    state: "pass" as GateState,
+  };
+
   return (
     <div className="inspector__body" data-testid="inspector-body">
       <p className="inspector__family">{data.family}</p>
       <h3>{data.title}</h3>
-      {data.detail && <p className="inspector__detail">{data.detail}</p>}
-      <dl className="rows">
-        {rows.map(([label, value]) => (
-          <div key={label} className="row">
-            <dt>{label}</dt>
-            <dd>{value}</dd>
-          </div>
-        ))}
-      </dl>
+      <button
+        id="focus-toggle"
+        type="button"
+        className="button button--quiet"
+        aria-pressed={focusMode}
+        onClick={toggleFocus}
+      >
+        Focus neighbors
+      </button>
+      {data.family === "demand" && (
+        <>
+          <TextField
+            id="field-actor"
+            label="Payer"
+            value={data.actor ?? ""}
+            onChange={(value) => update(node.id, { actor: value })}
+          />
+          <NumberField
+            id="field-price"
+            label="Price per order"
+            value={data.unitPriceCents}
+            scale={100}
+            suffix="CAD"
+            step={0.5}
+            onChange={(value) => update(node.id, { unitPriceCents: value })}
+          />
+          <p className="hint">Requested volume is the slider, not this card.</p>
+        </>
+      )}
+
+      {data.family === "process" && (
+        <>
+          <TextField
+            id="field-actor"
+            label="Actor"
+            value={data.actor ?? ""}
+            onChange={(value) => update(node.id, { actor: value })}
+          />
+          <label className="mini-field" htmlFor="field-tag">
+            <span>Leverage</span>
+            <select
+              id="field-tag"
+              value={data.tag ?? ""}
+              onChange={(event) => update(node.id, { tag: event.target.value })}
+            >
+              <option value="">untagged</option>
+              <option value="Unstructured Intake">Unstructured Intake</option>
+              <option value="Rule Check">Rule Check</option>
+              <option value="Human Liability">Human Liability</option>
+              <option value="Physical Cap">Physical Cap</option>
+            </select>
+          </label>
+          <NumberField
+            id="field-active-minutes"
+            label="Active time"
+            value={data.activeSeconds}
+            scale={60}
+            suffix="min / order"
+            step={0.5}
+            onChange={(value) => update(node.id, { activeSeconds: value })}
+          />
+          <NumberField
+            id="field-setup-minutes"
+            label="Setup"
+            value={data.setupSeconds}
+            scale={60}
+            suffix="min / batch"
+            step={0.5}
+            onChange={(value) => update(node.id, { setupSeconds: value })}
+          />
+          <NumberField
+            id="field-batch-size"
+            label="Batch size"
+            value={data.batchSize}
+            scale={1}
+            suffix="orders"
+            onChange={(value) => update(node.id, { batchSize: value ?? undefined })}
+          />
+          <NumberField
+            id="field-unit-cents"
+            label="Materials"
+            value={data.unitCents}
+            scale={100}
+            suffix="CAD / order"
+            step={0.5}
+            onChange={(value) => update(node.id, { unitCents: value })}
+          />
+          <NumberField
+            id="field-rate"
+            label="Operator rate"
+            value={data.rateCentsPerHour}
+            scale={100}
+            suffix="CAD / hour"
+            step={5}
+            onChange={(value) => update(node.id, { rateCentsPerHour: value })}
+          />
+          <label className="mini-field" htmlFor="field-gate">
+            <span>Proof approval</span>
+            <select
+              id="field-gate"
+              value={gate.state}
+              onChange={(event) =>
+                update(node.id, {
+                  gates: [{ ...gate, state: event.target.value as GateState }],
+                })
+              }
+            >
+              <option value="pass">pass</option>
+              <option value="fail">fail</option>
+              <option value="unknown">unknown</option>
+            </select>
+          </label>
+          <p className="inspector__detail">
+            {data.artifactIn ?? "unknown input"} → {data.artifactOut ?? "unknown output"} · owner{" "}
+            {data.owner ?? "unknown"}
+          </p>
+          <p className="inspector__detail">
+            Evidence: {linkedEvidence.length ? linkedEvidence.join(", ") : "none attached"}.
+          </p>
+        </>
+      )}
+
+      {data.family === "constraint" && (
+        <>
+          <p className="inspector__detail">Pool {data.resourceId ?? "unknown"}</p>
+          <NumberField
+            id="field-available-minutes"
+            label="Available"
+            value={data.availableSeconds}
+            scale={60}
+            suffix="min / week"
+            step={5}
+            onChange={(value) => update(node.id, { availableSeconds: value })}
+          />
+        </>
+      )}
+
+      {data.family === "economics" && (
+        <>
+          <NumberField
+            id="field-fixed"
+            label="Fixed weekly"
+            value={data.fixedWeeklyCents}
+            scale={100}
+            suffix="CAD"
+            step={50}
+            onChange={(value) => update(node.id, { fixedWeeklyCents: value })}
+          />
+          <label className="mini-field" htmlFor="field-currency">
+            <span>Currency</span>
+            <select
+              id="field-currency"
+              value={data.currency ?? "CAD"}
+              onChange={(event) => update(node.id, { currency: event.target.value as "CAD" | "USD" })}
+            >
+              <option value="CAD">CAD</option>
+              <option value="USD">USD</option>
+            </select>
+          </label>
+        </>
+      )}
+
+      {data.family === "evidence" && (
+        <>
+          <p className="inspector__detail">“{data.quote ?? "No quote"}”</p>
+          <p className="inspector__detail">Source: {data.sourceTitle ?? "unknown"}</p>
+          <p className="inspector__detail">Review: {data.review ?? "assumed"}</p>
+        </>
+      )}
+
+      {data.family === "action" && <p className="inspector__detail">{data.detail ?? "—"}</p>}
+
+      <button
+        id="delete-node"
+        type="button"
+        className="button button--quiet danger"
+        onClick={() => remove(node.id)}
+      >
+        Remove card
+      </button>
     </div>
   );
 }
@@ -283,10 +612,17 @@ function ScoreBar({
 }) {
   const result = projection.result;
   if (!result) {
+    const needsWire = projection.diagnostics.some((diagnostic) => diagnostic.code === "topology");
     return (
-      <section className="scorebar scorebar--error" aria-label="Weekly result">
+      <section className="scorebar scorebar--error" id="score-error" aria-label="Weekly result">
         <strong>No result yet.</strong>{" "}
         {projection.diagnostics.map((diagnostic) => diagnostic.message).join(" ")}
+        {needsWire && (
+          <span id="route-hint">
+            {" "}
+            Connect volume in: the route needs one unbroken demand → process → economics wire.
+          </span>
+        )}
       </section>
     );
   }
