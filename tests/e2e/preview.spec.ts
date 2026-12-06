@@ -15,8 +15,12 @@ test("a Deconstruct preview becomes a child, then Challenge and Re-Wire stay bou
   await expect(page.locator("#deconstruct-steps")).toContainText("Reviewer sign-off");
   await page.locator("#accept-deconstruct").click();
   await expect(page.locator("#action-accepted")).toContainText("child branch");
+  await expect(page.locator("#action-accepted")).toContainText("new step(s)");
   await expect(page.locator("#branch-select option")).toHaveCount(2);
   await expect(page.locator("#save-state")).toHaveText("Saved");
+  // T14: the accepted draft is a real three-step route, not renamed cards.
+  await expect(page.getByRole("article", { name: /Process:/ })).toHaveCount(3);
+  await expect(page.getByRole("article", { name: /Process: Reviewer sign-off/ })).toHaveCount(1);
 
   await page.locator("#action-challenge").click();
   await page.locator("#run-challenge").click();
@@ -92,6 +96,13 @@ test("only a shareable excerpt is previewed and sent", async ({ page }) => {
   await page.locator("#run-deconstruct").click();
   await expect(page.locator("#action-origin")).toHaveText("fixture");
   await expect(page.locator("#deconstruct-preview")).toContainText("Client");
+  // T14: sourced and synthetic facts are distinguished, and the excerpt lands
+  // as its own evidence card when the draft is accepted.
+  await expect(page.locator("#deconstruct-sources")).toContainText("sourced");
+  await page.locator("#accept-deconstruct").click();
+  await expect(page.locator("#action-accepted")).toContainText("sourced excerpt");
+  await expect(page.getByRole("article", { name: /Process:/ })).toHaveCount(3);
+  await expect(page.getByRole("article", { name: /Evidence:/ })).toHaveCount(2);
 });
 
 test("a running preview can be cancelled without a branch write", async ({ page }) => {

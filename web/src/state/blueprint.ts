@@ -8,6 +8,7 @@ import {
 import { api, ApiError, type BranchMeta, type BlueprintListItem, type DrillAttempt, type FieldLog, type SourceSummary } from "../api/client";
 import { relationForHandles, validateConnection } from "../domain/connections";
 import { convertLogValue } from "../domain/fieldlog";
+import type { Hydration } from "../domain/hydrate";
 import { seedEdges, seedNodes } from "../domain/seed";
 import { seedFor, type SeedKind } from "../domain/seeds";
 import { fromGraphPayload, toGraphPayload } from "../domain/snapshot";
@@ -165,6 +166,7 @@ type BlueprintState = {
   onNodesChange: (changes: NodeChange<BoardNode>[]) => void;
   onEdgesChange: (changes: EdgeChange<BoardEdge>[]) => void;
   updateNodeData: (id: string, patch: Partial<CardData>) => void;
+  applyHydration: (hydration: Hydration) => void;
   addProcess: () => string;
   insertStepAfter: (targetId: string, title: string, seconds: number) => string | null;
   deleteNode: (id: string) => void;
@@ -694,6 +696,18 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         node.id === id ? { ...node, data: { ...node.data, ...patch } } : node,
       ),
     }));
+    get().touch();
+  },
+
+  applyHydration: (hydration) => {
+    set({
+      nodes: hydration.nodes,
+      edges: hydration.edges,
+      nextNodeNumber: hydration.nextNodeNumber,
+      selectedId:
+        hydration.nodes.find((node) => node.data.family === "process")?.id ?? null,
+      connectError: null,
+    });
     get().touch();
   },
 

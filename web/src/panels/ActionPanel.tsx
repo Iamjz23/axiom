@@ -1,8 +1,13 @@
 import { useRef, useState } from "react";
 import { api, type ActionResult } from "../api/client";
+import {
+  hydrateDraft,
+  type DraftCitation,
+  type DraftPayload,
+  type DraftStep,
+} from "../domain/hydrate";
 import { useBlueprint } from "../state/blueprint";
 
-type Step = { key: string; title: string; actor: string; tag: string };
 type RewirePayload = {
   name: string;
   edits: Array<{ op: string; target_id: string; seconds: number; title?: string }>;
@@ -11,6 +16,8 @@ type RewirePayload = {
   risk: string;
   falsifier: string;
 };
+
+const LENS_MODE = { business: "business", role: "career", workflow: "workflow" } as const;
 
 /**
  * T14/T15: every preview has an origin, a revision and a warning list. Accept
@@ -21,6 +28,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
   const branchId = useBlueprint((state) => state.branchId);
   const sources = useBlueprint((state) => state.sources);
   const forkCurrent = useBlueprint((state) => state.forkCurrent);
+  const lens = useBlueprint((state) => state.lens);
   const updateNodeData = useBlueprint((state) => state.updateNodeData);
   const insertStepAfter = useBlueprint((state) => state.insertStepAfter);
 
@@ -113,28 +121,23 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
 
   const acceptDeconstruct = async () => {
     if (!payload || previewIsStale()) return;
-    const steps = (payload.steps as Step[]) ?? [];
     const child = await forkCurrent(`Deconstruct: ${topic}`);
     if (!child) return;
     const state = useBlueprint.getState();
-    const demand = state.nodes.find((node) => node.data.family === "demand");
-    const economics = state.nodes.find((node) => node.data.family === "economics");
-    const action = state.nodes.find((node) => node.data.family === "action");
-    if (demand) {
-      updateNodeData(demand.id, {
-        title: String(payload.trigger ?? demand.data.title),
-        actor: String(payload.payer ?? demand.data.actor ?? ""),
-      });
-    }
-    if (economics) updateNodeData(economics.id, { title: String(payload.outcome ?? economics.data.title) });
-    state.nodes
-      .filter((node) => node.data.family === "process")
-      .forEach((node, index) => {
-        const step = steps[index];
-        if (step) updateNodeData(node.id, { title: step.title, tag: step.tag });
-      });
-    if (action) updateNodeData(action.id, { detail: String(payload.open_question ?? "") });
-    setAccepted(`Accepted on child branch ${child}.`);
+    const sourceTitles = Object.fromEntries(
+      sources.map((source) => [source.id, source.title]),
+    );
+    const hydration = hydrateDraft(
+      state.nodes,
+      state.edges,
+      payload as DraftPayload,
+      { nextNodeNumber: state.nextNodeNumber, sourceTitles },
+    );
+    state.applyHydration(hydration);
+    setAccepted(
+      `Accepted on child branch ${child}: ${hydration.addedSteps} new step(s), ` +
+        `${hydration.addedEvidence} sourced excerpt(s).`,
+    );
   };
 
   const keepQuestion = async () => {
@@ -226,7 +229,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
               <span>Topic or posting excerpt</span>
               <textarea id="deconstruct-topic" rows={3} value={topic} onChange={(event) => setTopic(event.target.value)} />
             </label>
-            <button id="run-deconstruct" type="button" className="button" disabled={busy || !topic.trim()} onClick={() => void run("deconstruct", { topic, mode: "business" })}>
+            <button id="run-deconstruct" type="button" className="button" disabled={busy || !topic.trim()} onClick={() => void run("deconstruct", { topic, mode: LENS_MODE[lens] })}>
               Run Deconstruct
             </button>
             {payload && (
@@ -234,12 +237,26 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
                 <p><strong>Payer:</strong> {String(payload.payer)}</p>
                 <p><strong>Outcome:</strong> {String(payload.outcome)}</p>
                 <ol id="deconstruct-steps">
-                  {((payload.steps as Step[]) ?? []).map((step) => (
+                  {((payload.steps as DraftStep[]) ?? []).map((step) => (
                     <li key={step.key}>
-                      {step.title} · {step.actor} · {step.tag}
+                      {step.title} · {step.actor} · {step.tag} · <span className="hint">synthetic</span>
                     </li>
                   ))}
                 </ol>
+                {((payload.citations as DraftCitation[]) ?? []).length > 0 && (
+                  <div id="deconstruct-sources">
+                    <p><strong>Sourced excerpts:</strong></p>
+                    <ul>
+                      {((payload.citations as DraftCitation[]) ?? []).map((citation) => (
+                        <li key={`${citation.source_id}-${citation.quote}`}>
+                          {sources.find((source) => source.id === citation.source_id)?.title ??
+                            "Sourced excerpt"}
+                          : “{citation.quote}” · <span className="hint">sourced</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                )}
                 <p><strong>Open question:</strong> {String(payload.open_question)}</p>
                 <button id="accept-deconstruct" type="button" className="button" onClick={() => void acceptDeconstruct()}>
                   Accept as child branch
