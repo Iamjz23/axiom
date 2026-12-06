@@ -217,20 +217,27 @@ def section_what(root: Path, out: list[str]) -> None:
         out.append(line)
     out.append("")
     base = root / "services/api/axiom"
-    py = list(base.rglob("*.py"))
-    lines = sum(len(f.read_text(encoding='utf-8', errors='replace').splitlines())
-                for f in py)
-    out.append(f"Size: {len(py)} Python files, {lines} lines in `services/api/axiom/`.")
+    py = list(base.rglob("*.py")) if base.is_dir() else []
+    if py:
+        lines = sum(len(f.read_text(encoding='utf-8', errors='replace').splitlines())
+                    for f in py)
+        out.append(f"Size: {len(py)} Python files, {lines} lines in `services/api/axiom/`.")
+    else:
+        out.append("No `services/api/axiom` here — this folder is not the project.")
     out.append("")
 
 
 def section_functions(root: Path, out: list[str]) -> None:
     out.append("## 4. Every working function")
     out.append("")
+    base = root / "services/api/axiom"
+    if not base.is_dir():
+        out.append(f"No `services/api/axiom` under {root} — nothing to list.")
+        out.append("")
+        return
     out.append("Public classes and function signatures, read from the source. "
                "Names starting with `_` are internal and omitted.")
     out.append("")
-    base = root / "services/api/axiom"
     present = {d.name for d in base.iterdir() if d.is_dir()}
     for area, blurb in AREAS:
         if area not in present:
@@ -272,6 +279,10 @@ def section_http(root: Path, out: list[str]) -> None:
     out.append("## 5. HTTP endpoints")
     out.append("")
     routes = root / "services/api/axiom/api"
+    if not routes.is_dir():
+        out.append("No `services/api/axiom/api` here.")
+        out.append("")
+        return
     total = 0
     for f in sorted(routes.glob("routes_*.py")):
         text = f.read_text(encoding="utf-8", errors="replace")

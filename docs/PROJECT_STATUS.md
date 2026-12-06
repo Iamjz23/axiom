@@ -10,9 +10,9 @@ Folder:  C:\Users\jerem\Projects\axiom
   yes     evals
   yes     infra/ci
 
-HEAD:    7a6ef03  2026-12-05  test: wait for a terminal run state, not for absence of one
-Commits: 92
-Uncommitted: 1  (?? tools/axiom_status.py)
+HEAD:    7dff888  2026-12-05  docs: a standalone status script that reads the project instead of remembering it
+Commits: 93
+Uncommitted: 1  (M tools/axiom_status.py)
 
 ## 2. Progress
 
