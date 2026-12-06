@@ -1,11 +1,12 @@
-﻿# 2026-12-05 - AXIOM v3 drift report
+# 2026-12-05 - AXIOM v3 drift report
 
 Method: six fresh-context Goldfish lanes audited the handbook against the tree at `v3`/`32ca716`
 (code read, tests opened, claims checked), then three fresh Goldfish reviewers certified the
-report (round 1), one reviewer verified the revision (round 2), and one verified the round-2
-corrections (round 3): see `goldfish_review_report.md`. Only divergences are listed. Severity is
-the EGM scale. "Handbook 879" means line 879 of `C:\Users\jerem\Downloads\AXIOM-v3-Handbook.md`.
-The reference kit is byte-identical to the handbook's twelve listings apart from import paths
+report (round 1), one verified the revision (round 2), and two further reviewers confirmed the
+final text (rounds 3-4): see `2026-12-05_GOLDFISH_REVIEW.md`. Only divergences are listed.
+Severity is the EGM scale. "Handbook 879" means line 879 of
+`C:\Users\jerem\Downloads\AXIOM-v3-Handbook.md`. The
+reference kit is byte-identical to the handbook's twelve listings apart from import paths
 (`ref-extract` diff), so the one-engine foundation holds; the gaps below are contract width and
 unfinished ticket behaviour.
 
@@ -332,8 +333,9 @@ question (D03/D45), and the printed deliverable lacks the book's required conten
 - Gates: G1 PASS, G2 PASS on arithmetic (D73 breaks the currency label on a USD branch), G3 PASS,
   G4 **PARTIAL** (D76), G5 **PARTIAL** (D65), G6 **PARTIAL** (D38, D47), G7 **PARTIAL** (D63),
   G8 **PARTIAL** (D62), G9 **PARTIAL** (D64), G10 UNPROVEN (human, honestly recorded).
-- Milestones: M1-M5 closed; M6 PARTIAL (T13 gaps D34-D39, T14 D40); M7 PARTIAL (D43-D49);
-  M8 closed on its own criteria (D50-D52 are additional requirements, not M8's challenge set);
-  M9 not run (accepted).
+- Milestones: M1 and M3 closed (their Done-when criteria are observed); M2, M4, M5, M6, M7 and
+  M8 partial (T04, T08, T11, T15 miss their assigned section-8 addition; T14 cannot hydrate its
+  graph; T16's provider framing is capacity-only; T18 never repeats the print proof with private
+  evidence); M9 not run (accepted).
 - Sequencing (handbook 1007-1016, T21): the next change on the product should be earned by the
   six-hour rehearsal, not by a fix sprint. The release blockers above are the exception.

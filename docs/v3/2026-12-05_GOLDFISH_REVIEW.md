@@ -1,4 +1,4 @@
-﻿# 2026-12-05 - Goldfish review report (EGM Review Loop)
+# 2026-12-05 - Goldfish review report (EGM Review Loop)
 
 **Target:** `2026-12-05_DRIFT_REPORT.md` (audit of `C:\Users\jerem\Projects\axiom` at `v3`/`32ca716`
 against `C:\Users\jerem\Downloads\AXIOM-v3-Handbook.md`).
@@ -37,12 +37,12 @@ accepted as D69-D76 and D77/D78 in round 2.
 
 **Resolution:** all corrections applied; D77 and D78 added; G2 annotated; D71 Nit; D07 note.
 
-## Round 3 - one reviewer
+## Round 3 - reviewer E
 
 Verified D77, D78, the amended D07 and D68, and the G2 caveat against the code and the handbook.
 Result: **ROUND CLEAN** - no material false claim.
 
-## Round 4 - one reviewer (independent second clean round)
+## Round 4 - reviewer F (independent second clean round)
 
 Re-verified the ten highest-impact findings (D61, D40, D70, D15, D25, D35, D36, D53, D62, D77).
 Each returned OK; `MISSED: none`. Result: **ROUND CLEAN**.
