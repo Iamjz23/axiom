@@ -119,6 +119,7 @@ class CardDataIn(StrictModel):
     artifactIn: str | None = Field(default=None, max_length=200)
     artifactOut: str | None = Field(default=None, max_length=200)
     owner: str | None = Field(default=None, max_length=120)
+    failure: str | None = Field(default=None, max_length=300)
     activeSeconds: int | None = Field(default=None, ge=0, le=10**9)
     setupSeconds: int | None = Field(default=None, ge=0, le=10**9)
     batchSize: int | None = Field(default=None, ge=1, le=10_000)
@@ -135,6 +136,7 @@ class CardDataIn(StrictModel):
     fixedWeeklyCents: int | None = Field(default=None, ge=0, le=10**12)
     currency: Literal["CAD", "USD"] | None = None
     perspective: str | None = Field(default=None, max_length=120)
+    lossCondition: str | None = Field(default=None, max_length=300)
 
     quote: str | None = Field(default=None, max_length=500)
     sourceTitle: str | None = Field(default=None, max_length=200)

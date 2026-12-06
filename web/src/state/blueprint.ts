@@ -55,6 +55,8 @@ let inFlight = false;
 let pendingSave = false;
 let lastSaved = "";
 let saveEpoch = 0;
+/** Resolves flushSave as soon as the current write lands, however long it takes. */
+let saveWaiters: Array<() => void> = [];
 
 function clearSaveTimer() {
   if (saveTimer) {
@@ -496,6 +498,18 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       await get().switchBranch(child.id);
       return child.id;
     } catch (error) {
+      // An ambiguous timeout may have created the child anyway; adopt it
+      // instead of minting a duplicate on the next retry.
+      try {
+        const existing = await api.readBranch(childId);
+        if (existing?.id) {
+          await get().refreshBranches();
+          await get().switchBranch(existing.id);
+          return existing.id;
+        }
+      } catch {
+        // Not created; report the original failure below.
+      }
       set({ saveState: "error", saveError: message(error) });
       return null;
     }
@@ -528,6 +542,18 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       await get().switchBranch(child.id);
       return child.id;
     } catch (error) {
+      // An ambiguous timeout may have created the child anyway; adopt it
+      // instead of minting a duplicate on the next retry.
+      try {
+        const existing = await api.readBranch(childId);
+        if (existing?.id) {
+          await get().refreshBranches();
+          await get().switchBranch(existing.id);
+          return existing.id;
+        }
+      } catch {
+        // Not created; report the original failure below.
+      }
       set({ saveState: "error", saveError: message(error) });
       return null;
     }
@@ -586,6 +612,9 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       pendingSave = false;
     } finally {
       inFlight = false;
+      const waiters = saveWaiters;
+      saveWaiters = [];
+      for (const waiter of waiters) waiter();
     }
     if (stale) return;
     const again = pendingSave || (succeeded && snapshot(get().nodes, get().edges) !== lastSaved);
@@ -597,10 +626,15 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
 
   flushSave: async () => {
     await get().saveNow();
-    for (let attempt = 0; attempt < 200; attempt += 1) {
+    // Wait for the actual write instead of abandoning a queued draft after a
+    // fixed poll. Each in-flight save wakes the waiters; a new save loops.
+    for (let attempt = 0; attempt < 60; attempt += 1) {
       const state = get();
-      if (state.saveState !== "saving" && state.saveState !== "unsaved") return;
-      await new Promise((resolve) => setTimeout(resolve, 10));
+      if (!inFlight && state.saveState !== "saving" && state.saveState !== "unsaved") return;
+      await new Promise<void>((resolve) => {
+        saveWaiters.push(resolve);
+        setTimeout(resolve, 1_000);
+      });
     }
   },
 

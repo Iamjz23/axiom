@@ -73,15 +73,24 @@ function lensLine(data: CardData, lens: Lens): string {
   return "Decision action";
 }
 
-export function CardNode({ data, selected }: NodeProps<BoardNode>) {
+export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   const family = data.family;
   const review = data.review ?? "assumed";
   const lens = useBlueprint((state) => state.lens);
+  const select = useBlueprint((state) => state.select);
   return (
     <article
       className={`card card--${family}${selected ? " is-selected" : ""}`}
       aria-label={`${FAMILY_LABEL[family]}: ${data.title}`}
+      aria-pressed={selected}
       data-family={family}
+      tabIndex={0}
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
+          select(id);
+        }
+      }}
     >
       {family === "demand" && (
         <Handle type="source" position={Position.Right} id="volume_out" className="port port--flow" />

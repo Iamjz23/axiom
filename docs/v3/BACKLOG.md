@@ -27,24 +27,27 @@ and any launch recommendation.
 | T08 | M4 | 2.0 | Fork and compare | baseline reloads unchanged; 3-day deadline invalidates 5-day option | **partial** (audit 2026-12-05: D18, D19, D54) |
 | T09 | M4 | 1.5 | Practice and memory | two distinct unaided 2/2 across both phases; repeats/hints never grant mastery | **done** |
 | T10 | M4 | 1.5 | Interview card + pilot | both render without API key, same contribution as board, one page each | **done** |
-| T11 | M5 | 2.5 | Unfamiliar domain + opportunities | trace accounting packet, two redesigns, park one, export card without invented margin | **partial** (audit 2026-12-05: D28-D33, D55) |
+| T11 | M5 | 2.5 | Unfamiliar domain + opportunities | trace accounting packet, two redesigns, park one, export card without invented margin | **done** (2026-12-06: candidate contract, readiness, sibling forks, dominance, analogy and scenario cards) |
 | T12 | M5 | 2.5 | Qualify manual edition | full offline flow survives restart + backup/restore to fresh data folder | **done** |
 | T13 | M6 | 3.0 | Five-action boundary | fixture works for new topic; over-budget cannot dispatch; malformed JSON → fallback, no writes | **done** |
-| T14 | M6 | 2.0 | Paste-to-graph Deconstruct | two dissimilar postings differ; one word yields unknowns; fabricated quote never supported | **partial** (audit 2026-12-05: D40-D42 - accepting a preview renames cards instead of hydrating the graph) |
-| T15 | M7 | 2.0 | Challenge + Re-Wire | reject leaves baseline; new review joins shared pool; old-revision reply cannot rewrite | **partial** (audit 2026-12-05: D43-D45, D56) |
-| T16 | M7 | 1.5 | Drill framing | scoring identical live/offline; changed transfer variant needs new decision | **partial** (audit 2026-12-05: D38, D47) |
+| T14 | M6 | 2.0 | Paste-to-graph Deconstruct | two dissimilar postings differ; one word yields unknowns; fabricated quote never supported | **done** (2026-12-06: hydrateDraft creates cards, edges, null inputs and sourced excerpts) |
+| T15 | M7 | 2.0 | Challenge + Re-Wire | reject leaves baseline; new review joins shared pool; old-revision reply cannot rewrite | **done** (2026-12-06: typed edits, option presets, question card, selected target) |
+| T16 | M7 | 1.5 | Drill framing | scoring identical live/offline; changed transfer variant needs new decision | **done** (2026-12-06: three families, leak filter, rubric) |
 | T17 | M7 | 1.5 | Battle Card selection | one-click print makes no network call; AI cannot override numbers | **done** |
-| T18 | M8 | 2.5 | Interaction + print targets | 40 nodes, p95 < 50 ms recorded with hardware; Letter/A4 one page each | **partial** (audit 2026-12-05: D50 - no page count with a private observation) |
+| T18 | M8 | 2.5 | Interaction + print targets | 40 nodes, p95 < 50 ms recorded with hardware; Letter/A4 one page each | **done** (2026-12-06: page count repeated with a private observation) |
 | T19 | M8 | 2.5 | Package, restore, failure fixtures | fresh start reaches board; restored branch reproduces contribution with same engine version | **done** |
 | T20 | M9 | 6.0 | First real rehearsal | evidence, rubric outcome and one unanswered question recorded | human-gated |
 | T21 | M9 | 4.0 | Reserve | earliest failing gate fixed and re-run; release record written | human-gated |
 
-**2026-12-05 handbook audit.** An independent EGM audit re-checked every Done-when and every
-addition the handbook assigns to an existing ticket (lines 812-815). The tickets marked
-`partial` above each have an open requirement recorded in `2026-12-05_DRIFT_REPORT.md`; the
-remaining `done` tickets pass their Done-when but carry open contract findings (for example
-T10's report stamp and T13's provider boundary). Milestones follow: M1 and M3 are closed;
-M2, M4, M5, M6, M7 and M8 are partial; M9 is human-gated.
+**2026-12-05 handbook audit, closed 2026-12-06.** The independent EGM audit re-checked every
+Done-when and every addition the handbook assigns to an existing ticket. The v3 tranches then
+closed the machine-verifiable findings: Deconstruct hydration, the five-action boundary,
+evidence anchors and reopen, the document contract and pilot offer, the opportunity contract
+and dominance, undo, pool diagnostics, gate provenance, the resource wire, save/fork
+robustness and the print proof with private evidence. Two tickets remain partial: **T04** (the
+labelled money/information/material/decision-right context edges) and **T08** (a node-level
+diff and the cohort field). Milestones: M1, M3, M5, M6, M7 and M8 closed; M2 and M4 partial;
+M9 human-gated. The full gap list is `2026-12-05_DRIFT_REPORT.md`.
 
 ## Per-ticket acceptance
 

@@ -1036,6 +1036,15 @@ function Inspector({
               onChange={(event) => setGate({ measured: event.target.value })}
             />
           </label>
+          <label className="mini-field" htmlFor="field-failure">
+            <span>What breaks?</span>
+            <input
+              id="field-failure"
+              type="text"
+              value={data.failure ?? ""}
+              onChange={(event) => update(node.id, { failure: event.target.value })}
+            />
+          </label>
           <p className="inspector__detail">
             {data.artifactIn ?? "unknown input"} → {data.artifactOut ?? "unknown output"} · owner{" "}
             {data.owner ?? "unknown"}
@@ -1082,6 +1091,15 @@ function Inspector({
               <option value="CAD">CAD</option>
               <option value="USD">USD</option>
             </select>
+          </label>
+          <label className="mini-field" htmlFor="field-loss-condition">
+            <span>Plain-language loss condition</span>
+            <input
+              id="field-loss-condition"
+              type="text"
+              value={data.lossCondition ?? ""}
+              onChange={(event) => update(node.id, { lossCondition: event.target.value })}
+            />
           </label>
           <p id="break-even" className="inspector__detail">
             First cost-covering quantity:{" "}

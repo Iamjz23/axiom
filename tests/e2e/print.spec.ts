@@ -50,3 +50,26 @@ test("both documents are one page at Letter and A4", async ({ page }) => {
   expect(await pageCount(page, "Letter")).toBe(1);
   expect(await pageCount(page, "A4")).toBe(1);
 });
+
+/** T18: repeat the page proof with a private observation present. */
+test("a private observation prints one page with withheld figures", async ({ page }) => {
+  await openSeed(page);
+  const state = await (await page.request.get("/api/state")).json();
+  const created = await page.request.post(
+    `/api/blueprints/${state.blueprint.id}/sources`,
+    {
+      data: {
+        title: "Private note",
+        text: "A private timing note.",
+        share_scope: "private",
+      },
+    },
+  );
+  expect(created.ok()).toBeTruthy();
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("#print-sheet")).toContainText("withheld");
+  expect(await pageCount(page, "Letter")).toBe(1);
+  expect(await pageCount(page, "A4")).toBe(1);
+});

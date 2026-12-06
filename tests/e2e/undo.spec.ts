@@ -54,3 +54,12 @@ test("the pool view names contributors and zero capacity, and gate provenance pe
   await expect(page.locator("#field-gate-reviewer")).toHaveValue("Shop owner");
   await expect(page.locator("#field-gate-measured")).toHaveValue("signed proof on file");
 });
+
+test("a card can be selected by keyboard", async ({ page }) => {
+  await openSeed(page);
+  const card = page.getByRole("article", { name: /Process: Print labels/ });
+  await card.focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("inspector-body")).toContainText("Printed labels");
+  await expect(page.locator("#field-active-minutes")).toHaveValue("12");
+});

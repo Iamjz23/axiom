@@ -15,6 +15,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const edges = useBlueprint((state) => state.edges);
   const requestedUnits = useBlueprint((state) => state.requestedUnits);
   const branchName = useBlueprint((state) => state.branchName);
+  const saveState = useBlueprint((state) => state.saveState);
   const [baseline, setBaseline] = useState<CompareSide | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,6 +73,11 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
             <p className="small muted">
               {baseline.name} → {current.name}. Positive delta means the fork is higher.
             </p>
+            {saveState !== "saved" && saveState !== "conflict" && (
+              <p id="compare-draft" className="banner" role="status">
+                The current branch has unsaved edits; this comparison includes the draft.
+              </p>
+            )}
             {!comparison.comparable && (
               <div id="compare-warning" className="banner" role="status">
                 <strong>No headline delta.</strong> {comparison.reasons.join(" ")}

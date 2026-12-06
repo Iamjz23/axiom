@@ -83,6 +83,7 @@ export interface CardData extends Record<string, unknown> {
   artifactIn?: string;
   artifactOut?: string;
   owner?: string;
+  failure?: string;
   activeSeconds?: number | null;
   setupSeconds?: number | null;
   batchSize?: number;
@@ -101,6 +102,7 @@ export interface CardData extends Record<string, unknown> {
   fixedWeeklyCents?: number | null;
   currency?: "CAD" | "USD";
   perspective?: string;
+  lossCondition?: string;
 
   // evidence
   quote?: string;
