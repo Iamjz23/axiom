@@ -1,0 +1,81 @@
+"""Command line: serve the local app, back up the database.
+
+`python -m axiom serve` is the only launcher. It adds `api/` to the import path
+itself so it works from the repository root once the package is installed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import shutil
+from datetime import datetime, timezone
+from pathlib import Path
+
+API_ROOT = Path(__file__).resolve().parents[1]
+
+
+def _serve(args: argparse.Namespace) -> int:
+    import uvicorn
+
+    if args.data_dir:
+        os.environ["AXIOM_DATA_DIR"] = str(Path(args.data_dir).expanduser().resolve())
+    if args.no_static:
+        os.environ["AXIOM_WEB_DIST"] = str(Path(args.data_dir or API_ROOT) / "__missing__")
+    uvicorn.run(
+        "axiom.main:create_app",
+        factory=True,
+        host=args.host,
+        port=args.port,
+        app_dir=str(API_ROOT),
+        log_level=args.log_level,
+        reload=args.reload,
+        reload_dirs=[str(API_ROOT)] if args.reload else None,
+    )
+    return 0
+
+
+def _backup(args: argparse.Namespace) -> int:
+    from .config import Settings
+    from .db import backup_database
+
+    settings = Settings.from_env()
+    if not settings.db_path.exists():
+        raise SystemExit(f"No database at {settings.db_path}")
+    destination = Path(args.to).expanduser().resolve()
+    if destination.suffix == ".db":
+        target = destination
+    else:
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        target = destination / f"axiom-{stamp}.db"
+    backup_database(settings.db_path, target)
+    print(target)
+    return 0
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="axiom", description="AXIOM v3 local service")
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    serve = sub.add_parser("serve", help="serve the API and the built client")
+    serve.add_argument("--host", default="127.0.0.1")
+    serve.add_argument("--port", type=int, default=8000)
+    serve.add_argument("--data-dir", default=None)
+    serve.add_argument("--no-static", action="store_true", help="API only, no web/dist mount")
+    serve.add_argument("--reload", action="store_true")
+    serve.add_argument("--log-level", default="info")
+    serve.set_defaults(handler=_serve)
+
+    backup = sub.add_parser("backup", help="copy the SQLite database with sqlite3.backup")
+    backup.add_argument("--to", default="data/backups", help="directory or .db file")
+    backup.set_defaults(handler=_backup)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    return int(args.handler(args))
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

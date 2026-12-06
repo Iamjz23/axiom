@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { projectGraph } from "../../src/domain/project";
+import { seedEdges, seedNodes } from "../../src/domain/seed";
+import { ROUTE_PRESETS } from "../../src/state/blueprint";
+
+function graph(route: "individual" | "pooled" = "individual") {
+  return seedNodes.map((node) =>
+    node.id === "print"
+      ? { ...node, data: { ...node.data, ...ROUTE_PRESETS[route] } }
+      : node,
+  );
+}
+
+function run(units: number, route: "individual" | "pooled" = "individual") {
+  return projectGraph(graph(route), seedEdges, units);
+}
+
+describe("graph projection into the reference engine", () => {
+  it("reproduces the six-order individual row", () => {
+    const { result, diagnostics } = run(6);
+    expect(diagnostics.filter((item) => item.severity === "error")).toEqual([]);
+    expect(result?.requested.status).toBe("pass");
+    expect(result?.feasible?.units).toBe(6);
+    expect(result?.feasible?.profitCents).toBe("7200");
+    expect(result?.requested.pools[0].usedTicks).toBe("43200000");
+  });
+
+  it("reproduces the six-order pooled row", () => {
+    const { result } = run(6, "pooled");
+    expect(result?.feasible?.units).toBe(6);
+    expect(result?.feasible?.profitCents).toBe("4200");
+    expect(result?.requested.pools[0].usedTicks).toBe("38400000");
+  });
+
+  it("blocks ten individual orders at eight but serves ten pooled", () => {
+    const individual = run(10);
+    expect(individual.result?.requested.status).toBe("blocked");
+    expect(individual.result?.feasible?.units).toBe(8);
+    expect(individual.result?.feasible?.profitCents).toBe("9600");
+
+    const pooled = run(10, "pooled");
+    expect(pooled.result?.requested.status).toBe("pass");
+    expect(pooled.result?.feasible?.units).toBe(10);
+    expect(pooled.result?.feasible?.profitCents).toBe("12600");
+  });
+
+  it("lets an actor-label-only change alter zero dollars", () => {
+    const before = run(10).result?.feasible?.profitCents;
+    const relabelled = graph().map((node) =>
+      node.id === "print"
+        ? { ...node, data: { ...node.data, actor: "A different label" } }
+        : node,
+    );
+    const after = projectGraph(relabelled, seedEdges, 10).result?.feasible?.profitCents;
+    expect(after).toBe(before);
+  });
+
+  it("suppresses money but keeps throughput when price is unknown", () => {
+    const nodes = graph("pooled").map((node) =>
+      node.id === "demand"
+        ? { ...node, data: { ...node.data, unitPriceCents: null } }
+        : node,
+    );
+    const { result } = projectGraph(nodes, seedEdges, 10);
+    expect(result?.feasible?.units).toBe(10);
+    expect(result?.feasible?.profitCents).toBeNull();
+  });
+
+  it("returns a topology diagnostic for a disconnected process, never a number", () => {
+    const nodes = [
+      ...graph(),
+      {
+        id: "orphan",
+        type: "card" as const,
+        position: { x: 0, y: 0 },
+        data: {
+          family: "process" as const,
+          title: "Orphan step",
+          resourceId: "operator",
+          batchSize: 1,
+          activeSeconds: 60,
+          setupSeconds: 0,
+        },
+      },
+    ];
+    const projection = projectGraph(nodes, seedEdges, 10);
+    expect(projection.result).toBeNull();
+    expect(projection.diagnostics[0].code).toBe("topology");
+  });
+
+  it("refuses a process whose pool has no capacity card", () => {
+    const nodes = graph().map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, resourceId: "ghost" } } : node,
+    );
+    const projection = projectGraph(nodes, seedEdges, 10);
+    expect(projection.result).toBeNull();
+    expect(projection.diagnostics.some((item) => item.code === "unassigned_pool")).toBe(true);
+  });
+});

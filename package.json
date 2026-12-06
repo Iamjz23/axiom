@@ -1,16 +1,21 @@
 {
   "name": "axiom",
   "private": true,
-  "version": "0.1.0",
+  "version": "3.0.0",
+  "description": "AXIOM v3 — a personal, local, evidence-backed decision notebook",
   "packageManager": "pnpm@12.15.0",
   "engines": {
-    "node": ">=22"
+    "node": ">=24"
   },
   "scripts": {
     "dev": "pnpm --filter web dev",
     "build": "pnpm --filter web build",
     "test": "pnpm --filter web test",
-    "typecheck": "pnpm --filter web typecheck"
+    "typecheck": "pnpm --filter web typecheck",
+    "engine": "node --test web/tests/engine/simulate.test.mjs web/tests/engine/quote-desk.test.mjs",
+    "api:test": "uv run --project api python -m pytest api/tests",
+    "e2e": "playwright test",
+    "gate": "bash infra/ci/verify.sh"
   },
   "devDependencies": {
     "@playwright/test": "^1.57.0"

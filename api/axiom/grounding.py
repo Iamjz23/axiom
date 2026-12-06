@@ -1,0 +1,58 @@
+"""Literal quote matching for an AXIOM source snapshot. Python 3.11+, standard library."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from hashlib import sha256
+
+
+def locate_quote(text: str, start: int, end: int, quote: str):
+    if not (0 <= start < end <= len(text)):
+        return "missing", None
+    if len(quote.strip()) < 8 or len(quote) > 240:
+        return "missing", None
+    section = text[start:end]
+    first = section.find(quote)
+    if first < 0:
+        return "missing", None
+    if section.find(quote, first + 1) >= 0:
+        return "ambiguous", None
+    left = start + first
+    return "matched", (left, left + len(quote))
+
+
+@dataclass(frozen=True)
+class Excerpt:
+    """Local, immutable full source text and the only range sent for this excerpt."""
+
+    text: str
+    start: int
+    end: int
+
+
+@dataclass(frozen=True)
+class QuoteAnchor:
+    """Absolute Python code-point offsets. The end offset is exclusive."""
+
+    source_version_id: str
+    source_hash: str
+    start: int
+    end: int
+    literal_quote: str
+
+
+def verify_candidate(
+    permitted: Mapping[tuple[str, str], Excerpt],
+    source_version_id: str,
+    excerpt_id: str,
+    quote: str,
+) -> tuple[str, QuoteAnchor | None]:
+    """Build permitted from this request's authorized (source version, excerpt) pairs."""
+    excerpt = permitted.get((source_version_id, excerpt_id))
+    if excerpt is None:
+        return "invalid_reference", None
+    status, span = locate_quote(excerpt.text, excerpt.start, excerpt.end, quote)
+    if span is None:
+        return status, None
+    start, end = span
+    source_hash = sha256(excerpt.text.encode("utf-8")).hexdigest()
+    return "matched", QuoteAnchor(source_version_id, source_hash, start, end, quote)

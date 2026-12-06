@@ -11,10 +11,16 @@ __pycache__/
 coverage/
 playwright-report/
 test-results/
+.e2e-data/
 .env
 .env.local
-# Local runtime state for the pinned PostgreSQL instance
-.local/
 *.log
-# Agent tooling state (verify manifest); the build must not depend on it
+# Local runtime database — never committed
+data/*.db
+data/*.db-*
+# Agent tooling state; the build must not depend on it
 .hermes/
+.local/
+# Temporary v2→v3 salvage (removed once the switch commit is made)
+.v3-reference/
+.v3-salvage/

@@ -1,5 +1,7 @@
 packages:
-  - "apps/*"
-  - "packages/*"
+  - "web"
+
+# esbuild is Vite's compiler; its install script is the only build script this
+# workspace needs. Approving it here keeps `pnpm install` non-interactive.
 allowBuilds:
   esbuild: true

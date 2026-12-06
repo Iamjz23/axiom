@@ -1,0 +1,74 @@
+/* The printable card is the product's second output: one page, Letter or A4. */
+
+.print-sheet { display: none; }
+
+@media print {
+  @page { margin: 14mm; }
+
+  html, body {
+    background: #fff;
+    color: #111;
+    font-size: 10.5pt;
+  }
+
+  .app-shell { display: none !important; }
+
+  .print-sheet {
+    display: block;
+    width: 100%;
+    max-width: 7.3in;
+    margin: 0 auto;
+    color: #111;
+    font-family: var(--sans);
+  }
+
+  .print-sheet header {
+    border-bottom: 2px solid #111;
+    padding-bottom: 6pt;
+    margin-bottom: 10pt;
+  }
+
+  .print-sheet .print-kicker {
+    font-size: 7.5pt;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin: 0 0 4pt;
+    color: #444;
+  }
+
+  .print-sheet h1 {
+    font-family: var(--serif);
+    font-size: 19pt;
+    line-height: 1.15;
+    margin: 0 0 3pt;
+  }
+
+  .print-sheet .print-meta {
+    font-size: 8pt;
+    color: #555;
+    margin: 0;
+  }
+
+  .print-sheet section {
+    break-inside: avoid;
+    margin: 0 0 8pt;
+  }
+
+  .print-sheet h2 {
+    font-family: var(--sans);
+    font-size: 8pt;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin: 0 0 2pt;
+    color: #333;
+  }
+
+  .print-sheet p {
+    font-size: 9.6pt;
+    line-height: 1.35;
+    margin: 0;
+    max-width: none;
+  }
+
+  .print-sheet a { color: inherit; text-decoration: none; }
+}

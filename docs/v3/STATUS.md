@@ -1,12 +1,13 @@
 # AXIOM v3 — status
 
-**Updated:** 2026-12-05 (phase 0)
+**Updated:** 2026-12-05 (phase 1)
 **Branch:** `v3` (v2 preserved at tag `v2-final`, commit `740c744`)
 **Spec:** `docs/v3/AXIOM-v3-Handbook.md` · **Map:** `MIGRATION_MAP.md` · **Work:** `BACKLOG.md`
 
 ## Now
 
-Phase 0 — map and environment proof. No product code written yet.
+Phase 1 closed — **M1 · First usable case (T01–T03)**. The v2 tree is removed from the
+working branch; its history is at `v2-final`. Next: T04, the interactive board.
 
 ## Environment (measured, not assumed)
 
@@ -14,29 +15,33 @@ Phase 0 — map and environment proof. No product code written yet.
 |---|---|---|
 | Node | 24.15.0 | Node 24 |
 | pnpm | 12.15.0 (via corepack; not on PATH) | — |
-| Python (project venv) | 3.12.14 | 3.11+ |
+| Python (api/.venv) | 3.12.14 | 3.11+ |
 | SQLite | 3.53.1 | 3.38+ |
 | FastAPI / Pydantic / uvicorn / httpx | 0.121.2 / 2.12.4 / 0.42.0 / 0.28.1 | FastAPI, Pydantic 2 |
-| Playwright | 1.57 | — |
+| Playwright / Chromium | 1.57 / installed | one desktop browser |
 
-## Reference kit proof (extracted from the handbook appendix)
+## Gate results (measured)
 
-| Suite | Result |
+`bash infra/ci/verify.sh` prints **CI OK** from a clean run:
+
+| Stage | Result |
 |---|---|
-| `node --test simulator/simulate.test.mjs simulator/quote-desk.test.mjs` | **17 passed, 0 failed** |
-| `python -m unittest discover -s evidence` | **9 passed** |
-| `python -m unittest discover -s storage` | **7 passed** |
-| `node simulator/bench.mjs` | p50 **0.057 ms**, p95 **0.117 ms**, p99 **0.199 ms**, 1,000 edits |
+| Node reference engine (`simulate` + quote desk) | **17 passed, 0 failed** |
+| Python (`storage` 7 + `grounding` 9 + routes 3) | **19 passed**, 21 subtests passed |
+| Web typecheck | clean |
+| Web unit (projection, state, format) | **15 passed** |
+| Web build | 68 modules, `web/dist` produced |
+| Browser journey + print proof | **1 passed** (6→10, both routes, predict, print) |
 
-Those 33 tests are the seed of the v3 gate. They ran from the extracted listings, not from a
-retyped copy.
+Reference benchmark on this laptop: Node 24.15.0, p50 **0.057 ms**, p95 **0.117 ms**,
+p99 **0.199 ms** for two branches × 30 steps × 1,000 edits.
 
 ## Tickets
 
 | Milestone | Tickets | State |
 |---|---|---|
-| M1 First usable case | T01–T03 | not started |
-| M2 Editable simulator | T04–T05 | not started |
+| M1 First usable case | T01–T03 | **closed** |
+| M2 Editable simulator | T04–T05 | next |
 | M3 Durable evidence | T06–T07 | not started |
 | M4 Practice and proposal | T08–T10 | not started |
 | M5 Manual edition | T11–T12 | not started |
@@ -45,15 +50,25 @@ retyped copy.
 | M8 Personal release | T18–T19 | not started |
 | M9 First real day | T20–T21 | **human-gated** |
 
+## What exists
+
+- `web/` — React 19 + Vite 7 + React Flow 12 + Zustand; the six-card seed, typed handles,
+  inspector, route toggle, slider, masked prediction, score bar, print sheet.
+- `web/src/engine/` — the handbook's `simulate.mjs`, fixtures, declarations, quote desk.
+- `api/axiom/` — FastAPI factory, config, SQLite connection/backup, the handbook schema,
+  exact quote grounding.
+- `api/tests/` — the handbook's storage and grounding suites in their final paths, plus routes.
+- `tests/e2e/acceptance.spec.ts` — the T01–T03 journey.
+- `infra/ci/verify.sh` — self-starts its own server on 8011 with a throwaway data directory.
+
 ## Known limitations at this point
 
-- v2 backend, web, contracts, tests and evals are present in the working tree but marked for
-  removal in phase 1; they are not part of the v3 gate.
-- No hosted model has ever run here. `FixtureProvider` will be the default; live mode stays
-  unexercised unless a key is supplied.
+- Nothing is persisted yet: the seed is in memory and the guard still speaks of a future save.
+- The board has no editing or connection validation yet (T04–T05).
+- No hosted model has ever run here; `mode` is `fixture`.
 - M9 (T20–T21) needs a real posting and a human answer. It cannot be closed by the agent.
 
 ## Next action
 
-Phase 1, T01: scaffold `web/` + `api/` at the root, move the reference engine into place, and
-prove the 33 tests from their final paths before deleting the v2 tree.
+T04: stable custom cards, typed handles, selection/inspector, add/delete, focus neighbors,
+keyboard connect form, and an explained rejection for a mismatched connection.

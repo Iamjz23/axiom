@@ -1,0 +1,57 @@
+export type Status = 'pass' | 'blocked' | 'unknown';
+export type Currency = 'CAD' | 'USD';
+export interface ProcessStep {
+  id: string;
+  resourceId: string;
+  activeSeconds: number | null;
+  setupSeconds: number | null;
+  batchSize: number;
+  reworkBps: number | null;
+  rateCentsPerHour: number | null;
+  unitCents: number | null;
+  repeatCents: number | null;
+  setupCents: number | null;
+}
+export interface Scenario {
+  currency: Currency;
+  requestedUnits: number;
+  unitPriceCents: number | null;
+  fixedWeeklyCents: number | null;
+  resources: { id: string; availableSeconds: number | null }[];
+  gates: { id: string; state: 'pass' | 'fail' | 'unknown' }[];
+  steps: ProcessStep[];
+}
+export interface PoolLoad {
+  id: string;
+  state: Status;
+  availableSeconds: number | null;
+  usedTicks: string | null;
+  minimumTicks: string;
+}
+export interface ResultRow {
+  units: number;
+  status: Status;
+  pools: PoolLoad[];
+  failedGates: string[];
+  unknownGates: string[];
+  revenueCents: string | null;
+  costCents: string | null;
+  profitCents: string | null;
+  unitCostCents: string | null;
+  coversCosts: boolean | null;
+}
+export const ENGINE_VERSION: string;
+export function simulate(s: Scenario): {
+  engineVersion: string;
+  currency: Currency;
+  requested: ResultRow;
+  feasible: ResultRow | null;
+};
+export function firstBreakEven(s: Scenario, limit?: number):
+  { state: 'found'; units: number } | { state: 'none_in_range' | 'unknown'; units: null };
+export function compileSerialPath(
+  nodes: { id: string; kind: string }[],
+  edges: {
+    source: string; target: string; relation: string; sourceHandle?: string; targetHandle?: string;
+  }[]
+): string[];

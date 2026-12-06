@@ -1,0 +1,60 @@
+import type { Edge, Node } from "@xyflow/react";
+
+export type Family = "demand" | "process" | "constraint" | "economics" | "evidence" | "action";
+export type GateState = "pass" | "fail" | "unknown";
+export type Relation = "flows_to" | "uses_resource" | "attaches_evidence" | "targets";
+
+export type Gate = { id: string; state: GateState };
+
+/**
+ * One card's editable content. Numeric fields are nullable on purpose: an
+ * unknown input is saved as null and only suppresses the conclusion that needs
+ * it. An evidenced zero stays zero.
+ */
+export interface CardData extends Record<string, unknown> {
+  family: Family;
+  title: string;
+  subtitle?: string;
+
+  // demand
+  requestedUnits?: number;
+  unitPriceCents?: number | null;
+
+  // process
+  actor?: string;
+  tag?: string;
+  artifactIn?: string;
+  artifactOut?: string;
+  owner?: string;
+  activeSeconds?: number | null;
+  setupSeconds?: number | null;
+  batchSize?: number;
+  reworkBps?: number | null;
+  rateCentsPerHour?: number | null;
+  unitCents?: number | null;
+  repeatCents?: number | null;
+  setupCents?: number | null;
+  resourceId?: string;
+
+  // constraint
+  resourceLabel?: string;
+  availableSeconds?: number | null;
+
+  // economics
+  fixedWeeklyCents?: number | null;
+  currency?: "CAD" | "USD";
+
+  // evidence
+  quote?: string;
+  sourceTitle?: string;
+  review?: "assumed" | "supported" | "contradicted" | "unresolved";
+
+  // action
+  verb?: string;
+  detail?: string;
+
+  gates?: Gate[];
+}
+
+export type BoardNode = Node<CardData, "card">;
+export type BoardEdge = Edge & { relation: Relation };

@@ -17,9 +17,9 @@ and any launch recommendation.
 
 | ID | M | h | Ticket | Done when (short) | Status |
 |---|---|---:|---|---|---|
-| T01 | M1 | 1.0 | Thin shell | hard refresh serves app + version from one origin; README works from a new shell | todo |
-| T02 | M1 | 1.5 | Wire reference economics | 6- and 10-order rows match worked example in browser and Node | todo |
-| T03 | M1 | 2.5 | First practice loop | try 6→10, explain block, print page with assumption + question | todo |
+| T01 | M1 | 1.0 | Thin shell | hard refresh serves app + version from one origin; README works from a new shell | **done** |
+| T02 | M1 | 1.5 | Wire reference economics | 6- and 10-order rows match worked example in browser and Node | **done** |
+| T03 | M1 | 2.5 | First practice loop | try 6→10, explain block, print page with assumption + question | **done** |
 | T04 | M2 | 2.5 | Interactive board | wire intake between trigger and print; mismatched connection explained | todo |
 | T05 | M2 | 2.5 | Compile operating slice | actor-only swap changes 0 dollars; review consumes capacity; disconnected process cannot sell | todo |
 | T06 | M3 | 2.5 | SQLite CRUD + save ordering | refresh restores settings/positions; stale tab 409; failed save keeps draft | todo |

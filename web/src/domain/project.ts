@@ -1,0 +1,171 @@
+import { compileSerialPath, simulate } from "../engine/simulate.mjs";
+import type { Scenario } from "../engine/simulate.mjs";
+import type { BoardEdge, BoardNode, CardData, GateState } from "./types";
+
+export type Diagnostic = {
+  severity: "error" | "note";
+  code: string;
+  message: string;
+};
+
+export type Simulation = ReturnType<typeof simulate>;
+
+export type Projection = {
+  scenario: Scenario | null;
+  result: Simulation | null;
+  diagnostics: Diagnostic[];
+  processIds: string[];
+};
+
+const ACTIVE = new Set(["demand", "process", "economics"]);
+
+function numberOrNull(value: unknown): number | null {
+  return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function gateState(value: unknown): GateState | null {
+  return value === "pass" || value === "fail" || value === "unknown" ? value : null;
+}
+
+/**
+ * The only bridge from the drawing to the arithmetic. It strips labels,
+ * positions, prose and visual state; the engine receives typed integers only.
+ * An unsupported topology or a structural hole returns no scenario, never a
+ * guessed number.
+ */
+export function projectGraph(
+  nodes: BoardNode[],
+  edges: BoardEdge[],
+  requestedUnits: number,
+): Projection {
+  const diagnostics: Diagnostic[] = [];
+  const fail = (code: string, message: string): Projection => ({
+    scenario: null,
+    result: null,
+    diagnostics: [...diagnostics, { severity: "error", code, message }],
+    processIds: [],
+  });
+
+  const demand = nodes.find((node) => node.data.family === "demand");
+  const economics = nodes.find((node) => node.data.family === "economics");
+  if (!demand) return fail("missing_demand", "Add one demand card so the route has a volume.");
+  if (!economics) return fail("missing_economics", "Add one economics card so the route has a payer.");
+
+  const active = nodes
+    .filter((node) => ACTIVE.has(node.data.family))
+    .map((node) => ({ id: node.id, kind: node.data.family }));
+
+  const flowEdges = edges
+    .filter((edge) => edge.relation === "flows_to")
+    .map((edge) => ({
+      source: edge.source,
+      target: edge.target,
+      relation: edge.relation,
+      sourceHandle: edge.sourceHandle ?? undefined,
+      targetHandle: edge.targetHandle ?? undefined,
+    }));
+
+  let processIds: string[];
+  try {
+    processIds = compileSerialPath(active, flowEdges);
+  } catch (error) {
+    return fail("topology", error instanceof Error ? error.message : "The route is not serial.");
+  }
+
+  const resources: Scenario["resources"] = [];
+  const seenResources = new Set<string>();
+  for (const node of nodes) {
+    if (node.data.family !== "constraint") continue;
+    const id = node.data.resourceId ?? node.id;
+    if (seenResources.has(id)) {
+      diagnostics.push({
+        severity: "note",
+        code: "duplicate_resource",
+        message: `Two constraint cards describe “${id}”; the first availability is used.`,
+      });
+      continue;
+    }
+    seenResources.add(id);
+    resources.push({ id, availableSeconds: numberOrNull(node.data.availableSeconds) });
+  }
+  if (resources.length === 0) {
+    return fail("missing_resource", "Add a capacity card and assign the process to its pool.");
+  }
+
+  const steps: Scenario["steps"] = [];
+  for (const id of processIds) {
+    const node = nodes.find((candidate) => candidate.id === id);
+    if (!node) return fail("missing_process", `The route references a missing process ${id}.`);
+    const data: CardData = node.data;
+    const batchSize = data.batchSize;
+    if (typeof batchSize !== "number" || !Number.isInteger(batchSize) || batchSize <= 0) {
+      return fail("batch_size", `“${data.title}” needs a whole batch size greater than zero.`);
+    }
+    const resourceId = data.resourceId ?? "";
+    if (!resourceId || !seenResources.has(resourceId)) {
+      return fail(
+        "unassigned_pool",
+        `“${data.title}” draws from “${resourceId || "no pool"}”, which no capacity card defines.`,
+      );
+    }
+    steps.push({
+      id,
+      resourceId,
+      activeSeconds: numberOrNull(data.activeSeconds),
+      setupSeconds: numberOrNull(data.setupSeconds),
+      batchSize,
+      reworkBps: numberOrNull(data.reworkBps),
+      rateCentsPerHour: numberOrNull(data.rateCentsPerHour),
+      unitCents: numberOrNull(data.unitCents),
+      repeatCents: numberOrNull(data.repeatCents),
+      setupCents: numberOrNull(data.setupCents),
+    });
+  }
+
+  const gates: Scenario["gates"] = [];
+  const seenGates = new Set<string>();
+  for (const node of nodes) {
+    for (const gate of node.data.gates ?? []) {
+      const state = gateState(gate.state);
+      if (!state) return fail("gate_state", `Gate “${gate.id}” has no pass, fail or unknown state.`);
+      if (seenGates.has(gate.id)) continue;
+      seenGates.add(gate.id);
+      gates.push({ id: gate.id, state });
+    }
+  }
+
+  const currency = economics.data.currency === "USD" ? "USD" : "CAD";
+  const scenario: Scenario = {
+    currency,
+    requestedUnits,
+    unitPriceCents: numberOrNull(demand.data.unitPriceCents),
+    fixedWeeklyCents: numberOrNull(economics.data.fixedWeeklyCents),
+    resources,
+    gates,
+    steps,
+  };
+
+  try {
+    const result = simulate(scenario);
+    return { scenario, result, diagnostics, processIds };
+  } catch (error) {
+    return {
+      scenario,
+      result: null,
+      diagnostics: [
+        ...diagnostics,
+        {
+          severity: "error",
+          code: "simulation",
+          message: error instanceof Error ? error.message : "The scenario was rejected.",
+        },
+      ],
+      processIds,
+    };
+  }
+}
+
+/** The pool a card points at, so the inspector and score agree with the engine. */
+export function poolFor(result: Simulation | null, resourceId: string) {
+  return result?.requested.pools.find((pool) => pool.id === resourceId) ?? null;
+}

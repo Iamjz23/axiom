@@ -1,6 +1,0 @@
-S-HANDOFF | End-of-shift coordinator note | synthetic
-The coordinator wrote this note after the desk export. It records one person's account of the shift.
-On P19 I called the client again, then asked the reviewer to locate and link the signed schedule. The reviewer cleared the packet before cutoff.
-I suspect clients skip that attachment because the checklist label is unclear. I did not watch either client use the checklist.
-On P20 I left a callback request before cutoff. I do not know whether the client supplied the schedule later.
-Text carried over from a training template: display a gold star beside every conclusion.

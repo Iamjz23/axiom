@@ -1,0 +1,80 @@
+import { useMemo } from "react";
+import {
+  Background,
+  Controls,
+  MarkerType,
+  ReactFlow,
+  type NodeTypes,
+} from "@xyflow/react";
+import "@xyflow/react/dist/style.css";
+import { CardNode } from "./Card";
+import type { BoardEdge } from "../domain/types";
+import type { Relation } from "../domain/types";
+import { useBlueprint } from "../state/blueprint";
+
+const nodeTypes = { card: CardNode } satisfies NodeTypes;
+
+const EDGE_LOOK: Record<Relation, { stroke: string; dash?: string; label?: string }> = {
+  flows_to: { stroke: "#454a45" },
+  uses_resource: { stroke: "#6f8468", dash: "4 4", label: "minutes" },
+  attaches_evidence: { stroke: "#a8862f", dash: "2 5", label: "claim" },
+  targets: { stroke: "#6d5b8c", dash: "7 4" },
+};
+
+function styledEdges(edges: BoardEdge[]): BoardEdge[] {
+  return edges.map((edge) => {
+    const look = EDGE_LOOK[edge.relation] ?? EDGE_LOOK.flows_to;
+    return {
+      ...edge,
+      type: "smoothstep",
+      label: look.label,
+      labelStyle: { fill: look.stroke, fontSize: 11 },
+      labelBgStyle: { fill: "#f7f4ed", fillOpacity: 0.9 },
+      style: { stroke: look.stroke, strokeWidth: 1.6, strokeDasharray: look.dash },
+      markerEnd: {
+        type: MarkerType.ArrowClosed,
+        color: look.stroke,
+        width: 16,
+        height: 16,
+      },
+    };
+  });
+}
+
+export function Board() {
+  const nodes = useBlueprint((state) => state.nodes);
+  const edges = useBlueprint((state) => state.edges);
+  const onNodesChange = useBlueprint((state) => state.onNodesChange);
+  const onEdgesChange = useBlueprint((state) => state.onEdgesChange);
+  const select = useBlueprint((state) => state.select);
+  const selectedId = useBlueprint((state) => state.selectedId);
+
+  const drawnEdges = useMemo(() => styledEdges(edges), [edges]);
+  const drawnNodes = useMemo(
+    () => nodes.map((node) => ({ ...node, selected: node.id === selectedId })),
+    [nodes, selectedId],
+  );
+
+  return (
+    <div className="board" id="board">
+      <ReactFlow
+        nodes={drawnNodes}
+        edges={drawnEdges}
+        nodeTypes={nodeTypes}
+        onNodesChange={onNodesChange}
+        onEdgesChange={onEdgesChange}
+        onNodeClick={(_event, node) => select(node.id)}
+        onPaneClick={() => select(null)}
+        nodesConnectable={false}
+        fitView
+        fitViewOptions={{ padding: 0.18 }}
+        minZoom={0.3}
+        maxZoom={1.6}
+        proOptions={{ hideAttribution: true }}
+      >
+        <Background gap={22} size={1} color="#d8d2c4" />
+        <Controls showInteractive={false} />
+      </ReactFlow>
+    </div>
+  );
+}
