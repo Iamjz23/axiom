@@ -54,6 +54,8 @@ class CardDataIn(StrictModel):
 
     requestedUnits: int | None = Field(default=None, ge=0, le=10_000)
     unitPriceCents: int | None = Field(default=None, ge=0, le=10**12)
+    promisedDays: int | None = Field(default=None, ge=0, le=365)
+    buyerMaxDays: int | None = Field(default=None, ge=0, le=365)
 
     actor: str | None = Field(default=None, max_length=120)
     tag: str | None = Field(default=None, max_length=80)
@@ -75,6 +77,7 @@ class CardDataIn(StrictModel):
 
     fixedWeeklyCents: int | None = Field(default=None, ge=0, le=10**12)
     currency: Literal["CAD", "USD"] | None = None
+    perspective: str | None = Field(default=None, max_length=120)
 
     quote: str | None = Field(default=None, max_length=500)
     sourceTitle: str | None = Field(default=None, max_length=200)

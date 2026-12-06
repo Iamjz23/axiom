@@ -1,13 +1,14 @@
 # AXIOM v3 — status
 
-**Updated:** 2026-12-05 (phase 3)
+**Updated:** 2026-12-05 (phase 4)
 **Branch:** `v3` (v2 preserved at tag `v2-final`, commit `740c744`)
 **Spec:** `docs/v3/AXIOM-v3-Handbook.md` · **Map:** `MIGRATION_MAP.md` · **Work:** `BACKLOG.md`
 
 ## Now
 
-Phases 1–3 closed — **M1 · First usable case (T01–T03)**, **M2 · Editable simulator
-(T04–T05)** and **M3 · Durable evidence (T06–T07)**. Next: T08, fork and compare.
+Phases 1–4 closed — **M1 · First usable case**, **M2 · Editable simulator**, **M3 · Durable
+evidence** and **M4 · Practice and proposal (T08–T10)**. Next: T11, the unfamiliar-domain path
+and the opportunity list.
 
 ## Environment (measured, not assumed)
 
@@ -27,11 +28,11 @@ Phases 1–3 closed — **M1 · First usable case (T01–T03)**, **M2 · Editabl
 | Stage | Result |
 |---|---|
 | Node reference engine (`simulate` + quote desk) | **17 passed, 0 failed** |
-| Python (`storage` 7 + `grounding` 9 + routes 3 + persistence 6) | **25 passed**, 21 subtests passed |
+| Python (`storage` 7 + `grounding` 9 + routes 3 + persistence 7) | **26 passed**, 21 subtests passed |
 | Web typecheck | clean |
-| Web unit (projection, connections, focus, state, format) | **26 passed** |
-| Web build | 72 modules, `web/dist` produced |
-| Browser journeys + print proof | **5 passed** (practice loop, typed rewire, evidence/log, save/reload, failed save) |
+| Web unit (projection, connections, focus, state, format, compare, mastery, documents) | **38 passed** |
+| Web build | 80 modules, `web/dist` produced |
+| Browser journeys + print proof | **8 passed** (practice loop, typed rewire, drill, evidence/log, both exports, fork/deadline, save/reload, failed save) |
 
 Reference benchmark on this laptop: Node 24.15.0, p50 **0.057 ms**, p95 **0.117 ms**,
 p99 **0.199 ms** for two branches × 30 steps × 1,000 edits.
@@ -43,7 +44,8 @@ p99 **0.199 ms** for two branches × 30 steps × 1,000 edits.
 | M1 First usable case | T01–T03 | **closed** |
 | M2 Editable simulator | T04–T05 | **closed** |
 | M3 Durable evidence | T06–T07 | **closed** |
-| M4 Practice and proposal | T08–T10 | next |
+| M4 Practice and proposal | T08–T10 | **closed** |
+| M5 Manual edition | T11–T12 | next |
 | M3 Durable evidence | T06–T07 | not started |
 | M4 Practice and proposal | T08–T10 | not started |
 | M5 Manual edition | T11–T12 | not started |
@@ -58,27 +60,31 @@ p99 **0.199 ms** for two branches × 30 steps × 1,000 edits.
   inspector editing (actor, minutes, batch, money, gate, pool), typed connection validator,
   add/remove card, add/remove wire, one-hop focus, route toggle, slider, masked prediction,
   score bar, print sheet, save state/conflict banner, Source and Field Log drawers.
-- `web/src/api/client.ts` — the twelve-route wire client; `domain/snapshot.ts` is the only
-  graph serializer.
+- `web/src/api/client.ts` — the wire client; `domain/snapshot.ts` is the only graph serializer.
+- `web/src/domain/compare.ts` — one comparison contract; currency, cohort, perspective and
+  buyer deadline must match before a headline delta appears.
+- `web/src/domain/mastery.ts` — local keyed items; two distinct current unaided 2/2 attempts
+  across mechanism and transfer.
+- `web/src/domain/documents.ts` — both one-page selectors and their Markdown.
 - `api/axiom/` — FastAPI factory, config, SQLite connection/backup, the handbook schema,
-  strict graph validation, blueprint/branch/source/log store, quote anchoring, loopback and
-  mutation-origin guard.
-- `api/tests/` — the handbook's storage and grounding suites in their final paths, plus
-  route and persistence tests (revision CAS, fork independence, source hashes, log anchors).
-- `tests/e2e/` — five journeys: practice loop, typed rewire, evidence/log, save/reload and
-  stale tab, failed save and retry.
+  strict graph validation, blueprint/branch/source/log/drill store, quote anchoring, loopback
+  and mutation-origin guard.
+- `api/tests/` — storage, grounding, routes and persistence (CAS, fork independence, source
+  hashes, log/drill anchors).
+- `tests/e2e/` — eight journeys covering T01–T10.
 - `infra/ci/verify.sh` — self-starts its own server on 8011 with a throwaway data directory.
 
 ## Known limitations at this point
 
-- One blueprint at a time; the fork/compare UI and drill attempts are T08–T09.
-- The Field Log can write a value into the graph, but the preview is local and synchronous;
-  a log entry's own source is optional and not yet rendered beside its quote.
+- One blueprint at a time; the opportunity drawer, accounting seed and backup/restore
+  qualification are T11–T12.
+- Compare is a two-branch snapshot; low/base/high sensitivity scenarios are not yet a control.
+- The drill panel covers the capacity family; accountable handoff and missing-input families
+  are T16 work.
 - No hosted model has ever run here; `mode` is `fixture`.
 - M9 (T20–T21) needs a real posting and a human answer. It cannot be closed by the agent.
 
 ## Next action
 
-T08: fork a saved branch in one transaction, apply typed changes to the child, and compare
-served units, capacity, money, service time and open assumptions with a disabled headline
-delta when the scopes differ.
+T11: the accounting rescue seed, a neutral one-word template, the opportunity list ordered by
+eligibility, and the five local action templates labelled `Template`.

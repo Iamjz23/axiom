@@ -24,9 +24,9 @@ and any launch recommendation.
 | T05 | M2 | 2.5 | Compile operating slice | actor-only swap changes 0 dollars; review consumes capacity; disconnected process cannot sell | **done** |
 | T06 | M3 | 2.5 | SQLite CRUD + save ordering | refresh restores settings/positions; stale tab 409; failed save keeps draft | **done** |
 | T07 | M3 | 2.5 | Evidence + Field Log | retrieve source sentence; reject near-identical quote; status change keeps number | **done** |
-| T08 | M4 | 2.0 | Fork and compare | baseline reloads unchanged; 3-day deadline invalidates 5-day option | todo |
-| T09 | M4 | 1.5 | Practice and memory | two distinct unaided 2/2 across both phases; repeats/hints never grant mastery | todo |
-| T10 | M4 | 1.5 | Interview card + pilot | both render without API key, same contribution as board, one page each | todo |
+| T08 | M4 | 2.0 | Fork and compare | baseline reloads unchanged; 3-day deadline invalidates 5-day option | **done** |
+| T09 | M4 | 1.5 | Practice and memory | two distinct unaided 2/2 across both phases; repeats/hints never grant mastery | **done** |
+| T10 | M4 | 1.5 | Interview card + pilot | both render without API key, same contribution as board, one page each | **done** |
 | T11 | M5 | 2.5 | Unfamiliar domain + opportunities | trace accounting packet, two redesigns, park one, export card without invented margin | todo |
 | T12 | M5 | 2.5 | Qualify manual edition | full offline flow survives restart + backup/restore to fresh data folder | todo |
 | T13 | M6 | 3.0 | Five-action boundary | fixture works for new topic; over-budget cannot dispatch; malformed JSON → fallback, no writes | todo |

@@ -44,6 +44,29 @@ describe("graph projection into the reference engine", () => {
     expect(pooled.result?.feasible?.profitCents).toBe("12600");
   });
 
+  it("fails a five-day promise against a three-day buyer deadline", () => {
+    const nodes = graph("pooled").map((node) =>
+      node.id === "demand"
+        ? { ...node, data: { ...node.data, promisedDays: 5, buyerMaxDays: 3 } }
+        : node,
+    );
+    const { result } = projectGraph(nodes, seedEdges, 10);
+    expect(result?.requested.failedGates).toContain("delivery_window");
+    expect(result?.feasible?.units).toBe(0);
+  });
+
+  it("returns unknown when the deadline is not recorded", () => {
+    const nodes = graph().map((node) =>
+      node.id === "demand"
+        ? { ...node, data: { ...node.data, promisedDays: 2, buyerMaxDays: null } }
+        : node,
+    );
+    const { result } = projectGraph(nodes, seedEdges, 6);
+    expect(result?.requested.unknownGates).toContain("delivery_window");
+    expect(result?.requested.status).toBe("unknown");
+    expect(result?.feasible).toBeNull();
+  });
+
   it("lets an actor-label-only change alter zero dollars", () => {
     const before = run(10).result?.feasible?.profitCents;
     const relabelled = graph().map((node) =>

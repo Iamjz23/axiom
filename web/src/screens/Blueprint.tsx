@@ -1,11 +1,15 @@
-import { useEffect, useMemo, useState } from "react";
+﻿import { useEffect, useMemo, useState } from "react";
 import { Board } from "../canvas/Board";
 import { edgeLabel } from "../domain/connections";
+import { buildDocument, factsFrom, type DocumentKind, type DocumentView } from "../domain/documents";
 import { formatMinutes, formatMoney, statusLabel } from "../domain/format";
 import { projectGraph, type Projection } from "../domain/project";
 import type { BoardEdge, BoardNode, GateState, Relation } from "../domain/types";
 import { FieldLogDrawer } from "../panels/FieldLogDrawer";
 import { SourcesDrawer } from "../panels/SourcesDrawer";
+import { ComparePanel } from "../panels/ComparePanel";
+import { DrillPanel } from "../panels/DrillPanel";
+import { ExportPanel } from "../panels/ExportPanel";
 import { useBlueprint } from "../state/blueprint";
 import type { Route } from "../state/blueprint";
 
@@ -39,10 +43,15 @@ export function BlueprintScreen() {
   const connectError = useBlueprint((state) => state.connectError);
   const hydrated = useBlueprint((state) => state.hydrated);
   const blueprintId = useBlueprint((state) => state.blueprintId);
+  const branchId = useBlueprint((state) => state.branchId);
+  const branches = useBlueprint((state) => state.branches);
+  const branchName = useBlueprint((state) => state.branchName);
   const saveState = useBlueprint((state) => state.saveState);
   const saveError = useBlueprint((state) => state.saveError);
   const hydrate = useBlueprint((state) => state.hydrate);
   const startSeed = useBlueprint((state) => state.startSeed);
+  const switchBranch = useBlueprint((state) => state.switchBranch);
+  const forkCurrent = useBlueprint((state) => state.forkCurrent);
   const retrySave = useBlueprint((state) => state.retrySave);
   const reloadSaved = useBlueprint((state) => state.reloadSaved);
   const setRequestedUnits = useBlueprint((state) => state.setRequestedUnits);
@@ -58,6 +67,12 @@ export function BlueprintScreen() {
   const [targetId, setTargetId] = useState("print");
   const [relation, setRelation] = useState<Relation>("flows_to");
   const [drawer, setDrawer] = useState<"sources" | "fieldlog" | null>(null);
+  const [forkName, setForkName] = useState("");
+  const [compareOpen, setCompareOpen] = useState(false);
+  const [drillOpen, setDrillOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [docKind, setDocKind] = useState<DocumentKind>("interview");
+  const [feeCents, setFeeCents] = useState<number | null>(null);
 
   useEffect(() => {
     void hydrate();
@@ -82,8 +97,18 @@ export function BlueprintScreen() {
     () => projectGraph(nodes, edges, requestedUnits),
     [nodes, edges, requestedUnits],
   );
+  const demand = nodes.find((node) => node.data.family === "demand");
   const selected = nodes.find((node) => node.id === selectedId) ?? null;
   const masked = predictOpen && prediction === null;
+  const documentFacts = factsFrom({
+    title,
+    route,
+    requestedUnits,
+    nodes,
+    projection,
+    feeCents,
+  });
+  const documentView = buildDocument(docKind, documentFacts);
 
   const addStep = () => {
     const id = addProcess();
@@ -113,11 +138,17 @@ export function BlueprintScreen() {
             <span id="save-state" className={`chip chip--save-${saveState}`}>
               {SAVE_LABEL[saveState]}
             </span>
+            <button id="open-export" type="button" className="button button--quiet" onClick={() => setExportOpen(true)}>
+              Export
+            </button>
             <button id="open-sources" type="button" className="button button--quiet" onClick={() => setDrawer("sources")}>
               Sources
             </button>
             <button id="open-fieldlog" type="button" className="button button--quiet" onClick={() => setDrawer("fieldlog")}>
               Field log
+            </button>
+            <button id="open-drill" type="button" className="button button--quiet" onClick={() => setDrillOpen(true)}>
+              Drill
             </button>
             <button id="new-seed" type="button" className="button button--quiet" onClick={() => void startSeed()}>
               New seed
@@ -146,6 +177,57 @@ export function BlueprintScreen() {
                 Retry
               </button>
             )}
+          </div>
+        )}
+
+        {blueprintId && (
+          <div className="branchbar">
+            <label htmlFor="branch-select">Branch</label>
+            <select
+              id="branch-select"
+              value={branchId ?? ""}
+              onChange={(event) => void switchBranch(event.target.value)}
+            >
+              {branches.map((branch) => (
+                <option key={branch.id} value={branch.id}>
+                  {branch.name}
+                  {branch.parent_id ? " · fork" : " · baseline"}
+                </option>
+              ))}
+            </select>
+            <input
+              id="fork-name"
+              type="text"
+              placeholder="Fork name"
+              value={forkName}
+              onChange={(event) => setForkName(event.target.value)}
+            />
+            <button
+              id="fork-button"
+              type="button"
+              className="button button--quiet"
+              onClick={async () => {
+                const name = forkName.trim() || `Fork ${branches.length}`;
+                const created = await forkCurrent(name);
+                if (created) setForkName("");
+              }}
+            >
+              Fork
+            </button>
+            <button
+              id="compare-button"
+              type="button"
+              className="button button--quiet"
+              onClick={() => setCompareOpen(true)}
+            >
+              Compare
+            </button>
+            <span className="small muted">
+              {branchName}
+              {branches.find((branch) => branch.id === branchId)?.parent_id
+                ? " · child of baseline"
+                : " · baseline"}
+            </span>
           </div>
         )}
 
@@ -369,6 +451,8 @@ export function BlueprintScreen() {
           route={route}
           requestedUnits={requestedUnits}
           masked={masked}
+          promisedDays={demand?.data.promisedDays ?? null}
+          buyerMaxDays={demand?.data.buyerMaxDays ?? null}
         />
 
         {!hydrated && (
@@ -395,13 +479,20 @@ export function BlueprintScreen() {
 
       {drawer === "sources" && <SourcesDrawer onClose={() => setDrawer(null)} />}
       {drawer === "fieldlog" && <FieldLogDrawer onClose={() => setDrawer(null)} />}
+      {compareOpen && <ComparePanel onClose={() => setCompareOpen(false)} />}
+      {drillOpen && <DrillPanel onClose={() => setDrillOpen(false)} />}
+      {exportOpen && (
+        <ExportPanel
+          kind={docKind}
+          onKind={setDocKind}
+          feeCents={feeCents}
+          onFee={setFeeCents}
+          doc={documentView}
+          onClose={() => setExportOpen(false)}
+        />
+      )}
 
-      <PrintSheet
-        projection={projection}
-        route={route}
-        requestedUnits={requestedUnits}
-        title={title}
-      />
+      <PrintSheet doc={documentView} />
     </>
   );
 }
@@ -523,6 +614,22 @@ function Inspector({
             suffix="CAD"
             step={0.5}
             onChange={(value) => update(node.id, { unitPriceCents: value })}
+          />
+          <NumberField
+            id="field-promised-days"
+            label="Service promise"
+            value={data.promisedDays}
+            scale={1}
+            suffix="days"
+            onChange={(value) => update(node.id, { promisedDays: value })}
+          />
+          <NumberField
+            id="field-buyer-max-days"
+            label="Buyer deadline"
+            value={data.buyerMaxDays}
+            scale={1}
+            suffix="days"
+            onChange={(value) => update(node.id, { buyerMaxDays: value })}
           />
           <p className="hint">Requested volume is the slider, not this card.</p>
         </>
@@ -701,11 +808,15 @@ function ScoreBar({
   route,
   requestedUnits,
   masked,
+  promisedDays,
+  buyerMaxDays,
 }: {
   projection: Projection;
   route: Route;
   requestedUnits: number;
   masked: boolean;
+  promisedDays: number | null;
+  buyerMaxDays: number | null;
 }) {
   const result = projection.result;
   if (!result) {
@@ -730,8 +841,10 @@ function ScoreBar({
     : "unknown";
   const usedMinutes = formatMinutes(pool?.usedTicks);
   const feasible = result.feasible;
-  const explanation =
-    result.requested.status === "blocked"
+  const gateFailed = result.requested.failedGates.includes("delivery_window");
+  const explanation = gateFailed
+    ? `The ${promisedDays ?? "?"}-day promise misses the buyer's ${buyerMaxDays ?? "?"}-day deadline; the engine serves 0.`
+    : result.requested.status === "blocked"
       ? `At ${requestedUnits} orders this route asks for ${usedMinutes} minutes against ${availableMinutes}; the engine serves ${feasible?.units ?? 0}.`
       : result.requested.status === "unknown"
         ? "A gate or time input is unknown; no feasible quantity is guessed."
@@ -772,87 +885,24 @@ function ScoreBar({
   );
 }
 
-function PrintSheet({
-  projection,
-  route,
-  requestedUnits,
-  title,
-}: {
-  projection: Projection;
-  route: Route;
-  requestedUnits: number;
-  title: string;
-}) {
-  const result = projection.result;
-  const pool = result?.requested.pools.find((candidate) => candidate.id === "operator");
-  const feasible = result?.feasible ?? null;
-  const used = formatMinutes(pool?.usedTicks);
-  const available = pool?.availableSeconds
-    ? formatMinutes(pool.availableSeconds * 10_000)
-    : "unknown";
-  const status = result ? statusLabel(result.requested.status) : "not computed";
-  const contribution = formatMoney(feasible?.profitCents ?? null, result?.currency ?? "CAD");
-  const today = new Date().toLocaleDateString("en-CA", {
-    year: "numeric",
-    month: "long",
-    day: "numeric",
-  });
 
+function PrintSheet({ doc }: { doc: DocumentView }) {
   return (
-    <article className="print-sheet" id="print-sheet" aria-label="Printable interview card">
+    <article className="print-sheet" id="print-sheet" aria-label="Printable document">
       <header>
-        <p className="print-kicker">AXIOM · interview card · independent practice case</p>
-        <h1>{title}</h1>
-        <p className="print-meta">{today} · synthetic weekly shop contribution before unmodeled overhead</p>
+        <p className="print-kicker">
+          AXIOM · {doc.kind === "pilot" ? "pilot proposal" : "interview card"}
+        </p>
+        <h1>{doc.title}</h1>
+        <p className="print-meta">{doc.subtitle}</p>
       </header>
-
-      <section>
-        <h2>Decision</h2>
-        <p>
-          Can the shop quote {requestedUnits} compatible shelf-label orders this week at CAD 48
-          each, on the {route} route, without promising a date it cannot keep?
-        </p>
-      </section>
-
-      <section>
-        <h2>What the week asks for</h2>
-        <p>
-          {requestedUnits} requested · {used} of {available} operator minutes ·{" "}
-          <strong>{status}</strong>.
-        </p>
-      </section>
-
-      <section>
-        <h2>What is feasible</h2>
-        <p>
-          <strong>{feasible ? `${feasible.units} served` : "unknown"}</strong> · {contribution} modeled
-          contribution · {formatMinutes(feasible?.pools[0]?.usedTicks)} operator minutes.
-        </p>
-      </section>
-
-      <section>
-        <h2>Assumption and source</h2>
-        <p>
-          100 spare operator minutes; CAD 45/hour; materials per the training fixture. All inputs
-          are synthetic. A source saying approval is required does not establish paid volume.
-        </p>
-      </section>
-
-      <section>
-        <h2>Question for the operator</h2>
-        <p>
-          How many paid, compatible orders can wait for the pooled cutoff — and would the buyer
-          accept delivery up to five business days out?
-        </p>
-      </section>
-
-      <section>
-        <h2>Gap to resolve before quoting</h2>
-        <p>
-          Paid volume, the buyer&apos;s deadline and the real exception rate are unmeasured here.
-          Record one recent order and one refusal before comparing this model with the shop.
-        </p>
-      </section>
+      {doc.sections.map((section) => (
+        <section key={section.heading}>
+          <h2>{section.heading}</h2>
+          <p>{section.body}</p>
+        </section>
+      ))}
     </article>
   );
 }
+

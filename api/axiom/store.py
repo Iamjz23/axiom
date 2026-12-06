@@ -418,6 +418,86 @@ def list_field_logs(db: Database, branch_id: str) -> dict:
     return {"items": [_log(row) for row in rows]}
 
 
+def _drill(row) -> dict:
+    return {
+        "id": row["id"],
+        "branch_id": row["branch_id"],
+        "branch_rev": row["branch_rev"],
+        "node_id": row["node_id"],
+        "source_id": row["source_id"],
+        "phase": row["phase"],
+        "family": row["family"],
+        "variant_id": row["variant_id"],
+        "input_fingerprint": row["input_fingerprint"],
+        "answers": json.loads(row["answers_json"]),
+        "score": row["score"],
+        "assisted": bool(row["assisted"]),
+        "created_at": row["created_at"],
+    }
+
+
+def add_drill_attempt(db: Database, branch_id: str, payload: dict) -> dict:
+    with db.write() as connection:
+        branch = connection.execute(
+            "SELECT blueprint_id,rev FROM branches WHERE id=?", (branch_id,)
+        ).fetchone()
+        if branch is None:
+            raise ApiProblem(404, "not_found", "That branch does not exist.")
+        revision = payload["base_rev"]
+        if revision != branch["rev"]:
+            raise ApiProblem(
+                409,
+                "revision_conflict",
+                f"The branch is at revision {branch['rev']}, not {revision}.",
+            )
+        attempt_id = payload.get("id") or _new("drill")
+        try:
+            connection.execute(
+                """INSERT INTO drill_attempts(id,blueprint_id,branch_id,branch_rev,node_id,
+                                              source_id,phase,family,variant_id,input_fingerprint,
+                                              answers_json,score,assisted)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    attempt_id,
+                    branch["blueprint_id"],
+                    branch_id,
+                    revision,
+                    payload["node_id"],
+                    payload.get("source_id"),
+                    payload["phase"],
+                    payload["family"],
+                    payload["variant_id"],
+                    payload["input_fingerprint"],
+                    json.dumps(payload["answers"], ensure_ascii=False),
+                    payload["score"],
+                    1 if payload.get("assisted") else 0,
+                ),
+            )
+        except Exception as error:
+            text = str(error)
+            if "drill requires a current node" in text:
+                raise ApiProblem(
+                    422,
+                    "stale_anchor",
+                    "That card is not in the branch at this revision. Save the graph first.",
+                ) from error
+            if "FOREIGN KEY" in text:
+                raise ApiProblem(422, "invalid_reference", "The source or branch is not here.") from error
+            raise
+        row = connection.execute(
+            "SELECT * FROM drill_attempts WHERE id=?", (attempt_id,)
+        ).fetchone()
+    return _drill(row)
+
+
+def list_drill_attempts(db: Database, branch_id: str) -> dict:
+    with db.connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM drill_attempts WHERE branch_id=? ORDER BY rowid DESC", (branch_id,)
+        ).fetchall()
+    return {"items": [_drill(row) for row in rows]}
+
+
 def backup(db: Database, destination: str | Path) -> Path:
     from .db import backup_database
 

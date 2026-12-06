@@ -134,6 +134,25 @@ export function projectGraph(
     }
   }
 
+  // The service promise is a gate, not a cost: a five-day pooled route fails a
+  // three-day buyer deadline even when its contribution looks better.
+  const promisedDays = numberOrNull(demand.data.promisedDays);
+  const buyerMaxDays = numberOrNull(demand.data.buyerMaxDays);
+  if (
+    (promisedDays !== null || buyerMaxDays !== null) &&
+    !seenGates.has("delivery_window")
+  ) {
+    gates.push({
+      id: "delivery_window",
+      state:
+        promisedDays === null || buyerMaxDays === null
+          ? "unknown"
+          : promisedDays <= buyerMaxDays
+            ? "pass"
+            : "fail",
+    });
+  }
+
   const currency = economics.data.currency === "USD" ? "USD" : "CAD";
   const scenario: Scenario = {
     currency,

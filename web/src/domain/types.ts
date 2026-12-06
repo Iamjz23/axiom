@@ -19,6 +19,8 @@ export interface CardData extends Record<string, unknown> {
   // demand
   requestedUnits?: number;
   unitPriceCents?: number | null;
+  promisedDays?: number | null;
+  buyerMaxDays?: number | null;
 
   // process
   actor?: string;
@@ -43,6 +45,7 @@ export interface CardData extends Record<string, unknown> {
   // economics
   fixedWeeklyCents?: number | null;
   currency?: "CAD" | "USD";
+  perspective?: string;
 
   // evidence
   quote?: string;

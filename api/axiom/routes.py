@@ -78,6 +78,19 @@ class FieldLogIn(StrictModel):
     share_scope: Literal["private", "shareable"] = "private"
 
 
+class DrillIn(StrictModel):
+    base_rev: int = Field(ge=0)
+    node_id: str = Field(min_length=1, max_length=64)
+    source_id: str | None = Field(default=None, max_length=64)
+    phase: Literal["mechanism", "transfer"]
+    family: str = Field(min_length=1, max_length=64)
+    variant_id: str = Field(min_length=1, max_length=128)
+    input_fingerprint: str = Field(min_length=1, max_length=256)
+    answers: list[str | int] = Field(min_length=1, max_length=8)
+    score: int = Field(ge=0, le=2)
+    assisted: bool = False
+
+
 @router.get("/health")
 def health(request: Request) -> dict[str, Any]:
     settings = request.app.state.settings
@@ -204,3 +217,13 @@ def add_log(branch_id: str, payload: FieldLogIn, request: Request) -> dict:
         return store.add_field_log(_db(request), branch_id, payload.model_dump())
     except ApiProblem:
         raise
+
+
+@router.get("/branches/{branch_id}/drill-attempts")
+def list_drills(branch_id: str, request: Request) -> dict:
+    return store.list_drill_attempts(_db(request), branch_id)
+
+
+@router.post("/branches/{branch_id}/drill-attempts", status_code=201)
+def add_drill(branch_id: str, payload: DrillIn, request: Request) -> dict:
+    return store.add_drill_attempt(_db(request), branch_id, payload.model_dump())

@@ -23,6 +23,12 @@ export type Branch = {
   rev: number;
   graph: GraphPayload;
 };
+export type BranchMeta = { id: string; name: string; parent_id: string | null; rev: number };
+export type BlueprintDetail = {
+  blueprint: BlueprintSummary;
+  branches: BranchMeta[];
+  sources: SourceSummary[];
+};
 export type StatePayload = {
   blueprint: BlueprintSummary | null;
   branch: Branch | null;
@@ -54,6 +60,21 @@ export type LocateResult = {
   source_sha256: string;
   span?: { start: number; end: number };
   context: { prefix: string; match: string; suffix: string } | null;
+};
+export type DrillAttempt = {
+  id: string;
+  branch_id: string;
+  branch_rev: number;
+  node_id: string;
+  source_id: string | null;
+  phase: "mechanism" | "transfer";
+  family: string;
+  variant_id: string;
+  input_fingerprint: string;
+  answers: Array<string | number>;
+  score: number;
+  assisted: boolean;
+  created_at: string;
 };
 
 export class ApiError extends Error {
@@ -101,6 +122,9 @@ export const api = {
     }),
 
   readBranch: (branchId: string) => request<Branch>(`/api/branches/${branchId}`),
+
+  readBlueprint: (blueprintId: string) =>
+    request<BlueprintDetail>(`/api/blueprints/${blueprintId}`),
 
   saveBranch: (branchId: string, baseRev: number, graph: GraphPayload) =>
     request<{ id: string; rev: number }>(`/api/branches/${branchId}`, {
@@ -171,6 +195,29 @@ export const api = {
     },
   ) =>
     request<FieldLog>(`/api/branches/${branchId}/logs`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  listDrills: (branchId: string) =>
+    request<{ items: DrillAttempt[] }>(`/api/branches/${branchId}/drill-attempts`),
+
+  addDrill: (
+    branchId: string,
+    input: {
+      base_rev: number;
+      node_id: string;
+      source_id?: string | null;
+      phase: "mechanism" | "transfer";
+      family: string;
+      variant_id: string;
+      input_fingerprint: string;
+      answers: Array<string | number>;
+      score: number;
+      assisted: boolean;
+    },
+  ) =>
+    request<DrillAttempt>(`/api/branches/${branchId}/drill-attempts`, {
       method: "POST",
       body: JSON.stringify(input),
     }),

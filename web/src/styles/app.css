@@ -424,6 +424,92 @@
 .review-buttons button { font-size: 0.72rem; padding: 0.2rem 0.5rem; }
 .review-buttons button[aria-pressed="true"] { background: var(--ink); color: var(--paper); border-color: var(--ink); }
 
+/* ---- branches and comparison ------------------------------------------- */
+
+.branchbar {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.3rem 1.1rem;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper-deep);
+  font-size: 0.78rem;
+  flex-wrap: wrap;
+}
+
+.branchbar > label {
+  font-size: 0.64rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--graphite);
+}
+
+.branchbar select,
+.branchbar input {
+  font-size: 0.78rem;
+  padding: 0.2rem 0.4rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: #fffdf8;
+}
+
+.branchbar input { width: 150px; }
+
+.compare-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+  margin-top: 0.7rem;
+}
+
+.compare-table th,
+.compare-table td {
+  text-align: left;
+  padding: 0.35rem 0.4rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: top;
+}
+
+.compare-table thead th {
+  font-family: var(--sans);
+  font-size: 0.66rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--graphite);
+}
+
+.compare-table tbody th { font-weight: 500; color: var(--graphite-strong); }
+
+/* ---- drill and mastery -------------------------------------------------- */
+
+.drill-question {
+  font-family: var(--serif);
+  font-size: 1rem;
+  line-height: 1.4;
+  margin: 0.8rem 0 0.4rem;
+}
+
+.drill-result {
+  font-family: var(--mono);
+  font-size: 1.35rem;
+  margin: 0.6rem 0;
+}
+
+.mastery {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  border: 1px solid var(--line-strong);
+  padding: 0.6rem 0.7rem;
+  margin: 0.8rem 0;
+  font-size: 0.84rem;
+}
+
+.mastery--green { border-color: var(--good); background: #eef3ee; }
+.mastery--green strong { color: var(--good); }
+
+
+
 
 /* ---- cards -------------------------------------------------------------- */
 

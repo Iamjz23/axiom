@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { compareSides, sideOf } from "../../src/domain/compare";
+import { seedEdges, seedNodes } from "../../src/domain/seed";
+import type { BoardNode } from "../../src/domain/types";
+import { ROUTE_PRESETS } from "../../src/state/blueprint";
+
+function pooledNodes(promise = 5) {
+  return seedNodes.map((node) => {
+    if (node.id === "demand") return { ...node, data: { ...node.data, promisedDays: promise } };
+    if (node.id === "print") return { ...node, data: { ...node.data, ...ROUTE_PRESETS.pooled } };
+    return node;
+  });
+}
+
+function withDeadline(nodes: BoardNode[], days: number) {
+  return nodes.map((node) =>
+    node.id === "demand" ? { ...node, data: { ...node.data, buyerMaxDays: days } } : node,
+  );
+}
+
+describe("fork comparison", () => {
+  it("shows eight individual orders against a blocked five-day pool", () => {
+    const left = sideOf({
+      name: "Baseline",
+      nodes: withDeadline(seedNodes, 3),
+      edges: seedEdges,
+      requestedUnits: 10,
+    });
+    const right = sideOf({
+      name: "Pooled",
+      nodes: withDeadline(pooledNodes(5), 3),
+      edges: seedEdges,
+      requestedUnits: 10,
+    });
+    const result = compareSides(left, right);
+    expect(result.comparable).toBe(true);
+    const served = result.rows.find((row) => row.label === "Served units");
+    expect(served?.left).toBe("8");
+    expect(served?.right).toBe("0");
+    expect(served?.delta).toBe("-8");
+    const contribution = result.rows.find((row) => row.label === "Weekly contribution");
+    expect(contribution?.delta).toBe("-CAD 96");
+  });
+
+  it("refuses a headline delta when the cohort or deadline differs", () => {
+    const left = sideOf({
+      name: "Baseline",
+      nodes: seedNodes,
+      edges: seedEdges,
+      requestedUnits: 6,
+    });
+    const right = sideOf({
+      name: "Pooled",
+      nodes: pooledNodes(5),
+      edges: seedEdges,
+      requestedUnits: 10,
+    });
+    const result = compareSides(left, right);
+    expect(result.comparable).toBe(false);
+    expect(result.reasons.join(" ")).toContain("requested volumes differ");
+
+    const other = sideOf({
+      name: "Deadline",
+      nodes: seedNodes.map((node) =>
+        node.id === "demand" ? { ...node, data: { ...node.data, buyerMaxDays: 4 } } : node,
+      ),
+      edges: seedEdges,
+      requestedUnits: 6,
+    });
+    expect(compareSides(left, other).reasons.join(" ")).toContain("deadline differs");
+  });
+});

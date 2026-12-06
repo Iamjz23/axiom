@@ -5,7 +5,7 @@ import {
   type EdgeChange,
   type NodeChange,
 } from "@xyflow/react";
-import { api, ApiError, type FieldLog, type SourceSummary } from "../api/client";
+import { api, ApiError, type BranchMeta, type DrillAttempt, type FieldLog, type SourceSummary } from "../api/client";
 import { relationForHandles, validateConnection } from "../domain/connections";
 import { seedEdges, seedNodes } from "../domain/seed";
 import { fromGraphPayload, toGraphPayload } from "../domain/snapshot";
@@ -33,6 +33,8 @@ export const ROUTE_PRESETS: Record<Route, Partial<CardData>> = {
     setupCents: 7200,
   },
 };
+
+const ROUTE_PROMISE: Record<Route, number> = { individual: 2, pooled: 5 };
 
 let saveTimer: ReturnType<typeof setTimeout> | null = null;
 let inFlight = false;
@@ -73,15 +75,33 @@ type BlueprintState = {
   saveError: string | null;
   sources: SourceSummary[];
   logs: FieldLog[];
+  drills: DrillAttempt[];
+  branches: BranchMeta[];
+  branchName: string;
+  parentId: string | null;
 
   hydrate: () => Promise<void>;
   startSeed: () => Promise<void>;
+  refreshBranches: () => Promise<void>;
+  switchBranch: (id: string) => Promise<void>;
+  forkCurrent: (name: string) => Promise<boolean>;
   touch: () => void;
   saveNow: () => Promise<void>;
   retrySave: () => Promise<void>;
   reloadSaved: () => Promise<void>;
   refreshSources: () => Promise<void>;
   refreshLogs: () => Promise<void>;
+  refreshDrills: () => Promise<void>;
+  addDrill: (input: {
+    node_id: string;
+    phase: "mechanism" | "transfer";
+    family: string;
+    variant_id: string;
+    input_fingerprint: string;
+    answers: Array<string | number>;
+    score: number;
+    assisted: boolean;
+  }) => Promise<DrillAttempt>;
   addSource: (input: {
     title: string;
     text: string;
@@ -154,6 +174,10 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   saveError: null,
   sources: [],
   logs: [],
+  drills: [],
+  branches: [],
+  branchName: "Baseline",
+  parentId: null,
 
   hydrate: async () => {
     try {
@@ -180,8 +204,14 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         selectedId: null,
         predictOpen: false,
         prediction: null,
+        branchName: state.branch.name,
+        parentId: state.branch.parent_id,
+        branches: [],
       });
+      const detail = await api.readBlueprint(state.blueprint.id);
+      set({ branches: detail.branches });
       await get().refreshLogs();
+      await get().refreshDrills();
     } catch (error) {
       set({ hydrated: true, saveState: "error", saveError: message(error) });
     }
@@ -213,11 +243,71 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         focusMode: false,
         sources: [],
         logs: [],
+        drills: [],
+        branches: [
+          { id: created.branch_id, name: "Baseline", parent_id: null, rev: created.rev },
+        ],
+        branchName: "Baseline",
+        parentId: null,
         saveState: "saved",
         saveError: null,
       });
     } catch (error) {
       set({ saveState: "error", saveError: message(error) });
+    }
+  },
+
+  refreshBranches: async () => {
+    const blueprintId = get().blueprintId;
+    if (!blueprintId) return;
+    const detail = await api.readBlueprint(blueprintId);
+    set({ branches: detail.branches });
+  },
+
+  switchBranch: async (id) => {
+    await get().saveNow();
+    if (get().saveState === "conflict") return;
+    const branch = await api.readBranch(id);
+    const graph = fromGraphPayload(branch.graph);
+    lastSaved = snapshot(graph.nodes, graph.edges);
+    set({
+      branchId: branch.id,
+      branchName: branch.name,
+      parentId: branch.parent_id,
+      rev: branch.rev,
+      nodes: graph.nodes,
+      edges: graph.edges,
+      requestedUnits: graph.requestedUnits,
+      route: routeOf(graph.nodes),
+      selectedId: null,
+      saveState: "saved",
+      saveError: null,
+      predictOpen: false,
+      prediction: null,
+    });
+    await get().refreshLogs();
+    await get().refreshDrills();
+  },
+
+  forkCurrent: async (name) => {
+    await get().saveNow();
+    const state = get();
+    if (!state.branchId) return false;
+    if (state.saveState === "conflict" || state.saveState === "error") return false;
+    const childId = `br_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    try {
+      const child = await api.forkBranch(state.branchId, {
+        child_id: childId,
+        name,
+        base_rev: state.rev,
+        graph: toGraphPayload(state.nodes, state.edges),
+      });
+      await get().refreshBranches();
+      await get().switchBranch(child.id);
+      return true;
+    } catch (error) {
+      set({ saveState: "error", saveError: message(error) });
+      return false;
     }
   },
 
@@ -317,6 +407,22 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     set({ logs: response.items });
   },
 
+  refreshDrills: async () => {
+    const branchId = get().branchId;
+    if (!branchId) return;
+    const response = await api.listDrills(branchId);
+    set({ drills: response.items });
+  },
+
+  addDrill: async (input) => {
+    await get().saveNow();
+    const state = get();
+    if (!state.branchId) throw new Error("Start a blueprint before practicing.");
+    const attempt = await api.addDrill(state.branchId, { ...input, base_rev: state.rev });
+    await get().refreshDrills();
+    return attempt;
+  },
+
   addSource: async (input) => {
     const blueprintId = get().blueprintId;
     if (!blueprintId) throw new Error("Start a blueprint before adding a source.");
@@ -367,11 +473,15 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   setRoute: (route) => {
     set((state) => ({
       route,
-      nodes: state.nodes.map((node) =>
-        node.id === "print"
-          ? { ...node, data: { ...node.data, ...ROUTE_PRESETS[route] } }
-          : node,
-      ),
+      nodes: state.nodes.map((node) => {
+        if (node.id === "demand") {
+          return { ...node, data: { ...node.data, promisedDays: ROUTE_PROMISE[route] } };
+        }
+        if (node.id === "print") {
+          return { ...node, data: { ...node.data, ...ROUTE_PRESETS[route] } };
+        }
+        return node;
+      }),
     }));
     get().touch();
   },

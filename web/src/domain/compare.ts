@@ -1,0 +1,146 @@
+import { formatMinutes, formatMoney, statusLabel } from "./format";
+import { projectGraph, type Projection } from "./project";
+import type { BoardEdge, BoardNode } from "./types";
+
+export type CompareSide = {
+  name: string;
+  nodes: BoardNode[];
+  edges: BoardEdge[];
+  requestedUnits: number;
+  projection: Projection;
+  served: number | null;
+  contributionCents: string | null;
+  minutesTicks: string | null;
+  status: "pass" | "blocked" | "unknown" | null;
+  currency: string;
+  perspective: string;
+  buyerMaxDays: number | null;
+  promisedDays: number | null;
+};
+
+export type CompareRow = {
+  label: string;
+  left: string;
+  right: string;
+  delta: string | null;
+};
+
+export type CompareResult = {
+  rows: CompareRow[];
+  comparable: boolean;
+  reasons: string[];
+};
+
+export function sideOf(input: {
+  name: string;
+  nodes: BoardNode[];
+  edges: BoardEdge[];
+  requestedUnits: number;
+}): CompareSide {
+  const projection = projectGraph(input.nodes, input.edges, input.requestedUnits);
+  const result = projection.result;
+  const economics = input.nodes.find((node) => node.data.family === "economics");
+  const demand = input.nodes.find((node) => node.data.family === "demand");
+  const pool = result?.requested.pools.find((candidate) => candidate.id === "operator");
+  return {
+    name: input.name,
+    nodes: input.nodes,
+    edges: input.edges,
+    requestedUnits: input.requestedUnits,
+    projection,
+    served: result?.feasible?.units ?? null,
+    contributionCents: result?.feasible?.profitCents ?? null,
+    minutesTicks: result?.feasible?.pools.find((candidate) => candidate.id === "operator")?.usedTicks
+      ?? pool?.usedTicks
+      ?? null,
+    status: result?.requested.status ?? null,
+    currency: result?.currency ?? "CAD",
+    perspective: economics?.data.perspective ?? "shop",
+    buyerMaxDays:
+      typeof demand?.data.buyerMaxDays === "number" ? demand.data.buyerMaxDays : null,
+    promisedDays:
+      typeof demand?.data.promisedDays === "number" ? demand.data.promisedDays : null,
+  };
+}
+
+function deltaNumber(left: number | null, right: number | null): string | null {
+  if (left === null || right === null) return null;
+  const value = right - left;
+  return `${value > 0 ? "+" : ""}${value}`;
+}
+
+function deltaCents(left: string | null, right: string | null, currency: string): string | null {
+  if (left === null || right === null) return null;
+  const value = Number(right) - Number(left);
+  if (!Number.isFinite(value)) return null;
+  return `${value > 0 ? "+" : ""}${formatMoney(value, currency)}`;
+}
+
+/**
+ * A headline delta is only honest when both sides describe the same cohort,
+ * currency, perspective and mandatory service floor. Everything else still
+ * appears, but as two conditions rather than one number.
+ */
+export function compareSides(left: CompareSide, right: CompareSide): CompareResult {
+  const reasons: string[] = [];
+  if (!left.projection.result) reasons.push(`${left.name} has no computable route.`);
+  if (!right.projection.result) reasons.push(`${right.name} has no computable route.`);
+  if (left.currency !== right.currency) reasons.push("The currencies differ.");
+  if (left.requestedUnits !== right.requestedUnits) {
+    reasons.push(`The requested volumes differ (${left.requestedUnits} vs ${right.requestedUnits}).`);
+  }
+  if (left.perspective !== right.perspective) reasons.push("The payer perspectives differ.");
+  if (left.buyerMaxDays !== right.buyerMaxDays) {
+    reasons.push("The buyer's mandatory deadline differs.");
+  }
+  const comparable = reasons.length === 0;
+
+  const rows: CompareRow[] = [
+    {
+      label: "Served units",
+      left: left.served === null ? "unknown" : String(left.served),
+      right: right.served === null ? "unknown" : String(right.served),
+      delta: deltaNumber(left.served, right.served),
+    },
+    {
+      label: "Weekly contribution",
+      left: formatMoney(left.contributionCents, left.currency),
+      right: formatMoney(right.contributionCents, right.currency),
+      delta: deltaCents(left.contributionCents, right.contributionCents, left.currency),
+    },
+    {
+      label: "Operator minutes",
+      left: formatMinutes(left.minutesTicks),
+      right: formatMinutes(right.minutesTicks),
+      delta:
+        left.minutesTicks && right.minutesTicks
+          ? `${(Number(right.minutesTicks) - Number(left.minutesTicks)) / 600_000 > 0 ? "+" : ""}${(
+              (Number(right.minutesTicks) - Number(left.minutesTicks)) /
+              600_000
+            ).toFixed(1)}`
+          : null,
+    },
+    {
+      label: "Requested",
+      left: left.status ? statusLabel(left.status) : "not computed",
+      right: right.status ? statusLabel(right.status) : "not computed",
+      delta: null,
+    },
+    {
+      label: "Service promise",
+      left: left.promisedDays === null ? "unknown" : `${left.promisedDays} days`,
+      right: right.promisedDays === null ? "unknown" : `${right.promisedDays} days`,
+      delta: null,
+    },
+    {
+      label: "Buyer deadline",
+      left: left.buyerMaxDays === null ? "unknown" : `${left.buyerMaxDays} days`,
+      right: right.buyerMaxDays === null ? "unknown" : `${right.buyerMaxDays} days`,
+      delta: null,
+    },
+  ];
+
+  return { rows, comparable, reasons };
+}
+
+export type { Projection };

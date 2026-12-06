@@ -236,3 +236,31 @@ def test_field_log_needs_the_current_node_and_keeps_its_revision(tmp_path: Path)
     stale = client.post(f"/api/branches/{branch}/logs", json={**body, "node_id": "ghost"})
     assert stale.status_code == 422
     assert stale.json()["code"] == "stale_anchor"
+
+
+def test_drill_attempt_is_anchored_and_kept(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    branch = created["branch_id"]
+    body = {
+        "base_rev": 0,
+        "node_id": "print",
+        "phase": "mechanism",
+        "family": "capacity_and_bottleneck",
+        "variant_id": "cap-mechanism-12-100-10",
+        "input_fingerprint": "cap|12|100|10|print",
+        "answers": [8, "operator"],
+        "score": 2,
+        "assisted": False,
+    }
+    saved = client.post(f"/api/branches/{branch}/drill-attempts", json=body)
+    assert saved.status_code == 201, saved.text
+    assert saved.json()["score"] == 2
+    assert saved.json()["answers"] == [8, "operator"]
+    assert len(client.get(f"/api/branches/{branch}/drill-attempts").json()["items"]) == 1
+
+    stale = client.post(
+        f"/api/branches/{branch}/drill-attempts", json={**body, "node_id": "ghost"}
+    )
+    assert stale.status_code == 422
+    assert stale.json()["code"] == "stale_anchor"
