@@ -23,7 +23,7 @@ def test_health_reports_schema_and_engine_and_creates_the_database(tmp_path: Pat
     assert body == {
         "ok": True,
         "version": __version__,
-        "schema_version": 6,
+        "schema_version": 7,
         "engine_version": "serial-week/1",
         "mode": "fixture",
         "provider": "fixture",
@@ -198,3 +198,63 @@ def test_an_empty_or_unknown_staged_import_is_refused(tmp_path: Path) -> None:
     assert empty.status_code == 422
     assert client.get("/api/imports/staged/imp_missing").status_code == 404
     assert client.delete("/api/imports/staged/imp_missing").status_code == 404
+
+def test_a_staged_file_previews_commits_and_leaves_a_trace(tmp_path: Path) -> None:
+    """The whole staged path: stream, preview, commit, and one event per row."""
+    client = make_client(tmp_path)
+    created = client.post(
+        "/api/blueprints", json={"title": "Trace", "mode": "business", "graph": {"schema_version": 1, "nodes": [], "edges": []}}
+    ).json()
+    blueprint_id = created["blueprint"]["id"]
+    csv_text = (
+        "case_key,activity,timestamp,quantity,unit_price\n"
+        "CASE-1,start,2026-12-01T09:00:00,1,10\n"
+        "CASE-1,complete,2026-12-01T11:00:00,1,10\n"
+        "CASE-2,start,2026-12-01T09:30:00,1,10\n"
+        "CASE-2,complete,2026-12-01T09:30:00,1,10\n"
+    ).encode()
+    staged = client.post(
+        f"/api/blueprints/{blueprint_id}/imports/stage",
+        content=csv_text,
+        headers={"content-type": "text/csv"},
+    ).json()
+    mapping = {
+        "case_key": "case_key",
+        "currency": "CAD",
+        "quantity": "quantity",
+        "unit_price": "unit_price",
+        "activity": "activity",
+        "timestamp": "timestamp",
+        "time_format": "%Y-%m-%dT%H:%M:%S",
+        "time_zone": "UTC",
+    }
+    preview = client.post(
+        f"/api/blueprints/{blueprint_id}/imports/staged/{staged['id']}/preview",
+        json={"mapping": mapping},
+    )
+    assert preview.status_code == 200, preview.text
+    body = preview.json()
+    assert body["cohorts"]["distinct_cases"] == 2
+    assert body["cohorts"]["imported"] == 4
+    fingerprint = body["preview_fingerprint"]
+
+    committed = client.post(
+        f"/api/blueprints/{blueprint_id}/imports/staged/{staged['id']}/commit",
+        json={"mapping": mapping, "preview_fingerprint": fingerprint},
+    )
+    assert committed.status_code == 201, committed.text
+    receipt = committed.json()
+    assert receipt["status"] == "committed"
+    # The staging file is gone once the import is committed.
+    assert not (tmp_path / "data" / "staging" / f"{staged['id']}.csv").exists()
+
+    trace = client.get(f"/api/blueprints/{blueprint_id}/imports/trace/CASE-1").json()
+    assert [event["activity"] for event in trace["events"]] == ["start", "complete"]
+    assert trace["complete"] is True
+    assert trace["ordering"] == "known"
+    assert trace["events"][0]["row_locator"] == "line 2"
+
+    # Equal timestamps are a tie, stated rather than resolved by row order.
+    tie = client.get(f"/api/blueprints/{blueprint_id}/imports/trace/CASE-2").json()
+    assert tie["ordering"] == "tie"
+    assert len(tie["events"]) == 2

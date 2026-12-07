@@ -186,6 +186,24 @@ CREATE TABLE import_staging (
 
 CREATE INDEX import_staging_by_blueprint ON import_staging(blueprint_id, state);
 
+-- The observed trace: one row per imported case event, written once at commit.
+CREATE TABLE case_events (
+  id TEXT PRIMARY KEY,
+  blueprint_id TEXT NOT NULL REFERENCES blueprints(id) ON DELETE CASCADE,
+  import_id TEXT NOT NULL REFERENCES imports(id) ON DELETE CASCADE,
+  case_key TEXT NOT NULL,
+  event_identity TEXT NOT NULL,
+  activity TEXT NOT NULL,
+  recorded_at TEXT,
+  lifecycle TEXT NOT NULL CHECK (lifecycle IN ('observed', 'start', 'complete', 'cancel')),
+  role TEXT,
+  row_locator TEXT NOT NULL,
+  ordering TEXT NOT NULL CHECK (ordering IN ('known', 'tie', 'unknown')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE INDEX case_events_by_case ON case_events(blueprint_id, case_key);
+
 -- A published comparison is a frozen run: both revisions, the metric, the
 -- engine version, the computed output and the canonical inputs it was evaluated
 -- on. Capturing branch_id + rev alone cannot reproduce a graph that a later save
@@ -239,5 +257,5 @@ CREATE TABLE trials (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 
-PRAGMA user_version = 6;
+PRAGMA user_version = 7;
 COMMIT;

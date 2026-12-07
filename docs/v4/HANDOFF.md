@@ -102,7 +102,11 @@ Schema 6 adds `import_staging`; `POST /api/blueprints/{id}/imports/stage` stream
 a bounded staging file (64 MB cap enforced while writing), `GET /api/imports/staged/{id}` returns
 the receipt, and `DELETE /api/imports/staged/{id}` removes the file and marks it cancelled without
 touching the branch. Regressions: `api/tests/test_routes.py` (2,000-row stream, cancel, empty,
-unknown). Next stage: preview and commit from the staged file, `case_events`, and the UI.
+unknown). Preview and commit read the staged file; schema 7 adds `case_events` written once per imported
+row (activity, recorded time, lifecycle, row locator and ordering certainty, with ties stated rather
+than resolved by row order); a preview reports imported / excluded / unresolved / quarantined /
+distinct / open / exception counts; and `GET /api/blueprints/{id}/imports/trace/{case_key}` returns
+the observed trace. Still open: the UI upload path and a mapped `role` column.
 
 ## 4 · Import preview and evidence review — done (CSV)
 

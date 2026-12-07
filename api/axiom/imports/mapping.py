@@ -98,6 +98,28 @@ class Preview:
     problems: list[Problem]
     warnings: list[str]
 
+    def cohorts(self) -> dict[str, int]:
+        """The counts the handbook asks a preview to display.
+
+        Each is read from the parse that produced this preview, never guessed:
+        a row without a case key is excluded, a row that cannot be normalized is
+        quarantined, a case with no positive units is still open, and a case with
+        a cancellation line is an exception case.
+        """
+        eligible = self.cohort.get("cases", 0)
+        cancellation_cases = self.cohort.get("cancellation_cases", 0)
+        open_cases = sum(1 for case in self.cases if case.units == 0)
+        exception_cases = sum(1 for case in self.cases if case.has_cancellation)
+        return {
+            "imported": int(self.totals.get("imported", 0)),
+            "excluded": int(self.totals.get("excluded", 0)),
+            "unresolved": int(self.totals.get("quarantined", 0)),
+            "quarantined": int(self.totals.get("quarantined", 0)),
+            "distinct_cases": int(eligible) + int(cancellation_cases),
+            "open_cases": open_cases,
+            "exception_cases": exception_cases,
+        }
+
     def to_dict(self) -> dict[str, object]:
         return {
             "fingerprint": self.fingerprint,
@@ -105,6 +127,7 @@ class Preview:
             "detected": self.detected,
             "totals": self.totals,
             "cohort": self.cohort,
+            "cohorts": self.cohorts(),
             "cases": [asdict(case) for case in self.cases],
             "problems": [asdict(problem) for problem in self.problems],
             "warnings": self.warnings,

@@ -1046,3 +1046,106 @@ def cancel_staged_import(db: Database, staging_id: str) -> dict:
             "SELECT * FROM import_staging WHERE id=?", (staging_id,)
         ).fetchone()
     return _staged(updated)
+
+def preview_staged(db: Database, staging_id: str, mapping) -> dict:
+    """Preview the staged file without committing it; the branch stays untouched."""
+    from .imports import batches
+
+    with db.connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()
+    if row is None:
+        raise ApiProblem(404, "not_found", "That staged import does not exist.")
+    if row["state"] == "cancelled":
+        raise ApiProblem(409, "cancelled", "That staged import was cancelled.")
+    payload = batches.preview_import(
+        db, row["blueprint_id"], read_staged_bytes(db, staging_id).decode("utf-8"), mapping
+    )
+    with db.write() as connection:
+        connection.execute(
+            "UPDATE import_staging SET state='previewed', updated_at=? WHERE id=? AND state='staged'",
+            (_now(), staging_id),
+        )
+    return payload
+
+
+def commit_staged(db: Database, staging_id: str, mapping, preview_fingerprint: str) -> dict:
+    """Commit the staged file: one source version, one receipt, one event per row."""
+    from .imports import batches
+    from .imports.events import events_for
+
+    with db.connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()
+    if row is None:
+        raise ApiProblem(404, "not_found", "That staged import does not exist.")
+    if row["state"] == "cancelled":
+        raise ApiProblem(409, "cancelled", "That staged import was cancelled.")
+    text = read_staged_bytes(db, staging_id).decode("utf-8")
+    receipt = batches.commit_import(db, row["blueprint_id"], text, mapping, preview_fingerprint)
+    if not receipt.get("replayed"):
+        events = events_for(text, mapping)
+        with db.write() as connection:
+            for event in events:
+                connection.execute(
+                    """INSERT OR IGNORE INTO case_events(id,blueprint_id,import_id,case_key,
+                                                       event_identity,activity,recorded_at,lifecycle,
+                                                       role,row_locator,ordering)
+                       VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                    (
+                        f"evt_{event.event_identity}",
+                        row["blueprint_id"],
+                        receipt["id"],
+                        event.case_key,
+                        event.event_identity,
+                        event.activity,
+                        event.recorded_at,
+                        event.lifecycle,
+                        event.role,
+                        event.row_locator,
+                        event.ordering,
+                    ),
+                )
+            connection.execute(
+                "UPDATE import_staging SET state='committed', updated_at=? WHERE id=?",
+                (_now(), staging_id),
+            )
+            staged_path = connection.execute(
+                "SELECT path FROM import_staging WHERE id=?", (staging_id,)
+            ).fetchone()
+        if staged_path is not None:
+            Path(staged_path["path"]).unlink(missing_ok=True)
+    return receipt
+
+
+def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
+    """The observed trace for one case: events in recorded order, with certainty."""
+    with db.connection() as connection:
+        rows = connection.execute(
+            """SELECT * FROM case_events WHERE blueprint_id=? AND case_key=?
+               ORDER BY COALESCE(recorded_at,''), rowid""",
+            (blueprint_id, case_key),
+        ).fetchall()
+    events = [
+        {
+            "id": row["id"],
+            "import_id": row["import_id"],
+            "case_key": row["case_key"],
+            "event_identity": row["event_identity"],
+            "activity": row["activity"],
+            "recorded_at": row["recorded_at"],
+            "lifecycle": row["lifecycle"],
+            "role": row["role"],
+            "row_locator": row["row_locator"],
+            "ordering": row["ordering"],
+        }
+        for row in rows
+    ]
+    return {
+        "case_key": case_key,
+        "events": events,
+        "ordering": events[0]["ordering"] if events else "unknown",
+        "complete": any(event["lifecycle"] == "complete" for event in events),
+    }

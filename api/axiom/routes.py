@@ -133,6 +133,16 @@ class ImportCommitIn(ImportPreviewIn):
     preview_fingerprint: str = Field(min_length=64, max_length=64)
 
 
+class StagedPreviewIn(StrictModel):
+    """A staged file already holds the bytes, so only the mapping travels."""
+
+    mapping: ImportMappingIn
+
+
+class StagedCommitIn(StagedPreviewIn):
+    preview_fingerprint: str = Field(min_length=64, max_length=64)
+
+
 @router.get("/health")
 def health(request: Request) -> dict[str, Any]:
     settings = request.app.state.settings
@@ -459,3 +469,22 @@ def read_staged_import(staging_id: str, request: Request) -> dict:
 @router.delete("/imports/staged/{staging_id}")
 def cancel_staged_import(staging_id: str, request: Request) -> dict:
     return store.cancel_staged_import(_db(request), staging_id)
+@router.post("/blueprints/{blueprint_id}/imports/staged/{staging_id}/preview")
+def preview_staged_import(
+    blueprint_id: str, staging_id: str, payload: StagedPreviewIn, request: Request
+) -> dict:
+    return store.preview_staged(_db(request), staging_id, _mapping(payload.mapping))
+
+
+@router.post("/blueprints/{blueprint_id}/imports/staged/{staging_id}/commit", status_code=201)
+def commit_staged_import(
+    blueprint_id: str, staging_id: str, payload: StagedCommitIn, request: Request
+) -> dict:
+    return store.commit_staged(
+        _db(request), staging_id, _mapping(payload.mapping), payload.preview_fingerprint
+    )
+
+
+@router.get("/blueprints/{blueprint_id}/imports/trace/{case_key}")
+def read_case_trace(blueprint_id: str, case_key: str, request: Request) -> dict:
+    return store.trace_for_case(_db(request), blueprint_id, case_key)
