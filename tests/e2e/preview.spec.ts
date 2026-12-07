@@ -108,7 +108,9 @@ test("only a shareable excerpt is previewed and sent", async ({ page }) => {
   await expect(page.locator("#deconstruct-sources")).toContainText("sourced");
   await page.locator("#accept-deconstruct").click();
   await expect(page.locator("#action-accepted")).toContainText("sourced excerpt");
-  await expect(page.getByRole("article", { name: /Process:/ })).toHaveCount(3);
+  // Shelf -> accounting is a new workflow: the shelf card stays untouched and
+  // each accounting step arrives as a new card with unknown numbers.
+  await expect(page.getByRole("article", { name: /Process:/ })).toHaveCount(4);
   await expect(page.getByRole("article", { name: /Evidence:/ })).toHaveCount(2);
 });
 

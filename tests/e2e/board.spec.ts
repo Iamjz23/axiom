@@ -10,24 +10,17 @@ test("the route can be rewired, and only volume carries a quantity", async ({ pa
   await openSeed(page);
   await expect(page.locator("#contribution")).toHaveText("CAD 72");
 
-  // A new process is disconnected: the result is cleared, not guessed.
+  // A new process is inserted into the serial route rather than left
+  // disconnected; the result stays computable and the new card is selected.
   await page.locator("#add-process").click();
-  await expect(page.locator("#score-error")).toContainText("No result yet");
-  await expect(page.locator("#route-hint")).toContainText("Connect volume in");
+  await expect(page.locator("#score-error")).toHaveCount(0);
+  await expect(page.locator(".wire-list")).toBeVisible();
+  await expect(page.locator(".wire-list")).toContainText("Print labels → New step 1");
+  await expect(page.locator(".wire-list")).toContainText("New step 1 → Shop contribution");
   await expect(page.locator("#field-active-minutes")).toHaveValue("5");
 
   // Make the inserted step cheap enough to see a capacity change at ten orders.
   await page.locator("#field-active-minutes").fill("1");
-
-  // Replace the direct demand → print wire with demand → step-1 → print.
-  await page.locator("#delete-flow-demand-print").click();
-  await page.selectOption("#connect-source", "demand");
-  await page.selectOption("#connect-relation", "flows_to");
-  await page.selectOption("#connect-target", "step-1");
-  await page.locator("#connect-button").click();
-  await page.selectOption("#connect-source", "step-1");
-  await page.selectOption("#connect-target", "print");
-  await page.locator("#connect-button").click();
 
   // Ten orders now ask for 130 minutes against the same 100-minute pool.
   const slider = page.locator("#orders-slider");

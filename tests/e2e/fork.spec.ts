@@ -33,6 +33,13 @@ test("a fork can test a five-day pool against a three-day buyer deadline", async
   await expect(page.locator('[data-row="Served units"]')).toContainText("8");
   await expect(page.locator('[data-row="Served units"]')).toContainText("0");
   await expect(page.locator("#compare-warning")).toHaveCount(0);
+
+  // Freezing stores both revisions and the verdict; a later edit cannot rewrite it.
+  await page.locator("#freeze-comparison").click();
+  await expect(page.locator("#decision-run")).toContainText("Frozen run");
+  const frozenText = (await page.locator("#decision-run").textContent()) ?? "";
+  const runId = /run_[a-z0-9]+/.exec(frozenText)?.[0];
+  expect(runId).toBeTruthy();
   await page.getByRole("button", { name: "Close" }).click();
 
   // The selected child survives a reload; the baseline remains one select away.
@@ -46,4 +53,29 @@ test("a fork can test a five-day pool against a three-day buyer deadline", async
   await page.selectOption("#branch-select", baseline);
   await expect(page.locator("#feasible-units")).toHaveText("8 served");
   await expect(page.locator(".branchbar")).toContainText("baseline");
+
+  // The frozen run is still the same record after the branch moved on.
+  const runs = await page.evaluate(async () => {
+    const state = await (await fetch("/api/state")).json();
+    const response = await fetch(`/api/blueprints/${state.blueprint.id}/decision-runs`);
+    return (await response.json()).items;
+  });
+  expect(runs.map((item: { id: string }) => item.id)).toContain(runId);
+  expect(runs[0].output.comparable).toBe(true);
+  expect(
+    runs[0].output.rows.find((row: { label: string }) => row.label === "Served units").right,
+  ).toBe("0");
+  expect(runs[0].output.engaged_revisions ?? runs[0].baseline_rev).toBe(1);
+
+  // Schema 5: the run keeps the inputs it was evaluated on, so one later save
+  // cannot destroy what the run published.
+  expect(runs[0].baseline_snapshot).not.toBeNull();
+  expect(runs[0].candidate_snapshot).not.toBeNull();
+  expect(runs[0].candidate_snapshot.nodes.length).toBeGreaterThan(0);
+  expect(runs[0].contract).toMatchObject({ metric: "weekly_contribution_delta", comparable: true });
+  expect(runs[0].case_set).toEqual([10]);
+  expect(runs[0].evidence_manifest.length).toBeGreaterThan(0);
+  expect(typeof runs[0].evidence_manifest[0].review).toBe("string");
+  expect(String(runs[0].input_fingerprint)).toHaveLength(64);
+  expect(runs[0].policy_version).toBe("axiom-run-policy/1");
 });

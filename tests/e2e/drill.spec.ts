@@ -43,6 +43,16 @@ test("three families and two phases gate mastery", async ({ page }) => {
   await page.locator("#drill-submit").click();
   await expect(page.locator("#drill-result")).toHaveText("2 / 2");
 
+  // The changed condition: the named approver is unavailable. A justified hold
+  // is the right answer, and any wording that holds *and* says what it waits
+  // for must score — the key is the decision, not one memorized phrase.
+  await page.locator("#drill-phase-transfer").click();
+  await expect(page.locator("#drill-question")).toContainText("approver is unavailable");
+  await page.locator("#drill-answer-a").fill("Hold until the shop operator confirms who may release it");
+  await page.locator("#drill-answer-b").fill("keep the approval");
+  await page.locator("#drill-submit").click();
+  await expect(page.locator("#drill-result")).toHaveText("2 / 2");
+
   await page.locator("#drill-family").selectOption("missing_input");
   await expect(page.locator("#drill-panel")).toContainText("Missing field");
   await page.getByRole("button", { name: "Close" }).click();

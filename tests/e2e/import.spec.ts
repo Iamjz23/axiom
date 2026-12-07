@@ -1,0 +1,84 @@
+import { expect, test } from "@playwright/test";
+import { openSeed } from "./open";
+
+// The published basket for invoice 536365: seven lines, forty units, GBP 139.12.
+// Line items are synthetic; the original workbook is not in this workspace.
+const CSV = [
+  "InvoiceNo,StockCode,Quantity,InvoiceDate,UnitPrice",
+  "536365,85123A,6,2026-12-06 09:15,2.55",
+  "536365,71053,6,2026-12-06 09:15,3.39",
+  "536365,84406B,8,2026-12-06 09:15,2.75",
+  "536365,84029G,6,2026-12-06 09:15,3.39",
+  "536365,84029E,6,2026-12-06 09:15,3.39",
+  "536365,22752,2,2026-12-06 09:15,7.65",
+  "536365,21730,6,2026-12-06 09:15,4.25",
+  "C536379,D,-1,2026-12-06 11:40,2.55",
+  ",22632,1,2026-12-06 12:00,6.10",
+].join("\n");
+
+/**
+ * Handbook section 4 and 9 item 4: a preview names its counts and writes
+ * nothing; acceptance is one idempotent batch and the branch is untouched.
+ */
+test("an import previews its cohort, commits once and replays on retry", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-import").click();
+  await expect(page.locator("#import-panel")).toBeVisible();
+  await page.locator("#import-text").fill(CSV);
+  await page.locator("#import-currency").fill("GBP");
+  await page.locator("#import-case-key").selectOption("InvoiceNo");
+  await page.locator("#import-quantity").selectOption("Quantity");
+  await page.locator("#import-unit-price").selectOption("UnitPrice");
+  await page.locator("#import-timestamp").selectOption("InvoiceDate");
+  await page.locator("#import-time-format").fill("%Y-%m-%d %H:%M");
+
+  await page.locator("#import-preview").click();
+  await expect(page.locator("#import-summary")).toContainText("9 rows");
+  await expect(page.locator("#import-summary")).toContainText("7 imported");
+  await expect(page.locator("#import-summary")).toContainText("1 excluded");
+  await expect(page.locator("#import-summary")).toContainText("1 case(s)");
+  await expect(page.locator("#import-summary")).toContainText("40 unit(s)");
+  await expect(page.locator("#import-summary")).toContainText("GBP 139.12");
+  // A negative quantity is a cancellation, and a missing key keeps its row.
+  await expect(page.locator("#import-problems")).toContainText("Row 10: missing case key");
+  await expect(page.locator("#import-preview-result")).toContainText("GBP is preserved in the source layer");
+  // The branch did not move: a preview writes nothing.
+  await expect(page.locator("#feasible-units")).toHaveText("6 served");
+
+  await page.locator("#import-accept").click();
+  await expect(page.locator("#import-receipt")).toContainText("Committed receipt");
+  const firstReceipt = (await page.locator("#import-receipt").textContent()) ?? "";
+
+  // The identical retry replays the same receipt instead of importing twice.
+  await page.locator("#import-accept").click();
+  await expect(page.locator("#import-receipt")).toContainText("Replayed receipt");
+  const secondReceipt = (await page.locator("#import-receipt").textContent()) ?? "";
+  const id = /imp_[a-z0-9]+/.exec(firstReceipt)?.[0];
+  expect(id).toBeTruthy();
+  expect(secondReceipt).toContain(id as string);
+  await expect(page.locator("#import-receipt")).toContainText("The branch was not changed");
+
+  // The file is now a source version the reader can reopen.
+  await page.getByRole("button", { name: "Close" }).first().click();
+  await page.locator("#open-sources").click();
+  await expect(page.locator("#source-list")).toContainText("Imported file");
+});
+
+test("a changed mapping needs its own preview before it can commit", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-import").click();
+  await page.locator("#import-text").fill(CSV);
+  await page.locator("#import-currency").fill("GBP");
+  await page.locator("#import-case-key").selectOption("InvoiceNo");
+  await page.locator("#import-preview").click();
+  // Without a quantity column the cancellation is an ordinary line here.
+  await expect(page.locator("#import-summary")).toContainText("2 case(s)");
+
+  // Switching the case key invalidates the previewed fingerprint.
+  await page.locator("#import-case-key").selectOption("StockCode");
+  await expect(page.locator("#import-preview-result")).toHaveCount(0);
+  await page.locator("#import-preview").click();
+  await expect(page.locator("#import-summary")).toContainText("9 case(s)");
+  await page.locator("#import-accept").click();
+  await expect(page.locator("#import-receipt")).toContainText("Committed receipt");
+});

@@ -79,3 +79,46 @@ test("the slider and its result are reachable by keyboard alone", async ({ page 
   await expect(page.locator("#requested-load")).toContainText("84 of 100 min");
   await expect(page.locator("#feasible-units")).toHaveText("7 served");
 });
+/**
+ * The handbook's release floor says the web has to work, not only render. A
+ * normal session — open a case, read it through the drawer tabs, compare, export,
+ * practise and close — must not raise a page error or a console error.
+ */
+test("a normal session raises no console or page error", async ({ page }) => {
+  const problems: string[] = [];
+  page.on("console", (message) => {
+    if (message.type() === "error") problems.push(`console: ${message.text()}`);
+  });
+  page.on("pageerror", (error) => problems.push(`page: ${error.message}`));
+
+  await openSeed(page);
+  await page.locator("#open-library").click();
+  await expect(page.locator("#library-panel")).toBeVisible();
+  await page.locator("#pack-ap-exception").click();
+  await expect(page.locator("#feasible-units")).toHaveText("15 served");
+
+  await page.getByRole("article", { name: /Process: Match receipt/ }).click();
+  await page.locator("#tab-evidence").click();
+  await expect(page.locator("#panel-evidence")).toBeVisible();
+  // The claim's reviewer is a field on the evidence card itself.
+  await page.locator('[data-family="evidence"]').first().click();
+  await page.locator("#tab-inputs").click();
+  await expect(page.locator("#field-claim-reviewer")).toBeVisible();
+  await page.locator("#field-claim-reviewer").fill("AP lead");
+  await page.locator("#review-supported").click();
+
+  await page.locator("#compare-button").click();
+  await expect(page.locator("#compare-panel")).toBeVisible();
+  await expect(page.locator("#compare-panel")).toContainText("Unit of work");
+  await page.locator("#compare-panel .drawer__head button").click();
+
+  await page.locator("#open-export").click();
+  await expect(page.locator("#export-preview")).toContainText("compatible exceptions");
+  await page.locator("#export-panel .drawer__head button").click();
+
+  await page.locator("#open-drill").click();
+  await expect(page.locator("#drill-panel")).toBeVisible();
+  await page.locator("#drill-panel .drawer__head button").click();
+
+  expect(problems).toEqual([]);
+});

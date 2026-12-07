@@ -8,7 +8,7 @@ import { openAccounting, openSeed } from "./open";
 test("the accounting case survives a full manual session and a reload", async ({ page }) => {
   await openAccounting(page);
   await expect(page.locator("#pool-table")).toContainText("reviewer");
-  await expect(page.locator('[data-pool="reviewer"]')).toContainText("104 / 120 min");
+  await expect(page.locator('[data-pool="reviewer"]')).toContainText("72 / 120 min");
 
   await page.locator("#open-sources").click();
   await page.locator("#source-title").fill("Accounting packet sample");
@@ -35,10 +35,11 @@ test("the accounting case survives a full manual session and a reload", async ({
   await page.getByRole("button", { name: "Close" }).click();
 
   await page.locator("#open-drill").click();
-  // Two steps share the reviewer pool (8 + 18 minutes), so 120 minutes serve 4.
+  // The desk clerk and reviewer now draw on separate pools; 120 reviewer
+  // minutes allow six 18-minute sign-offs, and the reviewer binds.
   await expect(page.locator("#drill-question")).toContainText("current route's timings");
   await expect(page.locator("#drill-question")).toContainText("120 available minutes");
-  await page.locator("#drill-answer-a").fill("4");
+  await page.locator("#drill-answer-a").fill("6");
   await page.locator("#drill-answer-b").fill("reviewer");
   await page.locator("#drill-submit").click();
   await expect(page.locator("#drill-result")).toHaveText("2 / 2");
@@ -51,7 +52,7 @@ test("the accounting case survives a full manual session and a reload", async ({
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await expect(page.locator("#feasible-units")).toHaveText("4 served");
-  await expect(page.locator("#requested-load")).toContainText("104 of 120 min");
+  await expect(page.locator("#requested-load")).toContainText("72 of 120 min");
   await expect(page.locator(".topbar__title h1")).toContainText("Accounting");
   await page.locator("#open-fieldlog").click();
   await expect(page.locator("#log-list li")).toHaveCount(1);

@@ -58,7 +58,10 @@ describe("three keyed practice families", () => {
     expect(item.expectedB).toBe("printed labels");
     expect(item.labelA).toBe("Accountable approver");
     const transfer = makeItem(inputs, "transfer", "accountable_handoff")!;
-    expect(transfer.expectedA).toBe("named delegate");
+    // The condition changed, so the expected action changes with it.
+    expect(transfer.expectedA).toBe("hold and verify authority");
+    expect(transfer.expectedB).toBe("keep the approval");
+    expect(item.expectedA).toBe("shop operator");
   });
 
   it("keys the missing-input decision to the first absent field", () => {
@@ -182,5 +185,163 @@ describe("three keyed practice families", () => {
       "capacity_and_bottleneck",
     )!;
     expect(transfer.expectedA).toBe("21");
+  });
+
+  it("keeps the handoff and missing-input keys on the step, not the capacity step", () => {
+    const twoStep = [
+      ...nodes.map((node) =>
+        node.id === "print"
+          ? {
+              ...node,
+              data: {
+                ...node.data,
+                activeSeconds: null,
+                owner: "Clerk",
+                artifactOut: "Case key",
+              },
+            }
+          : node,
+      ),
+      {
+        id: "review",
+        type: "card" as const,
+        position: { x: 0, y: 0 },
+        data: {
+          family: "process" as const,
+          title: "Review",
+          activeSeconds: 480,
+          batchSize: 1,
+          owner: "Reviewer",
+          artifactOut: "Accepted packet",
+          resourceId: "operator",
+        },
+      },
+    ];
+    const two = capacityInputs(twoStep, 10, keys)!;
+    expect(two.nodeId).toBe("print");
+    expect(two.capacityNodeId).toBe("review");
+    expect(two.perOrderMinutes).toBe(8);
+    expect(two.missingField).toBe("active time");
+    const capacity = makeItem(two, "mechanism", "capacity_and_bottleneck")!;
+    expect(capacity.expectedA).toBe("8");
+    const handoff = makeItem(two, "mechanism", "accountable_handoff")!;
+    expect(handoff.question).toContain("Print");
+    expect(handoff.expectedA).toBe("clerk");
+    const missing = makeItem(two, "mechanism", "missing_input")!;
+    expect(missing.expectedA).toBe("active time");
+    expect(missing.expectedB).toBe("hold");
+  });
+
+  it("does not choose a zero-time step as the capacity basis", () => {
+    const zeroFirst = [
+      ...nodes.map((node) =>
+        node.id === "print"
+          ? { ...node, data: { ...node.data, activeSeconds: 0 } }
+          : node,
+      ),
+      {
+        id: "review",
+        type: "card" as const,
+        position: { x: 0, y: 0 },
+        data: {
+          family: "process" as const,
+          title: "Review",
+          activeSeconds: 480,
+          batchSize: 1,
+          owner: "Reviewer",
+          artifactOut: "Accepted packet",
+          resourceId: "operator",
+        },
+      },
+    ];
+    const inputs = capacityInputs(zeroFirst, 10, keys)!;
+    expect(inputs.capacityNodeId).toBe("review");
+    expect(makeItem(inputs, "mechanism", "capacity_and_bottleneck")).not.toBeNull();
+  });
+
+  it("folds a long evidence fingerprint below the server cap without collisions", () => {
+    const evidence = Array.from({ length: 9 }, (_, index) => ({
+      id: `evidence-${index}-${"x".repeat(20)}`,
+      type: "card" as const,
+      position: { x: 0, y: 0 },
+      data: {
+        family: "evidence" as const,
+        title: `Claim ${index}`,
+        review: "assumed" as const,
+        sourceSha256: `${index}`.repeat(64).slice(0, 64),
+      },
+    }));
+    const long = capacityInputs([...nodes, ...evidence], 10, keys)!;
+    const first = makeItem(long, "mechanism", "capacity_and_bottleneck")!;
+    expect(first.fingerprint.length).toBeLessThanOrEqual(256);
+    expect(first.fingerprint).toBe(
+      makeItem(long, "mechanism", "capacity_and_bottleneck")!.fingerprint,
+    );
+    const changed = capacityInputs(
+      [
+        ...nodes,
+        ...evidence.map((node) =>
+          node.id === evidence[0].id
+            ? { ...node, data: { ...node.data, sourceSha256: "f".repeat(64) } }
+            : node,
+        ),
+      ],
+      10,
+      keys,
+    )!;
+    expect(makeItem(changed, "mechanism", "capacity_and_bottleneck")!.fingerprint).not.toBe(
+      first.fingerprint,
+    );
+  });
+});
+describe("the handoff key names the authority, not the doer", () => {
+  it("takes the releaser from the step's own gate when no owner is named", () => {
+    const gateOnly = nodes.map((node) =>
+      node.id === "print"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              owner: "",
+              actor: "Clerk",
+              gates: [{ id: "authorized_release", state: "pass" as const, reviewer: "AP lead" }],
+            },
+          }
+        : node,
+    );
+    const keyed = capacityInputs(gateOnly, 10, keys)!;
+    expect(keyed.approver).toBe("AP lead");
+    expect(makeItem(keyed, "mechanism", "accountable_handoff")!.expectedA).toBe("ap lead");
+  });
+
+  it("asks for a justified hold when no releaser is identified at all", () => {
+    const unnamed = nodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, owner: "", actor: "Clerk" } } : node,
+    );
+    const keyed = capacityInputs(unnamed, 10, keys)!;
+    expect(keyed.approver).toBe("unassigned");
+    const item = makeItem(keyed, "mechanism", "accountable_handoff")!;
+    expect(item.expectedA).toBe("hold and verify authority");
+    expect(item.labelA).toBe("Disposition");
+    expect(item.question).toContain("no accountable releaser is named");
+    // The doer is not accepted as the releaser.
+    expect(scoreItem(item, "Clerk", "keep the approval").aRight).toBe(false);
+  });
+
+  it("accepts any justified hold in the transfer phase, not one phrase", () => {
+    const transfer = makeItem(inputs, "transfer", "accountable_handoff")!;
+    for (const answer of [
+      "hold and verify authority",
+      "Hold until the AP lead confirms who may release it",
+      "hold; escalate to the accountable approver first",
+    ]) {
+      expect(scoreItem(transfer, answer, "keep the approval").score).toBe(2);
+    }
+    // "hold" with no basis, and a guess at a delegate, stay wrong.
+    expect(scoreItem(transfer, "hold", "keep the approval").score).toBe(1);
+    expect(scoreItem(transfer, "release it to the clerk", "keep the approval").score).toBe(1);
+    // Polarity: a sentence that says not to hold is the opposite decision.
+    expect(scoreItem(transfer, "do not hold; just check it later", "keep the approval").score).toBe(1);
+    expect(scoreItem(transfer, "never hold; verify nothing", "keep the approval").score).toBe(1);
   });
 });

@@ -151,3 +151,163 @@ test("a 40-node board keeps the visible result under 50 ms at p95", async ({ pag
   );
   expect(p95).toBeLessThan(50);
 });
+
+/**
+ * T18b: the traced run the handbook asks for beyond the marked-edit benchmark.
+ * With Compare mounted (so both sides re-project on every edit) it separates the
+ * DOM-commit time from the first painted frame, then measures a real continuous
+ * pointer drag, checks the final drag value was saved, and prints the hardware.
+ */
+test("the traced run: Compare open, first painted frame and a continuous drag", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  const created = await page.request.post("/api/blueprints", {
+    data: { title: "Forty nodes traced", mode: "business", graph: graph40() },
+  });
+  expect(created.ok()).toBeTruthy();
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await expect(page.locator(".react-flow__node")).toHaveCount(40);
+  await expect(page.locator("#requested-load")).toContainText("74 of 100 min");
+
+  // Mount the economics Inspector first: the Compare drawer is modal, so it has
+  // to be opened after the canvas selection it would otherwise block.
+  await page.locator('.react-flow__node[data-id="score"]').click();
+  await expect(page.getByTestId("inspector-body")).toBeVisible();
+  await page.locator("#compare-button").click();
+  await expect(page.locator("#compare-panel")).toBeVisible();
+
+  const hardware = await page.evaluate(() => ({
+    userAgent: navigator.userAgent,
+    cores: navigator.hardwareConcurrency,
+    devicePixelRatio: window.devicePixelRatio,
+    viewport: `${window.innerWidth}x${window.innerHeight}`,
+  }));
+
+  expect(hardware.cores).toBeGreaterThan(0);
+
+  const spaced = await page.evaluate(async () => {
+    const slider = document.querySelector("#orders-slider") as HTMLInputElement | null;
+    const load = document.querySelector("#requested-load");
+    if (!slider || !load) return { dom: [] as number[], paint: [] as number[], overruns: 0 };
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+    if (!setter) return { dom: [] as number[], paint: [] as number[], overruns: 0 };
+    const dom: number[] = [];
+    const paint: number[] = [];
+    let overruns = 0;
+    for (let index = 0; index < 110; index += 1) {
+      const value = String(index % 2 === 0 ? 9 : 6);
+      const start = performance.now();
+      const commit = new Promise<number>((resolve, reject) => {
+        const observer = new MutationObserver(() => {
+          observer.disconnect();
+          resolve(performance.now() - start);
+        });
+        observer.observe(load, { childList: true, characterData: true, subtree: true });
+        setTimeout(() => {
+          observer.disconnect();
+          reject(new Error("the rendered result did not change"));
+        }, 2000);
+      });
+      setter.call(slider, value);
+      slider.dispatchEvent(new Event("input", { bubbles: true }));
+      const domMs = await commit;
+      const paintMs = await new Promise<number>((resolve) => {
+        requestAnimationFrame(() => resolve(performance.now() - start));
+      });
+      if (paintMs > 50) overruns += 1;
+      if (index >= 10) {
+        dom.push(domMs);
+        paint.push(paintMs);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    }
+    return { dom, paint, overruns };
+  });
+
+  expect(spaced.dom.length).toBe(100);
+  const stats = (values: number[]) => {
+    const ordered = [...values].sort((left, right) => left - right);
+    const at = (p: number) => ordered[Math.max(0, Math.ceil(p * ordered.length) - 1)];
+    return { p50: at(0.5), p95: at(0.95), max: ordered[ordered.length - 1] };
+  };
+  const domStats = stats(spaced.dom);
+  const paintStats = stats(spaced.paint);
+  console.log(
+    `hardware: ${hardware.userAgent} · ${hardware.cores} cores · ${hardware.viewport} · dpr ${hardware.devicePixelRatio}`,
+  );
+  console.log(
+    `Compare open, 100 spaced edits — DOM commit p50 ${domStats.p50.toFixed(2)} ms, p95 ${domStats.p95.toFixed(2)} ms, max ${domStats.max.toFixed(2)} ms`,
+  );
+  console.log(
+    `Compare open, 100 spaced edits — first painted frame p50 ${paintStats.p50.toFixed(2)} ms, p95 ${paintStats.p95.toFixed(2)} ms, max ${paintStats.max.toFixed(2)} ms, overruns ${spaced.overruns}`,
+  );
+  expect(domStats.p95).toBeLessThan(50);
+  expect(paintStats.p95).toBeLessThan(50);
+
+  // A continuous drag needs the pointer to reach the control, and the Compare
+  // drawer is a modal. Close it, then drag for real.
+  await page.locator("#compare-panel .drawer__head button").click();
+  await expect(page.locator("#compare-panel")).toBeHidden();
+
+  await page.evaluate(() => {
+    const slider = document.querySelector("#orders-slider") as HTMLInputElement | null;
+    const load = document.querySelector("#requested-load");
+    const recorder = { inputs: 0, dom: [] as number[], frameGaps: [] as number[] };
+    (window as unknown as { __drag: typeof recorder }).__drag = recorder;
+    if (slider && load) {
+      slider.addEventListener("input", () => {
+        recorder.inputs += 1;
+        const start = performance.now();
+        // The next animation frame is the frame that paints the new value.
+        requestAnimationFrame(() => {
+          recorder.dom.push(performance.now() - start);
+        });
+      });
+    }
+    let previous = performance.now();
+    const frame = () => {
+      const now = performance.now();
+      recorder.frameGaps.push(now - previous);
+      previous = now;
+      if (recorder.frameGaps.length < 240) requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  });
+
+  const box = await page.locator("#orders-slider").boundingBox();
+  expect(box).not.toBeNull();
+  const track = box as { x: number; y: number; width: number; height: number };
+  await page.mouse.move(track.x + 8, track.y + track.height / 2);
+  await page.mouse.down();
+  for (let step = 0; step <= 40; step += 1) {
+    await page.mouse.move(
+      track.x + 8 + ((track.width - 16) * step) / 40,
+      track.y + track.height / 2,
+      { steps: 1 },
+    );
+  }
+  await page.mouse.up();
+
+  const drag = await page.evaluate(() => {
+    const recorder = (window as unknown as { __drag?: { inputs: number; dom: number[]; frameGaps: number[] } }).__drag;
+    return recorder ?? { inputs: 0, dom: [] as number[], frameGaps: [] as number[] };
+  });
+  expect(drag.inputs).toBeGreaterThan(20);
+  const gaps = drag.frameGaps.filter((gap) => gap > 0);
+  const worstGap = gaps.length > 0 ? Math.max(...gaps) : 0;
+  const dragStats = stats(drag.dom);
+  console.log(
+    `continuous drag — ${drag.inputs} input events, painted p50 ${dragStats.p50.toFixed(2)} ms, p95 ${dragStats.p95.toFixed(2)} ms, max ${dragStats.max.toFixed(2)} ms; worst frame gap ${worstGap.toFixed(2)} ms`,
+  );
+  expect(worstGap).toBeLessThan(120);
+  expect(dragStats.p95).toBeLessThan(50);
+
+  // The last drag value must be the saved value, not a discarded draft.
+  const dragged = await page.locator("#orders-slider").inputValue();
+  expect(Number(dragged)).toBeGreaterThan(0);
+  await expect(page.locator("#save-state")).toHaveText("Saved", { timeout: 15_000 });
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await expect(page.locator("#orders-slider")).toHaveValue(dragged);
+});

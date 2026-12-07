@@ -27,9 +27,81 @@ describe("fork comparison", () => {
     const bad = sideOf({ name: "Costly", nodes: worse, edges: seedEdges, requestedUnits: 10 });
     const verdict = dominance(good, bad);
     expect(verdict.dominates).toBe(true);
-    expect(verdict.basis).toContain("contribution");
+    expect(verdict.basis).toContain("weekly contribution");
     expect(verdict.reason).toContain("dominates");
-    expect(dominance(bad, good).dominates).toBe(false);
+    const reverse = dominance(bad, good);
+    expect(reverse.verdict).toBe("right");
+    expect(reverse.dominates).toBe(true);
+    expect(reverse.reason).toContain("Individual dominates");
+  });
+
+  it("refuses a dominance verdict for incomparable money or a missing measure", () => {
+    const left = sideOf({ name: "Baseline", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 });
+    const usd = seedNodes.map((node) =>
+      node.id === "score" ? { ...node, data: { ...node.data, currency: "USD" as const } } : node,
+    );
+    const right = sideOf({ name: "USD fork", nodes: usd, edges: seedEdges, requestedUnits: 6 });
+    const incomparable = dominance(left, right);
+    expect(incomparable.verdict).toBe("undetermined");
+    expect(incomparable.dominates).toBe(false);
+    expect(incomparable.reason).toContain("currencies differ");
+
+    // A missing mandatory measure is undetermined, not a win for the known side.
+    const unpriced = seedNodes.map((node) =>
+      node.id === "demand" ? { ...node, data: { ...node.data, unitPriceCents: null } } : node,
+    );
+    const unknownMoney = sideOf({
+      name: "Unpriced",
+      nodes: unpriced,
+      edges: seedEdges,
+      requestedUnits: 6,
+    });
+    const priced = sideOf({
+      name: "Priced",
+      nodes: seedNodes.map((node) =>
+        node.id === "print" ? { ...node, data: { ...node.data, activeSeconds: 900 } } : node,
+      ),
+      edges: seedEdges,
+      requestedUnits: 6,
+    });
+    const missing = dominance(priced, unknownMoney);
+    expect(missing.verdict).toBe("undetermined");
+    expect(missing.missing.join(" ")).toContain("weekly contribution");
+    expect(missing.dominates).toBe(false);
+  });
+
+  it("calls a genuine tie a tie and keeps a trade-off a trade-off", () => {
+    const left = sideOf({ name: "Baseline", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 });
+    const same = sideOf({ name: "Copy", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 });
+    expect(dominance(left, same).verdict).toBe("tie");
+    // Faster work but a longer promise: a real trade-off, not a win.
+    const faster = sideOf({
+      name: "Faster",
+      nodes: seedNodes.map((node) =>
+        node.id === "print"
+          ? { ...node, data: { ...node.data, activeSeconds: 600 } }
+          : node.id === "demand"
+            ? { ...node, data: { ...node.data, promisedDays: 5 } }
+            : node,
+      ),
+      edges: seedEdges,
+      requestedUnits: 6,
+    });
+    const tradeoff = dominance(left, faster);
+    expect(tradeoff.verdict).toBe("tradeoff");
+    expect(tradeoff.reason).toContain("promise days");
+  });
+
+  it("names both sides of a real trade-off", () => {
+    const fast = seedNodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, activeSeconds: 600 } } : node,
+    );
+    const left = sideOf({ name: "Twelve", nodes: seedNodes, edges: seedEdges, requestedUnits: 10 });
+    const right = sideOf({ name: "Ten", nodes: fast, edges: seedEdges, requestedUnits: 10 });
+    const verdict = dominance(left, right);
+    expect(verdict.dominates).toBe(false);
+    expect(verdict.reason).toContain("Twelve is better on");
+    expect(verdict.reason).toContain("Ten is better on");
   });
 
   it("shows eight individual orders against a blocked five-day pool", () => {
@@ -145,5 +217,70 @@ describe("fork comparison", () => {
     const pools = compareSides(left, right).rows.find((row) => row.label === "Pools");
     expect(pools?.left).toContain("operator");
     expect(pools?.right).toContain("operator");
+  });
+});
+describe("contract eligibility", () => {
+  /**
+   * Handbook 6.5: the eligibility test covers unit of work, observation period,
+   * committed load and the quality/service floor as well as cohort, currency,
+   * perspective and deadline. A fork that renames the unit and then "wins" is
+   * not the same comparison, and its delta must not be printed as one headline.
+   */
+  function sideName(nodes: BoardNode[], name: string) {
+    return sideOf({ name, nodes, edges: seedEdges, requestedUnits: 6 });
+  }
+
+  it("refuses a headline delta when the unit of work differs", () => {
+    const named = seedNodes.map((node) =>
+      node.id === "demand"
+        ? { ...node, data: { ...node.data, unitOfWork: "accepted job" } }
+        : node,
+    );
+    const left = sideOf({ name: "Baseline", nodes: named, edges: seedEdges, requestedUnits: 6 });
+    const right = sideName(seedNodes, "Renamed");
+    const compared = compareSides(left, right);
+    expect(compared.comparable).toBe(false);
+    expect(compared.reasons.join(" ")).toContain("units of work differ");
+    expect(compareSides(left, right).rows.find((row) => row.label === "Weekly contribution")?.delta).toBeNull();
+    expect(dominance(left, right).verdict).toBe("undetermined");
+  });
+
+  it("refuses a headline delta when the quality floor differs", () => {
+    const floored = seedNodes.map((node) =>
+      node.id === "demand"
+        ? { ...node, data: { ...node.data, qualityFloor: "no misprints" } }
+        : node,
+    );
+    const left = sideName(seedNodes, "Baseline");
+    const right = sideName(floored, "Stricter floor");
+    expect(compareSides(left, right).reasons.join(" ")).toContain("quality or service floors differ");
+  });
+
+  it("refuses a headline delta when the observation period or committed load differs", () => {
+    const named = (field: "period" | "committedLoad", value: string) =>
+      sideName(
+        seedNodes.map((node) =>
+          node.id === "demand" ? { ...node, data: { ...node.data, [field]: value } } : node,
+        ),
+        value,
+      );
+    const weekly = named("period", "one week");
+    const monthly = named("period", "one month");
+    expect(compareSides(weekly, monthly).reasons.join(" ")).toContain("observation periods differ");
+
+    const sixty = named("committedLoad", "60 orders");
+    const forty = named("committedLoad", "40 orders");
+    expect(compareSides(sixty, forty).reasons.join(" ")).toContain("committed load differs");
+  });
+
+  it("keeps the two sides equal when the contract terms match", () => {
+    const same = seedNodes.map((node) =>
+      node.id === "demand"
+        ? { ...node, data: { ...node.data, unitOfWork: "accepted job", qualityFloor: "no misprints" } }
+        : node,
+    );
+    const left = sideName(same, "Baseline");
+    const right = sideName(same.map((node) => ({ ...node, data: { ...node.data } })), "Copy");
+    expect(compareSides(left, right).comparable).toBe(true);
   });
 });

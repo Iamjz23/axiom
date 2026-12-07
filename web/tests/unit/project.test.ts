@@ -186,6 +186,70 @@ describe("graph projection into the reference engine", () => {
     expect(driver).toContain("selling price");
   });
 
+  it("never lets card order turn a failed approval into a passing route", () => {
+    const contradictory = graph().map((node) => {
+      if (node.id === "print") {
+        return { ...node, data: { ...node.data, gates: [{ id: "authorized_release", state: "fail" as const }] } };
+      }
+      if (node.id === "demand") {
+        return {
+          ...node,
+          data: { ...node.data, gates: [{ id: "authorized_release", state: "pass" as const }] },
+        };
+      }
+      return node;
+    });
+    // Same two records, both node orders: the failed approval must survive.
+    for (const order of [contradictory, [...contradictory].reverse()]) {
+      const projection = projectGraph(order, seedEdges, 10);
+      // Same answer for both orderings: the strictest state wins.
+      expect(projection.result?.requested.failedGates).toContain("authorized_release");
+      expect(projection.result?.feasible?.units).toBe(0);
+      expect(
+        projection.diagnostics.some((item) => item.code === "gate_conflict"),
+      ).toBe(true);
+    }
+    // A single card carrying the gate twice cannot contradict itself either.
+    const duplicated = graph().map((node) =>
+      node.id === "print"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              gates: [
+                { id: "authorized_release", state: "pass" as const },
+                { id: "authorized_release", state: "unknown" as const },
+              ],
+            },
+          }
+        : node,
+    );
+    expect(projectGraph(duplicated, seedEdges, 10).result?.requested.unknownGates).toContain(
+      "authorized_release",
+    );
+  });
+
+  it("keeps the stricter service promise when a card records the deadline gate", () => {
+    const nodes = graph("pooled").map((node) =>
+      node.id === "demand"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              promisedDays: 5,
+              buyerMaxDays: 3,
+              gates: [{ id: "delivery_window", state: "pass" as const }],
+            },
+          }
+        : node,
+    );
+    const projection = projectGraph(nodes, seedEdges, 10);
+    expect(projection.result?.requested.failedGates).toContain("delivery_window");
+    expect(projection.diagnostics.some((item) => item.code === "delivery_window_conflict")).toBe(
+      true,
+    );
+  });
+
   it("keys practice capacity from the engine on both routes", () => {    // Individual: 12 min/order against 100 min, then 220 min.
     expect(capacityKey(run(6).scenario, "operator")).toEqual({
       now: 8,

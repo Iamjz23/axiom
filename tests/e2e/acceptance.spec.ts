@@ -10,7 +10,7 @@ test("the first practice loop: six to ten, both routes, predict, print", async (
 
   // T01: the page and the version come from the same origin.
   await expect(page.locator("#health-version")).toContainText("fixture");
-  await expect(page.locator("#health-version")).toContainText("v3.0.0");
+  await expect(page.locator("#health-version")).toContainText("v4.0.0");
 
   // T02: six individual orders.
   await expect(page.locator("#requested-state")).toHaveText("Fits");
@@ -32,13 +32,16 @@ test("the first practice loop: six to ten, both routes, predict, print", async (
   await expect(page.locator("#feasible-units")).toHaveText("10 served");
   await expect(page.locator("#contribution")).toHaveText("CAD 126");
 
-  // Prediction first, reveal second: the score is masked until an answer.
+  // Prediction first, reveal second: the score is masked until an answer, and
+  // the question is frozen on this case's own ten-order request.
   await page.locator("#route-individual").click();
   await page.locator("#predict-button").click();
   await expect(page.locator("#requested-load")).toHaveText("•••");
   await expect(page.locator("#feasible-units")).toHaveText("•••");
-  await page.getByRole("button", { name: "Pooled serves ten" }).click();
+  await expect(page.locator("#predict-question")).toContainText("At 10 orders");
+  await page.locator("#predict-short").click();
   await expect(page.locator("#predict-result")).toContainText("Correct");
+  await expect(page.locator("#predict-result")).toContainText("Only 8 of 10 orders fit");
   await expect(page.locator("#feasible-units")).toHaveText("8 served");
 
   // The inspector reads from the selected card, not from the score.

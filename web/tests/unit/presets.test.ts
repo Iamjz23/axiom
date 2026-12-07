@@ -47,4 +47,44 @@ describe("assist-with-review preset", () => {
     assistWithReview(seedNodes, seedEdges, 1);
     expect(JSON.stringify({ nodes: seedNodes, edges: seedEdges })).toBe(before);
   });
+
+  it("keeps every later process on the serial route", () => {
+    const print = seedNodes.find((node) => node.id === "print")!;
+    const second = {
+      ...print,
+      id: "second",
+      data: { ...print.data, title: "Second step" },
+    };
+    const nodes = [...seedNodes, second];
+    const edges = [
+      ...seedEdges.filter((edge) => edge.id !== "flow-print-score"),
+      {
+        id: "flow-print-second",
+        source: "print",
+        target: "second",
+        sourceHandle: "volume_out",
+        targetHandle: "volume_in",
+        relation: "flows_to" as const,
+      },
+      {
+        id: "flow-second-score",
+        source: "second",
+        target: "score",
+        sourceHandle: "volume_out",
+        targetHandle: "volume_in",
+        relation: "flows_to" as const,
+      },
+    ];
+    const multi = assistWithReview(nodes, edges, 1);
+    const flows = multi.edges
+      .filter((edge) => edge.relation === "flows_to")
+      .map((edge) => `${edge.source}->${edge.target}`);
+    expect(flows).toContain("print->second");
+    expect(flows).toContain("second->score");
+    expect(flows).toContain("step-3->print");
+    const processIds = multi.nodes
+      .filter((node) => node.data.family === "process")
+      .map((node) => node.id);
+    expect(processIds).toContain("second");
+  });
 });

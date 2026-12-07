@@ -1,0 +1,234 @@
+import { describe, expect, it } from "vitest";
+import { sideOf } from "../../src/domain/compare";
+import { candidateCases, evaluateCandidate } from "../../src/domain/evaluateCandidate";
+import { instantiatePack, packById } from "../../src/domain/packs";
+import { seedEdges, seedNodes } from "../../src/domain/seed";
+import { ROUTE_PRESETS } from "../../src/state/blueprint";
+
+function side(name: string, nodes = seedNodes, units = 10) {
+  return sideOf({ name, nodes, edges: seedEdges, requestedUnits: units });
+}
+
+const contract = {
+  metric: "weekly_contribution_delta" as const,
+  owner: "Shop owner",
+  stopRule: "Stop if a label is misprinted.",
+  sampleAccess: "available" as const,
+  requiredConditions: ["proof_approved"],
+};
+
+const reviewed = [{ decisive: true, reviewed: true }];
+
+function evaluate(overrides: Partial<Parameters<typeof evaluateCandidate>[0]> = {}) {
+  return evaluateCandidate({
+    contract,
+    baseline: side("Baseline"),
+    candidate: side("Baseline copy"),
+    cases: [10],
+    claims: reviewed,
+    baselineRev: 3,
+    candidateRev: 0,
+    ...overrides,
+  });
+}
+
+describe("candidate evaluation", () => {
+  it("refuses Ready for typed estimates with no saved comparison", () => {
+    const verdict = evaluate({ baseline: null, candidate: null });
+    expect(verdict.verdict).toBe("check_first");
+    expect(verdict.reasons.join(" ")).toContain("No saved baseline and candidate comparison");
+    expect(verdict.question).toContain("Which single field");
+  });
+
+  it("is Check first when the metric is unknown on one side", () => {
+    const unpriced = seedNodes.map((node) =>
+      node.id === "demand" ? { ...node, data: { ...node.data, unitPriceCents: null } } : node,
+    );
+    const verdict = evaluate({
+      baseline: side("Baseline"),
+      candidate: side("Unpriced", unpriced),
+    });
+    expect(verdict.verdict).toBe("check_first");
+    expect(verdict.reasons.join(" ")).toContain("contribution is unknown");
+    expect(verdict.question).toContain("price");
+  });
+
+  it("parks a candidate that fails a required condition", () => {
+    const failed = seedNodes.map((node) =>
+      node.id === "print"
+        ? { ...node, data: { ...node.data, gates: [{ id: "proof_approved", state: "fail" as const }] } }
+        : node,
+    );
+    const verdict = evaluate({ candidate: side("Failed gate", failed) });
+    expect(verdict.verdict).toBe("parked");
+    expect(verdict.reasons.join(" ")).toContain("proof_approved");
+  });
+
+  it("parks a candidate with no upside and holds a candidate that loses on one case", () => {
+    const worse = seedNodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, unitCents: 3700 } } : node,
+    );
+    expect(evaluate({ candidate: side("Costlier", worse) }).verdict).toBe("parked");
+
+    // Cheaper AND less batched: wins at ten units, loses at six.
+    const mixed = seedNodes.map((node) =>
+      node.id === "print"
+        ? { ...node, data: { ...node.data, ...ROUTE_PRESETS.pooled, unitCents: 2100 } }
+        : node.id === "demand"
+          ? { ...node, data: { ...node.data, promisedDays: 5 } }
+          : node,
+    );
+    const verdict = evaluate({
+      baseline: side("Individual", seedNodes, 10),
+      candidate: side("Pooled", mixed, 10),
+      cases: [6, 10],
+      contract: { ...contract, metric: "weekly_contribution_delta" },
+    });
+    expect(verdict.rows.length).toBe(2);
+    expect(["check_first", "parked"]).toContain(verdict.verdict);
+  });
+
+  it("is Ready only when every case wins, the claims are reviewed and an owner can stop it", () => {
+    const cheaper = seedNodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, unitCents: 2000 } } : node,
+    );
+    const ready = evaluate({
+      baseline: side("Baseline", seedNodes, 6),
+      candidate: side("Cheaper", cheaper, 6),
+      cases: [6, 8],
+    });
+    expect(ready.verdict).toBe("ready");
+    expect(ready.reasons.join(" ")).toContain("Every tested case improves");
+
+    const unreviewed = evaluate({
+      baseline: side("Baseline", seedNodes, 6),
+      candidate: side("Cheaper", cheaper, 6),
+      cases: [6, 8],
+      claims: [{ decisive: true, reviewed: false }],
+    });
+    expect(unreviewed.verdict).toBe("check_first");
+    expect(unreviewed.reasons.join(" ")).toContain("decisive claim(s)");
+
+    const noOwner = evaluate({
+      baseline: side("Baseline", seedNodes, 6),
+      candidate: side("Cheaper", cheaper, 6),
+      cases: [6, 8],
+      contract: { ...contract, owner: "" },
+    });
+    expect(noOwner.verdict).toBe("check_first");
+    expect(noOwner.question).toContain("Who can run and stop");
+  });
+
+  it("measures review minutes at a common number of completions", () => {
+    // The candidate does less work per case, so it completes more; the released
+    // minutes must be read at the smaller common output, not at its own total.
+    const faster = seedNodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, activeSeconds: 600 } } : node,
+    );
+    const verdict = evaluate({
+      contract: { ...contract, metric: "review_minutes_released" },
+      baseline: side("Baseline", seedNodes, 10),
+      candidate: side("Faster", faster, 10),
+      cases: [10],
+    });
+    expect(verdict.verdict).toBe("ready");
+    expect(verdict.rows[0].delta).toBeGreaterThan(0);
+    // Both are read at the eight orders the baseline can actually complete.
+    expect(verdict.rows[0].baseline).toBe(96);
+    expect(verdict.rows[0].candidate).toBe(80);
+    expect(verdict.rows[0].delta).toBe(16);
+  });
+
+  it("will not claim a delta for incomparable revisions", () => {
+    const usd = seedNodes.map((node) =>
+      node.id === "score" ? { ...node, data: { ...node.data, currency: "USD" as const } } : node,
+    );
+    const verdict = evaluate({ candidate: side("USD fork", usd, 10) });
+    expect(verdict.verdict).toBe("check_first");
+    expect(verdict.reasons.join(" ")).toContain("currencies differ");
+  });
+
+  it("reads scenario volumes from the stored case strings", () => {
+    expect(candidateCases({ low: "8", base: "12", high: "12" })).toEqual([8, 12]);
+    expect(candidateCases({ low: "", base: null, high: "nope" })).toEqual([]);
+  });
+});
+describe("the selector on a throughput contract", () => {
+  /**
+   * Handbook section 9, "Ranking and falsification": the AP prefill route loses
+   * on throughput at 42 reviewer minutes, ties at 45 and wins at 48, and an
+   * unknown required approval suppresses Ready. Every number here is the
+   * handbook's own hand calculation, read through the case engine.
+   */
+  const pack = packById("ap-exception")!;
+
+  function apSides(reviewerMinutes: number, approval: "pass" | "unknown" = "pass") {
+    const seed = instantiatePack(pack);
+    const withPool = seed.nodes.map((node) =>
+      node.id === "ap-reviewer-pool"
+        ? { ...node, data: { ...node.data, availableSeconds: reviewerMinutes * 60 } }
+        : node,
+    );
+    const candidateNodes = withPool.map((node) =>
+      node.id === "ap-match"
+        ? { ...node, data: { ...node.data, activeSeconds: 4 * 60 } }
+        : node.id === "ap-release"
+          ? {
+              ...node,
+              data: {
+                ...node.data,
+                activeSeconds: 3 * 60,
+                gates: [{ id: "authorized_release", state: approval, reviewer: "AP lead" }],
+              },
+            }
+          : node,
+    );
+    const sideFor = (name: string, nodes: typeof seed.nodes) =>
+      sideOf({ name, nodes, edges: seed.edges, requestedUnits: 20 });
+    return { baseline: sideFor("Baseline", withPool), candidate: sideFor("Prefilled", candidateNodes) };
+  }
+
+  const throughputContract = {
+    metric: "throughput" as const,
+    owner: "AP lead",
+    stopRule: "Any unapproved release stops the trial.",
+    sampleAccess: "available" as const,
+    requiredConditions: ["authorized_release"],
+  };
+
+  function verdictAt(reviewerMinutes: number, approval: "pass" | "unknown" = "pass") {
+    const sides = apSides(reviewerMinutes, approval);
+    return evaluateCandidate({
+      contract: throughputContract,
+      ...sides,
+      cases: [20],
+      claims: [],
+      baselineRev: 1,
+      candidateRev: 2,
+    });
+  }
+
+  it("loses at 42, ties at 45 and wins at 48 reviewer minutes", () => {
+    const loses = verdictAt(42);
+    expect(loses.rows[0]).toMatchObject({ units: 20, baseline: 15, candidate: 14, delta: -1 });
+    expect(loses.verdict).toBe("parked");
+    expect(loses.reasons.join(" ")).toContain("No upside");
+
+    const ties = verdictAt(45);
+    expect(ties.rows[0]).toMatchObject({ baseline: 15, candidate: 15, delta: 0 });
+    expect(ties.verdict).toBe("parked");
+
+    const wins = verdictAt(48);
+    expect(wins.rows[0]).toMatchObject({ baseline: 15, candidate: 16, delta: 1 });
+    expect(wins.verdict).toBe("ready");
+    expect(wins.reasons.join(" ")).toContain("completed units");
+  });
+
+  it("suppresses Ready when the required approval is unknown", () => {
+    const held = verdictAt(48, "unknown");
+    expect(held.verdict).toBe("check_first");
+    expect(held.rows[0].delta).toBeNull();
+    expect(held.reasons.join(" ")).toContain("unknown");
+    expect(held.question).toContain("required condition");
+  });
+});
