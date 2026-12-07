@@ -52,6 +52,11 @@ test("a trial is declared against a frozen run and amended with an observation",
   await page.locator(`#trial-revise-${id}`).click();
   await expect(trial).toHaveAttribute("data-verdict", "revise");
   await expect(page.locator(`#trial-observed-${id}`)).toContainText("6 orders: 5 on time");
+  // Predicted versus observed, plus the dated amendment that replaced nothing.
+  await expect(page.locator(`#trial-compare-${id}`)).toContainText("Predicted: Contribution rises");
+  await expect(page.locator(`#trial-compare-${id}`)).toContainText("Verdict: revise");
+  await expect(page.locator(`#trial-history-${id} li`)).toHaveCount(1);
+  await expect(page.locator(`#trial-history-${id} li`).first()).toContainText("6 orders: 5 on time");
 
   // The declaration survives a reload, and the prediction still reads as frozen.
   await page.reload();

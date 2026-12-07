@@ -23,7 +23,7 @@ def test_health_reports_schema_and_engine_and_creates_the_database(tmp_path: Pat
     assert body == {
         "ok": True,
         "version": __version__,
-        "schema_version": 7,
+        "schema_version": 8,
         "engine_version": "serial-week/1",
         "mode": "fixture",
         "provider": "fixture",
@@ -258,3 +258,47 @@ def test_a_staged_file_previews_commits_and_leaves_a_trace(tmp_path: Path) -> No
     tie = client.get(f"/api/blueprints/{blueprint_id}/imports/trace/CASE-2").json()
     assert tie["ordering"] == "tie"
     assert len(tie["events"]) == 2
+
+def test_a_trial_keeps_every_amendment_as_a_dated_record(tmp_path: Path) -> None:
+    """Section 4: "Preserve withdrawals/corrections as dated records"."""
+    client = make_client(tmp_path)
+    created = client.post(
+        "/api/blueprints", json={"title": "Trial", "mode": "business", "graph": {"schema_version": 1, "nodes": [], "edges": []}}
+    ).json()
+    blueprint_id = created["blueprint"]["id"]
+    trial = client.post(
+        f"/api/blueprints/{blueprint_id}/trials",
+        json={
+            "basis": "operator_replay",
+            "owner_role": "Shop owner",
+            "question": "Does cheaper stock keep the promise?",
+            "eligible": "Standard orders",
+            "excluded": "",
+            "sample_rule": "Next consecutive orders",
+            "prediction": "Contribution rises; the promise holds.",
+            "rival": "The cheaper stock arrives late.",
+            "measures": ["weekly_contribution"],
+            "stop_if": "Any late delivery",
+            "next_review": "2026-12-20",
+        },
+    ).json()
+    first = client.patch(
+        f"/api/trials/{trial['id']}",
+        json={"observed": "Six orders: five on time.", "operator_verdict": "revise"},
+    )
+    assert first.status_code == 200, first.text
+    second = client.patch(
+        f"/api/trials/{trial['id']}",
+        json={"observed": "Correction: four on time, one reworked.", "operator_verdict": "retain"},
+    )
+    assert second.status_code == 200, second.text
+    body = second.json()
+    # The prediction never moves; both observations survive in order.
+    assert body["prediction"] == "Contribution rises; the promise holds."
+    assert [entry["observed"] for entry in body["observations"]] == [
+        "Six orders: five on time.",
+        "Correction: four on time, one reworked.",
+    ]
+    assert [entry["operator_verdict"] for entry in body["observations"]] == ["revise", "retain"]
+    listed = client.get(f"/api/blueprints/{blueprint_id}/trials").json()["items"][0]
+    assert len(listed["observations"]) == 2

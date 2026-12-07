@@ -792,7 +792,7 @@ def list_decision_runs(db: Database, blueprint_id: str) -> dict:
     return {"items": [_run(row) for row in rows]}
 
 
-def _trial(row) -> dict:
+def _trial(row, observations: list[dict] | None = None) -> dict:
     return {
         "id": row["id"],
         "blueprint_id": row["blueprint_id"],
@@ -812,6 +812,7 @@ def _trial(row) -> dict:
         "next_review": row["next_review"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
+        "observations": observations or [],
     }
 
 
@@ -826,6 +827,23 @@ TRIAL_FIELDS = (
     "rival",
     "stop_if",
 )
+
+
+def trial_observations(db: Database, trial_id: str) -> list[dict]:
+    with db.connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM trial_observations WHERE trial_id=? ORDER BY recorded_at, rowid",
+            (trial_id,),
+        ).fetchall()
+    return [
+        {
+            "id": row["id"],
+            "observed": row["observed"],
+            "operator_verdict": row["operator_verdict"],
+            "recorded_at": row["recorded_at"],
+        }
+        for row in rows
+    ]
 
 
 def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
@@ -906,8 +924,16 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
             f"UPDATE trials SET {', '.join(fields)}, updated_at=? WHERE id=?",
             (*values, _now(), trial_id),
         )
+        # Every amendment is also a dated record: a correction never erases the
+        # observation it replaced.
+        verdict = payload.get("operator_verdict", row["operator_verdict"])
+        connection.execute(
+            """INSERT INTO trial_observations(id,trial_id,observed,operator_verdict,recorded_at)
+               VALUES(?,?,?,?,?)""",
+            (_new("obs"), trial_id, payload.get("observed", row["observed"]), verdict, _now()),
+        )
         updated = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
-    return _trial(updated)
+    return _trial(updated, trial_observations(db, trial_id))
 
 
 def list_trials(db: Database, blueprint_id: str) -> dict:
@@ -915,7 +941,9 @@ def list_trials(db: Database, blueprint_id: str) -> dict:
         rows = connection.execute(
             "SELECT * FROM trials WHERE blueprint_id=? ORDER BY rowid DESC", (blueprint_id,)
         ).fetchall()
-    return {"items": [_trial(row) for row in rows]}
+    return {
+        "items": [_trial(row, trial_observations(db, row["id"])) for row in rows]
+    }
 
 
 def backup(db: Database, destination: str | Path) -> Path:

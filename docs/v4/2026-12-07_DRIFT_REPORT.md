@@ -64,7 +64,7 @@
 - **Hint before submission — open (minor):** the Hint button still prints both expected answers before the attempt is recorded.
 - **Alias-tolerant scoring — open:** keys compare lowercased display labels, so a synonym scores zero; handbook 8 asks for canonical IDs with label aliases.
 - **Delayed return and confidence — open:** no later-session item, no confidence or explanation capture, no permitted-facts snapshot per attempt. Human-gated in practice, but the record shape is missing.
-- **Field-trial controls — open (partial):** the trial stores the YAML's basis, owner, eligibility, exclusion, sample rule, prediction, rival, measures, stop rule, observed text, verdict and next review. It does not store the approver, the stopper, the period, exception handling, rollback, observation history or a predicted-versus-observed comparison.
+- **Field-trial controls — history and comparison fixed 2026-12-07; the rest open:** schema 8 adds `trial_observations`; every amendment is appended with its date and the verdict it carried, the trial keeps one current observation for its receipt, and the panel shows **Predicted / Observed / Verdict** plus the dated history (`#trial-compare-<id>`, `#trial-history-<id>`). The prediction never moves. Regressions: `test_routes.py` (two amendments, both kept in order) and `trial.spec.ts`. Still open: the approver, stopper, period, exception handling and rollback fields.
 - **Commercial outcomes — open:** only modeled cash, assumed benefit and measured result exist; invitation, agreement, invoiced and collected are not separate fields, and "no response"/"declined" are not states.
 
 ## §9 Implementation sequence and release gates

@@ -232,6 +232,19 @@ CREATE TABLE decision_runs (
 
 CREATE INDEX decision_runs_by_fingerprint ON decision_runs(blueprint_id, input_fingerprint);
 
+-- Every amendment to a trial is kept: the current observation is on the trial,
+-- and the history is here, dated, with the verdict it carried at that moment.
+CREATE TABLE trial_observations (
+  id TEXT PRIMARY KEY,
+  trial_id TEXT NOT NULL REFERENCES trials(id) ON DELETE CASCADE,
+  observed TEXT,
+  operator_verdict TEXT NOT NULL DEFAULT 'pending'
+    CHECK (operator_verdict IN ('pending','retain','revise','retire')),
+  recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE INDEX trial_observations_by_trial ON trial_observations(trial_id, recorded_at);
+
 -- A bounded field trial is declared before its outcome is known, then amended
 -- with observations. A model may summarize it; it cannot fill an unobserved
 -- outcome, so "observed" stays NULL until a person records one.
@@ -257,5 +270,5 @@ CREATE TABLE trials (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 
-PRAGMA user_version = 7;
+PRAGMA user_version = 8;
 COMMIT;

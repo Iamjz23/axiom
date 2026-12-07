@@ -222,6 +222,22 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
               <p className="small" id={`trial-observed-${trial.id}`}>
                 Observed: {trial.observed ?? "not yet observed"}
               </p>
+              {/* Handbook section 8: predicted versus observed, and every dated
+                  amendment kept, so a correction never erases what it replaced. */}
+              <p className="small muted" id={`trial-compare-${trial.id}`}>
+                Predicted: {trial.prediction} · Observed: {trial.observed ?? "not yet observed"} ·
+                Verdict: {trial.operator_verdict}
+              </p>
+              {(trial.observations?.length ?? 0) > 0 && (
+                <ul className="log-list" id={`trial-history-${trial.id}`}>
+                  {trial.observations?.map((entry, index) => (
+                    <li key={entry.id} className="small muted" data-observation={entry.id}>
+                      {index + 1}. {entry.recorded_at.slice(0, 10)} · {entry.operator_verdict} ·{" "}
+                      {entry.observed ?? "no text recorded"}
+                    </li>
+                  ))}
+                </ul>
+              )}
               {trial.decision_run_id && (
                 <p className="small muted">Frozen run: {trial.decision_run_id}</p>
               )}

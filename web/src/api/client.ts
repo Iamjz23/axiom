@@ -178,6 +178,13 @@ export type Trial = {
   next_review: string | null;
   created_at: string;
   updated_at: string;
+  /** Every amendment, oldest first: a correction never erases its predecessor. */
+  observations?: Array<{
+    id: string;
+    observed: string | null;
+    operator_verdict: "pending" | "retain" | "revise" | "retire";
+    recorded_at: string;
+  }>;
 };
 
 export type ActionResult = {

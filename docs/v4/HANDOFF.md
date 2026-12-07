@@ -136,11 +136,12 @@ recomputation rather than typed signs; a stale verdict demoted. Regression:
 `panels/FieldTrialPanel.tsx`, trial records (schema 4), deterministic case-based transfer
 keys.
 
-Open: a "what changed since your last test" view (`web/src/panels/`, reads a frozen run plus
-its latest trial); observation history (`trial_observations` table, migration 006); the
-approver, stopper, period, exception handling and rollback fields on `TrialIn`
-(`api/axiom/routes.py`); a predicted-versus-observed comparison; and far transfer across
-sectors (`domain/mastery.ts` currently changes a capacity figure inside the same case).
+Closed since: the return visit (`domain/returnVisit.ts`), observation history (schema 8
+`trial_observations`, appended per amendment), the predicted-versus-observed line, and far
+transfer (`domain/farTransfer.ts`, the fourth practice family).
+
+Open: the approver, stopper, period, exception handling and rollback fields on `TrialIn`
+(`api/axiom/routes.py`).
 
 ## 7 · Expand across industries — done for the graphs and contracts
 
