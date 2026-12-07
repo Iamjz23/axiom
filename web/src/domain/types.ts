@@ -117,6 +117,8 @@ export interface CardData extends Record<string, unknown> {
   qualityFloor?: string;
   /** What counts as the outcome: released, paid, accepted. */
   outcomeDefinition?: string;
+  /** Calendar days from request to release. Elapsed, never occupied work. */
+  elapsedDays?: number | null;
 
   // process
   actor?: string;

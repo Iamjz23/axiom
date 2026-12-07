@@ -69,3 +69,23 @@ describe("field log unit conversion", () => {
     expect(money.some((unit) => /minute|second|hour/i.test(unit))).toBe(false);
   });
 });
+
+describe("elapsed time is its own field", () => {
+  it("accepts days only on the elapsed field", () => {
+    const elapsed = convertQuantity({ key: "elapsedDays", text: "2", unit: "days" });
+    expect(elapsed).toMatchObject({ status: "ok", value: 2, unit: "days", canonical: "days" });
+    if (elapsed.status === "ok") expect(elapsed.note).toContain("not occupied work");
+    // The same observation applied to occupied work is still refused.
+    expect(convertQuantity({ key: "activeSeconds", text: "2", unit: "days" }).status).toBe(
+      "unresolved",
+    );
+    expect(convertLogValue({ input_key: "elapsedDays", value_text: "2", unit: "days" })).toBe(2);
+    expect(convertLogValue({ input_key: "elapsedDays", value_text: "2", unit: "hours" })).toBeNull();
+  });
+
+  it("offers elapsed units for the elapsed field and work units for work", () => {
+    expect(unitOptions("elapsedDays").map((option) => option.unit)).toEqual(["days", "hours"]);
+    expect(unitOptions("activeSeconds").map((option) => option.unit)).toContain("seconds");
+    expect(canonicalUnit("elapsedDays")).toBe("days");
+  });
+});

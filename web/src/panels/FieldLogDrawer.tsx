@@ -12,6 +12,8 @@ const INPUTS: Array<{ key: keyof CardData; label: string; unit: string }> = [
   { key: "unitPriceCents", label: "Price", unit: "cents / order" },
   { key: "fixedWeeklyCents", label: "Fixed weekly cost", unit: "cents" },
   { key: "requestedUnits", label: "Requested volume", unit: "orders / week" },
+  // Elapsed time has its own field: a calendar day is not occupied work.
+  { key: "elapsedDays", label: "Elapsed time", unit: "days / case" },
 ];
 
 /**

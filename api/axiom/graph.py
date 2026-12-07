@@ -186,6 +186,9 @@ class DemandCard(CommonCard):
     # What counts as the outcome (released, paid, accepted). Eligibility compares
     # it, so two branches cannot disagree about what "the result" means.
     outcomeDefinition: str | None = Field(default=None, max_length=200)
+    # Elapsed time from request to release. Kept apart from the occupied seconds
+    # on a step, because a calendar day is not work.
+    elapsedDays: int | None = Field(default=None, ge=0, le=10_000)
 
 
 class ProcessCard(CommonCard):

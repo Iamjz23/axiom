@@ -1024,6 +1024,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     else if (log.input_key === "availableSeconds") patch.availableSeconds = value;
     else if (log.input_key === "unitPriceCents") patch.unitPriceCents = value;
     else if (log.input_key === "fixedWeeklyCents") patch.fixedWeeklyCents = value;
+    else if (log.input_key === "elapsedDays") patch.elapsedDays = value;
     else if (log.input_key === "requestedUnits") {
       patch.requestedUnits = value;
       set({ requestedUnits: value });

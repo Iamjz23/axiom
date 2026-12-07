@@ -26,8 +26,11 @@ still divergent.
 | Qualification latency | traced run: Compare open, DOM commit vs first painted frame, continuous drag, saved value | `latency.spec.ts` (2) |
 | Release record repair | `infra/ci/receipt.mjs` writes `docs/v4/gate-receipt.json` as the last gate step | the gate itself |
 
-Still open from section 2: an explicit elapsed-time field (minor), a per-field import
-permission rule, and a v1-anchored claim reopened after a second source version.
+Section 2's elapsed-time item is closed: `elapsedDays` is its own field, with its own unit
+dimension and a Field Log input (`fieldlog.test.ts` 9, `boundary.spec.ts` #8).
+
+Still open from section 2: a per-field import permission rule, and a v1-anchored claim reopened
+after a second source version.
 
 ## 2 · Publish a pack contract — done
 

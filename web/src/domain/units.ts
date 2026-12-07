@@ -15,11 +15,13 @@ export type Quantity =
   | "availableSeconds"
   | "unitPriceCents"
   | "fixedWeeklyCents"
-  | "requestedUnits";
+  | "requestedUnits"
+  /** Calendar days from request to release: elapsed, never occupied work. */
+  | "elapsedDays";
 
 export type Currency = "CAD" | "USD";
 
-export type Dimension = "duration" | "money" | "count";
+export type Dimension = "duration" | "money" | "count" | "elapsed";
 
 export type UnitOption = { id: string; label: string; unit: string };
 
@@ -36,6 +38,7 @@ export const QUANTITY_DIMENSION: Record<Quantity, Dimension> = {
   unitPriceCents: "money",
   fixedWeeklyCents: "money",
   requestedUnits: "count",
+  elapsedDays: "elapsed",
 };
 
 const DURATION_FIELDS = new Set<Quantity>(["activeSeconds", "setupSeconds", "availableSeconds"]);
@@ -51,6 +54,7 @@ export function canonicalUnit(key: string | null): string {
   const dimension = QUANTITY_DIMENSION[key];
   if (dimension === "duration") return "seconds";
   if (dimension === "money") return "cents";
+  if (dimension === "elapsed") return "days";
   return "units";
 }
 
@@ -67,6 +71,8 @@ export function quantityLabel(key: Quantity): string {
       return "money";
     case "requestedUnits":
       return "a count";
+    case "elapsedDays":
+      return "elapsed time";
   }
 }
 
@@ -79,6 +85,12 @@ export function unitOptions(key: Quantity, currency: Currency = "CAD"): UnitOpti
       { id: "minutes", label: "minutes (occupied)", unit: "minutes" },
       { id: "hours", label: "hours (occupied)", unit: "hours" },
       { id: "elapsed_days", label: "days elapsed (needs a separate elapsed record)", unit: "days" },
+    ];
+  }
+  if (dimension === "elapsed") {
+    return [
+      { id: "days", label: "days elapsed (request to release)", unit: "days" },
+      { id: "hours_elapsed", label: "hours elapsed", unit: "hours" },
     ];
   }
   if (dimension === "money") {
@@ -200,6 +212,30 @@ export function convertQuantity(input: ConvertInput): Conversion {
     return {
       status: "unresolved",
       reason: `“${rawUnit}” is not a unit this field understands. Use one of: ${allowed}.`,
+    };
+  }
+  if (dimension === "elapsed") {
+    if (parsed.kind === "elapsed_days") {
+      return {
+        status: "ok",
+        value,
+        unit: "days",
+        canonical: "days",
+        note: "Elapsed time from request to release, not occupied work.",
+      };
+    }
+    if (parsed.kind === "duration") {
+      // "2 hours" is a duration; an elapsed window is measured in days.
+      return {
+        status: "invalid",
+        reason:
+          "Elapsed time is recorded in days (or hours elapsed). Use the worker's time on the step " +
+          "that does the work, not on this field.",
+      };
+    }
+    return {
+      status: "invalid",
+      reason: `“${rawUnit}” is not a way to measure elapsed time. Use days.`,
     };
   }
   if (parsed.kind === "elapsed_days") {

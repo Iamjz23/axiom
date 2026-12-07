@@ -189,3 +189,37 @@ test("a new workflow does not inherit the old workflow's numbers", async ({ page
   const intake = page.getByRole("article", { name: /Process: Capture packet/ });
   await expect(intake).toContainText("active time unknown");
 });
+
+/**
+ * Handbook section 2 (P1) and the acceptance matrix: "elapsed time and occupied
+ * work require distinct fields". A calendar day now has a field of its own.
+ */
+test("a calendar day applies to elapsed time, not to occupied work", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-fieldlog").click();
+  await expect(page.locator("#fieldlog-panel, .drawer").first()).toBeVisible();
+  await page.locator("#log-node").selectOption("demand");
+  await page.locator("#log-input").selectOption("elapsedDays");
+  await page.locator("#log-observation").fill("Order placed Monday, released Wednesday.");
+  await page.locator("#log-value").fill("2");
+  await page.locator("#log-unit").fill("days");
+  await expect(page.locator("#log-conversion")).toContainText("Stored as 2 days");
+  await expect(page.locator("#log-conversion")).toContainText("not occupied work");
+
+  await page.locator("#save-log").click();
+  await page.locator("#log-list li").first().getByRole("button", { name: "Use this input" }).click();
+  await expect(page.locator("#input-preview")).toContainText("2");
+  await page.locator("#apply-input").click();
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".drawer")).toHaveCount(0);
+
+  await page.locator('.react-flow__node[data-id="demand"]').click();
+  await expect(page.locator("#field-elapsed-days")).toHaveValue("2");
+  // The same observation cannot be applied to a step's occupied time.
+  await page.locator("#open-fieldlog").click();
+  await page.locator("#log-node").selectOption("print");
+  await page.locator("#log-input").selectOption("activeSeconds");
+  await page.locator("#log-value").fill("2");
+  await page.locator("#log-unit").fill("days");
+  await expect(page.locator("#log-conversion")).toContainText("elapsed time, not occupied work");
+});

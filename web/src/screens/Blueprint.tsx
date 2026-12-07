@@ -1403,6 +1403,14 @@ function Inspector({
             value={data.outcomeDefinition ?? ""}
             onChange={(value) => update(node.id, { outcomeDefinition: value })}
           />
+          <NumberField
+            id="field-elapsed-days"
+            label="Elapsed days (request to release)"
+            value={data.elapsedDays}
+            scale={1}
+            suffix="days"
+            onChange={(value) => update(node.id, { elapsedDays: value })}
+          />
           {provenanceField("unitPriceCents", "Price")}
           {provenanceField("requestedUnits", "Volume")}
           <p className="hint">Requested volume is the slider, not this card.</p>
