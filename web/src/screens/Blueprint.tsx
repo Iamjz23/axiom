@@ -103,6 +103,7 @@ export function BlueprintScreen() {
   const [traceOpen, setTraceOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
+  const [sourceFocus, setSourceFocus] = useState<{ id: string; start: number; end: number } | null>(null);
   const [drillOpen, setDrillOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [opportunityOpen, setOpportunityOpen] = useState(false);
@@ -856,6 +857,10 @@ export function BlueprintScreen() {
                 onOpenDrill={() => setDrillOpen(true)}
                 onOpenSources={() => setDrawer("sources")}
                 onTrace={() => setTraceOpen(true)}
+                onOpenClaimSource={(focus) => {
+                  setSourceFocus(focus);
+                  setDrawer("sources");
+                }}
               />
             ) : (
               <div className="inspector__empty">
@@ -907,7 +912,15 @@ export function BlueprintScreen() {
       {openPanel && (
         <div className="drawer-backdrop" aria-hidden="true" onClick={closePanel} />
       )}
-      {drawer === "sources" && <SourcesDrawer onClose={() => setDrawer(null)} />}
+      {drawer === "sources" && (
+        <SourcesDrawer
+          focus={sourceFocus}
+          onClose={() => {
+            setDrawer(null);
+            setSourceFocus(null);
+          }}
+        />
+      )}
       {drawer === "fieldlog" && <FieldLogDrawer onClose={() => setDrawer(null)} />}
       {compareOpen && <ComparePanel onClose={() => setCompareOpen(false)} />}
       {returnOpen && <ReturnVisitPanel onClose={() => setReturnOpen(false)} />}
@@ -1123,6 +1136,7 @@ function Inspector({
   onOpenDrill,
   onOpenSources,
   onTrace,
+  onOpenClaimSource,
 }: {
   node: BoardNode;
   nodes: BoardNode[];
@@ -1131,6 +1145,7 @@ function Inspector({
   onOpenDrill: () => void;
   onOpenSources: () => void;
   onTrace: () => void;
+  onOpenClaimSource: (focus: { id: string; start: number; end: number }) => void;
 }) {
   const data = node.data;
   const unitLabel = unitNoun(
@@ -1708,9 +1723,25 @@ function Inspector({
             </p>
           )}
           {data.sourceId && data.sourceSha256 && (
-            <p className="inspector__detail">
-              Anchored at {data.sourceStart}–{data.sourceEnd} · sha {data.sourceSha256.slice(0, 12)}…
-            </p>
+            <>
+              <p className="inspector__detail">
+                Anchored at {data.sourceStart}–{data.sourceEnd} · sha {data.sourceSha256.slice(0, 12)}…
+              </p>
+              <button
+                id="open-claim-source"
+                type="button"
+                className="button button--quiet"
+                onClick={() =>
+                  onOpenClaimSource({
+                    id: data.sourceId as string,
+                    start: data.sourceStart ?? 0,
+                    end: data.sourceEnd ?? 0,
+                  })
+                }
+              >
+                Open this claim's source
+              </button>
+            </>
           )}
           <p className="inspector__detail">Review: {data.review ?? "assumed"}</p>
           <label className="mini-field" htmlFor="field-claim-reviewer">

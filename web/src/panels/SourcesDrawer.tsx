@@ -7,7 +7,14 @@ import { useBlueprint } from "../state/blueprint";
  * a selected excerpt, and the only quote that counts is one whose exact
  * characters appear inside that excerpt. This drawer proves that boundary.
  */
-export function SourcesDrawer({ onClose }: { onClose: () => void }) {
+export function SourcesDrawer({
+  onClose,
+  focus = null,
+}: {
+  onClose: () => void;
+  /** A claim's anchored version and offsets, so the exact locator reopens. */
+  focus?: { id: string; start: number; end: number } | null;
+}) {
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const sources = useBlueprint((state) => state.sources);
   const refreshSources = useBlueprint((state) => state.refreshSources);
@@ -60,7 +67,7 @@ export function SourcesDrawer({ onClose }: { onClose: () => void }) {
     }
   };
 
-  const open = async (source: SourceSummary) => {
+  const open = async (source: SourceSummary, span?: { start: number; end: number }) => {
     setError(null);
     setResult(null);
     try {
@@ -68,10 +75,36 @@ export function SourcesDrawer({ onClose }: { onClose: () => void }) {
       setSelected(source);
       setBody(detail.text);
       if (sourceKey) setSourceKey(null);
+      if (span) {
+        // Reopen the exact characters the claim recorded, even if a later
+        // version of the same source exists. The stored offsets are code points
+        // (the server counts them); a textarea selects UTF-16 units, and an
+        // emoji is one code point but two units.
+        const points = Array.from(detail.text);
+        const toUnits = (index: number) => points.slice(0, index).join("").length;
+        requestAnimationFrame(() => {
+          const area = document.getElementById("source-body") as HTMLTextAreaElement | null;
+          if (!area) return;
+          area.focus();
+          area.setSelectionRange(toUnits(span.start), toUnits(span.end));
+          area.scrollTop = Math.max(
+            0,
+            (span.start / Math.max(1, points.length)) * area.scrollHeight - 40,
+          );
+        });
+      }
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Could not read the source.");
     }
   };
+
+  // A focus request from a claim: open that version, at that span.
+  useEffect(() => {
+    if (!focus) return;
+    const source = sources.find((entry) => entry.id === focus.id);
+    if (source) void open(source, { start: focus.start, end: focus.end });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focus?.id, focus?.start, focus?.end, sources.length]);
 
   const useSelection = async () => {
     if (!selected) return;
@@ -178,8 +211,13 @@ export function SourcesDrawer({ onClose }: { onClose: () => void }) {
         {selected && (
           <section className="source-reader">
             <h3>{selected.title}</h3>
-            <p className="small muted">
-              {selected.sha256.slice(0, 16)}… · {selected.share_scope} · select a sentence
+            <p className="small muted" id="source-version">
+              v{selected.version} · {selected.sha256.slice(0, 16)}… · {selected.share_scope} · select a sentence
+              {sources.some(
+                (entry) => entry.source_key === selected.source_key && entry.version > selected.version,
+              )
+                ? " · this is the version the claim was anchored to, not the latest"
+                : ""}
             </p>
             <div className="row">
               <button

@@ -29,8 +29,10 @@ still divergent.
 Section 2's elapsed-time item is closed: `elapsedDays` is its own field, with its own unit
 dimension and a Field Log input (`fieldlog.test.ts` 9, `boundary.spec.ts` #8).
 
-Still open from section 2: a per-field import permission rule, and a v1-anchored claim reopened
-after a second source version.
+A v1-anchored claim now reopens after a second version exists (`#open-claim-source`,
+`evidence-versions.spec.ts`), so section 2's evidence-trace check is closed too.
+
+Still open from section 2: a per-field import permission rule.
 
 ## 2 · Publish a pack contract — done
 
