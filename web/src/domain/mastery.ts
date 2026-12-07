@@ -6,7 +6,8 @@ export type DrillPhase = "mechanism" | "transfer";
 export type DrillFamily =
   | "capacity_and_bottleneck"
   | "accountable_handoff"
-  | "missing_input";
+  | "missing_input"
+  | "cross_sector";
 
 export type CapacityKey = {
   now: number | null;
@@ -68,6 +69,8 @@ export const FAMILIES: Array<{ id: DrillFamily; label: string }> = [
   { id: "capacity_and_bottleneck", label: "Capacity" },
   { id: "accountable_handoff", label: "Accountable handoff" },
   { id: "missing_input", label: "Missing input" },
+  // Far transfer: the same mechanism restated in another sector's vocabulary.
+  { id: "cross_sector", label: "Cross-sector" },
 ];
 
 function firstMissingField(

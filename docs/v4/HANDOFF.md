@@ -48,6 +48,15 @@ release and the list of what remains unverified. `panels/TracePanel.tsx` renders
 and the workbench reaches it from the selected card and from the branch bar.
 Regressions: `web/tests/unit/trace.test.ts` (5), `tests/e2e/trace.spec.ts` (3).
 
+## 3d · Far transfer — done (2026-12-07)
+
+`domain/farTransfer.ts` is the fourth practice family: four catalogue cases (invoice exceptions,
+freight loads, measured openings, reseller configurations) restate the same shared-release-pool
+structure in another sector's vocabulary, name what carries over and the input that must be
+remeasured locally, and key both answers from the engine. `DrillArgs`/`DrillOut` accept the
+family, and the fixture lead-in has one. Regressions: `web/tests/unit/farTransfer.test.ts` (5),
+`tests/e2e/far-transfer.spec.ts`.
+
 ## 3c · Return visit — done (2026-12-07)
 
 `domain/returnVisit.ts` answers "what changed since your last test?" from two records that

@@ -89,14 +89,22 @@ class RewireArgs(StrictModel):
 
 class DrillArgs(StrictModel):
     phase: Literal["mechanism", "transfer"] = "mechanism"
-    families: list[Literal["capacity_and_bottleneck", "accountable_handoff", "missing_input"]] = Field(
+    families: list[
+        Literal[
+            "capacity_and_bottleneck",
+            "accountable_handoff",
+            "missing_input",
+            "cross_sector",
+        ]
+    ] = Field(
         default_factory=lambda: [
             "capacity_and_bottleneck",
             "accountable_handoff",
             "missing_input",
+            "cross_sector",
         ],
         min_length=1,
-        max_length=3,
+        max_length=4,
     )
 
 
@@ -209,7 +217,9 @@ class RewireOut(StrictModel):
 
 
 class DrillOut(StrictModel):
-    family: Literal["capacity_and_bottleneck", "accountable_handoff", "missing_input"]
+    family: Literal[
+        "capacity_and_bottleneck", "accountable_handoff", "missing_input", "cross_sector"
+    ]
     phase: Literal["mechanism", "transfer"]
     lead_in: str = Field(min_length=1, max_length=500)
 

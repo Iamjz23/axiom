@@ -60,7 +60,8 @@
 
 ## §8 Learning, field experience and evaluation
 
-- **Transfer families — open:** mechanism and near transfer are implemented (a changed availability or deadline). Far transfer, which changes sector and vocabulary while preserving the causal structure, is not: the transfer item stays in the same case. The hint button also prints both expected answers before submission.
+- **Transfer families — far transfer fixed 2026-12-07:** mechanism and near transfer existed; far transfer did not. `domain/farTransfer.ts` carries four catalogue cases (invoice exceptions, freight loads, measured openings, reseller configurations) that restate the same shared-release-pool structure in another sector's vocabulary, ask what carries over and which input must be remeasured locally, and key both answers from the engine. It is the fourth practice family, so the drill, the server contract and the attempt record all accept it. Regressions: `web/tests/unit/farTransfer.test.ts` (5) and `tests/e2e/far-transfer.spec.ts`.
+- **Hint before submission — open (minor):** the Hint button still prints both expected answers before the attempt is recorded.
 - **Alias-tolerant scoring — open:** keys compare lowercased display labels, so a synonym scores zero; handbook 8 asks for canonical IDs with label aliases.
 - **Delayed return and confidence — open:** no later-session item, no confidence or explanation capture, no permitted-facts snapshot per attempt. Human-gated in practice, but the record shape is missing.
 - **Field-trial controls — open (partial):** the trial stores the YAML's basis, owner, eligibility, exclusion, sample rule, prediction, rival, measures, stop rule, observed text, verdict and next review. It does not store the approver, the stopper, the period, exception handling, rollback, observation history or a predicted-versus-observed comparison.

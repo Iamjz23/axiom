@@ -6,7 +6,7 @@ at `VERSION` so a changed fixture is visible as a deliberate release step.
 
 from __future__ import annotations
 
-VERSION = "v1-2026-12-05"
+VERSION = "v1-2026-12-07"
 
 ACCOUNTING_STEPS = [
     {"key": "intake", "title": "Capture packet", "actor": "Client", "tag": "Unstructured Intake"},
@@ -44,4 +44,6 @@ LEAD_INS = {
     "capacity_and_bottleneck": "A buyer asks for one more order before the weekly cutoff.",
     "accountable_handoff": "The named approver is away; the work is waiting on a release.",
     "missing_input": "The packet is complete except for one field the route depends on.",
+    # Far transfer: the same mechanism, another sector's vocabulary.
+    "cross_sector": "Another sector has the same shape: one shared release pool, different numbers.",
 }

@@ -9,6 +9,7 @@ import {
   type DrillFamily,
   type DrillPhase,
 } from "../domain/mastery";
+import { crossSectorItem } from "../domain/farTransfer";
 import { capacityKey, type Projection } from "../domain/project";
 import { useBlueprint } from "../state/blueprint";
 
@@ -67,7 +68,14 @@ export function DrillPanel({
     capacityKey(projection.scenario, process?.data.resourceId ?? ""),
     selectedId,
   );
-  const item = inputs ? makeItem(inputs, phase, family) : null;
+  // A cross-sector item is built from the catalogue, so it does not need this
+  // graph to have complete capacity inputs.
+  const item =
+    family === "cross_sector"
+      ? crossSectorItem(nodes, phase)
+      : inputs
+        ? makeItem(inputs, phase, family)
+        : null;
 
   if (!inputs || !item) {
     const processes = nodes.filter((node) => node.data.family === "process");
@@ -249,7 +257,9 @@ export function DrillPanel({
         <p id="drill-question" className="drill-question">
           {item.question}
         </p>
-        <p className="hint">{item.context}</p>
+        <p id="drill-context" className="hint">
+          {item.context}
+        </p>
         <div className="row">
           <button id="drill-suggest" type="button" className="button button--quiet" onClick={() => void suggest()}>
             Suggest framing
