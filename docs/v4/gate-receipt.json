@@ -1,14 +1,14 @@
 {
   "receipt_version": 1,
-  "generated_at": "2026-12-07T19:28:42.419Z",
+  "generated_at": "2026-12-07T19:33:19.216Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
-  "elapsed_seconds": 270,
+  "elapsed_seconds": 267,
   "code": {
     "branch": "v3",
-    "commit": "4ee27d3da458c322492055dc743f39fed35b16d7",
-    "dirty": true,
-    "changed_files": 6
+    "commit": "ea5df8a561a0b7f050aeff851bae510536098593",
+    "dirty": false,
+    "changed_files": 0
   },
   "inputs": {
     "digest_sha256": "dd41693ccfd9e9ba2b83b1c1fd33780387a7f4e4abc6cc3073cabd2ee8e320dd",
@@ -54,30 +54,30 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 27.2,
-      "p95_ms": 34.2
+      "p50_ms": 27.7,
+      "p95_ms": 34.1
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 27.5,
-        "p95_ms": 31.9,
-        "max_ms": 39.6
+        "p50_ms": 26.4,
+        "p95_ms": 32.5,
+        "max_ms": 57.1
       },
       "first_painted_frame": {
-        "p50_ms": 33.2,
+        "p50_ms": 31.5,
         "p95_ms": 37.9,
-        "max_ms": 44.8,
-        "overruns": 1
+        "max_ms": 62.5,
+        "overruns": 2
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
         "p50_ms": 17.7,
-        "p95_ms": 19.2,
-        "max_ms": 21.5
+        "p95_ms": 19,
+        "max_ms": 20.8
       },
-      "worst_frame_gap_ms": 55
+      "worst_frame_gap_ms": 54.6
     }
   },
   "omissions": [
