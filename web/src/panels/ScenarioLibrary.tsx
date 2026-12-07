@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { ENTRY_ROUTES, packsForRoute, routeSpec, type EntryRoute } from "../domain/entryRoutes";
 import { listPacks, searchPacks } from "../domain/packs";
 import type { Metric, ScenarioPack } from "../domain/packs/manifest";
 import { useBlueprint } from "../state/blueprint";
@@ -24,13 +25,82 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
   const openBlueprint = useBlueprint((state) => state.openBlueprint);
   const projects = useBlueprint((state) => state.projects);
   const [query, setQuery] = useState("");
+  const [route, setRoute] = useState<EntryRoute>("operation");
   const [word, setWord] = useState("");
   const [sourceTitle, setSourceTitle] = useState("");
   const [sourceText, setSourceText] = useState("");
 
-  const packs = searchPacks(query);
+  const spec = routeSpec(route);
+  const sourceForm = (
+    <div id="source-route">
+      <h3>Use my source</h3>
+      <p className="hint">
+        A named hypothesis and one pasted source are enough to start. The source is stored as its
+        own shareable version; every claim you bind to it keeps its offsets.
+      </p>
+      <label className="mini-field" htmlFor="custom-word">
+        <span>One word for the decision</span>
+        <input id="custom-word" type="text" value={word} onChange={(event) => setWord(event.target.value)} />
+      </label>
+      <label className="mini-field" htmlFor="custom-source-title">
+        <span>Source title</span>
+        <input
+          id="custom-source-title"
+          type="text"
+          value={sourceTitle}
+          onChange={(event) => setSourceTitle(event.target.value)}
+        />
+      </label>
+      <label className="mini-field" htmlFor="custom-source-text">
+        <span>Paste a posting, note or record</span>
+        <textarea
+          id="custom-source-text"
+          rows={4}
+          value={sourceText}
+          onChange={(event) => setSourceText(event.target.value)}
+        />
+      </label>
+      <button
+        id="start-custom"
+        type="button"
+        className="button"
+        disabled={!word.trim()}
+        onClick={() => {
+          void startCustomCase({ word, sourceTitle, text: sourceText });
+          onClose?.();
+        }}
+      >
+        Start this decision
+      </button>
+    </div>
+  );
+  // Search first, then the route's own slice: a route narrows the catalogue,
+  // it never invents a case that is not in it.
+  const packs = packsForRoute(route, searchPacks(query));
   const body = (
     <section className={onClose ? "drawer__body" : "library"} aria-label="Scenario library" id="scenario-library">
+      {/* Handbook section 3: three entry points, each with its own first input. */}
+      <div className="segmented segmented--three" role="group" aria-label="Entry point" id="entry-routes">
+        {ENTRY_ROUTES.map((entry) => (
+          <button
+            key={entry.id}
+            id={`route-${entry.id}`}
+            type="button"
+            aria-pressed={route === entry.id}
+            onClick={() => setRoute(entry.id)}
+          >
+            {entry.label}
+          </button>
+        ))}
+      </div>
+      <p id="route-prompt">
+        <strong>{spec.prompt}</strong>
+      </p>
+      <p id="route-hint" className="hint">
+        {spec.hint}
+      </p>
+      {route === "role" && sourceForm}
+
       <label className="mini-field" htmlFor="library-search">
         <span>Search by business problem, industry or unit</span>
         <input
@@ -107,45 +177,8 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
         />
       </div>
 
-      <h3>Use my source</h3>
-      <p className="hint">
-        A named hypothesis and one pasted source are enough to start. The source is stored as its
-        own shareable version; every claim you bind to it keeps its offsets.
-      </p>
-      <label className="mini-field" htmlFor="custom-word">
-        <span>One word for the decision</span>
-        <input id="custom-word" type="text" value={word} onChange={(event) => setWord(event.target.value)} />
-      </label>
-      <label className="mini-field" htmlFor="custom-source-title">
-        <span>Source title</span>
-        <input
-          id="custom-source-title"
-          type="text"
-          value={sourceTitle}
-          onChange={(event) => setSourceTitle(event.target.value)}
-        />
-      </label>
-      <label className="mini-field" htmlFor="custom-source-text">
-        <span>Paste a posting, note or record</span>
-        <textarea
-          id="custom-source-text"
-          rows={4}
-          value={sourceText}
-          onChange={(event) => setSourceText(event.target.value)}
-        />
-      </label>
-      <button
-        id="start-custom"
-        type="button"
-        className="button"
-        disabled={!word.trim()}
-        onClick={() => {
-          void startCustomCase({ word, sourceTitle, text: sourceText });
-          onClose?.();
-        }}
-      >
-        Start this decision
-      </button>
+      {route !== "role" && sourceForm}
+
 
       {projects.length > 0 && (
         <>

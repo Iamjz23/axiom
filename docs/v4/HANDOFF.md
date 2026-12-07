@@ -48,6 +48,14 @@ release and the list of what remains unverified. `panels/TracePanel.tsx` renders
 and the workbench reaches it from the selected card and from the branch bar.
 Regressions: `web/tests/unit/trace.test.ts` (5), `tests/e2e/trace.spec.ts` (3).
 
+## 3e · Three entry points — done (2026-12-07)
+
+`domain/entryRoutes.ts` carries "Study a role", "Improve an operation" and "Examine an
+opportunity", each with its own first prompt and hint. `packsForRoute` splits the catalogue
+into internal service (completed units) and priced work (contribution), so a commercial case is
+never the default; the role route puts the source form above the cards. Regressions:
+`web/tests/unit/entryRoutes.test.ts` (3), `tests/e2e/entry-routes.spec.ts`.
+
 ## 3d · Far transfer — done (2026-12-07)
 
 `domain/farTransfer.ts` is the fourth practice family: four catalogue cases (invoice exceptions,

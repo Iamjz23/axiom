@@ -1,18 +1,18 @@
 {
   "receipt_version": 1,
-  "generated_at": "2026-12-07T18:42:33.565Z",
+  "generated_at": "2026-12-07T18:55:32.360Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
-  "elapsed_seconds": 133,
+  "elapsed_seconds": 273,
   "code": {
     "branch": "v3",
-    "commit": "3393a4489910d95cc92df8e70e9eb75222f0d844",
+    "commit": "c880a9eca78d2903dac1ac68cae2da649ddd6d28",
     "dirty": true,
-    "changed_files": 10
+    "changed_files": 7
   },
   "inputs": {
-    "digest_sha256": "92a31520842fb6a20f7497ed92167cd9686ab979534310d4174704a2ffdb8b39",
-    "file_count": 158,
+    "digest_sha256": "3d2fb51e96619494f47ec0e31e2914882b2e88f946246c1f773792ec588355e8",
+    "file_count": 161,
     "scope": [
       "web/src",
       "web/tests",
@@ -36,13 +36,13 @@
     "engine": 17,
     "python": 107,
     "python_subtests": 21,
-    "web_unit": 128,
-    "browser_journeys": 72
+    "web_unit": 131,
+    "browser_journeys": 73
   },
   "build": {
     "tool": "vite",
-    "bundle_kb": 707.26,
-    "bundle_gzip_kb": 211.46
+    "bundle_kb": 708.86,
+    "bundle_gzip_kb": 212.08
   },
   "browser": {
     "engine": "chromium",
@@ -54,30 +54,30 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 16.6,
-      "p95_ms": 17.6
+      "p50_ms": 27.5,
+      "p95_ms": 35.9
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 10.1,
-        "p95_ms": 13.6,
-        "max_ms": 16.3
+        "p50_ms": 26.4,
+        "p95_ms": 32,
+        "max_ms": 43.5
       },
       "first_painted_frame": {
-        "p50_ms": 13.8,
-        "p95_ms": 18.3,
-        "max_ms": 19.8,
-        "overruns": 0
+        "p50_ms": 31.5,
+        "p95_ms": 38.1,
+        "max_ms": 48.7,
+        "overruns": 1
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 5.9,
-        "p95_ms": 6.7,
-        "max_ms": 7.4
+        "p50_ms": 17.6,
+        "p95_ms": 21,
+        "max_ms": 22
       },
-      "worst_frame_gap_ms": 25.1
+      "worst_frame_gap_ms": 50.5
     }
   },
   "omissions": [
