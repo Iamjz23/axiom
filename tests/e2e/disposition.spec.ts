@@ -20,6 +20,8 @@ test("the AP case produces a disposition memo from its own register", async ({ p
   await page.locator("#open-export").click();
   await page.locator("#doc-disposition").click();
   const preview = page.locator("#export-preview");
+  // The kicker names the document that is actually selected.
+  await expect(preview.locator(".print-kicker")).toHaveText("AXIOM · disposition memo");
   await expect(preview).toContainText("Disposition memo");
   await expect(preview).toContainText("The register");
   await expect(preview).toContainText("4 case(s): 2 released, 1 held, 1 escalated");
@@ -39,6 +41,7 @@ test("the AP case produces a disposition memo from its own register", async ({ p
   await page.emulateMedia({ media: "print" });
   const sheet = page.locator("#print-sheet");
   await expect(sheet).toContainText("Disposition memo");
+  await expect(sheet.locator(".print-kicker")).toHaveText("AXIOM · disposition memo");
   await expect(sheet).toContainText("EXC-2061");
   await page.emulateMedia({ media: "screen" });
 });

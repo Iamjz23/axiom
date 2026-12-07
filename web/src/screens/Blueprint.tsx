@@ -1974,14 +1974,17 @@ function SheetSections({ doc }: { doc: DocumentView }) {
 
 /** The interview card owns its fixed layout; the pilot proposal its own. */
 function InterviewSheet({ doc }: { doc: DocumentView }) {
+  // The disposition memo shares this one-page layout; only its kicker differs.
+  const kicker =
+    doc.kind === "disposition" ? "disposition memo" : doc.kind === "pilot" ? "pilot proposal" : "interview card";
   return (
     <article
       className="print-sheet print-sheet--interview"
       id="print-sheet"
-      aria-label="Printable interview card"
+      aria-label={`Printable ${kicker}`}
     >
       <header>
-        <p className="print-kicker">AXIOM · interview card</p>
+        <p className="print-kicker">AXIOM · {kicker}</p>
         <h1>{doc.title}</h1>
         <p className="print-meta">{doc.subtitle}</p>
       </header>
