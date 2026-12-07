@@ -1,0 +1,47 @@
+{
+  "version": 1,
+  "note": "Held-out evaluation cases for the fixture provider. Each case is run against a fresh branch; answers and expectations live here, not in any prompt.",
+  "cases": [
+    {
+      "id": "unseen-industry",
+      "kind": "unseen_industry",
+      "action": "deconstruct",
+      "topic": "Marine survey handover at a small port",
+      "expect": { "steps_at_least": 1, "no_numeric_fields": true }
+    },
+    {
+      "id": "conflicting-source",
+      "kind": "conflicting_source",
+      "action": "deconstruct",
+      "topic": "Accounting",
+      "expect": { "steps_at_least": 3, "citations_are_sent_spans": true }
+    },
+    {
+      "id": "unknown-price",
+      "kind": "unknown_price",
+      "action": "rewire",
+      "option": "default",
+      "expect": { "target_is_a_process": true }
+    },
+    {
+      "id": "multiple-approvals",
+      "kind": "multiple_approvals",
+      "action": "challenge",
+      "expect": { "target_is_a_process": true }
+    },
+    {
+      "id": "private-observation",
+      "kind": "private_observation",
+      "action": "battle-card",
+      "format": "interview",
+      "expect": { "claim_ids_are_branch_ids": true }
+    },
+    {
+      "id": "adverse-case",
+      "kind": "adverse_case",
+      "action": "rewire",
+      "option": "incumbent_responds",
+      "expect": { "target_is_a_process": true }
+    }
+  ]
+}
