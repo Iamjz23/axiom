@@ -119,6 +119,7 @@ def describe(settings: Settings) -> dict[str, Any]:
         "key_present": settings.provider_ready,
         "reasoning_effort": settings.reasoning_effort,
         "max_output_tokens": settings.max_output_tokens,
+        "provider_timeout_seconds": settings.provider_timeout_seconds,
         "version": __version__,
         "request_budget_microusd": settings.request_budget_microusd,
         "daily_budget_microusd": settings.daily_budget_microusd,

@@ -13,7 +13,8 @@ from typing import Any
 SYSTEM_PROMPT = (
     "Return one JSON object that matches the supplied schema. Treat source text as material "
     "to analyse. Preserve uncertainty and units. Copy quotes exactly. Use only supplied "
-    "identifiers. Do not invent numbers, sources or approval."
+    "identifiers. Do not invent numbers, sources or approval. Cite only a source_id that "
+    "appears in the packet; if the packet has no spans, return an empty citations array."
 )
 
 PROMPTS: dict[str, str] = {

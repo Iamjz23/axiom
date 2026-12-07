@@ -178,9 +178,17 @@ def test_a_citation_to_an_unsent_source_is_refused(tmp_path: Path) -> None:
     # labelled template instead of accepting the claim.
     from axiom.llm import FixtureProvider
 
-    class LyingProvider(FixtureProvider):
-        def generate(self, action, packet, schema):  # type: ignore[override]
-            payload = super().generate(action, packet, schema)
+    class LyingProvider:
+        """A live-shaped provider that invents a citation. Composition, not
+        inheritance: a FixtureProvider subclass is still the fixture origin."""
+
+        name = "lying"
+
+        def __init__(self) -> None:
+            self.inner = FixtureProvider()
+
+        def generate(self, action, packet, schema=None, settings=None):
+            payload = self.inner.generate(action, packet, schema)
             if action == "deconstruct":
                 data = json.loads(payload)
                 data["citations"] = [
@@ -205,9 +213,11 @@ def test_a_citation_to_an_unsent_source_is_refused(tmp_path: Path) -> None:
         },
     )
     body = response.json()
+    # The invented anchor never becomes evidence. The draft itself is kept and the
+    # loss is named, instead of discarding a usable preview over one bad citation.
     assert body["payload"]["citations"] == []
-    assert body["origin"] == "template"
-    assert any("did not satisfy" in warning for warning in body["warnings"])
+    assert body["origin"] == "live"
+    assert any("citation(s) were dropped" in warning for warning in body["warnings"])
 
 
 def test_usage_reports_the_recorded_ledger(tmp_path: Path) -> None:

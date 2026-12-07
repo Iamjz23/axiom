@@ -6,6 +6,8 @@ import json
 from dataclasses import replace
 from pathlib import Path
 
+import httpx
+
 from fastapi.testclient import TestClient
 
 from axiom import fixtures, store
@@ -394,7 +396,7 @@ def test_drill_returns_a_family_from_the_offered_catalog(tmp_path: Path) -> None
     assert "approver" in payload["lead_in"].lower()
 
 
-def test_a_citation_outside_the_selected_span_falls_back(tmp_path: Path) -> None:
+def test_a_misquoted_citation_is_dropped_and_the_draft_is_kept(tmp_path: Path) -> None:
     seed_client, created = setup(tmp_path)
     source = seed_client.post(
         f"/api/blueprints/{created['blueprint']['id']}/sources",
@@ -414,8 +416,10 @@ def test_a_citation_outside_the_selected_span_falls_back(tmp_path: Path) -> None
     )
     assert response.status_code == 200
     result = response.json()
-    assert result["origin"] == "template"
-    assert any("contract" in warning for warning in result["warnings"])
+    # The fabricated anchor never reaches the branch; the draft itself survives.
+    assert result["origin"] == "live"
+    assert result["payload"]["citations"] == []
+    assert any("citation(s) were dropped" in warning for warning in result["warnings"])
 
 
 def test_a_fixture_citation_is_an_exact_span(tmp_path: Path) -> None:
@@ -751,3 +755,59 @@ def test_a_provider_without_a_cost_report_keeps_the_reservation(tmp_path: Path) 
     assert client.post("/api/deconstruct", json=body(created, "Accounting")).status_code == 200
     settled = client.get("/api/usage").json()["by_status"]["settled"]
     assert settled["charged_microusd"] == 250_000
+
+class CitingProvider(CaptureProvider):
+    """A provider that cites a source it was never given."""
+
+    name = "citing"
+
+    def generate(self, action, packet, response_schema=None, settings=None):
+        payload = fixtures.payload(action, packet)
+        if action == "deconstruct":
+            payload["citations"] = [
+                {"source_id": "src_never_sent", "quote": "a sentence the packet does not contain"}
+            ]
+        return json.dumps(payload)
+
+
+def test_an_unbindable_citation_is_dropped_not_fatal(tmp_path: Path) -> None:
+    """A fabricated citation loses the citation, not the whole draft.
+
+    This was the live failure: a case with an evidence card but no source made the
+    model cite something absent, and the route answered with a template every time.
+    """
+    client, created = setup(tmp_path, provider=CitingProvider())
+    response = client.post("/api/deconstruct", json=body(created, "Accounting packet"))
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["origin"] == "live"
+    assert result["payload"]["citations"] == []
+    assert any("citation(s) were dropped" in warning for warning in result["warnings"])
+    assert any("src_never_sent" in warning for warning in result["warnings"])
+
+class RefusingProvider(CaptureProvider):
+    """A provider whose gateway refuses before generating anything."""
+
+    name = "refusing"
+
+    def __init__(self, status: int = 402):
+        super().__init__()
+        self.status = status
+
+    def generate(self, action, packet, response_schema=None, settings=None):
+        request = httpx.Request("POST", "https://opencode.ai/inference/go/v1/chat/completions")
+        response = httpx.Response(self.status, request=request, json={"error": "payment required"})
+        raise httpx.HTTPStatusError("payment required", request=request, response=response)
+
+
+def test_a_refused_request_releases_the_reservation(tmp_path: Path) -> None:
+    """A 4xx from the gateway billed nothing, so the day is not charged for it."""
+    client, created = setup(tmp_path, provider=RefusingProvider(402))
+    response = client.post("/api/deconstruct", json=body(created, "Accounting packet"))
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["origin"] == "template"
+    assert any("refused this request (HTTP 402)" in warning for warning in result["warnings"])
+    usage = client.get("/api/usage").json()
+    assert usage["spent_or_held_microusd"] == 0
+    assert usage["by_status"]["settled"]["charged_microusd"] == 0

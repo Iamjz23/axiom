@@ -51,10 +51,13 @@ class Settings:
     gemini_model: str = GEMINI_DEFAULT_MODEL
     # Measured: one Deconstruct at max effort spent 615 prompt + 8,738 completion
     # tokens, 8,542 of them reasoning. A smaller budget truncates the JSON.
-    max_output_tokens: int = 32768
+    max_output_tokens: int = 65536
     # Reasoning models bill reasoning tokens as output; "max" is the deepest
     # effort DeepSeek V4.1 Flash advertises (low | high | max).
     reasoning_effort: str = "max"
+    # Max effort is slow and unbounded in practice: measured 12 s to over 300 s
+    # for a real workbench packet. The request gets room; the UI stays pending.
+    provider_timeout_seconds: int = 900
     request_budget_microusd: int = 250_000
     daily_budget_microusd: int = 1_000_000
 
@@ -116,8 +119,9 @@ class Settings:
             provider_model=env.get("AXIOM_PROVIDER_MODEL") or OPENCODE_DEFAULT_MODEL,
             gemini_api_key=gemini_key,
             gemini_model=env.get("AXIOM_GEMINI_MODEL") or GEMINI_DEFAULT_MODEL,
-            max_output_tokens=int(env.get("AXIOM_MAX_OUTPUT_TOKENS") or 32768),
+            max_output_tokens=int(env.get("AXIOM_MAX_OUTPUT_TOKENS") or 65536),
             reasoning_effort=(env.get("AXIOM_REASONING_EFFORT") or "max").strip() or "max",
+            provider_timeout_seconds=int(env.get("AXIOM_PROVIDER_TIMEOUT_SECONDS") or 900),
             request_budget_microusd=int(
                 env.get("AXIOM_REQUEST_BUDGET_MICROUSD") or 250_000
             ),

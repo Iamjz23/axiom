@@ -293,6 +293,7 @@ def provider_for(settings: Settings):
             model=settings.provider_model,
             max_output_tokens=settings.max_output_tokens,
             reasoning_effort=settings.reasoning_effort,
+            timeout=float(settings.provider_timeout_seconds),
         )
     if settings.provider_name == "gemini":
         return GeminiProvider(

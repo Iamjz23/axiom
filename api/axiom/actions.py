@@ -581,22 +581,35 @@ def _settle(db, request_id: str, charged: int, status: str = "settled") -> None:
             )
 
 
-def _bind_citations(action: str, payload: StrictModel, packet: dict[str, Any]) -> None:
-    """Attach server spans to accepted citations; reject any unbindable quote."""
+def _bind_citations(
+    action: str, payload: StrictModel, packet: dict[str, Any]
+) -> list[str]:
+    """Attach server spans to accepted citations; drop any unbindable one.
+
+    A model that cites a source it was never given has produced an unsupported
+    claim. The claim is discarded, the rest of the draft is kept, and the caller
+    names the loss. Raising here threw away a whole draft for one bad reference,
+    which is how a live preview turned into a template every time a case carried
+    an evidence card but no source.
+    """
     if action != "deconstruct":
-        return
+        return []
     spans = {span["source_id"]: span for span in packet["spans"]}
+    kept = []
+    dropped: list[str] = []
     for citation in payload.citations:  # type: ignore[attr-defined]
         span = spans.get(citation.source_id)
-        if span is None:
-            raise ValueError("citation references a source that was not sent")
-        bound = bind_quote(span, citation.quote)
+        bound = bind_quote(span, citation.quote) if span is not None else None
         if bound is None:
-            raise ValueError("citation quote is not an exact substring of its span")
+            dropped.append(citation.source_id)
+            continue
         citation.excerpt_id = bound.excerpt_id
         citation.start = bound.start
         citation.end = bound.end
         citation.sha256 = bound.source_hash
+        kept.append(citation)
+    payload.citations = kept  # type: ignore[attr-defined]
+    return dropped
 
 
 def _validate_refs(action: str, payload: StrictModel, packet: dict[str, Any]) -> None:
@@ -730,12 +743,13 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             + "."
         )
     status, charged = "settled", amount
+    dropped_citations: list[str] = []
     try:
         with _GENERATION_LOCK:
             raw = provider.generate(action, packet, prompts.schema_for(action))
         payload = response_model.model_validate_json(raw)
         _validate_refs(action, payload, packet)
-        _bind_citations(action, payload, packet)
+        dropped_citations = _bind_citations(action, payload, packet)
     except (httpx.TimeoutException, TimeoutError) as error:
         # An ambiguous timeout keeps the reserved maximum, never refunds it.
         status, charged = "uncertain", amount
@@ -752,12 +766,32 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         origin = "template"
         charged = 0 if isinstance(provider, FixtureProvider) else amount
         detail = str(error).strip().replace("\n", " ")
-        warnings.append(
-            "The provider output did not satisfy the contract; a labeled local template is shown. "
-            f"({type(error).__name__}: {detail[:240]})"
+        refused = (
+            error.response.status_code
+            if isinstance(error, httpx.HTTPStatusError)
+            else None
         )
+        if refused is not None and 400 <= refused < 500:
+            # A gateway 4xx means it refused before generating anything, so no
+            # tokens were billed. Holding the full reservation for a rejected key
+            # or an exhausted allowance drained the daily budget in four tries.
+            charged = 0
+            warnings.append(
+                f"The provider refused this request (HTTP {refused}); nothing was charged "
+                "and the reserved budget was released. A labeled local template is shown."
+            )
+        else:
+            warnings.append(
+                "The provider output did not satisfy the contract; a labeled local template is shown. "
+                f"({type(error).__name__}: {detail[:240]})"
+            )
     # The gateway reports the actual charge for the request; when it does, that
     # is what the ledger settles. A flat reservation cannot be an invoice.
+    if dropped_citations:
+        warnings.append(
+            f"{len(dropped_citations)} citation(s) were dropped because the source was not "
+            "sent with this preview: " + ", ".join(sorted(set(dropped_citations))) + "."
+        )
     reported = _reported_microusd(getattr(provider, "last_usage", None))
     if reported is not None and origin == "live":
         charged = reported
