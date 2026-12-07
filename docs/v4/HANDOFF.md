@@ -55,8 +55,8 @@ The economics card carries a structured `exceptionRegister`; `domain/register.ts
 stop condition); the export panel has a third document that prints the decision, the register,
 an ordinary case, the ambiguous pair, the stop conditions and what remains unverified.
 Regressions: `web/tests/unit/register.test.ts` (6), `web/tests/unit/documents.test.ts` (3 new),
-`tests/e2e/disposition.spec.ts`. The register is seeded by the AP pack and is not yet editable
-in the UI.
+`tests/e2e/disposition.spec.ts`, `tests/e2e/register.spec.ts`. The register is branch data: the
+**Register** panel adds and removes cases, and the same rows save, fork, reload and print.
 
 ## 3e · Three entry points — done (2026-12-07)
 

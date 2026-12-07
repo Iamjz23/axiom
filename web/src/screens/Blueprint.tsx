@@ -16,6 +16,7 @@ import { ComparePanel } from "../panels/ComparePanel";
 import { DrillPanel } from "../panels/DrillPanel";
 import { TracePanel } from "../panels/TracePanel";
 import { ReturnVisitPanel } from "../panels/ReturnVisitPanel";
+import { RegisterPanel } from "../panels/RegisterPanel";
 import { ExportPanel } from "../panels/ExportPanel";
 import { OpportunityPanel } from "../panels/OpportunityPanel";
 import { ProjectsPanel } from "../panels/ProjectsPanel";
@@ -101,6 +102,7 @@ export function BlueprintScreen() {
   const [compareOpen, setCompareOpen] = useState(false);
   const [traceOpen, setTraceOpen] = useState(false);
   const [returnOpen, setReturnOpen] = useState(false);
+  const [registerOpen, setRegisterOpen] = useState(false);
   const [drillOpen, setDrillOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [opportunityOpen, setOpportunityOpen] = useState(false);
@@ -126,6 +128,7 @@ export function BlueprintScreen() {
     { key: "compare", isOpen: compareOpen, close: () => setCompareOpen(false) },
     { key: "trace", isOpen: traceOpen, close: () => setTraceOpen(false) },
     { key: "return", isOpen: returnOpen, close: () => setReturnOpen(false) },
+    { key: "register", isOpen: registerOpen, close: () => setRegisterOpen(false) },
     { key: "drill", isOpen: drillOpen, close: () => setDrillOpen(false) },
     { key: "export", isOpen: exportOpen, close: () => setExportOpen(false) },
     { key: "opportunities", isOpen: opportunityOpen, close: () => setOpportunityOpen(false) },
@@ -402,6 +405,9 @@ export function BlueprintScreen() {
             </button>
             <button id="open-return" type="button" className="button button--quiet" onClick={() => setReturnOpen(true)}>
               Return visit
+            </button>
+            <button id="open-register" type="button" className="button button--quiet" onClick={() => setRegisterOpen(true)}>
+              Register
             </button>
             <button id="open-drill" type="button" className="button button--quiet" onClick={() => setDrillOpen(true)}>
               Drill
@@ -905,6 +911,7 @@ export function BlueprintScreen() {
       {drawer === "fieldlog" && <FieldLogDrawer onClose={() => setDrawer(null)} />}
       {compareOpen && <ComparePanel onClose={() => setCompareOpen(false)} />}
       {returnOpen && <ReturnVisitPanel onClose={() => setReturnOpen(false)} />}
+      {registerOpen && <RegisterPanel nodes={nodes} onClose={() => setRegisterOpen(false)} />}
       {traceOpen && (
         <TracePanel
           nodes={nodes}

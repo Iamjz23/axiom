@@ -9,7 +9,7 @@ then the full gate. The authoritative numbers live in `docs/v4/gate-receipt.json
 | 1 · Decision boundary | **done** | P1 units, restricted facts, stale accept, dominance, gate merge, hydrate retention; plus the 2026-12-07 P2 items: canvas currency, decisive claims, stale verdicts, handoff authority; `boundary.spec.ts` (7), unit suites |
 | 2 · Pack contract | **done** | `domain/packs/{manifest,instantiate,index}.ts`, `data/build.ts`, `packs.test.ts` (12); admission requires an ordinary case, a hold, a losing redesign and declared limits |
 | 3 · Trace one case | **done** | `domain/trace.ts`, `panels/TracePanel.tsx`, entry from the selected card and the branch bar; `trace.test.ts` (5), `trace.spec.ts` (3) |
-| 3f · AP register + memo | **done** | `domain/register.ts`, `exceptionRegister` on the economics card, a third document kind; `register.test.ts` (6), `documents.test.ts` (16), `disposition.spec.ts` |
+| 3f · AP register + memo | **done** | `domain/register.ts`, `exceptionRegister` on the economics card, the Register panel (`#open-register`), a third document kind; `register.test.ts` (6), `documents.test.ts` (16), `disposition.spec.ts`, `register.spec.ts` |
 | 3e · Three entry points | **done** | `domain/entryRoutes.ts` + the library's route selector; `entryRoutes.test.ts` (3), `entry-routes.spec.ts` |
 | 3d · Far transfer | **done** | `domain/farTransfer.ts`, the fourth practice family; `farTransfer.test.ts` (5), `far-transfer.spec.ts` |
 | 3c · Return visit | **done** | `domain/returnVisit.ts`, `panels/ReturnVisitPanel.tsx`, frozen prediction vs observation vs the recomputed answer; `returnVisit.test.ts` (6), `trial.spec.ts` (2) |

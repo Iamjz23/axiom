@@ -1,18 +1,18 @@
 {
   "receipt_version": 1,
-  "generated_at": "2026-12-07T19:57:56.139Z",
+  "generated_at": "2026-12-07T20:08:49.729Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
-  "elapsed_seconds": 152,
+  "elapsed_seconds": 195,
   "code": {
     "branch": "v3",
-    "commit": "86d7a50cf282b917776222f9d1a4599b4617d3ed",
-    "dirty": false,
-    "changed_files": 0
+    "commit": "b55013e8aabf28794f36c216e3ae6f2045845054",
+    "dirty": true,
+    "changed_files": 6
   },
   "inputs": {
-    "digest_sha256": "9b8b910c30574a4e15c75ca0b179be1e22a68f72a99547ae67ab333a59147dcf",
-    "file_count": 164,
+    "digest_sha256": "8e9d3005bb9acfdf79a469ab1dcd960221874dff525731dce56ee4019cdee076",
+    "file_count": 166,
     "scope": [
       "web/src",
       "web/tests",
@@ -37,12 +37,12 @@
     "python": 107,
     "python_subtests": 21,
     "web_unit": 141,
-    "browser_journeys": 74
+    "browser_journeys": 75
   },
   "build": {
     "tool": "vite",
-    "bundle_kb": 714.95,
-    "bundle_gzip_kb": 213.96
+    "bundle_kb": 722,
+    "bundle_gzip_kb": 215.53
   },
   "browser": {
     "engine": "chromium",
@@ -54,30 +54,30 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 16.7,
+      "p50_ms": 16.6,
       "p95_ms": 17.6
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 9.8,
-        "p95_ms": 12.2,
-        "max_ms": 21.4
+        "p50_ms": 11.3,
+        "p95_ms": 18.9,
+        "max_ms": 27.6
       },
       "first_painted_frame": {
-        "p50_ms": 14.1,
-        "p95_ms": 18.4,
-        "max_ms": 32.8,
+        "p50_ms": 15.1,
+        "p95_ms": 24,
+        "max_ms": 30.2,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 5.4,
-        "p95_ms": 6.1,
-        "max_ms": 7.3
+        "p50_ms": 6.7,
+        "p95_ms": 12.1,
+        "max_ms": 16
       },
-      "worst_frame_gap_ms": 25.3
+      "worst_frame_gap_ms": 31.7
     }
   },
   "omissions": [
