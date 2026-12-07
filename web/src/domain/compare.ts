@@ -22,6 +22,7 @@ export type CompareSide = {
   period: string | null;
   committedLoad: string | null;
   qualityFloor: string | null;
+  outcomeDefinition: string | null;
   owners: string[];
   openAssumptions: number;
   pools: Array<{ id: string; state: string; used: string; available: string; usedMinutes: number | null }>;
@@ -108,6 +109,11 @@ export function compareEligibility(
   if ((left.qualityFloor ?? "") !== (right.qualityFloor ?? "")) {
     reasons.push(
       `The quality or service floors differ (${left.qualityFloor ?? "unnamed"} vs ${right.qualityFloor ?? "unnamed"}).`,
+    );
+  }
+  if ((left.outcomeDefinition ?? "") !== (right.outcomeDefinition ?? "")) {
+    reasons.push(
+      `The outcome definitions differ (${left.outcomeDefinition ?? "unnamed"} vs ${right.outcomeDefinition ?? "unnamed"}).`,
     );
   }
 
@@ -316,6 +322,9 @@ export function sideOf(input: {
     period: demand?.data.period?.trim() ? demand.data.period.trim() : null,
     committedLoad: demand?.data.committedLoad?.trim() ? demand.data.committedLoad.trim() : null,
     qualityFloor: demand?.data.qualityFloor?.trim() ? demand.data.qualityFloor.trim() : null,
+    outcomeDefinition: demand?.data.outcomeDefinition?.trim()
+      ? demand.data.outcomeDefinition.trim()
+      : null,
     owners: Array.from(
       new Set(
         input.nodes
@@ -512,6 +521,12 @@ export function compareSides(left: CompareSide, right: CompareSide): CompareResu
       label: "Quality floor",
       left: left.qualityFloor ?? "unnamed",
       right: right.qualityFloor ?? "unnamed",
+      delta: null,
+    },
+    {
+      label: "Outcome definition",
+      left: left.outcomeDefinition ?? "unnamed",
+      right: right.outcomeDefinition ?? "unnamed",
       delta: null,
     },
     {

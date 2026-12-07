@@ -1,17 +1,17 @@
 {
   "receipt_version": 1,
-  "generated_at": "2026-12-07T19:18:26.034Z",
+  "generated_at": "2026-12-07T19:28:42.419Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
-  "elapsed_seconds": 268,
+  "elapsed_seconds": 270,
   "code": {
     "branch": "v3",
-    "commit": "874231aacda0f8c5b3747561a58b2587b3b8c899",
-    "dirty": false,
-    "changed_files": 0
+    "commit": "4ee27d3da458c322492055dc743f39fed35b16d7",
+    "dirty": true,
+    "changed_files": 6
   },
   "inputs": {
-    "digest_sha256": "89914a6b0a2574ed28c8cc7c881d6e16729ea6b938cf492880bcb074cccb445d",
+    "digest_sha256": "dd41693ccfd9e9ba2b83b1c1fd33780387a7f4e4abc6cc3073cabd2ee8e320dd",
     "file_count": 161,
     "scope": [
       "web/src",
@@ -36,13 +36,13 @@
     "engine": 17,
     "python": 107,
     "python_subtests": 21,
-    "web_unit": 131,
+    "web_unit": 132,
     "browser_journeys": 73
   },
   "build": {
     "tool": "vite",
-    "bundle_kb": 708.86,
-    "bundle_gzip_kb": 212.08
+    "bundle_kb": 709.37,
+    "bundle_gzip_kb": 212.17
   },
   "browser": {
     "engine": "chromium",
@@ -54,30 +54,30 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 27.8,
-      "p95_ms": 33.3
+      "p50_ms": 27.2,
+      "p95_ms": 34.2
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 27,
-        "p95_ms": 32.3,
-        "max_ms": 47.5
+        "p50_ms": 27.5,
+        "p95_ms": 31.9,
+        "max_ms": 39.6
       },
       "first_painted_frame": {
-        "p50_ms": 31.8,
-        "p95_ms": 39.1,
-        "max_ms": 51.7,
-        "overruns": 2
+        "p50_ms": 33.2,
+        "p95_ms": 37.9,
+        "max_ms": 44.8,
+        "overruns": 1
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 17.5,
-        "p95_ms": 19.5,
-        "max_ms": 22.2
+        "p50_ms": 17.7,
+        "p95_ms": 19.2,
+        "max_ms": 21.5
       },
-      "worst_frame_gap_ms": 52.5
+      "worst_frame_gap_ms": 55
     }
   },
   "omissions": [

@@ -110,6 +110,8 @@ export interface CardData extends Record<string, unknown> {
   /** `period` (an evidence claim's period) is also the demand's observation period. */
   committedLoad?: string;
   qualityFloor?: string;
+  /** What counts as the outcome: released, paid, accepted. */
+  outcomeDefinition?: string;
 
   // process
   actor?: string;

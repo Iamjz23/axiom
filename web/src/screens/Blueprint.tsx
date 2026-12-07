@@ -1388,6 +1388,12 @@ function Inspector({
             value={data.qualityFloor ?? ""}
             onChange={(value) => update(node.id, { qualityFloor: value })}
           />
+          <TextField
+            id="field-outcome-definition"
+            label="Outcome definition"
+            value={data.outcomeDefinition ?? ""}
+            onChange={(value) => update(node.id, { outcomeDefinition: value })}
+          />
           {provenanceField("unitPriceCents", "Price")}
           {provenanceField("requestedUnits", "Volume")}
           <p className="hint">Requested volume is the slider, not this card.</p>

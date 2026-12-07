@@ -178,6 +178,9 @@ class DemandCard(CommonCard):
     period: str | None = Field(default=None, max_length=80)
     committedLoad: str | None = Field(default=None, max_length=200)
     qualityFloor: str | None = Field(default=None, max_length=200)
+    # What counts as the outcome (released, paid, accepted). Eligibility compares
+    # it, so two branches cannot disagree about what "the result" means.
+    outcomeDefinition: str | None = Field(default=None, max_length=200)
 
 
 class ProcessCard(CommonCard):

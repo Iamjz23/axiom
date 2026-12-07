@@ -273,6 +273,24 @@ describe("contract eligibility", () => {
     expect(compareSides(sixty, forty).reasons.join(" ")).toContain("committed load differs");
   });
 
+  it("refuses a headline delta when the outcome definition differs", () => {
+    const named = (value: string) =>
+      sideName(
+        seedNodes.map((node) =>
+          node.id === "demand" ? { ...node, data: { ...node.data, outcomeDefinition: value } } : node,
+        ),
+        value,
+      );
+    const released = named("labels released to the buyer");
+    const paid = named("invoice paid");
+    expect(compareSides(released, paid).reasons.join(" ")).toContain(
+      "outcome definitions differ",
+    );
+    expect(compareSides(released, paid).comparable).toBe(false);
+    // Same definition on both sides stays comparable.
+    expect(compareSides(named("labels released"), named("labels released")).comparable).toBe(true);
+  });
+
   it("keeps the two sides equal when the contract terms match", () => {
     const same = seedNodes.map((node) =>
       node.id === "demand"
