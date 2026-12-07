@@ -41,7 +41,9 @@ test("the interview card and the pilot proposal both render offline", async ({ p
   expect(text).toContain("CAD 60");
   expect(text).toContain("Stop and handback");
 
-  // Print is local: it calls the browser, never the API.
+  // Print is local: it calls the browser, never the API. Let the autosave that
+  // the fee edit scheduled land first, or it is counted as the print's request.
+  await expect(page.locator("#save-state")).toHaveText("Saved");
   const apiRequests: string[] = [];
   page.on("request", (request) => {
     if (request.url().includes("/api/")) apiRequests.push(request.url());

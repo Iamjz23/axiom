@@ -11,7 +11,13 @@ test("a trial is declared against a frozen run and amended with an observation",
   // Freeze a comparison so the trial has an immutable input.
   await page.locator("#fork-name").fill("Cheaper materials");
   await page.locator("#fork-button").click();
-  await page.getByRole("article", { name: /Process: Print labels/ }).click();
+  await expect(page.locator(".branchbar")).toContainText("child of baseline");
+  // Under load the board can re-render mid-click; select until the inspector
+  // actually shows this card instead of waiting out a 45 s fill timeout.
+  await expect(async () => {
+    await page.locator('.react-flow__node[data-id="print"]').click();
+    await expect(page.locator("#field-unit-cents")).toBeVisible({ timeout: 1500 });
+  }).toPass({ timeout: 20000 });
   await page.locator("#field-unit-cents").fill("20");
   await page.waitForTimeout(700);
   await page.locator("#compare-button").click();
@@ -67,7 +73,10 @@ test("the return visit compares the frozen prediction with the observation and t
   await openSeed(page);
   await page.locator("#fork-name").fill("Cheaper materials");
   await page.locator("#fork-button").click();
-  await page.getByRole("article", { name: /Process: Print labels/ }).click();
+  // The fork swaps the canvas; select the card only once the child is current.
+  await expect(page.locator(".branchbar")).toContainText("child of baseline");
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+  await page.locator('.react-flow__node[data-id="print"]').click();
   await page.locator("#field-unit-cents").fill("20");
   await page.waitForTimeout(700);
   await page.locator("#compare-button").click();
