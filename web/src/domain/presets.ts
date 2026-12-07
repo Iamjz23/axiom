@@ -19,7 +19,6 @@ export function assistWithReview(
 ): PresetGraph {
   const demand = nodes.find((node) => node.data.family === "demand");
   const economics = nodes.find((node) => node.data.family === "economics");
-  const firstProcess = nodes.find((node) => node.data.family === "process");
   const operatorPool = nodes.find((node) => node.data.family === "constraint");
   const taken = new Set(nodes.map((node) => node.id));
   let number = nextNodeNumber;
@@ -123,14 +122,31 @@ export function assistWithReview(
     });
   }
 
-  const chainIds = new Set(
-    [demand?.id, economics?.id, firstProcess?.id].filter(Boolean) as string[],
+  // Rebuild the one serial route after inserting the machine and review steps.
+  // Keep every existing process in flow order: a route with more than one step
+  // must not lose its later steps when the preset is applied.
+  const flowNext = new Map(
+    edges
+      .filter((edge) => edge.relation === "flows_to")
+      .map((edge) => [edge.source, edge.target]),
   );
-  const kept = nextEdges.filter(
-    (edge) =>
-      !(edge.relation === "flows_to" && (chainIds.has(edge.source) || chainIds.has(edge.target))),
-  );
-  const sequence = [demand, machine, review, firstProcess, economics].filter(
+  const orderedProcesses: BoardNode[] = [];
+  const visited = new Set<string>();
+  let cursor = demand ? flowNext.get(demand.id) : undefined;
+  while (cursor && !visited.has(cursor)) {
+    visited.add(cursor);
+    const node = nodes.find((candidate) => candidate.id === cursor);
+    if (node?.data.family === "process") orderedProcesses.push(node);
+    cursor = flowNext.get(cursor);
+  }
+  for (const process of nodes.filter((node) => node.data.family === "process")) {
+    if (!orderedProcesses.some((node) => node.id === process.id)) {
+      orderedProcesses.push(process);
+    }
+  }
+
+  const kept = nextEdges.filter((edge) => edge.relation !== "flows_to");
+  const sequence = [demand, machine, review, ...orderedProcesses, economics].filter(
     (node): node is BoardNode => Boolean(node),
   );
   for (let index = 0; index + 1 < sequence.length; index += 1) {

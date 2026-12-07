@@ -1,5 +1,6 @@
 import { ENGINE_VERSION } from "../engine/simulate.mjs";
-import { formatMinutes, formatMoney, statusLabel } from "./format";
+import { formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "./format";
+import { permissionsFor, type FactId, type Permissions } from "./permittedFacts";
 import type { Projection } from "./project";
 import type { BoardNode, PilotOffer } from "./types";
 
@@ -9,11 +10,13 @@ export type DocumentFacts = {
   title: string;
   route: string;
   requestedUnits: number;
+  unitLabel: string;
   unitPrice: string;
   status: string;
   served: number | null;
   contribution: string;
   minutes: string;
+  minutesLabel: string;
   currency: string;
   promisedDays: number | null;
   buyerMaxDays: number | null;
@@ -38,11 +41,14 @@ export type DocumentFacts = {
   timeBasis: string;
   evidenceCutoff: string;
   payer: string;
+  decisionOwner: string;
   outcome: string;
   bottlenecks: string[];
   improvement: string | null;
   pilot: PilotOffer | null;
-  claims: Array<{ title: string; review: string }>;
+  claims: Array<{ title: string; review: string; visible: boolean }>;
+  /** Facts a permission decision removed before this document was built. */
+  withheld: FactId[];
   assumptions: string[];
   titleTooLong: boolean;
   actualCashCents: number | null;
@@ -64,6 +70,29 @@ export type DocumentView = {
 const TITLE_LIMIT = 60;
 const WORD_BUDGET = 325;
 
+/**
+ * The deterministic local order used when no model selection exists (handbook
+ * 496). Supported evidence leads; assumed evidence follows; actions provide the
+ * questions the operator would actually ask.
+ */
+export function localSelection(nodes: BoardNode[]): { claims: string[]; questions: string[] } {
+  const rank = (review: string | undefined) =>
+    review === "supported" ? 0 : review === "contradicted" ? 1 : 2;
+  const claims = nodes
+    .filter((node) => node.data.family === "evidence")
+    .sort((left, right) => rank(left.data.review) - rank(right.data.review))
+    .map((node) => node.data.title)
+    .filter(Boolean)
+    .slice(0, 3);
+  const questions = nodes
+    .filter((node) => node.data.family === "action")
+    .map((node) => node.data.detail || node.data.title)
+    .filter(Boolean)
+    .slice(0, 3);
+  return { claims, questions };
+}
+
+
 export function factsFrom(input: {
   title: string;
   route: string;
@@ -74,6 +103,7 @@ export function factsFrom(input: {
   date?: string;
   privateSources?: number;
   privateLogs?: number;
+  permissions?: Permissions;
   revision?: number;
   draft?: boolean;
   selection?: { claims: string[]; questions: string[] } | null;
@@ -89,12 +119,19 @@ export function factsFrom(input: {
   const pool = input.nodes.find((node) => node.data.family === "constraint");
   const economics = input.nodes.find((node) => node.data.family === "economics");
   const currency = economics?.data.currency === "USD" ? "USD" : "CAD";
-  const privateSources = input.privateSources ?? 0;
-  const privateLogs = input.privateLogs ?? 0;
+  const permissions =
+    input.permissions ??
+    permissionsFor(input.nodes, {
+      privateSources: input.privateSources ?? 0,
+      privateLogs: input.privateLogs ?? 0,
+    });
+  const privateSources = permissions.privateSources;
+  const privateLogs = permissions.privateLogs;
   const pilot = economics?.data.pilotOffer ?? null;
   const claims = evidence.map((node) => ({
     title: node.data.title,
     review: node.data.review ?? "assumed",
+    visible: !permissions.restricted || permissions.claimScope(node) === "shareable",
   }));
   const assumptions: string[] = [];
   if (typeof demand?.data.unitPriceCents !== "number") assumptions.push("selling price unknown");
@@ -141,11 +178,15 @@ export function factsFrom(input: {
     title: input.title,
     route: input.route,
     requestedUnits: input.requestedUnits,
+    unitLabel: unitNoun(demand?.data.unitLabel),
     unitPrice: formatMoney(demand?.data.unitPriceCents ?? null, currency),
     status: result ? statusLabel(result.requested.status) : "not computed",
     served: feasible?.units ?? null,
     contribution: formatMoney(feasible?.profitCents ?? null, result?.currency ?? "CAD"),
     minutes: formatMinutes(feasible?.pools[0]?.usedTicks),
+    minutesLabel: feasible?.pools[0]?.id
+      ? `${feasible.pools[0].id} minutes`
+      : "modeled minutes",
     currency: result?.currency ?? "CAD",
     promisedDays:
       typeof demand?.data.promisedDays === "number" ? demand.data.promisedDays : null,
@@ -169,7 +210,8 @@ export function factsFrom(input: {
     processTitles: processes.map((node) => node.data.title),
     privateSources,
     privateLogs,
-    restricted: privateSources > 0 || privateLogs > 0,
+    restricted: permissions.restricted,
+    withheld: [...permissions.withheld],
     revision: input.revision ?? 0,
     draft: input.draft ?? false,
     selection: input.selection ?? null,
@@ -177,6 +219,9 @@ export function factsFrom(input: {
     timeBasis: input.timeBasis ?? "one week",
     evidenceCutoff: input.evidenceCutoff ?? "no source yet",
     payer: demand?.data.actor ?? "unknown",
+    decisionOwner:
+      (typeof demand?.data.decisionOwner === "string" && demand.data.decisionOwner.trim()) ||
+      (demand?.data.actor ?? "unknown"),
     outcome: economics?.data.title ?? "unknown",
     bottlenecks: pools,
     improvement,
@@ -203,6 +248,10 @@ function gaps(facts: DocumentFacts): string {
     notes.push(
       `the numeric result is withheld because ${facts.privateSources} private source(s) and ${facts.privateLogs} private observation(s) exist; export a shareable version first`,
     );
+  } else if (facts.withheld.length > 0) {
+    notes.push(
+      `${facts.withheld.length} modeled value(s) are withheld because the field that produced one names an observation that is private or no longer present`,
+    );
   }
   if (facts.evidenceContradicted > 0) {
     notes.push(
@@ -211,7 +260,12 @@ function gaps(facts: DocumentFacts): string {
   }
   if (facts.unitPrice === "unknown") notes.push("the selling price is unknown");
   if (facts.evidenceSupported === 0) {
-    notes.push(`no claim is supported by a reviewer (${facts.evidenceTotal} evidence cards)`);
+    // Counting the cards would still describe the restricted record's shape.
+    notes.push(
+      facts.restricted
+        ? "no shareable claim is supported by a reviewer"
+        : `no claim is supported by a reviewer (${facts.evidenceTotal} evidence cards)`,
+    );
   }
   if (facts.unknownGates.length > 0) notes.push(`unresolved gates: ${facts.unknownGates.join(", ")}`);
   if (facts.failedGates.length > 0) notes.push(`failed gates: ${facts.failedGates.join(", ")}`);
@@ -221,11 +275,15 @@ function gaps(facts: DocumentFacts): string {
 }
 
 function claimsSection(facts: DocumentFacts): DocumentSection {
+  const visible = facts.claims.filter((claim) => claim.visible);
   return {
     heading: "Claims and review decisions",
-    body:
-      facts.claims.length > 0
-        ? facts.claims.map((claim) => `${claim.title} (${claim.review})`).join("; ")
+    body: facts.withheld.includes("claims")
+      ? facts.restricted
+        ? "Claim titles are withheld: a private source or observation is present and no claim traces to a shareable source. Mark the evidence shareable, or replace it, before exporting a public page."
+        : "Claim titles are withheld while their lineage is unresolved."
+      : visible.length > 0
+        ? visible.map((claim) => `${claim.title} (${claim.review})`).join("; ")
         : "No claim is recorded on this branch yet.",
   };
 }
@@ -236,19 +294,48 @@ function claimsSection(facts: DocumentFacts): DocumentSection {
  * cannot write a number here.
  */
 export function buildDocument(kind: DocumentKind, facts: DocumentFacts): DocumentView {
-  const servedText = facts.restricted ? "withheld" : String(facts.served ?? "unknown");
-  const contributionText = facts.restricted ? "withheld" : facts.contribution;
-  const minutesText = facts.restricted ? "withheld" : facts.minutes;
-  const priceText = facts.restricted ? "withheld" : facts.unitPrice;
-  const capacityText = facts.restricted ? "withheld" : facts.capacityMinutes;
-  const rateText = facts.restricted ? "withheld" : facts.ratePerHour;
-  const lead =
-    `${servedText} served of ${facts.requestedUnits} requested · ` +
-    `${contributionText} modeled ${facts.currency} contribution · ` +
-    `${minutesText} operator minutes.`;
-  const promise =
-    `Promise ${facts.promisedDays ?? "unknown"} days against a buyer deadline of ` +
-    `${facts.buyerMaxDays ?? "unknown"} days; the deadline gate is separate from the contribution.`;
+  const withheld = new Set(facts.withheld);
+  const hide = (fact: FactId, text: string) => (withheld.has(fact) ? "withheld" : text);
+  // One decision covers every modeled quantity: a single private input in the
+  // lineage removes the served count, the money, the minutes and the price
+  // together, so no two sections can disagree about what may be shared.
+  const numbersHidden = [
+    "served",
+    "contribution",
+    "minutes",
+    "price",
+    "capacity",
+    "rate",
+    "requested_units",
+  ].some((fact) => withheld.has(fact as FactId));
+  const servedText = hide("served", String(facts.served ?? "unknown"));
+  const contributionText = hide("contribution", facts.contribution);
+  const minutesText = hide("minutes", facts.minutes);
+  const priceText = hide("price", facts.unitPrice);
+  const capacityText = hide("capacity", facts.capacityMinutes);
+  const rateText = hide("rate", facts.ratePerHour);
+  const withheldSentence =
+    "The modeled quantities are withheld on this page: a private or unproven record is in their " +
+    "lineage. Mark the source or observation shareable, or remove the field it produced, before " +
+    "exporting a public claim.";
+  const lead = numbersHidden
+    ? withheldSentence
+    : `${servedText} served of ${facts.requestedUnits} requested · ` +
+      `${contributionText} modeled ${facts.currency} contribution · ` +
+      `${minutesText} ${facts.minutesLabel}.`;
+  // A buyer deadline can sit in a private contract, so it belongs to the same
+  // decision as the other modeled terms rather than escaping beside them.
+  const promise = numbersHidden
+    ? "The service promise and the buyer deadline are withheld with the other modeled terms."
+    : `Promise ${facts.promisedDays ?? "unknown"} days against a buyer deadline of ` +
+      `${facts.buyerMaxDays ?? "unknown"} days; the deadline gate is separate from the contribution.`;
+  const statusWord = facts.status === "Fits" ? "feasible" : facts.status.toLowerCase();
+  const unitPlural = pluralUnit(facts.unitLabel);
+  const operatorQuestions = [
+    `Which input on ${facts.processTitles[0] ?? "the first step"} is least supported by a document you can show?`,
+    `Who can release ${facts.processTitles.at(-1) ?? "the finished work"}, and what exact evidence do they need?`,
+    "What observation would change this decision, and who would have to agree before it could be used?",
+  ];
   const revisionLine = `revision ${facts.revision}${facts.draft ? " · LOCAL DRAFT (not saved)" : ""}`;
   const stamp =
     `${facts.date} · ${facts.branch} · ${revisionLine} · ${facts.currency} · ` +
@@ -258,9 +345,11 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
     ? [
         {
           heading: "Selected evidence and questions",
-          body:
-            `Claims: ${facts.selection.claims.join("; ") || "none"}. ` +
-            `Questions: ${facts.selection.questions.join("; ") || "none"}.`,
+          body: withheld.has("selection")
+            ? "Withheld: the selected claims and the questions they would answer are derived from " +
+              "evidence this branch may not share."
+            : `Claims: ${facts.selection.claims.join("; ") || "none"}. ` +
+              `Questions: ${facts.selection.questions.join("; ") || "none"}.`,
         },
       ]
     : [];
@@ -279,47 +368,53 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
       {
         heading: "Buyer and problem",
         body:
-          `${facts.payer} decides whether “${facts.title}” is worth a bounded test. ` +
+          `${facts.decisionOwner} decides whether “${facts.title}” is worth a bounded test. ` +
           `The purchased outcome is ${facts.outcome}. The test asks whether enough recent, ` +
-          "compatible, approved requests could accept the same promise.",
+          `compatible, approved ${unitPlural} could accept the same promise.`,
       },
       {
         heading: "Scope and price",
         body:
-          `Deliverable: ${pilot?.deliverable || "one two-hour remote diagnostic replaying both routes on the owner's own redacted orders"}. ` +
+          `Deliverable: ${pilot?.deliverable || "one two-hour remote replay on the owner's own redacted records"}. ` +
           `Duration: ${pilot?.duration || "one session, one week of replay"}. ` +
-          `Owner inputs: ${pilot?.ownerInputs || "redacted orders, approval rules and the current promise"}. ` +
-          `Fee: ${pilotFee}. Payment trigger: ${pilot?.paymentTrigger || "not agreed"}. ` +
+          `Owner inputs: ${pilot?.ownerInputs || "redacted records, decision rules and the current promise"}. ` +
+          `Fee: ${withheld.has("fee") || withheld.has("money_summary") ? "withheld" : pilotFee}. ` +
+          `Payment trigger: ${pilot?.paymentTrigger || "not agreed"}. ` +
           "The fee is a proposed price for time; buyer acceptance is unknown.",
       },
       {
         heading: "Baseline and candidate",
         body:
-          `${lead} At this revision the ${facts.route} route is ${facts.status.toLowerCase()}. ` +
+          `${lead} At this revision the ${facts.route} route is ${statusWord}. ` +
           "The difference matters only if the buyers accept the same promise and the same quality floor.",
       },
       {
         heading: "Measurement and minimum success",
         body:
-          `Count every sampled request and record which fail stock, approval, price or deadline. ` +
+          `Count every sampled unit and record which fail approval, price or deadline. ` +
           `Minimum success rule: ${pilot?.successRule || "not agreed"}. ` +
-          "Record operator minutes including setup and exception handling.",
+          "Record occupied minutes including setup and exception handling.",
       },
       {
         heading: "Stop and handback",
         body:
           `Stop if the necessary approvals or timestamps are missing (${pilot?.stopRule || "define the stop rule before the run"}). ` +
-          `Rollback: ${pilot?.rollback || "restore ordinary scheduling"}. This replay changes zero live orders.`,
+          `Rollback: ${pilot?.rollback || "restore ordinary scheduling"}. This replay changes zero live decisions.`,
       },
       {
         heading: "Money in separate fields",
         body:
-          `Modeled result: ${contributionText}. ` +
-          `Assumed benefit: ${formatMoney(facts.assumedBenefitCents, facts.currency)}. ` +
-          `Fee: ${pilotFee}. ` +
-          `Measured result: ${formatMoney(facts.measuredResultCents, facts.currency)}. ` +
-          `Actual cash: ${formatMoney(facts.actualCashCents, facts.currency)}. ` +
-          "Only the actual cash is money received; the rest are estimates or proposals.",
+          withheld.has("money_summary") || withheld.has("fee")
+            ? "Every money figure is withheld together: the modeled contribution, the assumed " +
+              "benefit, the proposed fee, the measured result and the actual cash all depend on " +
+              "the same restricted record. Only a permission decision that clears that record can " +
+              "release them, and only the actual cash is ever money received."
+            : `Modeled result: ${contributionText}. ` +
+              `Assumed benefit: ${formatMoney(facts.assumedBenefitCents, facts.currency)}. ` +
+              `Fee: ${pilotFee}. ` +
+              `Measured result: ${formatMoney(facts.measuredResultCents, facts.currency)}. ` +
+              `Actual cash: ${formatMoney(facts.actualCashCents, facts.currency)}. ` +
+              "Only the actual cash is money received; the rest are estimates or proposals.",
       },
       {
         heading: "Next decision requiring real evidence",
@@ -336,21 +431,24 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
     sections = [
       {
         heading: "Decision",
-        body:
-          `Can this route quote ${facts.requestedUnits} compatible requests this week at ` +
-          `${priceText} each, on the ${facts.route} route, without promising a date it cannot keep?`,
+        body: withheld.has("requested_units")
+          ? `Can this route keep the requested volume of compatible ${unitPlural} this week on the ` +
+            `${facts.route} route, without promising a date it cannot keep? The volume, the price ` +
+            "and the modeled result are withheld here."
+          : `Can this route quote ${facts.requestedUnits} compatible ${unitPlural} this week at ` +
+            `${priceText} each, on the ${facts.route} route, without promising a date it cannot keep?`,
       },
       {
         heading: "Employer and role",
         body:
-          `Decision owner: ${facts.payer}. Steps: ${facts.processTitles.join(" → ") || "no process step saved"}. ` +
+          `Decision owner: ${facts.decisionOwner}. Steps: ${facts.processTitles.join(" → ") || "no process step saved"}. ` +
           `The route produces ${facts.outcome}.`,
       },
       {
         heading: "What the job produces",
         body:
-          "An output a buyer can accept and a team can deliver. The owner checks the specification " +
-          "and flags price, delivery and availability problems before release.",
+          `The route turns the saved steps into ${facts.outcome}. ` +
+          "The owner checks the specification and flags price, delivery or availability problems before release.",
       },
       {
         heading: "Handoffs",
@@ -360,31 +458,43 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
             : "No process step has been saved yet; the route is still a hypothesis.",
       },
       { heading: "What I found", body: `${lead} ${promise}` },
-      { heading: "Payer and purchased outcome", body: `${facts.payer} pays for ${facts.outcome}.` },
-      { heading: "Bottlenecks", body: bottlenecks },
+      {
+        heading: "Payer and purchased outcome",
+        body:
+          facts.unitPrice === "unknown"
+            ? `${facts.payer} is the payer. The price is unknown, so the paid outcome is not established.`
+            : `${facts.payer} pays for ${facts.outcome}.`,
+      },
+      {
+        heading: "Bottlenecks",
+        body: withheld.has("bottlenecks")
+          ? "Withheld: the pool loads and their contributors are part of the modeled result."
+          : bottlenecks,
+      },
       {
         heading: "One improvement and trade-off",
         body: facts.improvement ?? "No candidate proposal is recorded on this branch yet.",
       },
       {
         heading: "Three questions for the operator",
-        body:
-          "Which missing specification most often forces a requote? Who can release a changed proof " +
-          "after the cutoff? When a small job is refused, can you see whether the buyer paid elsewhere or abandoned it?",
+        body: operatorQuestions.join(" "),
       },
       {
         heading: "Work sample",
         body:
-          "Three fictional quote decisions, two modeled volumes and a rush request held pending stock " +
-          "confirmation. I can walk through one and change a constraint live.",
+          "I can walk through this route and change one operational constraint live. " +
+          "The numbers and source limits above are the scope of what I can defend.",
       },
       claimsSection(facts),
       {
         heading: "Assumption and source",
         body:
-          `${capacityText} available operator minutes; ${rateText}; ` +
-          `${facts.assumptions.length > 0 ? facts.assumptions.join("; ") : "every numeric input is present"}. ` +
-          "A source saying approval is required does not establish paid volume.",
+          withheld.has("assumptions")
+            ? "Withheld: the capacity, the rate and the list of open numeric inputs belong to the " +
+              "modeled result. A source saying approval is required still does not establish paid demand."
+            : `${capacityText} available ${facts.minutesLabel}; ${rateText}; ` +
+              `${facts.assumptions.length > 0 ? facts.assumptions.join("; ") : "every numeric input is present"}. ` +
+              "A source saying approval is required does not establish paid demand.",
       },
       { heading: "Open conditions", body: gaps(facts) },
       ...selectionSection,

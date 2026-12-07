@@ -52,7 +52,7 @@ export type Candidate = {
   stopIf: string;
   sampleAccess: "available" | "requested" | "unknown";
   conditionId: string | null;
-  metric: "weekly_contribution_delta" | "review_minutes_released";
+  metric: "weekly_contribution_delta" | "review_minutes_released" | "throughput";
   estimatedTestMinutes: number | null;
   proposedBranchId: string | null;
   owner: string;
@@ -67,6 +67,25 @@ export type Candidate = {
   requiredConditions?: string[];
   caseUnit?: string;
   kind?: "workflow" | "business";
+  /** The saved revisions the comparison used, recorded when it was recomputed. */
+  /** The pool whose minutes this candidate's metric reads, when it names one. */
+  poolId?: string | null;
+  baselineRev?: number | null;
+  candidateRev?: number | null;
+  /** Decisive claims whose reviewer decision gates a Ready verdict. */
+  requiredClaimIds?: string[];
+  evaluation?: CandidateEvaluationRecord | null;
+};
+
+export type CandidateEvaluationRecord = {
+  computedAt: string;
+  verdict: "ready" | "check_first" | "parked";
+  metric: string;
+  reasons: string[];
+  question: string | null;
+  rows: Array<{ units: number; baseline: number | null; candidate: number | null; delta: number | null }>;
+  baselineRev: number | null;
+  candidateRev: number | null;
 };
 
 /**
@@ -81,11 +100,14 @@ export interface CardData extends Record<string, unknown> {
 
   // demand
   requestedUnits?: number;
+  unitLabel?: string;
+  decisionOwner?: string;
   unitPriceCents?: number | null;
   promisedDays?: number | null;
   buyerMaxDays?: number | null;
   cohort?: string;
   unitOfWork?: string;
+  /** `period` (an evidence claim's period) is also the demand's observation period. */
   committedLoad?: string;
   qualityFloor?: string;
 
@@ -133,6 +155,8 @@ export interface CardData extends Record<string, unknown> {
   units?: string;
   eligibility?: string;
   direction?: string;
+  /** Who judged the claim, not just the verdict. */
+  reviewer?: string;
 
   // action
   verb?: string;

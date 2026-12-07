@@ -7,15 +7,17 @@ import {
 } from "@xyflow/react";
 import { api, ApiError, type BranchMeta, type BlueprintListItem, type DrillAttempt, type FieldLog, type SourceSummary } from "../api/client";
 import { relationForHandles, validateConnection } from "../domain/connections";
-import { convertLogValue } from "../domain/fieldlog";
-import type { Hydration } from "../domain/hydrate";
+import { convertQuantity, isQuantity } from "../domain/fieldlog";
+import { freezePrediction, type PredictionCase, type PredictionKey } from "../domain/predict";
 import { seedEdges, seedNodes } from "../domain/seed";
-import { seedFor, type SeedKind } from "../domain/seeds";
+import { detectPack, packRef } from "../domain/packs";
+import type { PackRef } from "../domain/packs/manifest";
+import { seedFor, seedFromPack, type Seed, type SeedKind } from "../domain/seeds";
 import { fromGraphPayload, toGraphPayload } from "../domain/snapshot";
 import type { BoardEdge, BoardNode, CardData, ContextLabel, Lens, Relation } from "../domain/types";
 
 export type Route = "individual" | "pooled";
-export type Prediction = "individual" | "pooled" | "neither";
+export type Prediction = PredictionKey;
 export type SaveState = "idle" | "saving" | "saved" | "unsaved" | "conflict" | "error";
 
 /** One reversible graph edit. A slider drag coalesces into one entry. */
@@ -87,6 +89,43 @@ function clearSaveTimer() {
   }
 }
 
+function emptyProjectState() {
+  return {
+    hydrated: true,
+    blueprintId: null,
+    branchId: null,
+    title: "",
+    nodes: [],
+    edges: [],
+    requestedUnits: 0,
+    route: "individual" as const,
+    selectedId: null,
+    predictOpen: false,
+    prediction: null,
+    predictCase: null,
+    branches: [],
+    sources: [],
+    logs: [],
+    drills: [],
+    privateLogCount: 0,
+    history: [],
+    future: [],
+    saveState: "idle" as const,
+    saveError: null,
+  };
+}
+
+/**
+ * A saved graph names its catalog case by id prefix, so a reload, a fork or a
+ * project switch restores the industry, unit and metric without a second record.
+ */
+function packRefOf(nodes: BoardNode[]): PackRef | null {
+  const pack = detectPack(nodes);
+  // The whole case contract travels with the project: the artifact, the
+  // exception, the rival, the reversing observation and the limits.
+  return pack ? packRef(pack) : null;
+}
+
 function message(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
 }
@@ -117,7 +156,8 @@ type BlueprintState = {
   edges: BoardEdge[];
   selectedId: string | null;
   predictOpen: boolean;
-  prediction: Prediction | null;
+  prediction: PredictionKey | null;
+  predictCase: PredictionCase | null;
   connectError: string | null;
   nextNodeNumber: number;
   focusMode: boolean;
@@ -137,15 +177,34 @@ type BlueprintState = {
   branchName: string;
   parentId: string | null;
   projects: BlueprintListItem[];
+  /** The catalog case this project came from, when it came from one. */
+  pack: PackRef | null;
 
   hydrate: () => Promise<void>;
-  startSeed: (kind?: SeedKind) => Promise<void>;
+  startSeed: (kind?: SeedKind, word?: string) => Promise<void>;
+  startPack: (packId: string) => Promise<void>;
+  startCustomCase: (input: { word: string; sourceTitle: string; text: string }) => Promise<void>;
+  createProject: (input: {
+    seed: Seed;
+    word: string;
+    title: string;
+    synthetic: string[];
+    source?: { title: string; text: string };
+  }) => Promise<void>;
   refreshProjects: () => Promise<void>;
+  renameProject: (id: string, title: string) => Promise<boolean>;
+  deleteProject: (id: string) => Promise<boolean>;
   openBlueprint: (id: string) => Promise<boolean>;
   refreshBranches: () => Promise<void>;
   switchBranch: (id: string) => Promise<void>;
   forkCurrent: (name: string) => Promise<string | null>;
   forkFrom: (branchId: string, name: string) => Promise<string | null>;
+  forkPrepared: (input: {
+    name: string;
+    baseRev: number;
+    nodes: BoardNode[];
+    edges: BoardEdge[];
+  }) => Promise<string | null>;
   touch: () => void;
   saveNow: () => Promise<void>;
   flushSave: () => Promise<void>;
@@ -209,7 +268,6 @@ type BlueprintState = {
   record: (key?: string) => void;
   undo: () => void;
   redo: () => void;
-  applyHydration: (hydration: Hydration) => void;
   applyGraph: (graph: {
     nodes: BoardNode[];
     edges: BoardEdge[];
@@ -227,12 +285,6 @@ type BlueprintState = {
     attachTo: string | null;
   }) => string;
   addProcess: () => string;
-  insertStepAfter: (
-    targetId: string,
-    title: string,
-    seconds: number,
-    resourceId?: string | null,
-  ) => string | null;
   addQuestionCard: (targetId: string, text: string) => string | null;
   deleteNode: (id: string) => void;
   deleteEdge: (id: string) => void;
@@ -250,7 +302,7 @@ type BlueprintState = {
   }) => boolean;
   clearConnectError: () => void;
   openPredict: () => void;
-  answerPredict: (prediction: Prediction) => void;
+  answerPredict: (prediction: PredictionKey) => void;
 };
 
 export const useBlueprint = create<BlueprintState>((set, get) => ({
@@ -266,6 +318,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   selectedId: null,
   predictOpen: false,
   prediction: null,
+  predictCase: null,
   connectError: null,
   nextNodeNumber: 1,
   focusMode: false,
@@ -285,6 +338,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   branchName: "Baseline",
   parentId: null,
   projects: [],
+  pack: null,
 
   hydrate: async () => {
     try {
@@ -342,6 +396,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         branchName: branch.name,
         parentId: branch.parent_id,
         branches: [],
+        pack: packRefOf(graph.nodes),
       });
       const detail = await api.readBlueprint(state.blueprint.id);
       set({ branches: detail.branches });
@@ -353,16 +408,71 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     }
   },
 
-  startSeed: async (kind = "shelf") => {
+  startSeed: async (kind = "shelf", word) => {
     const seed = seedFor(kind);
-    const payload = toGraphPayload(seed.nodes, seed.edges);
-    const demand = seed.nodes.find((node) => node.data.family === "demand");
+    const trimmedWord = word?.trim() ?? "";
+    // Handbook 723: three short synthetic source texts the learner can select,
+    // so the rescue case does not have to be retyped.
+    const synthetic =
+      kind === "accounting"
+        ? [
+            "Of four packets, two were complete on first pass and three were accepted by cutoff.",
+            "The reviewer checks job specifications before releasing a packet to the client.",
+            "A signed schedule arrived after the first check; the packet waited for it.",
+          ]
+        : [];
+    const title =
+      kind === "blank"
+        ? trimmedWord
+          ? `${trimmedWord} — one week`
+          : "One-word start"
+        : seed.title;
+    await get().createProject({ seed, word: kind === "blank" ? trimmedWord : "", title, synthetic });
+  },
+
+  startPack: async (packId) => {
+    const seed = seedFromPack(packId);
+    if (!seed) {
+      set({ saveState: "error", saveError: "That case is not in this release of the catalog." });
+      return;
+    }
+    await get().createProject({ seed, word: "", title: seed.title, synthetic: [] });
+  },
+
+  startCustomCase: async ({ word, sourceTitle, text }) => {
+    const trimmed = word.trim();
+    await get().createProject({
+      seed: seedFor("blank"),
+      word: trimmed,
+      title: trimmed ? `${trimmed} — one week` : "One-word start",
+      synthetic: [],
+      source: { title: sourceTitle.trim() || "My source", text: text.trim() },
+    });
+  },
+
+  /**
+   * One creation path for every start: the three original seeds, a catalog pack,
+   * or a pasted source. The demand title keeps the person's own wording, and a
+   * pasted source is stored as a shareable version so the reader can bind spans.
+   */
+  createProject: async ({ seed, word, title, synthetic, source }) => {
+    await get().flushSave();
+    if (get().saveState === "conflict" || get().saveState === "error") return;
+    const seedGraphNodes =
+      seed.pack || !word
+        ? seed.nodes
+        : seed.nodes.map((node) =>
+            node.data.family === "demand"
+              ? {
+                  ...node,
+                  data: { ...node.data, title: word, subtitle: "starting hypothesis" },
+                }
+              : node,
+          );
+    const payload = toGraphPayload(seedGraphNodes, seed.edges);
+    const demand = seedGraphNodes.find((node) => node.data.family === "demand");
     try {
-      const created = await api.createBlueprint({
-        title: seed.title,
-        mode: seed.mode,
-        graph: payload,
-      });
+      const created = await api.createBlueprint({ title, mode: seed.mode, graph: payload });
       lastSaved = JSON.stringify(payload);
       rememberProject(created.blueprint.id);
       clearSaveTimer();
@@ -377,21 +487,23 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         branchId: created.branch_id,
         rev: created.rev,
         title: created.blueprint.title,
-        nodes: seed.nodes,
+        nodes: seedGraphNodes,
         edges: seed.edges,
         requestedUnits:
           typeof demand?.data.requestedUnits === "number" ? demand.data.requestedUnits : 0,
-        route: routeOf(seed.nodes),
-        nextNodeNumber: nextNodeNumberFrom(seed.nodes),
+        route: routeOf(seedGraphNodes),
+        nextNodeNumber: nextNodeNumberFrom(seedGraphNodes),
         selectedId: null,
         predictOpen: false,
         prediction: null,
+        predictCase: null,
         connectError: null,
         focusMode: false,
         sources: [],
         logs: [],
         drills: [],
         privateLogCount: 0,
+        pack: seed.pack ?? null,
         branches: [
           { id: created.branch_id, name: "Baseline", parent_id: null, rev: created.rev },
         ],
@@ -401,28 +513,31 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         saveError: null,
       });
       void get().refreshProjects();
-      if (kind === "accounting") {
-        // Handbook 723: three short synthetic source texts the learner can
-        // select, so the rescue case does not have to be retyped.
-        const synthetic = [
-          "Of four packets, two were complete on first pass and three were accepted by cutoff.",
-          "The reviewer checks job specifications before releasing a packet to the client.",
-          "A signed schedule arrived after the first check; the packet waited for it.",
-        ];
-        for (const [index, text] of synthetic.entries()) {
-          try {
-            await api.addSource(created.blueprint.id, {
-              title: `Synthetic packet note ${index + 1}`,
-              text,
-              source_type: "synthetic",
-              share_scope: "shareable",
-            });
-          } catch {
-            // The seed remains usable even if a test environment blocks writes.
-          }
+      for (const [index, body] of synthetic.entries()) {
+        try {
+          await api.addSource(created.blueprint.id, {
+            title: `Synthetic packet note ${index + 1}`,
+            text: body,
+            source_type: "synthetic",
+            share_scope: "shareable",
+          });
+        } catch {
+          // The seed remains usable even if a test environment blocks writes.
         }
-        await get().refreshSources();
       }
+      if (source) {
+        try {
+          await api.addSource(created.blueprint.id, {
+            title: source.title.slice(0, 200),
+            text: source.text.slice(0, 200_000),
+            source_type: "pasted",
+            share_scope: "shareable",
+          });
+        } catch {
+          // The case is still usable; the reader shows no source yet.
+        }
+      }
+      if (synthetic.length > 0 || source) await get().refreshSources();
     } catch (error) {
       set({ saveState: "error", saveError: message(error) });
     }
@@ -439,6 +554,42 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       });
     } catch {
       // A project list failure must not block the working blueprint.
+    }
+  },
+
+  renameProject: async (id, title) => {
+    try {
+      await api.renameBlueprint(id, title.trim());
+      await get().refreshProjects();
+      if (get().blueprintId === id) set({ title: title.trim() });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  deleteProject: async (id) => {
+    try {
+      await api.deleteBlueprint(id);
+      if (typeof localStorage !== "undefined") {
+        const recents = readRecents();
+        delete recents[id];
+        localStorage.setItem(RECENTS_KEY, JSON.stringify(recents));
+        localStorage.removeItem(`axiom:branch:${id}`);
+        if (localStorage.getItem("axiom:blueprint") === id) {
+          localStorage.removeItem("axiom:blueprint");
+        }
+      }
+      await get().refreshProjects();
+      if (get().blueprintId === id) {
+        clearSaveTimer();
+        saveEpoch += 1;
+        pendingSave = false;
+        set(emptyProjectState());
+      }
+      return true;
+    } catch {
+      return false;
     }
   },
 
@@ -493,7 +644,9 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         selectedId: null,
         predictOpen: false,
         prediction: null,
+        predictCase: null,
         connectError: null,
+        pack: packRefOf(graph.nodes),
       });
       await get().refreshLogs();
       await get().refreshDrills();
@@ -538,6 +691,8 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       saveError: null,
       predictOpen: false,
       prediction: null,
+      predictCase: null,
+      pack: packRefOf(graph.nodes),
     });
     await get().refreshLogs();
     await get().refreshDrills();
@@ -615,6 +770,43 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         }
       } catch {
         // Not created; report the original failure below.
+      }
+      set({ saveState: "error", saveError: message(error) });
+      return null;
+    }
+  },
+
+  /**
+   * One transactional fork of a complete candidate graph at the captured
+   * revision. It deliberately does not flush, save or apply edits afterwards:
+   * the child either carries the whole prepared graph or does not exist.
+   */
+  forkPrepared: async (input) => {
+    const state = get();
+    if (!state.branchId) return null;
+    const childId = `br_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    try {
+      const child = await api.forkBranch(state.branchId, {
+        child_id: childId,
+        name: input.name,
+        base_rev: input.baseRev,
+        graph: toGraphPayload(input.nodes, input.edges),
+      });
+      await get().refreshBranches();
+      await get().switchBranch(child.id);
+      return child.id;
+    } catch (error) {
+      // An ambiguous timeout may have created this exact child; adopt it so a
+      // retry does not mint a duplicate with the same payload.
+      try {
+        const existing = await api.readBranch(childId);
+        if (existing?.id) {
+          await get().refreshBranches();
+          await get().switchBranch(existing.id);
+          return existing.id;
+        }
+      } catch {
+        // Not created: report the failure and stay on the parent.
       }
       set({ saveState: "error", saveError: message(error) });
       return null;
@@ -792,12 +984,29 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     return log;
   },
 
+  /**
+   * Applying an observation is a second, explicit act. It carries the unit's
+   * canonical value *and* the lineage of the field it wrote: an export can then
+   * tell which observation produced a number, and withhold it when that record
+   * is private or gone. An unresolved dimension writes nothing.
+   */
   applyLogInput: (log) => {
-    if (!log.input_key) return;
-    const value = convertLogValue(log);
-    if (value === null) return;
+    if (!isQuantity(log.input_key)) return;
     const node = get().nodes.find((candidate) => candidate.id === log.node_id);
     if (!node) return;
+    const currency =
+      get().nodes.find((candidate) => candidate.data.family === "economics")?.data.currency ===
+      "USD"
+        ? "USD"
+        : "CAD";
+    const conversion = convertQuantity({
+      key: log.input_key,
+      text: log.value_text,
+      unit: log.unit,
+      currency,
+    });
+    if (conversion.status !== "ok") return;
+    const value = conversion.value;
     const patch: Partial<CardData> = {};
     if (log.input_key === "activeSeconds") patch.activeSeconds = value;
     else if (log.input_key === "setupSeconds") patch.setupSeconds = value;
@@ -808,6 +1017,14 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       patch.requestedUnits = value;
       set({ requestedUnits: value });
     } else return;
+    patch.fieldMeta = {
+      ...(node.data.fieldMeta ?? {}),
+      [log.input_key]: { unit: conversion.canonical, claimId: log.id },
+    };
+    patch.provenance = {
+      ...(node.data.provenance ?? {}),
+      [log.input_key]: "observed",
+    };
     get().updateNodeData(log.node_id, patch);
   },
 
@@ -826,6 +1043,27 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   setRoute: (route) => {
+    const state = get();
+    if (state.route === route) return;
+    const firstProcess = state.nodes.find((node) => node.data.family === "process");
+    const demand = state.nodes.find((node) => node.data.family === "demand");
+    if (firstProcess) {
+      const preset = ROUTE_PRESETS[state.route];
+      const edited = Object.entries(preset).some(
+        ([key, value]) => firstProcess.data[key] !== value,
+      );
+      const promiseEdited =
+        demand?.data.promisedDays !== ROUTE_PROMISE[state.route];
+      if (
+        (edited || promiseEdited) &&
+        typeof window !== "undefined" &&
+        !window.confirm(
+          "Switching the route applies its preset and replaces the edited title, timing, batch, materials, setup fee and service promise on this branch. Keep the edit as a separate fork if you need both. Continue?",
+        )
+      ) {
+        return;
+      }
+    }
     get().record();
     set((state) => {
       // By family, not by the seed's literal ids: a renamed or hydrated card
@@ -952,19 +1190,6 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     get().touch();
   },
 
-  applyHydration: (hydration) => {
-    get().record();
-    set({
-      nodes: hydration.nodes,
-      edges: hydration.edges,
-      nextNodeNumber: hydration.nextNodeNumber,
-      selectedId:
-        hydration.nodes.find((node) => node.data.family === "process")?.id ?? null,
-      connectError: null,
-    });
-    get().touch();
-  },
-
   applyGraph: (graph) => {
     get().record();
     set({
@@ -1034,18 +1259,32 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     get().record();
     const number = get().nextNodeNumber;
     const id = `step-${number}`;
-    const pool = get().nodes.find((node) => node.data.family === "constraint");
+    const state = get();
+    const pool = state.nodes.find((node) => node.data.family === "constraint");
     const resourceId = pool?.data.resourceId ?? pool?.id ?? "operator";
+    const selected = state.nodes.find((node) => node.id === state.selectedId);
+    const anchor =
+      selected?.data.family === "process"
+        ? selected
+        : [...state.nodes].reverse().find((node) => node.data.family === "process");
+    const outgoing = anchor
+      ? state.edges.find(
+          (edge) => edge.relation === "flows_to" && edge.source === anchor.id,
+        )
+      : undefined;
+    const economics = state.nodes.find((node) => node.data.family === "economics");
     const node: BoardNode = {
       id,
       type: "card",
-      position: { x: 120 + (number - 1) * 36, y: 440 },
+      position: anchor
+        ? { x: anchor.position.x + 20, y: anchor.position.y + 170 }
+        : { x: 120 + (number - 1) * 36, y: 440 },
       data: {
         family: "process",
         title: `New step ${number}`,
         actor: "Shop operator",
         tag: "Rule Check",
-        artifactIn: "Order detail",
+        artifactIn: anchor?.data.artifactOut ?? "Order detail",
         artifactOut: "Checked order",
         owner: "Shop operator",
         resourceId,
@@ -1059,107 +1298,56 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         setupCents: 0,
       },
     };
-    set((state) => {
-      const edges = pool
-        ? [
-            ...state.edges,
+    set((current) => {
+      let edges = current.edges.filter((edge) => edge.id !== outgoing?.id);
+      if (pool) {
+        edges = [
+          ...edges,
+          {
+            id: `pool-${id}`,
+            source: pool.id,
+            target: id,
+            sourceHandle: "resource_out",
+            targetHandle: "resource_in",
+            relation: "uses_resource",
+          } as BoardEdge,
+        ];
+      }
+      if (anchor) {
+        edges = [
+          ...edges,
+          {
+            id: `flow-add-${id}`,
+            source: anchor.id,
+            target: id,
+            sourceHandle: "volume_out",
+            targetHandle: "volume_in",
+            relation: "flows_to",
+          } as BoardEdge,
+        ];
+        const next = outgoing?.target;
+        const after = next ?? economics?.id;
+        if (after) {
+          edges = [
+            ...edges,
             {
-              id: `pool-${id}`,
-              source: pool.id,
-              target: id,
-              sourceHandle: "resource_out",
-              targetHandle: "resource_in",
-              relation: "uses_resource",
+              id: `flow-add-out-${id}`,
+              source: id,
+              target: after,
+              sourceHandle: "volume_out",
+              targetHandle: "volume_in",
+              relation: "flows_to",
             } as BoardEdge,
-          ]
-        : state.edges;
+          ];
+        }
+      }
       return {
-        nodes: [...state.nodes, node],
+        nodes: [...current.nodes, node],
         edges,
         selectedId: id,
         nextNodeNumber: number + 1,
         connectError: null,
       };
-    });
-    get().touch();
-    return id;
-  },
-
-  insertStepAfter: (targetId, title, seconds, resourceId) => {
-    get().record();
-    const state = get();
-    const target = state.nodes.find((node) => node.id === targetId);
-    if (!target) return null;
-    const outgoing = state.edges.find(
-      (edge) => edge.relation === "flows_to" && edge.source === targetId,
-    );
-    const poolResource = resourceId ?? target.data.resourceId ?? "operator";
-    const id = `review-${state.nextNodeNumber}`;
-    const node: BoardNode = {
-      id,
-      type: "card",
-      position: { x: target.position.x + 40, y: target.position.y + 170 },
-      data: {
-        family: "process",
-        title,
-        actor: "Shop operator",
-        tag: "Human Liability",
-        artifactIn: target.data.artifactOut ?? "Work item",
-        artifactOut: "Checked work",
-        owner: "Shop operator",
-        resourceId: poolResource,
-        batchSize: 1,
-        activeSeconds: seconds,
-        setupSeconds: 0,
-        rateCentsPerHour: target.data.rateCentsPerHour ?? 4500,
-        reworkBps: 0,
-        unitCents: 0,
-        repeatCents: 0,
-        setupCents: 0,
-      },
-    };
-    const edges = state.edges.filter((edge) => edge.id !== outgoing?.id);
-    const poolNode =
-      state.nodes.find(
-        (candidate) =>
-          candidate.data.family === "constraint" &&
-          (candidate.data.resourceId ?? candidate.id) === poolResource,
-      ) ?? state.nodes.find((candidate) => candidate.data.family === "constraint");
-    if (poolNode) {
-      edges.push({
-        id: `pool-${id}`,
-        source: poolNode.id,
-        target: id,
-        sourceHandle: "resource_out",
-        targetHandle: "resource_in",
-        relation: "uses_resource",
-      } as BoardEdge);
-    }
-    if (outgoing) {
-      edges.push(
-        {
-          id: `wire-flows_to-${targetId}-${id}`,
-          source: targetId,
-          target: id,
-          sourceHandle: "volume_out",
-          targetHandle: "volume_in",
-          relation: "flows_to",
-        },
-        {
-          id: `wire-flows_to-${id}-${outgoing.target}`,
-          source: id,
-          target: outgoing.target,
-          sourceHandle: "volume_out",
-          targetHandle: "volume_in",
-          relation: "flows_to",
-        },
-      );
-    }
-    set({
-      nodes: [...state.nodes, node],
-      edges,
-      selectedId: id,
-      nextNodeNumber: state.nextNodeNumber + 1,
     });
     get().touch();
     return id;
@@ -1275,6 +1463,21 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
 
   clearConnectError: () => set({ connectError: null }),
 
-  openPredict: () => set({ predictOpen: true, prediction: null }),
+  /**
+   * Freeze the question on the saved case. The denominator is the requested
+   * volume as it stands, and the answer key is computed by the engine once, so
+   * a later edit cannot quietly re-grade the answer.
+   */
+  openPredict: () => {
+    const state = get();
+    const demand = state.nodes.find((node) => node.data.family === "demand");
+    const caseFile = freezePrediction({
+      nodes: state.nodes,
+      edges: state.edges,
+      units: state.requestedUnits,
+      unitLabel: demand?.data.unitLabel,
+    });
+    set({ predictOpen: true, prediction: null, predictCase: caseFile });
+  },
   answerPredict: (prediction) => set({ prediction }),
 }));

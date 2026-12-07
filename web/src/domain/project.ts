@@ -149,35 +149,69 @@ export function projectGraph(
     });
   }
 
-  const gates: Scenario["gates"] = [];
-  const seenGates = new Set<string>();
+  // A gate id may appear on more than one card. Collecting the first one seen
+  // let a duplicate silently suppress a veto, so node order could release work
+  // that another card holds. The merge is conservative and order-independent:
+  // fail beats unknown beats pass, and a disagreement is named.
+  const GATE_RANK: Record<GateState, number> = { pass: 0, unknown: 1, fail: 2 };
+  const gateStateById = new Map<string, GateState>();
+  const gateOwners = new Map<string, string[]>();
   for (const node of nodes) {
     for (const gate of node.data.gates ?? []) {
       const state = gateState(gate.state);
       if (!state) return fail("gate_state", `Gate “${gate.id}” has no pass, fail or unknown state.`);
-      if (seenGates.has(gate.id)) continue;
-      seenGates.add(gate.id);
-      gates.push({ id: gate.id, state });
+      const prior = gateStateById.get(gate.id);
+      if (prior === undefined) {
+        gateStateById.set(gate.id, state);
+        gateOwners.set(gate.id, [node.data.title]);
+        continue;
+      }
+      const owners = gateOwners.get(gate.id) ?? [];
+      if (!owners.includes(node.data.title)) owners.push(node.data.title);
+      gateOwners.set(gate.id, owners);
+      const merged = GATE_RANK[state] > GATE_RANK[prior] ? state : prior;
+      if (state !== prior) {
+        diagnostics.push({
+          severity: "error",
+          code: "gate_conflict",
+          message:
+            `“${gate.id}” is recorded as ${prior} and ${state} on ${owners.join(", ")}. ` +
+            `The stricter state (${merged}) is used; swapping card order cannot release the work.`,
+        });
+      }
+      gateStateById.set(gate.id, merged);
     }
   }
+  const gates: Scenario["gates"] = [...gateStateById].map(([id, state]) => ({ id, state }));
 
   // The service promise is a gate, not a cost: a five-day pooled route fails a
-  // three-day buyer deadline even when its contribution looks better.
+  // three-day buyer deadline even when its contribution looks better. When a
+  // card also carries the id, the stricter state survives.
   const promisedDays = numberOrNull(demand.data.promisedDays);
   const buyerMaxDays = numberOrNull(demand.data.buyerMaxDays);
-  if (
-    (promisedDays !== null || buyerMaxDays !== null) &&
-    !seenGates.has("delivery_window")
-  ) {
-    gates.push({
-      id: "delivery_window",
-      state:
-        promisedDays === null || buyerMaxDays === null
-          ? "unknown"
-          : promisedDays <= buyerMaxDays
-            ? "pass"
-            : "fail",
-    });
+  if (promisedDays !== null || buyerMaxDays !== null) {
+    const derived: GateState =
+      promisedDays === null || buyerMaxDays === null
+        ? "unknown"
+        : promisedDays <= buyerMaxDays
+          ? "pass"
+          : "fail";
+    const existing = gateStateById.get("delivery_window");
+    if (existing === undefined) {
+      gates.push({ id: "delivery_window", state: derived });
+    } else if (derived !== "unknown" && derived !== existing) {
+      const merged = GATE_RANK[derived] > GATE_RANK[existing] ? derived : existing;
+      const entry = gates.find((gate) => gate.id === "delivery_window");
+      if (entry) entry.state = merged;
+      diagnostics.push({
+        severity: "error",
+        code: "delivery_window_conflict",
+        message:
+          `The recorded delivery_window approval says ${existing}, but the promise of ` +
+          `${promisedDays ?? "unknown"} days against a ${buyerMaxDays ?? "unknown"}-day deadline says ${derived}. ` +
+          `The stricter state (${merged}) is used.`,
+      });
+    }
   }
 
   const currency = economics.data.currency === "USD" ? "USD" : "CAD";
@@ -211,6 +245,26 @@ export function projectGraph(
   }
 }
 
+/**
+ * The pool that binds a projection: a blocked pool first, then the highest
+ * utilisation among pools that actually have capacity. One rule, so the engine
+ * key, the driver text and the shortlist cannot disagree about the bottleneck.
+ */
+export function bindingPoolId(result: Simulation | null): string | null {
+  const pools = result?.requested.pools ?? [];
+  const blocked = pools.filter((pool) => pool.state === "blocked");
+  const considered =
+    blocked.length > 0
+      ? blocked
+      : pools.filter(
+          (pool) => typeof pool.availableSeconds === "number" && (pool.availableSeconds ?? 0) > 0,
+        );
+  if (considered.length === 0) return null;
+  const utilisation = (pool: (typeof pools)[number]) =>
+    Number(pool.usedTicks ?? pool.minimumTicks ?? "0") / (pool.availableSeconds ?? 1);
+  return [...considered].sort((left, right) => utilisation(right) - utilisation(left))[0]?.id ?? null;
+}
+
 /** The pool a card points at, so the inspector and score agree with the engine. */
 export function poolFor(result: Simulation | null, resourceId: string) {
   return result?.requested.pools.find((pool) => pool.id === resourceId) ?? null;
@@ -221,21 +275,32 @@ export function poolFor(result: Simulation | null, resourceId: string) {
  * why. It reads the same projection the score does; it never guesses a value.
  */
 export function decisionDriver(nodes: BoardNode[], projection: Projection): string {
-  const unknowns: string[] = [];
+  const processUnknowns: string[] = [];
+  const capacityUnknowns: string[] = [];
+  const gateUnknowns: string[] = [];
+  const demandUnknowns: string[] = [];
   for (const node of nodes) {
     if (node.data.family === "process" && typeof node.data.activeSeconds !== "number") {
-      unknowns.push(`${node.data.title} active time`);
+      processUnknowns.push(`${node.data.title} active time`);
     }
     if (node.data.family === "constraint" && typeof node.data.availableSeconds !== "number") {
-      unknowns.push(`${node.data.resourceId ?? node.id} capacity`);
+      capacityUnknowns.push(`${node.data.resourceId ?? node.id} capacity`);
     }
     if (node.data.family === "demand" && typeof node.data.unitPriceCents !== "number") {
-      unknowns.push("selling price");
+      demandUnknowns.push("selling price");
     }
     for (const gate of node.data.gates ?? []) {
-      if (gate.state === "unknown") unknowns.push(`${gate.id} approval`);
+      if (gate.state === "unknown") gateUnknowns.push(`${gate.id} approval`);
     }
   }
+  // Time and capacity are structural: a zero-volume "pass" is not a meaningful
+  // answer while either is unknown. Price comes after the route is computable.
+  const unknowns = [
+    ...processUnknowns,
+    ...capacityUnknowns,
+    ...gateUnknowns,
+    ...demandUnknowns,
+  ];
   const status = projection.result?.requested.status;
   const blocked = (projection.result?.requested.pools ?? []).filter(
     (pool) => pool.state === "blocked",
@@ -255,6 +320,16 @@ export function decisionDriver(nodes: BoardNode[], projection: Projection): stri
   }
   if (unknowns.length > 0) {
     return `The result is feasible today; ${unknowns[0]} is the unresolved input most likely to change it.`;
+  }
+  const assumedEvidence = nodes.filter(
+    (node) =>
+      node.data.family === "evidence" &&
+      (node.data.review ?? "assumed") !== "supported",
+  ).length;
+  if (assumedEvidence > 0) {
+    return `The route is feasible today; ${assumedEvidence} evidence claim${
+      assumedEvidence === 1 ? " is" : "s are"
+    } still assumed, not supported by a reviewer.`;
   }
   return "No unresolved input changes the decision today.";
 }
@@ -278,20 +353,7 @@ export function capacityKey(
     return { now: null, transfer: null, binding: null, bindingTransfer: null };
   }
   const horizon = 10_000;
-  const bindingOf = (result: Simulation | null): string | null => {
-    const pools = result?.requested.pools ?? [];
-    const blocked = pools.filter((pool) => pool.state === "blocked");
-    const considered =
-      blocked.length > 0
-        ? blocked
-        : pools.filter(
-            (pool) => typeof pool.availableSeconds === "number" && (pool.availableSeconds ?? 0) > 0,
-          );
-    if (considered.length === 0) return null;
-    const utilisation = (pool: (typeof pools)[number]) =>
-      Number(pool.usedTicks ?? pool.minimumTicks ?? "0") / (pool.availableSeconds ?? 1);
-    return [...considered].sort((left, right) => utilisation(right) - utilisation(left))[0]?.id ?? null;
-  };
+  const bindingOf = (result: Simulation | null): string | null => bindingPoolId(result);
   try {
     const nowResult = simulate({ ...scenario, requestedUnits: horizon });
     const transferResult = simulate({

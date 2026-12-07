@@ -1,3 +1,5 @@
+import type { BoardNode } from "./types";
+
 /** Display formatting. Minor units become money only at the edge. */
 
 export function formatMoney(
@@ -30,10 +32,30 @@ export function formatMinutes(
   return rounded;
 }
 
+/**
+ * The branch contract owns the currency, not a form control. Every input,
+ * card, comparison and export reads it here, so a USD branch can never ask for
+ * a price or a wage in CAD.
+ */
+export function branchCurrency(nodes: BoardNode[]): "CAD" | "USD" {
+  const economics = nodes.find((node) => node.data.family === "economics");
+  return economics?.data.currency === "USD" ? "USD" : "CAD";
+}
+
 export function statusLabel(status: "pass" | "blocked" | "unknown"): string {
   if (status === "blocked") return "Blocked";
   if (status === "unknown") return "Unknown";
   return "Fits";
+}
+
+/** A demand unit noun is singular and display-safe; `order` is the fallback. */
+export function unitNoun(label: string | null | undefined): string {
+  return label?.trim() || "order";
+}
+
+export function pluralUnit(label: string | null | undefined): string {
+  const noun = unitNoun(label);
+  return noun.endsWith("s") ? noun : `${noun}s`;
 }
 
 export function secondsToMinutesInput(seconds: number | null | undefined): string {

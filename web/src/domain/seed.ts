@@ -14,6 +14,8 @@ export const seedNodes: BoardNode[] = [
       title: "Shelf-label orders",
       subtitle: "one week, one shop",
       requestedUnits: 6,
+      unitLabel: "order",
+      decisionOwner: "Shop owner",
       unitPriceCents: 4800,
       promisedDays: 2,
       buyerMaxDays: 5,

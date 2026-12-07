@@ -81,6 +81,84 @@ export type DrillAttempt = {
   created_at: string;
 };
 
+export type ImportMapping = {
+  case_key: string;
+  currency: string;
+  quantity?: string | null;
+  unit_price?: string | null;
+  activity?: string | null;
+  timestamp?: string | null;
+  time_format?: string | null;
+  time_zone?: string | null;
+  locale?: string;
+  delimiter?: string;
+};
+
+export type ImportCase = {
+  key: string;
+  lines: number;
+  units: number;
+  value_minor: number;
+  first_row: number;
+  last_row: number;
+  has_cancellation: boolean;
+  activities: string[];
+};
+
+export type ImportPreview = {
+  fingerprint: string;
+  preview_fingerprint: string;
+  mapping: ImportMapping;
+  detected: Record<string, string>;
+  totals: { rows: number; imported: number; excluded: number; cancellations: number; quarantined: number };
+  cohort: {
+    cases: number;
+    cancellation_cases: number;
+    units: number;
+    value_minor: number;
+    currency: string;
+    case_keys: string[];
+  };
+  cases: ImportCase[];
+  problems: Array<{ row: number; reason: string; code: string }>;
+  warnings: string[];
+};
+
+export type ImportReceipt = {
+  id: string;
+  blueprint_id: string;
+  fingerprint: string;
+  mapping: ImportMapping;
+  source_id: string;
+  status: string;
+  created_at: string;
+  totals: { rows: number; imported: number; excluded: number; quarantined: number };
+  cohort: { cases: number; units: number; value_minor: number; currency: string };
+  replayed: boolean;
+  warnings?: string[];
+};
+
+export type Trial = {
+  id: string;
+  blueprint_id: string;
+  decision_run_id: string | null;
+  basis: "synthetic_example" | "operator_replay" | "live_trial";
+  owner_role: string;
+  question: string;
+  eligible: string;
+  excluded: string;
+  sample_rule: string;
+  prediction: string;
+  rival: string;
+  measures: string[];
+  stop_if: string;
+  observed: string | null;
+  operator_verdict: "pending" | "retain" | "revise" | "retire";
+  next_review: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type ActionResult = {
   request_id: string;
   branch_id: string;
@@ -114,12 +192,30 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     credentials: "same-origin",
   });
   const text = await response.text();
-  const body = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+  let body: Record<string, unknown> = {};
+  if (text) {
+    try {
+      body = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      body = { message: text.slice(0, 200) };
+    }
+  }
   if (!response.ok) {
+    const detail = Array.isArray(body.detail) ? body.detail : [];
+    const detailText = detail
+      .map((item) => {
+        if (!item || typeof item !== "object") return "";
+        const entry = item as { loc?: unknown; msg?: unknown };
+        const field = Array.isArray(entry.loc) ? entry.loc.slice(1).join(".") : "";
+        const message = typeof entry.msg === "string" ? entry.msg : "";
+        return [field, message].filter(Boolean).join(": ");
+      })
+      .filter(Boolean)
+      .join("; ");
     throw new ApiError(
       response.status,
-      (body.code as string) ?? "unavailable",
-      (body.message as string) ?? response.statusText,
+      (body.code as string) ?? (detail.length ? "validation_error" : "unavailable"),
+      (body.message as string) ?? (detailText || response.statusText),
       body,
     );
   }
@@ -145,6 +241,17 @@ export const api = {
 
   readBlueprint: (blueprintId: string) =>
     request<BlueprintDetail>(`/api/blueprints/${blueprintId}`),
+
+  renameBlueprint: (blueprintId: string, title: string) =>
+    request<BlueprintSummary>(`/api/blueprints/${blueprintId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ title }),
+    }),
+
+  deleteBlueprint: (blueprintId: string) =>
+    request<{ deleted: string }>(`/api/blueprints/${blueprintId}`, {
+      method: "DELETE",
+    }),
 
   listBlueprints: () => request<{ items: BlueprintListItem[] }>("/api/blueprints"),
 
@@ -196,6 +303,93 @@ export const api = {
   locate: (sourceId: string, input: { start: number; end: number; quote: string }) =>
     request<LocateResult>(`/api/sources/${sourceId}/locate`, {
       method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  previewImport: (blueprintId: string, input: { text: string; mapping: ImportMapping }) =>
+    request<ImportPreview>(`/api/blueprints/${blueprintId}/imports/preview`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  commitImport: (
+    blueprintId: string,
+    input: { text: string; mapping: ImportMapping; preview_fingerprint: string },
+  ) =>
+    request<ImportReceipt>(`/api/blueprints/${blueprintId}/imports`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  listImports: (blueprintId: string) =>
+    request<{ items: ImportReceipt[] }>(`/api/blueprints/${blueprintId}/imports`),
+
+  createDecisionRun: (
+    blueprintId: string,
+    input: {
+      baseline_branch_id: string;
+      baseline_rev: number;
+      candidate_branch_id: string;
+      candidate_rev: number;
+      metric: string;
+      engine_version: string;
+      output: Record<string, unknown>;
+      /** Frozen alongside the arithmetic so the run re-reads without the branches. */
+      contract?: Record<string, unknown>;
+      evidence_manifest?: Array<Record<string, unknown>>;
+      case_set?: number[];
+    },
+  ) =>
+    request<{
+      id: string;
+      created_at: string;
+      baseline_rev: number;
+      candidate_rev: number;
+      output: Record<string, unknown>;
+      input_fingerprint?: string | null;
+      baseline_snapshot?: Record<string, unknown> | null;
+      candidate_snapshot?: Record<string, unknown> | null;
+    }>(`/api/blueprints/${blueprintId}/decision-runs`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  listDecisionRuns: (blueprintId: string) =>
+    request<{ items: Array<{ id: string; created_at: string; metric: string }> }>(
+      `/api/blueprints/${blueprintId}/decision-runs`,
+    ),
+
+  createTrial: (
+    blueprintId: string,
+    input: {
+      decision_run_id: string | null;
+      basis: "synthetic_example" | "operator_replay" | "live_trial";
+      owner_role: string;
+      question: string;
+      eligible: string;
+      excluded: string;
+      sample_rule: string;
+      prediction: string;
+      rival: string;
+      measures: string[];
+      stop_if: string;
+      next_review: string | null;
+    },
+  ) =>
+    request<Trial>(`/api/blueprints/${blueprintId}/trials`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  listTrials: (blueprintId: string) =>
+    request<{ items: Trial[] }>(`/api/blueprints/${blueprintId}/trials`),
+
+  updateTrial: (
+    trialId: string,
+    input: { observed?: string | null; operator_verdict?: Trial["operator_verdict"]; next_review?: string | null },
+  ) =>
+    request<Trial>(`/api/trials/${trialId}`, {
+      method: "PATCH",
       body: JSON.stringify(input),
     }),
 

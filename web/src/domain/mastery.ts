@@ -1,5 +1,6 @@
 import type { DrillAttempt } from "../api/client";
 import type { BoardNode } from "./types";
+import { pluralUnit } from "./format";
 
 export type DrillPhase = "mechanism" | "transfer";
 export type DrillFamily =
@@ -16,7 +17,10 @@ export type CapacityKey = {
 
 export type DrillInputs = {
   nodeId: string;
+  nodeTitle: string;
   resourceId: string;
+  capacityNodeId: string;
+  capacityResourceId: string;
   perOrderMinutes: number | null;
   availableMinutes: number | null;
   setupMinutes: number | null;
@@ -29,6 +33,7 @@ export type DrillInputs = {
   bindingResource: string;
   bindingTransfer: string;
   requestedUnits: number;
+  unitLabel: string;
   approver: string;
   artifact: string;
   missingField: string;
@@ -66,14 +71,29 @@ export const FAMILIES: Array<{ id: DrillFamily; label: string }> = [
 ];
 
 function firstMissingField(
-  process: BoardNode,
-  pool: BoardNode | undefined,
+  processes: BoardNode[],
+  pools: BoardNode[],
   demand: BoardNode | undefined,
 ): string {
   if (demand && demand.data.buyerMaxDays === null) return "buyer maximum days";
   if (demand && demand.data.unitPriceCents === null) return "selling price";
-  if (process.data.activeSeconds === null) return "active time";
-  if (!pool || pool.data.availableSeconds === null) return "pool availability";
+  if (processes.some((process) => typeof process.data.activeSeconds !== "number")) {
+    return "active time";
+  }
+  if (
+    pools.length === 0 ||
+    pools.some((pool) => typeof pool.data.availableSeconds !== "number") ||
+    processes.some(
+      (process) =>
+        Boolean(process.data.resourceId) &&
+        !pools.some(
+          (pool) =>
+            (pool.data.resourceId ?? pool.id) === process.data.resourceId,
+        ),
+    )
+  ) {
+    return "pool availability";
+  }
   return "none";
 }
 
@@ -81,21 +101,36 @@ export function capacityInputs(
   nodes: BoardNode[],
   requestedUnits: number,
   capacity: CapacityKey,
+  focusNodeId?: string | null,
 ): DrillInputs | null {
-  const process = nodes.find((node) => node.data.family === "process");
+  const processes = nodes.filter((node) => node.data.family === "process");
   const pools = nodes.filter((node) => node.data.family === "constraint");
   const demand = nodes.find((node) => node.data.family === "demand");
-  if (!process) return null;
-  const pool =
+  if (processes.length === 0) return null;
+  // The handoff and missing-input families are anchored to the selected card
+  // (or the first step). Capacity is computed from a step with a known time so
+  // a hydrated route can still be practised; the two choices are kept apart so
+  // one family cannot silently re-key another.
+  const baseProcess =
+    processes.find((node) => node.id === focusNodeId) ?? processes[0];
+  const capacityProcess =
+    processes.find(
+      (node) =>
+        typeof node.data.activeSeconds === "number" && node.data.activeSeconds > 0,
+    ) ?? baseProcess;
+  const capacityPool =
     pools.find(
       (candidate) =>
-        (candidate.data.resourceId ?? candidate.id) === process.data.resourceId,
+        (candidate.data.resourceId ?? candidate.id) === capacityProcess.data.resourceId,
     ) ?? pools[0];
-  const activeSeconds = process.data.activeSeconds;
-  const availableSeconds = pool?.data.availableSeconds;
+  const activeSeconds = capacityProcess.data.activeSeconds;
+  const availableSeconds = capacityPool?.data.availableSeconds;
   return {
-    nodeId: process.id,
-    resourceId: process.data.resourceId ?? "operator",
+    nodeId: baseProcess.id,
+    nodeTitle: baseProcess.data.title,
+    resourceId: baseProcess.data.resourceId ?? "operator",
+    capacityNodeId: capacityProcess.id,
+    capacityResourceId: capacityProcess.data.resourceId ?? "operator",
     perOrderMinutes:
       typeof activeSeconds === "number" && activeSeconds > 0 ? activeSeconds / 60 : null,
     availableMinutes:
@@ -103,21 +138,35 @@ export function capacityInputs(
         ? availableSeconds / 60
         : null,
     setupMinutes:
-      typeof process.data.setupSeconds === "number" ? process.data.setupSeconds / 60 : null,
+      typeof capacityProcess.data.setupSeconds === "number"
+        ? capacityProcess.data.setupSeconds / 60
+        : null,
     batchSize:
-      typeof process.data.batchSize === "number" && process.data.batchSize > 0
-        ? process.data.batchSize
+      typeof capacityProcess.data.batchSize === "number" &&
+      capacityProcess.data.batchSize > 0
+        ? capacityProcess.data.batchSize
         : 1,
-    processCount: nodes.filter((node) => node.data.family === "process").length,
+    processCount: processes.length,
     maxUnits: capacity.now,
     maxUnitsTransfer: capacity.transfer,
-    bindingResource: capacity.binding ?? process.data.resourceId ?? "operator",
+    bindingResource:
+      capacity.binding ?? capacityProcess.data.resourceId ?? "operator",
     bindingTransfer:
-      capacity.bindingTransfer ?? capacity.binding ?? process.data.resourceId ?? "operator",
+      capacity.bindingTransfer ??
+      capacity.binding ??
+      capacityProcess.data.resourceId ??
+      "operator",
     requestedUnits,
-    approver: process.data.owner || process.data.actor || "unassigned",
-    artifact: process.data.artifactOut || "the accepted artifact",
-    missingField: firstMissingField(process, pool, demand),
+    unitLabel: demand?.data.unitLabel?.trim() || "order",
+    // The authority is the accountable owner, or the reviewer named on the
+    // step's own gate. The actor who does the work is not automatically the
+    // person who can release it (handbook 8, "Practice that measures transfer").
+    approver:
+      baseProcess.data.owner?.trim() ||
+      baseProcess.data.gates?.find((gate) => gate.reviewer?.trim())?.reviewer?.trim() ||
+      "unassigned",
+    artifact: baseProcess.data.artifactOut || "the accepted artifact",
+    missingField: firstMissingField(processes, pools, demand),
     evidenceRefs: nodes
       .filter((node) => node.data.family === "evidence")
       .map(
@@ -163,9 +212,21 @@ export function makeItem(
       `cohort:${inputs.cohort}`,
       `binding:${inputs.bindingResource}`,
       `bindingTransfer:${inputs.bindingTransfer}`,
+      `capacity:${inputs.capacityNodeId}`,
+      `capacityPool:${inputs.capacityResourceId}`,
     );
   }
-  const fingerprint = fingerprintParts.join("|");
+  // The server stores at most 256 characters, so the evidence/source part is
+  // folded into one short digest instead of joined verbatim.
+  const fingerprint = (() => {
+    const raw = fingerprintParts.join("|");
+    if (raw.length <= 256) return raw;
+    let hash = 0;
+    for (let index = 0; index < raw.length; index += 1) {
+      hash = (hash * 31 + raw.charCodeAt(index)) | 0;
+    }
+    return `${raw.slice(0, 200)}|h${(hash >>> 0).toString(36)}`;
+  })();
 
   if (family === "capacity_and_bottleneck") {
     if (inputs.perOrderMinutes === null || inputs.availableMinutes === null) return null;
@@ -178,6 +239,7 @@ export function makeItem(
         : "";
     // A route with several steps has no single per-order time; ask about the
     // route itself rather than print arithmetic that ignores the other steps.
+    const unitPlural = pluralUnit(inputs.unitLabel);
     const basis =
       inputs.processCount > 1
         ? "With the current route's timings"
@@ -185,15 +247,15 @@ export function makeItem(
     return {
       family,
       phase,
-      nodeId: inputs.nodeId,
+      nodeId: inputs.capacityNodeId,
       variantId: `cap-${phase}-${inputs.perOrderMinutes}-${available}-${inputs.requestedUnits}-${units}`,
       fingerprint,
       question:
         phase === "transfer"
-          ? `A second operator frees 120 more minutes this week. ${basis} and ${available} available minutes, how many whole orders fit, and which pool binds?`
-          : `${basis} and ${available} available minutes this week, how many whole orders fit, and which pool binds?`,
-      context: `Requested: ${inputs.requestedUnits} orders. Capacity and time are the only inputs; price is not part of this item.`,
-      labelA: "Whole orders",
+          ? `A second operator frees 120 more minutes this week. ${basis} and ${available} available minutes, how many whole ${unitPlural} fit, and which pool binds?`
+          : `${basis} and ${available} available minutes this week, how many whole ${unitPlural} fit, and which pool binds?`,
+      context: `Requested: ${inputs.requestedUnits} ${unitPlural}. Capacity and time are the only inputs; price is not part of this item.`,
+      labelA: `Whole ${unitPlural}`,
       labelB: "Binding resource",
       expectedA: String(units),
       expectedB: (phase === "transfer"
@@ -204,6 +266,9 @@ export function makeItem(
   }
 
   if (family === "accountable_handoff") {
+    // No identified authority is itself the finding: the deliverable is a
+    // justified hold, in the mechanism phase as well as the transfer phase.
+    const unknownAuthority = inputs.approver === "unassigned";
     return {
       family,
       phase,
@@ -212,14 +277,23 @@ export function makeItem(
       fingerprint,
       question:
         phase === "transfer"
-          ? `The named approver is unavailable. Who must still release the work, and what exact artifact do they receive?`
-          : `Who can release this work, and what exact artifact do they receive?`,
+          ? `On “${inputs.nodeTitle}”, the named approver is unavailable. What must happen to the work, and what must stay in place?`
+          : unknownAuthority
+            ? `On “${inputs.nodeTitle}”, no accountable releaser is named. What must happen to the work, and what must stay in place?`
+            : `On “${inputs.nodeTitle}”, who can release this work, and what exact artifact do they receive?`,
       context:
-        "The actor who does the work is not automatically the person who can release it. Name the accountable role, not the task.",
-      labelA: "Accountable approver",
-      labelB: "Artifact received",
-      expectedA: phase === "transfer" ? "named delegate" : inputs.approver.toLowerCase(),
-      expectedB: inputs.artifact.toLowerCase(),
+        "The actor who does the work is not automatically the person who can release it. " +
+        "When the authority is not identified, a justified hold is the right decision — not a guess at a delegate.",
+      labelA: phase === "transfer" || unknownAuthority ? "Disposition" : "Accountable approver",
+      labelB: phase === "transfer" || unknownAuthority ? "What remains" : "Artifact received",
+      // One changed condition, one changed answer: with no identified authority
+      // the release must wait, where the mechanism item names the approver.
+      expectedA:
+        phase === "transfer" || unknownAuthority
+          ? "hold and verify authority"
+          : inputs.approver.toLowerCase(),
+      expectedB:
+        phase === "transfer" || unknownAuthority ? "keep the approval" : inputs.artifact.toLowerCase(),
     };
   }
 
@@ -233,13 +307,13 @@ export function makeItem(
     fingerprint,
     question:
       phase === "transfer"
-        ? `The previously missing field (${missing}) is now supplied. What should happen to the held work, and what must remain in place?`
+        ? `On “${inputs.nodeTitle}”, the previously missing field (${missing}) is now supplied. What should happen to the held work, and what must remain in place?`
         : complete
-          ? "No required field is missing on this route. What should happen to the work, and should anything be held?"
-          : `Which required field is missing for this route, and should the work be held or released?`,
+          ? `No required field is missing on “${inputs.nodeTitle}”. What should happen to the work, and should anything be held?`
+          : `On “${inputs.nodeTitle}”, which required field is missing, and should the work be held or released?`,
     context:
       "A missing fact is not a zero. The decision is to hold or release, and the approval right survives either way.",
-    labelA: phase === "transfer" ? "Disposition" : complete ? "Missing field" : "Missing field",
+    labelA: phase === "transfer" ? "Disposition" : "Missing field",
     labelB: phase === "transfer" ? "What remains" : "Disposition",
     expectedA: phase === "transfer" ? "release" : complete ? "none" : missing.toLowerCase(),
     expectedB: phase === "transfer" ? "keep the approval" : complete ? "release" : "hold",
@@ -250,12 +324,31 @@ function normalize(value: string): string {
   return value.trim().toLowerCase().replace(/\s+/g, " ");
 }
 
+/** The one key that accepts a family of correct answers instead of a phrase. */
+const HOLD_KEY = "hold and verify authority";
+
+/**
+ * Handbook 8: "If the authorized delegate is unknown, 'hold and verify
+ * authority' is an eligible answer." The key is the decision, not the wording:
+ * any answer that holds the work *and* says what it waits for is correct.
+ */
+export function isJustifiedHold(answer: string): boolean {
+  const value = normalize(answer);
+  if (!/\bhold\b/.test(value)) return false;
+  // The polarity matters: "do not hold, just check" is the opposite decision.
+  if (/\b(do not|don't|dont|never|no need to|without)\b[^.]{0,40}\bhold\b/.test(value)) return false;
+  return /authorit|verif|confirm|approv|adjudicat|escalat|check/.test(value);
+}
+
 export function scoreItem(
   item: DrillItem,
   answerA: string,
   answerB: string,
 ): { score: number; aRight: boolean; bRight: boolean } {
-  const aRight = normalize(answerA) === normalize(item.expectedA);
+  const expectedA = normalize(item.expectedA);
+  const aRight =
+    normalize(answerA) === expectedA ||
+    (expectedA === HOLD_KEY && isJustifiedHold(answerA));
   const bRight = normalize(answerB) === normalize(item.expectedB);
   return { score: (aRight ? 1 : 0) + (bRight ? 1 : 0), aRight, bRight };
 }

@@ -9,13 +9,30 @@ import type { BoardEdge, BoardNode } from "./types";
  * the caller forks first, then applies the result to the child branch.
  */
 
-export type DraftStep = { key: string; title: string; actor: string; tag: string };
-export type DraftCitation = { source_id: string; quote: string };
+export type DraftStep = {
+  key: string;
+  title: string;
+  actor: string;
+  tag: string;
+  /** The card this step deliberately continues; absent means a new operation. */
+  retain_id?: string;
+};
+export type DraftCitation = {
+  source_id: string;
+  quote: string;
+  excerpt_id?: string;
+  target_key?: string;
+  start?: number;
+  end?: number;
+  sha256?: string;
+};
 export type DraftPayload = {
   mode?: string;
   trigger?: string;
   payer?: string;
   outcome?: string;
+  unit_label?: string;
+  decision_owner?: string;
   open_question?: string;
   steps?: DraftStep[];
   citations?: DraftCitation[];
@@ -58,7 +75,16 @@ export function hydrateDraft(
   nodes: BoardNode[],
   edges: BoardEdge[],
   payload: DraftPayload,
-  options: { nextNodeNumber: number; sourceTitles?: Record<string, string> },
+  options: {
+    nextNodeNumber: number;
+    sourceTitles?: Record<string, string>;
+    /**
+     * step key -> existing card id. Carrying a card's old numbers into a new
+     * workflow is how a shelf label's costs became an accounting cost. Only an
+     * explicit map reuses a card; every other step is appended with nulls.
+     */
+    retain?: Record<string, string>;
+  },
 ): Hydration {
   const takenNodes = new Set(nodes.map((node) => node.id));
   const takenEdges = new Set(edges.map((edge) => edge.id));
@@ -84,6 +110,10 @@ export function hydrateDraft(
       ...demand.data,
       title: payload.trigger?.trim() || demand.data.title,
       actor: payload.payer?.trim() || demand.data.actor,
+      ...(payload.unit_label?.trim() ? { unitLabel: payload.unit_label.trim() } : {}),
+      ...(payload.decision_owner?.trim()
+        ? { decisionOwner: payload.decision_owner.trim() }
+        : {}),
     };
   }
   if (economics) {
@@ -101,16 +131,27 @@ export function hydrateDraft(
 
   let number = options.nextNodeNumber;
   const chain: BoardNode[] = [];
+  const stepIdByKey = new Map<string, string>();
+  const retain = options.retain ?? {};
+  const processById = new Map(existingProcesses.map((node) => [node.id, node]));
+  const usedProcessIds = new Set<string>();
   steps.forEach((step, index) => {
-    const existing = existingProcesses[index];
-    if (existing) {
+    // Explicit only: the step names the card it continues, or a caller supplied
+    // the mapping. Array position is not evidence that two operations match.
+    const retainId = retain[step.key] ?? step.retain_id ?? null;
+    const existing = retainId ? processById.get(retainId) : undefined;
+    if (existing && !usedProcessIds.has(existing.id)) {
+      usedProcessIds.add(existing.id);
       existing.data = {
         ...existing.data,
+        // The numbers belong to the operation being edited, so they survive a
+        // relabel; a *new* operation starts from nulls below.
         title: step.title,
         tag: step.tag,
         actor: step.actor,
         owner: existing.data.owner || step.actor,
       };
+      stepIdByKey.set(step.key, existing.id);
       chain.push(existing);
       return;
     }
@@ -141,6 +182,7 @@ export function hydrateDraft(
     };
     next.nodes.push(node);
     next.addedSteps += 1;
+    stepIdByKey.set(step.key, id);
     if (pool) {
       next.edges.push({
         id: uniqueEdgeId(takenEdges, `pool-${id}`),
@@ -184,6 +226,12 @@ export function hydrateDraft(
     const [id, after] = uniqueNodeId(takenNodes, "evidence", number);
     number = after;
     const title = options.sourceTitles?.[citation.source_id] ?? "Sourced excerpt";
+    const targetId = citation.target_key
+      ? stepIdByKey.get(citation.target_key)
+      : undefined;
+    const target = targetId
+      ? next.nodes.find((node) => node.id === targetId)
+      : anchor;
     const node: BoardNode = {
       id,
       type: "card",
@@ -193,17 +241,21 @@ export function hydrateDraft(
         title: `${title} excerpt`,
         quote: citation.quote,
         sourceTitle: title,
+        sourceId: citation.source_id,
+        ...(citation.start !== undefined ? { sourceStart: citation.start } : {}),
+        ...(citation.end !== undefined ? { sourceEnd: citation.end } : {}),
+        ...(citation.sha256 ? { sourceSha256: citation.sha256 } : {}),
         review: "unresolved",
         detail: "Exact excerpt selected for Deconstruct; the claim it supports is still unverified.",
       },
     };
     next.nodes.push(node);
     next.addedEvidence += 1;
-    if (anchor) {
+    if (target) {
       next.edges.push({
         id: uniqueEdgeId(takenEdges, `evidence-${id}`),
         source: id,
-        target: anchor.id,
+        target: target.id,
         relation: "attaches_evidence",
         ...EVIDENCE,
       } as BoardEdge);

@@ -1,3 +1,6 @@
+import { instantiatePack } from "./packs/instantiate";
+import { packById } from "./packs";
+import type { PackRef } from "./packs/manifest";
 import { seedEdges, seedNodes } from "./seed";
 import type { BoardEdge, BoardNode } from "./types";
 
@@ -8,6 +11,8 @@ export type Seed = {
   mode: "business" | "career" | "workflow";
   nodes: BoardNode[];
   edges: BoardEdge[];
+  /** Present when the project came from the versioned pack catalog. */
+  pack?: PackRef;
 };
 
 /**
@@ -25,6 +30,8 @@ const accountingNodes: BoardNode[] = [
       title: "Bookkeeping packets",
       subtitle: "four packets from a training batch",
       requestedUnits: 4,
+      unitLabel: "packet",
+      decisionOwner: "Firm owner",
       unitPriceCents: null,
       promisedDays: null,
       buyerMaxDays: null,
@@ -45,7 +52,7 @@ const accountingNodes: BoardNode[] = [
       artifactIn: "Portal receipt + files",
       artifactOut: "Case key",
       owner: "Desk clerk",
-      resourceId: "reviewer",
+      resourceId: "desk",
       batchSize: 1,
       activeSeconds: 480,
       setupSeconds: 0,
@@ -91,6 +98,19 @@ const accountingNodes: BoardNode[] = [
       resourceLabel: "usable reviewer minutes this week",
       availableSeconds: 7200,
       detail: "Two hours of reviewer attention, shared by every step that draws on it.",
+    },
+  },
+  {
+    id: "desk-pool",
+    type: "card",
+    position: { x: 360, y: 40 },
+    data: {
+      family: "constraint",
+      title: "Desk clerk minutes",
+      resourceId: "desk",
+      resourceLabel: "desk-clerk minutes this week",
+      availableSeconds: 7200,
+      detail: "Two hours of desk-clerk intake time, separate from reviewer sign-off.",
     },
   },
   {
@@ -158,7 +178,7 @@ const accountingEdges: BoardEdge[] = [
   },
   {
     id: "pool-identify",
-    source: "reviewer-pool",
+    source: "desk-pool",
     target: "identify",
     sourceHandle: "resource_out",
     targetHandle: "resource_in",
@@ -197,9 +217,10 @@ const blankNodes: BoardNode[] = [
     position: { x: 80, y: 60 },
     data: {
       family: "demand",
-      title: "Accounting",
+      title: "Your decision",
       subtitle: "starting hypothesis",
       requestedUnits: 0,
+      unitLabel: "unit",
       unitPriceCents: null,
       promisedDays: null,
       buyerMaxDays: null,
@@ -295,13 +316,23 @@ export const SEEDS: Record<SeedKind, Seed> = {
     edges: accountingEdges,
   },
   blank: {
-    title: "Accounting",
+    title: "One-word start",
     mode: "business",
     nodes: blankNodes,
     edges: blankEdges,
   },
 };
 
+/**
+ * The compatibility adapter. The three original starts keep their exact graphs
+ * and ids, so every saved branch still opens, while new cases are instantiated
+ * from the versioned pack catalog through the same `Seed` shape.
+ */
 export function seedFor(kind: SeedKind): Seed {
   return SEEDS[kind];
+}
+
+export function seedFromPack(packId: string): Seed | null {
+  const pack = packById(packId);
+  return pack ? instantiatePack(pack) : null;
 }

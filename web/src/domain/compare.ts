@@ -17,9 +17,14 @@ export type CompareSide = {
   buyerMaxDays: number | null;
   promisedDays: number | null;
   cohort: string | null;
+  /** Handbook 6.5 contract terms: a shared unit, period, load and quality floor. */
+  unitOfWork: string | null;
+  period: string | null;
+  committedLoad: string | null;
+  qualityFloor: string | null;
   owners: string[];
   openAssumptions: number;
-  pools: Array<{ id: string; state: string; used: string; available: string }>;
+  pools: Array<{ id: string; state: string; used: string; available: string; usedMinutes: number | null }>;
 };
 
 export type CompareRow = {
@@ -53,64 +58,229 @@ export type ScenarioRow = {
   rightContribution: string;
 };
 
+export type DominanceVerdict = "left" | "right" | "tie" | "tradeoff" | "undetermined";
+
 export type Dominance = {
+  verdict: DominanceVerdict;
+  /** True when one route dominates the other; read `verdict` for which. */
   dominates: boolean;
   basis: string[];
+  /** Required measures that are unknown on one side, which blocks a verdict. */
+  missing: string[];
   reason: string;
 };
 
+/** The one eligibility test. Compare, dominance and the shortlist call it. */
+export function compareEligibility(
+  left: CompareSide,
+  right: CompareSide,
+): { comparable: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+  if (!left.projection.result) reasons.push(`${left.name} has no computable route.`);
+  if (!right.projection.result) reasons.push(`${right.name} has no computable route.`);
+  if (left.currency !== right.currency) reasons.push("The currencies differ.");
+  if (left.requestedUnits !== right.requestedUnits) {
+    reasons.push(`The requested volumes differ (${left.requestedUnits} vs ${right.requestedUnits}).`);
+  }
+  if (left.perspective !== right.perspective) reasons.push("The payer perspectives differ.");
+  if (left.buyerMaxDays !== right.buyerMaxDays) {
+    reasons.push("The buyer's mandatory deadline differs.");
+  }
+  if ((left.cohort ?? "") !== (right.cohort ?? "")) {
+    reasons.push("The eligible cohorts differ.");
+  }
+  // Handbook 6.5: unit of work, observation period, committed load and the
+  // quality/service floor are part of the contract, not commentary. A fork that
+  // renames the unit and then "wins" is not the same comparison.
+  if ((left.unitOfWork ?? "") !== (right.unitOfWork ?? "")) {
+    reasons.push(
+      `The units of work differ (${left.unitOfWork ?? "unnamed"} vs ${right.unitOfWork ?? "unnamed"}).`,
+    );
+  }
+  if ((left.period ?? "") !== (right.period ?? "")) {
+    reasons.push(
+      `The observation periods differ (${left.period ?? "unnamed"} vs ${right.period ?? "unnamed"}).`,
+    );
+  }
+  if ((left.committedLoad ?? "") !== (right.committedLoad ?? "")) {
+    reasons.push("The committed load differs.");
+  }
+  if ((left.qualityFloor ?? "") !== (right.qualityFloor ?? "")) {
+    reasons.push(
+      `The quality or service floors differ (${left.qualityFloor ?? "unnamed"} vs ${right.qualityFloor ?? "unnamed"}).`,
+    );
+  }
+
+  return { comparable: reasons.length === 0, reasons };
+}
+
 /**
- * Handbook 715: a route is dominated only when a feasible competitor is at
- * least as good on every chosen measure and strictly better on at least one.
- * The caller displays which measures established it.
+ * "Feasible" here means the route can release work at all: it computes, no
+ * mandatory gate fails, and the outcome is not unknown. Whether it can serve the
+ * *requested* volume stays one of the compared measures, so a request above
+ * capacity is still a measurable difference rather than a blocked comparison.
+ */
+function feasibleSide(side: CompareSide): boolean {
+  const result = side.projection.result;
+  if (!result || side.served === null) return false;
+  if (result.requested.failedGates.length > 0) return false;
+  return result.requested.status !== "unknown";
+}
+
+/**
+ * Handbook 715: a route dominates only when it is feasible, at least as good on
+ * every chosen measure and strictly better on at least one. A missing mandatory
+ * measure is "undetermined", never a win: skipping the measure with the missing
+ * value was how an incomparable pair acquired a dominance verdict.
  */
 export function dominance(left: CompareSide, right: CompareSide): Dominance {
-  if (!left.projection.result || !right.projection.result) {
-    return { dominates: false, basis: [], reason: "One side has no computed result." };
+  const eligibility = compareEligibility(left, right);
+  if (!eligibility.comparable) {
+    return {
+      verdict: "undetermined",
+      dominates: false,
+      basis: [],
+      missing: [],
+      reason: `No dominance claim: ${eligibility.reasons.join(" ")}`,
+    };
   }
-  const measures: Array<{ name: string; left: number; right: number; higher: boolean }> = [];
-  const push = (name: string, a: number | null, b: number | null, higher: boolean) => {
-    if (a !== null && b !== null) measures.push({ name, left: a, right: b, higher });
+  if (!left.projection.result || !right.projection.result) {
+    return {
+      verdict: "undetermined",
+      dominates: false,
+      basis: [],
+      missing: [],
+      reason: "No dominance claim: one side has no computed result.",
+    };
+  }
+  const asNumber = (value: string | null): number | null => {
+    if (value === null) return null;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : null;
   };
-  push("served units", left.served, right.served, true);
-  push(
-    "contribution",
-    left.contributionCents === null ? null : Number(left.contributionCents),
-    right.contributionCents === null ? null : Number(right.contributionCents),
-    true,
-  );
-  push(
-    "operator minutes",
-    left.minutesTicks === null ? null : Number(left.minutesTicks),
-    right.minutesTicks === null ? null : Number(right.minutesTicks),
-    false,
-  );
-  push("promise days", left.promisedDays, right.promisedDays, false);
-  if (measures.length === 0) {
-    return { dominates: false, basis: [], reason: "No comparable measure on both routes." };
+  const anyPromise =
+    left.promisedDays !== null ||
+    right.promisedDays !== null ||
+    left.buyerMaxDays !== null ||
+    right.buyerMaxDays !== null;
+  const anyMoney = left.contributionCents !== null || right.contributionCents !== null;
+  const measures: Array<{
+    name: string;
+    left: number | null;
+    right: number | null;
+    higher: boolean;
+    required: boolean;
+  }> = [
+    { name: "served units", left: left.served, right: right.served, higher: true, required: true },
+    {
+      name: "weekly contribution",
+      left: asNumber(left.contributionCents),
+      right: asNumber(right.contributionCents),
+      higher: true,
+      required: anyMoney,
+    },
+    {
+      name: "operator minutes",
+      left: asNumber(left.minutesTicks),
+      right: asNumber(right.minutesTicks),
+      higher: false,
+      required: true,
+    },
+    {
+      name: "promise days",
+      left: left.promisedDays,
+      right: right.promisedDays,
+      higher: false,
+      required: anyPromise,
+    },
+  ];
+  const missing = measures
+    .filter((measure) => measure.required)
+    .flatMap((measure) => {
+      const gaps: string[] = [];
+      if (measure.left === null) gaps.push(`${left.name} ${measure.name}`);
+      if (measure.right === null) gaps.push(`${right.name} ${measure.name}`);
+      return gaps;
+    });
+  if (missing.length > 0) {
+    return {
+      verdict: "undetermined",
+      dominates: false,
+      basis: [],
+      missing,
+      reason:
+        `Dominance is undetermined: ${missing.join(", ")} ` +
+        `${missing.length === 1 ? "is" : "are"} unknown, and a missing mandatory measure cannot ` +
+        "count as at least as good.",
+    };
   }
   const better: string[] = [];
   const worse: string[] = [];
   for (const measure of measures) {
+    if (measure.left === null || measure.right === null) continue;
     const leftValue = measure.higher ? measure.left : -measure.left;
     const rightValue = measure.higher ? measure.right : -measure.right;
     if (leftValue > rightValue) better.push(measure.name);
     else if (leftValue < rightValue) worse.push(measure.name);
   }
-  if (worse.length > 0) {
+  if (better.length === 0 && worse.length === 0) {
     return {
+      verdict: "tie",
       dominates: false,
-      basis: better,
-      reason: `${right.name} is better on ${worse.join(", ")}; neither route dominates.`,
+      basis: [],
+      missing: [],
+      reason: "The routes tie on every chosen measure; a tie is a valid answer.",
     };
   }
-  if (better.length === 0) {
-    return { dominates: false, basis: [], reason: "The routes tie on every comparable measure." };
+  if (better.length > 0 && worse.length === 0) {
+    if (!feasibleSide(left)) {
+      return {
+        verdict: "undetermined",
+        dominates: false,
+        basis: better,
+        missing: [],
+        reason:
+          `${left.name} is better on ${better.join(", ")} but cannot serve the requested ` +
+          `${left.requestedUnits} units, so it cannot dominate a feasible route.`,
+      };
+    }
+    return {
+      verdict: "left",
+      dominates: true,
+      basis: better,
+      missing: [],
+      reason: `${left.name} dominates ${right.name}: feasible, at least as good on every chosen measure and better on ${better.join(", ")}.`,
+    };
+  }
+  if (worse.length > 0 && better.length === 0) {
+    if (!feasibleSide(right)) {
+      return {
+        verdict: "undetermined",
+        dominates: false,
+        basis: worse,
+        missing: [],
+        reason:
+          `${right.name} is better on ${worse.join(", ")} but cannot serve the requested ` +
+          `${right.requestedUnits} units, so it cannot dominate a feasible route.`,
+      };
+    }
+    return {
+      verdict: "right",
+      dominates: true,
+      basis: worse,
+      missing: [],
+      reason: `${right.name} dominates ${left.name}: feasible, at least as good on every chosen measure and better on ${worse.join(", ")}.`,
+    };
   }
   return {
-    dominates: true,
-    basis: better,
-    reason: `${left.name} dominates ${right.name}: at least as good on every comparable measure and better on ${better.join(", ")}.`,
+    verdict: "tradeoff",
+    dominates: false,
+    basis: [...better, ...worse],
+    missing: [],
+    reason:
+      `${left.name} is better on ${better.join(", ")}; ` +
+      `${right.name} is better on ${worse.join(", ")}. Neither route dominates; ` +
+      "the trade-off is the decision.",
   };
 }
 
@@ -142,6 +312,10 @@ export function sideOf(input: {
     promisedDays:
       typeof demand?.data.promisedDays === "number" ? demand.data.promisedDays : null,
     cohort: demand?.data.cohort?.trim() ? demand.data.cohort.trim() : null,
+    unitOfWork: demand?.data.unitOfWork?.trim() ? demand.data.unitOfWork.trim() : null,
+    period: demand?.data.period?.trim() ? demand.data.period.trim() : null,
+    committedLoad: demand?.data.committedLoad?.trim() ? demand.data.committedLoad.trim() : null,
+    qualityFloor: demand?.data.qualityFloor?.trim() ? demand.data.qualityFloor.trim() : null,
     owners: Array.from(
       new Set(
         input.nodes
@@ -154,6 +328,15 @@ export function sideOf(input: {
       if (node.data.family === "process" && typeof node.data.activeSeconds !== "number") missing += 1;
       if (node.data.family === "constraint" && typeof node.data.availableSeconds !== "number") missing += 1;
       if (node.data.family === "demand" && typeof node.data.unitPriceCents !== "number") missing += 1;
+      if (
+        node.data.family === "evidence" &&
+        (node.data.review ?? "assumed") !== "supported"
+      ) {
+        missing += 1;
+      }
+      for (const provenance of Object.values(node.data.provenance ?? {})) {
+        if (provenance === "unknown" || provenance === "disputed") missing += 1;
+      }
       for (const gate of node.data.gates ?? []) if (gate.state === "unknown") missing += 1;
       return count + missing;
     }, 0),
@@ -163,6 +346,12 @@ export function sideOf(input: {
       used: formatMinutes(pool.usedTicks ?? pool.minimumTicks),
       available:
         pool.availableSeconds === null ? "unknown" : formatMinutes(pool.availableSeconds * 10_000),
+      // The numeric load is what makes a per-pool delta possible; the label
+      // alone cannot say how much throughput was exchanged for time where.
+      usedMinutes:
+        pool.usedTicks === null || pool.usedTicks === undefined
+          ? null
+          : Number(pool.usedTicks) / 600_000,
     })),
   };
 }
@@ -186,21 +375,7 @@ function deltaCents(left: string | null, right: string | null, currency: string)
  * appears, but as two conditions rather than one number.
  */
 export function compareSides(left: CompareSide, right: CompareSide): CompareResult {
-  const reasons: string[] = [];
-  if (!left.projection.result) reasons.push(`${left.name} has no computable route.`);
-  if (!right.projection.result) reasons.push(`${right.name} has no computable route.`);
-  if (left.currency !== right.currency) reasons.push("The currencies differ.");
-  if (left.requestedUnits !== right.requestedUnits) {
-    reasons.push(`The requested volumes differ (${left.requestedUnits} vs ${right.requestedUnits}).`);
-  }
-  if (left.perspective !== right.perspective) reasons.push("The payer perspectives differ.");
-  if (left.buyerMaxDays !== right.buyerMaxDays) {
-    reasons.push("The buyer's mandatory deadline differs.");
-  }
-  if ((left.cohort ?? "") !== (right.cohort ?? "")) {
-    reasons.push("The eligible cohorts differ.");
-  }
-  const comparable = reasons.length === 0;
+  const { comparable, reasons } = compareEligibility(left, right);
 
   // T08: a node/field diff, not just aggregate rows. A fork that changes one
   // card's actor and another's seconds must stay visible.
@@ -287,6 +462,22 @@ export function compareSides(left: CompareSide, right: CompareSide): CompareResu
             ).toFixed(1)}`
           : null,
     },
+    // One row per pool: a design can release clerk minutes and add reviewer
+    // minutes, and the single "operator minutes" figure hides that exchange.
+    ...left.pools.map((pool) => {
+      const counterpart = right.pools.find((candidate) => candidate.id === pool.id) ?? null;
+      const a = pool.usedMinutes;
+      const b = counterpart?.usedMinutes ?? null;
+      return {
+        label: `Minutes — ${pool.id}`,
+        left: pool.used,
+        right: counterpart?.used ?? "unknown",
+        delta:
+          a === null || b === null
+            ? null
+            : `${b - a > 0 ? "+" : ""}${(b - a).toFixed(1)}`,
+      };
+    }),
     {
       label: "Requested",
       left: left.status ? statusLabel(left.status) : "not computed",
@@ -303,6 +494,24 @@ export function compareSides(left: CompareSide, right: CompareSide): CompareResu
       label: "Buyer deadline",
       left: left.buyerMaxDays === null ? "unknown" : `${left.buyerMaxDays} days`,
       right: right.buyerMaxDays === null ? "unknown" : `${right.buyerMaxDays} days`,
+      delta: null,
+    },
+    {
+      label: "Unit of work",
+      left: left.unitOfWork ?? "unnamed",
+      right: right.unitOfWork ?? "unnamed",
+      delta: null,
+    },
+    {
+      label: "Observation period",
+      left: left.period ?? "unnamed",
+      right: right.period ?? "unnamed",
+      delta: null,
+    },
+    {
+      label: "Quality floor",
+      left: left.qualityFloor ?? "unnamed",
+      right: right.qualityFloor ?? "unnamed",
       delta: null,
     },
     {
@@ -335,7 +544,15 @@ export function compareSides(left: CompareSide, right: CompareSide): CompareResu
     },
   ];
 
-  return { rows, comparable, reasons, nodeChanges };
+  // Handbook 6.5: "suppress headline differences until a common one is
+  // established". Each side keeps its own numbers, but no delta is printed for a
+  // pair whose contract terms differ — that delta was the misleading verdict.
+  return {
+    rows: comparable ? rows : rows.map((row) => ({ ...row, delta: null })),
+    comparable,
+    reasons,
+    nodeChanges,
+  };
 }
 
 /**
