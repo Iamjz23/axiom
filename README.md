@@ -84,9 +84,10 @@ uv run --project api python -m axiom smoke                # one real call, measu
 ```
 
 Default model `deepseek-v4.1-flash` at `reasoning_effort: max` (the deepest effort the model
-advertises), with a 32k output budget because reasoning tokens count against it. Measured on
-this machine: 12–59 s and $0.0013–$0.0060 per action. The ledger settles the gateway's own
-`list_cost` when it reports one.
+advertises), with a 64k output budget and a 900 s timeout because reasoning tokens count
+against both. Measured here: 12–59 s for the five smoke packets, several minutes for a full
+workbench packet, $0.0013–$0.0060 per action. The ledger settles the gateway's own `list_cost`
+when it reports one.
 
 `GET /api/health` reports `"provider": "opencode:deepseek-v4.1-flash"` when live; the UI
 labels the origin of every preview (`template`, `fixture`, `live`), and no preview mutates a
