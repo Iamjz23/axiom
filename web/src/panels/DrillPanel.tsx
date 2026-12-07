@@ -28,6 +28,8 @@ export function DrillPanel({
 }) {
   const nodes = useBlueprint((state) => state.nodes);
   const requestedUnits = useBlueprint((state) => state.requestedUnits);
+  const selectedId = useBlueprint((state) => state.selectedId);
+  const branchId = useBlueprint((state) => state.branchId);
   const drills = useBlueprint((state) => state.drills);
   const addDrill = useBlueprint((state) => state.addDrill);
   const refreshDrills = useBlueprint((state) => state.refreshDrills);
@@ -37,23 +39,50 @@ export function DrillPanel({
   const [answerA, setAnswerA] = useState("");
   const [answerB, setAnswerB] = useState("");
   const [hint, setHint] = useState(false);
+  const [hinted, setHinted] = useState<Set<string>>(() => {
+    if (typeof localStorage === "undefined" || !branchId) return new Set();
+    try {
+      const raw = localStorage.getItem(`axiom:hints:${branchId}`);
+      return new Set(raw ? (JSON.parse(raw) as string[]) : []);
+    } catch {
+      return new Set();
+    }
+  });
   const [result, setResult] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [leadIn, setLeadIn] = useState<string | null>(null);
   const [framingOrigin, setFramingOrigin] = useState<string | null>(null);
 
-  const process = nodes.find((node) => node.data.family === "process");
+  const process =
+    nodes.find(
+      (node) =>
+        node.data.family === "process" &&
+        typeof node.data.activeSeconds === "number" &&
+        node.data.activeSeconds > 0,
+    ) ?? nodes.find((node) => node.data.family === "process");
   const inputs = capacityInputs(
     nodes,
     requestedUnits,
     capacityKey(projection.scenario, process?.data.resourceId ?? ""),
+    selectedId,
   );
   const item = inputs ? makeItem(inputs, phase, family) : null;
 
   if (!inputs || !item) {
+    const processes = nodes.filter((node) => node.data.family === "process");
+    const timed = processes.filter(
+      (node) =>
+        typeof node.data.activeSeconds === "number" && node.data.activeSeconds > 0,
+    ).length;
+    const reason =
+      processes.length === 0
+        ? "Add a process card before drilling. The handoff and missing-input families need a step with an owner and an output."
+        : timed === 0
+          ? "Every process on this route has an unknown active time. Enter the time on any step, then the capacity item can ask a keyed question; the handoff and missing-input items already work."
+          : "The capacity item needs a computable route. Fix the connection warning on the canvas (a pool, a batch size or a time is missing), or switch to handoff / missing input.";
     return (
-      <div className="drawer" role="dialog" aria-modal="true" aria-label="Drill">
+      <div className="drawer" role="dialog" aria-modal="true" aria-label="Drill" id="drill-panel">
         <header className="drawer__head">
           <h2>Drill</h2>
           <button type="button" className="quiet small" onClick={onClose}>
@@ -61,9 +90,29 @@ export function DrillPanel({
           </button>
         </header>
         <section className="drawer__body">
-          <p id="drill-unavailable">
-            Add a process with a known active time and a capacity card before drilling capacity.
-            The handoff and missing-input families need a process too.
+          <p id="drill-unavailable">{reason}</p>
+          {processes.length > 0 && (
+            <div className="segmented" role="group" aria-label="Practice family">
+              {FAMILIES.map((entry) => (
+                <button
+                  key={entry.id}
+                  id={`drill-fallback-${entry.id}`}
+                  type="button"
+                  aria-pressed={family === entry.id}
+                  onClick={() => {
+                    setFamily(entry.id);
+                    setPhase("mechanism");
+                    setResult(null);
+                  }}
+                >
+                  {entry.label}
+                </button>
+              ))}
+            </div>
+          )}
+          <p id="drill-family-note" className="hint">
+            The handoff and missing-input practice read the selected card's owner and the first
+            absent field, so they work even while a capacity number is unknown.
           </p>
         </section>
       </div>
@@ -82,7 +131,7 @@ export function DrillPanel({
   const suggest = async () => {
     setError(null);
     try {
-      await useBlueprint.getState().saveNow();
+      await useBlueprint.getState().flushSave();
       const state = useBlueprint.getState();
       if (!state.blueprintId || !state.branchId) return;
       const response = await api.runAction("drill", {
@@ -107,6 +156,20 @@ export function DrillPanel({
     }
   };
 
+  const rememberHint = (fingerprint: string) => {
+    setHinted((current) => {
+      const next = new Set(current).add(fingerprint);
+      try {
+        if (typeof localStorage !== "undefined" && branchId) {
+          localStorage.setItem(`axiom:hints:${branchId}`, JSON.stringify([...next]));
+        }
+      } catch {
+        // Local storage is optional; the in-memory set still protects this mount.
+      }
+      return next;
+    });
+  };
+
   const submit = async () => {
     setError(null);
     const scored = scoreItem(item, answerA, answerB);
@@ -120,7 +183,7 @@ export function DrillPanel({
         input_fingerprint: item.fingerprint,
         answers: [answerA, answerB],
         score: scored.score,
-        assisted: hint,
+        assisted: hint || hinted.has(item.fingerprint),
       });
       setResult(`${scored.score} / 2`);
     } catch (problem) {
@@ -218,6 +281,7 @@ export function DrillPanel({
             className="button button--quiet"
             onClick={() => {
               setHint(true);
+              rememberHint(item.fingerprint);
               setResult(null);
             }}
           >
@@ -239,7 +303,11 @@ export function DrillPanel({
           <p id="drill-rubric" className="hint">
             {result.startsWith("2")
               ? "Rubric: you named both keyed checks in the current case. Unexplained and unaided, this attempt counts toward mastery."
-              : "Rubric: name the quantity in the declared unit and the role or field that answers the second check. A hinted attempt stays in practice."}
+              : item.family === "accountable_handoff"
+                ? "Rubric: name the accountable role and the exact artifact they receive. A hinted or explained attempt stays in practice."
+                : item.family === "missing_input"
+                  ? "Rubric: name the missing field and say whether the work is held or released. A hinted attempt stays in practice."
+                  : "Rubric: name the quantity in the declared unit and the pool that binds. A hinted attempt stays in practice."}
           </p>
         )}
         {error && (

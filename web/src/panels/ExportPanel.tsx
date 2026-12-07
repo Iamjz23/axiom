@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api/client";
 import { documentMarkdown, type DocumentKind, type DocumentView } from "../domain/documents";
+import { branchCurrency } from "../domain/format";
 import type { PilotOffer } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
 
@@ -32,6 +33,8 @@ export function ExportPanel({
   onSelection: (selection: { claims: string[]; questions: string[] } | null) => void;
   onClose: () => void;
 }) {
+  const nodes = useBlueprint((state) => state.nodes);
+  const currency = branchCurrency(nodes);
   const offer = pilot ?? EMPTY_OFFER;
   const setOffer = (patch: Partial<PilotOffer>) => onPilot({ ...offer, ...patch });
   const [suggestion, setSuggestion] = useState<{
@@ -68,7 +71,7 @@ export function ExportPanel({
   const suggest = async () => {
     setSuggestionError(null);
     try {
-      await useBlueprint.getState().saveNow();
+      await useBlueprint.getState().flushSave();
       const state = useBlueprint.getState();
       if (!state.blueprintId || !state.branchId) return;
       const response = await api.runAction("battle-card", {
@@ -143,7 +146,7 @@ export function ExportPanel({
         {kind === "pilot" && (
           <>
             <label className="mini-field" htmlFor="pilot-fee">
-              <span>Fee ({doc.subtitle.includes("USD") ? "USD" : "CAD"})</span>
+              <span>Fee ({currency})</span>
               <input
                 id="pilot-fee"
                 type="number"

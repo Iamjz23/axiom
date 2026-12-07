@@ -1,0 +1,192 @@
+import { useState } from "react";
+import { listPacks, searchPacks } from "../domain/packs";
+import type { Metric, ScenarioPack } from "../domain/packs/manifest";
+import { useBlueprint } from "../state/blueprint";
+
+function metricLabel(metric: Metric): string {
+  if (metric.kind === "contribution") return `weekly contribution (${metric.currency})`;
+  if (metric.kind === "throughput") return `${metric.unit} per week`;
+  return `occupied time in ${metric.pool}`;
+}
+
+/**
+ * The start screen is a library of decisions, not three choices.
+ *
+ * Handbook section 3: a searchable card carries the industry, the decision, the
+ * unit and one sentence about the exception, and a fixed-fee service sits beside
+ * an internal workflow so "profit" never becomes the default purpose. The same
+ * component serves the empty start gate and the drawer inside a running project.
+ */
+export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
+  const startPack = useBlueprint((state) => state.startPack);
+  const startSeed = useBlueprint((state) => state.startSeed);
+  const startCustomCase = useBlueprint((state) => state.startCustomCase);
+  const openBlueprint = useBlueprint((state) => state.openBlueprint);
+  const projects = useBlueprint((state) => state.projects);
+  const [query, setQuery] = useState("");
+  const [word, setWord] = useState("");
+  const [sourceTitle, setSourceTitle] = useState("");
+  const [sourceText, setSourceText] = useState("");
+
+  const packs = searchPacks(query);
+  const body = (
+    <section className={onClose ? "drawer__body" : "library"} aria-label="Scenario library" id="scenario-library">
+      <label className="mini-field" htmlFor="library-search">
+        <span>Search by business problem, industry or unit</span>
+        <input
+          id="library-search"
+          type="search"
+          value={query}
+          placeholder="e.g. invoice exception, orders, promise a date"
+          onChange={(event) => setQuery(event.target.value)}
+        />
+      </label>
+
+      <ul className="library__cards" id="library-cards">
+        {packs.map((pack: ScenarioPack) => (
+          <li key={pack.id} data-pack={pack.id} className="library__card">
+            <div className="library__head">
+              <strong>{pack.title}</strong>
+              <span className="chip chip--fixture">{pack.industry}</span>
+            </div>
+            <p>{pack.decision}</p>
+            <p className="small muted">
+              Unit: {pack.unit} · Payer or beneficiary: {pack.beneficiary} · Release owner:{" "}
+              {pack.releaseOwner} · {metricLabel(pack.mainMetric)}
+            </p>
+            <p className="small muted">Exception: {pack.exception}</p>
+            <p className="small muted">Artifact: {pack.artifact}</p>
+            <button
+              id={`pack-${pack.id}`}
+              type="button"
+              className="button"
+              onClick={() => {
+                void startPack(pack.id);
+                onClose?.();
+              }}
+            >
+              Open this case
+            </button>
+          </li>
+        ))}
+        {packs.length === 0 && (
+          <li className="hint" id="library-empty">
+            No case matches that search yet. Start a blank decision or paste your own source.
+          </li>
+        )}
+      </ul>
+
+      <h3>Training cases</h3>
+      <div className="start-choices">
+        <button id="start-seed" type="button" className="button button--quiet" onClick={() => void startSeed("shelf")}>
+          Try the shelf-label seed
+        </button>
+        <button
+          id="start-accounting"
+          type="button"
+          className="button button--quiet"
+          onClick={() => void startSeed("accounting")}
+        >
+          Trace a bookkeeping packet
+        </button>
+        <button
+          id="start-blank"
+          type="button"
+          className="button button--quiet"
+          onClick={() => void startSeed("blank", word)}
+        >
+          Start from one word
+        </button>
+        <input
+          id="start-word"
+          type="text"
+          aria-label="One word for the case"
+          placeholder="e.g. logistics"
+          value={word}
+          onChange={(event) => setWord(event.target.value)}
+        />
+      </div>
+
+      <h3>Use my source</h3>
+      <p className="hint">
+        A named hypothesis and one pasted source are enough to start. The source is stored as its
+        own shareable version; every claim you bind to it keeps its offsets.
+      </p>
+      <label className="mini-field" htmlFor="custom-word">
+        <span>One word for the decision</span>
+        <input id="custom-word" type="text" value={word} onChange={(event) => setWord(event.target.value)} />
+      </label>
+      <label className="mini-field" htmlFor="custom-source-title">
+        <span>Source title</span>
+        <input
+          id="custom-source-title"
+          type="text"
+          value={sourceTitle}
+          onChange={(event) => setSourceTitle(event.target.value)}
+        />
+      </label>
+      <label className="mini-field" htmlFor="custom-source-text">
+        <span>Paste a posting, note or record</span>
+        <textarea
+          id="custom-source-text"
+          rows={4}
+          value={sourceText}
+          onChange={(event) => setSourceText(event.target.value)}
+        />
+      </label>
+      <button
+        id="start-custom"
+        type="button"
+        className="button"
+        disabled={!word.trim()}
+        onClick={() => {
+          void startCustomCase({ word, sourceTitle, text: sourceText });
+          onClose?.();
+        }}
+      >
+        Start this decision
+      </button>
+
+      {projects.length > 0 && (
+        <>
+          <h3>Reopen a recent investigation</h3>
+          <ul className="library__recent" id="library-recent">
+            {projects.slice(0, 5).map((project) => (
+              <li key={project.id}>
+                <button
+                  id={`reopen-${project.id}`}
+                  type="button"
+                  className="button button--quiet"
+                  onClick={() => {
+                    void openBlueprint(project.id);
+                    onClose?.();
+                  }}
+                >
+                  {project.title}
+                </button>
+                <span className="small muted"> {project.branches.length} branch(es)</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+      <p className="hint">
+        {listPacks().length} catalog case(s) in this release. A later pack reuses this route; it
+        never gets its own simulator.
+      </p>
+    </section>
+  );
+
+  if (!onClose) return body;
+  return (
+    <div className="drawer" role="dialog" aria-modal="true" aria-label="Scenario library" id="library-panel">
+      <header className="drawer__head">
+        <h2>Cases</h2>
+        <button type="button" className="quiet small" onClick={onClose}>
+          Close
+        </button>
+      </header>
+      {body}
+    </div>
+  );
+}

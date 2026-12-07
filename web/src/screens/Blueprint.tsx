@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Board } from "../canvas/Board";
 import { edgeLabel } from "../domain/connections";
-import { buildDocument, factsFrom, type DocumentKind, type DocumentView } from "../domain/documents";
-import { formatMinutes, formatMoney, statusLabel } from "../domain/format";
+import { buildDocument, factsFrom, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
+import { branchCurrency, formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "../domain/format";
 import { FAMILIES, capacityInputs, makeItem, masteryOf } from "../domain/mastery";
+import { permissionsFor } from "../domain/permittedFacts";
+import { predictionChoices, predictionVerdict } from "../domain/predict";
 import { capacityKey, decisionDriver, projectGraph, type Projection } from "../domain/project";
 import { firstBreakEven } from "../engine/simulate.mjs";
 import type { SeedKind } from "../domain/seeds";
@@ -15,13 +17,16 @@ import { DrillPanel } from "../panels/DrillPanel";
 import { ExportPanel } from "../panels/ExportPanel";
 import { OpportunityPanel } from "../panels/OpportunityPanel";
 import { ProjectsPanel } from "../panels/ProjectsPanel";
+import { FieldTrialPanel } from "../panels/FieldTrialPanel";
+import { ImportReview } from "../panels/ImportReview";
+import { ScenarioLibrary } from "../panels/ScenarioLibrary";
 import { api } from "../api/client";
 import { TemplatePanel } from "../panels/TemplatePanel";
 import { ActionPanel } from "../panels/ActionPanel";
 import { useBlueprint } from "../state/blueprint";
 import type { Route } from "../state/blueprint";
 
-type Health = { ok: boolean; version: string; mode: string };
+type Health = { ok: boolean; version: string; mode: string; provider?: string };
 
 const RELATION_LABEL: Record<Relation, string> = {
   flows_to: "volume flows to",
@@ -42,6 +47,7 @@ const SAVE_LABEL: Record<string, string> = {
 
 export function BlueprintScreen() {
   const title = useBlueprint((state) => state.title);
+  const packRef = useBlueprint((state) => state.pack);
   const route = useBlueprint((state) => state.route);
   const requestedUnits = useBlueprint((state) => state.requestedUnits);
   const nodes = useBlueprint((state) => state.nodes);
@@ -49,6 +55,7 @@ export function BlueprintScreen() {
   const selectedId = useBlueprint((state) => state.selectedId);
   const predictOpen = useBlueprint((state) => state.predictOpen);
   const prediction = useBlueprint((state) => state.prediction);
+  const predictCase = useBlueprint((state) => state.predictCase);
   const connectError = useBlueprint((state) => state.connectError);
   const hydrated = useBlueprint((state) => state.hydrated);
   const blueprintId = useBlueprint((state) => state.blueprintId);
@@ -58,6 +65,7 @@ export function BlueprintScreen() {
   const saveState = useBlueprint((state) => state.saveState);
   const saveError = useBlueprint((state) => state.saveError);
   const sources = useBlueprint((state) => state.sources);
+  const logs = useBlueprint((state) => state.logs);
   const privateLogCount = useBlueprint((state) => state.privateLogCount);
   const rev = useBlueprint((state) => state.rev);
   const hydrate = useBlueprint((state) => state.hydrate);
@@ -95,12 +103,54 @@ export function BlueprintScreen() {
   const [templateOpen, setTemplateOpen] = useState(false);
   const [actionOpen, setActionOpen] = useState(false);
   const [projectsOpen, setProjectsOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [importOpen, setImportOpen] = useState(false);
+  const [trialOpen, setTrialOpen] = useState(false);
   const [docKind, setDocKind] = useState<DocumentKind>("interview");
   const [documentSelection, setDocumentSelection] = useState<{
     claims: string[];
     questions: string[];
   } | null>(null);
   const [newKind, setNewKind] = useState<SeedKind>("shelf");
+  const [newWord, setNewWord] = useState("");
+
+
+  const openPanel = drawer
+    ? `drawer-${drawer}`
+    : compareOpen
+      ? "compare"
+      : drillOpen
+        ? "drill"
+        : exportOpen
+          ? "export"
+          : opportunityOpen
+            ? "opportunities"
+            : templateOpen
+              ? "actions"
+              : actionOpen
+                ? "preview"
+                : projectsOpen
+                  ? "projects"
+                  : libraryOpen
+                    ? "cases"
+                    : importOpen
+                      ? "import"
+                      : trialOpen
+                        ? "trials"
+                        : null;
+  const closePanel = () => {
+    if (drawer) setDrawer(null);
+    else if (compareOpen) setCompareOpen(false);
+    else if (drillOpen) setDrillOpen(false);
+    else if (exportOpen) setExportOpen(false);
+    else if (opportunityOpen) setOpportunityOpen(false);
+    else if (templateOpen) setTemplateOpen(false);
+    else if (actionOpen) setActionOpen(false);
+    else if (projectsOpen) setProjectsOpen(false);
+    else if (libraryOpen) setLibraryOpen(false);
+    else if (importOpen) setImportOpen(false);
+    else if (trialOpen) setTrialOpen(false);
+  };
   const [announcement, setAnnouncement] = useState("");
   const announceResult = () => {
     const result = projection.result;
@@ -134,6 +184,80 @@ export function BlueprintScreen() {
   }, [undo, redo]);
 
   useEffect(() => {
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (saveState === "unsaved" || saveState === "saving") {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [saveState]);
+
+  useEffect(() => {
+    if (!openPanel) return;
+    const previous = document.activeElement as HTMLElement | null;
+    const findPanel = () => {
+      const panels = Array.from(document.querySelectorAll<HTMLElement>(".drawer"));
+      return panels.at(-1) ?? null;
+    };
+    const focusables = () => {
+      const panel = findPanel();
+      if (!panel) return { panel: null, items: [] as HTMLElement[] };
+      const items = Array.from(
+        panel.querySelectorAll<HTMLElement>(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        ),
+      ).filter((element) => element.offsetParent !== null);
+      return { panel, items };
+    };
+    const focusFirst = () => {
+      const { panel, items } = focusables();
+      if (!panel) return;
+      if (!panel.hasAttribute("tabindex")) panel.tabIndex = -1;
+      (items[0] ?? panel).focus();
+    };
+    // The drawer is rendered in this same commit; wait one frame for it.
+    const frame = window.requestAnimationFrame(focusFirst);
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        closePanel();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const { panel, items } = focusables();
+      if (!panel) return;
+      if (items.length === 0) {
+        event.preventDefault();
+        panel.focus();
+        return;
+      }
+      const first = items[0];
+      const last = items[items.length - 1];
+      const active = document.activeElement;
+      if (!panel.contains(active)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      } else if (event.shiftKey && active === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && active === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", onKey);
+    return () => {
+      window.cancelAnimationFrame(frame);
+      document.removeEventListener("keydown", onKey);
+      previous?.focus?.();
+    };
+    // The panel content can change while open; re-run only when the outer
+    // panel identity changes, so typing does not steal focus.
+  }, [openPanel]);
+
+  useEffect(() => {
     let live = true;
     fetch("/api/health")
       .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
@@ -153,7 +277,32 @@ export function BlueprintScreen() {
     [nodes, edges, requestedUnits],
   );
   const demand = nodes.find((node) => node.data.family === "demand");
+  const unitLabel = unitNoun(demand?.data.unitLabel);
+  const unitPlural = pluralUnit(demand?.data.unitLabel);
   const economicsNode = nodes.find((node) => node.data.family === "economics");
+  const poolNode = nodes.find((node) => node.data.family === "constraint");
+  const processNode = nodes.find((node) => node.data.family === "process");
+  const assumptions = [
+    typeof demand?.data.unitPriceCents === "number"
+      ? `${formatMoney(demand.data.unitPriceCents, branchCurrency(nodes))} per ${unitLabel}.`
+      : `Selling price per ${unitLabel} is unknown.`,
+    typeof poolNode?.data.availableSeconds === "number"
+      ? (() => {
+          const label =
+            poolNode.data.resourceLabel ??
+            `${poolNode.data.resourceId ?? "pool"} minutes`;
+          return `${formatMinutes(poolNode.data.availableSeconds * 10_000)} ${label}${
+            label.trim().endsWith("this week") ? "" : " this week"
+          }.`;
+        })()
+      : "The shared capacity is unknown.",
+    typeof processNode?.data.rateCentsPerHour === "number"
+      ? `${formatMoney(processNode.data.rateCentsPerHour, branchCurrency(nodes))} / hour for ${
+          processNode.data.actor ?? "the operator"
+        }.`
+      : "The hourly rate is unknown.",
+    "All amounts synthetic; contribution before unmodeled overhead.",
+  ];
   const pilotOffer = economicsNode?.data.pilotOffer ?? null;
   const evidenceCutoff = sources.reduce(
     (latest, source) => (source.captured_at > latest ? source.captured_at : latest),
@@ -168,11 +317,11 @@ export function BlueprintScreen() {
     nodes,
     projection,
     feeCents: pilotOffer?.feeCents ?? null,
-    privateSources: sources.filter((source) => source.share_scope === "private").length,
-    privateLogs: privateLogCount,
+    // One permission decision, taken before either document is built.
+    permissions: permissionsFor(nodes, { sources, logs, privateLogs: privateLogCount }),
     revision: rev,
     draft: saveState !== "saved",
-    selection: documentSelection,
+    selection: documentSelection ?? localSelection(nodes),
     branch: branchName,
     timeBasis: demand?.data.period?.trim() || "one week",
     evidenceCutoff: evidenceCutoff ? evidenceCutoff.slice(0, 10) : "no source yet",
@@ -187,13 +336,16 @@ export function BlueprintScreen() {
   };
 
   const runLocalBattleCard = async () => {
-    const state = useBlueprint.getState();
-    if (!state.blueprintId || !state.branchId) {
+    const initial = useBlueprint.getState();
+    if (!initial.blueprintId || !initial.branchId) {
       setExportOpen(true);
       return;
     }
     try {
-      await state.saveNow();
+      await initial.flushSave();
+      // Re-read after the flush so base_rev is the revision the server has.
+      const state = useBlueprint.getState();
+      if (!state.blueprintId || !state.branchId) return;
       const response = await api.runAction("battle-card", {
         request_id: crypto.randomUUID(),
         blueprint_id: state.blueprintId,
@@ -211,7 +363,7 @@ export function BlueprintScreen() {
         questions: ids(response.payload.question_ids).map(titleOf),
       });
     } catch {
-      setDocumentSelection(null);
+      setDocumentSelection(localSelection(useBlueprint.getState().nodes));
     }
     setExportOpen(true);
   };
@@ -219,6 +371,9 @@ export function BlueprintScreen() {
   return (
     <>
       <div className="app-shell" data-hydrated={hydrated ? "true" : "false"}>
+        <a className="skip-link" href="#board">
+          Skip to the board
+        </a>
         <header className="topbar">
           <div className="brand">
             <span className="brand__mark">AXIOM</span>
@@ -229,6 +384,9 @@ export function BlueprintScreen() {
             <span
               className={`chip ${healthFailed ? "chip--offline" : "chip--fixture"}`}
               id="health-version"
+              // Which provider answered, without widening the chip: a live run
+              // names its model on hover so the operator can see what spent.
+              title={health?.provider ? `Provider: ${health.provider}` : undefined}
             >
               {health ? `${health.mode} · v${health.version}` : healthFailed ? "API offline" : "connecting…"}
             </span>
@@ -258,14 +416,25 @@ export function BlueprintScreen() {
               Opportunities
             </button>
             <button id="open-actions" type="button" className="button button--quiet" onClick={() => setTemplateOpen(true)}>
-              Actions
+              Templates
             </button>
             <button id="open-ai" type="button" className="button button--quiet" onClick={() => setActionOpen(true)}>
-              Preview
+              AI actions
             </button>
             <button id="open-projects" type="button" className="button button--quiet" onClick={() => setProjectsOpen(true)}>
               Projects
             </button>
+            <button id="open-trials" type="button" className="button button--quiet" onClick={() => setTrialOpen(true)}>
+              Trials
+            </button>
+            <button id="open-import" type="button" className="button button--quiet" onClick={() => setImportOpen(true)}>
+              Import
+            </button>
+            {blueprintId && (
+              <button id="open-library" type="button" className="button button--quiet" onClick={() => setLibraryOpen(true)}>
+                Cases
+              </button>
+            )}
             <select
               id="new-seed-kind"
               aria-label="New seed kind"
@@ -276,11 +445,26 @@ export function BlueprintScreen() {
               <option value="accounting">accounting</option>
               <option value="blank">one word</option>
             </select>
-            <button id="new-seed" type="button" className="button button--quiet" onClick={() => void startSeed(newKind)}>
+            {newKind === "blank" && (
+              <input
+                id="new-word"
+                type="text"
+                aria-label="Word for the new case"
+                placeholder="one word"
+                value={newWord}
+                onChange={(event) => setNewWord(event.target.value)}
+              />
+            )}
+            <button
+              id="new-seed"
+              type="button"
+              className="button button--quiet"
+              onClick={() => void startSeed(newKind, newKind === "blank" ? newWord : undefined)}
+            >
               New seed
             </button>
             <button id="print-card" type="button" className="button" onClick={() => window.print()}>
-              Print card
+              Print document
             </button>
           </div>
         </header>
@@ -303,6 +487,32 @@ export function BlueprintScreen() {
                 Retry
               </button>
             )}
+          </div>
+        )}
+
+        {blueprintId && packRef && (
+          <div className="case-brief" id="case-brief">
+            <span className="chip chip--fixture">{packRef.industry}</span>
+            <strong>{packRef.decision}</strong>
+            <span className="small muted">
+              Unit: {packRef.unit} · Beneficiary: {packRef.beneficiary} · Release owner:{" "}
+              {packRef.releaseOwner} ·{" "}
+              {packRef.mainMetric.kind === "contribution"
+                ? `weekly contribution (${packRef.mainMetric.currency})`
+                : packRef.mainMetric.kind === "throughput"
+                  ? `${packRef.mainMetric.unit} per week`
+                  : `occupied time in ${packRef.mainMetric.pool}`}
+            </span>
+            {/* Handbook 7: each case carries its artifact, exception, rival,
+                reversing observation and explicit evidence limits. */}
+            <details id="case-contract">
+              <summary className="small">Case contract</summary>
+              <p className="small">Artifact: {packRef.artifact}</p>
+              <p className="small">Exception: {packRef.exception}</p>
+              <p className="small">Rival explanation: {packRef.rival}</p>
+              <p className="small">Reversing observation: {packRef.reversingObservation}</p>
+              <p className="small">Not modeled: {packRef.limitations}</p>
+            </details>
           </div>
         )}
 
@@ -380,7 +590,7 @@ export function BlueprintScreen() {
             <section>
               <h2>Inputs</h2>
               <label className="field" htmlFor="orders-slider">
-                <span>Compatible orders requested / week</span>
+                <span>Compatible {unitPlural} requested / week</span>
                 <output htmlFor="orders-slider" className="field__value">
                   {requestedUnits}
                 </output>
@@ -393,14 +603,15 @@ export function BlueprintScreen() {
                 max={10_000}
                 step={1}
                 value={requestedUnits}
+                aria-label={`Compatible ${unitPlural} requested per week`}
                 onChange={(event) => setRequestedUnits(Number(event.target.value))}
                 onPointerUp={() => announceResult()}
                 onKeyUp={() => announceResult()}
               />
+              <VolumeControl value={requestedUnits} onChange={setRequestedUnits} unitLabel={unitPlural} />
               <div className="scale" aria-hidden="true">
-                {[0, 6, 8, 10].map((mark) => (
-                  <span key={mark}>{mark}</span>
-                ))}
+                <span>0</span>
+                <span>10,000</span>
               </div>
             </section>
 
@@ -564,38 +775,39 @@ export function BlueprintScreen() {
               <h2>Predict</h2>
               {!predictOpen && (
                 <button id="predict-button" type="button" className="button button--quiet" onClick={openPredict}>
-                  Predict the ten-order result
+                  Predict the {requestedUnits}-{unitLabel} result
                 </button>
               )}
-              {predictOpen && (
+              {predictOpen && predictCase && (
                 <div id="predict-panel" className="predict">
                   {prediction === null ? (
                     <>
-                      <p>At ten orders, which route can serve all ten?</p>
+                      <p id="predict-question">{predictCase.question}</p>
                       <div className="predict__choices">
-                        <button type="button" onClick={() => answerPredict("individual")}>
-                          Individual serves ten
-                        </button>
-                        <button type="button" onClick={() => answerPredict("pooled")}>
-                          Pooled serves ten
-                        </button>
-                        <button type="button" onClick={() => answerPredict("neither")}>
-                          Neither serves ten
-                        </button>
+                        {predictionChoices(predictCase).map((choice) => (
+                          <button
+                            key={choice.key}
+                            id={`predict-${choice.key}`}
+                            type="button"
+                            onClick={() => answerPredict(choice.key)}
+                          >
+                            {choice.label}
+                          </button>
+                        ))}
                       </div>
                     </>
                   ) : (
                     <div id="predict-result" role="status">
-                      <p className={prediction === "pooled" ? "good" : "warn"}>
-                        {prediction === "pooled"
-                          ? "Correct."
-                          : "Not this time — the cap binds the individual route."}
+                      <p
+                        className={
+                          predictionVerdict(predictCase, prediction).correct ? "good" : "warn"
+                        }
+                      >
+                        {predictionVerdict(predictCase, prediction).text}
                       </p>
-                      <p>
-                        Individual printing needs 12 minutes an order, so ten requests ask for 120
-                        of the 100 spare minutes and only eight fit. Pooling needs 8 minutes an
-                        order plus one 16-minute setup: ten orders use 96 minutes, <em>if</em> the
-                        buyers accept the longer promise.
+                      <p className="small muted">
+                        The question was frozen at {predictCase.units} {pluralUnit(predictCase.unitLabel)}{" "}
+                        when it opened; a later edit does not re-grade it.
                       </p>
                     </div>
                   )}
@@ -606,10 +818,9 @@ export function BlueprintScreen() {
             <section className="assumptions">
               <h2>Assumptions</h2>
               <ul>
-                <li>CAD 48 per approved order.</li>
-                <li>100 spare operator minutes this week.</li>
-                <li>CAD 45/hour operator time; remake reserve already in materials.</li>
-                <li>All amounts synthetic; contribution before unmodeled overhead.</li>
+                {assumptions.map((line) => (
+                  <li key={line}>{line}</li>
+                ))}
               </ul>
             </section>
           </aside>
@@ -626,7 +837,7 @@ export function BlueprintScreen() {
                 {connectError}
               </p>
             )}
-            <Board />
+            <Board key={blueprintId ?? "no-blueprint"} />
           </section>
 
           <aside className="inspector" aria-label="Inspector">
@@ -656,6 +867,7 @@ export function BlueprintScreen() {
           projection={projection}
           route={route}
           requestedUnits={requestedUnits}
+          unitLabel={unitPlural}
           masked={masked}
           promisedDays={demand?.data.promisedDays ?? null}
           buyerMaxDays={demand?.data.buyerMaxDays ?? null}
@@ -674,38 +886,21 @@ export function BlueprintScreen() {
         {hydrated && !blueprintId && (
           <div className="start-gate" id="start-gate">
             <div>
-              <h2>Start with the shelf-label seed</h2>
+              <h2>Start with a decision</h2>
               <p>
-                One approved order, one operator pool, one week. Everything is synthetic and
-                editable. The app stores it in a local SQLite file.
+                Pick a case by the decision it asks you to make, or start from your own source.
+                Everything is local, editable and stored in one SQLite file.
               </p>
-              <div className="start-choices">
-                <button id="start-seed" type="button" className="button" onClick={() => void startSeed("shelf")}>
-                  Try the shelf-label seed
-                </button>
-                <button
-                  id="start-accounting"
-                  type="button"
-                  className="button button--quiet"
-                  onClick={() => void startSeed("accounting")}
-                >
-                  Trace a bookkeeping packet
-                </button>
-                <button
-                  id="start-blank"
-                  type="button"
-                  className="button button--quiet"
-                  onClick={() => void startSeed("blank")}
-                >
-                  Start from one word
-                </button>
-              </div>
+              <ScenarioLibrary />
               {saveError && <p role="alert">{saveError}</p>}
             </div>
           </div>
         )}
       </div>
 
+      {openPanel && (
+        <div className="drawer-backdrop" aria-hidden="true" onClick={closePanel} />
+      )}
       {drawer === "sources" && <SourcesDrawer onClose={() => setDrawer(null)} />}
       {drawer === "fieldlog" && <FieldLogDrawer onClose={() => setDrawer(null)} />}
       {compareOpen && <ComparePanel onClose={() => setCompareOpen(false)} />}
@@ -736,9 +931,75 @@ export function BlueprintScreen() {
       )}
       {actionOpen && <ActionPanel onClose={() => setActionOpen(false)} />}
       {projectsOpen && <ProjectsPanel onClose={() => setProjectsOpen(false)} />}
+      {libraryOpen && <ScenarioLibrary onClose={() => setLibraryOpen(false)} />}
+      {importOpen && <ImportReview onClose={() => setImportOpen(false)} />}
+      {trialOpen && <FieldTrialPanel onClose={() => setTrialOpen(false)} />}
 
       <PrintSheet doc={documentView} />
     </>
+  );
+}
+
+function VolumeControl({
+  value,
+  onChange,
+  unitLabel,
+}: {
+  value: number;
+  onChange: (value: number) => void;
+  unitLabel: string;
+}) {
+  const [draft, setDraft] = useState(String(value));
+  useEffect(() => setDraft(String(value)), [value]);
+  const commit = () => {
+    if (draft.trim() === "") {
+      setDraft(String(value));
+      return;
+    }
+    const parsed = Number(draft);
+    if (!Number.isFinite(parsed)) {
+      setDraft(String(value));
+      return;
+    }
+    const next = Math.max(0, Math.min(10_000, Math.round(parsed)));
+    onChange(next);
+    setDraft(String(next));
+  };
+  return (
+    <div className="volume-control">
+      <label className="mini-field volume-control__number" htmlFor="orders-input">
+        <span>{unitLabel} / week</span>
+        <input
+          id="orders-input"
+          type="number"
+          min={0}
+          max={10_000}
+          step={1}
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commit();
+            }
+          }}
+        />
+      </label>
+      <div className="volume-control__presets" role="group" aria-label="Quick volume">
+        {[0, 6, 8, 10].map((preset) => (
+          <button
+            key={preset}
+            type="button"
+            className="quiet small"
+            aria-pressed={value === preset}
+            onClick={() => onChange(preset)}
+          >
+            {preset}
+          </button>
+        ))}
+      </div>
+    </div>
   );
 }
 
@@ -854,6 +1115,12 @@ function Inspector({
   onOpenSources: () => void;
 }) {
   const data = node.data;
+  const unitLabel = unitNoun(
+    nodes.find((candidate) => candidate.data.family === "demand")?.data.unitLabel,
+  );
+  const unitPlural = pluralUnit(unitLabel);
+  // The branch contract, not a form label, decides the currency of every field.
+  const currency = branchCurrency(nodes);
   const update = useBlueprint((state) => state.updateNodeData);
   const remove = useBlueprint((state) => state.deleteNode);
   const focusMode = useBlueprint((state) => state.focusMode);
@@ -865,11 +1132,18 @@ function Inspector({
     .map((edge) => nodes.find((candidate) => candidate.id === edge.source))
     .filter((candidate): candidate is BoardNode => Boolean(candidate));
   const projection = projectGraph(nodes, edges, requestedUnits);
-  const practiceProcess = nodes.find((candidate) => candidate.data.family === "process");
+  const practiceProcess =
+    nodes.find(
+      (candidate) =>
+        candidate.data.family === "process" &&
+        typeof candidate.data.activeSeconds === "number" &&
+        candidate.data.activeSeconds > 0,
+    ) ?? nodes.find((candidate) => candidate.data.family === "process");
   const practiceInputs = capacityInputs(
     nodes,
     requestedUnits,
     capacityKey(projection.scenario, practiceProcess?.data.resourceId ?? ""),
+    node.id,
   );
   const breakEven = projection.scenario ? firstBreakEven(projection.scenario) : null;
   const masteryRows = practiceInputs
@@ -887,10 +1161,15 @@ function Inspector({
     const current = useBlueprint
       .getState()
       .nodes.find((candidate) => candidate.id === node.id);
-    const existing = current?.data.gates?.find(
-      (candidate) => candidate.id === "proof_approved",
-    ) ?? { id: "proof_approved", state: "pass" as GateState };
-    update(node.id, { gates: [{ ...existing, ...patch }] });
+    const gates = current?.data.gates ?? [];
+    const index = gates.findIndex((candidate) => candidate.id === "proof_approved");
+    const existing = index >= 0 ? gates[index] : { id: "proof_approved", state: "pass" as GateState };
+    const nextGate = { ...existing, ...patch };
+    const nextGates =
+      index >= 0
+        ? gates.map((candidate, position) => (position === index ? nextGate : candidate))
+        : [...gates, nextGate];
+    update(node.id, { gates: nextGates });
   };
   const updateFieldMeta = (key: string, patch: { unit?: string; claimId?: string }) => {
     const existing = data.fieldMeta?.[key] ?? {};
@@ -1033,12 +1312,18 @@ function Inspector({
             value={data.actor ?? ""}
             onChange={(value) => update(node.id, { actor: value })}
           />
+          <TextField
+            id="field-decision-owner"
+            label="Decision owner"
+            value={data.decisionOwner ?? ""}
+            onChange={(value) => update(node.id, { decisionOwner: value })}
+          />
           <NumberField
             id="field-price"
-            label="Price per order"
+            label={`Price per ${unitLabel}`}
             value={data.unitPriceCents}
             scale={100}
-            suffix="CAD"
+            suffix={currency}
             step={0.5}
             onChange={(value) => update(node.id, { unitPriceCents: value })}
           />
@@ -1121,7 +1406,7 @@ function Inspector({
             label="Active time"
             value={data.activeSeconds}
             scale={60}
-            suffix="min / order"
+            suffix={`min / ${unitLabel}`}
             step={0.5}
             onChange={(value) => update(node.id, { activeSeconds: value })}
           />
@@ -1139,24 +1424,51 @@ function Inspector({
             label="Batch size"
             value={data.batchSize}
             scale={1}
-            suffix="orders"
+            suffix={unitPlural}
             onChange={(value) => update(node.id, { batchSize: value ?? undefined })}
           />
           <NumberField
             id="field-unit-cents"
-            label="Materials"
+            label={`Materials / ${unitLabel}`}
             value={data.unitCents}
             scale={100}
-            suffix="CAD / order"
+            suffix={`${currency} / ${unitLabel}`}
             step={0.5}
             onChange={(value) => update(node.id, { unitCents: value })}
+          />
+          <NumberField
+            id="field-setup-cents"
+            label="Batch setup fee"
+            value={data.setupCents}
+            scale={100}
+            suffix={`${currency} / batch`}
+            step={0.5}
+            onChange={(value) => update(node.id, { setupCents: value })}
+          />
+          <NumberField
+            id="field-rework-bps"
+            label="Rework probability"
+            value={data.reworkBps}
+            scale={100}
+            suffix="%"
+            step={0.5}
+            onChange={(value) => update(node.id, { reworkBps: value })}
+          />
+          <NumberField
+            id="field-repeat-cents"
+            label="Repeat cost"
+            value={data.repeatCents}
+            scale={100}
+            suffix={`${currency} / retry`}
+            step={0.5}
+            onChange={(value) => update(node.id, { repeatCents: value })}
           />
           <NumberField
             id="field-rate"
             label="Operator rate"
             value={data.rateCentsPerHour}
             scale={100}
-            suffix="CAD / hour"
+            suffix={`${currency} / hour`}
             step={5}
             onChange={(value) => update(node.id, { rateCentsPerHour: value })}
           />
@@ -1213,6 +1525,24 @@ function Inspector({
               onChange={(event) => update(node.id, { failure: event.target.value })}
             />
           </label>
+          <TextField
+            id="field-owner"
+            label="Decision owner"
+            value={data.owner ?? ""}
+            onChange={(value) => update(node.id, { owner: value })}
+          />
+          <TextField
+            id="field-artifact-in"
+            label="Artifact in"
+            value={data.artifactIn ?? ""}
+            onChange={(value) => update(node.id, { artifactIn: value })}
+          />
+          <TextField
+            id="field-artifact-out"
+            label="Artifact out"
+            value={data.artifactOut ?? ""}
+            onChange={(value) => update(node.id, { artifactOut: value })}
+          />
           <p className="inspector__detail">
             {data.artifactIn ?? "unknown input"} → {data.artifactOut ?? "unknown output"} · owner{" "}
             {data.owner ?? "unknown"}
@@ -1246,7 +1576,7 @@ function Inspector({
             label="Fixed weekly"
             value={data.fixedWeeklyCents}
             scale={100}
-            suffix="CAD"
+            suffix={currency}
             step={50}
             onChange={(value) => update(node.id, { fixedWeeklyCents: value })}
           />
@@ -1269,6 +1599,7 @@ function Inspector({
               onChange={(event) => update(node.id, { perspective: event.target.value })}
             >
               <option value="shop">shop</option>
+              <option value="firm">firm</option>
               <option value="buyer">buyer</option>
               <option value="operator">operator</option>
               <option value="career">career</option>
@@ -1280,7 +1611,7 @@ function Inspector({
             label="Actual cash received"
             value={data.actualCashCents ?? null}
             scale={100}
-            suffix="CAD"
+            suffix={currency}
             step={5}
             onChange={(value) => update(node.id, { actualCashCents: value })}
           />
@@ -1289,7 +1620,7 @@ function Inspector({
             label="Assumed benefit"
             value={data.assumedBenefitCents ?? null}
             scale={100}
-            suffix="CAD"
+            suffix={currency}
             step={5}
             onChange={(value) => update(node.id, { assumedBenefitCents: value })}
           />
@@ -1298,7 +1629,7 @@ function Inspector({
             label="Measured result"
             value={data.measuredResultCents ?? null}
             scale={100}
-            suffix="CAD"
+            suffix={currency}
             step={5}
             onChange={(value) => update(node.id, { measuredResultCents: value })}
           />
@@ -1316,10 +1647,15 @@ function Inspector({
             {breakEven === null
               ? "not computed"
               : breakEven.state === "found"
-                ? `${breakEven.units} orders`
+                ? `${breakEven.units} ${unitPlural}`
                 : breakEven.state === "none_in_range"
                   ? `none in 0 to ${requestedUnits}`
                   : "unknown"}
+          </p>
+          <p className="hint">
+            Contribution = price × served − materials × served − labour minutes × rate − batch
+            setup fee − fixed weekly. The batch setup fee is on the process card; this card owns
+            the fixed weekly cost.
           </p>
         </>
       )}
@@ -1339,6 +1675,15 @@ function Inspector({
             </p>
           )}
           <p className="inspector__detail">Review: {data.review ?? "assumed"}</p>
+          <label className="mini-field" htmlFor="field-claim-reviewer">
+            <span>Reviewer</span>
+            <input
+              id="field-claim-reviewer"
+              type="text"
+              value={data.reviewer ?? ""}
+              onChange={(event) => update(node.id, { reviewer: event.target.value })}
+            />
+          </label>
           <div className="review-buttons" role="group" aria-label="Review support">
             {(["supported", "contradicted", "unresolved"] as const).map((state) => (
               <button
@@ -1425,6 +1770,7 @@ function ScoreBar({
   projection,
   route,
   requestedUnits,
+  unitLabel,
   masked,
   promisedDays,
   buyerMaxDays,
@@ -1434,6 +1780,7 @@ function ScoreBar({
   projection: Projection;
   route: Route;
   requestedUnits: number;
+  unitLabel: string;
   masked: boolean;
   promisedDays: number | null;
   buyerMaxDays: number | null;
@@ -1468,6 +1815,7 @@ function ScoreBar({
   }) => {
     const used = usedOf(candidate);
     const available = candidate.availableSeconds ?? 0;
+    if (candidate.availableSeconds === null) return "unknown";
     if (available === 0 && used === 0) return "Idle";
     if (available === 0 && used > 0) return "No capacity";
     return candidate.state;
@@ -1496,16 +1844,17 @@ function ScoreBar({
     .slice(0, 4)
     .map((entry) => `${entry.resourceId} ${entry.minutes} min`)
     .join(", ");
-  const availableMinutes = pool?.availableSeconds
-    ? formatMinutes(pool.availableSeconds * 10_000)
-    : "unknown";
+  const availableMinutes =
+    typeof pool?.availableSeconds === "number"
+      ? formatMinutes(pool.availableSeconds * 10_000)
+      : "unknown";
   const usedMinutes = formatMinutes(pool?.usedTicks);
   const feasible = result.feasible;
   const gateFailed = result.requested.failedGates.includes("delivery_window");
   const explanation = gateFailed
     ? `The ${promisedDays ?? "?"}-day promise misses the buyer's ${buyerMaxDays ?? "?"}-day deadline; the engine serves 0.`
     : result.requested.status === "blocked"
-      ? `At ${requestedUnits} orders this route asks for ${usedMinutes} minutes against ${availableMinutes}; the engine serves ${feasible?.units ?? 0}.`
+      ? `At ${requestedUnits} ${unitLabel} this route asks for ${usedMinutes} minutes against ${availableMinutes}; the engine serves ${feasible?.units ?? 0}.`
       : result.requested.status === "unknown"
         ? "A gate or time input is unknown; no feasible quantity is guessed."
         : `The requested load fits in ${availableMinutes} minutes.`;
@@ -1515,7 +1864,7 @@ function ScoreBar({
       <div className="scorebar__cell">
         <span className="scorebar__label">Requested</span>
         <strong id="requested-load">
-          {masked ? "•••" : `${requestedUnits} orders · ${usedMinutes} of ${availableMinutes} min`}
+          {masked ? "•••" : `${requestedUnits} ${unitLabel} · ${usedMinutes} of ${availableMinutes} min`}
         </strong>
         <span id="requested-state" className={`badge badge--${result.requested.status}`}>
           {masked ? "hidden" : statusLabel(result.requested.status)}
@@ -1523,7 +1872,11 @@ function ScoreBar({
       </div>
       <div className="scorebar__cell">
         <span className="scorebar__label">
-          {hasFixedCosts ? "Modeled operating profit/week" : "Modeled shop contribution/week"}
+          {hasFixedCosts
+            ? "Modeled operating profit / week"
+            : unitLabel === "orders"
+              ? "Modeled shop contribution / week"
+              : "Modeled contribution / week"}
         </span>
         <strong id="feasible-units">
           {masked ? "•••" : feasible ? `${feasible.units} served` : "unknown"}

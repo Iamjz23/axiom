@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { api, type FieldLog } from "../api/client";
-import { canonicalUnit, convertLogValue } from "../domain/fieldlog";
+import { convertQuantity, isQuantity, logConversion, unitOptions } from "../domain/fieldlog";
 import type { CardData } from "../domain/types";
+import type { Currency } from "../domain/units";
 import { useBlueprint } from "../state/blueprint";
 
 const INPUTS: Array<{ key: keyof CardData; label: string; unit: string }> = [
@@ -28,6 +29,10 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
   const refreshLogs = useBlueprint((state) => state.refreshLogs);
   const updateNodeData = useBlueprint((state) => state.updateNodeData);
 
+  const currency: Currency =
+    nodes.find((node) => node.data.family === "economics")?.data.currency === "USD"
+      ? "USD"
+      : "CAD";
   const [nodeId, setNodeId] = useState("print");
   const [inputKey, setInputKey] = useState<string>("activeSeconds");
   const [sourceId, setSourceId] = useState("");
@@ -43,11 +48,17 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
   const [denominator, setDenominator] = useState("");
   const [verdict, setVerdict] = useState<"supported" | "contradicted" | "unresolved">("unresolved");
   const [share, setShare] = useState<"private" | "shareable">("private");
+  const quantity = isQuantity(inputKey) ? inputKey : "activeSeconds";
   const [error, setError] = useState<string | null>(null);
   const [preview, setPreview] = useState<FieldLog | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const numeric = INPUTS.find((entry) => entry.key === inputKey);
+  // Keep the unit selector honest: a value is meaningless without its unit, and
+  // only the units that fit this field are offered.
+  useEffect(() => {
+    const options = unitOptions(quantity, currency);
+    setUnit(options[0]?.unit ?? "seconds");
+  }, [quantity, currency]);
 
   const save = async () => {
     setError(null);
@@ -84,6 +95,13 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
       setBusy(false);
     }
   };
+
+  const conversion = convertQuantity({
+    key: quantity,
+    text: value,
+    unit,
+    currency,
+  });
 
   const oldValue = (log: FieldLog): string => {
     const node = nodes.find((candidate) => candidate.id === log.node_id);
@@ -138,7 +156,7 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
           </label>
           <label className="mini-field" htmlFor="log-role">
             <span>Contact role</span>
-            <input id="log-role" type="text" value={role} placeholder="shop owner (illustrative)" onChange={(event) => setRole(event.target.value)} />
+            <input id="log-role" type="text" value={role} placeholder="role (optional)" onChange={(event) => setRole(event.target.value)} />
           </label>
         </div>
         <label className="mini-field" htmlFor="log-question">
@@ -169,14 +187,37 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
         </div>
         <div className="two-up">
           <label className="mini-field" htmlFor="log-value">
-            <span>Value ({numeric?.unit ?? "native unit"})</span>
+            <span>Value in “{unit || "native unit"}”</span>
             <input id="log-value" type="text" inputMode="numeric" value={value} onChange={(event) => setValue(event.target.value)} />
           </label>
           <label className="mini-field" htmlFor="log-unit">
             <span>Unit</span>
-            <input id="log-unit" type="text" value={unit} onChange={(event) => setUnit(event.target.value)} />
+            <input
+              id="log-unit"
+              type="text"
+              list="log-unit-options"
+              value={unit}
+              onChange={(event) => setUnit(event.target.value)}
+            />
+            <datalist id="log-unit-options">
+              {unitOptions(quantity, currency).map((option) => (
+                <option key={option.id} value={option.unit}>
+                  {option.label}
+                </option>
+              ))}
+            </datalist>
           </label>
         </div>
+        {conversion.status === "ok" ? (
+          <p className="hint" id="log-conversion">
+            Stored as {conversion.value} {conversion.canonical}
+            {conversion.note ? ` (${conversion.note})` : ""}.
+          </p>
+        ) : (
+          <p className="hint warn-text" id="log-conversion">
+            {conversion.reason} The observation is kept; Apply stays disabled until the unit resolves.
+          </p>
+        )}
         <div className="two-up">
           <label className="mini-field" htmlFor="log-numerator">
             <span>Numerator (optional)</span>
@@ -340,21 +381,33 @@ export function FieldLogDrawer({ onClose }: { onClose: () => void }) {
         {preview && (
           <div className="input-preview" id="input-preview" role="dialog" aria-label="Input preview">
             <h3>Preview the change</h3>
-            <p>
-              <code>{preview.input_key}</code> on <strong>{preview.node_id}</strong>:{" "}
-              <span className="old">{oldValue(preview)}</span> →{" "}
-              <span className="new">
-                {convertLogValue(preview) ?? "invalid"} {canonicalUnit(preview.input_key)}
-              </span>
-            </p>
+            {(() => {
+              const previewConversion = logConversion(preview, currency);
+              return previewConversion.status === "ok" ? (
+                <p>
+                  <code>{preview.input_key}</code> on <strong>{preview.node_id}</strong>:{" "}
+                  <span className="old">{oldValue(preview)}</span> →{" "}
+                  <span className="new">
+                    {previewConversion.value} {previewConversion.canonical}
+                  </span>
+                </p>
+              ) : (
+                <p className="warn-text" id="input-preview-reason">
+                  {previewConversion.reason} Nothing is applied; the observation stays as recorded
+                  context.
+                </p>
+              );
+            })()}
             <p className="small muted">
-              This writes a new branch revision. The observation stays in the log.
+              This writes a new branch revision. The observation stays in the log, and the field
+              records which observation produced it.
             </p>
             <div className="row">
               <button
                 id="apply-input"
                 type="button"
                 className="button"
+                disabled={logConversion(preview, currency).status !== "ok"}
                 onClick={() => {
                   applyLogInput(preview);
                   setPreview(null);

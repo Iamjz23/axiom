@@ -1,0 +1,267 @@
+import { useEffect, useState } from "react";
+import { api, type Trial } from "../api/client";
+import { useBlueprint } from "../state/blueprint";
+
+type RunOption = { id: string; created_at: string; metric: string };
+
+/**
+ * Handbook section 8: a bounded field trial is declared before its outcome is
+ * known, then amended with observations. The prediction, the rival and the stop
+ * rule are frozen at declaration; an observation is recorded later and never
+ * required. "No response", "declined" and "not yet observed" stay distinct from
+ * a paid outcome, and a model may summarize this record but cannot fill it.
+ */
+export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
+  const blueprintId = useBlueprint((state) => state.blueprintId);
+  const [trials, setTrials] = useState<Trial[]>([]);
+  const [runs, setRuns] = useState<RunOption[]>([]);
+  const [runId, setRunId] = useState("");
+  const [basis, setBasis] = useState<Trial["basis"]>("operator_replay");
+  const [owner, setOwner] = useState("");
+  const [question, setQuestion] = useState("");
+  const [eligible, setEligible] = useState("");
+  const [excluded, setExcluded] = useState("");
+  const [sampleRule, setSampleRule] = useState("Next consecutive eligible cases; keep every exclusion");
+  const [prediction, setPrediction] = useState("");
+  const [rival, setRival] = useState("");
+  const [measures, setMeasures] = useState("");
+  const [stopIf, setStopIf] = useState("");
+  const [nextReview, setNextReview] = useState("");
+  const [observation, setObservation] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const refresh = async () => {
+    if (!blueprintId) return;
+    const [trialRows, runRows] = await Promise.all([
+      api.listTrials(blueprintId),
+      api.listDecisionRuns(blueprintId),
+    ]);
+    setTrials(trialRows.items);
+    setRuns(runRows.items);
+  };
+
+  useEffect(() => {
+    void refresh().catch((problem: unknown) =>
+      setError(problem instanceof Error ? problem.message : "Could not load the trials."),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blueprintId]);
+
+  const declare = async () => {
+    if (!blueprintId) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.createTrial(blueprintId, {
+        decision_run_id: runId || null,
+        basis,
+        owner_role: owner.trim(),
+        question: question.trim(),
+        eligible: eligible.trim(),
+        excluded: excluded.trim(),
+        sample_rule: sampleRule.trim(),
+        prediction: prediction.trim(),
+        rival: rival.trim(),
+        measures: measures
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean),
+        stop_if: stopIf.trim(),
+        next_review: nextReview.trim() || null,
+      });
+      setPrediction("");
+      setRival("");
+      setMeasures("");
+      await refresh();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The trial was not declared.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const amend = async (trial: Trial, verdict: Trial["operator_verdict"]) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const text = observation[trial.id] ?? "";
+      await api.updateTrial(trial.id, {
+        observed: text.trim() ? text.trim() : trial.observed,
+        operator_verdict: verdict,
+      });
+      await refresh();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The trial was not amended.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="drawer" role="dialog" aria-modal="true" aria-label="Field trials" id="trial-panel">
+      <header className="drawer__head">
+        <h2>Field trials</h2>
+        <button type="button" className="quiet small" onClick={onClose}>
+          Close
+        </button>
+      </header>
+      <section className="drawer__body">
+        <h3>Declare a bounded trial</h3>
+        <p className="hint">
+          Declare it before you look at the outcomes. The prediction and the rival are frozen here;
+          an observation is recorded later.
+        </p>
+        <div className="two-up">
+          <label className="mini-field" htmlFor="trial-run">
+            <span>Frozen run</span>
+            <select id="trial-run" value={runId} onChange={(event) => setRunId(event.target.value)}>
+              <option value="">no frozen run</option>
+              {runs.map((run) => (
+                <option key={run.id} value={run.id}>
+                  {run.id} · {run.metric} · {run.created_at.slice(0, 10)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="mini-field" htmlFor="trial-basis">
+            <span>Basis</span>
+            <select
+              id="trial-basis"
+              value={basis}
+              onChange={(event) => setBasis(event.target.value as Trial["basis"])}
+            >
+              <option value="synthetic_example">synthetic example</option>
+              <option value="operator_replay">operator replay</option>
+              <option value="live_trial">live trial</option>
+            </select>
+          </label>
+        </div>
+        <label className="mini-field" htmlFor="trial-owner">
+          <span>Owner role (who can approve and stop it)</span>
+          <input id="trial-owner" type="text" value={owner} onChange={(event) => setOwner(event.target.value)} />
+        </label>
+        <label className="mini-field" htmlFor="trial-question">
+          <span>Question</span>
+          <input id="trial-question" type="text" value={question} onChange={(event) => setQuestion(event.target.value)} />
+        </label>
+        <div className="two-up">
+          <label className="mini-field" htmlFor="trial-eligible">
+            <span>Eligible cohort</span>
+            <input id="trial-eligible" type="text" value={eligible} onChange={(event) => setEligible(event.target.value)} />
+          </label>
+          <label className="mini-field" htmlFor="trial-excluded">
+            <span>Excluded</span>
+            <input id="trial-excluded" type="text" value={excluded} onChange={(event) => setExcluded(event.target.value)} />
+          </label>
+        </div>
+        <label className="mini-field" htmlFor="trial-sample">
+          <span>Sample rule</span>
+          <input id="trial-sample" type="text" value={sampleRule} onChange={(event) => setSampleRule(event.target.value)} />
+        </label>
+        <label className="mini-field" htmlFor="trial-prediction">
+          <span>Prediction (frozen now)</span>
+          <textarea
+            id="trial-prediction"
+            rows={2}
+            value={prediction}
+            onChange={(event) => setPrediction(event.target.value)}
+          />
+        </label>
+        <label className="mini-field" htmlFor="trial-rival">
+          <span>Rival explanation</span>
+          <textarea id="trial-rival" rows={2} value={rival} onChange={(event) => setRival(event.target.value)} />
+        </label>
+        <label className="mini-field" htmlFor="trial-measures">
+          <span>Measures (one per line)</span>
+          <textarea id="trial-measures" rows={3} value={measures} onChange={(event) => setMeasures(event.target.value)} />
+        </label>
+        <div className="two-up">
+          <label className="mini-field" htmlFor="trial-stop">
+            <span>Stop if</span>
+            <input id="trial-stop" type="text" value={stopIf} onChange={(event) => setStopIf(event.target.value)} />
+          </label>
+          <label className="mini-field" htmlFor="trial-review">
+            <span>Next review</span>
+            <input id="trial-review" type="date" value={nextReview} onChange={(event) => setNextReview(event.target.value)} />
+          </label>
+        </div>
+        <button
+          id="declare-trial"
+          type="button"
+          className="button"
+          disabled={
+            busy ||
+            !owner.trim() ||
+            !question.trim() ||
+            !eligible.trim() ||
+            !prediction.trim() ||
+            !rival.trim() ||
+            !measures.trim() ||
+            !stopIf.trim()
+          }
+          onClick={() => void declare()}
+        >
+          Declare the trial
+        </button>
+
+        <h3>Declared trials</h3>
+        <ul className="log-list" id="trial-list">
+          {trials.map((trial) => (
+            <li key={trial.id} data-trial={trial.id} data-verdict={trial.operator_verdict}>
+              <div className="log__meta">
+                <span>{trial.owner_role}</span>
+                <span className="badge">{trial.operator_verdict}</span>
+                <span className="small muted">{trial.basis}</span>
+              </div>
+              <p>{trial.question}</p>
+              <p className="small muted">Eligible: {trial.eligible} · Excluded: {trial.excluded || "none"}</p>
+              <p className="small">Prediction (frozen): {trial.prediction}</p>
+              <p className="small muted">Rival: {trial.rival}</p>
+              <p className="small muted">Measures: {trial.measures.join(", ")} · Stop if: {trial.stop_if}</p>
+              <p className="small" id={`trial-observed-${trial.id}`}>
+                Observed: {trial.observed ?? "not yet observed"}
+              </p>
+              {trial.decision_run_id && (
+                <p className="small muted">Frozen run: {trial.decision_run_id}</p>
+              )}
+              <textarea
+                id={`trial-observation-${trial.id}`}
+                rows={2}
+                placeholder="Record what was observed, with its cohort and cutoff"
+                value={observation[trial.id] ?? ""}
+                onChange={(event) =>
+                  setObservation((current) => ({ ...current, [trial.id]: event.target.value }))
+                }
+              />
+              <div className="row">
+                {(["retain", "revise", "retire"] as const).map((verdict) => (
+                  <button
+                    key={verdict}
+                    id={`trial-${verdict}-${trial.id}`}
+                    type="button"
+                    className="button button--quiet"
+                    disabled={busy}
+                    onClick={() => void amend(trial, verdict)}
+                  >
+                    {verdict}
+                  </button>
+                ))}
+              </div>
+            </li>
+          ))}
+          {trials.length === 0 && <li className="hint">No trial declared yet.</li>}
+        </ul>
+        {error && (
+          <p id="trial-error" role="alert" className="error-text">
+            {error}
+          </p>
+        )}
+        <p className="hint">
+          An agreement, an invoice and actual cash are recorded elsewhere: a completed payment is a
+          commercial outcome, not a practice credit.
+        </p>
+      </section>
+    </div>
+  );
+}

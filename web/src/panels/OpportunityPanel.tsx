@@ -1,6 +1,14 @@
 import { useState } from "react";
-import { projectGraph } from "../domain/project";
-import type { Candidate, ScenarioCard } from "../domain/types";
+import { api } from "../api/client";
+import { sideOf } from "../domain/compare";
+import {
+  candidateCases,
+  evaluateCandidate,
+  type CandidateEvaluation,
+} from "../domain/evaluateCandidate";
+import { bindingPoolId, projectGraph } from "../domain/project";
+import { fromGraphPayload } from "../domain/snapshot";
+import type { BoardEdge, BoardNode, Candidate, ScenarioCard } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
 
 type Status = "ready" | "check_first" | "parked";
@@ -13,6 +21,11 @@ const STATUS_LABEL: Record<Status, string> = {
 
 const ORDER: Record<Status, number> = { ready: 0, check_first: 1, parked: 2 };
 
+/** The pool that binds the baseline at the tested volume, when none is named. */
+function bindingPoolOf(nodes: BoardNode[], edges: BoardEdge[], units: number): string | null {
+  return bindingPoolId(projectGraph(nodes, edges, units).result);
+}
+
 const EMPTY_SCENARIO: ScenarioCard = {
   signal: "",
   comparator: "",
@@ -21,12 +34,6 @@ const EMPTY_SCENARIO: ScenarioCard = {
   revisit: "",
   evidenceRefs: "",
 };
-
-function numeric(value: string | null | undefined): number | null {
-  if (value === null || value === undefined || value.trim() === "") return null;
-  const parsed = Number(value);
-  return Number.isFinite(parsed) ? parsed : null;
-}
 
 /**
  * T11's shortlist. It is deliberately a small, pure ordering: a failed
@@ -41,12 +48,21 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   const updateNodeData = useBlueprint((state) => state.updateNodeData);
   const branches = useBlueprint((state) => state.branches);
   const forkFrom = useBlueprint((state) => state.forkFrom);
+  const currentBranchId = useBlueprint((state) => state.branchId);
+  const currentRev = useBlueprint((state) => state.rev);
+  const pack = useBlueprint((state) => state.pack);
 
   const economics = nodes.find((node) => node.data.family === "economics");
   const candidates = economics?.data.candidates ?? [];
   const projection = projectGraph(nodes, edges, requestedUnits);
   const baseline = branches.find((branch) => branch.parent_id === null) ?? null;
   const processNodes = nodes.filter((node) => node.data.family === "process");
+  const evidenceNodes = nodes.filter((node) => node.data.family === "evidence");
+  // A required condition is a gate this case already declares, so the selector
+  // offers the case's own vocabulary instead of one seed's gate ids.
+  const conditionIds = Array.from(
+    new Set(nodes.flatMap((node) => (node.data.gates ?? []).map((gate) => gate.id))),
+  ).sort();
 
   const [mechanism, setMechanism] = useState("");
   const [rival, setRival] = useState("");
@@ -54,7 +70,15 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   const [stopIf, setStopIf] = useState("");
   const [sample, setSample] = useState<Candidate["sampleAccess"]>("unknown");
   const [condition, setCondition] = useState("none");
-  const [metric, setMetric] = useState<Candidate["metric"]>("weekly_contribution_delta");
+  // The case contract chooses the primary metric before the result is seen
+  // (handbook 6.2/6.5). An internal-service pack must not be judged on money.
+  const [metric, setMetric] = useState<Candidate["metric"]>(() => {
+    if (pack?.mainMetric.kind === "throughput") return "throughput";
+    if (pack?.mainMetric.kind === "occupied_time") return "review_minutes_released";
+    return "weekly_contribution_delta";
+  });
+  const [claimIds, setClaimIds] = useState<string[]>([]);
+  const [poolId, setPoolId] = useState("");
   const [minutes, setMinutes] = useState("");
   const [owner, setOwner] = useState("");
   const [caseLow, setCaseLow] = useState("");
@@ -68,43 +92,175 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   const [nodeId, setNodeId] = useState("");
   const [caseUnit, setCaseUnit] = useState("contribution");
   const [busy, setBusy] = useState(false);
+  const [evaluations, setEvaluations] = useState<Record<string, CandidateEvaluation>>({});
+  const [error, setError] = useState<string | null>(null);
 
   const conditionState = (id: string | null): "pass" | "fail" | "unknown" => {
     if (!id) return "pass";
-    const result = projection.result;
-    if (!result) return "unknown";
-    if (result.requested.failedGates.includes(id)) return "fail";
-    if (result.requested.unknownGates.includes(id)) return "unknown";
-    return "pass";
+    const scenario = projection.scenario;
+    if (!scenario) return "unknown";
+    const gate = scenario.gates.find((candidate) => candidate.id === id);
+    if (!gate) return "unknown";
+    return gate.state;
+  };
+
+  /**
+   * Handbook 2 (P2) and 6.5: a status comes from a saved comparison and its
+   * evidence review, never from three favourable typed numbers. Without a
+   * recomputation the candidate is Check first — the estimates are an input to
+   * the test, not its result.
+   */
+  const evaluationOf = (candidate: Candidate): CandidateEvaluation | null =>
+    evaluations[candidate.id] ?? null;
+
+  /**
+   * Handbook 9 item 5: "A revised price or permission invalidates the relevant
+   * conclusion." A stored verdict is bound to the revisions it was computed
+   * from; once either branch moves, the verdict is history, not a status.
+   */
+  const evaluationStale = (candidate: Candidate): boolean => {
+    const record = candidate.evaluation;
+    if (!record) return false;
+    const chosen = candidate.proposedBranchId;
+    const candidateNow =
+      chosen && chosen === currentBranchId
+        ? currentRev
+        : branches.find((branch) => branch.id === chosen)?.rev ?? null;
+    const baselineNow = candidate.baselineBranchId
+      ? branches.find((branch) => branch.id === candidate.baselineBranchId)?.rev ?? null
+      : null;
+    if (record.candidateRev !== null && record.candidateRev !== undefined && candidateNow !== null) {
+      if (record.candidateRev !== candidateNow) return true;
+    }
+    if (record.baselineRev !== null && record.baselineRev !== undefined && baselineNow !== null) {
+      if (record.baselineRev !== baselineNow) return true;
+    }
+    return false;
   };
 
   const statusOf = (candidate: Candidate): Status => {
+    // Staleness is checked before any cached verdict: the in-memory evaluation
+    // from an earlier recompute is just as old as the stored one.
+    if (evaluationStale(candidate)) return "check_first";
+    const fresh = evaluationOf(candidate);
+    if (fresh) return fresh.verdict;
+    if (candidate.evaluation) return candidate.evaluation.verdict;
     const required = candidate.requiredConditions?.length
       ? candidate.requiredConditions
       : candidate.conditionId
         ? [candidate.conditionId]
         : [];
-    const states = required.map(conditionState);
-    if (states.includes("fail")) return "parked";
-    const cases = [
-      numeric(candidate.cases?.low),
-      numeric(candidate.cases?.base),
-      numeric(candidate.cases?.high),
-    ];
-    // Handbook 706-710: a non-positive outcome parks the candidate; a missing
-    // or unknown outcome keeps it in check-first; only all three positive and
-    // an obtainable, decision-changing observation make it Ready.
-    if (cases.some((value) => value !== null && value <= 0)) return "parked";
-    if (states.includes("unknown") || cases.some((value) => value === null)) return "check_first";
-    if (
-      candidate.sampleAccess !== "available" ||
-      !candidate.owner ||
-      !candidate.stopIf ||
-      candidate.discriminatingTest === false
-    ) {
-      return "check_first";
+    if (required.map(conditionState).includes("fail")) return "parked";
+    return "check_first";
+  };
+
+  const reasonsOf = (candidate: Candidate): string[] => {
+    if (evaluationStale(candidate)) {
+      return [
+        "The saved comparison is stale: a branch has moved since it was computed.",
+        "Recompute against its baseline before relying on this verdict.",
+      ];
     }
-    return "ready";
+    const fresh = evaluationOf(candidate);
+    if (fresh) return fresh.reasons;
+    if (candidate.evaluation) return candidate.evaluation.reasons;
+    return [
+      "No saved baseline and candidate comparison yet. Fork the design, edit the fork, then recompute against its parent.",
+    ];
+  };
+
+  const questionOf = (candidate: Candidate): string | null =>
+    evaluationStale(candidate)
+      ? "Which field changed, and what does the engine say now?"
+      : evaluationOf(candidate)?.question ?? candidate.evaluation?.question ?? null;
+
+  const recompute = async (candidate: Candidate) => {
+    setBusy(true);
+    setError(null);
+    try {
+      await useBlueprint.getState().flushSave();
+      const state = useBlueprint.getState();
+      const baselineId = candidate.baselineBranchId ?? state.branchId;
+      const candidateId = candidate.proposedBranchId;
+      if (!baselineId || !candidateId) {
+        setError("Fork the design first: a status needs two saved revisions.");
+        return;
+      }
+      const [baseBranch, candBranch] = await Promise.all([
+        api.readBranch(baselineId),
+        api.readBranch(candidateId),
+      ]);
+      const baseGraph = fromGraphPayload(baseBranch.graph);
+      const candGraph = fromGraphPayload(candBranch.graph);
+      const cases = candidateCases(candidate.cases);
+      const units = cases[0] ?? state.requestedUnits;
+      const claims = (candidate.requiredClaimIds ?? []).map((id) => {
+        const node = state.nodes.find((candidateNode) => candidateNode.id === id);
+        return {
+          decisive: true,
+          reviewed: node?.data.review === "supported",
+          label: node?.data.title,
+        };
+      });
+      const requiredConditions = candidate.requiredConditions?.length
+        ? candidate.requiredConditions
+        : candidate.conditionId
+          ? [candidate.conditionId]
+          : [];
+      const evaluation = evaluateCandidate({
+        contract: {
+          metric: candidate.metric,
+          owner: candidate.owner,
+          stopRule: candidate.stopIf,
+          sampleAccess: candidate.sampleAccess,
+          requiredConditions,
+          // The measured pool is the one the candidate's own step draws on.
+          pool: candidate.poolId ?? bindingPoolOf(baseGraph.nodes, baseGraph.edges, units),
+        },
+        baseline: sideOf({
+          name: baseBranch.name,
+          nodes: baseGraph.nodes,
+          edges: baseGraph.edges,
+          requestedUnits: units,
+        }),
+        candidate: sideOf({
+          name: candBranch.name,
+          nodes: candGraph.nodes,
+          edges: candGraph.edges,
+          requestedUnits: units,
+        }),
+        cases,
+        claims,
+        baselineRev: baseBranch.rev,
+        candidateRev: candBranch.rev,
+      });
+      setEvaluations((current) => ({ ...current, [candidate.id]: evaluation }));
+      const economicsNow = state.nodes.find((node) => node.data.family === "economics");
+      if (economicsNow) {
+        const list = economicsNow.data.candidates ?? [];
+        updateNodeData(economicsNow.id, {
+          candidates: list.map((item) =>
+            item.id === candidate.id
+              ? {
+                  ...item,
+                  baselineRev: baseBranch.rev,
+                  candidateRev: candBranch.rev,
+                  evaluation: {
+                    ...evaluation,
+                    computedAt: new Date().toISOString(),
+                    baselineRev: baseBranch.rev,
+                    candidateRev: candBranch.rev,
+                  },
+                }
+              : item,
+          ),
+        });
+      }
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The comparison did not recompute.");
+    } finally {
+      setBusy(false);
+    }
   };
 
   const sorted = [...candidates].sort((left, right) => {
@@ -135,13 +291,14 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
       discriminatingTest: discriminating,
       burdenOwner: burdenOwner.trim(),
       newBurden: newBurden.trim(),
-      evidenceClaimIds: [],
+      requiredClaimIds: claimIds,
       cases: {
         low: caseLow.trim() || null,
         base: caseBase.trim() || null,
         high: caseHigh.trim() || null,
       },
       requiredConditions: condition === "none" ? [] : [condition],
+      poolId: poolId || null,
       nodeId: nodeId || processNodes[0]?.id || null,
       baselineBranchId: baseline?.id ?? null,
       caseUnit,
@@ -160,6 +317,7 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
     setPayer("");
     setBurdenOwner("");
     setNewBurden("");
+    setClaimIds([]);
     setDiscriminating(true);
   };
 
@@ -245,15 +403,34 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
                 <select id="opp-metric" value={metric} onChange={(event) => setMetric(event.target.value as Candidate["metric"])}>
                   <option value="weekly_contribution_delta">weekly contribution delta</option>
                   <option value="review_minutes_released">review minutes released</option>
+                  <option value="throughput">completed units per week</option>
+                </select>
+              </label>
+              <label className="mini-field" htmlFor="opp-pool">
+                <span>Measured pool</span>
+                <select id="opp-pool" value={poolId} onChange={(event) => setPoolId(event.target.value)}>
+                  <option value="">binding pool (auto)</option>
+                  {nodes
+                    .filter((node) => node.data.family === "constraint")
+                    .map((node) => (
+                      <option key={node.id} value={node.data.resourceId ?? node.id}>
+                        {node.data.resourceId ?? node.id}
+                      </option>
+                    ))}
                 </select>
               </label>
               <label className="mini-field" htmlFor="opp-condition">
                 <span>Required condition</span>
                 <select id="opp-condition" value={condition} onChange={(event) => setCondition(event.target.value)}>
                   <option value="none">none</option>
-                  <option value="authorized_reviewer">authorized reviewer</option>
-                  <option value="proof_approved">proof approval</option>
-                  <option value="delivery_window">buyer deadline</option>
+                  {/* The conditions are the gates this case actually declares.
+                      A hard-coded list named the shelf seed's gates on every
+                      case, so an AP release gate could not be required at all. */}
+                  {conditionIds.map((id) => (
+                    <option key={id} value={id}>
+                      {id.replace(/_/g, " ")}
+                    </option>
+                  ))}
                 </select>
               </label>
             </div>
@@ -277,6 +454,31 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
                 <input id="opp-burden" type="text" value={newBurden} onChange={(event) => setNewBurden(event.target.value)} />
               </label>
             </div>
+            {/* Handbook 6.5: a Ready verdict reads the review state of the
+                decisive claims, so the reviewer has to be able to name them. */}
+            <fieldset className="mini-field" id="opp-claims">
+              <legend>Decisive claims</legend>
+              {evidenceNodes.length === 0 && <p className="small muted">No evidence card yet.</p>}
+              {evidenceNodes.map((node) => (
+                <label className="row" key={node.id} htmlFor={`opp-claim-${node.id}`}>
+                  <input
+                    id={`opp-claim-${node.id}`}
+                    type="checkbox"
+                    checked={claimIds.includes(node.id)}
+                    onChange={(event) =>
+                      setClaimIds((current) =>
+                        event.target.checked
+                          ? [...current, node.id]
+                          : current.filter((value) => value !== node.id),
+                      )
+                    }
+                  />
+                  <span className="small">
+                    {node.data.title} · {node.data.review ?? "assumed"}
+                  </span>
+                </label>
+              ))}
+            </fieldset>
             <label className="row" htmlFor="opp-discriminating">
               <input
                 id="opp-discriminating"
@@ -446,6 +648,34 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
                       Cases ({candidate.caseUnit || "unit"}): {candidate.cases?.low ?? "?"} /{" "}
                       {candidate.cases?.base ?? "?"} / {candidate.cases?.high ?? "?"}
                     </p>
+                    {reasonsOf(candidate).map((reason) => (
+                      <p key={reason} className="small">
+                        {reason}
+                      </p>
+                    ))}
+                    {questionOf(candidate) && (
+                      <p className="small muted" data-question={candidate.id}>
+                        Next question: {questionOf(candidate)}
+                      </p>
+                    )}
+                    {(evaluationOf(candidate) ?? candidate.evaluation)?.rows.length ? (
+                      <p className="small muted" data-rows={candidate.id}>
+                        {((evaluationOf(candidate) ?? candidate.evaluation)?.rows ?? [])
+                          .map(
+                            (row) =>
+                              `${row.units}: ${row.baseline ?? "?"} → ${row.candidate ?? "?"} (${
+                                row.delta === null ? "?" : row.delta > 0 ? `+${row.delta}` : row.delta
+                              })`,
+                          )
+                          .join(" · ")}
+                      </p>
+                    ) : null}
+                    {candidate.baselineRev !== undefined && candidate.baselineRev !== null && (
+                      <p className="small muted">
+                        Revisions compared: baseline {candidate.baselineRev} → candidate{" "}
+                        {candidate.candidateRev ?? "?"}
+                      </p>
+                    )}
                     <div className="row">
                       <button
                         id={`fork-opp-${candidate.id}`}
@@ -455,6 +685,15 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
                         onClick={() => void fork(candidate)}
                       >
                         Fork this design
+                      </button>
+                      <button
+                        id={`recompute-${candidate.id}`}
+                        type="button"
+                        className="button button--quiet"
+                        disabled={busy || !candidate.proposedBranchId}
+                        onClick={() => void recompute(candidate)}
+                      >
+                        Recompute against its baseline
                       </button>
                       <button
                         id={`remove-opp-${candidate.id}`}
@@ -470,9 +709,15 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
               })}
               {sorted.length === 0 && <li className="hint">No candidates yet.</li>}
             </ul>
+            {error && (
+              <p id="opportunity-error" role="alert" className="error-text">
+                {error}
+              </p>
+            )}
             <p className="hint">
-              A failed condition parks a candidate; an unavailable sample keeps it in check-first.
-              This order authorizes a test, never a live offer.
+              A status is recomputed from two saved revisions and the review state of the decisive
+              claims. Typed estimates stay an input to “check first”; this order authorizes a test,
+              never a live offer.
             </p>
           </>
         )}

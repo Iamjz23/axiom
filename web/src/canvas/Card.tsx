@@ -1,6 +1,6 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { BoardNode, CardData, Family, Lens } from "../domain/types";
-import { formatMoney, formatMinutes } from "../domain/format";
+import { branchCurrency, formatMoney, formatMinutes, pluralUnit, unitNoun } from "../domain/format";
 import { useBlueprint } from "../state/blueprint";
 
 const FAMILY_LABEL: Record<Family, string> = {
@@ -12,25 +12,41 @@ const FAMILY_LABEL: Record<Family, string> = {
   action: "Action",
 };
 
-function metrics(data: CardData): string[] {
+function metrics(data: CardData, currency: "CAD" | "USD"): string[] {
   switch (data.family) {
     case "demand": {
-      const units = data.requestedUnits ?? 0;
+      const units = data.requestedUnits;
+      const unit = unitNoun(data.unitLabel);
       return [
-        `${units} order${units === 1 ? "" : "s"} / week`,
-        `${formatMoney(data.unitPriceCents, data.currency ?? "CAD")} per order`,
+        typeof units === "number"
+          ? `${units} ${pluralUnit(unit)} / week`
+          : "requested volume unknown",
+        `${formatMoney(data.unitPriceCents, currency)} per ${unit}`,
       ];
     }
     case "process":
       return [
-        `${formatMinutes((data.activeSeconds ?? 0) * 10_000)} min active`,
+        typeof data.activeSeconds === "number"
+          ? `${formatMinutes(data.activeSeconds * 10_000)} min active`
+          : "active time unknown",
         data.batchSize && data.batchSize > 1 ? `batch of ${data.batchSize}` : "one per run",
-        `${formatMoney(data.unitCents, "CAD")} materials`,
-      ];
+        `${formatMoney(data.unitCents, currency)} materials`,
+        typeof data.setupCents === "number" && data.setupCents > 0
+          ? `${formatMoney(data.setupCents, currency)} / batch setup`
+          : "",
+      ].filter(Boolean);
     case "constraint":
-      return [`${formatMinutes((data.availableSeconds ?? 0) * 10_000)} min available`];
+      return [
+        typeof data.availableSeconds === "number"
+          ? `${formatMinutes(data.availableSeconds * 10_000)} min available`
+          : "capacity unknown",
+      ];
     case "economics":
-      return [`fixed ${formatMoney(data.fixedWeeklyCents, data.currency ?? "CAD")} / week`];
+      return [
+        data.fixedWeeklyCents === null || data.fixedWeeklyCents === undefined
+          ? "fixed cost unknown"
+          : `fixed ${formatMoney(data.fixedWeeklyCents, currency)} / week`,
+      ];
     case "evidence":
       return [data.quote ? `“${data.quote}”` : "No quote attached"];
     case "action":
@@ -66,7 +82,9 @@ function lensLine(data: CardData, lens: Lens): string {
     return `${data.tag ?? "untagged"} · earns ${data.artifactOut || "the output"}`;
   }
   if (data.family === "constraint") {
-    return `${formatMinutes((data.availableSeconds ?? 0) * 10_000)} minutes available`;
+    return typeof data.availableSeconds === "number"
+      ? `${formatMinutes(data.availableSeconds * 10_000)} minutes available`
+      : "capacity unknown";
   }
   if (data.family === "economics") return `Payer perspective: ${data.perspective ?? "shop"}`;
   if (data.family === "evidence") return `Claim status: ${data.review ?? "assumed"}`;
@@ -78,6 +96,9 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   const review = data.review ?? "assumed";
   const lens = useBlueprint((state) => state.lens);
   const select = useBlueprint((state) => state.select);
+  // The branch contract owns the currency on the canvas too. The selector
+  // returns a primitive, so a card re-renders only when the currency changes.
+  const currency = useBlueprint((state) => branchCurrency(state.nodes));
   return (
     <article
       className={`card card--${family}${selected ? " is-selected" : ""}`}
@@ -157,7 +178,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       {data.subtitle && <p className="card__subtitle">{data.subtitle}</p>}
       <p className="card__lens">{lensLine(data, lens)}</p>
       <dl className="card__metrics">
-        {metrics(data).map((line) => (
+        {metrics(data, currency).map((line) => (
           <div key={line} className="card__metric">
             {line}
           </div>

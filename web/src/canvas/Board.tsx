@@ -73,7 +73,7 @@ export function Board() {
   );
 
   return (
-    <div className="board" id="board">
+    <div className="board" id="board" tabIndex={-1} aria-label="Blueprint canvas">
       <ReactFlow
         nodes={drawnNodes}
         edges={drawnEdges}
@@ -85,6 +85,13 @@ export function Board() {
         onConnect={onConnect}
         nodesConnectable
         deleteKeyCode={null}
+        zoomOnScroll={false}
+        preventScrolling={false}
+        onInit={(instance) => {
+          // React Flow measures node boxes after the first paint; fit once more
+          // so the widest card is not clipped under the inspector.
+          window.requestAnimationFrame(() => instance.fitView({ padding: 0.18 }));
+        }}
         connectionLineStyle={{ stroke: "#454a45", strokeWidth: 1.6 }}
         fitView
         fitViewOptions={{ padding: 0.18 }}

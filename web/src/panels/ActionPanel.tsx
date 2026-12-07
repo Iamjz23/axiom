@@ -1,81 +1,96 @@
 import { useRef, useState } from "react";
 import { api, type ActionResult } from "../api/client";
+import type { DraftCitation, DraftPayload, DraftStep } from "../domain/hydrate";
 import {
-  hydrateDraft,
-  type DraftCitation,
-  type DraftPayload,
-  type DraftStep,
-} from "../domain/hydrate";
+  prepareChallenge,
+  prepareDeconstruct,
+  prepareRewire,
+  type GraphSnapshot,
+  type RewirePayload,
+} from "../domain/prepareCandidate";
+import { toGraphPayload } from "../domain/snapshot";
+import type { BoardNode } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
-
-type RewireEdit = {
-  op: string;
-  target_id: string;
-  seconds?: number;
-  title?: string;
-  resource_id?: string | null;
-  batch_size?: number;
-  unit_cents?: number;
-  actor?: string;
-};
-type RewirePayload = {
-  name: string;
-  edits: RewireEdit[];
-  assumption: string;
-  new_burden: string;
-  risk: string;
-  falsifier: string;
-};
 
 const LENS_MODE = { business: "business", role: "career", workflow: "workflow" } as const;
 
+type Tab = "deconstruct" | "challenge" | "rewire";
+
 /**
- * T14/T15: every preview has an origin, a revision and a warning list. Accept
- * is the only path to a saved change, and it always creates a child branch.
+ * T14/T15: every preview has an origin, a revision and a warning list.
+ *
+ * The preview is frozen: the graph and the parent revision are captured when it
+ * is produced, the complete candidate is built from that frozen graph, and one
+ * transactional fork at that revision either accepts all of it or nothing.
  */
 export function ActionPanel({ onClose }: { onClose: () => void }) {
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const branchId = useBlueprint((state) => state.branchId);
   const sources = useBlueprint((state) => state.sources);
-  const forkCurrent = useBlueprint((state) => state.forkCurrent);
+  const nodes = useBlueprint((state) => state.nodes);
   const lens = useBlueprint((state) => state.lens);
-  const updateNodeData = useBlueprint((state) => state.updateNodeData);
-  const insertStepAfter = useBlueprint((state) => state.insertStepAfter);
-  const addQuestionCard = useBlueprint((state) => state.addQuestionCard);
-  const [rewireOption, setRewireOption] = useState<"default" | "incumbent_responds" | "borrow_mechanism">("default");
+  const forkPrepared = useBlueprint((state) => state.forkPrepared);
 
-  const [tab, setTab] = useState<"deconstruct" | "challenge" | "rewire">("deconstruct");
+  const [rewireOption, setRewireOption] = useState<"default" | "incumbent_responds" | "borrow_mechanism">("default");
+  const [tab, setTab] = useState<Tab>("deconstruct");
   const [topic, setTopic] = useState("");
   const [result, setResult] = useState<ActionResult | null>(null);
+  const [frozen, setFrozen] = useState<GraphSnapshot | null>(null);
+  const [retain, setRetain] = useState<Record<string, string>>({});
   const [accepted, setAccepted] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [contextId, setContextId] = useState("");
   const [contextText, setContextText] = useState<string | null>(null);
   const [includeContext, setIncludeContext] = useState(false);
+  const [spanNodeId, setSpanNodeId] = useState("");
   const abortRef = useRef<AbortController | null>(null);
 
+  // A bookmark is an evidence card with a stored offset pair. It is the only
+  // precise way to send a later clause: the opening characters are a fallback,
+  // never the default.
+  const bookmarks = (frozen?.nodes ?? nodes).filter(
+    (node) =>
+      node.data.family === "evidence" &&
+      Boolean(node.data.sourceId) &&
+      typeof node.data.sourceStart === "number" &&
+      typeof node.data.sourceEnd === "number",
+  );
+  const bookmark = bookmarks.find((node) => node.id === spanNodeId) ?? null;
   const contextQuote = contextText ? Array.from(contextText).slice(0, 200).join("") : "";
-  const contextSpans =
+  const fallbackSpan =
     includeContext && contextId && contextQuote.length >= 8
       ? [{ source_id: contextId, start: 0, end: Array.from(contextQuote).length }]
       : [];
+  const contextSpans =
+    bookmark && bookmark.data.sourceId
+      ? [
+          {
+            source_id: bookmark.data.sourceId,
+            start: bookmark.data.sourceStart as number,
+            end: bookmark.data.sourceEnd as number,
+          },
+        ]
+      : fallbackSpan;
   const shareableSources = sources.filter((source) => source.share_scope === "shareable");
+  const sourceOf = (id: string | undefined) => sources.find((source) => source.id === id) ?? null;
 
-  const previewIsStale = (): boolean => {
+  /** The one staleness test: branch, captured revision, and the captured graph. */
+  const staleReason = (): string | null => {
     const current = useBlueprint.getState();
-    if (!result) return true;
+    if (!result || !frozen) return "Run the preview first.";
     if (result.branch_id !== current.branchId) {
-      setError("This preview belongs to another branch. Run it again on this branch.");
-      return true;
+      return "This preview belongs to another branch. Run it again on this branch.";
     }
     if (result.base_rev !== current.rev) {
-      setError(
-        `This preview was captured at revision ${result.base_rev}; the branch is now at ${current.rev}. Run the preview again.`,
-      );
-      return true;
+      return `This preview was captured at revision ${result.base_rev}; the branch is now at ${current.rev}. Run the preview again.`;
     }
-    return false;
+    const now = JSON.stringify(toGraphPayload(current.nodes, current.edges));
+    const then = JSON.stringify(toGraphPayload(frozen.nodes, frozen.edges));
+    if (now !== then) {
+      return "The graph changed after this preview was captured. Run the preview again before accepting.";
+    }
+    return null;
   };
 
   const chooseContext = async (id: string) => {
@@ -100,7 +115,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
   };
 
   const run = async (
-    action: "deconstruct" | "challenge" | "rewire",
+    action: Tab,
     args: Record<string, unknown>,
     targetId: string | null = null,
   ) => {
@@ -111,7 +126,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
     const controller = new AbortController();
     abortRef.current = controller;
     try {
-      await useBlueprint.getState().saveNow();
+      await useBlueprint.getState().flushSave();
       const state = useBlueprint.getState();
       const response = await api.runAction(
         action,
@@ -127,6 +142,13 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
         controller.signal,
       );
       setResult(response);
+      setFrozen({
+        nodes: state.nodes.map((node) => ({ ...node, data: { ...node.data } })),
+        edges: state.edges.map((edge) => ({ ...edge })),
+        requestedUnits: state.requestedUnits,
+        nextNodeNumber: state.nextNodeNumber,
+      });
+      setRetain({});
     } catch (problem) {
       if (controller.signal.aborted) {
         setError("Preview cancelled. No branch change was applied; the server request may still settle.");
@@ -140,8 +162,98 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
   };
 
   const payload = result?.payload as Record<string, unknown> | undefined;
+  const draftSteps = (payload?.steps as DraftStep[] | undefined) ?? [];
+  const processNodes: BoardNode[] = (frozen?.nodes ?? []).filter(
+    (node) => node.data.family === "process",
+  );
 
-  const describeEdit = (edit: RewireEdit): string => {
+  /**
+   * The default mapping is a title match, and the operator sees it and can
+   * change it: a same-titled card is evidence of the same operation, while the
+   * same array position proved nothing. New operations always start from null.
+   */
+  const retainedFor = (step: DraftStep): string => {
+    if (retain[step.key] !== undefined) return retain[step.key];
+    const normal = (value: string) => value.trim().toLowerCase();
+    const used = new Set(Object.values(retain).filter(Boolean));
+    const byId = step.retain_id
+      ? processNodes.find((node) => node.id === step.retain_id && !used.has(node.id))
+      : undefined;
+    if (byId) return byId.id;
+    const byTitle = processNodes.find(
+      (node) => !used.has(node.id) && normal(node.data.title) === normal(step.title),
+    );
+    return byTitle?.id ?? "";
+  };
+
+  const accept = async (
+    build: () => ReturnType<typeof prepareDeconstruct>,
+    name: string,
+    format: (child: string, summary: string) => string,
+  ) => {
+    const reason = staleReason();
+    if (reason || !result) {
+      setError(reason ?? "Run the preview first.");
+      return;
+    }
+    const prepared = build();
+    setBusy(true);
+    try {
+      const child = await forkPrepared({
+        name,
+        baseRev: result.base_rev,
+        nodes: prepared.nodes,
+        edges: prepared.edges,
+      });
+      if (!child) {
+        setError(
+          "The fork was rejected and no child branch was created. Nothing was applied; reload and run the preview again.",
+        );
+        return;
+      }
+      setAccepted(format(child, prepared.summary));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const acceptDeconstruct = async () =>
+    accept(
+      () =>
+        prepareDeconstruct(frozen as GraphSnapshot, payload as DraftPayload, {
+          retain: Object.fromEntries(
+            draftSteps
+              .map((step) => [step.key, retainedFor(step)] as const)
+              .filter(([, id]) => Boolean(id)),
+          ),
+          sourceTitles: Object.fromEntries(sources.map((source) => [source.id, source.title])),
+        }),
+      `Deconstruct: ${topic}`,
+      (child, summary) =>
+        `Accepted on child branch ${child}: ${summary}. One transaction wrote the whole candidate at the captured revision.`,
+    );
+
+  const keepQuestion = async () =>
+    accept(
+      () =>
+        prepareChallenge(frozen as GraphSnapshot, {
+          target_id: payload?.target_id,
+          question: payload?.question,
+        }),
+      "Challenge: keep question",
+      (child, summary) =>
+        `Kept question on child branch ${child}: ${summary}. One transaction wrote the whole candidate at the captured revision.`,
+    );
+
+  const applyRewire = async () =>
+    accept(
+      () => prepareRewire(frozen as GraphSnapshot, payload as unknown as RewirePayload),
+      `Re-Wire: ${String(payload?.name ?? "preset")}`,
+      (child, summary) =>
+        `Applied ${summary} on child branch ${child}. One transaction wrote the whole candidate at the captured revision.`,
+    );
+
+  const describeEdit = (edit: RewirePayload["edits"][number]): string => {
     if (edit.op === "insert_step") {
       return `${edit.target_id}: insert “${edit.title ?? "review step"}” (${edit.seconds ?? 60}s)`;
     }
@@ -154,70 +266,10 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
     return `${edit.target_id}: ${edit.op}`;
   };
 
-  const acceptDeconstruct = async () => {
-    if (!payload || previewIsStale()) return;
-    const child = await forkCurrent(`Deconstruct: ${topic}`);
-    if (!child) return;
-    const state = useBlueprint.getState();
-    const sourceTitles = Object.fromEntries(
-      sources.map((source) => [source.id, source.title]),
-    );
-    const hydration = hydrateDraft(
-      state.nodes,
-      state.edges,
-      payload as DraftPayload,
-      { nextNodeNumber: state.nextNodeNumber, sourceTitles },
-    );
-    state.applyHydration(hydration);
-    setAccepted(
-      `Accepted on child branch ${child}: ${hydration.addedSteps} new step(s), ` +
-        `${hydration.addedEvidence} sourced excerpt(s).`,
-    );
-  };
-
-  const keepQuestion = async () => {
-    if (!payload || previewIsStale()) return;
-    const child = await forkCurrent("Challenge: keep question");
-    if (!child) return;
-    const target = String(payload.target_id ?? "");
-    const created = target ? addQuestionCard(target, String(payload.question ?? "")) : null;
-    setAccepted(
-      created
-        ? `Kept question ${created} on child branch ${child}, wired to ${target}.`
-        : `Question kept on child branch ${child}.`,
-    );
-  };
-
-  const applyRewire = async () => {
-    if (!payload || previewIsStale()) return;
-    const edits = (payload.edits as RewirePayload["edits"]) ?? [];
-    const child = await forkCurrent(`Re-Wire: ${String(payload.name ?? "preset")}`);
-    if (!child) return;
-    for (const edit of edits) {
-      if (edit.op === "set_active_seconds") {
-        updateNodeData(edit.target_id, { activeSeconds: edit.seconds ?? 0 });
-      } else if (edit.op === "insert_step") {
-        insertStepAfter(
-          edit.target_id,
-          edit.title ?? "Review step",
-          edit.seconds ?? 60,
-          edit.resource_id ?? null,
-        );
-      } else if (edit.op === "set_batch_size") {
-        updateNodeData(edit.target_id, { batchSize: edit.batch_size ?? 1 });
-      } else if (edit.op === "set_unit_cents") {
-        updateNodeData(edit.target_id, { unitCents: edit.unit_cents ?? 0 });
-      } else if (edit.op === "set_actor") {
-        updateNodeData(edit.target_id, { actor: edit.actor ?? "unknown" });
-      }
-    }
-    setAccepted(`Applied ${edits.length} edit(s) on child branch ${child}.`);
-  };
-
   return (
     <div className="drawer" role="dialog" aria-modal="true" aria-label="Action preview" id="action-panel">
       <header className="drawer__head">
-        <h2>Preview</h2>
+        <h2>AI actions</h2>
         {result && <span id="action-origin" className={`chip chip--${result.origin === "template" ? "offline" : "fixture"}`}>{result.origin}</span>}
         <button type="button" className="quiet small" onClick={onClose}>
           Close
@@ -237,8 +289,43 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="action-context">
+          <label className="mini-field" htmlFor="action-span">
+            <span>Bookmarked passage (a stored span, not the opening characters)</span>
+            <select
+              id="action-span"
+              value={spanNodeId}
+              onChange={(event) => setSpanNodeId(event.target.value)}
+            >
+              <option value="">none</option>
+              {bookmarks.map((node) => (
+                <option key={node.id} value={node.id}>
+                  {node.data.title} · [{node.data.sourceStart}–{node.data.sourceEnd}]
+                  {node.data.sourceSha256 ? ` · v${node.data.sourceSha256.slice(0, 8)}` : ""}
+                </option>
+              ))}
+            </select>
+          </label>
+          {bookmark && (
+            <div id="action-span-detail" className="context-detail">
+              <p className="small muted">
+                Source: {sourceOf(bookmark.data.sourceId)?.title ?? bookmark.data.sourceTitle ?? "unknown"} ·{" "}
+                offsets {bookmark.data.sourceStart}–{bookmark.data.sourceEnd} ·{" "}
+                sha256 {(bookmark.data.sourceSha256 ?? sourceOf(bookmark.data.sourceId)?.sha256 ?? "").slice(0, 12)}
+              </p>
+              <pre className="context-preview">{bookmark.data.quote}</pre>
+              <p className="small muted">
+                Surrounding text: {bookmark.data.quoteContext ?? "not captured when this span was bound"}
+              </p>
+            </div>
+          )}
+          {bookmarks.length === 0 && (
+            <p className="hint" id="no-bookmark">
+              No bookmarked span yet. Open Sources, select the exact clause, and attach it as a
+              claim; the request will then carry that passage instead of the file&apos;s opening.
+            </p>
+          )}
           <label className="mini-field" htmlFor="action-source">
-            <span>Source context</span>
+            <span>Source context (fallback: opening 200 characters)</span>
             <select id="action-source" value={contextId} onChange={(event) => void chooseContext(event.target.value)}>
               <option value="">none</option>
               {shareableSources.map((source) => (
@@ -260,9 +347,12 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
                   id="include-context"
                   type="checkbox"
                   checked={includeContext}
+                  disabled={Boolean(bookmark)}
                   onChange={(event) => setIncludeContext(event.target.checked)}
                 />
-                <span className="small">Send this exact excerpt with the request</span>
+                <span className="small">
+                  Send the opening 200 characters instead (not a bookmarked clause)
+                </span>
               </label>
               <pre id="action-context-preview" className="context-preview">
                 {contextQuote}
@@ -286,11 +376,35 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
                 <p><strong>Payer:</strong> {String(payload.payer)}</p>
                 <p><strong>Outcome:</strong> {String(payload.outcome)}</p>
                 <ol id="deconstruct-steps">
-                  {((payload.steps as DraftStep[]) ?? []).map((step) => (
-                    <li key={step.key}>
-                      {step.title} · {step.actor} · {step.tag} · <span className="hint">synthetic</span>
-                    </li>
-                  ))}
+                  {draftSteps.map((step) => {
+                    const kept = retainedFor(step);
+                    return (
+                      <li key={step.key}>
+                        {step.title} · {step.actor} · {step.tag} ·{" "}
+                        <span className="hint">{kept ? "edits an existing card" : "synthetic"}</span>
+                        <label className="mini-field" htmlFor={`retain-${step.key}`}>
+                          <span>Card</span>
+                          <select
+                            id={`retain-${step.key}`}
+                            value={kept}
+                            onChange={(event) =>
+                              setRetain((current) => ({ ...current, [step.key]: event.target.value }))
+                            }
+                          >
+                            <option value="">new card (numbers unknown)</option>
+                            {processNodes.map((node) => (
+                              <option key={node.id} value={node.id}>
+                                keep {node.data.title}
+                                {node.data.activeSeconds === null || node.data.activeSeconds === undefined
+                                  ? " (time unknown)"
+                                  : ` (${Math.round((node.data.activeSeconds ?? 0) / 60)} min)`}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                      </li>
+                    );
+                  })}
                 </ol>
                 {((payload.citations as DraftCitation[]) ?? []).length > 0 && (
                   <div id="deconstruct-sources">
@@ -307,7 +421,11 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
                   </div>
                 )}
                 <p><strong>Open question:</strong> {String(payload.open_question)}</p>
-                <button id="accept-deconstruct" type="button" className="button" onClick={() => void acceptDeconstruct()}>
+                <p className="hint">
+                  A kept card is the same operation with its own numbers; a new card starts with
+                  unknowns. Nothing is carried over because two cards sit in the same position.
+                </p>
+                <button id="accept-deconstruct" type="button" className="button" disabled={busy} onClick={() => void acceptDeconstruct()}>
                   Accept as child branch
                 </button>
               </div>
@@ -327,7 +445,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
                 <p><strong>Prediction:</strong> {String(payload.prediction)}</p>
                 <p id="challenge-question"><strong>Question:</strong> {String(payload.question)}</p>
                 <p><strong>If ignored:</strong> {String(payload.failure_if_ignored)}</p>
-                <button id="accept-challenge" type="button" className="button" onClick={() => void keepQuestion()}>
+                <button id="accept-challenge" type="button" className="button" disabled={busy} onClick={() => void keepQuestion()}>
                   Keep question
                 </button>
               </div>
@@ -362,7 +480,7 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
                 <p><strong>New burden:</strong> {String(payload.new_burden)}</p>
                 <p><strong>Risk:</strong> {String(payload.risk)}</p>
                 <p><strong>Falsifier:</strong> {String(payload.falsifier)}</p>
-                <button id="apply-rewire-action" type="button" className="button" onClick={() => void applyRewire()}>
+                <button id="apply-rewire-action" type="button" className="button" disabled={busy} onClick={() => void applyRewire()}>
                   Apply as child branch
                 </button>
               </div>
@@ -396,8 +514,9 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
           </p>
         )}
         <p className="hint">
-          A preview is never a saved change. Accept and Apply always fork; the branch revision in the
-          request is checked before the provider is reached.
+          A preview is never a saved change. The parent revision and the graph are frozen when the
+          preview is produced; Accept sends one complete candidate to the transactional fork, and a
+          rejected fork leaves no child behind.
         </p>
       </section>
     </div>

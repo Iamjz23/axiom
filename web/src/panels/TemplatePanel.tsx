@@ -90,8 +90,8 @@ export function TemplatePanel({
 
   return (
     <div className="drawer" role="dialog" aria-modal="true" aria-label="Local action templates" id="template-panel">      <header className="drawer__head">
-        <h2>Actions</h2>
-        <span className="chip chip--fixture">Template</span>
+        <h2>Templates</h2>
+        <span className="chip chip--fixture">Local</span>
         <button type="button" className="quiet small" onClick={onClose}>
           Close
         </button>
@@ -168,8 +168,10 @@ export function TemplatePanel({
           </button>
         )}
         <p className="hint">
-          The local template labels its origin. It never writes a saved change without an explicit
-          Apply, and Apply always creates a child.
+          This is the local five-action hub: every preview is a template, not a model call. The
+          separate <strong>AI actions</strong> drawer runs the three provider-backed routes; Drill
+          and Battle Card stay in their own views. A template never writes a saved change without
+          an explicit Apply, and Apply always creates a child.
         </p>
       </section>
     </div>
