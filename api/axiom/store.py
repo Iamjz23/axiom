@@ -922,3 +922,127 @@ def backup(db: Database, destination: str | Path) -> Path:
     from .db import backup_database
 
     return backup_database(db.path, destination)
+
+STAGING_LIMIT_BYTES = 64 * 1024 * 1024
+
+
+def _staging_dir(db: Database) -> Path:
+    directory = db.path.parent / "staging"
+    directory.mkdir(parents=True, exist_ok=True)
+    return directory
+
+
+def stage_import(
+    db: Database,
+    blueprint_id: str,
+    *,
+    source,
+    limit: int = STAGING_LIMIT_BYTES,
+) -> dict:
+    """Stream a request body to a bounded file, one import id at a time.
+
+    The bytes and the digest are recorded before anything parses them, so a later
+    preview and commit can prove they read the same file. An over-limit upload is
+    refused and its partial file removed: a cancelled or failed import must leave
+    no staging behind.
+    """
+    staging_id = _new("imp")
+    target = _staging_dir(db) / f"{staging_id}.csv"
+    digest = hashlib.sha256()
+    written = 0
+    try:
+        with open(target, "wb") as handle:
+            while True:
+                chunk = source.read(1024 * 1024)
+                if not chunk:
+                    break
+                written += len(chunk)
+                if written > limit:
+                    raise ApiProblem(
+                        413,
+                        "import_too_large",
+                        f"Keep one import under {limit // (1024 * 1024)} MB; "
+                        "split the extract or raise the limit deliberately.",
+                    )
+                digest.update(chunk)
+                handle.write(chunk)
+    except BaseException:
+        target.unlink(missing_ok=True)
+        raise
+    if written == 0:
+        target.unlink(missing_ok=True)
+        raise ApiProblem(422, "empty_import", "That import carried no bytes.")
+    with db.write() as connection:
+        blueprint = connection.execute(
+            "SELECT id FROM blueprints WHERE id=?", (blueprint_id,)
+        ).fetchone()
+        if blueprint is None:
+            target.unlink(missing_ok=True)
+            raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+        connection.execute(
+            """INSERT INTO import_staging(id,blueprint_id,path,bytes,sha256,state)
+               VALUES(?,?,?,?,?,'staged')""",
+            (staging_id, blueprint_id, str(target), written, digest.hexdigest()),
+        )
+        row = connection.execute(
+            "SELECT * FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()
+    return _staged(row)
+
+
+def _staged(row) -> dict:
+    return {
+        "id": row["id"],
+        "blueprint_id": row["blueprint_id"],
+        "bytes": row["bytes"],
+        "sha256": row["sha256"],
+        "state": row["state"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+def get_staged_import(db: Database, staging_id: str) -> dict:
+    with db.connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()
+    if row is None:
+        raise ApiProblem(404, "not_found", "That staged import does not exist.")
+    return _staged(row)
+
+
+def read_staged_bytes(db: Database, staging_id: str) -> bytes:
+    with db.connection() as connection:
+        row = connection.execute(
+            "SELECT path, state FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()
+    if row is None:
+        raise ApiProblem(404, "not_found", "That staged import does not exist.")
+    if row["state"] == "cancelled":
+        raise ApiProblem(409, "cancelled", "That staged import was cancelled.")
+    path = Path(row["path"])
+    if not path.exists():
+        raise ApiProblem(410, "staging_missing", "The staged file is gone; stage it again.")
+    return path.read_bytes()
+
+
+def cancel_staged_import(db: Database, staging_id: str) -> dict:
+    """Remove the temporary file and mark the row cancelled; the branch is untouched."""
+    with db.write() as connection:
+        row = connection.execute(
+            "SELECT * FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()
+        if row is None:
+            raise ApiProblem(404, "not_found", "That staged import does not exist.")
+        if row["state"] == "committed":
+            raise ApiProblem(409, "already_committed", "A committed import cannot be cancelled.")
+        Path(row["path"]).unlink(missing_ok=True)
+        connection.execute(
+            "UPDATE import_staging SET state='cancelled', updated_at=? WHERE id=?",
+            (_now(), staging_id),
+        )
+        updated = connection.execute(
+            "SELECT * FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()
+    return _staged(updated)

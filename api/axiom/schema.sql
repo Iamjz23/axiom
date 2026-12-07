@@ -171,6 +171,21 @@ CREATE TABLE imports (
   FOREIGN KEY (blueprint_id, source_id) REFERENCES sources(blueprint_id, id)
 ) STRICT;
 
+-- A large import is streamed to a bounded staging file first: the row records
+-- the bytes and digest, and a cancel removes the file and leaves the branch alone.
+CREATE TABLE import_staging (
+  id TEXT PRIMARY KEY,
+  blueprint_id TEXT NOT NULL REFERENCES blueprints(id) ON DELETE CASCADE,
+  path TEXT NOT NULL,
+  bytes INTEGER NOT NULL CHECK (bytes >= 0),
+  sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^a-f0-9]*'),
+  state TEXT NOT NULL CHECK (state IN ('staged', 'previewed', 'committed', 'cancelled')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE INDEX import_staging_by_blueprint ON import_staging(blueprint_id, state);
+
 -- A published comparison is a frozen run: both revisions, the metric, the
 -- engine version, the computed output and the canonical inputs it was evaluated
 -- on. Capturing branch_id + rev alone cannot reproduce a graph that a later save
@@ -224,5 +239,5 @@ CREATE TABLE trials (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 
-PRAGMA user_version = 5;
+PRAGMA user_version = 6;
 COMMIT;

@@ -23,7 +23,7 @@ def test_health_reports_schema_and_engine_and_creates_the_database(tmp_path: Pat
     assert body == {
         "ok": True,
         "version": __version__,
-        "schema_version": 5,
+        "schema_version": 6,
         "engine_version": "serial-week/1",
         "mode": "fixture",
         "provider": "fixture",
@@ -150,3 +150,51 @@ def test_a_foreign_host_is_refused(tmp_path: Path) -> None:
     response = _create(client, {"host": "evil.example"})
     assert response.status_code == 403
     assert response.json()["code"] == "forbidden_host"
+
+def test_a_large_import_is_streamed_to_staging_and_cancelled(tmp_path: Path) -> None:
+    """Handbook section 4: stream through the service, track a bounded temporary
+    file and an import id, and let a cancellation remove the staging."""
+    client = make_client(tmp_path)
+    created = client.post(
+        "/api/blueprints", json={"title": "Import", "mode": "business", "graph": {"schema_version": 1, "nodes": [], "edges": []}}
+    ).json()
+    blueprint_id = created["blueprint"]["id"]
+    body = ("case_key,activity,seconds\n" + "\n".join(f"c{i},match,60" for i in range(2000))).encode()
+
+    staged = client.post(
+        f"/api/blueprints/{blueprint_id}/imports/stage",
+        content=body,
+        headers={"content-type": "text/csv"},
+    )
+    assert staged.status_code == 201, staged.text
+    receipt = staged.json()
+    assert receipt["bytes"] == len(body)
+    assert len(receipt["sha256"]) == 64
+    assert receipt["state"] == "staged"
+
+    # The file exists under the notebook's staging folder, and a cancel removes it.
+    staging_file = tmp_path / "data" / "staging" / f"{receipt['id']}.csv"
+    assert staging_file.exists()
+    cancelled = client.delete(f"/api/imports/staged/{receipt['id']}")
+    assert cancelled.status_code == 200
+    assert cancelled.json()["state"] == "cancelled"
+    assert not staging_file.exists()
+    # The branch was never touched.
+    branch = client.get(f"/api/branches/{created['branch_id']}").json()
+    assert branch["rev"] == 0
+
+
+def test_an_empty_or_unknown_staged_import_is_refused(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = client.post(
+        "/api/blueprints", json={"title": "Import", "mode": "business", "graph": {"schema_version": 1, "nodes": [], "edges": []}}
+    ).json()
+    blueprint_id = created["blueprint"]["id"]
+    empty = client.post(
+        f"/api/blueprints/{blueprint_id}/imports/stage",
+        content=b"",
+        headers={"content-type": "text/csv"},
+    )
+    assert empty.status_code == 422
+    assert client.get("/api/imports/staged/imp_missing").status_code == 404
+    assert client.delete("/api/imports/staged/imp_missing").status_code == 404

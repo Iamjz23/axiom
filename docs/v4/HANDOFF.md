@@ -96,6 +96,14 @@ through predictions and examples, active-case predictions (`domain/predict.ts`),
 currency resolved from the contract on every input surface. Regressions: `packs.test.ts`
 (11, including the handbook's AP fixture with both pool loads), `library.spec.ts` (2).
 
+## 4a · Streaming import staging — done (2026-12-07)
+
+Schema 6 adds `import_staging`; `POST /api/blueprints/{id}/imports/stage` streams the body into
+a bounded staging file (64 MB cap enforced while writing), `GET /api/imports/staged/{id}` returns
+the receipt, and `DELETE /api/imports/staged/{id}` removes the file and marks it cancelled without
+touching the branch. Regressions: `api/tests/test_routes.py` (2,000-row stream, cancel, empty,
+unknown). Next stage: preview and commit from the staged file, `case_events`, and the UI.
+
 ## 4 · Import preview and evidence review — done (CSV)
 
 `api/axiom/imports/` (mapping, CSV reader, idempotent batches), `panels/ImportReview.tsx`,

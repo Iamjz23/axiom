@@ -431,3 +431,31 @@ def list_drills(branch_id: str, request: Request) -> dict:
 @router.post("/branches/{branch_id}/drill-attempts", status_code=201)
 def add_drill(branch_id: str, payload: DrillIn, request: Request) -> dict:
     return store.add_drill_attempt(_db(request), branch_id, payload.model_dump())
+@router.post("/blueprints/{blueprint_id}/imports/stage", status_code=201)
+async def stage_import(blueprint_id: str, request: Request) -> dict:
+    """Stream the request body to a bounded staging file; nothing is parsed.
+
+    The body is spooled (small files stay in memory, large ones spill to a
+    temporary file) and then copied into the notebook's staging folder with a
+    hard cap. A cancel removes that file; the branch is never touched.
+    """
+    import tempfile
+
+    spool = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
+    try:
+        async for chunk in request.stream():
+            spool.write(chunk)
+        spool.seek(0)
+        return store.stage_import(_db(request), blueprint_id, source=spool)
+    finally:
+        spool.close()
+
+
+@router.get("/imports/staged/{staging_id}")
+def read_staged_import(staging_id: str, request: Request) -> dict:
+    return store.get_staged_import(_db(request), staging_id)
+
+
+@router.delete("/imports/staged/{staging_id}")
+def cancel_staged_import(staging_id: str, request: Request) -> dict:
+    return store.cancel_staged_import(_db(request), staging_id)
