@@ -22,7 +22,7 @@ recorded below as discarded, with its cost.
 | Layer | v2 today | v3 decision | Code carried |
 |---|---|---|---|
 | Backend | 79 modules, 32,739 lines, FastAPI + psycopg + 9 migrations | Rebuild as ~8 modules on FastAPI + stdlib `sqlite3` | None |
-| HTTP surface | 47 endpoints, auth, CSRF, SSE, worker | ~12 routes, no auth, no worker, one origin | None |
+| HTTP surface | 47 endpoints, auth, CSRF, SSE, worker | ~28 route operations (5 actions + 23 storage/read), no auth, no worker, one origin | None |
 | Storage | PostgreSQL, event log, snapshots, leases | One SQLite file, 6 tables from the handbook schema | Handbook schema verbatim |
 | Economics | Python `simulation/` (5,308 lines) + formula registry | One dependency-free ES module shared by slider, compare, drill and export | Handbook `simulate.mjs` verbatim |
 | Evidence | 4,575-line research package, lineage, retrieval, scopes | 30-line exact-quote helper + reviewer decision | Handbook `grounding.py` verbatim |
@@ -78,7 +78,7 @@ judgment: the failure notes in `docs/history/v2/` and the architectural rules in
 
 | Package | Lines | What it did | Why v3 does not carry it |
 |---|---:|---|---|
-| `api/` (15 files) | 2,885 | 47 routes, auth, CSRF, SSE event stream, app wiring | v3 has ~12 routes, no accounts, no stream |
+| `api/` (15 files) | 2,885 | 47 routes, auth, CSRF, SSE event stream, app wiring | v3 has ~28 route operations, no accounts, no stream (the original ~12 estimate was superseded by the gap-closure pass) |
 | `debate/` | 3,423 | Stakeholder personas, objections, bounded debate, revisions | Outside the five actions; no debate surface in v3 |
 | `domain/` | 336 | Command envelopes, canonical hashes, error taxonomy | Replaced by strict Pydantic models and plain HTTP errors |
 | `export/` | 963 | Lossless notebook archive/import | v3 exports are deterministic one-page documents, not archives |

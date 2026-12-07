@@ -1,4 +1,13 @@
-﻿# AXIOM v3 - status
+# AXIOM v3 - status
+
+> **Current release receipt:** `docs/v4/gate-receipt.json`, written by the gate itself
+> (`infra/ci/receipt.mjs`). It records the code commit, the working-input digest, the dirty
+> flag, every test count, the browser and build identity, the elapsed time and the latency
+> percentiles for the current run, plus the known omissions.
+>
+> **This table is the historical v3 record** and is preserved as written. The numbers below
+> belong to the 2026-12-05 v3 release and are not the current gate; `STATE.md` and
+> `docs/v4/PROGRESS.md` carry the current round.
 
 **Updated:** 2026-12-05 (phase 8 + EGM gap-closure pass)
 **Branch:** `v3` (v2 preserved at tag `v2-final`, commit `740c744`)

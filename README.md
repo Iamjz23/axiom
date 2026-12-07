@@ -8,6 +8,8 @@ comparison, the practice item and the export. The app works with fixtures and no
 
 **Spec:** `docs/v3/AXIOM-v3-Handbook.md` · **Map:** `docs/v3/MIGRATION_MAP.md` ·
 **Backlog:** `docs/v3/BACKLOG.md` · **State:** `docs/v3/STATUS.md`
+**Current round:** `docs/v4/HANDOFF.md` (the 2026-12-06 handbook sequence) ·
+`docs/v4/PROGRESS.md` · `STATE.md`
 
 ## Requirements
 
@@ -54,7 +56,12 @@ corepack pnpm typecheck
 corepack pnpm test
 corepack pnpm build
 bash infra/ci/verify.sh          # the authority: all of the above plus the journey + print
+                                 # and the release receipt below
 ```
+
+The gate writes `docs/v4/gate-receipt.json` (`infra/ci/receipt.mjs`): commit, working-input
+digest, dirty flag, every test count, browser and build identity, elapsed time, latency
+percentiles and the known omissions. A run without a complete receipt is not a release.
 
 The engine benchmark:
 
@@ -65,10 +72,27 @@ node web/tests/engine/bench.mjs
 ## Model access
 
 `FixtureProvider` is the default and the release contract: every action works with no key
-and no network. A hosted `GeminiProvider` is wired but only selected when
-`AXIOM_LIVE_MODEL=1` and `GEMINI_API_KEY` are set on the server; this repository has never
-exercised a hosted call. The UI labels the origin of every preview (`template`, `fixture`,
-`live`), and no preview mutates a branch without an explicit accept.
+and no network. Behind the same seam sit two hosted adapters — **OpenCode Go**
+(`OPENCODE_API_KEY`, OpenAI-compatible, default model `deepseek-v4.1-flash`) and Gemini
+(`GEMINI_API_KEY`). Either is selected only when `AXIOM_LIVE_MODEL=1` *and* its key is
+present, so a key alone never spends anything.
+
+```powershell
+$env:OPENCODE_API_KEY="<key>"; $env:AXIOM_LIVE_MODEL="1"
+uv run --project api python -m axiom smoke --check        # what would be used, sends nothing
+uv run --project api python -m axiom smoke                # one real call, measured
+```
+
+Default model `deepseek-v4.1-flash` at `reasoning_effort: max` (the deepest effort the model
+advertises), with a 32k output budget because reasoning tokens count against it. Measured on
+this machine: 12–59 s and $0.0013–$0.0060 per action. The ledger settles the gateway's own
+`list_cost` when it reports one.
+
+`GET /api/health` reports `"provider": "opencode:deepseek-v4.1-flash"` when live; the UI
+labels the origin of every preview (`template`, `fixture`, `live`), and no preview mutates a
+branch without an explicit accept. Setup, privacy and the limits of the spend ledger:
+[docs/v4/LIVE-PROVIDER.md](docs/v4/LIVE-PROVIDER.md). This repository has not run a hosted
+call: no key is present, and the gate unsets every provider variable.
 
 ## Backup and restore
 
@@ -80,19 +104,51 @@ Restore by stopping the app and copying the chosen file over `data/axiom.db` (or
 `AXIOM_DB` at it). Reopen the same branch, source span and drill result before replacing a
 working database.
 
+## The library, imports, runs and trials
+
+- **Cases** (`#open-library`) lists eight scenario packs by business problem. A pack is data
+  (`web/src/domain/packs/`), instantiates the ordinary editable graph, and carries its industry,
+  unit, release owner, metric, artifact, exception, rival, reversing observation and its
+  declared `limitations` into the workbench brief ("Case contract"). New packs are admitted
+  only through `validatePack` (which requires an ordinary case, a hold or exception, a losing
+  redesign and a stated limit) and the per-pack engine test.
+- **Import** (`#open-import`) previews a CSV: detected column types, per-case rollup, excluded and
+  quarantined rows with their line numbers. Accepting stores the file as one immutable source
+  version and one idempotent receipt; the branch is not touched.
+- **Compare** tests eligibility on unit of work, cohort, observation period, committed load,
+  quality floor, perspective, currency and deadline; when a term differs it shows both sides
+  and prints no delta. `Freeze` stores both revisions, the metric, the engine version, the
+  output **and both canonical graph snapshots, the contract, the case set, the evidence
+  manifest and an input fingerprint** (schema 5), so a later save cannot rewrite what was
+  compared.
+- **Shortlist** (`#open-opportunities`) ranks a candidate on the case's own metric —
+  contribution, review minutes or completed units. A verdict is bound to the revisions it was
+  computed from and goes stale when either moves; naming a decisive claim makes its review
+  state part of Ready.
+- **Trials** (`#open-trials`) declares a bounded field trial against a frozen run before the
+  outcome is known, then records an observation and a verdict.
+- **Usage** (`GET /api/usage`) reports the provider ledger for today: reserved, charged, remaining.
+
 ## Layout
 
 ```
 web/                     React + TypeScript + Vite + React Flow + Zustand
   src/engine/            the one economic engine (ES module, Node-testable)
-  src/domain/            graph projection, compare, mastery, opportunities, documents
+  src/domain/            projection, compare, mastery, documents, units, permissions,
+                         predict, evaluateCandidate, prepareCandidate, packs/
   src/canvas/            board and the six card families
-  src/panels/            inspector, compare, drill, field log, export, opportunities
+  src/panels/            inspector, compare, drill, field log, export, opportunities,
+                         scenario library, import review, field trials
 api/                     FastAPI + Pydantic + stdlib sqlite3
-  axiom/schema.sql       six tables, STRICT, JSON and revision guards
+  axiom/schema.sql       schema 5: nine STRICT tables, JSON and revision guards
+  axiom/migrations/      forward-only migrations 002–005 with a preservation test
+  axiom/imports/         CSV reader, deliberate mapping, idempotent batch receipt
+  axiom/retrieval.py     deterministic ranking over the approved packet
   axiom/grounding.py     exact quote anchors (Python code points)
-  tests/                 storage, grounding, routes, actions
-tests/e2e/               one full journey and the print page-count checks
-fixtures/                print shop, accounting intake, unfamiliar role
-docs/v3/                 handbook, map, backlog, status
+  tests/                 storage, grounding, routes, actions, imports, runs, trials, evaluation
+tests/e2e/               sixty-six journeys: boundary, library, cross-industry, import, trials, print
+fixtures/imports/        the 536365 basket shape (sythetic line items)
+fixtures/evaluation/     held-out cases for the assisted path
+docs/v3/                 v3 handbook, map, backlog, status
+docs/v4/                 this round's handoff, progress and verifier record
 ```

@@ -24,3 +24,11 @@ data/*.db-*
 # Temporary v2→v3 salvage (removed once the switch commit is made)
 .v3-reference/
 .v3-salvage/
+# Review artifacts and local debug probes (kept on disk, never committed)
+.review-data*/
+.persona-data*/
+.e2e-review/
+.review-data-spec-*.diff
+probe-*.mjs
+rehearsal-dry-run.mjs
+docs/v3/review-2026-12-06/
