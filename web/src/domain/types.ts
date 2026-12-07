@@ -87,6 +87,10 @@ export type CandidateEvaluationRecord = {
   rows: Array<{ units: number; baseline: number | null; candidate: number | null; delta: number | null }>;
   baselineRev: number | null;
   candidateRev: number | null;
+  /** Digest of the compared inputs, so a derived-record write cannot stale it. */
+  fingerprint?: string | null;
+  /** The volume the comparison was run at, when it came from the request. */
+  units?: number | null;
 };
 
 /**

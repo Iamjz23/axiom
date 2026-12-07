@@ -108,6 +108,11 @@ class CandidateEvaluation(StrictModel):
     rows: list[EvaluationRow] = Field(default_factory=list, max_length=8)
     baselineRev: int | None = Field(default=None, ge=0)
     candidateRev: int | None = Field(default=None, ge=0)
+    # A verdict is stored inside the branch it judges, so it records a digest of
+    # the compared inputs: writing the verdict must not make it stale, and a real
+    # edit must. `units` is the volume it was computed at.
+    fingerprint: str | None = Field(default=None, max_length=64)
+    units: int | None = Field(default=None, ge=0, le=10_000)
 
 
 class CandidateIn(StrictModel):

@@ -884,7 +884,18 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     // fixed poll. Each in-flight save wakes the waiters; a new save loops.
     for (let attempt = 0; attempt < 60; attempt += 1) {
       const state = get();
-      if (!inFlight && state.saveState !== "saving" && state.saveState !== "unsaved") return;
+      // A queued write (pendingSave) has not started yet, so `inFlight` is false
+      // and the state can still read "saved" while an edit is unsaved. Waiting
+      // only on those two returned before the edit landed, which is how a
+      // comparison could read a branch one revision behind the canvas.
+      if (
+        !inFlight &&
+        !pendingSave &&
+        state.saveState !== "saving" &&
+        state.saveState !== "unsaved"
+      ) {
+        return;
+      }
       await new Promise<void>((resolve) => {
         saveWaiters.push(resolve);
         setTimeout(resolve, 1_000);

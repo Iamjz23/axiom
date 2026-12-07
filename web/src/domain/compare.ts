@@ -1,5 +1,6 @@
 import { formatMinutes, formatMoney, statusLabel } from "./format";
 import { projectGraph, type Projection } from "./project";
+import { toGraphPayload } from "./snapshot";
 import type { BoardEdge, BoardNode } from "./types";
 
 export type CompareSide = {
@@ -609,3 +610,48 @@ export function sensitivity(
 }
 
 export type { Projection };
+
+/**
+ * A digest of the *comparison inputs*, not of the branch record.
+ *
+ * Storing a verdict inside the branch changes the branch, which used to make the
+ * verdict stale the moment it was written. The digest therefore ignores the two
+ * fields that hold derived records — the candidate list (which contains the
+ * evaluation itself) and the pilot offer — so a recomputation cannot invalidate
+ * its own result, while a real edit to a time, price, gate or owner still does.
+ */
+export function comparisonInputsFingerprint(nodes: BoardNode[], edges: BoardEdge[]): string {
+  const payload = toGraphPayload(nodes, edges) as unknown as {
+    nodes?: Array<{ data?: Record<string, unknown> }>;
+  };
+  const stripped = {
+    ...payload,
+    nodes: (payload.nodes ?? []).map((node) => {
+      const data = { ...(node.data ?? {}) };
+      delete data.candidates;
+      delete data.pilotOffer;
+      return { ...node, data };
+    }),
+  };
+  // Key order is not stable across a save: the API round trip reorders object
+  // keys, so a raw JSON.stringify hashes the same graph differently on each side.
+  const text = stableStringify(stripped);
+  let hash = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    hash = (hash * 31 + text.charCodeAt(index)) | 0;
+  }
+  return (hash >>> 0).toString(36);
+}
+
+/** JSON with sorted object keys, so two equal graphs always hash alike. */
+export function stableStringify(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map((item) => stableStringify(item)).join(",")}]`;
+  if (value && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, item]) => item !== undefined)
+      .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
+      .map(([key, item]) => `${JSON.stringify(key)}:${stableStringify(item)}`);
+    return `{${entries.join(",")}}`;
+  }
+  return JSON.stringify(value) ?? "null";
+}

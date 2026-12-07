@@ -556,3 +556,61 @@ def test_source_permission_can_change_without_touching_text(tmp_path: Path) -> N
         f"/api/sources/{source['id']}/share", json={"share_scope": "private"}
     )
     assert withdrawn.json()["share_scope"] == "private"
+
+def test_a_candidate_evaluation_round_trips_with_its_input_digest(tmp_path: Path) -> None:
+    """A verdict stored in the branch carries the digest it was computed from.
+
+    The client writes these fields; if the server model does not accept them the
+    whole save answers 422 and the branch silently stops advancing.
+    """
+    client = make_client(tmp_path)
+    graph = {
+        "schema_version": 1,
+        "nodes": [
+            {
+                "id": "demand",
+                "type": "card",
+                "position": {"x": 0, "y": 0},
+                "data": {"family": "demand", "title": "Orders", "requestedUnits": 6},
+            },
+            {
+                "id": "score",
+                "type": "card",
+                "position": {"x": 0, "y": 0},
+                "data": {
+                    "family": "economics",
+                    "title": "Contribution",
+                    "currency": "CAD",
+                    "candidates": [
+                        {
+                            "id": "cand-1",
+                            "mechanism": "Cheaper stock",
+                            "nextTest": "Replay ten orders",
+                            "metric": "throughput",
+                            "evaluation": {
+                                "computedAt": "2026-12-07T10:00:00Z",
+                                "verdict": "ready",
+                                "metric": "throughput",
+                                "reasons": ["Every tested case improves"],
+                                "question": None,
+                                "rows": [{"units": 6, "baseline": 6, "candidate": 7, "delta": 1}],
+                                "baselineRev": 1,
+                                "candidateRev": 2,
+                                "fingerprint": "abc123",
+                                "units": 6,
+                            },
+                        }
+                    ],
+                },
+            },
+        ],
+        "edges": [],
+    }
+    created = client.post(
+        "/api/blueprints", json={"title": "Digest", "mode": "business", "graph": graph}
+    )
+    assert created.status_code == 201, created.text
+    branch = client.get(f"/api/branches/{created.json()['branch_id']}").json()
+    stored = branch["graph"]["nodes"][1]["data"]["candidates"][0]["evaluation"]
+    assert stored["fingerprint"] == "abc123"
+    assert stored["units"] == 6

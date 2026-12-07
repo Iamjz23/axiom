@@ -6,6 +6,7 @@ import {
   evaluateCandidate,
   type CandidateEvaluation,
 } from "../domain/evaluateCandidate";
+import { comparisonInputsFingerprint } from "../domain/compare";
 import { bindingPoolId, projectGraph } from "../domain/project";
 import { fromGraphPayload } from "../domain/snapshot";
 import type { BoardEdge, BoardNode, Candidate, ScenarioCard } from "../domain/types";
@@ -122,18 +123,34 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
     const record = candidate.evaluation;
     if (!record) return false;
     const chosen = candidate.proposedBranchId;
-    const candidateNow =
-      chosen && chosen === currentBranchId
-        ? currentRev
-        : branches.find((branch) => branch.id === chosen)?.rev ?? null;
+    const isCurrent = Boolean(chosen) && chosen === currentBranchId;
+
+    // The candidate branch is usually the one being edited, and recording a
+    // verdict is itself an edit. Compare the comparison inputs instead of the
+    // revision, so a verdict cannot invalidate itself on write.
+    if (isCurrent) {
+      if (record.fingerprint) {
+        if (record.fingerprint !== comparisonInputsFingerprint(nodes, edges)) return true;
+      } else if (record.candidateRev != null && record.candidateRev !== currentRev) {
+        return true;
+      }
+      // A scenario case pins its own volume; otherwise the slider is an input.
+      const pinned = candidateCases(candidate.cases);
+      if (pinned.length === 0 && record.units != null && record.units !== requestedUnits) {
+        return true;
+      }
+    } else {
+      const candidateNow = branches.find((branch) => branch.id === chosen)?.rev ?? null;
+      if (record.candidateRev != null && candidateNow !== null && record.candidateRev !== candidateNow) {
+        return true;
+      }
+    }
+
     const baselineNow = candidate.baselineBranchId
       ? branches.find((branch) => branch.id === candidate.baselineBranchId)?.rev ?? null
       : null;
-    if (record.candidateRev !== null && record.candidateRev !== undefined && candidateNow !== null) {
-      if (record.candidateRev !== candidateNow) return true;
-    }
-    if (record.baselineRev !== null && record.baselineRev !== undefined && baselineNow !== null) {
-      if (record.baselineRev !== baselineNow) return true;
+    if (record.baselineRev != null && baselineNow !== null && record.baselineRev !== baselineNow) {
+      return true;
     }
     return false;
   };
@@ -207,6 +224,7 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
         : candidate.conditionId
           ? [candidate.conditionId]
           : [];
+      const fingerprint = comparisonInputsFingerprint(candGraph.nodes, candGraph.edges);
       const evaluation = evaluateCandidate({
         contract: {
           metric: candidate.metric,
@@ -250,6 +268,8 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
                     computedAt: new Date().toISOString(),
                     baselineRev: baseBranch.rev,
                     candidateRev: candBranch.rev,
+                    fingerprint,
+                    units,
                   },
                 }
               : item,
