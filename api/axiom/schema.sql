@@ -149,5 +149,80 @@ CREATE TABLE ai_runs (
 ) STRICT;
 CREATE INDEX ai_runs_by_day ON ai_runs(budget_day);
 
-PRAGMA user_version = 1;
+-- One committed import per (blueprint, fingerprint). The row is the receipt:
+-- a retry of the same file and mapping returns it instead of importing twice.
+CREATE TABLE imports (
+  id TEXT PRIMARY KEY,
+  blueprint_id TEXT NOT NULL REFERENCES blueprints(id) ON DELETE CASCADE,
+  fingerprint TEXT NOT NULL CHECK (length(fingerprint) = 64 AND fingerprint NOT GLOB '*[^a-f0-9]*'),
+  mapping_json TEXT NOT NULL CHECK (json_valid(mapping_json)),
+  source_id TEXT NOT NULL,
+  status TEXT NOT NULL CHECK (status IN ('committed', 'quarantined')),
+  rows_total INTEGER NOT NULL CHECK (rows_total >= 0),
+  rows_imported INTEGER NOT NULL CHECK (rows_imported >= 0),
+  rows_excluded INTEGER NOT NULL CHECK (rows_excluded >= 0),
+  rows_quarantined INTEGER NOT NULL CHECK (rows_quarantined >= 0),
+  cases INTEGER NOT NULL CHECK (cases >= 0),
+  units INTEGER NOT NULL CHECK (units >= 0),
+  value_minor INTEGER NOT NULL CHECK (value_minor >= 0),
+  currency TEXT NOT NULL CHECK (length(currency) = 3),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (blueprint_id, fingerprint),
+  FOREIGN KEY (blueprint_id, source_id) REFERENCES sources(blueprint_id, id)
+) STRICT;
+
+-- A published comparison is a frozen run: both revisions, the metric, the
+-- engine version, the computed output and the canonical inputs it was evaluated
+-- on. Capturing branch_id + rev alone cannot reproduce a graph that a later save
+-- overwrites, so the snapshots and the input fingerprint are stored here.
+CREATE TABLE decision_runs (
+  id TEXT PRIMARY KEY,
+  blueprint_id TEXT NOT NULL REFERENCES blueprints(id) ON DELETE CASCADE,
+  baseline_branch_id TEXT NOT NULL,
+  baseline_rev INTEGER NOT NULL CHECK (baseline_rev >= 0),
+  candidate_branch_id TEXT NOT NULL,
+  candidate_rev INTEGER NOT NULL CHECK (candidate_rev >= 0),
+  metric TEXT NOT NULL,
+  engine_version TEXT NOT NULL,
+  output_json TEXT NOT NULL CHECK (json_valid(output_json)),
+  baseline_snapshot_json TEXT,
+  candidate_snapshot_json TEXT,
+  contract_json TEXT,
+  evidence_manifest_json TEXT,
+  case_set_json TEXT,
+  input_fingerprint TEXT,
+  policy_version TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  FOREIGN KEY (blueprint_id, baseline_branch_id) REFERENCES branches(blueprint_id, id),
+  FOREIGN KEY (blueprint_id, candidate_branch_id) REFERENCES branches(blueprint_id, id)
+) STRICT;
+
+CREATE INDEX decision_runs_by_fingerprint ON decision_runs(blueprint_id, input_fingerprint);
+
+-- A bounded field trial is declared before its outcome is known, then amended
+-- with observations. A model may summarize it; it cannot fill an unobserved
+-- outcome, so "observed" stays NULL until a person records one.
+CREATE TABLE trials (
+  id TEXT PRIMARY KEY,
+  blueprint_id TEXT NOT NULL REFERENCES blueprints(id) ON DELETE CASCADE,
+  decision_run_id TEXT REFERENCES decision_runs(id) ON DELETE SET NULL,
+  basis TEXT NOT NULL CHECK (basis IN ('synthetic_example','operator_replay','live_trial')),
+  owner_role TEXT NOT NULL,
+  question TEXT NOT NULL,
+  eligible TEXT NOT NULL,
+  excluded TEXT NOT NULL,
+  sample_rule TEXT NOT NULL,
+  prediction TEXT NOT NULL,
+  rival TEXT NOT NULL,
+  measures_json TEXT NOT NULL CHECK (json_valid(measures_json)),
+  stop_if TEXT NOT NULL,
+  observed TEXT,
+  operator_verdict TEXT NOT NULL DEFAULT 'pending'
+    CHECK (operator_verdict IN ('pending','retain','revise','retire')),
+  next_review TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+PRAGMA user_version = 5;
 COMMIT;

@@ -27,6 +27,21 @@ def _new(prefix: str) -> str:
     return f"{prefix}_{uuid4().hex[:12]}"
 
 
+def _encoded(value) -> str:
+    """The one compact JSON encoding used for stored payloads."""
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _json_or_none(value: str | None):
+    """A run written before schema 5 has no snapshot; report that, do not invent it."""
+    if value is None:
+        return None
+    try:
+        return json.loads(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _blueprint(row) -> dict:
     return {"id": row["id"], "title": row["title"], "mode": row["mode"]}
 
@@ -156,6 +171,28 @@ def get_branch(db: Database, branch_id: str) -> dict:
     if row is None:
         raise ApiProblem(404, "not_found", "That branch does not exist.")
     return _branch(row)
+
+
+def rename_blueprint(db: Database, blueprint_id: str, title: str) -> dict:
+    with db.write() as connection:
+        result = connection.execute(
+            "UPDATE blueprints SET title=? WHERE id=?", (title, blueprint_id)
+        )
+        if result.rowcount != 1:
+            raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+        row = connection.execute(
+            "SELECT * FROM blueprints WHERE id=?", (blueprint_id,)
+        ).fetchone()
+    return _blueprint(row)
+
+
+def delete_blueprint(db: Database, blueprint_id: str) -> None:
+    with db.write() as connection:
+        result = connection.execute(
+            "DELETE FROM blueprints WHERE id=?", (blueprint_id,)
+        )
+        if result.rowcount != 1:
+            raise ApiProblem(404, "not_found", "That blueprint does not exist.")
 
 
 def list_blueprints(db: Database) -> dict:
@@ -435,6 +472,24 @@ def add_field_log(db: Database, branch_id: str, payload: dict) -> dict:
                 ) from error
             if "FOREIGN KEY" in text:
                 raise ApiProblem(422, "invalid_reference", "The source or branch is not in this notebook.") from error
+            if "CHECK constraint failed" in text:
+                if "numerator" in text:
+                    raise ApiProblem(
+                        422,
+                        "invalid_ratio",
+                        "The numerator must not exceed the denominator.",
+                    ) from error
+                if "value_text" in text:
+                    raise ApiProblem(
+                        422,
+                        "invalid_value",
+                        "A recorded value needs a unit.",
+                    ) from error
+                raise ApiProblem(
+                    422,
+                    "validation_error",
+                    "That observation does not satisfy the Field Log rules.",
+                ) from error
             raise
         row = connection.execute("SELECT * FROM field_logs WHERE id=?", (log_id,)).fetchone()
     return _log(row)
@@ -573,6 +628,294 @@ def list_drill_attempts(db: Database, branch_id: str) -> dict:
             "SELECT * FROM drill_attempts WHERE branch_id=? ORDER BY rowid DESC", (branch_id,)
         ).fetchall()
     return {"items": [_drill(row) for row in rows]}
+
+
+POLICY_VERSION = "axiom-run-policy/1"
+
+
+def _canonical_graph(graph_json: str) -> str:
+    """The semantic input: card positions move without changing the decision."""
+    try:
+        graph = json.loads(graph_json)
+    except (TypeError, ValueError):
+        return graph_json
+    for node in graph.get("nodes", []) or []:
+        if isinstance(node, dict):
+            node.pop("position", None)
+    return json.dumps(graph, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _run_fingerprint(
+    engine_version: str,
+    baseline_branch_id: str,
+    baseline_graph: str,
+    candidate_branch_id: str,
+    candidate_graph: str,
+) -> str:
+    """A deterministic digest of exactly what was compared.
+
+    Handbook 4: "Fingerprint the normalized values, units, gate identities,
+    scope, authority and engine version." The two canonical graph payloads
+    already carry the values, units, scopes and gate identities, so hashing them
+    with the policy and engine version pins the arithmetic and the policy. The
+    revisions stay on the row as provenance, but they are not part of the
+    semantic identity: a re-save of the same inputs is the same comparison.
+    """
+    # Revisions identify *which* save was compared; the fingerprint is about the
+    # semantic input, so a re-save or a dragged card does not fork the identity.
+    parts = [
+        POLICY_VERSION,
+        engine_version,
+        baseline_branch_id,
+        _canonical_graph(baseline_graph),
+        candidate_branch_id,
+        _canonical_graph(candidate_graph),
+    ]
+    return hashlib.sha256("\x1e".join(parts).encode("utf-8")).hexdigest()
+
+
+def create_decision_run(
+    db: Database,
+    blueprint_id: str,
+    *,
+    baseline_branch_id: str,
+    baseline_rev: int,
+    candidate_branch_id: str,
+    candidate_rev: int,
+    metric: str,
+    engine_version: str,
+    output: dict,
+    contract: dict | None = None,
+    evidence_manifest: list | None = None,
+    case_set: list | None = None,
+) -> dict:
+    """Freeze one comparison: both revisions must still be the stored ones.
+
+    The stored graphs are copied into the run in the same transaction, so a
+    later save cannot rewrite what this run published.
+    """
+    run_id = _new("run")
+    with db.write() as connection:
+        blueprint = connection.execute(
+            "SELECT id FROM blueprints WHERE id=?", (blueprint_id,)
+        ).fetchone()
+        if blueprint is None:
+            raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+        branches = connection.execute(
+            "SELECT id,rev,graph_json FROM branches WHERE blueprint_id=? AND id IN (?,?)",
+            (blueprint_id, baseline_branch_id, candidate_branch_id),
+        ).fetchall()
+        revisions = {row["id"]: row["rev"] for row in branches}
+        graphs = {row["id"]: row["graph_json"] for row in branches}
+        for branch_id, expected in (
+            (baseline_branch_id, baseline_rev),
+            (candidate_branch_id, candidate_rev),
+        ):
+            if branch_id not in revisions:
+                raise ApiProblem(404, "not_found", "That branch is not in this notebook.")
+            if revisions[branch_id] != expected:
+                raise ApiProblem(
+                    409,
+                    "revision_conflict",
+                    f"Branch {branch_id} is at revision {revisions[branch_id]}, not {expected}. "
+                    "Recompute the comparison before freezing it.",
+                )
+        baseline_graph = graphs[baseline_branch_id]
+        candidate_graph = graphs[candidate_branch_id]
+        fingerprint = _run_fingerprint(
+            engine_version,
+            baseline_branch_id,
+            baseline_graph,
+            candidate_branch_id,
+            candidate_graph,
+        )
+        connection.execute(
+            """INSERT INTO decision_runs(id,blueprint_id,baseline_branch_id,baseline_rev,
+                                         candidate_branch_id,candidate_rev,metric,engine_version,
+                                         output_json,baseline_snapshot_json,candidate_snapshot_json,
+                                         contract_json,evidence_manifest_json,case_set_json,
+                                         input_fingerprint,policy_version)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                run_id,
+                blueprint_id,
+                baseline_branch_id,
+                baseline_rev,
+                candidate_branch_id,
+                candidate_rev,
+                metric,
+                engine_version,
+                _encoded(output),
+                baseline_graph,
+                candidate_graph,
+                _encoded(contract) if contract is not None else None,
+                _encoded(evidence_manifest) if evidence_manifest is not None else None,
+                _encoded(case_set) if case_set is not None else None,
+                fingerprint,
+                POLICY_VERSION,
+            ),
+        )
+        row = connection.execute(
+            "SELECT * FROM decision_runs WHERE id=?", (run_id,)
+        ).fetchone()
+    return _run(row)
+
+
+def _run(row) -> dict:
+    return {
+        "id": row["id"],
+        "blueprint_id": row["blueprint_id"],
+        "baseline_branch_id": row["baseline_branch_id"],
+        "baseline_rev": row["baseline_rev"],
+        "candidate_branch_id": row["candidate_branch_id"],
+        "candidate_rev": row["candidate_rev"],
+        "metric": row["metric"],
+        "engine_version": row["engine_version"],
+        "output": json.loads(row["output_json"]),
+        "baseline_snapshot": _json_or_none(row["baseline_snapshot_json"]),
+        "candidate_snapshot": _json_or_none(row["candidate_snapshot_json"]),
+        "contract": _json_or_none(row["contract_json"]),
+        "evidence_manifest": _json_or_none(row["evidence_manifest_json"]),
+        "case_set": _json_or_none(row["case_set_json"]),
+        "input_fingerprint": row["input_fingerprint"],
+        "policy_version": row["policy_version"],
+        "created_at": row["created_at"],
+    }
+
+
+def list_decision_runs(db: Database, blueprint_id: str) -> dict:
+    with db.connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM decision_runs WHERE blueprint_id=? ORDER BY rowid DESC",
+            (blueprint_id,),
+        ).fetchall()
+    return {"items": [_run(row) for row in rows]}
+
+
+def _trial(row) -> dict:
+    return {
+        "id": row["id"],
+        "blueprint_id": row["blueprint_id"],
+        "decision_run_id": row["decision_run_id"],
+        "basis": row["basis"],
+        "owner_role": row["owner_role"],
+        "question": row["question"],
+        "eligible": row["eligible"],
+        "excluded": row["excluded"],
+        "sample_rule": row["sample_rule"],
+        "prediction": row["prediction"],
+        "rival": row["rival"],
+        "measures": json.loads(row["measures_json"]),
+        "stop_if": row["stop_if"],
+        "observed": row["observed"],
+        "operator_verdict": row["operator_verdict"],
+        "next_review": row["next_review"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+    }
+
+
+TRIAL_FIELDS = (
+    "basis",
+    "owner_role",
+    "question",
+    "eligible",
+    "excluded",
+    "sample_rule",
+    "prediction",
+    "rival",
+    "stop_if",
+)
+
+
+def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
+    trial_id = payload.get("id") or _new("trial")
+    measures = [str(item)[:120] for item in payload.get("measures", [])][:8]
+    if not measures:
+        raise ApiProblem(422, "invalid_trial", "Name at least one measure.")
+    # A store caller that skips the request model gets a problem, not a KeyError.
+    # Presence, not truthiness: an empty exclusion list is a valid record.
+    missing = [key for key in TRIAL_FIELDS if key not in payload]
+    if missing:
+        raise ApiProblem(422, "invalid_trial", f"A trial needs {', '.join(missing)}.")
+    with db.write() as connection:
+        blueprint = connection.execute(
+            "SELECT id FROM blueprints WHERE id=?", (blueprint_id,)
+        ).fetchone()
+        if blueprint is None:
+            raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+        run_id = payload.get("decision_run_id")
+        if run_id:
+            run = connection.execute(
+                "SELECT id FROM decision_runs WHERE id=? AND blueprint_id=?",
+                (run_id, blueprint_id),
+            ).fetchone()
+            if run is None:
+                raise ApiProblem(422, "invalid_reference", "That frozen run is not in this notebook.")
+        try:
+            connection.execute(
+                """INSERT INTO trials(id,blueprint_id,decision_run_id,basis,owner_role,question,
+                                      eligible,excluded,sample_rule,prediction,rival,measures_json,
+                                      stop_if,next_review)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    trial_id,
+                    blueprint_id,
+                    run_id,
+                    payload["basis"],
+                    payload["owner_role"],
+                    payload["question"],
+                    payload["eligible"],
+                    payload["excluded"],
+                    payload["sample_rule"],
+                    payload["prediction"],
+                    payload["rival"],
+                    _encoded(measures),
+                    payload["stop_if"],
+                    payload.get("next_review"),
+                ),
+            )
+        except Exception as error:
+            if "UNIQUE" in str(error):
+                raise ApiProblem(409, "exists", "That trial id already exists.") from error
+            raise
+        row = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
+    return _trial(row)
+
+
+def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
+    """Amend a trial: an observation, a verdict, a next review date. Never a rewrite."""
+    fields: list[str] = []
+    values: list[object] = []
+    if "observed" in payload:
+        fields.append("observed=?")
+        values.append(payload["observed"])
+    if "operator_verdict" in payload:
+        fields.append("operator_verdict=?")
+        values.append(payload["operator_verdict"])
+    if "next_review" in payload:
+        fields.append("next_review=?")
+        values.append(payload["next_review"])
+    if not fields:
+        raise ApiProblem(422, "invalid_trial", "Nothing to amend.")
+    with db.write() as connection:
+        row = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
+        if row is None:
+            raise ApiProblem(404, "not_found", "That trial does not exist.")
+        connection.execute(
+            f"UPDATE trials SET {', '.join(fields)}, updated_at=? WHERE id=?",
+            (*values, _now(), trial_id),
+        )
+        updated = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
+    return _trial(updated)
+
+
+def list_trials(db: Database, blueprint_id: str) -> dict:
+    with db.connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM trials WHERE blueprint_id=? ORDER BY rowid DESC", (blueprint_id,)
+        ).fetchall()
+    return {"items": [_trial(row) for row in rows]}
 
 
 def backup(db: Database, destination: str | Path) -> Path:

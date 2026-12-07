@@ -25,6 +25,8 @@ TOPICS = {
         "payer": "Client",
         "trigger": "Client packet",
         "outcome": "Accepted packet",
+        "unit_label": "packet",
+        "decision_owner": "Firm owner",
         "question": "Which packet misses the first check because the file is under another key?",
     },
     "dispatch": {
@@ -32,6 +34,8 @@ TOPICS = {
         "payer": "Homeowner",
         "trigger": "Service request",
         "outcome": "Completed visit",
+        "unit_label": "call",
+        "decision_owner": "Dispatch manager",
         "question": "Which access window fails first when the crew is already booked?",
     },
 }

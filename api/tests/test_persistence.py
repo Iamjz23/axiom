@@ -445,6 +445,20 @@ def test_backup_restores_the_branch_source_and_log(tmp_path: Path) -> None:
             "verdict": "contradicted",
         },
     )
+    client.post(
+        f"/api/branches/{branch}/drill-attempts",
+        json={
+            "base_rev": 0,
+            "node_id": "print",
+            "phase": "mechanism",
+            "family": "capacity_and_bottleneck",
+            "variant_id": "cap-mechanism-12-100-10",
+            "input_fingerprint": "cap|12|100|10|print",
+            "answers": [8, "operator"],
+            "score": 2,
+            "assisted": False,
+        },
+    )
     live = tmp_path / "data" / "axiom.db"
     restored_path = backup_database(live, tmp_path / "restored.db")
     restored = Database(restored_path)
@@ -459,6 +473,10 @@ def test_backup_restores_the_branch_source_and_log(tmp_path: Path) -> None:
     assert len(logs) == 1
     assert logs[0]["verdict"] == "contradicted"
     assert logs[0]["value_text"] == "780"
+    attempts = store.list_drill_attempts(restored, branch)["items"]
+    assert len(attempts) == 1
+    assert attempts[0]["score"] == 2
+    assert not attempts[0]["assisted"]
 
 def test_candidate_cases_round_trip(tmp_path: Path) -> None:
     client = make_client(tmp_path)

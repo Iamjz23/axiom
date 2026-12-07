@@ -1,0 +1,164 @@
+"""Preview and confirm an import as one bounded, replayable batch.
+
+A preview writes nothing. A confirmation stores the raw file as one immutable
+source version and one receipt in a single transaction; the same file with the
+same mapping returns that receipt again instead of importing twice. Rows that
+could not be normalized stay quarantined with their row numbers.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import asdict
+from datetime import datetime, timezone
+from uuid import uuid4
+
+from ..errors import ApiProblem
+from .csv_reader import CsvProblem, read_csv
+from .mapping import Mapping, MappingProblem, preview as normalise
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _require_blueprint(db, blueprint_id: str) -> None:
+    with db.connection() as connection:
+        row = connection.execute(
+            "SELECT id FROM blueprints WHERE id=?", (blueprint_id,)
+        ).fetchone()
+    if row is None:
+        raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+
+
+def preview_import(db, blueprint_id: str, text: str, mapping: Mapping) -> dict:
+    _require_blueprint(db, blueprint_id)
+    try:
+        header, rows = read_csv(text, mapping.delimiter)
+        result = normalise(header, rows, mapping, hashlib.sha256(text.encode("utf-8")).hexdigest())
+    except (CsvProblem, MappingProblem) as error:
+        raise ApiProblem(422, "invalid_import", str(error)) from error
+    except ValueError as error:
+        raise ApiProblem(422, "invalid_import", f"The mapping cannot read this file: {error}") from error
+    payload = result.to_dict()
+    payload["preview_fingerprint"] = result.fingerprint
+    return payload
+
+
+def _receipt(row) -> dict:
+    return {
+        "id": row["id"],
+        "blueprint_id": row["blueprint_id"],
+        "fingerprint": row["fingerprint"],
+        "mapping": json.loads(row["mapping_json"]),
+        "source_id": row["source_id"],
+        "status": row["status"],
+        "created_at": row["created_at"],
+        "totals": {
+            "rows": row["rows_total"],
+            "imported": row["rows_imported"],
+            "excluded": row["rows_excluded"],
+            "quarantined": row["rows_quarantined"],
+        },
+        "cohort": {
+            "cases": row["cases"],
+            "units": row["units"],
+            "value_minor": row["value_minor"],
+            "currency": row["currency"],
+        },
+    }
+
+
+def commit_import(
+    db,
+    blueprint_id: str,
+    text: str,
+    mapping: Mapping,
+    preview_fingerprint: str,
+) -> dict:
+    preview = preview_import(db, blueprint_id, text, mapping)
+    if preview["preview_fingerprint"] != preview_fingerprint:
+        raise ApiProblem(
+            409,
+            "preview_changed",
+            "The file or mapping changed since that preview. Preview again before accepting.",
+        )
+    fingerprint = preview["fingerprint"]
+    digest = preview["fingerprint"]
+    with db.write() as connection:
+        existing = connection.execute(
+            "SELECT * FROM imports WHERE blueprint_id=? AND fingerprint=?",
+            (blueprint_id, fingerprint),
+        ).fetchone()
+        if existing is not None:
+            return {**_receipt(existing), "replayed": True}
+        import_id = f"imp_{uuid4().hex[:12]}"
+        source_id = f"src_{uuid4().hex[:12]}"
+        source_key = f"import_{fingerprint[:12]}"
+        text_digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        connection.execute(
+            """INSERT INTO sources(id,blueprint_id,source_key,version,title,author,source_type,
+                                   captured_at,as_of,url,source_text,sha256,share_scope)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                source_id,
+                blueprint_id,
+                source_key,
+                1,
+                f"Imported file ({import_id})",
+                None,
+                "csv",
+                _now(),
+                None,
+                None,
+                text,
+                text_digest,
+                "private",
+            ),
+        )
+        totals = preview["totals"]
+        cohort = preview["cohort"]
+        connection.execute(
+            """INSERT INTO imports(id,blueprint_id,fingerprint,mapping_json,source_id,status,
+                                   rows_total,rows_imported,rows_excluded,rows_quarantined,
+                                   cases,units,value_minor,currency)
+               VALUES(?,?,?,?,?, 'committed', ?,?,?,?,?,?,?,?)""",
+            (
+                import_id,
+                blueprint_id,
+                fingerprint,
+                json.dumps({**asdict(mapping)}, sort_keys=True),
+                source_id,
+                totals["rows"],
+                totals["imported"],
+                totals["excluded"],
+                totals["quarantined"],
+                cohort["cases"],
+                cohort["units"],
+                cohort["value_minor"],
+                cohort["currency"],
+            ),
+        )
+        row = connection.execute("SELECT * FROM imports WHERE id=?", (import_id,)).fetchone()
+    return {
+        **_receipt(row),
+        "replayed": False,
+        "warnings": preview["warnings"],
+        "problems": preview["problems"][:20],
+    }
+
+
+def list_imports(db, blueprint_id: str) -> dict:
+    with db.connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM imports WHERE blueprint_id=? ORDER BY rowid DESC", (blueprint_id,)
+        ).fetchall()
+    return {"items": [_receipt(row) for row in rows]}
+
+
+__all__ = ["preview_import", "commit_import", "list_imports", "digest_of"]
+
+
+def digest_of(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()

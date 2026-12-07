@@ -40,6 +40,40 @@ class QuoteAnchor:
     literal_quote: str
 
 
+@dataclass(frozen=True)
+class BoundQuote:
+    """A quote bound to the server-issued excerpt range and source hash."""
+
+    excerpt_id: str
+    start: int
+    end: int
+    source_hash: str
+    literal_quote: str
+
+
+def bind_quote(
+    span: Mapping[str, object],
+    quote: str,
+) -> BoundQuote | None:
+    """Bind a provider quote to a resolved packet span.
+
+    The text search and the absolute-offset arithmetic belong to this module,
+    not to the action layer. Callers treat ``None`` as a rejected citation.
+    """
+    text = str(span.get("quote", ""))
+    base = int(span.get("start", 0))
+    status, relative = locate_quote(text, 0, len(text), quote)
+    if status != "matched" or relative is None:
+        return None
+    return BoundQuote(
+        excerpt_id=str(span.get("excerpt_id", "")),
+        start=base + relative[0],
+        end=base + relative[1],
+        source_hash=str(span.get("sha256", "")),
+        literal_quote=quote,
+    )
+
+
 def verify_candidate(
     permitted: Mapping[tuple[str, str], Excerpt],
     source_version_id: str,

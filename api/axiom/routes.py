@@ -8,10 +8,13 @@ from typing import Any, Literal
 from fastapi import APIRouter, Request
 from pydantic import Field
 
-from . import store
+from . import __version__, store
+from .db import SCHEMA_VERSION
 from .errors import ApiProblem
 from .graph import GraphIn
 from .grounding import locate_quote
+from .imports import batches
+from .imports.mapping import Mapping
 from .schemas import StrictModel
 
 router = APIRouter(prefix="/api")
@@ -39,6 +42,10 @@ class ForkIn(StrictModel):
     name: str = Field(min_length=1, max_length=120)
     base_rev: int = Field(ge=0)
     graph: GraphIn | None = None
+
+
+class BlueprintPatch(StrictModel):
+    title: str = Field(min_length=1, max_length=120)
 
 
 class SourceIn(StrictModel):
@@ -104,15 +111,39 @@ class DrillIn(StrictModel):
     assisted: bool = False
 
 
+class ImportMappingIn(StrictModel):
+    case_key: str = Field(min_length=1, max_length=80)
+    currency: str = Field(min_length=3, max_length=3)
+    quantity: str | None = Field(default=None, max_length=80)
+    unit_price: str | None = Field(default=None, max_length=80)
+    activity: str | None = Field(default=None, max_length=80)
+    timestamp: str | None = Field(default=None, max_length=80)
+    time_format: str | None = Field(default=None, max_length=40)
+    time_zone: str | None = Field(default=None, max_length=60)
+    locale: str = Field(default="en-CA", max_length=20)
+    delimiter: str = Field(default=",", max_length=1)
+
+
+class ImportPreviewIn(StrictModel):
+    text: str = Field(min_length=1, max_length=5_000_000)
+    mapping: ImportMappingIn
+
+
+class ImportCommitIn(ImportPreviewIn):
+    preview_fingerprint: str = Field(min_length=64, max_length=64)
+
+
 @router.get("/health")
 def health(request: Request) -> dict[str, Any]:
     settings = request.app.state.settings
     return {
         "ok": True,
-        "version": "3.0.0",
-        "schema_version": 1,
+        "version": __version__,
+        "schema_version": SCHEMA_VERSION,
         "engine_version": "serial-week/1",
         "mode": settings.mode,
+        # "fixture" or "<provider>:<model>"; never the credential.
+        "provider": settings.provider_label,
     }
 
 
@@ -141,6 +172,59 @@ def create_blueprint(payload: BlueprintIn, request: Request) -> dict:
 @router.get("/blueprints/{blueprint_id}")
 def read_blueprint(blueprint_id: str, request: Request) -> dict:
     return store.get_blueprint(_db(request), blueprint_id)
+
+
+@router.patch("/blueprints/{blueprint_id}")
+def rename_blueprint(
+    blueprint_id: str, payload: BlueprintPatch, request: Request
+) -> dict:
+    return store.rename_blueprint(_db(request), blueprint_id, payload.title)
+
+
+@router.delete("/blueprints/{blueprint_id}")
+def delete_blueprint(blueprint_id: str, request: Request) -> dict:
+    store.delete_blueprint(_db(request), blueprint_id)
+    return {"deleted": blueprint_id}
+
+
+class DecisionRunIn(StrictModel):
+    baseline_branch_id: str = Field(min_length=1, max_length=64)
+    baseline_rev: int = Field(ge=0)
+    candidate_branch_id: str = Field(min_length=1, max_length=64)
+    candidate_rev: int = Field(ge=0)
+    metric: Literal["weekly_contribution_delta", "review_minutes_released", "throughput"] = (
+        "weekly_contribution_delta"
+    )
+    engine_version: str = Field(min_length=1, max_length=40)
+    output: dict[str, Any]
+    # The contract, the case set and the evidence manifest are frozen alongside
+    # the arithmetic so the run can be re-read without the live branches.
+    contract: dict[str, Any] | None = None
+    evidence_manifest: list[Any] | None = None
+    case_set: list[int] | None = None
+
+
+@router.post("/blueprints/{blueprint_id}/decision-runs", status_code=201)
+def create_decision_run(blueprint_id: str, payload: DecisionRunIn, request: Request) -> dict:
+    return store.create_decision_run(
+        _db(request),
+        blueprint_id,
+        baseline_branch_id=payload.baseline_branch_id,
+        baseline_rev=payload.baseline_rev,
+        candidate_branch_id=payload.candidate_branch_id,
+        candidate_rev=payload.candidate_rev,
+        metric=payload.metric,
+        engine_version=payload.engine_version,
+        output=payload.output,
+        contract=payload.contract,
+        evidence_manifest=payload.evidence_manifest,
+        case_set=payload.case_set,
+    )
+
+
+@router.get("/blueprints/{blueprint_id}/decision-runs")
+def list_decision_runs(blueprint_id: str, request: Request) -> dict:
+    return store.list_decision_runs(_db(request), blueprint_id)
 
 
 @router.get("/branches/{branch_id}")
@@ -261,6 +345,69 @@ def locate(source_id: str, payload: LocateIn, request: Request) -> dict:
             "suffix": suffix,
         },
     }
+
+
+def _mapping(payload: ImportMappingIn) -> Mapping:
+    return Mapping(**payload.model_dump())
+
+
+@router.post("/blueprints/{blueprint_id}/imports/preview")
+def preview_import(blueprint_id: str, payload: ImportPreviewIn, request: Request) -> dict:
+    return batches.preview_import(_db(request), blueprint_id, payload.text, _mapping(payload.mapping))
+
+
+@router.post("/blueprints/{blueprint_id}/imports", status_code=201)
+def commit_import(blueprint_id: str, payload: ImportCommitIn, request: Request) -> dict:
+    return batches.commit_import(
+        _db(request),
+        blueprint_id,
+        payload.text,
+        _mapping(payload.mapping),
+        payload.preview_fingerprint,
+    )
+
+
+@router.get("/blueprints/{blueprint_id}/imports")
+def list_imports(blueprint_id: str, request: Request) -> dict:
+    return batches.list_imports(_db(request), blueprint_id)
+
+
+class TrialIn(StrictModel):
+    id: str | None = Field(default=None, max_length=64)
+    decision_run_id: str | None = Field(default=None, max_length=64)
+    basis: Literal["synthetic_example", "operator_replay", "live_trial"] = "synthetic_example"
+    owner_role: str = Field(min_length=1, max_length=120)
+    question: str = Field(min_length=1, max_length=500)
+    eligible: str = Field(min_length=1, max_length=500)
+    excluded: str = Field(default="", max_length=500)
+    sample_rule: str = Field(min_length=1, max_length=500)
+    prediction: str = Field(min_length=1, max_length=1000)
+    rival: str = Field(min_length=1, max_length=1000)
+    measures: list[str] = Field(min_length=1, max_length=8)
+    stop_if: str = Field(min_length=1, max_length=500)
+    next_review: str | None = Field(default=None, max_length=40)
+
+
+class TrialPatch(StrictModel):
+    observed: str | None = Field(default=None, max_length=2000)
+    operator_verdict: Literal["pending", "retain", "revise", "retire"] | None = None
+    next_review: str | None = Field(default=None, max_length=40)
+
+
+@router.post("/blueprints/{blueprint_id}/trials", status_code=201)
+def create_trial(blueprint_id: str, payload: TrialIn, request: Request) -> dict:
+    return store.create_trial(_db(request), blueprint_id, payload.model_dump())
+
+
+@router.get("/blueprints/{blueprint_id}/trials")
+def list_trials(blueprint_id: str, request: Request) -> dict:
+    return store.list_trials(_db(request), blueprint_id)
+
+
+@router.patch("/trials/{trial_id}")
+def update_trial(trial_id: str, payload: TrialPatch, request: Request) -> dict:
+    body = payload.model_dump(exclude_unset=True)
+    return store.update_trial(_db(request), trial_id, body)
 
 
 @router.get("/branches/{branch_id}/logs")

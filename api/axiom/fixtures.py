@@ -24,12 +24,15 @@ def _by_family(packet: dict[str, Any], family: str) -> list[dict[str, Any]]:
     return [node for node in _nodes(packet) if node["data"].get("family") == family]
 
 
-def _citations(packet: dict[str, Any]) -> list[dict[str, str]]:
+def _citations(packet: dict[str, Any], target_key: str | None = None) -> list[dict[str, str]]:
     citations = []
     for span in packet.get("spans", []):
         quote = span.get("quote", "")
         if 8 <= len(quote) <= 200:
-            citations.append({"source_id": span["source_id"], "quote": quote})
+            citation = {"source_id": span["source_id"], "quote": quote}
+            if target_key:
+                citation["target_key"] = target_key
+            citations.append(citation)
     return citations
 
 
@@ -81,9 +84,14 @@ def deconstruct(packet: dict[str, Any]) -> dict[str, Any]:
         "payer": payer,
         "trigger": trigger,
         "outcome": outcome,
+        "unit_label": topic_set.get("unit_label") if topic_set else None,
+        "decision_owner": topic_set.get("decision_owner") if topic_set else None,
         "steps": steps,
         "open_question": question,
-        "citations": _citations(packet),
+        "citations": _citations(
+            packet,
+            steps[0]["key"] if steps else None,
+        ),
     }
 
 

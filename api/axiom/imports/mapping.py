@@ -1,0 +1,294 @@
+"""Column mapping and deliberate normalization.
+
+Nothing here guesses. A case key is required, a currency must be declared, a
+timestamp is parsed only with a stated format and zone policy, and a unit that
+cannot be resolved stays in the preview as a problem rather than becoming a
+number. Negative quantities are cancellations, not silently negative sales.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import re
+from dataclasses import asdict, dataclass, field
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal, InvalidOperation
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+
+_OFFSET = re.compile(r"^(?:UTC)?(?P<sign>[+-])(?P<hours>\d{2}):(?P<minutes>\d{2})$")
+
+
+def zone_policy(name: str):
+    """A fixed offset always works; an IANA name needs a platform tz database."""
+    if name in {"UTC", "Z", "+00:00", "-00:00"}:
+        return timezone.utc
+    match = _OFFSET.match(name)
+    if match:
+        delta = timedelta(
+            hours=int(match.group("hours")), minutes=int(match.group("minutes"))
+        )
+        return timezone(-delta if match.group("sign") == "-" else delta)
+    try:
+        return ZoneInfo(name)
+    except (ZoneInfoNotFoundError, ValueError) as error:
+        raise MappingProblem(
+            f"“{name}” is not an offset like +00:00, and this platform has no IANA time "
+            "zone database. Declare the offset the file was recorded in."
+        ) from error
+
+MAX_PREVIEW_CASES = 40
+MAX_PROBLEMS = 200
+
+
+class MappingProblem(ValueError):
+    """The mapping itself is not usable (as opposed to one bad row)."""
+
+
+@dataclass(frozen=True)
+class Mapping:
+    case_key: str
+    currency: str
+    quantity: str | None = None
+    unit_price: str | None = None
+    activity: str | None = None
+    timestamp: str | None = None
+    time_format: str | None = None
+    time_zone: str | None = None
+    locale: str = "en-CA"
+    delimiter: str = ","
+
+    def fingerprint(self, file_digest: str) -> str:
+        payload = json.dumps(
+            {"mapping": asdict(self), "file": file_digest},
+            sort_keys=True,
+            separators=(",", ":"),
+        )
+        return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+@dataclass
+class Problem:
+    row: int
+    reason: str
+    code: str
+
+
+@dataclass
+class CaseRollup:
+    key: str
+    lines: int = 0
+    units: int = 0
+    value_minor: int = 0
+    first_row: int = 0
+    last_row: int = 0
+    has_cancellation: bool = False
+    activities: list[str] = field(default_factory=list)
+
+
+@dataclass
+class Preview:
+    fingerprint: str
+    mapping: Mapping
+    detected: dict[str, str]
+    totals: dict[str, int]
+    cohort: dict[str, object]
+    cases: list[CaseRollup]
+    problems: list[Problem]
+    warnings: list[str]
+
+    def to_dict(self) -> dict[str, object]:
+        return {
+            "fingerprint": self.fingerprint,
+            "mapping": asdict(self.mapping),
+            "detected": self.detected,
+            "totals": self.totals,
+            "cohort": self.cohort,
+            "cases": [asdict(case) for case in self.cases],
+            "problems": [asdict(problem) for problem in self.problems],
+            "warnings": self.warnings,
+        }
+
+
+def _column_type(rows: list[tuple[int, dict[str, str]]], column: str) -> str:
+    seen = {"integer": 0, "decimal": 0, "text": 0}
+    for _, row in rows[:200]:
+        value = (row.get(column) or "").strip()
+        if not value:
+            continue
+        try:
+            int(value)
+            seen["integer"] += 1
+            continue
+        except ValueError:
+            pass
+        try:
+            Decimal(value)
+            seen["decimal"] += 1
+        except InvalidOperation:
+            seen["text"] += 1
+    if seen["integer"] and not seen["decimal"] and not seen["text"]:
+        return "integer"
+    if seen["decimal"] and not seen["text"]:
+        return "decimal"
+    return "text"
+
+
+def _cents(value: str) -> int | None:
+    try:
+        amount = Decimal(value.strip())
+    except (InvalidOperation, AttributeError):
+        return None
+    return int((amount * 100).quantize(Decimal("1")))
+
+
+def _parse_time(value: str, mapping: Mapping) -> datetime:
+    """Parse with the stated format; attach the zone only when one was declared.
+
+    A file whose timestamps carry no zone is still readable, but the preview
+    says event order is not asserted rather than inventing a zone.
+    """
+    if not mapping.time_format:
+        raise MappingProblem("A timestamp column needs a stated format.")
+    parsed = datetime.strptime(value.strip(), mapping.time_format)
+    if parsed.tzinfo is None and mapping.time_zone:
+        parsed = parsed.replace(tzinfo=zone_policy(mapping.time_zone))
+    return parsed
+
+
+def check_mapping(header: list[str], mapping: Mapping) -> None:
+    for role in ("case_key", "quantity", "unit_price", "activity", "timestamp"):
+        column = getattr(mapping, role)
+        if column and column not in header:
+            raise MappingProblem(f"The mapping names {role} column “{column}”, which is not in the file.")
+    if mapping.timestamp and not mapping.time_format:
+        raise MappingProblem("Say how timestamps are written before importing them.")
+    if mapping.time_format and mapping.time_zone:
+        zone_policy(mapping.time_zone)
+    if not mapping.currency or len(mapping.currency) != 3:
+        raise MappingProblem("Declare the file's currency as a three-letter code; never relabel it.")
+    if mapping.delimiter not in {",", ";", "\t", "|"}:
+        raise MappingProblem("Supported delimiters are comma, semicolon, tab and pipe.")
+
+
+def preview(
+    header: list[str],
+    rows: list[tuple[int, dict[str, str]]],
+    mapping: Mapping,
+    file_digest: str,
+) -> Preview:
+    """Normalize deliberately: preserve the raw row locator and name every omission."""
+    check_mapping(header, mapping)
+    cases: dict[str, CaseRollup] = {}
+    problems: list[Problem] = []
+    counts = {"rows": len(rows), "imported": 0, "excluded": 0, "cancellations": 0, "quarantined": 0}
+    currency = mapping.currency
+    total_units = 0
+    total_value = 0
+    for line, row in rows:
+        key = (row.get(mapping.case_key) or "").strip()
+        if not key:
+            counts["excluded"] += 1
+            if len(problems) < MAX_PROBLEMS:
+                problems.append(Problem(line, "missing case key", "missing_case_key"))
+            continue
+        quantity: int | None = None
+        if mapping.quantity:
+            raw_quantity = (row.get(mapping.quantity) or "").strip()
+            try:
+                quantity = int(Decimal(raw_quantity))
+            except (InvalidOperation, ValueError):
+                counts["quarantined"] += 1
+                if len(problems) < MAX_PROBLEMS:
+                    problems.append(Problem(line, "quantity is not a whole number", "bad_quantity"))
+                continue
+        price: int | None = None
+        if mapping.unit_price:
+            price = _cents(row.get(mapping.unit_price) or "")
+            if price is None:
+                counts["quarantined"] += 1
+                if len(problems) < MAX_PROBLEMS:
+                    problems.append(Problem(line, "unit price is not a decimal amount", "bad_price"))
+                continue
+        if mapping.timestamp:
+            try:
+                _parse_time(row.get(mapping.timestamp) or "", mapping)
+            except (MappingProblem, ValueError):
+                counts["quarantined"] += 1
+                if len(problems) < MAX_PROBLEMS:
+                    problems.append(
+                        Problem(line, "timestamp does not match the stated format", "bad_timestamp")
+                    )
+                continue
+        case = cases.setdefault(key, CaseRollup(key=key, first_row=line))
+        case.lines += 1
+        case.last_row = line
+        if quantity is not None and quantity < 0:
+            # A cancellation is a distinct event, not a negative sale.
+            case.has_cancellation = True
+            counts["cancellations"] += 1
+            continue
+        if quantity is not None:
+            case.units += quantity
+            total_units += quantity
+        if quantity is not None and price is not None:
+            case.value_minor += quantity * price
+            total_value += quantity * price
+        if mapping.activity:
+            activity = (row.get(mapping.activity) or "").strip()
+            if activity and activity not in case.activities:
+                case.activities.append(activity[:80])
+        counts["imported"] += 1
+
+    if counts["imported"] == 0:
+        raise MappingProblem("No row survived normalization; check the case-key column.")
+
+    warnings: list[str] = []
+    if mapping.timestamp and not mapping.time_zone:
+        warnings.append("Timestamps were parsed without a zone; event order is not asserted.")
+    if currency not in {"CAD", "USD"}:
+        warnings.append(
+            f"{currency} is preserved in the source layer. This release models CAD and USD only, "
+            "so no monetary comparison is offered until a sourced conversion exists."
+        )
+    if counts["cancellations"]:
+        warnings.append(
+            f"{counts['cancellations']} negative row(s) are cancellations, counted separately."
+        )
+    if counts["excluded"] or counts["quarantined"]:
+        warnings.append(
+            f"{counts['excluded']} row(s) had no case key and {counts['quarantined']} could not be "
+            "normalized; both stay quarantined with their row numbers."
+        )
+
+    ordered = sorted(cases.values(), key=lambda case: case.key)
+    eligible = [case for case in ordered if case.lines > 0 and not (case.units == 0 and case.has_cancellation)]
+    cancellation_only = [case for case in ordered if case not in eligible]
+    return Preview(
+        fingerprint=mapping.fingerprint(file_digest),
+        mapping=mapping,
+        detected={
+            role: _column_type(rows, column)
+            for role, column in (
+                ("case_key", mapping.case_key),
+                ("quantity", mapping.quantity or ""),
+                ("unit_price", mapping.unit_price or ""),
+                ("activity", mapping.activity or ""),
+                ("timestamp", mapping.timestamp or ""),
+            )
+            if column
+        },
+        totals=counts,
+        cohort={
+            "cases": len(eligible),
+            "cancellation_cases": len(cancellation_only),
+            "units": total_units,
+            "value_minor": total_value,
+            "currency": currency,
+            "case_keys": [case.key for case in ordered[:MAX_PREVIEW_CASES]],
+        },
+        cases=ordered[:MAX_PREVIEW_CASES],
+        problems=problems,
+        warnings=warnings,
+    )

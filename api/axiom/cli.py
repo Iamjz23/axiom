@@ -53,6 +53,19 @@ def _backup(args: argparse.Namespace) -> int:
     return 0
 
 
+def _smoke(args: argparse.Namespace) -> int:
+    from .config import Settings
+    from .smoke import describe, report, run
+
+    settings = Settings.from_env()
+    if args.check:
+        print(report({"configuration": describe(settings)}))
+        return 0 if settings.mode == "live" else 2
+    result = run(settings, args.action)
+    print(report(result))
+    return 0 if result.get("ok") else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="axiom", description="AXIOM v3 local service")
     sub = parser.add_subparsers(dest="command", required=True)
@@ -65,6 +78,16 @@ def build_parser() -> argparse.ArgumentParser:
     serve.add_argument("--reload", action="store_true")
     serve.add_argument("--log-level", default="info")
     serve.set_defaults(handler=_serve)
+
+    smoke = sub.add_parser(
+        "smoke",
+        help="one authorized live provider call, measured (spends real money)",
+    )
+    smoke.add_argument("--action", default="deconstruct", help="which of the five actions")
+    smoke.add_argument(
+        "--check", action="store_true", help="report the resolved provider and send nothing"
+    )
+    smoke.set_defaults(handler=_smoke)
 
     backup = sub.add_parser("backup", help="copy the SQLite database with sqlite3.backup")
     backup.add_argument("--to", default="data/backups", help="directory or .db file")

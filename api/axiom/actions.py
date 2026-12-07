@@ -18,10 +18,10 @@ import httpx
 from fastapi import APIRouter, Request
 from pydantic import Field
 
-from . import fixtures, prompts, store
+from . import fixtures, prompts, retrieval, store
 from .config import Settings
 from .errors import ApiProblem
-from .grounding import locate_quote
+from .grounding import bind_quote
 from .llm import FixtureProvider, provider_for
 from .schemas import StrictModel
 
@@ -134,12 +134,19 @@ class DeconstructStep(StrictModel):
 class CitationOut(StrictModel):
     source_id: str = Field(min_length=1, max_length=64)
     quote: str = Field(min_length=8, max_length=240)
+    excerpt_id: str | None = Field(default=None, max_length=64)
+    target_key: str | None = Field(default=None, max_length=64)
+    start: int | None = Field(default=None, ge=0)
+    end: int | None = Field(default=None, ge=0)
+    sha256: str | None = Field(default=None, min_length=64, max_length=64)
 
 
 class DeconstructOut(StrictModel):
     payer: str = Field(max_length=200)
     trigger: str = Field(max_length=200)
     outcome: str = Field(max_length=200)
+    unit_label: str | None = Field(default=None, max_length=40)
+    decision_owner: str | None = Field(default=None, max_length=120)
     steps: list[DeconstructStep] = Field(max_length=40)
     open_question: str = Field(max_length=500)
     citations: list[CitationOut] = Field(default_factory=list, max_length=6)
@@ -326,14 +333,180 @@ def _target(packet: dict[str, Any], body: ActionBase) -> dict[str, Any] | None:
     )
 
 
-def _public_nodes(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Strip local evidence prose and private notes before any provider call."""
-    cleaned: list[dict[str, Any]] = []
+PUBLIC_CARD_FIELDS = {
+    "family",
+    "title",
+    "subtitle",
+    "actor",
+    "tag",
+    "verb",
+    "requestedUnits",
+    "unitPriceCents",
+    "promisedDays",
+    "buyerMaxDays",
+    "cohort",
+    "unitOfWork",
+    "period",
+    "committedLoad",
+    "qualityFloor",
+    "unitLabel",
+    "decisionOwner",
+    "artifactIn",
+    "artifactOut",
+    "owner",
+    "activeSeconds",
+    "setupSeconds",
+    "batchSize",
+    "reworkBps",
+    "rateCentsPerHour",
+    "unitCents",
+    "repeatCents",
+    "setupCents",
+    "resourceId",
+    "resourceLabel",
+    "availableSeconds",
+    "fixedWeeklyCents",
+    "currency",
+    "perspective",
+    "actualCashCents",
+    "assumedBenefitCents",
+    "measuredResultCents",
+}
+
+
+# Fields a Field Log can write. Each one may name the observation that produced
+# it; a private or vanished observation keeps that value out of a provider packet.
+LINEAGE_FIELDS = {
+    "requestedUnits",
+    "unitPriceCents",
+    "fixedWeeklyCents",
+    "availableSeconds",
+    "activeSeconds",
+    "setupSeconds",
+}
+
+
+def _private_lineage(db, nodes: list[dict[str, Any]]) -> tuple[set[tuple[str, str]], list[str]]:
+    """Drop every field whose recorded observation is private or missing.
+
+    A preview that sent the value would launder a private measurement into a
+    public-looking number. The rest of the card still travels; only the field
+    with unresolved lineage is withheld, and the response says how many.
+    """
+    claims: dict[str, list[tuple[str, str]]] = {}
     for node in nodes:
-        data = dict(node["data"])
-        for key in ("quote", "sourceTitle", "detail"):
-            data.pop(key, None)
-        cleaned.append({**node, "data": data})
+        data = node.get("data") or {}
+        meta = data.get("fieldMeta")
+        if not isinstance(meta, dict):
+            continue
+        for field, entry in meta.items():
+            if field not in LINEAGE_FIELDS or not isinstance(entry, dict):
+                continue
+            claim = entry.get("claimId")
+            if isinstance(claim, str) and claim:
+                claims.setdefault(claim, []).append((str(node.get("id")), field))
+    if not claims:
+        return set(), []
+    placeholders = ",".join("?" for _ in claims)
+    with db.connection() as connection:
+        rows = connection.execute(
+            f"SELECT id, share_scope FROM field_logs WHERE id IN ({placeholders})",
+            tuple(claims),
+        ).fetchall()
+    scope = {row["id"]: row["share_scope"] for row in rows}
+    dropped: set[tuple[str, str]] = set()
+    withheld: list[str] = []
+    for claim, targets in claims.items():
+        if scope.get(claim) == "shareable":
+            continue
+        for node_id, field in targets:
+            dropped.add((node_id, field))
+            withheld.append(f"{node_id}.{field}")
+    return dropped, sorted(withheld)
+
+
+# Every modeled quantity. When restricted evidence exists anywhere in the
+# blueprint, none of these may leave the machine for a provider, because any of
+# them can be derived from the record that may not be shared.
+RESTRICTED_QUANTITIES = {
+    "requestedUnits",
+    "unitPriceCents",
+    "promisedDays",
+    "buyerMaxDays",
+    "fixedWeeklyCents",
+    "availableSeconds",
+    "activeSeconds",
+    "setupSeconds",
+    "rateCentsPerHour",
+    "unitCents",
+    "repeatCents",
+    "setupCents",
+    "batchSize",
+    "reworkBps",
+    "actualCashCents",
+    "assumedBenefitCents",
+    "measuredResultCents",
+}
+
+
+def _restriction(db, blueprint_id: str) -> tuple[int, int]:
+    """Private material anywhere in the blueprint, not just on this branch."""
+    with db.connection() as connection:
+        sources = connection.execute(
+            "SELECT COUNT(*) FROM sources WHERE blueprint_id=? AND share_scope='private'",
+            (blueprint_id,),
+        ).fetchone()[0]
+        logs = connection.execute(
+            "SELECT COUNT(*) FROM field_logs WHERE blueprint_id=? AND share_scope='private'",
+            (blueprint_id,),
+        ).fetchone()[0]
+    return sources, logs
+
+
+def _public_nodes(
+    nodes: list[dict[str, Any]],
+    withheld_fields: set[tuple[str, str]] | None = None,
+    restricted: bool = False,
+) -> list[dict[str, Any]]:
+    """Allowlist the model fields that may leave the machine for a provider.
+
+    The previous denylist failed open: any new prose field (quoteContext,
+    failure, claim titles) would be sent until someone remembered to add it.
+    Evidence is reduced to its review state because its text belongs to the
+    source, and only explicitly selected spans are sent separately.
+    """
+    cleaned: list[dict[str, Any]] = []
+    withheld_fields = withheld_fields or set()
+    for node in nodes:
+        data = node.get("data") or {}
+        family = data.get("family")
+        withheld_here = {
+            field for (node_id, field) in withheld_fields if node_id == node.get("id")
+        }
+        if family == "evidence":
+            public = {"family": "evidence", "review": data.get("review") or "assumed"}
+        else:
+            public = {
+                key: value
+                for key, value in data.items()
+                if key in PUBLIC_CARD_FIELDS
+                and key != "provenance"
+                and key not in withheld_here
+                and not (restricted and key in RESTRICTED_QUANTITIES)
+            }
+            if isinstance(data.get("gates"), list):
+                public["gates"] = [
+                    {"id": gate.get("id"), "state": gate.get("state")}
+                    for gate in data["gates"]
+                    if isinstance(gate, dict)
+                ]
+            if isinstance(data.get("candidates"), list):
+                public["candidates"] = [
+                    {"id": item.get("id"), "mechanism": item.get("mechanism")}
+                    for item in data["candidates"]
+                    if isinstance(item, dict) and item.get("id")
+                ]
+        cleaned.append({"id": node.get("id"), "type": node.get("type", "card"), "data": public})
     return cleaned
 
 
@@ -375,6 +548,23 @@ def _reserve(
         )
 
 
+def _reported_microusd(usage: dict[str, Any] | None) -> int | None:
+    """The provider's own list cost in micro-USD, when it reports one.
+
+    OpenCode Go returns `usage.opencode.list_cost` in dollars. Reading it here
+    keeps the ledger honest without trusting a rate table we would have to keep.
+    """
+    if not isinstance(usage, dict):
+        return None
+    opened = usage.get("opencode")
+    if not isinstance(opened, dict):
+        return None
+    cost = opened.get("list_cost")
+    if not isinstance(cost, (int, float)) or cost < 0:
+        return None
+    return max(1, round(float(cost) * 1_000_000))
+
+
 def _settle(db, request_id: str, charged: int, status: str = "settled") -> None:
     with db.write() as connection:
         if status == "settled":
@@ -391,20 +581,29 @@ def _settle(db, request_id: str, charged: int, status: str = "settled") -> None:
             )
 
 
+def _bind_citations(action: str, payload: StrictModel, packet: dict[str, Any]) -> None:
+    """Attach server spans to accepted citations; reject any unbindable quote."""
+    if action != "deconstruct":
+        return
+    spans = {span["source_id"]: span for span in packet["spans"]}
+    for citation in payload.citations:  # type: ignore[attr-defined]
+        span = spans.get(citation.source_id)
+        if span is None:
+            raise ValueError("citation references a source that was not sent")
+        bound = bind_quote(span, citation.quote)
+        if bound is None:
+            raise ValueError("citation quote is not an exact substring of its span")
+        citation.excerpt_id = bound.excerpt_id
+        citation.start = bound.start
+        citation.end = bound.end
+        citation.sha256 = bound.source_hash
+
+
 def _validate_refs(action: str, payload: StrictModel, packet: dict[str, Any]) -> None:
     node_ids = {node["id"] for node in packet["nodes"]}
     families = {
         node["id"]: node["data"].get("family") for node in packet["nodes"]
     }
-    if action == "deconstruct":
-        spans = {span["source_id"]: span for span in packet["spans"]}
-        for citation in payload.citations:  # type: ignore[attr-defined]
-            span = spans.get(citation.source_id)
-            if span is None:
-                raise ValueError("citation references a source that was not sent")
-            status, _ = locate_quote(span["quote"], 0, len(span["quote"]), citation.quote)
-            if status != "matched":
-                raise ValueError("citation quote is not an exact substring of its span")
     if action == "challenge":
         if payload.target_id not in node_ids:  # type: ignore[attr-defined]
             raise ValueError("challenge target is not in the branch")
@@ -469,16 +668,32 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     # Raw Field Logs, private drill answers and evidence prose never enter the
     # packet: nodes are filtered to the target's neighbourhood and stripped.
     spans = _resolve_spans(db, body)
+    withheld_fields, withheld_labels = _private_lineage(db, nodes)
+    private_sources, private_logs = _restriction(db, body.blueprint_id)
+    restricted = private_sources > 0 or private_logs > 0
     packet: dict[str, Any] = {
         "blueprint_id": body.blueprint_id,
         "branch_id": body.branch_id,
         "base_rev": body.base_rev,
         "request_id": body.request_id,
         "nodes": _public_nodes(
-            _neighbourhood(nodes, branch["graph"]["edges"], body.target_id)
+            _neighbourhood(nodes, branch["graph"]["edges"], body.target_id),
+            withheld_fields,
+            restricted,
         ),
         "spans": spans,
         "args": body.args.model_dump(mode="json"),
+    }
+    # Reviewed ordering, not a wider corpus: the packet's contents are unchanged,
+    # only which permitted facts lead. A private span never reaches this call.
+    args = body.args.model_dump(mode="json")
+    query = " ".join(
+        part for part in (args.get("topic"), args.get("desired_outcome")) if isinstance(part, str)
+    )
+    packet["retrieval"] = {
+        "query": query,
+        "nodes": retrieval.rank_nodes(packet["nodes"], query),
+        "spans": retrieval.rank_spans(spans, query),
     }
     packet["target"] = _target(packet, body)
 
@@ -500,16 +715,32 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
 
     origin = "fixture" if isinstance(provider, FixtureProvider) else "live"
     warnings: list[str] = []
+    if restricted:
+        warnings.append(
+            f"Every modeled quantity was withheld from this preview: {private_sources} private "
+            f"source(s) and {private_logs} private observation(s) exist for this blueprint. "
+            "The cards, owners and relationships still travel so the assistant can ask a question; "
+            "mark the evidence shareable before sending numbers."
+        )
+    if withheld_labels:
+        warnings.append(
+            f"{len(withheld_labels)} field(s) were withheld from this preview because the "
+            "observation that produced them is private or no longer on the branch: "
+            + ", ".join(withheld_labels)
+            + "."
+        )
     status, charged = "settled", amount
     try:
         with _GENERATION_LOCK:
             raw = provider.generate(action, packet, prompts.schema_for(action))
         payload = response_model.model_validate_json(raw)
         _validate_refs(action, payload, packet)
+        _bind_citations(action, payload, packet)
     except (httpx.TimeoutException, TimeoutError) as error:
         # An ambiguous timeout keeps the reserved maximum, never refunds it.
         status, charged = "uncertain", amount
         payload = response_model.model_validate(fixtures.payload(action, packet))
+        _bind_citations(action, payload, packet)
         origin = "template"
         warnings.append(
             "The provider timed out; the reserved budget is held as uncertain. "
@@ -517,12 +748,20 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         )
     except Exception as error:  # noqa: BLE001 - one boundary owns all provider failure
         payload = response_model.model_validate(fixtures.payload(action, packet))
+        _bind_citations(action, payload, packet)
         origin = "template"
         charged = 0 if isinstance(provider, FixtureProvider) else amount
+        detail = str(error).strip().replace("\n", " ")
         warnings.append(
             "The provider output did not satisfy the contract; a labeled local template is shown. "
-            f"({type(error).__name__})"
+            f"({type(error).__name__}: {detail[:240]})"
         )
+    # The gateway reports the actual charge for the request; when it does, that
+    # is what the ledger settles. A flat reservation cannot be an invoice.
+    reported = _reported_microusd(getattr(provider, "last_usage", None))
+    if reported is not None and origin == "live":
+        charged = reported
+        status = "settled"
     _settle(db, body.request_id, charged, status)
     response = {
         "request_id": body.request_id,
@@ -534,6 +773,45 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     }
     cache.put(body.request_id, request_hash, response)
     return response
+
+
+@router.get("/usage")
+def usage(request: Request) -> dict[str, Any]:
+    """Today's provider ledger: what was reserved, what was charged, what is left.
+
+    A flat reservation is not proof of actual spend. This reports the recorded
+    status of every request, including an uncertain charge that is still held.
+    """
+    db = request.app.state.database
+    settings: Settings = request.app.state.settings
+    day = _day()
+    with db.connection() as connection:
+        rows = connection.execute(
+            """SELECT status, COUNT(*) AS n,
+                      COALESCE(SUM(COALESCE(charged_microusd, reserved_microusd)),0) AS committed,
+                      COALESCE(SUM(COALESCE(charged_microusd,0)),0) AS charged
+               FROM ai_runs WHERE budget_day=? GROUP BY status""",
+            (day,),
+        ).fetchall()
+    by_status = {
+        row["status"]: {
+            "requests": row["n"],
+            # A settled request counts what it actually charged; an uncertain or
+            # failed one still holds its reservation.
+            "committed_microusd": row["committed"],
+            "charged_microusd": row["charged"],
+        }
+        for row in rows
+    }
+    spent = sum(int(item["committed_microusd"]) for item in by_status.values())
+    return {
+        "day": day,
+        "daily_limit_microusd": settings.daily_budget_microusd,
+        "spent_or_held_microusd": spent,
+        "remaining_microusd": max(0, settings.daily_budget_microusd - spent),
+        "by_status": by_status,
+        "provider": "fixture" if isinstance(request.app.state.provider, FixtureProvider) else "live",
+    }
 
 
 @router.post("/deconstruct")

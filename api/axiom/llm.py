@@ -1,19 +1,104 @@
-"""Provider seam: fixture first, one hosted adapter behind the same interface.
+"""Provider seam: fixture first, hosted adapters behind the same interface.
 
-The fixture provider is the release path. The Gemini adapter is deliberately
+The fixture provider is the release path. A hosted adapter is deliberately
 thin: it is selected only when a key and live mode are both present, and the
 caller has already reserved a bounded budget before `generate` is reached.
+
+Two hosted adapters exist:
+
+* `OpenAICompatibleProvider` — OpenCode Go (default) or any OpenAI-compatible
+  chat-completions endpoint. OpenCode Go requires a stable
+  `x-opencode-session` header per conversation and a client user agent; without
+  the session header the gateway answers 400 `MissingSessionID` before it ever
+  looks at the key.
+* `GeminiProvider` — the original Generative Language adapter.
+
+Neither adapter writes anything: they take a packet and return text, and the
+caller validates it against the action schema.
 """
 
 from __future__ import annotations
 
 import json
 from typing import Any
+from uuid import uuid4
 
 import httpx
 
+from . import __version__, fixtures, prompts
 from .config import Settings
-from . import fixtures, prompts
+
+AXIOM_USER_AGENT = f"axiom/{__version__}"
+
+_TYPES = {
+    "OBJECT": "object",
+    "ARRAY": "array",
+    "STRING": "string",
+    "INTEGER": "integer",
+    "NUMBER": "number",
+    "BOOLEAN": "boolean",
+}
+
+
+def model_schema(action: str) -> dict[str, Any] | None:
+    """The strict response model's own JSON Schema, when the app can supply it.
+
+    A hand-written subset drifted from the contract (the rewire schema had no
+    top-level target_id and no value field for three of its five operators), so
+    the adapter prefers the model that actually validates the answer.
+    """
+    try:
+        from .actions import MODELS  # local: actions imports this module
+
+        model = MODELS[action][1]
+        return inline_refs(model.model_json_schema())
+    except Exception:  # noqa: BLE001 - a provider must still work without it
+        return None
+
+
+def inline_refs(schema: Any) -> Any:
+    """Resolve $defs/$ref, so the model receives one self-contained schema."""
+    root = schema if isinstance(schema, dict) else {}
+    defs = root.get("$defs") or {}
+
+    def walk(node: Any, seen: frozenset[str] = frozenset()) -> Any:
+        if isinstance(node, list):
+            return [walk(item, seen) for item in node]
+        if not isinstance(node, dict):
+            return node
+        ref = node.get("$ref")
+        if isinstance(ref, str) and ref.startswith("#/$defs/"):
+            name = ref[len("#/$defs/") :]
+            if name in defs and name not in seen:
+                return walk(defs[name], seen | {name})
+        return {
+            key: walk(value, seen) for key, value in node.items() if key not in {"$defs", "$id"}
+        }
+
+    return walk(root)
+
+
+def to_json_schema(node: Any) -> Any:
+    """Rewrite the Gemini-dialect schema as plain JSON Schema.
+
+    The gateway has no response-schema parameter for this route, so the schema
+    travels as text. It has to be valid JSON Schema for a model to follow it.
+    """
+    if isinstance(node, list):
+        return [to_json_schema(item) for item in node]
+    if not isinstance(node, dict):
+        return node
+    result: dict[str, Any] = {}
+    for key, value in node.items():
+        if key == "propertyOrdering":
+            continue
+        if key == "type" and isinstance(value, str):
+            result["type"] = _TYPES.get(value, value.lower())
+        elif key == "properties" and isinstance(value, dict):
+            result["properties"] = {name: to_json_schema(child) for name, child in value.items()}
+        else:
+            result[key] = to_json_schema(value)
+    return result
 
 
 class FixtureProvider:
@@ -29,6 +114,117 @@ class FixtureProvider:
         return json.dumps(fixtures.payload(action, packet), ensure_ascii=False)
 
 
+class OpenAICompatibleProvider:
+    """Chat completions against an OpenAI-compatible gateway (OpenCode Go).
+
+    `transport` exists so a test can drive the adapter without the network; the
+    production path leaves it `None` and httpx builds its own client.
+    """
+
+    name = "opencode"
+
+    def __init__(
+        self,
+        api_key: str,
+        base_url: str,
+        model: str,
+        max_output_tokens: int,
+        *,
+        reasoning_effort: str | None = "max",
+        session_id: str | None = None,
+        # Max effort on a structured draft took 96 s in a measured run.
+        timeout: float = 300.0,
+        transport: httpx.BaseTransport | None = None,
+    ):
+        self.api_key = api_key
+        self.base_url = base_url.rstrip("/")
+        self.model = model
+        self.max_output_tokens = max_output_tokens
+        self.reasoning_effort = reasoning_effort
+        # One stable id per process conversation, as the gateway asks for.
+        self.session_id = session_id or f"axiom-{uuid4().hex[:16]}"
+        self.timeout = timeout
+        self.transport = transport
+        self.last_usage: dict[str, Any] | None = None
+
+    def _headers(self) -> dict[str, str]:
+        return {
+            "Authorization": f"Bearer {self.api_key}",
+            "x-opencode-session": self.session_id,
+            "User-Agent": AXIOM_USER_AGENT,
+            "Content-Type": "application/json",
+        }
+
+    def generate(
+        self,
+        action: str,
+        packet: dict[str, Any],
+        response_schema: dict[str, Any] | None = None,
+        settings: Settings | None = None,
+    ) -> str:
+        if not self.api_key:
+            raise RuntimeError("No provider key is configured.")
+        instruction = f"{prompts.SYSTEM_PROMPT}\n\n{prompts.PROMPTS.get(action, '')}".strip()
+        # A JSON-object response format carries no field list. The schema has to
+        # be in the instruction, or a reasoning model invents its own keys.
+        schema = model_schema(action) or (
+            to_json_schema(response_schema) if response_schema else None
+        )
+        if schema:
+            instruction = (
+                f"{instruction}\n\nReturn one JSON object that matches this JSON Schema exactly. "
+                "Include every required field with the stated type; add no other keys.\n"
+                f"{json.dumps(schema, ensure_ascii=False)}"
+            )
+        body: dict[str, Any] = {
+            "model": self.model,
+            "messages": [
+                {"role": "system", "content": instruction},
+                {"role": "user", "content": json.dumps(packet, ensure_ascii=False)},
+            ],
+            "max_tokens": self.max_output_tokens,
+            "temperature": 0,
+            "response_format": {"type": "json_object"},
+        }
+        # DeepSeek V4.1 Flash advertises reasoning effort low | high | max. The
+        # field is part of the request, not the session: effort_updates is false.
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort
+        with httpx.Client(timeout=self.timeout, transport=self.transport) as client:
+            response = client.post(
+                f"{self.base_url}/chat/completions",
+                headers=self._headers(),
+                json=body,
+            )
+            response.raise_for_status()
+            data = response.json()
+        self.last_usage = data.get("usage") if isinstance(data, dict) else None
+        if isinstance(data, dict) and data.get("error"):
+            raise RuntimeError(f"The provider returned an error ({data['error']}).")
+        choices = data.get("choices") or []
+        if not choices:
+            raise RuntimeError("The provider returned no choice.")
+        choice = choices[0]
+        finish = choice.get("finish_reason")
+        if finish == "length":
+            raise RuntimeError("The provider stopped at the token limit before one JSON object.")
+        message = choice.get("message") or {}
+        if message.get("refusal"):
+            raise RuntimeError(f"The provider refused the request ({message['refusal']}).")
+        content = message.get("content")
+        if isinstance(content, list):
+            text = "".join(
+                part.get("text", "")
+                for part in content
+                if isinstance(part, dict) and part.get("type", "text") == "text"
+            )
+        else:
+            text = content or ""
+        if not text.strip():
+            raise RuntimeError("The provider returned no text.")
+        return text
+
+
 class GeminiProvider:
     name = "gemini"
 
@@ -36,6 +232,7 @@ class GeminiProvider:
         self.api_key = api_key
         self.model = model
         self.max_output_tokens = max_output_tokens
+        self.last_usage: dict[str, Any] | None = None
 
     def generate(
         self,
@@ -87,8 +284,18 @@ class GeminiProvider:
 
 
 def provider_for(settings: Settings):
-    if settings.mode == "live" and settings.gemini_api_key:
+    if settings.mode != "live":
+        return FixtureProvider()
+    if settings.provider_name == "opencode":
+        return OpenAICompatibleProvider(
+            api_key=settings.provider_api_key or "",
+            base_url=settings.provider_base_url,
+            model=settings.provider_model,
+            max_output_tokens=settings.max_output_tokens,
+            reasoning_effort=settings.reasoning_effort,
+        )
+    if settings.provider_name == "gemini":
         return GeminiProvider(
-            settings.gemini_api_key, settings.gemini_model, settings.max_output_tokens
+            settings.gemini_api_key or "", settings.gemini_model, settings.max_output_tokens
         )
     return FixtureProvider()

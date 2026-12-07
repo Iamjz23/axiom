@@ -23,9 +23,10 @@ def test_health_reports_schema_and_engine_and_creates_the_database(tmp_path: Pat
     assert body == {
         "ok": True,
         "version": __version__,
-        "schema_version": 1,
+        "schema_version": 5,
         "engine_version": "serial-week/1",
         "mode": "fixture",
+        "provider": "fixture",
     }
     with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
         tables = {
@@ -43,6 +44,32 @@ def test_root_explains_a_missing_build_instead_of_returning_html(tmp_path: Path)
     response = client.get("/")
     assert response.status_code == 200
     assert response.json()["app"] == "axiom"
+
+
+def test_a_blueprint_can_be_renamed_and_deleted(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = client.post(
+        "/api/blueprints", json={"title": "Old name", "mode": "business"}
+    )
+    assert created.status_code == 201, created.text
+    blueprint_id = created.json()["blueprint"]["id"]
+    branch_id = created.json()["branch_id"]
+    source = client.post(
+        f"/api/blueprints/{blueprint_id}/sources",
+        json={"title": "Note", "text": "A local source for cascade proof."},
+    )
+    assert source.status_code == 201, source.text
+    renamed = client.patch(
+        f"/api/blueprints/{blueprint_id}", json={"title": "New name"}
+    )
+    assert renamed.status_code == 200, renamed.text
+    assert renamed.json()["title"] == "New name"
+    assert client.get(f"/api/blueprints/{blueprint_id}").json()["blueprint"]["title"] == "New name"
+    deleted = client.delete(f"/api/blueprints/{blueprint_id}")
+    assert deleted.status_code == 200, deleted.text
+    assert client.get(f"/api/blueprints/{blueprint_id}").status_code == 404
+    assert client.get(f"/api/branches/{branch_id}").status_code == 404
+    assert client.get("/api/blueprints").json()["items"] == []
 
 
 def test_built_client_is_mounted_at_root_after_the_api(tmp_path: Path) -> None:

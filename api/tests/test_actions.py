@@ -70,6 +70,10 @@ def graph() -> dict:
                     "family": "evidence",
                     "title": "First-pass completeness",
                     "quote": "Two of four packets were complete.",
+                    "quoteContext": "SECRET-CONTEXT: the internal note around the quote.",
+                    "sourceTitle": "Private source title",
+                    "sourceId": "src-private",
+                    "subject": "SECRET-SUBJECT",
                     "review": "assumed",
                 },
             },
@@ -173,6 +177,21 @@ class FabricatedProvider:
                 ],
             }
         )
+
+
+class PricedProvider(CaptureProvider):
+    """A live-shaped provider that reports the gateway's own cost, as OpenCode does."""
+
+    name = "priced"
+
+    def __init__(self, list_cost: float = 0.01051957):
+        super().__init__()
+        self.last_usage = {
+            "prompt_tokens": 615,
+            "completion_tokens": 8738,
+            "completion_tokens_details": {"reasoning_tokens": 8542},
+            "opencode": {"list_cost": list_cost, "billing_source": "go"},
+        }
 
 
 def setup(tmp_path: Path, settings=None, provider=None):
@@ -401,12 +420,13 @@ def test_a_citation_outside_the_selected_span_falls_back(tmp_path: Path) -> None
 
 def test_a_fixture_citation_is_an_exact_span(tmp_path: Path) -> None:
     client, created = setup(tmp_path)
+    prefix = "Audit note: "
     text = "Two of four packets were complete on first pass."
     source = client.post(
         f"/api/blueprints/{created['blueprint']['id']}/sources",
         json={
             "title": "Packet note",
-            "text": text,
+            "text": prefix + text,
             "share_scope": "shareable",
         },
     ).json()
@@ -414,13 +434,22 @@ def test_a_fixture_citation_is_an_exact_span(tmp_path: Path) -> None:
         "/api/deconstruct",
         json={
             **body(created, "Accounting"),
-            "source_spans": [{"source_id": source["id"], "start": 0, "end": len(text)}],
+            "source_spans": [
+                {"source_id": source["id"], "start": len(prefix), "end": len(prefix) + len(text)}
+            ],
         },
     )
     assert response.status_code == 200
     result = response.json()
     assert result["origin"] == "fixture"
-    assert result["payload"]["citations"] == [{"source_id": source["id"], "quote": text}]
+    citation = result["payload"]["citations"][0]
+    assert citation["source_id"] == source["id"]
+    assert citation["quote"] == text
+    assert citation["target_key"] == "intake"
+    assert citation["excerpt_id"] == "ex_1"
+    assert citation["start"] == len(prefix)
+    assert citation["end"] == len(prefix) + len(text)
+    assert len(citation["sha256"]) == 64
 
 
 def test_battle_card_selects_existing_ids_only(tmp_path: Path) -> None:
@@ -439,6 +468,31 @@ def test_battle_card_selects_existing_ids_only(tmp_path: Path) -> None:
     payload = response.json()["payload"]
     assert payload["claim_ids"] == ["evidence"]
     assert payload["question_ids"] == ["challenge"]
+
+
+def test_battle_card_can_use_a_projected_candidate_id(tmp_path: Path) -> None:
+    graph_payload = graph()
+    score = next(node for node in graph_payload["nodes"] if node["id"] == "score")
+    score["data"]["candidates"] = [
+        {"id": "cand-1", "mechanism": "Structured intake", "nextTest": "Time clean forms"},
+    ]
+    client = TestClient(create_app(Settings.for_test(tmp_path)))
+    created = client.post(
+        "/api/blueprints",
+        json={"title": "Pilot", "mode": "business", "graph": graph_payload},
+    ).json()
+    response = client.post(
+        "/api/battle-card",
+        json={
+            "request_id": "req-card-pilot",
+            "blueprint_id": created["blueprint"]["id"],
+            "branch_id": created["branch_id"],
+            "base_rev": 0,
+            "args": {"format": "pilot"},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert response.json()["payload"]["experiment_id"] == "cand-1"
 
 
 def test_rewire_returns_a_typed_insert_step(tmp_path: Path) -> None:
@@ -490,8 +544,18 @@ def test_provider_packet_strips_local_evidence_prose(tmp_path: Path) -> None:
     assert provider.packets
     for node in provider.packets[0]["nodes"]:
         assert "quote" not in node["data"]
+        assert "quoteContext" not in node["data"]
         assert "sourceTitle" not in node["data"]
         assert "detail" not in node["data"]
+        assert "failure" not in node["data"]
+        if node["data"].get("family") == "evidence":
+            assert "title" not in node["data"]
+            assert "subject" not in node["data"]
+            assert node["data"]["review"] == "assumed"
+    serialized = json.dumps(provider.packets)
+    assert "SECRET-CONTEXT" not in serialized
+    assert "Private source title" not in serialized
+    assert "SECRET-SUBJECT" not in serialized
     assert response.json()["branch_id"] == created["branch_id"]
 
 
@@ -572,6 +636,79 @@ def test_battle_card_rejects_an_unresolved_risk_id(tmp_path: Path) -> None:
     assert response.json()["origin"] == "template"
 
 
+def test_a_private_source_withholds_every_modeled_quantity(tmp_path: Path) -> None:
+    """One restriction covers the packet the way it covers the printed page.
+
+    The expected set is written out here on purpose: checking membership in the
+    implementation's own constant would pass even if a field were forgotten.
+    """
+    provider = CaptureProvider()
+    client, created = setup(tmp_path, provider=provider)
+    # A demand card that carries the service terms as well as the volume.
+    graph = created_graph = client.get(f"/api/branches/{created['branch_id']}").json()["graph"]
+    for node in created_graph["nodes"]:
+        if node["data"].get("family") == "demand":
+            node["data"]["promisedDays"] = 2
+            node["data"]["buyerMaxDays"] = 3
+    client.put(
+        f"/api/branches/{created['branch_id']}",
+        json={"base_rev": 0, "graph": graph},
+    )
+    source = client.post(
+        f"/api/blueprints/{created['blueprint']['id']}/sources",
+        json={
+            "title": "Private note",
+            "text": "A private timing note that must not reach a provider.",
+            "share_scope": "private",
+        },
+    )
+    assert source.status_code == 201
+    response = client.post("/api/deconstruct", json={**body(created, "Accounting"), "base_rev": 1})
+    assert response.status_code == 200, response.text
+    packet = provider.packets[-1]
+    QUANTITATIVE = {
+        "requestedUnits",
+        "unitPriceCents",
+        "promisedDays",
+        "buyerMaxDays",
+        "activeSeconds",
+        "setupSeconds",
+        "batchSize",
+        "reworkBps",
+        "rateCentsPerHour",
+        "unitCents",
+        "repeatCents",
+        "setupCents",
+        "availableSeconds",
+        "fixedWeeklyCents",
+        "actualCashCents",
+        "assumedBenefitCents",
+        "measuredResultCents",
+    }
+    sent = {key for node in packet["nodes"] for key in (node.get("data") or {})}
+    leaked = sorted(sent & QUANTITATIVE)
+    assert not leaked, leaked
+    # The structure still travels, so the assistant can ask a useful question.
+    assert any((node.get("data") or {}).get("family") == "process" for node in packet["nodes"])
+    assert any(
+        "Every modeled quantity was withheld" in warning
+        for warning in response.json()["warnings"]
+    )
+
+    # Marking the source shareable releases the numbers again.
+    share = client.patch(f"/api/sources/{source.json()['id']}/share", json={"share_scope": "shareable"})
+    assert share.status_code == 200
+    again = client.post(
+        "/api/deconstruct",
+        json={**body(created, "Accounting"), "base_rev": 1, "request_id": "req-after-share"},
+    )
+    assert again.status_code == 200, again.text
+    released = {
+        key for node in provider.packets[-1]["nodes"] for key in (node.get("data") or {})
+    }
+    assert {"requestedUnits", "promisedDays", "buyerMaxDays"} <= released
+
+
 def test_duplicate_request_id_replays_the_same_preview(tmp_path: Path) -> None:
     client, created = setup(tmp_path)
     payload = body(created, "Accounting")
@@ -587,3 +724,30 @@ def test_duplicate_request_id_replays_the_same_preview(tmp_path: Path) -> None:
     )
     assert conflict.status_code == 409
     assert conflict.json()["code"] == "request_conflict"
+
+def test_the_ledger_settles_the_provider_reported_cost(tmp_path: Path) -> None:
+    """A reservation is a ceiling, not an invoice.
+
+    OpenCode Go reports usage.opencode.list_cost per request. When that is present
+    the ledger must settle the real charge, not the reserved maximum.
+    """
+    provider = PricedProvider(list_cost=0.01051957)
+    client, created = setup(tmp_path, provider=provider)
+    response = client.post("/api/deconstruct", json=body(created, "Accounting packet"))
+    assert response.status_code == 200, response.text
+    assert response.json()["origin"] == "live"
+
+    usage = client.get("/api/usage").json()
+    settled = usage["by_status"].get("settled")
+    assert settled is not None
+    # 0.01051957 USD is 10,520 micro-USD, not the 250,000 micro-USD reservation.
+    assert settled["charged_microusd"] == 10_520
+    assert settled["requests"] == 1
+    assert usage["spent_or_held_microusd"] == 10_520
+
+
+def test_a_provider_without_a_cost_report_keeps_the_reservation(tmp_path: Path) -> None:
+    client, created = setup(tmp_path, provider=CaptureProvider())
+    assert client.post("/api/deconstruct", json=body(created, "Accounting")).status_code == 200
+    settled = client.get("/api/usage").json()["by_status"]["settled"]
+    assert settled["charged_microusd"] == 250_000

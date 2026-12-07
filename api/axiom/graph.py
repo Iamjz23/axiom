@@ -90,6 +90,26 @@ class PilotOffer(StrictModel):
     rollback: str = Field(default="", max_length=300)
 
 
+class EvaluationRow(StrictModel):
+    units: int = Field(ge=0, le=10_000)
+    baseline: float | None = None
+    candidate: float | None = None
+    delta: float | None = None
+
+
+class CandidateEvaluation(StrictModel):
+    """The stored result of one recomputation, with the revisions it used."""
+
+    computedAt: str = Field(max_length=40)
+    verdict: Literal["ready", "check_first", "parked"]
+    metric: str = Field(max_length=60)
+    reasons: list[str] = Field(default_factory=list, max_length=8)
+    question: str | None = Field(default=None, max_length=400)
+    rows: list[EvaluationRow] = Field(default_factory=list, max_length=8)
+    baselineRev: int | None = Field(default=None, ge=0)
+    candidateRev: int | None = Field(default=None, ge=0)
+
+
 class CandidateIn(StrictModel):
     id: str = Field(min_length=1, max_length=64)
     mechanism: str = Field(min_length=1, max_length=300)
@@ -98,9 +118,9 @@ class CandidateIn(StrictModel):
     stopIf: str = Field(default="", max_length=300)
     sampleAccess: Literal["available", "requested", "unknown"] = "unknown"
     conditionId: str | None = Field(default=None, max_length=64)
-    metric: Literal["weekly_contribution_delta", "review_minutes_released"] = (
-        "weekly_contribution_delta"
-    )
+    metric: Literal[
+        "weekly_contribution_delta", "review_minutes_released", "throughput"
+    ] = "weekly_contribution_delta"
     estimatedTestMinutes: int | None = Field(default=None, ge=0, le=100_000)
     proposedBranchId: str | None = Field(default=None, max_length=64)
     owner: str = Field(default="", max_length=120)
@@ -115,6 +135,11 @@ class CandidateIn(StrictModel):
     requiredConditions: list[str] = Field(default_factory=list, max_length=8)
     caseUnit: str = Field(default="", max_length=40)
     kind: Literal["workflow", "business"] = "workflow"
+    poolId: str | None = Field(default=None, max_length=64)
+    baselineRev: int | None = Field(default=None, ge=0)
+    candidateRev: int | None = Field(default=None, ge=0)
+    requiredClaimIds: list[str] = Field(default_factory=list, max_length=8)
+    evaluation: CandidateEvaluation | None = None
 
 
 class FieldMeta(StrictModel):
@@ -143,6 +168,8 @@ class CommonCard(StrictModel):
 class DemandCard(CommonCard):
     family: Literal["demand"]
     requestedUnits: int | None = Field(default=None, ge=0, le=10_000)
+    unitLabel: str | None = Field(default=None, max_length=40)
+    decisionOwner: str | None = Field(default=None, max_length=120)
     unitPriceCents: int | None = Field(default=None, ge=0, le=10**12)
     promisedDays: int | None = Field(default=None, ge=0, le=365)
     buyerMaxDays: int | None = Field(default=None, ge=0, le=365)
@@ -206,6 +233,9 @@ class EvidenceCard(CommonCard):
     units: str | None = Field(default=None, max_length=80)
     eligibility: str | None = Field(default=None, max_length=200)
     direction: str | None = Field(default=None, max_length=120)
+    # Handbook 5: a supported claim carries the reviewer who judged it, not only
+    # the verdict. A verdict without a name cannot be asked about later.
+    reviewer: str | None = Field(default=None, max_length=120)
 
 
 class ActionCard(CommonCard):

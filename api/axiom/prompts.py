@@ -97,6 +97,9 @@ SCHEMAS: dict[str, dict[str, Any]] = {
     "rewire": _object(
         {
             "name": _STRING,
+            "target_id": _STRING,
+            # One flat object for a discriminated union: every op's own value has
+            # to appear here, or the model cannot express that op at all.
             "edits": _array(
                 _object(
                     {
@@ -114,8 +117,11 @@ SCHEMAS: dict[str, dict[str, Any]] = {
                         "seconds": _INTEGER,
                         "title": _STRING,
                         "resource_id": _STRING,
+                        "batch_size": _INTEGER,
+                        "unit_cents": _INTEGER,
+                        "actor": _STRING,
                     },
-                    ["op", "target_id"],
+                    ["op", "target_id", "seconds", "title", "batch_size", "unit_cents", "actor"],
                 )
             ),
             "assumption": _STRING,
@@ -123,7 +129,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             "risk": _STRING,
             "falsifier": _STRING,
         },
-        ["name", "edits", "assumption", "new_burden", "risk", "falsifier"],
+        ["name", "target_id", "edits", "assumption", "new_burden", "risk", "falsifier"],
     ),
     "drill": _object(
         {
