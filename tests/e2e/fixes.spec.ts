@@ -301,3 +301,21 @@ test("a rejected Field Log shows the field, not an HTTP status", async ({ page }
   await expect(page.locator("#log-error")).not.toContainText("Unprocessable Entity");
   await expect(page.locator("#log-error")).toContainText("numerator");
 });
+/**
+ * The mode chip used to sit in the squeezed title column, where a longer label
+ * ("FIXTURE" rather than "LIVE") overflowed and drew over the save chip. Two
+ * chips that both have to be readable must not share pixels at any width.
+ */
+test("the mode chip and the save chip never overlap", async ({ page }) => {
+  for (const width of [1440, 1366, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await openSeed(page);
+    const health = await page.locator("#health-version").boundingBox();
+    const save = await page.locator("#save-state").boundingBox();
+    expect(health, `health chip at ${width}`).not.toBeNull();
+    expect(save, `save chip at ${width}`).not.toBeNull();
+    const separated =
+      health!.x + health!.width <= save!.x + 0.5 || save!.x + save!.width <= health!.x + 0.5;
+    expect(separated, `chips overlap at ${width}px`).toBe(true);
+  }
+});

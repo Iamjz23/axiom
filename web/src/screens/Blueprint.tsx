@@ -14,6 +14,7 @@ import { FieldLogDrawer } from "../panels/FieldLogDrawer";
 import { SourcesDrawer } from "../panels/SourcesDrawer";
 import { ComparePanel } from "../panels/ComparePanel";
 import { DrillPanel } from "../panels/DrillPanel";
+import { TracePanel } from "../panels/TracePanel";
 import { ExportPanel } from "../panels/ExportPanel";
 import { OpportunityPanel } from "../panels/OpportunityPanel";
 import { ProjectsPanel } from "../panels/ProjectsPanel";
@@ -97,6 +98,7 @@ export function BlueprintScreen() {
   const [drawer, setDrawer] = useState<"sources" | "fieldlog" | null>(null);
   const [forkName, setForkName] = useState("");
   const [compareOpen, setCompareOpen] = useState(false);
+  const [traceOpen, setTraceOpen] = useState(false);
   const [drillOpen, setDrillOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [opportunityOpen, setOpportunityOpen] = useState(false);
@@ -115,42 +117,25 @@ export function BlueprintScreen() {
   const [newWord, setNewWord] = useState("");
 
 
-  const openPanel = drawer
-    ? `drawer-${drawer}`
-    : compareOpen
-      ? "compare"
-      : drillOpen
-        ? "drill"
-        : exportOpen
-          ? "export"
-          : opportunityOpen
-            ? "opportunities"
-            : templateOpen
-              ? "actions"
-              : actionOpen
-                ? "preview"
-                : projectsOpen
-                  ? "projects"
-                  : libraryOpen
-                    ? "cases"
-                    : importOpen
-                      ? "import"
-                      : trialOpen
-                        ? "trials"
-                        : null;
-  const closePanel = () => {
-    if (drawer) setDrawer(null);
-    else if (compareOpen) setCompareOpen(false);
-    else if (drillOpen) setDrillOpen(false);
-    else if (exportOpen) setExportOpen(false);
-    else if (opportunityOpen) setOpportunityOpen(false);
-    else if (templateOpen) setTemplateOpen(false);
-    else if (actionOpen) setActionOpen(false);
-    else if (projectsOpen) setProjectsOpen(false);
-    else if (libraryOpen) setLibraryOpen(false);
-    else if (importOpen) setImportOpen(false);
-    else if (trialOpen) setTrialOpen(false);
-  };
+  // One table for "which panel is open", so adding a panel is one row instead
+  // of an edit in the open ternary and the close chain.
+  const panels: Array<{ key: string; isOpen: boolean; close: () => void }> = [
+    { key: `drawer-${drawer ?? ""}`, isOpen: drawer !== null, close: () => setDrawer(null) },
+    { key: "compare", isOpen: compareOpen, close: () => setCompareOpen(false) },
+    { key: "trace", isOpen: traceOpen, close: () => setTraceOpen(false) },
+    { key: "drill", isOpen: drillOpen, close: () => setDrillOpen(false) },
+    { key: "export", isOpen: exportOpen, close: () => setExportOpen(false) },
+    { key: "opportunities", isOpen: opportunityOpen, close: () => setOpportunityOpen(false) },
+    { key: "actions", isOpen: templateOpen, close: () => setTemplateOpen(false) },
+    { key: "preview", isOpen: actionOpen, close: () => setActionOpen(false) },
+    { key: "projects", isOpen: projectsOpen, close: () => setProjectsOpen(false) },
+    { key: "cases", isOpen: libraryOpen, close: () => setLibraryOpen(false) },
+    { key: "import", isOpen: importOpen, close: () => setImportOpen(false) },
+    { key: "trials", isOpen: trialOpen, close: () => setTrialOpen(false) },
+  ];
+  const activePanel = panels.find((panel) => panel.isOpen) ?? null;
+  const openPanel = activePanel?.key ?? null;
+  const closePanel = () => activePanel?.close();
   const [announcement, setAnnouncement] = useState("");
   const announceResult = () => {
     const result = projection.result;
@@ -381,6 +366,11 @@ export function BlueprintScreen() {
           </div>
           <div className="topbar__title">
             <h1>{title}</h1>
+          </div>
+          <div className="topbar__actions">
+            {/* The mode chip lives with the wrapping action row. In the squeezed
+                title column a longer label ("FIXTURE" vs "LIVE") overflowed and
+                drew over the save chip. */}
             <span
               className={`chip ${healthFailed ? "chip--offline" : "chip--fixture"}`}
               id="health-version"
@@ -390,8 +380,6 @@ export function BlueprintScreen() {
             >
               {health ? `${health.mode} · v${health.version}` : healthFailed ? "API offline" : "connecting…"}
             </span>
-          </div>
-          <div className="topbar__actions">
             <span id="save-state" className={`chip chip--save-${saveState}`}>
               {SAVE_LABEL[saveState]}
             </span>
@@ -403,6 +391,9 @@ export function BlueprintScreen() {
             </button>
             <button id="open-fieldlog" type="button" className="button button--quiet" onClick={() => setDrawer("fieldlog")}>
               Field log
+            </button>
+            <button id="open-trace" type="button" className="button button--quiet" onClick={() => setTraceOpen(true)}>
+              Trace
             </button>
             <button id="open-drill" type="button" className="button button--quiet" onClick={() => setDrillOpen(true)}>
               Drill
@@ -850,6 +841,7 @@ export function BlueprintScreen() {
                 requestedUnits={requestedUnits}
                 onOpenDrill={() => setDrillOpen(true)}
                 onOpenSources={() => setDrawer("sources")}
+                onTrace={() => setTraceOpen(true)}
               />
             ) : (
               <div className="inspector__empty">
@@ -904,6 +896,14 @@ export function BlueprintScreen() {
       {drawer === "sources" && <SourcesDrawer onClose={() => setDrawer(null)} />}
       {drawer === "fieldlog" && <FieldLogDrawer onClose={() => setDrawer(null)} />}
       {compareOpen && <ComparePanel onClose={() => setCompareOpen(false)} />}
+      {traceOpen && (
+        <TracePanel
+          nodes={nodes}
+          edges={edges}
+          focusId={selectedId}
+          onClose={() => setTraceOpen(false)}
+        />
+      )}
       {drillOpen && (
         <DrillPanel onClose={() => setDrillOpen(false)} projection={projection} />
       )}
@@ -1106,6 +1106,7 @@ function Inspector({
   requestedUnits,
   onOpenDrill,
   onOpenSources,
+  onTrace,
 }: {
   node: BoardNode;
   nodes: BoardNode[];
@@ -1113,6 +1114,7 @@ function Inspector({
   requestedUnits: number;
   onOpenDrill: () => void;
   onOpenSources: () => void;
+  onTrace: () => void;
 }) {
   const data = node.data;
   const unitLabel = unitNoun(
@@ -1224,15 +1226,21 @@ function Inspector({
     <div className="inspector__body" data-testid="inspector-body">
       <p className="inspector__family">{data.family}</p>
       <h3>{data.title}</h3>
-      <button
-        id="focus-toggle"
-        type="button"
-        className="button button--quiet"
-        aria-pressed={focusMode}
-        onClick={toggleFocus}
-      >
-        Focus neighbors
-      </button>
+      <div className="row">
+        <button
+          id="focus-toggle"
+          type="button"
+          className="button button--quiet"
+          aria-pressed={focusMode}
+          onClick={toggleFocus}
+        >
+          Focus neighbors
+        </button>
+        {/* Handbook section 3: the selected object gets a "Trace one case" view. */}
+        <button id="trace-selected" type="button" className="button button--quiet" onClick={onTrace}>
+          Trace one case
+        </button>
+      </div>
 
       <div className="inspector-tabs" role="tablist" aria-label="Card drawer">
         <button id="tab-how" type="button" role="tab" aria-selected={tab === "how"} onClick={() => setTab("how")}>

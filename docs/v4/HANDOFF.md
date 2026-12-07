@@ -38,7 +38,17 @@ adapter in `web/src/domain/seeds.ts`.
 redesign and an explicit `limitations` sentence. `PackRef` carries artifact, exception,
 rival, reversing observation and limits, so the workbench brief shows the whole contract.
 
-## 3 · Scenario library — done
+## 3 · Trace one case — done (2026-12-07)
+
+`domain/trace.ts` is a pure selector over the same nodes and wires the engine
+projects, so the trace cannot disagree with the score about which steps exist. It
+returns the request, the ordered steps with owner, artifact in/out, pool, gates and
+reviewer, the attached evidence with its review state, the outcome, the accountable
+release and the list of what remains unverified. `panels/TracePanel.tsx` renders it
+and the workbench reaches it from the selected card and from the branch bar.
+Regressions: `web/tests/unit/trace.test.ts` (5), `tests/e2e/trace.spec.ts` (3).
+
+## 3b · Scenario library — done
 
 `panels/ScenarioLibrary.tsx`, searchable by business problem, the chosen sector carried
 through predictions and examples, active-case predictions (`domain/predict.ts`), branch

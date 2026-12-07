@@ -1,18 +1,18 @@
 {
   "receipt_version": 1,
-  "generated_at": "2026-12-07T07:56:24.700Z",
+  "generated_at": "2026-12-07T18:28:08.350Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "elapsed_seconds": 124,
   "code": {
     "branch": "v3",
-    "commit": "940ab1ea4c789b5d8d2e90019c49e9ec18765ce6",
-    "dirty": false,
-    "changed_files": 0
+    "commit": "46484373151e5d4a3a4e85e2e09a147693530a3c",
+    "dirty": true,
+    "changed_files": 10
   },
   "inputs": {
-    "digest_sha256": "082617d2d74a343920c36c7abc6554b1824136a2c03c9e077af63d28254c957f",
-    "file_count": 148,
+    "digest_sha256": "b373170fa68ef50aba76a0561d288b0b2f27e72347a07b6f6343ff7a5dfb8b29",
+    "file_count": 152,
     "scope": [
       "web/src",
       "web/tests",
@@ -36,13 +36,13 @@
     "engine": 17,
     "python": 107,
     "python_subtests": 21,
-    "web_unit": 112,
-    "browser_journeys": 66
+    "web_unit": 117,
+    "browser_journeys": 70
   },
   "build": {
     "tool": "vite",
-    "bundle_kb": 690.99,
-    "bundle_gzip_kb": 206.63
+    "bundle_kb": 698.73,
+    "bundle_gzip_kb": 208.94
   },
   "browser": {
     "engine": "chromium",
@@ -55,29 +55,29 @@
     "marked_edits": {
       "n": 100,
       "p50_ms": 16.6,
-      "p95_ms": 18
+      "p95_ms": 17.7
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 9.7,
-        "p95_ms": 12.7,
-        "max_ms": 16.1
+        "p50_ms": 9.4,
+        "p95_ms": 11,
+        "max_ms": 21.2
       },
       "first_painted_frame": {
-        "p50_ms": 13.5,
-        "p95_ms": 17.5,
-        "max_ms": 22.4,
+        "p50_ms": 14.4,
+        "p95_ms": 18.1,
+        "max_ms": 23.1,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 5.6,
-        "p95_ms": 8.6,
-        "max_ms": 9.5
+        "p50_ms": 5.3,
+        "p95_ms": 5.8,
+        "max_ms": 9
       },
-      "worst_frame_gap_ms": 26.9
+      "worst_frame_gap_ms": 24.2
     }
   },
   "omissions": [

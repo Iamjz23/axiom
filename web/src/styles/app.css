@@ -51,7 +51,8 @@
   align-items: baseline;
   gap: 0.8rem;
   min-width: 0;
-  flex: 1;
+  flex: 1 1 120px;
+  overflow: hidden;
 }
 
 .topbar__title h1 {
@@ -60,6 +61,8 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  flex: 0 1 auto;
+  min-width: 0;
 }
 
 .chip {
@@ -1017,3 +1020,46 @@
   .scorebar { grid-template-columns: 1fr 1fr; position: static; }
   .scorebar__cell--note { grid-column: 1 / -1; border-top: 1px solid #3a3d39; }
 }
+
+/* "Trace one case": the route in work order, not a graph diff. */
+.trace-steps { list-style: none; margin: 0.6rem 0; padding: 0; display: grid; gap: 0.6rem; counter-reset: trace; }
+.trace-step {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--line-strong);
+  border-radius: var(--radius);
+  padding: 0.55rem 0.7rem;
+  background: #fffdf8;
+}
+.trace-step--focus { border-left-color: var(--sage-deep); background: #f4f7f2; }
+.trace-step[data-held="true"] { border-left-color: var(--danger); }
+.trace-step__head { display: flex; align-items: baseline; gap: 0.5rem; }
+.trace-step__head strong { font-size: 0.92rem; }
+.trace-step__index {
+  font-family: var(--mono);
+  font-size: 0.72rem;
+  color: var(--graphite);
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  min-width: 1.4rem;
+  text-align: center;
+  padding: 0 0.3rem;
+}
+.trace-step p { margin: 0.25rem 0 0; }
+.trace-gates, .trace-evidence { list-style: none; margin: 0.3rem 0 0; padding: 0; display: grid; gap: 0.2rem; }
+.trace-gates li { font-size: 0.78rem; border-left: 3px solid var(--good); padding-left: 0.45rem; }
+.trace-gates li[data-state="fail"] { border-left-color: var(--danger); }
+.trace-gates li[data-state="unknown"] { border-left-color: var(--warn); }
+.trace-evidence li { font-size: 0.76rem; color: var(--graphite); padding-left: 0.45rem; border-left: 3px solid var(--warn); }
+.trace-evidence li[data-review="supported"] { border-left-color: var(--good); }
+.trace-evidence li[data-review="contradicted"] { border-left-color: var(--danger); }
+.trace-bookend {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.7rem;
+  margin: 0.4rem 0;
+}
+#trace-release { margin: 0.3rem 0 0; font-size: 0.85rem; }
+#trace-unverified { margin: 0.3rem 0 0; padding-left: 1.1rem; font-size: 0.8rem; }
