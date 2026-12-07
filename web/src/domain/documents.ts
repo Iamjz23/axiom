@@ -2,9 +2,10 @@ import { ENGINE_VERSION } from "../engine/simulate.mjs";
 import { formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "./format";
 import { permissionsFor, type FactId, type Permissions } from "./permittedFacts";
 import type { Projection } from "./project";
+import { registerSummary, type RegisterSummary } from "./register";
 import type { BoardNode, PilotOffer } from "./types";
 
-export type DocumentKind = "interview" | "pilot";
+export type DocumentKind = "interview" | "pilot" | "disposition";
 
 export type DocumentFacts = {
   title: string;
@@ -54,6 +55,9 @@ export type DocumentFacts = {
   actualCashCents: number | null;
   assumedBenefitCents: number | null;
   measuredResultCents: number | null;
+  /** The AP exception register, summarized for the disposition memo. */
+  register: RegisterSummary | null;
+  today: string;
 };
 
 export type DocumentSection = { heading: string; body: string };
@@ -111,6 +115,10 @@ export function factsFrom(input: {
   timeBasis?: string;
   evidenceCutoff?: string;
 }): DocumentFacts {
+  // The display date is localized; the register needs an ISO day to age a case.
+  const isoToday = /^\d{4}-\d{2}-\d{2}$/.test(input.date ?? "")
+    ? (input.date as string)
+    : new Date().toISOString().slice(0, 10);
   const result = input.projection.result;
   const feasible = result?.feasible ?? null;
   const demand = input.nodes.find((node) => node.data.family === "demand");
@@ -232,6 +240,11 @@ export function factsFrom(input: {
     actualCashCents: economics?.data.actualCashCents ?? null,
     assumedBenefitCents: economics?.data.assumedBenefitCents ?? null,
     measuredResultCents: economics?.data.measuredResultCents ?? null,
+    register:
+      economics?.data.exceptionRegister && economics.data.exceptionRegister.length > 0
+        ? registerSummary(economics.data.exceptionRegister, isoToday)
+        : null,
+    today: isoToday,
     date:
       input.date ??
       new Date().toLocaleDateString("en-CA", {
@@ -362,7 +375,79 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
 
   let sections: DocumentSection[];
   let title: string;
-  if (kind === "pilot") {
+  if (kind === "disposition") {
+    const register = facts.register;
+    const money = (minor: number, currency: string) =>
+      formatMoney(minor, currency === "USD" ? "USD" : "CAD");
+    const totalsText =
+      register && register.totals.length > 0
+        ? register.totals.map((entry) => money(entry.amountMinor, entry.currency)).join(" · ")
+        : "no amount is recorded";
+    const rowText = (row: NonNullable<RegisterSummary["ordinary"]>) =>
+      `${row.caseKey} · ${row.path} path · receipt ${row.receiptReference || "unrecorded"} · ` +
+      `${row.amountMinor === null ? "amount unrecorded" : money(row.amountMinor, row.currency)} · ` +
+      `verified by ${row.verifier || "nobody named"} on ${row.decidedAt || "an unrecorded date"} · ` +
+      `${row.outcome}${row.duplicateCandidate ? " (duplicate candidate)" : ""}`;
+    title = `Disposition memo — ${facts.title}`;
+    sections = [
+      {
+        heading: "The decision",
+        body:
+          `${facts.decisionOwner} decides whether one invoice exception is released or held. ` +
+          `Outcome counted: ${facts.outcome}. ` +
+          (numbersHidden
+            ? "The modeled quantities are withheld with the rest of the restricted record."
+            : `The route is ${statusWord} at ${servedText} of ${facts.requestedUnits} requested.`),
+      },
+      {
+        heading: "The register",
+        body: register
+          ? `${register.rows.length} case(s): ${register.released} released, ${register.held} held, ` +
+            `${register.escalated} escalated. ${register.duplicates} duplicate candidate(s). ` +
+            `Value on record: ${totalsText}. ` +
+            (register.oldestUnresolvedDays === null
+              ? "No unresolved case has a decision date."
+              : `The oldest unresolved case is ${register.oldestUnresolvedDays} day(s) old.`)
+          : "No exception register is recorded on this branch yet. The memo cannot invent one.",
+      },
+      {
+        heading: "An ordinary case",
+        body: register?.ordinary
+          ? rowText(register.ordinary)
+          : "No released, non-duplicate case is on the register, so there is no ordinary example to show.",
+      },
+      {
+        heading: "An ambiguous pair",
+        body: register?.ambiguousPair
+          ? register.ambiguousPair
+              .map((row) => `${row.caseKey} (${row.outcome}, receipt ${row.receiptReference})`)
+              .join(" and ") +
+            " share one receipt reference. Explain which invoice the receipt actually matches " +
+            "before releasing either."
+          : "No two cases share a receipt reference, so no ambiguous pair is recorded.",
+      },
+      {
+        heading: "Stop conditions",
+        body: register
+          ? register.inappropriateReleases.length > 0
+            ? `STOP: ${register.inappropriateReleases.length} case(s) flagged as a duplicate were ` +
+              `released (${register.inappropriateReleases.map((row) => row.caseKey).join(", ")}). ` +
+              "A confirmed duplicate must never be released; reopen each one."
+            : "No duplicate candidate was released. A confirmed duplicate must never be released, " +
+              "and an unresolved case must keep its age visible."
+          : "The stop conditions cannot be checked without a register.",
+      },
+      {
+        heading: "What remains unverified",
+        body:
+          register && register.unverified.length > 0
+            ? register.unverified.join("; ") + "."
+            : register
+              ? "Every case names its receipt, amount, verifier, decision date and outcome."
+              : "The register itself is missing.",
+      },
+    ];
+  } else if (kind === "pilot") {
     title = `Paid pilot proposal — ${facts.title}`;
     sections = [
       {

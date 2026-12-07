@@ -239,3 +239,92 @@ describe("document selectors", () => {
     expect(doc.wordCount).toBeGreaterThan(0);
   });
 });
+
+describe("the disposition memo", () => {
+  function apFacts(register: unknown[] | undefined) {
+    const nodes = seedNodes.map((node) =>
+      node.id === "score"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              title: "Exceptions released",
+              currency: "CAD" as const,
+              exceptionRegister: register as never,
+            },
+          }
+        : node,
+    );
+    return factsFrom({
+      title: "Invoice exceptions — one week",
+      route: "individual",
+      requestedUnits: 6,
+      nodes,
+      projection: projectGraph(nodes, seedEdges, 6),
+      feeCents: null,
+      date: "2026-12-07",
+    });
+  }
+
+  const row = (overrides: Record<string, unknown>) => ({
+    id: "row-1",
+    caseKey: "EXC-2055",
+    duplicateCandidate: false,
+    receiptReference: "GRN-1180",
+    amountMinor: 42_000,
+    currency: "CAD",
+    path: "standard",
+    verifier: "AP clerk",
+    decidedAt: "2026-12-01",
+    outcome: "released",
+    note: "",
+    ...overrides,
+  });
+
+  it("prints the register's own numbers, the pair and the stop condition", () => {
+    const doc = buildDocument(
+      "disposition",
+      apFacts([
+        row({}),
+        row({
+          id: "row-2",
+          caseKey: "EXC-2061",
+          duplicateCandidate: true,
+          outcome: "held",
+          decidedAt: "2026-12-02",
+        }),
+      ]),
+    );
+    const body = doc.sections.map((section) => `${section.heading}: ${section.body}`).join("\n");
+    expect(doc.title).toContain("Disposition memo");
+    expect(body).toContain("2 case(s): 1 released, 1 held, 0 escalated");
+    expect(body).toContain("1 duplicate candidate(s)");
+    expect(body).toContain("CAD 840");
+    expect(body).toContain("EXC-2055 · standard path");
+    expect(body).toContain("share one receipt reference");
+    expect(body).toContain("No duplicate candidate was released");
+    // The held case is not silently dropped: its age is the open question.
+    expect(body).toContain("an unresolved case is 5 day(s) old");
+  });
+
+  it("refuses to invent a register it was not given", () => {
+    const doc = buildDocument("disposition", apFacts(undefined));
+    const body = doc.sections.map((section) => section.body).join("\n");
+    expect(body).toContain("No exception register is recorded");
+    expect(body).toContain("The register itself is missing");
+    expect(body).toContain("cannot invent one");
+  });
+
+  it("stops on a released duplicate", () => {
+    const doc = buildDocument(
+      "disposition",
+      apFacts([row({ duplicateCandidate: true, outcome: "released" })]),
+    );
+    const body = doc.sections.map((section) => section.body).join("\n");
+    expect(body).toContain("STOP: 1 case(s) flagged as a duplicate were released (EXC-2055)");
+    // A released duplicate is not offered as the ordinary example.
+    expect(body).toContain("No released, non-duplicate case is on the register");
+    // With nothing unresolved and nothing missing, the memo says so plainly.
+    expect(body).toContain("Every case names its receipt, amount, verifier");
+  });
+});

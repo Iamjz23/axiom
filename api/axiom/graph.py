@@ -207,6 +207,27 @@ class ConstraintCard(CommonCard):
     availableSeconds: int | None = Field(default=None, ge=0, le=10**9)
 
 
+class ExceptionRowIn(StrictModel):
+    """One adjudicated invoice exception (handbook section 7, playbook 7).
+
+    The register is the artifact the AP case promises: a case key, whether it is
+    a duplicate candidate, the receipt it was matched against, the amount in its
+    own currency, the path it took, who verified it, when, and the outcome.
+    """
+
+    id: str = Field(min_length=1, max_length=64)
+    caseKey: str = Field(min_length=1, max_length=64)
+    duplicateCandidate: bool = False
+    receiptReference: str = Field(default="", max_length=64)
+    amountMinor: int | None = Field(default=None, ge=0, le=10**12)
+    currency: Literal["CAD", "USD"] = "CAD"
+    path: Literal["standard", "exception"] = "standard"
+    verifier: str = Field(default="", max_length=120)
+    decidedAt: str = Field(default="", max_length=20)
+    outcome: Literal["released", "held", "escalated"] = "held"
+    note: str = Field(default="", max_length=300)
+
+
 class EconomicsCard(CommonCard):
     family: Literal["economics"]
     fixedWeeklyCents: int | None = Field(default=None, ge=0, le=10**12)
@@ -216,6 +237,7 @@ class EconomicsCard(CommonCard):
     assumedBenefitCents: int | None = Field(default=None, ge=0, le=10**12)
     measuredResultCents: int | None = Field(default=None, ge=0, le=10**12)
     candidates: list[CandidateIn] = Field(default_factory=list, max_length=20)
+    exceptionRegister: list[ExceptionRowIn] = Field(default_factory=list, max_length=50)
     pilotOffer: PilotOffer | None = None
     analogy: str | None = Field(default=None, max_length=1000)
     scenarios: list[ScenarioCard] = Field(default_factory=list, max_length=2)

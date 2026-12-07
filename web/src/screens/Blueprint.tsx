@@ -341,7 +341,9 @@ export function BlueprintScreen() {
         base_rev: state.rev,
         target_id: null,
         source_spans: [],
-        args: { format: docKind },
+        // The battle-card action offers two formats; a disposition memo is a
+        // third document, and it is asked for as the interview format.
+        args: { format: docKind === "pilot" ? "pilot" : "interview" },
       });
       const titleOf = (id: string) =>
         state.nodes.find((node) => node.id === id)?.data.title ?? id;

@@ -1,4 +1,5 @@
 import type { Edge, Node } from "@xyflow/react";
+import type { ExceptionRow } from "./register";
 
 export type Family = "demand" | "process" | "constraint" | "economics" | "evidence" | "action";
 export type Lens = "business" | "role" | "workflow";
@@ -141,6 +142,8 @@ export interface CardData extends Record<string, unknown> {
   lossCondition?: string;
   actualCashCents?: number | null;
   assumedBenefitCents?: number | null;
+  /** The AP exception register, when this branch is an invoice-exception case. */
+  exceptionRegister?: ExceptionRow[];
   measuredResultCents?: number | null;
 
   // evidence

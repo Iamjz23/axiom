@@ -48,6 +48,16 @@ release and the list of what remains unverified. `panels/TracePanel.tsx` renders
 and the workbench reaches it from the selected card and from the branch bar.
 Regressions: `web/tests/unit/trace.test.ts` (5), `tests/e2e/trace.spec.ts` (3).
 
+## 3f · AP exception register and disposition memo — done (2026-12-07)
+
+The economics card carries a structured `exceptionRegister`; `domain/register.ts` summarizes it
+(counts, money by currency, unresolved age, the ambiguous pair, and a released duplicate as a
+stop condition); the export panel has a third document that prints the decision, the register,
+an ordinary case, the ambiguous pair, the stop conditions and what remains unverified.
+Regressions: `web/tests/unit/register.test.ts` (6), `web/tests/unit/documents.test.ts` (3 new),
+`tests/e2e/disposition.spec.ts`. The register is seeded by the AP pack and is not yet editable
+in the UI.
+
 ## 3e · Three entry points — done (2026-12-07)
 
 `domain/entryRoutes.ts` carries "Study a role", "Improve an operation" and "Examine an

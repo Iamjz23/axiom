@@ -141,6 +141,17 @@ export function ExportPanel({
           <button id="doc-pilot" type="button" aria-pressed={kind === "pilot"} onClick={() => { onKind("pilot"); setSuggestion(null); }}>
             Pilot proposal
           </button>
+          <button
+            id="doc-disposition"
+            type="button"
+            aria-pressed={kind === "disposition"}
+            onClick={() => {
+              onKind("disposition");
+              setSuggestion(null);
+            }}
+          >
+            Disposition memo
+          </button>
         </div>
 
         {kind === "pilot" && (
