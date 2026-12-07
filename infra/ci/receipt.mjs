@@ -93,7 +93,12 @@ function numbers(match) {
 function main() {
   const log = readFileSync(logPath, "utf8");
   const status = git(["status", "--porcelain"]);
-  const changed = status ? status.split("\n").filter(Boolean) : [];
+  // The receipt is written by this script, so it is always about to change. It
+  // is not an input to the gate and is excluded from its own dirty check;
+  // everything else must be committed for dirty to be false.
+  const changed = (status ? status.split("\n").filter(Boolean) : []).filter(
+    (line) => !line.includes("docs/v4/gate-receipt.json"),
+  );
   const inputs = trackedInputs();
   const digest = digestOf(inputs);
 
