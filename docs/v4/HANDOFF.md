@@ -48,6 +48,15 @@ release and the list of what remains unverified. `panels/TracePanel.tsx` renders
 and the workbench reaches it from the selected card and from the branch bar.
 Regressions: `web/tests/unit/trace.test.ts` (5), `tests/e2e/trace.spec.ts` (3).
 
+## 3c · Return visit — done (2026-12-07)
+
+`domain/returnVisit.ts` answers "what changed since your last test?" from two records that
+already exist: the field trial (prediction, observation, verdict) and the frozen run it was
+declared against. It recomputes the same two branches as they are now and compares that verdict
+with the frozen one, so a corrected belief is visible and the old prediction is never rewritten.
+`panels/ReturnVisitPanel.tsx` renders it from `#open-return`. Regressions:
+`web/tests/unit/returnVisit.test.ts` (6), `tests/e2e/trial.spec.ts` (2).
+
 ## 3b · Scenario library — done
 
 `panels/ScenarioLibrary.tsx`, searchable by business problem, the chosen sector carried

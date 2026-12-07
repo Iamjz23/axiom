@@ -138,6 +138,27 @@ export type ImportReceipt = {
   warnings?: string[];
 };
 
+/** A frozen comparison, including the inputs it was evaluated on (schema 5). */
+export type DecisionRun = {
+  id: string;
+  blueprint_id: string;
+  baseline_branch_id: string;
+  baseline_rev: number;
+  candidate_branch_id: string;
+  candidate_rev: number;
+  metric: string;
+  engine_version: string;
+  output: Record<string, unknown>;
+  baseline_snapshot: Record<string, unknown> | null;
+  candidate_snapshot: Record<string, unknown> | null;
+  contract: Record<string, unknown> | null;
+  evidence_manifest: Array<Record<string, unknown>> | null;
+  case_set: number[] | null;
+  input_fingerprint: string | null;
+  policy_version: string | null;
+  created_at: string;
+};
+
 export type Trial = {
   id: string;
   blueprint_id: string;
@@ -355,9 +376,7 @@ export const api = {
     }),
 
   listDecisionRuns: (blueprintId: string) =>
-    request<{ items: Array<{ id: string; created_at: string; metric: string }> }>(
-      `/api/blueprints/${blueprintId}/decision-runs`,
-    ),
+    request<{ items: DecisionRun[] }>(`/api/blueprints/${blueprintId}/decision-runs`),
 
   createTrial: (
     blueprintId: string,

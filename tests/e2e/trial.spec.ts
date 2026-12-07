@@ -56,3 +56,62 @@ test("a trial is declared against a frozen run and amended with an observation",
   await expect(reloaded).toContainText("Prediction (frozen): Contribution rises");
   await expect(reloaded).toContainText("6 orders: 5 on time");
 });
+/**
+ * Handbook section 3, "Return visit": the previous prediction, the actual
+ * observation and whether the recommendation changed. The prediction is read
+ * back as frozen; nothing rewrites it.
+ */
+test("the return visit compares the frozen prediction with the observation and the current answer", async ({
+  page,
+}) => {
+  await openSeed(page);
+  await page.locator("#fork-name").fill("Cheaper materials");
+  await page.locator("#fork-button").click();
+  await page.getByRole("article", { name: /Process: Print labels/ }).click();
+  await page.locator("#field-unit-cents").fill("20");
+  await page.waitForTimeout(700);
+  await page.locator("#compare-button").click();
+  await page.locator("#freeze-comparison").click();
+  await expect(page.locator("#decision-run")).toContainText("Frozen run");
+  await page.getByRole("button", { name: "Close" }).click();
+
+  await page.locator("#open-trials").click();
+  const runValue = await page.locator("#trial-run option").nth(1).getAttribute("value");
+  await page.locator("#trial-run").selectOption(runValue as string);
+  await page.locator("#trial-owner").fill("Shop owner");
+  await page.locator("#trial-question").fill("Does cheaper stock keep the two-day promise?");
+  await page.locator("#trial-eligible").fill("Standard-stock orders in one week");
+  await page.locator("#trial-excluded").fill("Rush orders already escalated");
+  await page.locator("#trial-prediction").fill("Contribution rises; the promise does not change.");
+  await page.locator("#trial-rival").fill("The cheaper stock arrives late.");
+  await page.locator("#trial-measures").fill("weekly_contribution");
+  await page.locator("#trial-stop").fill("Any late delivery on the tested cohort");
+  await page.locator("#trial-review").fill("2026-12-20");
+  await page.locator("#declare-trial").click();
+  const id = await page.locator("#trial-list li[data-trial]").first().getAttribute("data-trial");
+  await page.locator(`#trial-observation-${id}`).fill("6 orders: 5 on time, contribution +CAD 12.");
+  await page.locator(`#trial-revise-${id}`).click();
+  await expect(page.locator(`#trial-list li[data-trial="${id}"]`)).toHaveAttribute(
+    "data-verdict",
+    "revise",
+  );
+  await page.getByRole("button", { name: "Close" }).click();
+
+  await page.locator("#open-return").click();
+  await expect(page.locator("#return-panel")).toBeVisible();
+  await expect(page.locator("#return-question")).toContainText("What changed since your last test?");
+  await expect(page.locator("#return-summary")).toContainText("1 test");
+  const visit = page.locator(`#return-visit-${id}`);
+  await expect(visit).toHaveAttribute("data-changed", "false");
+  await expect(visit).toContainText("Prediction (frozen): Contribution rises");
+  await expect(page.locator(`#return-observed-${id}`)).toContainText("6 orders: 5 on time");
+  await expect(page.locator(`#return-frozen-${id}`)).toContainText("Recommendation then:");
+  await expect(page.locator(`#return-current-${id}`)).toContainText("Recomputed now:");
+  await expect(page.locator(`#return-change-${id}`)).toContainText("did not change");
+
+  // It survives a reload: the record is the database, not the drawer.
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await page.locator("#open-return").click();
+  await expect(page.locator(`#return-visit-${id}`)).toContainText("Contribution rises");
+});

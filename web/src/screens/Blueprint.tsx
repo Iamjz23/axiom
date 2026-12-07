@@ -15,6 +15,7 @@ import { SourcesDrawer } from "../panels/SourcesDrawer";
 import { ComparePanel } from "../panels/ComparePanel";
 import { DrillPanel } from "../panels/DrillPanel";
 import { TracePanel } from "../panels/TracePanel";
+import { ReturnVisitPanel } from "../panels/ReturnVisitPanel";
 import { ExportPanel } from "../panels/ExportPanel";
 import { OpportunityPanel } from "../panels/OpportunityPanel";
 import { ProjectsPanel } from "../panels/ProjectsPanel";
@@ -99,6 +100,7 @@ export function BlueprintScreen() {
   const [forkName, setForkName] = useState("");
   const [compareOpen, setCompareOpen] = useState(false);
   const [traceOpen, setTraceOpen] = useState(false);
+  const [returnOpen, setReturnOpen] = useState(false);
   const [drillOpen, setDrillOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [opportunityOpen, setOpportunityOpen] = useState(false);
@@ -123,6 +125,7 @@ export function BlueprintScreen() {
     { key: `drawer-${drawer ?? ""}`, isOpen: drawer !== null, close: () => setDrawer(null) },
     { key: "compare", isOpen: compareOpen, close: () => setCompareOpen(false) },
     { key: "trace", isOpen: traceOpen, close: () => setTraceOpen(false) },
+    { key: "return", isOpen: returnOpen, close: () => setReturnOpen(false) },
     { key: "drill", isOpen: drillOpen, close: () => setDrillOpen(false) },
     { key: "export", isOpen: exportOpen, close: () => setExportOpen(false) },
     { key: "opportunities", isOpen: opportunityOpen, close: () => setOpportunityOpen(false) },
@@ -394,6 +397,9 @@ export function BlueprintScreen() {
             </button>
             <button id="open-trace" type="button" className="button button--quiet" onClick={() => setTraceOpen(true)}>
               Trace
+            </button>
+            <button id="open-return" type="button" className="button button--quiet" onClick={() => setReturnOpen(true)}>
+              Return visit
             </button>
             <button id="open-drill" type="button" className="button button--quiet" onClick={() => setDrillOpen(true)}>
               Drill
@@ -896,6 +902,7 @@ export function BlueprintScreen() {
       {drawer === "sources" && <SourcesDrawer onClose={() => setDrawer(null)} />}
       {drawer === "fieldlog" && <FieldLogDrawer onClose={() => setDrawer(null)} />}
       {compareOpen && <ComparePanel onClose={() => setCompareOpen(false)} />}
+      {returnOpen && <ReturnVisitPanel onClose={() => setReturnOpen(false)} />}
       {traceOpen && (
         <TracePanel
           nodes={nodes}
