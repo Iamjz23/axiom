@@ -245,3 +245,18 @@ describe("the case contract travels with the instantiated project", () => {
     }
   });
 });
+
+describe("the presales pack names the matrix revision it was built on", () => {
+  it("carries the revision on the gate and on the claim", () => {
+    const pack = packById("presales-config")!;
+    const gate = pack.graph.nodes
+      .flatMap((node) => node.data.gates ?? [])
+      .find((entry) => entry.id === "matrix_current");
+    expect(gate?.condition).toContain("v4.2");
+    expect(gate?.condition).toContain("2026-10-17");
+    const claim = pack.graph.nodes.find((node) => node.id === "evidence-matrix");
+    expect(claim?.data.period).toContain("v4.2");
+    // "current policy" is not a revision: the case says which one it quotes.
+    expect(claim?.data.period).not.toBe("current policy");
+  });
+});

@@ -150,11 +150,13 @@ case, a hold or exception, a rival, a losing redesign and a declared limitation.
 `web/tests/unit/packs.test.ts` (12, including the handbook hand calculation), and
 `tests/e2e/cross-industry.spec.ts` as the only browser proof of a four-industry session.
 
-Open: the per-pack artifacts that the catalog cards name — the AP exception register and
-one-page disposition memo (`domain/documents.ts` has only interview and pilot), the presales
-matrix revision as a stored source version rather than prose, and the retail pack's supplier,
-carrier, refund and acquisition costs. The retail limitation is now printed in the case brief
-instead of living in a comment.
+Closed since: the AP exception register and the one-page disposition memo (schema 5 register on
+the economics card, the **Register** panel, and a third document kind), and the presales matrix
+revision (the gate and the claim both name "v4.2, effective 2026-10-17" instead of "current
+policy").
+
+Open: the retail pack's supplier, carrier, refund and acquisition costs. Its limitation is
+printed in the case brief instead of living in a comment.
 
 ## 8 · Qualify assisted intelligence — partial
 

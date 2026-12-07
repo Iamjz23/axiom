@@ -216,7 +216,10 @@ export const presalesPack: ScenarioPack = {
             id: "matrix_current",
             state: "pass",
             reviewer: "Sales engineer",
-            condition: "the compatibility matrix revision is the one current at the decision date",
+            // A gate that says "current" without naming the revision cannot be
+            // checked later, so the case names the revision it was built on.
+            condition:
+              "matrix v4.2 (effective 2026-10-17) is the revision in force on the decision date",
           },
         ],
       },
@@ -231,7 +234,9 @@ export const presalesPack: ScenarioPack = {
       title: "Matrix revision rule",
       quote: "A configuration may be released only against the compatibility matrix revision current at the decision date.",
       subject: "supportability rule",
-      period: "current policy",
+      // The revision the case quotes, not "current policy": a later reader can
+      // compare it with the matrix actually in force.
+      period: "compatibility matrix v4.2, effective 2026-10-17",
       units: "configurations",
       eligibility: "reseller configurations",
       direction: "requires the current matrix",
