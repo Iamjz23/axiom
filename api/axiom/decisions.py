@@ -42,12 +42,34 @@ DECISION_RUN_FIELDS = (
     "policy_version",
 )
 
-#: The subset a caller supplies; everything else is computed from the input.
-DECISION_RUN_INPUTS = DECISION_RUN_FIELDS[:6]
+#: Everything a caller supplies. The optional three may be omitted; the rest are
+#: required keywords on `create_decision_run`. The five snapshot/fingerprint/
+#: policy columns are derived inside its transaction, never passed.
+DECISION_RUN_INPUTS = (
+    "baseline_branch_id",
+    "baseline_rev",
+    "candidate_branch_id",
+    "candidate_rev",
+    "metric",
+    "engine_version",
+    "output",
+    "contract",
+    "evidence_manifest",
+    "case_set",
+)
+
+#: Derived inside the freeze: the canonical snapshots, fingerprint and policy.
+DECISION_RUN_DERIVED = (
+    "baseline_snapshot_json",
+    "candidate_snapshot_json",
+    "input_fingerprint",
+    "policy_version",
+)
 
 __all__ = [
     "create_decision_run",
     "list_decision_runs",
     "DECISION_RUN_FIELDS",
     "DECISION_RUN_INPUTS",
+    "DECISION_RUN_DERIVED",
 ]

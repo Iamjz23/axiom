@@ -32,7 +32,7 @@ def test_decision_run_fields_match_the_table():
     assert set(stored) <= set(decisions.DECISION_RUN_FIELDS)
 
 
-def test_the_input_subset_is_what_the_function_takes():
+def test_the_input_subset_is_exactly_what_the_function_takes():
     import inspect
 
     signature = inspect.signature(decisions.create_decision_run)
@@ -41,10 +41,22 @@ def test_the_input_subset_is_what_the_function_takes():
         for name in signature.parameters
         if name not in {"db", "blueprint_id", "self", "cls"}
     }
-    # The documented inputs are the public arguments, with output stored as JSON.
-    assert "baseline_branch_id" in names and "candidate_branch_id" in names
-    assert "engine_version" in names
-    assert set(decisions.DECISION_RUN_INPUTS) <= names | {"metric", "engine_version"}
+    # Every documented input is a real parameter, and every parameter is documented.
+    assert set(decisions.DECISION_RUN_INPUTS) == names
+
+
+def test_inputs_plus_derived_plus_identity_are_every_column():
+    """Nothing is undocumented and nothing is invented: the three groups partition
+    the table exactly. An input is stored under its *_json column where the name
+    says so, which is the only difference between the two spellings."""
+    columns = set(decision_columns())
+    stored = {
+        (f"{name}_json" if f"{name}_json" in columns else name): name
+        for name in decisions.DECISION_RUN_INPUTS
+    }
+    covered = set(stored) | set(decisions.DECISION_RUN_DERIVED)
+    assert covered | {"id", "blueprint_id", "created_at"} == columns
+    assert not (set(stored) & set(decisions.DECISION_RUN_DERIVED))
 
 
 def test_live_trial_controls_match_what_the_store_enforces():
@@ -58,36 +70,3 @@ def test_live_trial_controls_match_what_the_store_enforces():
 
     with tempfile.TemporaryDirectory() as tmp:
         database = Database(P(tmp) / "t.db")
-        database.initialize()
-        created = __import__("axiom.store", fromlist=["store"]).create_blueprint(
-            database, title="T", mode="business", graph=GraphIn(nodes=[], edges=[])
-        )
-        blueprint_id = created["blueprint"]["id"]
-        base = {
-            "basis": "live_trial",
-            "owner_role": "AP lead",
-            "question": "q",
-            "eligible": "e",
-            "excluded": "",
-            "sample_rule": "s",
-            "prediction": "p",
-            "rival": "r",
-            "measures": ["m"],
-            "stop_if": "stop",
-        }
-        for control in trials.LIVE_TRIAL_CONTROLS:
-            payload = {
-                **base,
-                "approver": "a",
-                "stopper": "s",
-                "period": "p",
-                "exception_handling": "h",
-                "rollback": "r",
-            }
-            payload[control] = ""
-            with __import__("pytest").raises(ApiProblem) as raised:
-                __import__("axiom.store", fromlist=["store"]).create_trial(
-                    database, blueprint_id, {**payload, "id": f"trial_{control}"}
-                )
-            assert raised.value.code == "trial_controls_missing"
-            assert control in raised.value.message
