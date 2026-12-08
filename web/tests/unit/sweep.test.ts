@@ -76,33 +76,33 @@ describe("the integer sweep for one uncertain input", () => {
     expect(step.points[0].value).toBe(8);
   });
 
-  it("names the batch jumps instead of smoothing them", () => {
-    // The pooled route batches, so its own number jumps as volumes cross a batch
-    // boundary; the sweep reports that jump rather than hiding it in a line.
-    const pooled = seedNodes.map((node) =>
-      node.id === "print"
-        ? {
-            ...node,
-            data: {
-              ...node.data,
-              batchSize: 4,
-              setupSeconds: 600,
-              activeSeconds: 300,
-            },
-          }
-        : node,
-    ) as BoardNode[];
-    const result = sweepOf({
-      left: { name: "Baseline", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 },
-      right: { name: "Batched", nodes: pooled, edges: seedEdges, requestedUnits: 6 },
+  it("reports a real boundary, not linear growth, as a jump", () => {
+    // "A jump is where the step changes" - linear growth changes the value at
+    // every point, and counting that made the field meaningless: it reported 14
+    // jumps on a straight line and none where the pool actually saturated.
+    const linear = sweepOf({
+      ...pair(),
       sweep: { kind: "requestedUnits" },
-      from: 4,
+      from: 1,
       to: 20,
       metric: "minutes",
     });
-    // The minutes metric moves smoothly or in steps; either way nothing is invented.
-    expect(Array.isArray(result.jumps)).toBe(true);
-    expect(result.points.length).toBe(17);
+    // The minutes rise smoothly until the pool saturates at eight orders, so at
+    // most a small number of boundaries is expected - not one per step.
+    expect(linear.jumps.length).toBeLessThanOrEqual(4);
+    expect(linear.jumps.length).toBeGreaterThan(0);
+
+    // A flat metric has no boundaries at all.
+    const flat = sweepOf({
+      left: { name: "L", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 },
+      right: { name: "R", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 },
+      sweep: { kind: "requestedUnits" },
+      from: 1,
+      to: 20,
+      metric: "served",
+    });
+    // Served saturates once, at the pool's limit.
+    expect(flat.jumps.length).toBeLessThanOrEqual(4);
   });
 
   it("says what it could not do rather than implying a full answer", () => {

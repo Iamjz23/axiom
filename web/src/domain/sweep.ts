@@ -138,7 +138,12 @@ export function sweepOf(input: {
   const stop = Math.min(highest, lowest + 400);
   const points: SweepPoint[] = [];
   const jumps: SweepResult["jumps"] = [];
+  // A jump is a change in the STEP SIZE, not any change of value: linear growth
+  // changes the value at every point, and reporting that as a "batch jump" made
+  // the field useless - 14 "jumps" on a straight line. A batch boundary is where
+  // the step itself changes, which is the second difference.
   let previous: { left: number | null; right: number | null } | null = null;
+  let previousStep: { left: number | null; right: number | null } | null = null;
 
   for (let value = lowest; value <= stop; value += 1) {
     const leftApplied = applyValue(
@@ -174,13 +179,25 @@ export function sweepOf(input: {
           ? -1
           : 1;
     if (previous) {
-      for (const side of ["left", "right"] as const) {
-        const before = previous[side];
-        const now = side === "left" ? left : right;
-        if (before !== null && now !== null && Math.abs(now - before) > 1) {
-          jumps.push({ value, side, from: before, to: now });
+      const step = {
+        left: left !== null && previous.left !== null ? left - previous.left : null,
+        right: right !== null && previous.right !== null ? right - previous.right : null,
+      };
+      if (previousStep) {
+        for (const side of ["left", "right"] as const) {
+          const beforeStep = previousStep[side];
+          const nowStep = step[side];
+          if (beforeStep !== null && nowStep !== null && beforeStep !== nowStep) {
+            jumps.push({
+              value,
+              side,
+              from: previous[side] as number,
+              to: side === "left" ? (left as number) : (right as number),
+            });
+          }
         }
       }
+      previousStep = step;
     }
     previous = { left, right };
     points.push({ value, left, right, preference });
