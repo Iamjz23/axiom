@@ -1,0 +1,68 @@
+{
+  "id": "presales-config",
+  "version": 1,
+  "industry": "Technology presales",
+  "decision": "Is this configuration supportable?",
+  "beneficiary": "Reseller and end customer",
+  "unit": "reseller configuration",
+  "releaseOwner": "Sales engineer lead",
+  "mainMetric": {
+    "kind": "throughput",
+    "unit": "reseller configuration",
+    "period": "week"
+  },
+  "artifact": "a written supportability statement",
+  "exception": "CFG-8831: an obsolete component was still listed in the matrix revision the partner used.",
+  "rival": "The partner sent an early configuration and the review simply waited in the specialist queue.",
+  "reversingObservation": "Partner preparation is already complete on ninety per cent of requests and the queue is the only delay; then a specification sheet cannot release more configurations.",
+  "stopCondition": "Stop preparing earlier if decision timing does not move, or if low-value contacts increase faster than budget owners appear.",
+  "limitations": "The compatibility-matrix revision is recorded as policy text, not a versioned source. The case measures configurations cleared, not deal value.",
+  "sources": [
+    {
+      "key": "policy",
+      "title": "Compatibility matrix policy (synthetic)",
+      "attribution": "AXIOM training fixture (synthetic); no real employer or record was inspected",
+      "capturedAt": "2026-12-06",
+      "allowedUse": "synthetic"
+    }
+  ],
+  "examples": [
+    {
+      "key": "cfg-8801",
+      "kind": "ordinary",
+      "unit": "reseller configuration",
+      "outcome": "supported combination released in one review pass"
+    },
+    {
+      "key": "cfg-8831",
+      "kind": "exception",
+      "unit": "reseller configuration",
+      "outcome": "obsolete component; released as a written exception with the obsolete part named"
+    },
+    {
+      "key": "cfg-8855",
+      "kind": "held-out",
+      "unit": "reseller configuration",
+      "outcome": "outcome withheld for the transfer item"
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "specification-sheet",
+      "nodeId": "scope",
+      "field": "activeSeconds",
+      "operator": "standardize_artifact",
+      "owner": "Partner manager",
+      "anticipatedFailure": "Specialist review still binds, so the queue does not shorten."
+    },
+    {
+      "id": "reserve-specialist",
+      "nodeId": "compat",
+      "field": "activeSeconds",
+      "operator": "change_ownership",
+      "owner": "Sales engineer lead",
+      "anticipatedFailure": "Shorter reviews may release an unsupported combination or hide a lab check."
+    }
+  ],
+  "note": "Generated from web/src/domain/packs by packs.fixture.test.ts. Edit the pack, not this file."
+}

@@ -1,0 +1,69 @@
+{
+  "id": "retail-order",
+  "version": 1,
+  "industry": "Retail operations",
+  "decision": "Which paid orders can the store promise to fulfil?",
+  "beneficiary": "Store owner",
+  "unit": "paid eligible order",
+  "releaseOwner": "Fulfilment coordinator",
+  "mainMetric": {
+    "kind": "contribution",
+    "currency": "CAD",
+    "period": "week"
+  },
+  "artifact": "a dated dispatch promise to the customer",
+  "exception": "ORD-1088: the supplier acknowledged after the promised date, so the order was held.",
+  "rival": "The carrier picked the parcel up late even though the supplier acknowledged on time.",
+  "reversingObservation": "For both candidate routes, the supplier acknowledges within one business day and the carrier pickup explains the delay.",
+  "stopCondition": "Stop the promise check if uncovered orders, missed delivery commitments or refunds increase across a date-mature cohort.",
+  "limitations": "Supplier charge, carrier cost, refund allowance and acquisition spend are modeled as one variable charge of CAD 29.00 per paid order, not as four lines: a refund rate and a per-channel acquisition cost would move that number. The contribution is a modeled figure, not a margin.",
+  "sources": [
+    {
+      "key": "supplier-policy",
+      "title": "Supplier confirmation policy",
+      "attribution": "AXIOM training fixture (synthetic); no real store or supplier was observed",
+      "capturedAt": "2026-12-06",
+      "allowedUse": "synthetic"
+    }
+  ],
+  "examples": [
+    {
+      "key": "ord-1042",
+      "kind": "ordinary",
+      "unit": "paid order",
+      "outcome": "supplier acknowledged on day one and the parcel shipped on the promised third day"
+    },
+    {
+      "key": "ord-1088",
+      "kind": "exception",
+      "unit": "paid order",
+      "outcome": "supplier acknowledged after the promised date; the promise was held and the customer told",
+      "note": "the hold is the correct decision, not a failure"
+    },
+    {
+      "key": "ord-1103",
+      "kind": "held-out",
+      "unit": "paid order",
+      "outcome": "outcome withheld for the transfer item"
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "confirm-first",
+      "nodeId": "check",
+      "field": "activeSeconds",
+      "operator": "collect_earlier",
+      "owner": "Fulfilment coordinator",
+      "anticipatedFailure": "Orders are lost when the supplier responds slowly and the buyer will not wait."
+    },
+    {
+      "id": "supplier-feed",
+      "nodeId": "handoff",
+      "field": "activeSeconds",
+      "operator": "standardize_artifact",
+      "owner": "Fulfilment coordinator",
+      "anticipatedFailure": "The feed is late or wrong for exception orders, which then need manual rework."
+    }
+  ],
+  "note": "Generated from web/src/domain/packs by packs.fixture.test.ts. Edit the pack, not this file."
+}

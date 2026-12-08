@@ -1,0 +1,68 @@
+{
+  "id": "fde-acceptance",
+  "version": 1,
+  "industry": "Applied AI delivery",
+  "decision": "Can the customer own this workflow in production?",
+  "beneficiary": "Customer operations team",
+  "unit": "customer workflow",
+  "releaseOwner": "Delivery lead",
+  "mainMetric": {
+    "kind": "throughput",
+    "unit": "accepted workflow",
+    "period": "week"
+  },
+  "artifact": "a signed acceptance and a rollback criterion",
+  "exception": "WF-118: the customer could not recover a case with the runbook, so the workflow was not accepted.",
+  "rival": "Upstream identity and schema drift explain the failures, not the quality of the drafted suggestions.",
+  "reversingObservation": "Inputs drift for both the human-only and the assisted route; then model quality is not the limiting condition and the acceptance test should change.",
+  "stopCondition": "Stop the promise check if uncovered loads, missed commitments or net burden increase across the matched cohort.",
+  "limitations": "Inference spend, reviewer minutes per case and support incidents are not modeled. The case measures accepted workflows, not a fee.",
+  "sources": [
+    {
+      "key": "policy",
+      "title": "Acceptance specification (synthetic)",
+      "attribution": "AXIOM training fixture (synthetic); no real employer or record was inspected",
+      "capturedAt": "2026-12-06",
+      "allowedUse": "synthetic"
+    }
+  ],
+  "examples": [
+    {
+      "key": "wf-104",
+      "kind": "ordinary",
+      "unit": "customer workflow",
+      "outcome": "operator recovered the case with the runbook; accepted"
+    },
+    {
+      "key": "wf-118",
+      "kind": "exception",
+      "unit": "customer workflow",
+      "outcome": "operator could not recover the case; not accepted, expansion stopped"
+    },
+    {
+      "key": "wf-121",
+      "kind": "held-out",
+      "unit": "customer workflow",
+      "outcome": "outcome withheld for the transfer item"
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "larger-eval-set",
+      "nodeId": "accept",
+      "field": "activeSeconds",
+      "operator": "batch_compatible",
+      "owner": "Customer SME",
+      "anticipatedFailure": "A larger set consumes the SME's scarce hours and delays the customer's own decision."
+    },
+    {
+      "id": "skip-lab",
+      "nodeId": "observe",
+      "field": "activeSeconds",
+      "operator": "change_offer",
+      "owner": "Delivery lead",
+      "anticipatedFailure": "Skipping observation ships a draft path nobody has seen handle an exception."
+    }
+  ],
+  "note": "Generated from web/src/domain/packs by packs.fixture.test.ts. Edit the pack, not this file."
+}

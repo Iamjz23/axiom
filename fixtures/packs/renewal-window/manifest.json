@@ -1,0 +1,68 @@
+{
+  "id": "renewal-window",
+  "version": 1,
+  "industry": "Subscription sales",
+  "decision": "What can this account actually renew?",
+  "beneficiary": "Vendor (commercial buyer authorizes the term)",
+  "unit": "renewal decision",
+  "releaseOwner": "Account manager",
+  "mainMetric": {
+    "kind": "contribution",
+    "currency": "CAD",
+    "period": "week"
+  },
+  "artifact": "a dated renewal decision with its terms",
+  "exception": "ACC-4417: the budget owner joined after the notice window opened, so the term was reduced rather than renewed.",
+  "rival": "The account used less than its entitlement; procurement would have reduced scope regardless of timing.",
+  "reversingObservation": "Usage stays inside entitlement and the budget owner is already engaged before preparation starts; then earlier preparation cannot change the renewal.",
+  "stopCondition": "Stop expansion when a consequential false release occurs, or when the operator cannot recover the case from the handover.",
+  "limitations": "Contract values, churn and expansion are unknown. The case measures renewal decisions completed, not bookings or collected cash.",
+  "sources": [
+    {
+      "key": "policy",
+      "title": "Renewal evidence policy (synthetic)",
+      "attribution": "AXIOM training fixture (synthetic); no real employer or record was inspected",
+      "capturedAt": "2026-12-06",
+      "allowedUse": "synthetic"
+    }
+  ],
+  "examples": [
+    {
+      "key": "acc-4390",
+      "kind": "ordinary",
+      "unit": "renewal decision",
+      "outcome": "usage reconciled inside entitlement and the term renewed on time"
+    },
+    {
+      "key": "acc-4417",
+      "kind": "exception",
+      "unit": "renewal decision",
+      "outcome": "budget owner joined late; the term was reduced rather than renewed"
+    },
+    {
+      "key": "acc-4432",
+      "kind": "held-out",
+      "unit": "renewal decision",
+      "outcome": "outcome withheld for the transfer item"
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "usage-brief-earlier",
+      "nodeId": "usage",
+      "field": "activeSeconds",
+      "operator": "collect_earlier",
+      "owner": "Account manager",
+      "anticipatedFailure": "Earlier outreach increases low-value contacts and does not bring the budget owner into the decision."
+    },
+    {
+      "id": "finance-check",
+      "nodeId": "terms",
+      "field": "activeSeconds",
+      "operator": "collect_earlier",
+      "owner": "Finance",
+      "anticipatedFailure": "A faster terms draft may commit the vendor to a scope finance has not approved."
+    }
+  ],
+  "note": "Generated from web/src/domain/packs by packs.fixture.test.ts. Edit the pack, not this file."
+}

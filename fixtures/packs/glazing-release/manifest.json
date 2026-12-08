@@ -1,0 +1,68 @@
+{
+  "id": "glazing-release",
+  "version": 1,
+  "industry": "Skilled trades",
+  "decision": "When can a measured opening be released to fabrication?",
+  "beneficiary": "Property owner or general contractor",
+  "unit": "measured opening",
+  "releaseOwner": "Project reviewer",
+  "mainMetric": {
+    "kind": "contribution",
+    "currency": "CAD",
+    "period": "week"
+  },
+  "artifact": "a released drawing revision",
+  "exception": "JOB-0912: the field sheet matched an earlier drawing revision, so the release was held for a new measurement.",
+  "rival": "The site was not ready; the measured opening was right and access, not documentation, caused the delay.",
+  "reversingObservation": "Return visits are caused by site readiness for both routes; then a structured measure sheet cannot remove them.",
+  "stopCondition": "Stop the measure sheet if package errors persist or the added recording burden exceeds the saved return visits.",
+  "limitations": "Remake cost and travel are not modeled, and shop, field and supplier time run on different clocks; only the two internal pools are executable.",
+  "sources": [
+    {
+      "key": "policy",
+      "title": "Release rule (synthetic)",
+      "attribution": "AXIOM training fixture (synthetic); no real employer or record was inspected",
+      "capturedAt": "2026-12-06",
+      "allowedUse": "synthetic"
+    }
+  ],
+  "examples": [
+    {
+      "key": "job-0899",
+      "kind": "ordinary",
+      "unit": "measured opening",
+      "outcome": "field sheet matched the authorized revision; released first time"
+    },
+    {
+      "key": "job-0912",
+      "kind": "exception",
+      "unit": "measured opening",
+      "outcome": "field sheet named an earlier revision; release held for a new measurement"
+    },
+    {
+      "key": "job-0925",
+      "kind": "held-out",
+      "unit": "measured opening",
+      "outcome": "outcome withheld for the transfer item"
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "measure-sheet",
+      "nodeId": "measure",
+      "field": "activeSeconds",
+      "operator": "standardize_artifact",
+      "owner": "Field glazier",
+      "anticipatedFailure": "The structured sheet adds documentation time to the field worker and can still miss a design change."
+    },
+    {
+      "id": "second-visit",
+      "nodeId": "measure",
+      "field": "activeSeconds",
+      "operator": "change_ownership",
+      "owner": "Project reviewer",
+      "anticipatedFailure": "A second visit costs the buyer time and does not fix an unauthorized revision."
+    }
+  ],
+  "note": "Generated from web/src/domain/packs by packs.fixture.test.ts. Edit the pack, not this file."
+}
