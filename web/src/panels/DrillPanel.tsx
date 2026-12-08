@@ -10,6 +10,7 @@ import {
   type DrillPhase,
 } from "../domain/mastery";
 import { crossSectorItem } from "../domain/farTransfer";
+import { buildPracticeCase, permittedFactsOf } from "../domain/practiceCase";
 import { capacityKey, type Projection } from "../domain/project";
 import { useBlueprint } from "../state/blueprint";
 
@@ -31,6 +32,7 @@ export function DrillPanel({
   const requestedUnits = useBlueprint((state) => state.requestedUnits);
   const selectedId = useBlueprint((state) => state.selectedId);
   const branchId = useBlueprint((state) => state.branchId);
+  const rev = useBlueprint((state) => state.rev);
   const drills = useBlueprint((state) => state.drills);
   const addDrill = useBlueprint((state) => state.addDrill);
   const refreshDrills = useBlueprint((state) => state.refreshDrills);
@@ -94,6 +96,8 @@ export function DrillPanel({
         to: `${changedTo} minutes`,
       },
       nearTransferDecision: `the available capacity rises to ${changedTo} minutes`,
+      // The engine names the binding pool; the learner must give the same reason.
+      bindingAfterChange: inputs.bindingResource ?? poolLabel,
     };
   })();
   // A cross-sector item is built from the catalogue, so it does not need this
@@ -158,6 +162,8 @@ export function DrillPanel({
   }
 
   const mastery = masteryOf(drills, item.fingerprint);
+  // What this case showed, so the record can say which facts were visible.
+  const permitted = permittedFactsOf(nodes);
 
   const resetAnswer = () => {
     setAnswerA("");
@@ -211,6 +217,21 @@ export function DrillPanel({
   const submit = async () => {
     setError(null);
     const scored = scoreItem(item, answerA, answerB);
+    /**
+     * Handbook 8: "Build a PracticeCase from a frozen branch, concept, seed and
+     * one changed constraint. Capture what facts the learner was allowed to see."
+     * The case is built here, at the moment of answering, from the branch this
+     * attempt belongs to; its id is what the attempt stores.
+     */
+    const practiceCase = buildPracticeCase({
+      family: item.family,
+      branchId: branchId ?? null,
+      rev: rev ?? null,
+      fingerprint: item.fingerprint,
+      expectedA: item.expectedA,
+      expectedB: item.expectedB,
+      nodes,
+    });
     setBusy(true);
     try {
       await addDrill({
@@ -224,10 +245,9 @@ export function DrillPanel({
         assisted: hint || hinted.has(item.fingerprint),
         confidence,
         explanation: explanation.trim() || null,
-        // The frozen case: the variant id names the branch, concept and the one
-        // changed constraint. The full fingerprint is already stored separately
-        // in input_fingerprint, so repeating it here overflowed the column.
-        practice_case_id: item.variantId,
+        // The frozen case, with its one changed constraint and the facts it
+        // showed. Kept under the column's 200-character limit.
+        practice_case_id: practiceCase.id.slice(0, 200),
       });
       setResult(`${scored.score} / 2`);
     } catch (problem) {
@@ -363,9 +383,19 @@ export function DrillPanel({
           </p>
         )}
         {result && (
-          <p id="drill-result" role="status" className="drill-result">
-            {result}
-          </p>
+          <>
+            <p className="small muted" id="drill-permitted">
+              Facts this case showed: {permitted.visible.join(", ") || "none"}.
+              {permitted.withheld.length > 0
+                ? ` Withheld: ${permitted.withheld
+                    .map((entry) => `${entry.fact} (${entry.reason})`)
+                    .join("; ")}.`
+                : ""}
+            </p>
+            <p id="drill-result" role="status" className="drill-result">
+              {result}
+            </p>
+          </>
         )}
         {result && (
           <p id="drill-rubric" className="hint">

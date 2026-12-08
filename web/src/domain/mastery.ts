@@ -48,6 +48,8 @@ export type DrillInputs = {
   /** The decision after the change; the reason is keyed from `changedFact`. */
   nearTransferDecision?: string | null;
   nearTransferAliases?: string[];
+  /** Which pool binds after the change; the reason the learner must give. */
+  bindingAfterChange?: string | null;
 };
 
 /** One decision-relevant fact a near-transfer item changes. */
@@ -236,8 +238,11 @@ export function makeItem(
         "The answer may stay the same. The reason has to name the fact that changed and what it does to the decision.",
       labelA: "Decision",
       labelB: "Why",
+      // The decision is the engine's answer at the new value. The reason is NOT
+      // the question restated: naming the fact only repeats the prompt, so the
+      // second mark asks what the change does to the binding constraint.
       expectedA: inputs.nearTransferDecision ?? "unchanged decision",
-      expectedB: `${changed.label} changed to ${changed.to}`,
+      expectedB: `binding constraint: ${inputs.bindingAfterChange ?? changed.label}`,
       aliasesA: inputs.nearTransferAliases,
     };
   }

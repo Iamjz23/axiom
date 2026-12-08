@@ -414,7 +414,8 @@ describe("alias-tolerant scoring", () => {
       expect(item).toBeTruthy();
       expect(item.question).toContain("reviewer availability");
       expect(item.question).toContain("48 minutes");
-      expect(item.expectedB).toBe("reviewer availability changed to 48 minutes");
+      // The reason is the binding constraint after the change, not the prompt restated.
+      expect(item.expectedB).toBe("binding constraint: reviewer availability");
     });
 
     it("cannot be passed by repeating the decision without the reason", () => {
@@ -429,9 +430,13 @@ describe("alias-tolerant scoring", () => {
       )!;
       // The decision alone is one of two marks.
       expect(scoreItem(item, "prefill wins", "the same as before").score).toBe(1);
-      // Naming the changed fact earns the second mark.
+      // Repeating the prompt is not a reason either.
       expect(
         scoreItem(item, "prefill wins", "reviewer availability changed to 48 minutes").score,
+      ).toBe(1);
+      // Naming the binding constraint after the change earns the second mark.
+      expect(
+        scoreItem(item, "prefill wins", "binding constraint: reviewer availability").score,
       ).toBe(2);
     });
 
