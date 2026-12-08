@@ -118,20 +118,30 @@ function digestOf(paths) {
       missing.push(path);
       continue;
     }
-    const fileDigest = createHash("sha256").update(content).digest("hex");
+    // Hash the file's canonical text: CRLF is a checkout artifact, so a digest
+    // taken on a Windows working tree could not be reproduced from the commit it
+    // named. Normalising the line endings makes the digest identify the content.
+    const normalised = content.toString("utf8").replace(/\r\n/g, "\n");
+    const fileDigest = createHash("sha256").update(normalised, "utf8").digest("hex");
     digest.update(`${path}\0${fileDigest}\n`);
   }
   if (missing.length > 0) {
+    // Every missing path is named: a truncated list cannot be acted on.
     throw new DigestProblem(
-      `${missing.length} tracked input(s) are not on disk: ${missing.slice(0, 5).join(", ")}` +
-        (missing.length > 5 ? "…" : "") +
-        ". Commit or restore them, then re-run the gate.",
+      `${missing.length} tracked input(s) are not on disk: ${missing.join(", ")}. ` +
+        "Commit or restore them, then re-run the gate.",
+      missing,
     );
   }
   return digest.digest("hex");
 }
 
-class DigestProblem extends Error {}
+class DigestProblem extends Error {
+  constructor(message, missing = []) {
+    super(message);
+    this.missing = missing;
+  }
+}
 
 function firstMatch(log, pattern) {
   const match = log.match(pattern);
@@ -218,12 +228,14 @@ function main() {
   if (probeMissing) inputs.push(probeMissing);
   let digest;
   let digestProblem = null;
+  let missingInputs = [];
   try {
     digest = digestOf(inputs);
   } catch (error) {
     if (!(error instanceof DigestProblem)) throw error;
     // Still write a record, so a broken tree leaves evidence instead of a crash.
     digestProblem = error.message;
+    missingInputs = error.missing;
     digest = "unavailable";
   }
 
@@ -321,6 +333,7 @@ function main() {
     },
     inputs: {
       digest_sha256: digest,
+      missing: missingInputs,
       file_count: inputs.length,
       scope: INPUT_ROOTS,
       note: "Sorted path + content digest over the tracked and untracked working input, excluding generated and vendored files.",
