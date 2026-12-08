@@ -15,7 +15,10 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
-const outRoot = join(root, "fixtures", "packs");
+// The root is injectable so the check itself can be tested against a fixture tree.
+const outRoot = process.env.AXIOM_PACKS_ROOT
+  ? resolve(process.env.AXIOM_PACKS_ROOT)
+  : join(root, "fixtures", "packs");
 
 // The pack modules are TypeScript; the shared compiler is not available to a plain
 // node script, so the manifest is produced by asking vitest for it once and this
