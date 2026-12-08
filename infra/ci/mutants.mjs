@@ -30,6 +30,15 @@ const root = resolve(here, "..", "..");
  */
 export const CASES = [
   {
+    id: "CONTROL-no-op",
+    why: "a mutation that changes nothing must NOT be reported as caught",
+    control: true,
+    file: "infra/ci/packs.mjs",
+    find: "#!/usr/bin/env node",
+    replace: "#!/usr/bin/env node",
+    test: "node --test infra/ci/packs.test.mjs",
+  },
+  {
     id: "R48-digest-canonical",
     why: "the digest must not fold raw bytes (that made it machine-dependent)",
     file: "infra/ci/receipt.mjs",
@@ -136,13 +145,21 @@ export const CASES = [
   },
 ];
 
-function pythonFor(tree) {
-  const venv = join(tree, "api", ".venv", "Scripts", "python.exe");
+/**
+ * The copy excludes .venv, so the interpreter lives in the ORIGINAL tree and is
+ * pointed at the copy with -c. An earlier version looked for the venv inside the
+ * copy, never found it, and fell back to a "python" without pytest - so every
+ * Python case reported "caught" because the interpreter was broken, not because
+ * the mutation was detected. That is a harness lying about its own evidence.
+ */
+function pythonFor(tree, target) {
+  const venv = join(root, "api", ".venv", "Scripts", "python.exe");
   try {
     readFileSync(venv);
-    return `"${venv}" -m pytest`;
+    // -c so the module search path starts in the copy, not in the original.
+    return `"${venv}" -m pytest "${join(tree, target)}" -q`;
   } catch {
-    return "python -m pytest";
+    return `python -m pytest "${join(tree, target)}" -q`;
   }
 }
 
@@ -170,7 +187,7 @@ function run(caseSpec, only) {
   }
   writeFileSync(target, original.replace(caseSpec.find, caseSpec.replace), "utf8");
   const command = caseSpec.test.startsWith("PY ")
-    ? `${pythonFor(tree)} ${caseSpec.test.slice(3)}`
+    ? pythonFor(tree, caseSpec.test.slice(3))
     : caseSpec.test.startsWith("WEB ")
       ? `node web/node_modules/vitest/vitest.mjs run ${caseSpec.test.slice(4)}`
       : caseSpec.test;
@@ -202,14 +219,23 @@ for (const caseSpec of CASES) {
   results.push(result);
 }
 
-const failed = results.filter((result) => result.status === "NOT CAUGHT" || result.status === "ANCHOR-MISSING");
+// The control must NOT be caught: if a no-op "fails" a test, the harness is
+// measuring its own environment (a missing interpreter, a stale build) rather
+// than the mutation it claims to prove.
+const failed = results.filter((result) =>
+  result.id === "CONTROL-no-op"
+    ? result.status !== "NOT CAUGHT"
+    : result.status === "NOT CAUGHT" || result.status === "ANCHOR-MISSING",
+);
 for (const result of results) {
   console.log(`${result.status.padEnd(14)} ${result.id}`);
   if (result.why) console.log(`               ${result.why}`);
   if (result.detail) console.log(`               ${result.detail.trim().slice(0, 140)}`);
 }
+const real = results.filter((result) => result.id !== "CONTROL-no-op");
 console.log(
-  `\n${results.filter((r) => r.status === "caught").length}/${results.length} mutations caught`,
+  `\n${real.filter((r) => r.status === "caught").length}/${real.length} mutations caught` +
+    ` (control: ${results.some((r) => r.id === "CONTROL-no-op") ? (results.find((r) => r.id === "CONTROL-no-op").status === "NOT CAUGHT" ? "correctly not caught" : "WRONGLY caught") : "not run"})`,
 );
 process.exit(failed.length === 0 ? 0 : 1);
 }

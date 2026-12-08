@@ -310,10 +310,17 @@ def test_the_held_out_set_reports_every_measure_the_handbook_names(tmp_path: Pat
     header.extend(f"| {key} | {value} |" for key, value in committed.items())
     header.append("")
     header.append(
-        "Latency is measured on the machine running the suite and reported in the "
+        "Latency is measured on the machine running the suite and printed in the "
         "run output rather than here, so this file is byte-identical across runs."
     )
     report.write_text("\n".join(header) + "\n", encoding="utf-8")
+    # The value the report declines to commit is printed instead, so the claim in
+    # the sentence above is true rather than merely reassuring.
+    print(
+        f"evaluation: slowest held-out case took {row.get('latency_ms_max')} ms; "
+        f"{row['usable']}/{row['cases']} usable, "
+        f"{row['unsupported_claims']} unsupported claim(s)"
+    )
 
 def test_a_case_with_a_source_produces_a_surviving_claim(tmp_path: Path) -> None:
     """The held-out set as shipped sends no source spans, so surviving_claims and

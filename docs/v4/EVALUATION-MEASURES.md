@@ -17,4 +17,4 @@ hosted provider must beat are the ones the suite actually produced.
 | unactionable_questions | 0 |
 | charge_microusd_total | 4000 |
 
-Latency is measured on the machine running the suite and reported in the run output rather than here, so this file is byte-identical across runs.
+Latency is measured on the machine running the suite and printed in the run output rather than here, so this file is byte-identical across runs.
