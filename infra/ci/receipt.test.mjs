@@ -21,7 +21,9 @@ const script = join(root, "infra", "ci", "receipt.mjs");
 
 const LINES = [
   "== engine (Node, reference kit) ==",
+  "ℹ tests 18",
   "ℹ pass 18",
+  "ℹ fail 0",
   "== python (storage, grounding, routes) ==",
   "114 passed, 1 warning, 21 subtests passed in 6.5s",
   "== web typecheck ==",
@@ -192,4 +194,64 @@ test("an engine failure after a clean self-test is still a failure", () => {
   assert.equal(receipt.result, "FAILED");
   assert.equal(receipt.tests.failed, 3);
   assert.equal(receipt.tests.engine, 15);
+});
+
+/**
+ * Hard-coding the stage names was the same mistake twice: naming the self-test
+ * stage fixed the engine count but a failing stage the list did not name still
+ * passed as CI OK. The failure scan now walks every stage in the transcript.
+ */
+test("a failing stage the receipt was not told about still fails the run", () => {
+  const withNewStage = [
+    "== receipt self-test ==",
+    "ℹ tests 10",
+    "ℹ pass 10",
+    "ℹ fail 0",
+    "== engine (Node, reference kit) ==",
+    "ℹ tests 18",
+    "ℹ pass 18",
+    "ℹ fail 0",
+    "== extra node suite ==",
+    "ℹ tests 5",
+    "ℹ pass 2",
+    "ℹ fail 3",
+    "== python (storage, grounding, routes) ==",
+    "131 passed, 21 subtests passed in 7.81s",
+    "== web unit ==",
+    " Tests  206 passed (206)",
+    "== browser journeys and print proof ==",
+    "  89 passed (2.0m)",
+    "40-node visible input-to-result: p50 16.8 ms, p95 18.1 ms, n=100",
+    "DOM commit p50 9.8 ms, p95 13.2 ms, max 24.7 ms",
+    "first painted frame p50 14.1 ms, p95 17.8 ms, max 27.1 ms, overruns 0",
+    "continuous drag — 41 input events, painted p50 5.8 ms, p95 7.8 ms, max 12.9 ms; worst frame gap 29.4 ms",
+    "hardware: UA · 20 cores · 1440x900 · dpr 1",
+    "dist/assets/index-abc.js   748.51 kB │ gzip:   223.35 kB",
+    "",
+  ].join("\n");
+  const { receipt, status } = runGate(withNewStage, { exit: 0 });
+  assert.notEqual(status, 0);
+  assert.equal(receipt.result, "FAILED");
+  assert.equal(receipt.tests.failed, 3);
+});
+
+test("a node stage that printed no summary is a crash, not a pass", () => {
+  const crashed = [
+    "== receipt self-test ==", "ℹ tests 10", "ℹ pass 10", "ℹ fail 0",
+    "== engine (Node, reference kit) ==", "ℹ tests 18", "ℹ pass 18", "ℹ fail 0",
+    "== a stage that died ==", "ℹ fail 0",
+    "== python (storage, grounding, routes) ==", "131 passed, 21 subtests passed in 7.81s",
+    "== web unit ==", " Tests  206 passed (206)",
+    "== browser journeys and print proof ==", "  89 passed (2.0m)",
+    "40-node visible input-to-result: p50 16.8 ms, p95 18.1 ms, n=100",
+    "DOM commit p50 9.8 ms, p95 13.2 ms, max 24.7 ms",
+    "first painted frame p50 14.1 ms, p95 17.8 ms, max 27.1 ms, overruns 0",
+    "continuous drag — 41 input events, painted p50 5.8 ms, p95 7.8 ms, max 12.9 ms; worst frame gap 29.4 ms",
+    "hardware: UA · 20 cores · 1440x900 · dpr 1",
+    "dist/assets/index-abc.js   748.51 kB │ gzip:   223.35 kB",
+    "",
+  ].join("\n");
+  const { receipt, status } = runGate(crashed, { exit: 0 });
+  assert.notEqual(status, 0);
+  assert.equal(receipt.result, "FAILED");
 });

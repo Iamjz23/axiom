@@ -126,13 +126,26 @@ function firstMatch(log, pattern) {
  * of 18 — and its "ℹ fail 0" masked a later "ℹ fail 3". A stage-scoped read is the
  * only version that survives another stage being added.
  */
-function stageOf(log, label) {
+function stagesIn(log) {
   const lines = log.split(/\r?\n/);
-  const start = lines.findIndex((line) => line.trim() === `== ${label} ==`);
-  if (start < 0) return "";
-  const rest = lines.slice(start + 1);
-  const end = rest.findIndex((line) => /^== .+ ==$/.test(line.trim()));
-  return (end < 0 ? rest : rest.slice(0, end)).join("\n");
+  const stages = [];
+  let current = null;
+  for (const line of lines) {
+    const header = line.trim().match(/^== (.+) ==$/);
+    if (header) {
+      current = { name: header[1], text: "" };
+      stages.push(current);
+    } else if (current) {
+      current.text += line + "\n";
+    }
+  }
+  return stages;
+}
+
+function stageOf(log, label) {
+  // The first stage with that name, which is the one the gate runs once.
+  const found = stagesIn(log).find((stage) => stage.name === label);
+  return found ? found.text : "";
 }
 
 function numbers(match) {
@@ -149,15 +162,24 @@ function failuresIn(log) {
     const match = line.match(/(\d+) failed/);
     if (match && Number(match[1]) > 0) failures.push({ count: Number(match[1]), line: line.trim() });
   }
-  // Node's runner reports per stage. Each stage's own tail is read, so a clean
-  // self-test cannot answer for a failing engine either.
-  for (const [label, stageLabel] of [
-    ["receipt self-test", "receipt self-test"],
-    ["engine", "engine (Node, reference kit)"],
-  ]) {
-    const failed = firstMatch(stageOf(log, stageLabel), /^ℹ fail (\d+)$/m);
+  // Every stage is read from its own tail. Hard-coding the stage names was the
+  // same mistake twice: adding a stage (the self-test) broke the engine count,
+  // and a failing stage the list did not name passed as CI OK. The stage list is
+  // derived from the transcript, so a new stage is covered the moment it appears.
+  for (const stage of stagesIn(log)) {
+    // Only Node's runner prints "ℹ ..." lines; other stages use pytest or
+    // Playwright summaries and are judged by their own failure counts.
+    const nodeStyle = /^ℹ (tests|pass|fail) \d+$/m.test(stage.text);
+    if (!nodeStyle) continue;
+    const failed = firstMatch(stage.text, /^ℹ fail (\d+)$/m);
     if (failed && Number(failed[0]) > 0) {
-      failures.push({ count: Number(failed[0]), line: `${label}: ${failed[0]} failed` });
+      failures.push({ count: Number(failed[0]), line: `${stage.name}: ${failed[0]} failed` });
+      continue;
+    }
+    // A Node stage that printed no summary at all means the runner crashed
+    // before it could report, which is not a pass.
+    if (!/^ℹ tests \d+$/m.test(stage.text) || !/^ℹ pass \d+$/m.test(stage.text)) {
+      failures.push({ count: 1, line: `${stage.name}: the test runner printed no complete summary` });
     }
   }
   return failures;
