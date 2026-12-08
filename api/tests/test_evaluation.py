@@ -303,7 +303,16 @@ def test_the_held_out_set_reports_every_measure_the_handbook_names(tmp_path: Pat
         "| Measure | Value |",
         "|---|---|",
     ]
-    header.extend(f"| {key} | {value} |" for key, value in row.items())
+    # latency is measured on the machine running the suite, so it is reported in
+    # the run's output rather than committed: writing it into a tracked file left
+    # the gate dirty on every run and made every receipt say dirty=true.
+    committed = {key: value for key, value in row.items() if key != "latency_ms_max"}
+    header.extend(f"| {key} | {value} |" for key, value in committed.items())
+    header.append("")
+    header.append(
+        f"Latency is measured per run and not committed: this run saw "
+        f"{row.get('latency_ms_max')} ms at the slowest case."
+    )
     report.write_text("\n".join(header) + "\n", encoding="utf-8")
 
 def test_a_case_with_a_source_produces_a_surviving_claim(tmp_path: Path) -> None:

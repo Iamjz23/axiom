@@ -15,5 +15,6 @@ hosted provider must beat are the ones the suite actually produced.
 | dropped_conditions | [] |
 | actionable_questions | 2 |
 | unactionable_questions | 0 |
-| latency_ms_max | 6 |
 | charge_microusd_total | 4000 |
+
+Latency is measured per run and not committed: this run saw 6 ms at the slowest case.
