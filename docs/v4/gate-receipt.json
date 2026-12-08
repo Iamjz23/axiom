@@ -1,6 +1,6 @@
 {
   "receipt_version": 2,
-  "generated_at": "2026-12-08T08:44:17.553Z",
+  "generated_at": "2026-12-08T15:47:38.084Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "reasons": [],
@@ -8,10 +8,10 @@
     "exit_code": 0,
     "log": "docs/v4/gate-latest.log"
   },
-  "elapsed_seconds": 165,
+  "elapsed_seconds": 170,
   "code": {
     "branch": "v3",
-    "commit": "519fb70c779a2862275adde8a04363981e046029",
+    "commit": "2d4114ff3357a4bac3e5239ebd4a4b6fd4104c7b",
     "dirty": false,
     "changed_files": 0,
     "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
@@ -41,7 +41,7 @@
     "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
   },
   "inputs": {
-    "digest_sha256": "0447f90f80578703e4ae3b90f5f30530146cf92199e16a3ea0b1f125d2b9e79a",
+    "digest_sha256": "550fdcb7ab0c156de495c3e6d44d5d4a4663efd70ca9c9793afc7edcf06b42e4",
     "missing": [],
     "file_count": 215,
     "scope": [
@@ -86,30 +86,30 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 16.6,
-      "p95_ms": 18.2
+      "p50_ms": 16.7,
+      "p95_ms": 17.8
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 10.2,
-        "p95_ms": 13.2,
-        "max_ms": 14
+        "p50_ms": 10.7,
+        "p95_ms": 14.1,
+        "max_ms": 19.1
       },
       "first_painted_frame": {
         "p50_ms": 14.1,
         "p95_ms": 17.9,
-        "max_ms": 19.6,
+        "max_ms": 21.5,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 5.5,
-        "p95_ms": 6.3,
-        "max_ms": 6.6
+        "p50_ms": 5.6,
+        "p95_ms": 7.1,
+        "max_ms": 8.8
       },
-      "worst_frame_gap_ms": 23.4
+      "worst_frame_gap_ms": 27.9
     }
   },
   "omissions": [
