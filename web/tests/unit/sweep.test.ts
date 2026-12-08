@@ -133,4 +133,54 @@ describe("the integer sweep for one uncertain input", () => {
     expect(result.crossings).toEqual([]);
     expect(result.limits.join(" ")).toContain("unknown");
   });
+  it("refuses to sweep an input the branch does not have", () => {
+    // A wrong pool id made every point identical while the summary still read as
+    // a finding. Naming a field that does not exist is not a sweep.
+    const missingPool = sweepOf({
+      ...pair(),
+      sweep: { kind: "availableMinutes", poolId: "no-such-pool" },
+      from: 60,
+      to: 80,
+      metric: "served",
+    });
+    expect(missingPool.points).toEqual([]);
+    expect(missingPool.limits.join(" ")).toContain("no-such-pool");
+
+    const missingStep = sweepOf({
+      ...pair(),
+      sweep: { kind: "activeMinutes", nodeId: "no-such-step" },
+      from: 8,
+      to: 12,
+      metric: "served",
+    });
+    expect(missingStep.points).toEqual([]);
+    expect(missingStep.limits.join(" ")).toContain("no-such-step");
+  });
+
+  it("sweeps a reversed range in the direction it was given", () => {
+    const reversed = sweepOf({
+      ...pair(),
+      sweep: { kind: "requestedUnits" },
+      from: 12,
+      to: 4,
+      metric: "served",
+    });
+    // The bounds are normalised and the values ascend, so the table reads in one
+    // direction whatever order the caller passed.
+    expect(reversed.from).toBe(4);
+    expect(reversed.to).toBe(12);
+    expect(reversed.points[0].value).toBe(4);
+  });
+
+  it("does not mutate the branch it was given", () => {
+    const before = JSON.stringify(pair().left.nodes.map((node) => node.data.activeSeconds));
+    sweepOf({
+      ...pair(),
+      sweep: { kind: "activeMinutes", nodeId: "print" },
+      from: 1,
+      to: 5,
+      metric: "served",
+    });
+    expect(JSON.stringify(seedNodes.map((node) => node.data.activeSeconds))).toBe(before);
+  });
 });

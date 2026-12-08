@@ -86,6 +86,44 @@ export function sweepOf(input: {
   const metric = input.metric ?? "served";
   const higherIsBetter = metric !== "minutes";
   const limits: string[] = [];
+
+  // A sweep that changes nothing is not a result. Naming a pool or a step that
+  // the branch does not have made every point identical while the summary still
+  // read as a finding, so the input is checked before the run.
+  if (input.sweep.kind === "availableMinutes") {
+    const poolId = input.sweep.poolId;
+    const known = [...input.left.nodes, ...input.right.nodes].some(
+      (node) => node.data.family === "constraint" && node.data.resourceId === poolId,
+    );
+    if (!known) {
+      return {
+        input: input.sweep,
+        from: Math.min(input.from, input.to),
+        to: Math.min(input.from, input.to),
+        points: [],
+        crossings: [],
+        jumps: [],
+        limits: [
+          `No pool on either side uses “${poolId}”, so there was nothing to sweep.`,
+        ],
+      };
+    }
+  }
+  if (input.sweep.kind === "activeMinutes") {
+    const nodeId = input.sweep.nodeId;
+    const known = [...input.left.nodes, ...input.right.nodes].some((node) => node.id === nodeId);
+    if (!known) {
+      return {
+        input: input.sweep,
+        from: Math.min(input.from, input.to),
+        to: Math.min(input.from, input.to),
+        points: [],
+        crossings: [],
+        jumps: [],
+        limits: [`No card with id “${nodeId}” is on either side, so there was nothing to sweep.`],
+      };
+    }
+  }
   const lowest = Math.min(input.from, input.to);
   const highest = Math.max(input.from, input.to);
   if (highest - lowest > 400) {
