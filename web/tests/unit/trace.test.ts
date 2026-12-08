@@ -149,7 +149,7 @@ describe("trace one case", () => {
     // Handbook 6.1/6.2: an elapsed window and occupied work are different clocks.
     // A route with no recorded interval cannot answer "how long did it take", and
     // the trace says so rather than letting the occupied minutes stand in for it.
-    const withoutElapsed = traceOf(seedNodes, seedEdges, 6);
+    const withoutElapsed = traceOf(seedNodes, seedEdges);
     expect(withoutElapsed.unverified).toContain("elapsed days from request to release");
 
     const withElapsed = traceOf(
@@ -157,7 +157,6 @@ describe("trace one case", () => {
         node.id === "demand" ? { ...node, data: { ...node.data, elapsedDays: 2 } } : node,
       ),
       seedEdges,
-      6,
     );
     expect(withElapsed.unverified).not.toContain("elapsed days from request to release");
   });

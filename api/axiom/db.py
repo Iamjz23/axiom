@@ -41,9 +41,30 @@ def initialize(path: str | Path) -> None:
                 if len(scripts) != 1:
                     raise RuntimeError(f"Expected exactly one migration for schema {target}.")
                 connection.executescript(scripts[0].read_text(encoding="utf-8"))
-        elif version != SCHEMA_VERSION:
+        elif version > SCHEMA_VERSION:
+            # Handbook 4 line 189: "A newer unknown schema should offer recovery
+            # guidance or compatible read-only access while preserving the file."
+            # Nothing is written before this point, and the message says what to
+            # do rather than only that something is wrong.
             raise RuntimeError(
-                f"Unsupported schema version {version}; this build reads {SCHEMA_VERSION}."
+                f"This notebook was written by a newer build (schema {version}); this build "
+                f"reads up to {SCHEMA_VERSION}. The file has not been modified. Either open it "
+                "with the build that wrote it, or copy it first and point AXIOM_DB at the copy "
+                "if you want to read it with this version."
+            )
+        elif version != SCHEMA_VERSION:
+            # A version below this build that no migration reaches: say which
+            # migrations are missing rather than only that the number is odd.
+            missing = [
+                target
+                for target in range(version + 1, SCHEMA_VERSION + 1)
+                if len(sorted(MIGRATIONS_DIR.glob(f"{target:03d}_*.sql"))) != 1
+            ]
+            raise RuntimeError(
+                f"Schema {version} cannot reach {SCHEMA_VERSION}: this build has no single "
+                f"migration for {', '.join(str(item) for item in missing)}. The file has not "
+                "been modified. Restore a build that carries those migrations, or copy the "
+                "notebook and open the copy with AXIOM_DB."
             )
     finally:
         connection.close()

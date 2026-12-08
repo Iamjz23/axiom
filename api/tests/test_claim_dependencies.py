@@ -316,3 +316,23 @@ def test_a_known_internal_parent_keeps_its_reviewed_permission(tmp_path):
     )
     assert dependency["permission"] == "shareable"
     assert store.outward_blockers(database, blueprint_id)["blocked"] == []
+
+def test_a_newer_notebook_is_preserved_and_explained(tmp_path):
+    """Handbook 4 line 189: "A newer unknown schema should offer recovery
+    guidance or compatible read-only access while preserving the file." The old
+    message said only that the version was unsupported."""
+    path = tmp_path / "future.db"
+    database = Database(path)
+    database.initialize()
+    with database.connection() as connection:
+        connection.execute("PRAGMA user_version = 99")
+    before = path.read_bytes()
+
+    with pytest.raises(RuntimeError) as raised:
+        Database(path).initialize()
+    message = str(raised.value)
+    assert "newer build" in message
+    assert "has not been modified" in message
+    assert "AXIOM_DB" in message
+    # And it really did not touch the file.
+    assert path.read_bytes() == before
