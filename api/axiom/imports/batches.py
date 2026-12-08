@@ -61,6 +61,10 @@ def _receipt(row) -> dict:
             "excluded": row["rows_excluded"],
             "quarantined": row["rows_quarantined"],
         },
+        "share_scope": json.loads(row["mapping_json"]).get("column_scopes") and
+        all(scope == "shareable" for scope in json.loads(row["mapping_json"])["column_scopes"].values())
+        and "shareable" or "private",
+        "column_scopes": json.loads(row["mapping_json"]).get("column_scopes") or {},
         "cohort": {
             "cases": row["cases"],
             "units": row["units"],
@@ -114,7 +118,7 @@ def commit_import(
                 None,
                 text,
                 text_digest,
-                "private",
+                mapping.share_scope(),
             ),
         )
         totals = preview["totals"]

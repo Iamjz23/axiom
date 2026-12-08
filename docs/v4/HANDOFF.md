@@ -32,7 +32,8 @@ dimension and a Field Log input (`fieldlog.test.ts` 9, `boundary.spec.ts` #8).
 A v1-anchored claim now reopens after a second version exists (`#open-claim-source`,
 `evidence-versions.spec.ts`), so section 2's evidence-trace check is closed too.
 
-Still open from section 2: a per-field import permission rule.
+Section 2's per-field import permission now has its veto rule: `Mapping.column_scopes`, where a
+file ships only when every named column is cleared. Span-level masking is still open.
 
 ## 2 · Publish a pack contract — done
 

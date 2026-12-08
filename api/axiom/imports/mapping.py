@@ -11,7 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, field
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -58,6 +58,18 @@ class Mapping:
     time_zone: str | None = None
     locale: str = "en-CA"
     delimiter: str = ","
+    # Per-column permission (handbook section 2: "an imported file is one source,
+    # so marking the file shareable authorizes every column"). A column is
+    # shareable only when it is named here as shareable; an empty map means no
+    # column has been cleared, so the file stays private.
+    column_scopes: dict[str, str] = field(default_factory=dict)
+
+    def share_scope(self) -> str:
+        if not self.column_scopes:
+            return "private"
+        if all(scope == "shareable" for scope in self.column_scopes.values()):
+            return "shareable"
+        return "private"
 
     def fingerprint(self, file_digest: str) -> str:
         payload = json.dumps(

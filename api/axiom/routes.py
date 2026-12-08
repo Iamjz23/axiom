@@ -122,6 +122,8 @@ class ImportMappingIn(StrictModel):
     time_zone: str | None = Field(default=None, max_length=60)
     locale: str = Field(default="en-CA", max_length=20)
     delimiter: str = Field(default=",", max_length=1)
+    # Per-column permission: a file ships only when every named column is cleared.
+    column_scopes: dict[str, Literal["private", "shareable"]] = Field(default_factory=dict)
 
 
 class ImportPreviewIn(StrictModel):

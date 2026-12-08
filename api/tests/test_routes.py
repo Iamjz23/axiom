@@ -302,3 +302,57 @@ def test_a_trial_keeps_every_amendment_as_a_dated_record(tmp_path: Path) -> None
     assert [entry["operator_verdict"] for entry in body["observations"]] == ["revise", "retain"]
     listed = client.get(f"/api/blueprints/{blueprint_id}/trials").json()["items"][0]
     assert len(listed["observations"]) == 2
+
+def test_an_import_ships_only_when_every_named_column_is_cleared(tmp_path: Path) -> None:
+    """Section 2: "an imported file is one source, so marking the file shareable
+    authorizes every column". A column must be named as shareable to ship."""
+    client = make_client(tmp_path)
+    created = client.post(
+        "/api/blueprints",
+        json={"title": "Scopes", "mode": "business", "graph": {"schema_version": 1, "nodes": [], "edges": []}},
+    ).json()
+    blueprint_id = created["blueprint"]["id"]
+    text = "case_key,quantity,unit_price\nCASE-1,1,10\n"
+
+    def commit(scopes: dict[str, str]) -> dict:
+        body = client.post(
+            f"/api/blueprints/{blueprint_id}/imports",
+            json={
+                "text": text,
+                "mapping": {
+                    "case_key": "case_key",
+                    "currency": "CAD",
+                    "quantity": "quantity",
+                    "unit_price": "unit_price",
+                    "column_scopes": scopes,
+                },
+                "preview_fingerprint": client.post(
+                    f"/api/blueprints/{blueprint_id}/imports/preview",
+                    json={
+                        "text": text,
+                        "mapping": {
+                            "case_key": "case_key",
+                            "currency": "CAD",
+                            "quantity": "quantity",
+                            "unit_price": "unit_price",
+                            "column_scopes": scopes,
+                        },
+                    },
+                ).json()["preview_fingerprint"],
+            },
+        )
+        assert body.status_code == 201, body.text
+        return body.json()
+
+    # Nothing cleared: the file stays private even though nobody marked it private.
+    assert commit({})["share_scope"] == "private"
+    # One column held back keeps the whole file private, and says which columns.
+    partial = commit({"quantity": "shareable", "unit_price": "private"})
+    assert partial["share_scope"] == "private"
+    assert partial["column_scopes"] == {"quantity": "shareable", "unit_price": "private"}
+    # Every mapped column cleared: the file may ship.
+    everything = commit({"quantity": "shareable", "unit_price": "shareable"})
+    assert everything["share_scope"] == "shareable"
+    sources = client.get(f"/api/blueprints/{blueprint_id}/sources").json()["items"]
+    shipped = next(item for item in sources if item["id"] == everything["source_id"])
+    assert shipped["share_scope"] == "shareable"
