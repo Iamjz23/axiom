@@ -44,6 +44,10 @@ export type Hydration = {
   nextNodeNumber: number;
   addedSteps: number;
   addedEvidence: number;
+  /** Cards deliberately continued from the old workflow, with the fields kept. */
+  retainedNumbers: Array<{ nodeId: string; title: string; fields: string[] }>;
+  /** Fields the draft could not carry, each named so the operator can fill it. */
+  unresolved: string[];
 };
 
 const FLOW = { sourceHandle: "volume_out", targetHandle: "volume_in" } as const;
@@ -94,6 +98,8 @@ export function hydrateDraft(
     nextNodeNumber: options.nextNodeNumber,
     addedSteps: 0,
     addedEvidence: 0,
+    retainedNumbers: [],
+    unresolved: [],
   };
 
   const demand = next.nodes.find((node) => node.data.family === "demand");
@@ -106,6 +112,7 @@ export function hydrateDraft(
   const citations = (payload.citations ?? []).filter((citation) => citation.quote?.trim());
 
   if (demand) {
+    const keptPrice = demand.data.unitPriceCents;
     demand.data = {
       ...demand.data,
       title: payload.trigger?.trim() || demand.data.title,
@@ -114,13 +121,50 @@ export function hydrateDraft(
       ...(payload.decision_owner?.trim()
         ? { decisionOwner: payload.decision_owner.trim() }
         : {}),
+      // Handbook 2 (P1): a new industry must not inherit the old industry's
+      // numbers. Relabelling the card is not evidence that the new case is
+      // sold at the shelf price, so the money, the buyer's deadline and any
+      // approval recorded against the old work become questions again.
+      unitPriceCents: null,
+      buyerMaxDays: null,
+      promisedDays: null,
+      gates: [],
     };
+    if (keptPrice !== null && keptPrice !== undefined) {
+      next.retainedNumbers.push({
+        nodeId: demand.id,
+        title: demand.data.title,
+        fields: [],
+      });
+      next.unresolved.push(
+        `The price per ${demand.data.unitLabel ?? "unit"} is unresolved: the old demand card ` +
+          `carried ${(keptPrice / 100).toFixed(2)}, which belongs to the previous workflow.`,
+      );
+    }
+    next.unresolved.push(
+      "The buyer's deadline and the promise are unresolved for this case; record them before comparing.",
+    );
   }
   if (economics) {
+    const keptFixed = economics.data.fixedWeeklyCents;
+    const keptVariable = economics.data.variableCentsPerUnit;
     economics.data = {
       ...economics.data,
       title: payload.outcome?.trim() || economics.data.title,
+      fixedWeeklyCents: null,
+      variableCentsPerUnit: null,
+      gates: [],
     };
+    if (keptFixed !== null && keptFixed !== undefined) {
+      next.unresolved.push(
+        "The weekly fixed cost is unresolved: the previous workflow carried one and it does not follow the draft.",
+      );
+    }
+    if (keptVariable !== null && keptVariable !== undefined) {
+      next.unresolved.push(
+        "The per-unit charge is unresolved: the previous workflow carried one and it does not follow the draft.",
+      );
+    }
   }
   if (action) {
     action.data = {
@@ -142,15 +186,24 @@ export function hydrateDraft(
     const existing = retainId ? processById.get(retainId) : undefined;
     if (existing && !usedProcessIds.has(existing.id)) {
       usedProcessIds.add(existing.id);
+      const keptFields = (["activeSeconds", "setupSeconds", "rateCentsPerHour", "unitCents"] as const).filter(
+        (field) => typeof existing.data[field] === "number",
+      );
       existing.data = {
         ...existing.data,
         // The numbers belong to the operation being edited, so they survive a
-        // relabel; a *new* operation starts from nulls below.
+        // relabel; a *new* operation starts from nulls below. What they are is
+        // reported, so the operator can see which values carried over.
         title: step.title,
         tag: step.tag,
         actor: step.actor,
         owner: existing.data.owner || step.actor,
       };
+      next.retainedNumbers.push({
+        nodeId: existing.id,
+        title: existing.data.title,
+        fields: [...keptFields],
+      });
       stepIdByKey.set(step.key, existing.id);
       chain.push(existing);
       return;

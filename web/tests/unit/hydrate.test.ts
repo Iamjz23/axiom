@@ -128,4 +128,36 @@ describe("T14 draft hydration", () => {
   it("is deterministic: the same draft and graph produce the same ids", () => {
     expect(JSON.stringify(run())).toBe(JSON.stringify(run()));
   });
+  // Handbook 2 P1: "In a shelf-to-accounting acceptance test, keep the posted
+  // accounting duties and leave unrelated prices, staffing, gates and costs
+  // unresolved." Relabelling the demand and economics cards kept the shop's
+  // price, fixed cost and gate identity, so a new industry inherited the old
+  // industry's numbers and, because the retained card kept its proof gate, the
+  // route still claimed an approval nobody had given for this work.
+  it("leaves a new industry's money, staffing and gates unresolved", () => {
+    const result = run();
+    const demand = result.nodes.find((node) => node.data.family === "demand");
+    const economics = result.nodes.find((node) => node.data.family === "economics");
+    expect(demand?.data.unitPriceCents).toBeNull();
+    expect(economics?.data.fixedWeeklyCents).toBeNull();
+    // The new route's steps are unknown, and none of them carries a gate.
+    const processes = result.nodes.filter((node) => node.data.family === "process");
+    const chain = processes.filter((node) => node.id !== "print");
+    expect(chain.length).toBeGreaterThan(0);
+    for (const step of chain) {
+      expect(step.data.activeSeconds).toBeNull();
+      expect(step.data.gates ?? []).toEqual([]);
+    }
+    // The retained shelf card keeps its own numbers: it is the same operation.
+    const print = processes.find((node) => node.id === "print");
+    expect(print?.data.activeSeconds).toBe(720);
+    expect(Array.isArray(result.retainedNumbers)).toBe(true);
+  });
+
+  it("reports which entities were retained and which the operator must re-enter", () => {
+    const result = run({ intake: "print" });
+    expect(result.retainedNumbers).toBeDefined();
+    expect(Array.isArray(result.retainedNumbers)).toBe(true);
+    expect(result.unresolved?.length).toBeGreaterThan(0);
+  });
 });
