@@ -9,6 +9,7 @@ const EMPTY: ImportMapping = {
   quantity: "",
   unit_price: "",
   activity: "",
+  parent_key: "",
   timestamp: "",
   time_format: "",
   time_zone: "",
@@ -48,6 +49,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
     sourceTitle: string;
     sourceVersion: number | null;
     ordering: string;
+    parentKey: string | null;
+    siblings: string[];
   } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -85,6 +88,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
       setReopened({
         caseKey,
         ordering: trace.ordering,
+        parentKey: trace.parent_key,
+        siblings: (trace.siblings ?? []).map((sibling) => sibling.case_key),
         sourceTitle,
         sourceVersion,
         rows: trace.events.map((event) => {
@@ -285,6 +290,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
             {columnSelect("import-quantity", "Quantity", "quantity")}
             {columnSelect("import-unit-price", "Unit price", "unit_price")}
             {columnSelect("import-activity", "Activity", "activity")}
+            {/* Handbook 4 line 191: an item's order, an offer's application. */}
+            {columnSelect("import-parent", "Parent object (optional)", "parent_key")}
             {columnSelect("import-timestamp", "Timestamp", "timestamp")}
             <div className="two-up">
               <label className="mini-field" htmlFor="import-time-format">
@@ -366,6 +373,12 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
             {reopened && (
               <section id="reopened-case" className="card" aria-label="Reopened case">
                 <h3>Case {reopened.caseKey}</h3>
+                <p className="small" id="reopened-parent">
+                  Parent: {reopened.parentKey ?? "none recorded"} ·{" "}
+                  {reopened.siblings.length === 0
+                    ? "no sibling cases"
+                    : `${reopened.siblings.length} sibling case(s): ${reopened.siblings.join(", ")}`}
+                </p>
                 <p className="small">
                   Read from {reopened.sourceTitle}
                   {reopened.sourceVersion !== null ? ` (version ${reopened.sourceVersion})` : ""}, the

@@ -120,3 +120,38 @@ test("a case row reopens the stored lines behind the claim", async ({ page }) =>
   await page.locator("#close-reopened").click();
   await expect(reopened).toHaveCount(0);
 });
+
+/**
+ * Handbook 4 line 191: "Store parent/child object relationships when ... one
+ * purchase order has multiple items." The mapping now offers a parent column, and
+ * the reopened case names it beside its siblings.
+ */
+test("an import maps a parent column and the case names its siblings", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-import").click();
+  await expect(page.locator("#import-panel")).toBeVisible();
+  const csv = [
+    "OrderNo,InvoiceNo,StockCode,Quantity,InvoiceDate,UnitPrice",
+    "PO-1,536365,85123A,6,2026-12-06 09:15,2.55",
+    "PO-1,536366,71053,6,2026-12-06 09:15,3.39",
+    "PO-1,536367,84406B,8,2026-12-06 09:15,2.75",
+  ].join("\n");
+  await page.locator("#import-text").fill(csv);
+  await page.locator("#import-currency").fill("GBP");
+  await page.locator("#import-case-key").selectOption("InvoiceNo");
+  await page.locator("#import-quantity").selectOption("Quantity");
+  await page.locator("#import-unit-price").selectOption("UnitPrice");
+  await page.locator("#import-timestamp").selectOption("InvoiceDate");
+  await page.locator("#import-time-format").fill("%Y-%m-%d %H:%M");
+  await page.locator("#import-parent").selectOption("OrderNo");
+  await page.locator("#import-preview").click();
+  await expect(page.locator("#import-summary")).toContainText("3 case(s)");
+  await page.locator("#import-accept").click();
+  await expect(page.locator("#import-receipt")).toContainText("Committed receipt");
+
+  await page.locator("#reopen-536365").click();
+  const parent = page.locator("#reopened-parent");
+  await expect(parent).toContainText("PO-1");
+  await expect(parent).toContainText("536366");
+  await expect(parent).toContainText("536367");
+});

@@ -91,6 +91,8 @@ export type ImportMapping = {
   quantity?: string | null;
   unit_price?: string | null;
   activity?: string | null;
+  /** Handbook 4 line 191: the parent object a case belongs to. */
+  parent_key?: string | null;
   timestamp?: string | null;
   time_format?: string | null;
   time_zone?: string | null;
@@ -142,9 +144,15 @@ export type ImportTrace = {
     role: string | null;
     row_locator: string;
     ordering: string;
+    parent_key: string | null;
+    object_type: string;
   }>;
   ordering: string;
   complete: boolean;
+  /** Handbook 4 line 191: the parent object and its other children. */
+  parent_key: string | null;
+  parent_keys: string[];
+  siblings: Array<{ case_key: string; object_type: string }>;
 };
 
 /** A stored receipt's file, for reopening the rows a claim came from. */
