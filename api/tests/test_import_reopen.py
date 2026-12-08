@@ -133,3 +133,23 @@ def test_a_parent_key_is_optional(tmp_path):
     trace = store.trace_for_case(database, blueprint_id, "536365")
     assert trace["parent_key"] is None
     assert trace["siblings"] == []
+
+def test_a_parent_column_the_file_lacks_is_refused(tmp_path):
+    """Naming a parent column that is not in the file imported every row with a
+    NULL parent and no warning, so the link silently did not exist."""
+    database, blueprint_id = make_db(tmp_path)
+    mapping = replace(MAPPING, parent_key="NoSuchColumn")
+    # The batch layer turns a mapping problem into a 422 with the same sentence.
+    with pytest.raises(ApiProblem) as raised:
+        batches.preview_import(database, blueprint_id, CSV, mapping)
+    assert raised.value.status == 422
+    assert "parent_key" in raised.value.message
+
+
+def test_the_http_mapping_accepts_a_parent_column():
+    """The route model is strict, so a field the Mapping has but the model does
+    not is unwritable through the product - only through an in-process test."""
+    from axiom.routes import ImportMappingIn
+
+    model = ImportMappingIn(case_key="InvoiceNo", currency="GBP", parent_key="OrderNo")
+    assert model.parent_key == "OrderNo"

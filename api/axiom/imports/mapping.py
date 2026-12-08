@@ -196,7 +196,9 @@ def _parse_time(value: str, mapping: Mapping) -> datetime:
 
 
 def check_mapping(header: list[str], mapping: Mapping) -> None:
-    for role in ("case_key", "quantity", "unit_price", "activity", "timestamp"):
+    # parent_key belongs here: a mapping that names a parent column the file does
+    # not have imported every row with a NULL parent and no warning at all.
+    for role in ("case_key", "quantity", "unit_price", "activity", "timestamp", "parent_key"):
         column = getattr(mapping, role)
         if column and column not in header:
             raise MappingProblem(f"The mapping names {role} column “{column}”, which is not in the file.")
