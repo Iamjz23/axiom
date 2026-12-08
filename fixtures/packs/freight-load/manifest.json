@@ -64,5 +64,5 @@
       "anticipatedFailure": "Skipping the window check accepts loads the carrier cannot serve."
     }
   ],
-  "note": "Generated from web/src/domain/packs by packs.fixture.test.ts. Edit the pack, not this file."
+  "note": "Generated from web/src/domain/packs by packs-write.test.ts. Edit the pack, not this file."
 }

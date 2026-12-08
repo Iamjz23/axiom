@@ -65,5 +65,5 @@
       "anticipatedFailure": "The feed is late or wrong for exception orders, which then need manual rework."
     }
   ],
-  "note": "Generated from web/src/domain/packs by packs.fixture.test.ts. Edit the pack, not this file."
+  "note": "Generated from web/src/domain/packs by packs-write.test.ts. Edit the pack, not this file."
 }

@@ -102,15 +102,36 @@ function trackedInputs() {
   return [...new Set(listed)].sort();
 }
 
+/** Every input file must be readable, or the digest would not describe the tree. */
 function digestOf(paths) {
   const digest = createHash("sha256");
+  const missing = [];
   for (const path of paths) {
     const absolute = join(root, path);
-    const fileDigest = createHash("sha256").update(readFileSync(absolute)).digest("hex");
+    let content;
+    try {
+      content = readFileSync(absolute);
+    } catch {
+      // A tracked path whose file is gone is a real condition (a delete staged
+      // but not committed, a checkout mid-flight). Crashing the receipt left the
+      // gate with no record at all; naming the file is the honest outcome.
+      missing.push(path);
+      continue;
+    }
+    const fileDigest = createHash("sha256").update(content).digest("hex");
     digest.update(`${path}\0${fileDigest}\n`);
+  }
+  if (missing.length > 0) {
+    throw new DigestProblem(
+      `${missing.length} tracked input(s) are not on disk: ${missing.slice(0, 5).join(", ")}` +
+        (missing.length > 5 ? "…" : "") +
+        ". Commit or restore them, then re-run the gate.",
+    );
   }
   return digest.digest("hex");
 }
+
+class DigestProblem extends Error {}
 
 function firstMatch(log, pattern) {
   const match = log.match(pattern);
@@ -191,7 +212,20 @@ function main() {
   const status = git(["status", "--porcelain"]);
   const changed = (status ? status.split("\n").filter(Boolean) : []).filter((line) => !line.includes(SELF));
   const inputs = trackedInputs();
-  const digest = digestOf(inputs);
+  // A test hook: a path that certainly is not there, so the failure path has a
+  // contract test instead of only being reachable by accident.
+  const probeMissing = argument("--probe-missing", null);
+  if (probeMissing) inputs.push(probeMissing);
+  let digest;
+  let digestProblem = null;
+  try {
+    digest = digestOf(inputs);
+  } catch (error) {
+    if (!(error instanceof DigestProblem)) throw error;
+    // Still write a record, so a broken tree leaves evidence instead of a crash.
+    digestProblem = error.message;
+    digest = "unavailable";
+  }
 
   // Each count is read from the stage that prints it, never from the log at
   // large: the receipt self-test runs first and would otherwise answer for the
@@ -252,6 +286,11 @@ function main() {
   if (failures.length > 0) {
     result = "FAILED";
     reasons.push(...failures.map((failure) => `${failure.count} failed: ${failure.line}`));
+  }
+  if (digestProblem) {
+    // The tree cannot be identified, so the record cannot certify it.
+    result = "FAILED";
+    reasons.push(digestProblem);
   }
   if (result === undefined) {
     result = complete ? "CI OK" : "INCOMPLETE";

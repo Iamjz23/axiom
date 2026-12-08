@@ -64,5 +64,5 @@
       "anticipatedFailure": "The route only wins once reviewer availability reaches 48 minutes; at 45 to 47 minutes the two routes tie."
     }
   ],
-  "note": "Generated from web/src/domain/packs by packs.fixture.test.ts. Edit the pack, not this file."
+  "note": "Generated from web/src/domain/packs by packs-write.test.ts. Edit the pack, not this file."
 }

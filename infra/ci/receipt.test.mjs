@@ -255,3 +255,31 @@ test("a node stage that printed no summary is a crash, not a pass", () => {
   assert.notEqual(status, 0);
   assert.equal(receipt.result, "FAILED");
 });
+
+/**
+ * A tracked input whose file is gone crashed the receipt outright, so the gate
+ * ended with no record at all. It must still write a FAILED record that names the
+ * missing file, because a crash leaves nothing to act on.
+ */
+test("a tracked input missing from disk is a named failure, not a crash", () => {
+  const dir = mkdtempSync(join(tmpdir(), "axiom-receipt-"));
+  const log = join(dir, "gate.log");
+  const out = join(dir, "receipt.json");
+  writeFileSync(log, gateTranscript(), "utf8");
+  // Ask for a digest over a file that certainly does not exist.
+  let status = 0;
+  try {
+    execFileSync(
+      process.execPath,
+      [script, "--log", log, "--elapsed", "1", "--out", out, "--exit", "0", "--probe-missing", "no-such-file.ts"],
+      { cwd: root, encoding: "utf8", stdio: "pipe" },
+    );
+  } catch (error) {
+    status = error.status ?? 1;
+  }
+  const receipt = JSON.parse(readFileSync(`${out}.failed.json`, "utf8"));
+  assert.notEqual(status, 0);
+  assert.equal(receipt.result, "FAILED");
+  assert.equal(receipt.inputs.digest_sha256, "unavailable");
+  assert.match(receipt.reasons.join(" "), /no-such-file\.ts/);
+});
