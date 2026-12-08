@@ -135,6 +135,21 @@ export function permissionsFor(nodes: BoardNode[], input: PermissionInput = {}):
     reasons.unshift(
       `${privateSources} private source(s) and ${privateLogs} private observation(s) exist for this blueprint.`,
     );
+  } else if (lineage.length === 0 && (privateSources > 0 || privateLogs > 0)) {
+    // Handbook 2 (P1): "Until lineage is complete, withhold every potentially
+    // dependent field when restricted evidence exists." A branch can reach this
+    // point with no field metadata at all — imported or typed numbers, or a
+    // claim whose source row has gone — and the loop above withheld nothing, so
+    // every modeled fact was published. Fail closed and say what would unblock
+    // the page: attach the fields to their records.
+    const anyClaim = nodes.some((node) => node.data.family === "evidence");
+    if (anyClaim) {
+      for (const fact of EVERYTHING) withheld.add(fact);
+      reasons.push(
+        "No stored input names the record that produced it, so lineage is incomplete: every " +
+          "modeled value is withheld until each field is attached to its observation.",
+      );
+    }
   }
 
   const claimScope = (node: BoardNode): ClaimScope => {

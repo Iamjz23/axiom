@@ -366,4 +366,71 @@ describe("the disposition memo", () => {
     expect(body).not.toContain("CAD 840");
     expect(body).toContain("withheld");
   });
+  // Handbook 2 (P1): "Until lineage is complete, withhold every potentially
+  // dependent field when restricted evidence exists." A private observation
+  // whose field-level lineage was never written left every modeled fact
+  // visible, because the loop only withheld fields that carry a claimId.
+  it("fails closed when a private record has no field lineage", () => {
+    // A branch whose only stored inputs are the seeded ones has no fieldMeta at
+    // all, so nothing in the loop can name which card a private log produced.
+    const noLineage = seedNodes.map((node) => ({ ...node, data: { ...node.data, fieldMeta: {} } }));
+    const attached = [
+      ...noLineage,
+      ...seedNodes
+        .filter((node) => node.data.family === "evidence")
+        .map((node) => ({
+          ...node,
+          data: { ...node.data, sourceId: "src-private" },
+        })),
+    ];
+    const permissions = permissionsFor(attached, { privateSources: 1 });
+    expect(permissions.withheld.size).toBeGreaterThan(0);
+    expect(permissions.reasons.join(" ")).toMatch(/lineage|private/i);
+    // The dialogue path passes counts, not rows; both forms must fail closed.
+    const factsWithout = factsFrom({
+      title: "Shelf labels",
+      route: "individual",
+      requestedUnits: 6,
+      nodes: attached,
+      projection: projectGraph(attached, seedEdges, 6),
+      feeCents: null,
+      date: "2026-12-07",
+      privateSources: 1,
+    });
+    expect(factsWithout.withheld.length).toBeGreaterThan(0);
+    const facts = factsFrom({
+      title: "Shelf labels",
+      route: "individual",
+      requestedUnits: 6,
+      nodes: noLineage,
+      projection: projectGraph(noLineage, seedEdges, 6),
+      feeCents: null,
+      date: "2026-12-07",
+      permissions: permissionsFor(noLineage, { privateLogs: 1 }),
+    });
+    expect(facts.withheld.length).toBeGreaterThan(0);
+    const body = buildDocument("interview", facts)
+      .sections.map((section) => section.body)
+      .join("\n");
+    expect(body).toContain("withheld");
+    expect(body).not.toContain("CAD 72");
+  });
+
+  // A deleted source must not become "no restricted evidence".
+  it("counts a claim whose named source has disappeared as restricted", () => {
+    const orphaned = seedNodes.map((node) =>
+      node.id === "print"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              fieldMeta: { activeSeconds: { claimId: "log-vanished" } },
+            },
+          }
+        : node,
+    );
+    const permissions = permissionsFor(orphaned, { logs: [], sources: [] });
+    expect(permissions.withheld.size).toBeGreaterThan(0);
+    expect(permissions.reasons.join(" ")).toMatch(/lineage|no longer/i);
+  });
 });
