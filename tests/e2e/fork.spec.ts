@@ -77,7 +77,7 @@ test("a fork can test a five-day pool against a three-day buyer deadline", async
   expect(runs[0].evidence_manifest.length).toBeGreaterThan(0);
   expect(typeof runs[0].evidence_manifest[0].review).toBe("string");
   expect(String(runs[0].input_fingerprint)).toHaveLength(64);
-  expect(runs[0].policy_version).toBe("axiom-run-policy/1");
+  expect(runs[0].policy_version).toBe("axiom-run-policy/2");
 });
 
 /**
