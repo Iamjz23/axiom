@@ -392,10 +392,16 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
           ? "withheld with the rest of the restricted record"
           : register.totals.map((entry) => money(entry.amountMinor, entry.currency)).join(" · ")
         : "no amount is recorded";
+    // A receipt reference and the name of the person who verified it are as
+    // identifying as the amount: handbook 5 step 8 says a shareable quote does
+    // not authorize the other columns of its row, so a restricted branch hides
+    // all three together rather than printing two of them.
     const rowText = (row: NonNullable<RegisterSummary["ordinary"]>) =>
-      `${row.caseKey} · ${row.path} path · receipt ${row.receiptReference || "unrecorded"} · ` +
+      `${row.caseKey} · ${row.path} path · ` +
+      `receipt ${numbersHidden ? "withheld" : row.receiptReference || "unrecorded"} · ` +
       `${amountText(row.amountMinor, row.currency)} · ` +
-      `verified by ${row.verifier || "nobody named"} on ${row.decidedAt || "an unrecorded date"} · ` +
+      `verified by ${numbersHidden ? "withheld" : row.verifier || "nobody named"} on ` +
+      `${row.decidedAt || "an unrecorded date"} · ` +
       `${row.outcome}${row.duplicateCandidate ? " (duplicate candidate)" : ""}`;
     title = `Disposition memo — ${facts.title}`;
     sections = [
@@ -429,7 +435,10 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
         heading: "An ambiguous pair",
         body: register?.ambiguousPair
           ? register.ambiguousPair
-              .map((row) => `${row.caseKey} (${row.outcome}, receipt ${row.receiptReference})`)
+              .map(
+              (row) =>
+                `${row.caseKey} (${row.outcome}, receipt ${numbersHidden ? "withheld" : row.receiptReference})`,
+            )
               .join(" and ") +
             " share one receipt reference. Explain which invoice the receipt actually matches " +
             "before releasing either."

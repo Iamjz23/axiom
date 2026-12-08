@@ -433,4 +433,74 @@ describe("the disposition memo", () => {
     expect(permissions.withheld.size).toBeGreaterThan(0);
     expect(permissions.reasons.join(" ")).toMatch(/lineage|no longer/i);
   });
+  it("withholds the receipt reference and the verifier too, not just the amount", () => {
+    // Handbook 5 step 8: "a source quote already marked shareable does not
+    // authorize the other columns of its spreadsheet row." The receipt number and
+    // the name of the person who verified it identify the record as surely as the
+    // amount does, so a restricted memo hides all three.
+    const nodes = seedNodes.map((node) =>
+      node.id === "score"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              title: "Exceptions released",
+              currency: "CAD" as const,
+              exceptionRegister: [row({})] as never,
+            },
+          }
+        : node,
+    );
+    const facts = factsFrom({
+      title: "Invoice exceptions — one week",
+      route: "individual",
+      requestedUnits: 6,
+      nodes,
+      projection: projectGraph(nodes, seedEdges, 6),
+      feeCents: null,
+      date: "2026-12-07",
+      permissions: permissionsFor(nodes, { privateLogs: 1 }),
+    });
+    const body = buildDocument("disposition", facts)
+      .sections.map((section) => section.body)
+      .join("\n");
+    expect(body).not.toContain("GRN-1180");
+    expect(body).not.toContain("AP clerk");
+    expect(body).not.toContain("CAD 420");
+    expect(body).toContain("receipt withheld");
+    expect(body).toContain("verified by withheld");
+  });
+
+  it("still prints all three when nothing is restricted", () => {
+    const nodes = seedNodes.map((node) =>
+      node.id === "score"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              title: "Exceptions released",
+              currency: "CAD" as const,
+              exceptionRegister: [row({})] as never,
+            },
+          }
+        : node,
+    );
+    const body = buildDocument(
+      "disposition",
+      factsFrom({
+        title: "Invoice exceptions — one week",
+        route: "individual",
+        requestedUnits: 6,
+        nodes,
+        projection: projectGraph(nodes, seedEdges, 6),
+        feeCents: null,
+        date: "2026-12-07",
+      }),
+    )
+      .sections.map((section) => section.body)
+      .join("\n");
+    expect(body).toContain("receipt GRN-1180");
+    expect(body).toContain("verified by AP clerk");
+    expect(body).toContain("CAD 420");
+  });
 });
