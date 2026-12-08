@@ -115,3 +115,44 @@ def test_live_trial_controls_match_what_the_store_enforces():
             {**complete, "id": "trial_syn", "basis": "synthetic_example", "approver": None},
         )
         assert synthetic["controls_complete"] is False
+
+
+def test_the_freeze_route_goes_through_the_named_module(tmp_path):
+    """R38 put decisions.py on the request path; nothing pinned it. This drives the
+    real endpoint, so replacing the facade would fail here rather than leaving the
+    suite green."""
+    from fastapi.testclient import TestClient
+
+    from axiom.config import Settings
+    from axiom.main import create_app
+
+    client = TestClient(create_app(Settings.for_test(tmp_path)))
+    created = client.post(
+        "/api/blueprints",
+        json={"title": "Freeze", "mode": "business", "graph": {"schema_version": 1, "nodes": [], "edges": []}},
+    ).json()
+    blueprint_id = created["blueprint"]["id"]
+    baseline = created["branch_id"]
+    forked = client.post(
+        f"/api/branches/{baseline}/fork",
+        json={"child_id": "br_freeze", "name": "Fork", "base_rev": 0},
+    )
+    assert forked.status_code == 201, forked.text
+    response = client.post(
+        f"/api/blueprints/{blueprint_id}/decision-runs",
+        json={
+            "baseline_branch_id": baseline,
+            "baseline_rev": 0,
+            "candidate_branch_id": "br_freeze",
+            "candidate_rev": 0,
+            "metric": "weekly_contribution_delta",
+            "engine_version": "serial-week/1",
+            "output": {"verdict": "check_first"},
+        },
+    )
+    assert response.status_code == 201, response.text
+    run = response.json()
+    # A real record, not an empty object: the facade returned what the store wrote.
+    assert run["id"].startswith("run_")
+    assert run["baseline_branch_id"] == baseline
+    assert run["candidate_rev"] == 0
