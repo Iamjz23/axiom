@@ -16,5 +16,8 @@
     "noFallthroughCasesInSwitch": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "tests/unit"]
+  "include": ["src", "tests/unit"],
+  // A node-only developer script: it writes fixtures and runs only under vitest
+  // with node globals, so it is outside the browser typecheck on purpose.
+  "exclude": ["tests/unit/packs-write.test.ts"]
 }
