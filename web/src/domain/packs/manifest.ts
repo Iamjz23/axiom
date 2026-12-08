@@ -38,6 +38,8 @@ export type CaseExample = {
   note?: string;
 };
 
+import { isOperator, type OperatorId } from "../operators";
+
 export type ProposedChange = {
   id: string;
   /** Pack-local card id. */
@@ -47,6 +49,8 @@ export type ProposedChange = {
   value: number | string | null;
   expectedType: "number" | "string" | "null";
   owner: string;
+  /** One of the six typed operators; a proposal without one is a relabel. */
+  operator: OperatorId;
   requiredConditions: string[];
   supportingClaimIds: string[];
   /** The case in which this change loses. */
@@ -297,6 +301,11 @@ export function validatePack(pack: ScenarioPack): PackValidation {
       fail(`change ${change.id} has an unknown type`);
     }
     if (!isText(change.owner, 2, 120)) fail(`change ${change.id} needs an owner`);
+    // Section 6.4: "Begin with a small set of typed change operators." A change
+    // that names none is a shorter label rather than an operational edit.
+    if (!isOperator(change.operator)) {
+      fail(`change ${change.id} must name one of the six typed operators`);
+    }
     if (!isText(change.anticipatedFailure, 3, 300)) {
       fail(`change ${change.id} needs the case in which it loses`);
     }

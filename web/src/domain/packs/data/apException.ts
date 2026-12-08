@@ -342,6 +342,7 @@ export const apExceptionPack: ScenarioPack = {
       value: 240,
       expectedType: "number",
       owner: "AP clerk",
+      operator: "collect_earlier",
       requiredConditions: ["duplicate_checked"],
       supportingClaimIds: ["evidence-policy"],
       anticipatedFailure:
@@ -355,6 +356,7 @@ export const apExceptionPack: ScenarioPack = {
       value: 180,
       expectedType: "number",
       owner: "AP reviewer",
+      operator: "assist_and_review",
       requiredConditions: ["authorized_release"],
       supportingClaimIds: ["evidence-policy"],
       anticipatedFailure:

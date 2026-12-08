@@ -1,18 +1,18 @@
 {
   "receipt_version": 1,
-  "generated_at": "2026-12-08T01:04:49.418Z",
+  "generated_at": "2026-12-08T01:21:25.283Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "elapsed_seconds": 141,
   "code": {
     "branch": "v3",
-    "commit": "96350115515c01c956fcdaa43d0208450eba9e39",
-    "dirty": false,
-    "changed_files": 0
+    "commit": "e18f79afc6174353f3740922f014411040183810",
+    "dirty": true,
+    "changed_files": 8
   },
   "inputs": {
-    "digest_sha256": "8dd30a3d550ba12be7ecf74be1649d1306bdb4b914b9e50081001d7ec0b85fab",
-    "file_count": 173,
+    "digest_sha256": "960c5c8ee4a71fd7820b8f888020039224887149f506a5bd4cb2452698e688be",
+    "file_count": 175,
     "scope": [
       "web/src",
       "web/tests",
@@ -36,13 +36,13 @@
     "engine": 17,
     "python": 114,
     "python_subtests": 21,
-    "web_unit": 147,
+    "web_unit": 151,
     "browser_journeys": 79
   },
   "build": {
     "tool": "vite",
-    "bundle_kb": 725.49,
-    "bundle_gzip_kb": 216.56
+    "bundle_kb": 725.94,
+    "bundle_gzip_kb": 216.66
   },
   "browser": {
     "engine": "chromium",
@@ -54,30 +54,30 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 16.6,
+      "p50_ms": 16.7,
       "p95_ms": 17.8
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 9.4,
-        "p95_ms": 12.2,
-        "max_ms": 19
+        "p50_ms": 9.2,
+        "p95_ms": 11.2,
+        "max_ms": 16.7
       },
       "first_painted_frame": {
-        "p50_ms": 14,
+        "p50_ms": 14.5,
         "p95_ms": 18.7,
-        "max_ms": 20.9,
+        "max_ms": 20.1,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 5.6,
-        "p95_ms": 6,
-        "max_ms": 7.2
+        "p50_ms": 5.5,
+        "p95_ms": 6.2,
+        "max_ms": 6.8
       },
-      "worst_frame_gap_ms": 23.7
+      "worst_frame_gap_ms": 24
     }
   },
   "omissions": [
