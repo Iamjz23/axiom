@@ -78,6 +78,7 @@ run() {
 run "receipt self-test" node --test infra/ci/receipt.test.mjs
 run "pack fixture check" node --test infra/ci/packs.test.mjs
 run "pack fixtures" node infra/ci/packs.mjs --check
+run "mutation harness self-test" node --test infra/ci/mutants.test.mjs
 run "engine (Node, reference kit)" node --test web/tests/engine/simulate.test.mjs web/tests/engine/quote-desk.test.mjs
 run "python (storage, grounding, routes)" $PYTHON -m pytest api/tests
 run "web typecheck" $PNPM --filter web typecheck

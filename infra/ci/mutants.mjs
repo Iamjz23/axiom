@@ -1,0 +1,175 @@
+#!/usr/bin/env node
+/**
+ * Mutation harness: prove a regression actually fails without its fix.
+ *
+ * Seven review rounds kept finding the same class of defect - a test that reports
+ * green because it never exercises the thing it names. Reading the test cannot
+ * catch that; reverting the fix and watching the test go red can. This makes that
+ * check mechanical instead of a promise in a commit message.
+ *
+ * Each case is a pair: a search-and-replace that undoes the fix in a COPY of the
+ * tree, and the command that must then fail.
+ *
+ * Usage: node infra/ci/mutants.mjs [--only <id>]
+ *   Exit 0 when every case was caught (the test went red), 1 otherwise.
+ */
+import { execSync } from "node:child_process";
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "..", "..");
+
+/**
+ * file: path relative to the repo root
+ * find: exact text present today (the fix)
+ * replace: what the code looked like before the fix
+ * test: a command that must FAIL when the fix is undone
+ */
+export const CASES = [
+  {
+    id: "R48-digest-canonical",
+    why: "the digest must not fold raw bytes (that made it machine-dependent)",
+    file: "infra/ci/receipt.mjs",
+    find: 'const fileDigest = createHash("sha256").update(normalised, "utf8").digest("hex");',
+    replace:
+      'const fileDigest = createHash("sha256").update(normalised, "utf8").digest("hex");\n    const rawDigest = createHash("sha256").update(content).digest("hex");\n    digest.update(`${path}\0${fileDigest}\0${rawDigest}\n`);',
+    test: "node --test infra/ci/receipt.test.mjs",
+  },
+  {
+    id: "R49-live-trial-controls",
+    why: "shrinking the constant must fail the test that names the five controls",
+    file: "api/axiom/trials.py",
+    find: 'LIVE_TRIAL_CONTROLS = ("approver", "stopper", "period", "exception_handling", "rollback")',
+    replace: 'LIVE_TRIAL_CONTROLS = ("stopper", "period", "exception_handling", "rollback")',
+    test: "PY api/tests/test_named_modules.py",
+  },
+  {
+    id: "R49-route-import",
+    why: "a route that bypasses the named module must fail",
+    file: "api/axiom/routes.py",
+    find: "    return decisions.create_decision_run(",
+    replace: "    return store.create_decision_run(",
+    test: "PY api/tests/test_named_modules.py",
+  },
+  {
+    id: "R49-policy-version",
+    why: "the fingerprint algorithm and its version must move together",
+    file: "api/axiom/store.py",
+    find: 'POLICY_VERSION = "axiom-run-policy/2"',
+    replace: 'POLICY_VERSION = "axiom-run-policy/1"',
+    test: "PY api/tests/test_decision_runs.py",
+  },
+  {
+    id: "R46-fingerprint-inputs",
+    why: "the fingerprint must cover the contract, evidence and case set",
+    file: "api/axiom/store.py",
+    find: '        canon(contract) if contract is not None else "",',
+    replace: '        "",',
+    test: "PY api/tests/test_decision_runs.py",
+  },
+  {
+    id: "R18-delivery-window",
+    why: "a recorded 'fail' must not be softened to unknown when a number is missing",
+    file: "web/src/domain/project.ts",
+    find: 'const strictest = GATE_RANK[existing] > GATE_RANK.unknown ? existing : "unknown";',
+    replace: 'const strictest = "unknown";',
+    test: "WEB tests/unit/project.test.ts",
+  },
+  {
+    id: "R27-utilisation-tie",
+    why: "an exact utilisation tie must not fall back to draw order",
+    file: "web/src/domain/compare.ts",
+    find: '    return String(pool.id ?? "") < String(best.id ?? "") ? pool : best;',
+    replace: "    return best;",
+    test: "WEB tests/unit/compare.test.ts",
+  },
+  {
+    id: "R43-stamp-canonical",
+    why: "the fixture check must not depend on line endings",
+    file: "infra/ci/packs.mjs",
+    find: 'createHash("sha256").update(body.replace(/\\r\\n/g, "\\n"), "utf8")',
+    replace: 'createHash("sha256").update(body, "utf8")',
+    test: "node --test infra/ci/packs.test.mjs",
+  },
+];
+
+function pythonFor(tree) {
+  const venv = join(tree, "api", ".venv", "Scripts", "python.exe");
+  try {
+    readFileSync(venv);
+    return `"${venv}" -m pytest`;
+  } catch {
+    return "python -m pytest";
+  }
+}
+
+function run(caseSpec, only) {
+  // A separate copy of the tree per case, so mutations cannot collide.
+  const dir = mkdtempSync(join(tmpdir(), "axiom-mutant-"));
+  const tree = join(dir, "tree");
+  cpSync(root, tree, {
+    recursive: true,
+    filter: (source) =>
+      !/[\\/](node_modules|\.venv|\.git|dist|test-results|\.e2e-data)([\\/]|$)/.test(source),
+  });
+  // A web case needs vitest from the real node_modules. A junction gives the copy
+  // the same packages without copying symlinks (which EPERMs on Windows).
+  if (caseSpec.test.startsWith("WEB ")) {
+    execSync(`cmd /c mklink /J "${join(tree, "web", "node_modules")}" "${join(root, "web", "node_modules")}"`, {
+      stdio: "pipe",
+    });
+  }
+  const target = join(tree, caseSpec.file);
+  const original = readFileSync(target, "utf8");
+  if (!original.includes(caseSpec.find)) {
+    rmSync(dir, { recursive: true, force: true });
+    return { id: caseSpec.id, status: "ANCHOR-MISSING", why: caseSpec.why };
+  }
+  writeFileSync(target, original.replace(caseSpec.find, caseSpec.replace), "utf8");
+  const command = caseSpec.test.startsWith("PY ")
+    ? `${pythonFor(tree)} ${caseSpec.test.slice(3)}`
+    : caseSpec.test.startsWith("WEB ")
+      ? `node web/node_modules/vitest/vitest.mjs run ${caseSpec.test.slice(4)}`
+      : caseSpec.test;
+  let caught = false;
+  let detail = "";
+  try {
+    execSync(command, { cwd: tree, stdio: "pipe", timeout: 300_000 });
+  } catch (error) {
+    caught = true;
+    const out = String(error.stdout ?? "") + String(error.stderr ?? "");
+    detail = out.split(/\r?\n/).find((line) => /FAIL|failed|AssertionError|✖/.test(line)) ?? "";
+  }
+  rmSync(dir, { recursive: true, force: true });
+  return { id: caseSpec.id, status: caught ? "caught" : "NOT CAUGHT", why: caseSpec.why, detail };
+}
+
+if (process.argv[1] && process.argv[1].endsWith("mutants.mjs")) main();
+
+function main() {
+const only = process.argv.includes("--only")
+  ? process.argv[process.argv.indexOf("--only") + 1]
+  : null;
+const results = [];
+for (const caseSpec of CASES) {
+  if (only && caseSpec.id !== only) continue;
+  process.stderr.write(`mutant ${caseSpec.id} … `);
+  const result = run(caseSpec, only);
+  process.stderr.write(result.status + "\n");
+  results.push(result);
+}
+
+const failed = results.filter((result) => result.status === "NOT CAUGHT" || result.status === "ANCHOR-MISSING");
+for (const result of results) {
+  console.log(`${result.status.padEnd(14)} ${result.id}`);
+  if (result.why) console.log(`               ${result.why}`);
+  if (result.detail) console.log(`               ${result.detail.trim().slice(0, 140)}`);
+}
+console.log(
+  `\n${results.filter((r) => r.status === "caught").length}/${results.length} mutations caught`,
+);
+process.exit(failed.length === 0 ? 0 : 1);
+}
