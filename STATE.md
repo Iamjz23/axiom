@@ -7,19 +7,23 @@
 ## Release receipt
 
 **`docs/v4/gate-receipt.json`** is written by the gate itself (`infra/ci/receipt.mjs`) on every
-run: code commit, working-input digest, dirty flag, every test count, browser and build
-identity, elapsed time, latency percentiles and the known omissions. The current run:
+run: code commit, working-input digest, dirty flag **and the basis for it**, every test count,
+**the credential state the gate ran under**, browser and build identity, elapsed time, latency
+percentiles, the gate's own exit code and the known omissions.
 
-- **CI OK** — 17 engine, 102 Python (+21 subtests), 112 web unit, **66 browser journeys**,
-  production build 690.9 kB (206.6 kB gzip), elapsed 122 s on a 20-core laptop at 1440×900.
-- 148 gate inputs (dirty tree on `0d902bb`); the digest is in the receipt. Documentation is
-  excluded from the digest, so writing up a result cannot change the identity of the tree that
-  produced it.
-- 40-node marked edits: p95 17.6 ms (limit 50).
-- Traced run with Compare open: first painted frame p95 18.1 ms, 0 overruns. Continuous drag:
-  painted p95 7.3 ms, and the final drag value survives a reload.
+**This file no longer copies the numbers.** It carried a stale snapshot (17 engine / 102 Python /
+112 web unit / 66 journeys / 690.9 kB / 148 inputs) while the receipt already recorded a larger
+run, which is exactly the competing-totals problem the handbook's "release record repair" was
+meant to end. Read the receipt for counts; it is the only authority.
 
-Transcript: `docs/v4/gate-latest.log`. The 2026-12-06 transcript is preserved as
+Two rules the receipt now enforces, because the 2026-12-07 review proved the old one could lie:
+
+- `result` comes from the gate's own exit code plus any "N failed" in the transcript, never from
+  the mere presence of counts. A failure writes `gate-receipt.json.failed.json` and deletes any
+  publishable receipt, so a broken run cannot be committed as a release.
+- `dirty` excludes only the receipt this script writes, and says so in `code.dirty_basis`.
+
+Transcript: `docs/v4/gate-latest.log` (ignored by git). The 2026-12-06 transcript is preserved as
 `docs/v4/gate-final.log`.
 
 ## Handbook sequence (docs/v4/HANDOFF.md)
@@ -31,7 +35,8 @@ Transcript: `docs/v4/gate-latest.log`. The 2026-12-06 transcript is preserved as
 - [x] 5 · `evaluateCandidate` shortlist (contribution, minutes and throughput) + frozen runs (schema 3/5).
 - [x] 6 · Field trials (schema 4) + case-specific transfer key.
 - [x] 7 · Eight playbooks through one manifest, each with its limits declared.
-- [x] 8 · Retrieval, held-out evaluation suite, usage ledger. **Live provider unexercised.**
+- [ ] 8 · Retrieval, held-out evaluation suite, usage ledger. **Live provider unexercised by the
+      gate**; the 2026-12-07 smoke is operator-reported and not reproducible from this checkout.
 
 ## What the 2026-12-07 round changed
 

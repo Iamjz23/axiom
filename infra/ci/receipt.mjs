@@ -3,15 +3,26 @@
  * The machine-readable gate receipt (handbook section 2, "Release record repair").
  *
  * The console transcript alone cannot answer "which inputs produced these
- * numbers?". This script reads the gate transcript, records the committed code
- * and the working-input digest, and writes one small JSON file. It is part of
- * the gate: a failed receipt fails the release.
+ * numbers, and did anything actually fail?". This script reads the gate
+ * transcript, records the committed code and the working-input digest, and
+ * writes one small JSON file. It is part of the gate: a failed receipt fails the
+ * release.
+ *
+ * The result is decided by evidence, in this order:
+ *   1. the exit code the gate itself reports (--exit), which verify.sh passes
+ *      through its EXIT trap even when a stage aborts;
+ *   2. any failure count in the transcript ("N failed" from any suite);
+ *   3. completeness: every count and latency line the receipt promises.
+ * "CI OK" requires all three to be clean. A failure is still written to the
+ * record, but never to the published path: it goes to <out>.failed.json so a
+ * broken run can never be committed as a release.
  *
  * Usage: node infra/ci/receipt.mjs [--log <path>] [--elapsed <seconds>] [--out <path>]
+ *                                  --exit <code> [--credentials-present a,b]
  */
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -20,12 +31,32 @@ const root = resolve(here, "..", "..");
 
 function argument(name, fallback) {
   const index = process.argv.indexOf(name);
-  return index >= 0 && process.argv[index + 1] ? process.argv[index + 1] : fallback;
+  return index >= 0 && process.argv[index + 1] !== undefined ? process.argv[index + 1] : fallback;
 }
 
 const logPath = resolve(root, argument("--log", "docs/v4/gate-latest.log"));
 const outPath = resolve(root, argument("--out", "docs/v4/gate-receipt.json"));
+const failedPath = `${outPath}.failed.json`;
 const elapsed = Number(argument("--elapsed", "0"));
+const exitArgument = argument("--exit", null);
+const credentialsPresent = (argument("--credentials-present", "") || "")
+  .split(",")
+  .map((name) => name.trim())
+  .filter(Boolean);
+
+/** Every credential the gate clears. Recorded so "no hosted key" is evidence. */
+const CREDENTIALS = [
+  "AXIOM_LIVE_MODEL",
+  "OPENCODE_API_KEY",
+  "GEMINI_API_KEY",
+  "AXIOM_PROVIDER",
+  "AXIOM_PROVIDER_KEY",
+  "AXIOM_PROVIDER_BASE_URL",
+  "AXIOM_PROVIDER_MODEL",
+];
+
+/** The only path the receipt excludes from its own dirty check, and it says so. */
+const SELF = "docs/v4/gate-receipt.json";
 
 /**
  * Paths that are the working input: everything the gate actually runs against.
@@ -58,11 +89,11 @@ function git(args) {
 }
 
 function trackedInputs() {
-  const listed = execFileSync(
-    "git",
-    ["ls-files", "--cached", "--others", "--exclude-standard", "-z"],
-    { cwd: root, encoding: "utf8", maxBuffer: 64 * 1024 * 1024 },
-  )
+  const listed = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], {
+    cwd: root,
+    encoding: "utf8",
+    maxBuffer: 64 * 1024 * 1024,
+  })
     .split("\0")
     .filter(Boolean)
     .map((path) => path.split(sep).join("/"))
@@ -90,32 +121,60 @@ function numbers(match) {
   return match ? match.map((value) => Number(value)) : null;
 }
 
+/** Every "N failed" the transcript contains, attributed to the line it came from. */
+function failuresIn(log) {
+  const failures = [];
+  for (const line of log.split(/\r?\n/)) {
+    // The receipt's own diagnostics are not results; a self-test that prints a
+    // failure must not be read back as one.
+    if (line.trimStart().startsWith("gate receipt:")) continue;
+    const match = line.match(/(\d+) failed/);
+    if (match && Number(match[1]) > 0) failures.push({ count: Number(match[1]), line: line.trim() });
+  }
+  const engineFail = firstMatch(log, /^\u2139 fail (\d+)$/m);
+  if (engineFail && Number(engineFail[0]) > 0) {
+    failures.push({ count: Number(engineFail[0]), line: `engine: ${engineFail[0]} failed` });
+  }
+  return failures;
+}
+
 function main() {
   const log = readFileSync(logPath, "utf8");
+  const exitCode = exitArgument === null ? null : Number(exitArgument);
   const status = git(["status", "--porcelain"]);
-  // The receipt is written by this script, so it is always about to change. It
-  // is not an input to the gate and is excluded from its own dirty check;
-  // everything else must be committed for dirty to be false.
-  const changed = (status ? status.split("\n").filter(Boolean) : []).filter(
-    (line) => !line.includes("docs/v4/gate-receipt.json"),
-  );
+  const changed = (status ? status.split("\n").filter(Boolean) : []).filter((line) => !line.includes(SELF));
   const inputs = trackedInputs();
   const digest = digestOf(inputs);
 
   const engine = firstMatch(log, /^\u2139 pass (\d+)$/m);
-  const python = firstMatch(log, /(\d+) passed(?:, \d+ warnings?)?(?:, (\d+) subtests? passed)?/);
+  const python = firstMatch(
+    log,
+    /(?<!failed, )(\d+) passed(?:, \d+ warnings?)?(?:, (\d+) subtests? passed)?/,
+  );
   const subtests = log.match(/(\d+) subtests? passed/);
   const unit = firstMatch(log, /Tests\s+(\d+) passed \(\d+\)/);
   const journeys = firstMatch(log, /^\s+(\d+) passed \(/m);
-  const visible = numbers(firstMatch(log, /40-node visible input-to-result: p50 ([\d.]+) ms, p95 ([\d.]+) ms, n=(\d+)/));
+  const visible = numbers(
+    firstMatch(log, /40-node visible input-to-result: p50 ([\d.]+) ms, p95 ([\d.]+) ms, n=(\d+)/),
+  );
   const dom = numbers(firstMatch(log, /DOM commit p50 ([\d.]+) ms, p95 ([\d.]+) ms, max ([\d.]+) ms/));
-  const paint = numbers(firstMatch(log, /first painted frame p50 ([\d.]+) ms, p95 ([\d.]+) ms, max ([\d.]+) ms, overruns (\d+)/));
-  const drag = numbers(firstMatch(log, /continuous drag — (\d+) input events, painted p50 ([\d.]+) ms, p95 ([\d.]+) ms, max ([\d.]+) ms; worst frame gap ([\d.]+) ms/));
+  const paint = numbers(
+    firstMatch(
+      log,
+      /first painted frame p50 ([\d.]+) ms, p95 ([\d.]+) ms, max ([\d.]+) ms, overruns (\d+)/,
+    ),
+  );
+  const drag = numbers(
+    firstMatch(
+      log,
+      /continuous drag — (\d+) input events, painted p50 ([\d.]+) ms, p95 ([\d.]+) ms, max ([\d.]+) ms; worst frame gap ([\d.]+) ms/,
+    ),
+  );
   const hardware = firstMatch(log, /hardware: (.+?) · (\d+) cores · (\S+) · dpr ([\d.]+)/);
   const bundle = firstMatch(log, /dist\/assets\/index-[\w-]+\.js\s+([\d.]+) kB │ gzip:\s+([\d.]+) kB/);
-  // The script only runs after every stage succeeded (`run` in verify.sh aborts
-  // on a non-zero exit), so "complete" means the receipt could read every count
-  // it promises. A transcript missing one means the gate is not publishable.
+  const failures = failuresIn(log);
+
+  // Every count and latency line the receipt promises must be in the transcript.
   const complete =
     Boolean(engine) &&
     Boolean(python) &&
@@ -126,17 +185,46 @@ function main() {
     Boolean(paint) &&
     Boolean(drag);
 
+  // The result is decided by evidence, never by the presence of counts alone.
+  let result;
+  const reasons = [];
+  if (exitCode === null) {
+    result = "UNVERIFIED";
+    reasons.push("the gate did not report an exit code; a hand run cannot publish a release record");
+  } else if (exitCode !== 0) {
+    result = "FAILED";
+    reasons.push(`the gate exited ${exitCode}`);
+  }
+  if (failures.length > 0) {
+    result = "FAILED";
+    reasons.push(...failures.map((failure) => `${failure.count} failed: ${failure.line}`));
+  }
+  if (result === undefined) {
+    result = complete ? "CI OK" : "INCOMPLETE";
+    if (!complete) reasons.push("the transcript is missing one of the counts the receipt records");
+  }
+
   const receipt = {
-    receipt_version: 1,
+    receipt_version: 2,
     generated_at: new Date().toISOString(),
     command: "bash infra/ci/verify.sh",
-    result: complete ? "CI OK" : "INCOMPLETE",
+    result,
+    reasons,
+    gate: { exit_code: exitCode, log: relative(root, logPath).split(sep).join("/") },
     elapsed_seconds: elapsed,
     code: {
       branch: git(["rev-parse", "--abbrev-ref", "HEAD"]),
       commit: git(["rev-parse", "HEAD"]),
       dirty: changed.length > 0,
       changed_files: changed.length,
+      dirty_basis: "git status --porcelain, excluding the receipt this script writes",
+      self_excluded: [SELF],
+    },
+    credentials: {
+      // Recorded, not merely unset: the gate clears these before any stage runs.
+      present: Object.fromEntries(CREDENTIALS.map((name) => [name, credentialsPresent.includes(name)])),
+      cleared: CREDENTIALS,
+      note: "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible.",
     },
     inputs: {
       digest_sha256: digest,
@@ -150,6 +238,7 @@ function main() {
       python_subtests: subtests ? Number(subtests[1]) : null,
       web_unit: unit ? Number(unit[0]) : null,
       browser_journeys: journeys ? Number(journeys[0]) : null,
+      failed: failures.reduce((total, failure) => total + failure.count, 0),
     },
     build: bundle
       ? { tool: "vite", bundle_kb: Number(bundle[0]), bundle_gzip_kb: Number(bundle[1]) }
@@ -164,9 +253,7 @@ function main() {
         }
       : { engine: "chromium" },
     latency: {
-      marked_edits: visible
-        ? { n: visible[2], p50_ms: visible[0], p95_ms: visible[1] }
-        : null,
+      marked_edits: visible ? { n: visible[2], p50_ms: visible[0], p95_ms: visible[1] } : null,
       traced_edits_compare_open: dom
         ? {
             dom_commit: { p50_ms: dom[0], p95_ms: dom[1], max_ms: dom[2] },
@@ -193,12 +280,16 @@ function main() {
   };
 
   mkdirSync(dirname(outPath), { recursive: true });
-  writeFileSync(outPath, JSON.stringify(receipt, null, 2) + "\n", "utf8");
-  if (!complete) {
-    console.error(
-      "gate receipt: the transcript is missing one of the counts it records " +
-        "(engine, python, web unit, journeys, or the latency lines)",
-    );
+  // Temp + rename, so a half-written receipt can never be read or committed.
+  const target = result === "CI OK" ? outPath : failedPath;
+  const temporary = `${target}.tmp`;
+  writeFileSync(temporary, JSON.stringify(receipt, null, 2) + "\n", "utf8");
+  renameSync(temporary, target);
+  if (result !== "CI OK") {
+    // A failed run must never leave a publishable receipt behind.
+    rmSync(outPath, { force: true });
+    console.error(`gate receipt: ${receipt.result} — ${reasons.join("; ") || "see the transcript"}`);
+    console.error(`gate receipt: failure written to ${relative(root, target)}`);
     process.exit(1);
   }
   console.log(

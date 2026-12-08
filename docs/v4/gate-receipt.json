@@ -1,18 +1,48 @@
 {
-  "receipt_version": 1,
-  "generated_at": "2026-12-08T02:29:03.445Z",
+  "receipt_version": 2,
+  "generated_at": "2026-12-08T03:25:56.680Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
-  "elapsed_seconds": 142,
+  "reasons": [],
+  "gate": {
+    "exit_code": 0,
+    "log": "docs/v4/gate-latest.log"
+  },
+  "elapsed_seconds": 152,
   "code": {
     "branch": "v3",
-    "commit": "ceefc695202849f099243a8770b2099137a2f7da",
-    "dirty": false,
-    "changed_files": 0
+    "commit": "ee06aa204977b04f5fabba73480678ced3bfbe2c",
+    "dirty": true,
+    "changed_files": 5,
+    "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
+    "self_excluded": [
+      "docs/v4/gate-receipt.json"
+    ]
+  },
+  "credentials": {
+    "present": {
+      "AXIOM_LIVE_MODEL": false,
+      "OPENCODE_API_KEY": false,
+      "GEMINI_API_KEY": false,
+      "AXIOM_PROVIDER": false,
+      "AXIOM_PROVIDER_KEY": false,
+      "AXIOM_PROVIDER_BASE_URL": false,
+      "AXIOM_PROVIDER_MODEL": false
+    },
+    "cleared": [
+      "AXIOM_LIVE_MODEL",
+      "OPENCODE_API_KEY",
+      "GEMINI_API_KEY",
+      "AXIOM_PROVIDER",
+      "AXIOM_PROVIDER_KEY",
+      "AXIOM_PROVIDER_BASE_URL",
+      "AXIOM_PROVIDER_MODEL"
+    ],
+    "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
   },
   "inputs": {
-    "digest_sha256": "d28478ea9c28055f1d036387db2a83de2d8d9520bf13ff71d85f424b55107ecf",
-    "file_count": 176,
+    "digest_sha256": "2b1df674a0ce15c225f6f901fc22e0393a2e8e4c639f331c4aa7e2ef1b7c8405",
+    "file_count": 179,
     "scope": [
       "web/src",
       "web/tests",
@@ -33,16 +63,17 @@
     "note": "Sorted path + content digest over the tracked and untracked working input, excluding generated and vendored files."
   },
   "tests": {
-    "engine": 18,
+    "engine": 8,
     "python": 114,
     "python_subtests": 21,
-    "web_unit": 154,
-    "browser_journeys": 80
+    "web_unit": 165,
+    "browser_journeys": 81,
+    "failed": 0
   },
   "build": {
     "tool": "vite",
-    "bundle_kb": 730.47,
-    "bundle_gzip_kb": 218.03
+    "bundle_kb": 734.07,
+    "bundle_gzip_kb": 219.16
   },
   "browser": {
     "engine": "chromium",
@@ -54,30 +85,30 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 16.6,
-      "p95_ms": 18.1
+      "p50_ms": 16.7,
+      "p95_ms": 18.3
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 9.6,
-        "p95_ms": 13,
-        "max_ms": 17.1
+        "p50_ms": 9.7,
+        "p95_ms": 12.2,
+        "max_ms": 19.9
       },
       "first_painted_frame": {
-        "p50_ms": 13.8,
-        "p95_ms": 18.3,
-        "max_ms": 20.8,
+        "p50_ms": 14,
+        "p95_ms": 18.4,
+        "max_ms": 21.8,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 5.7,
-        "p95_ms": 6.4,
-        "max_ms": 7
+        "p50_ms": 6.3,
+        "p95_ms": 9.6,
+        "max_ms": 12.3
       },
-      "worst_frame_gap_ms": 24.5
+      "worst_frame_gap_ms": 28.2
     }
   },
   "omissions": [

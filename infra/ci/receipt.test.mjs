@@ -1,0 +1,143 @@
+#!/usr/bin/env node
+/**
+ * The gate receipt is a release record, so it gets the same treatment as the
+ * engine: a contract test that fails when the record can lie.
+ *
+ * Handbook section 2, "Release record repair": the receipt must name what
+ * actually passed. A transcript that records a failing suite, or a gate that
+ * exited non-zero, can never produce "CI OK".
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "..", "..");
+const script = join(root, "infra", "ci", "receipt.mjs");
+
+const LINES = [
+  "== engine (Node, reference kit) ==",
+  "ℹ pass 18",
+  "== python (storage, grounding, routes) ==",
+  "114 passed, 1 warning, 21 subtests passed in 6.5s",
+  "== web typecheck ==",
+  "== web unit ==",
+  " Tests  154 passed (154)",
+  "== browser journeys and print proof ==",
+  "  80 passed (2.4m)",
+  "40-node visible input-to-result: p50 16.60 ms, p95 18.10 ms, n=100",
+  "DOM commit p50 12.3 ms, p95 18.7 ms, max 26.4 ms",
+  "first painted frame p50 15.7 ms, p95 22.2 ms, max 29.1 ms, overruns 0",
+  "continuous drag — 41 input events, painted p50 11.5 ms, p95 13.5 ms, max 16.2 ms; worst frame gap 38.9 ms",
+  "hardware: Chrome/159.0 · 20 cores · 1440x900 · dpr 1",
+  "dist/assets/index-abc123.js   730.47 kB │ gzip:   218.03 kB",
+];
+
+function transcript(overrides = {}) {
+  return LINES.map((line) => overrides[line] ?? line).join("\n") + "\n";
+}
+
+function runGate(contents, { exit = 0, extra = [] } = {}) {
+  const dir = mkdtempSync(join(tmpdir(), "axiom-receipt-"));
+  const log = join(dir, "gate.log");
+  const out = join(dir, "receipt.json");
+  writeFileSync(log, contents, "utf8");
+  const args = [script, "--log", log, "--elapsed", "1", "--out", out, ...extra];
+  if (exit !== null) args.push("--exit", String(exit));
+  let status = 0;
+  let stderr = "";
+  try {
+    execFileSync(process.execPath, args, { cwd: root, encoding: "utf8", stdio: "pipe" });
+  } catch (error) {
+    status = error.status ?? 1;
+    stderr = String(error.stderr ?? "");
+  }
+  let receipt = null;
+  // A failed run writes its record beside the published path, never at it.
+  for (const candidate of [out, `${out}.failed.json`]) {
+    try {
+      receipt = JSON.parse(readFileSync(candidate, "utf8"));
+      break;
+    } catch {
+      receipt = null;
+    }
+  }
+  return { status, stderr, receipt };
+}
+
+test("a transcript that records a failing suite is never CI OK", () => {
+  const { receipt } = runGate(
+    transcript({ "114 passed, 1 warning, 21 subtests passed in 6.5s": "2 failed, 112 passed, 21 subtests passed in 6.5s" }),
+    { exit: 0 },
+  );
+  assert.ok(receipt, "the receipt must still be written so the failure is on the record");
+  assert.notEqual(receipt.result, "CI OK");
+  assert.equal(receipt.result, "FAILED");
+});
+
+test("a non-zero gate exit is never CI OK even when every count is present", () => {
+  const { receipt } = runGate(transcript(), { exit: 1 });
+  assert.equal(receipt.result, "FAILED");
+  assert.equal(receipt.gate.exit_code, 1);
+});
+
+test("a failed run never leaves a publishable receipt at the published path", () => {
+  const dir = mkdtempSync(join(tmpdir(), "axiom-receipt-"));
+  const log = join(dir, "gate.log");
+  const out = join(dir, "receipt.json");
+  writeFileSync(log, transcript(), "utf8");
+  writeFileSync(out, JSON.stringify({ result: "CI OK", stale: true }), "utf8");
+  assert.throws(
+    () =>
+      execFileSync(process.execPath, [script, "--log", log, "--elapsed", "1", "--out", out, "--exit", "1"], {
+        cwd: root,
+        encoding: "utf8",
+        stdio: "pipe",
+      }),
+    "a failed gate must exit non-zero",
+  );
+  assert.throws(() => readFileSync(out, "utf8"), "the stale receipt must be removed");
+  assert.equal(JSON.parse(readFileSync(`${out}.failed.json`, "utf8")).result, "FAILED");
+});
+
+test("a complete transcript and a zero exit is CI OK", () => {
+  const { receipt } = runGate(transcript(), { exit: 0 });
+  assert.equal(receipt.result, "CI OK");
+  assert.equal(receipt.gate.exit_code, 0);
+  assert.equal(receipt.tests.engine, 18);
+  assert.equal(receipt.tests.python, 114);
+  assert.equal(receipt.tests.web_unit, 154);
+  assert.equal(receipt.tests.browser_journeys, 80);
+});
+
+test("an incomplete transcript is INCOMPLETE, not CI OK", () => {
+  const { receipt } = runGate(transcript({ "\u2139 pass 18": "\u2139 pass 18" }).replace(/first painted frame.*/, ""), {
+    exit: 0,
+  });
+  assert.equal(receipt.result, "INCOMPLETE");
+});
+
+test("the receipt labels how it decided the tree was clean", () => {
+  const { receipt } = runGate(transcript(), { exit: 0 });
+  assert.equal(typeof receipt.code.dirty_basis, "string");
+  assert.match(receipt.code.dirty_basis, /exclud/i);
+  assert.deepEqual(receipt.code.self_excluded, ["docs/v4/gate-receipt.json"]);
+});
+
+test("the receipt records the credential state the gate actually ran under", () => {
+  const { receipt } = runGate(transcript(), { exit: 0 });
+  assert.ok(receipt.credentials, "credentials must be recorded, not merely unset");
+  for (const name of ["AXIOM_LIVE_MODEL", "OPENCODE_API_KEY", "GEMINI_API_KEY", "AXIOM_PROVIDER_KEY"]) {
+    assert.equal(typeof receipt.credentials.present[name], "boolean", `${name} must be reported`);
+  }
+});
+
+test("a hand run without the gate's exit code cannot publish CI OK", () => {
+  const { status, receipt } = runGate(transcript(), { exit: null });
+  assert.notEqual(status, 0);
+  assert.ok(!receipt || receipt.result !== "CI OK");
+});

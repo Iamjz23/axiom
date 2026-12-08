@@ -8,25 +8,42 @@
 # browser and build identity, elapsed time and latency (handbook section 2,
 # "Release record repair"). The receipt is part of the gate, so a release
 # cannot pass without one.
+#
+# The result is evidence, not inference: the receipt gets the gate's own exit
+# code through the EXIT trap, so a stage that aborts still produces a FAILED
+# record at docs/v4/gate-receipt.json.failed.json and never a publishable one.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT="$PWD"
 LOG="${AXIOM_GATE_LOG:-$ROOT/docs/v4/gate-latest.log}"
+RECEIPT="$ROOT/docs/v4/gate-receipt.json"
 mkdir -p "$(dirname "$LOG")"
+
+# Never let a previous run's receipt speak for this one. A stale "CI OK" left on
+# disk is exactly the failure the receipt exists to prevent.
+rm -f "$RECEIPT" "$RECEIPT.failed.json" "$RECEIPT.tmp" "$RECEIPT.failed.json.tmp"
 : > "$LOG"
 START=$(date +%s)
 
-unset PYTHONPATH
-unset AXIOM_LIVE_MODEL
-unset GEMINI_API_KEY
-unset OPENCODE_API_KEY
-unset AXIOM_PROVIDER
-unset AXIOM_PROVIDER_KEY
-unset AXIOM_PROVIDER_BASE_URL
-unset AXIOM_PROVIDER_MODEL
-unset AXIOM_E2E_BASE
-unset AXIOM_DB
-unset AXIOM_WEB_DIST
+# Record which credentials were present, then clear them, so the receipt can
+# say the gate ran without a hosted key instead of merely implying it.
+CREDENTIALS=""
+for name in AXIOM_LIVE_MODEL OPENCODE_API_KEY GEMINI_API_KEY AXIOM_PROVIDER \
+            AXIOM_PROVIDER_KEY AXIOM_PROVIDER_BASE_URL AXIOM_PROVIDER_MODEL; do
+  if printenv "$name" > /dev/null 2>&1; then CREDENTIALS="${CREDENTIALS:+$CREDENTIALS,}$name"; fi
+  unset "$name" || true
+done
+unset PYTHONPATH AXIOM_E2E_BASE AXIOM_DB AXIOM_WEB_DIST
+
+GATE_STATUS=0
+finish() {
+  local status=$?
+  local elapsed=$(( $(date +%s) - START ))
+  node infra/ci/receipt.mjs --log "$LOG" --elapsed "$elapsed" --exit "$status" \
+    --credentials-present "$CREDENTIALS" | tee -a "$LOG" || GATE_STATUS=$?
+  exit "$GATE_STATUS"
+}
+trap finish EXIT
 
 if command -v pnpm > /dev/null 2>&1; then
   PNPM="pnpm"
@@ -58,6 +75,7 @@ run() {
   fi
 }
 
+run "receipt self-test" node --test infra/ci/receipt.test.mjs
 run "engine (Node, reference kit)" node --test web/tests/engine/simulate.test.mjs web/tests/engine/quote-desk.test.mjs
 run "python (storage, grounding, routes)" $PYTHON -m pytest api/tests
 run "web typecheck" $PNPM --filter web typecheck
@@ -72,6 +90,4 @@ if curl -sf --max-time 2 "http://127.0.0.1:8011/api/health" > /dev/null 2>&1; th
 fi
 run "browser journeys and print proof" $PNPM exec playwright test tests/e2e
 
-ELAPSED=$(( $(date +%s) - START ))
-node infra/ci/receipt.mjs --log "$LOG" --elapsed "$ELAPSED" | tee -a "$LOG"
-echo "CI OK" | tee -a "$LOG"
+exit 0
