@@ -28,6 +28,8 @@ import { api } from "../api/client";
 import { TemplatePanel } from "../panels/TemplatePanel";
 import { ActionPanel } from "../panels/ActionPanel";
 import { useBlueprint } from "../state/blueprint";
+import { caseTrailOf, comparable, denominatorSentence } from "../domain/caseTrail";
+import { packById } from "../domain/packs";
 import type { Route } from "../state/blueprint";
 
 type Health = { ok: boolean; version: string; mode: string; provider?: string };
@@ -165,26 +167,10 @@ export function BlueprintScreen() {
     setDocumentSelection(null);
   }, [branchId]);
 
-  useEffect(() => {
-    // The dependency graph is a blueprint record, so it is read once the project
-    // is known and again whenever the export path asks for it.
-    if (!blueprintId) {
-      setBlockedFacts([]);
-      return;
-    }
-    let live = true;
-    void api
-      .readOutwardBlockers(blueprintId)
-      .then((blockers) => {
-        if (live) setBlockedFacts(blockers.blocked);
-      })
-      .catch(() => {
-        if (live) setBlockedFacts(["dependency graph unavailable"]);
-      });
-    return () => {
-      live = false;
-    };
-  }, [blueprintId]);
+  // The dependency graph is read at print time, not on hydrate: the export and
+  // print path must render with no network (handbook 9, "both render offline"),
+  // and the handbook asks for the permission recheck at send and print time.
+
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -641,6 +627,49 @@ export function BlueprintScreen() {
             <p className="small" id="case-stop-condition">
               Stop when: {packRef.stopCondition}
             </p>
+            {(() => {
+              // Handbook 3, first 15 minutes: a side-by-side case comparison with
+              // a visible denominator. The pack's own cases are the comparison.
+              const trail = caseTrailOf(
+                packById(packRef.id)?.examples ?? [],
+              );
+              return (
+                <div id="case-comparison" data-comparable={String(comparable(trail))}>
+                  <p className="small" id="case-denominator">
+                    {denominatorSentence(trail)}
+                  </p>
+                  {comparable(trail) ? (
+                    <table className="compare-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Case</th>
+                          <th scope="col">Unit</th>
+                          <th scope="col">Outcome</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        <tr data-kind="ordinary">
+                          <th scope="row">Ordinary</th>
+                          <td>{trail.ordinary!.unit}</td>
+                          <td>{trail.ordinary!.outcome}</td>
+                        </tr>
+                        <tr data-kind="exception">
+                          <th scope="row">Exception</th>
+                          <td>{trail.exception!.unit}</td>
+                          <td>{trail.exception!.outcome}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  ) : (
+                    <ul className="log-list" id="case-comparison-limits">
+                      {trail.limits.map((limit) => (
+                        <li key={limit}>{limit}</li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              );
+            })()}
             </details>
           </div>
         )}

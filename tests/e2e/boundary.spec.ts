@@ -231,55 +231,59 @@ test("a calendar day applies to elapsed time, not to occupied work", async ({ pa
  * nothing read it, so a private parent attached through the new route withheld
  * nothing from the document.
  *
- * The journey clears every OTHER reason to withhold first (the seed's assumed
- * evidence card, private sources, private logs), so the only thing left that can
- * hide a number is the dependency graph.
+ * The withdrawal is what this journey isolates: the source is created shareable,
+ * the page shows its numbers, and only after the scope is withdrawn does the
+ * dependency start blocking.
  */
 test("a dependent fact blocked by a private parent is withheld from the page", async ({ page }) => {
   await openSeed(page);
   const state = await (await page.request.get("/api/state")).json();
+  const blueprintId = state.blueprint.id;
 
-  // Make everything else shareable: one source, one claim, no private log.
-  const source = await page.request.post(`/api/blueprints/${state.blueprint.id}/sources`, {
+  const source = await page.request.post(`/api/blueprints/${blueprintId}/sources`, {
     data: { title: "Shared timing note", text: "A shareable timing note.", share_scope: "shareable" },
   });
   expect(source.ok()).toBeTruthy();
   const sourceBody = (await source.json()) as { id: string };
 
-  // With no dependency, nothing is blocked and the page shows its numbers.
-  const clean = await (await page.request.get(`/api/blueprints/${state.blueprint.id}/outward-blockers`)).json();
-  expect(clean.blocked).toEqual([]);
+  // Attach the dependency while the source is still shareable.
+  const dependency = await page.request.post(`/api/blueprints/${blueprintId}/claim-dependencies`, {
+    data: {
+      child_kind: "calculation",
+      child_id: "contribution",
+      parent_kind: "source",
+      parent_id: sourceBody.id,
+      permission: "shareable",
+    },
+  });
+  expect(dependency.ok()).toBeTruthy();
 
+  const clean = await (await page.request.get(`/api/blueprints/${blueprintId}/outward-blockers`)).json();
+  expect(clean.blocked).toEqual([]);
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
-  await page.emulateMedia({ media: "print" });
+  // Printing is the outward send: it rechecks and then composes.
+  await page.evaluate(() => {
+    window.print = () => undefined;
+  });
+  await page.locator("#print-card").click();
   await expect(page.locator("#print-sheet")).not.toContainText("withheld");
-  await page.emulateMedia({ media: "screen" });
 
-  // Attach a private parent to the contribution calculation.
-  const dependency = await page.request.post(
-    `/api/blueprints/${state.blueprint.id}/claim-dependencies`,
-    {
-      data: {
-        child_kind: "calculation",
-        child_id: "contribution",
-        parent_kind: "source",
-        parent_id: sourceBody.id,
-        permission: "private",
-      },
-    },
-  );
-  expect(dependency.ok()).toBeTruthy();
+  // Withdraw it: the same attachment must now block, without a new row.
+  const revoked = await page.request.patch(`/api/sources/${sourceBody.id}/share`, {
+    data: { share_scope: "private" },
+  });
+  expect(revoked.ok()).toBeTruthy();
   const blockers = await (
-    await page.request.get(`/api/blueprints/${state.blueprint.id}/outward-blockers`)
+    await page.request.get(`/api/blueprints/${blueprintId}/outward-blockers`)
   ).json();
   expect(blockers.blocked).toContain("calculation:contribution");
 
-  // The page now withholds, and the server is the reason.
-  await page.emulateMedia({ media: "screen" });
-  await page.reload();
-  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
-  await page.emulateMedia({ media: "print" });
+  const recheck = page.waitForResponse(
+    (response) => response.url().includes("outward-blockers") && response.request().method() === "GET",
+  );
+  await page.locator("#print-card").click();
+  await recheck;
   await expect(page.locator("#print-sheet")).toContainText("withheld");
   await expect(page.locator("#print-sheet")).not.toContainText("CAD 72");
 });

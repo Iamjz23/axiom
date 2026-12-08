@@ -41,8 +41,10 @@ test("the interview card and the pilot proposal both render offline", async ({ p
   expect(text).toContain("CAD 60");
   expect(text).toContain("Stop and handback");
 
-  // Print is local: it calls the browser, never the API. Let the autosave that
-  // the fee edit scheduled land first, or it is counted as the print's request.
+  // Print is local: no provider call, and the page is composed on this machine.
+  // Handbook 5 step 8 does require the sharing state to be rechecked at print
+  // time, so the only API traffic allowed here is that recheck - a hosted model
+  // call would be the failure this journey is about.
   await expect(page.locator("#save-state")).toHaveText("Saved");
   const apiRequests: string[] = [];
   page.on("request", (request) => {
@@ -58,7 +60,12 @@ test("the interview card and the pilot proposal both render offline", async ({ p
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { printCalls: number }).printCalls))
     .toBe(1);
-  expect(apiRequests).toHaveLength(0);
+  const providerCall = apiRequests.filter(
+    (url) => url.includes("/actions") || url.includes("/deconstruct") || url.includes("/usage"),
+  );
+  expect(providerCall).toHaveLength(0);
+  // The recheck itself is allowed and expected.
+  expect(apiRequests.every((url) => /sources|logs|outward-blockers/.test(url))).toBe(true);
 
   await page.getByRole("button", { name: "Close" }).click();
   await page.emulateMedia({ media: "print" });

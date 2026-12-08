@@ -109,3 +109,22 @@ test("a USD branch asks for its own price and wage, not CAD", async ({ page }) =
   await expect(processCard).toContainText("USD");
   await expect(processCard).not.toContainText("CAD");
 });
+
+/**
+ * Handbook 3, first 15 minutes: "A frozen prediction, visible denominator and a
+ * side-by-side case comparison." The pack carried the cases and nothing showed
+ * them, so the comparison the handbook asks for had no surface.
+ */
+test("the case brief compares the ordinary case with the exception", async ({ page }) => {
+  await openLibrary(page);
+  await page.locator("#pack-ap-exception").click();
+  await expect(page.locator("#feasible-units")).toHaveText("15 served");
+
+  await page.locator("#case-contract summary").click();
+  const comparison = page.locator("#case-comparison");
+  await expect(comparison).toBeVisible();
+  await expect(comparison).toHaveAttribute("data-comparable", "true");
+  await expect(page.locator("#case-denominator")).toContainText("declared");
+  await expect(comparison.locator('tr[data-kind="ordinary"]')).toBeVisible();
+  await expect(comparison.locator('tr[data-kind="exception"]')).toBeVisible();
+});
