@@ -101,3 +101,27 @@ test("the pilot offer survives a reload", async ({ page }) => {
   await expect(page.locator("#export-preview")).toContainText("On delivery of the replay");
   await expect(page.locator("#export-preview")).toContainText("Stop if the data is missing");
 });
+
+/**
+ * Handbook 5 step 8: the permission recheck belongs at send time. A download is
+ * an outward send, so it must ask the service for the current sharing state
+ * before it writes a file - the drawer's document was composed from whatever
+ * this tab last loaded.
+ */
+test("the markdown download rechecks the sharing state before writing the file", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-export").click();
+  await expect(page.locator("#export-panel, .drawer").first()).toBeVisible();
+
+  // The recheck is a network read: the source and observation lists.
+  const recheck = page.waitForResponse(
+    (response) => response.url().includes("/sources") && response.request().method() === "GET",
+  );
+  const downloadPromise = page.waitForEvent("download");
+  await page.locator("#download-markdown").click();
+  await recheck;
+  const download = await downloadPromise;
+  const path = await download.path();
+  const text = await readFile(path, "utf8");
+  expect(text).toContain("Interview card");
+});

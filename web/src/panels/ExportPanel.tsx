@@ -24,6 +24,7 @@ export function ExportPanel({
   doc,
   onSelection,
   onPrint,
+  onRecheck,
   onClose,
 }: {
   kind: DocumentKind;
@@ -38,6 +39,11 @@ export function ExportPanel({
    * refreshes the sharing state was bypassed from here.
    */
   onPrint: () => void;
+  /**
+   * Recheck the sharing state and return the freshly composed document, or null
+   * when the recheck failed and nothing may leave.
+   */
+  onRecheck: () => Promise<DocumentView | null>;
   onClose: () => void;
 }) {
   const nodes = useBlueprint((state) => state.nodes);
@@ -122,8 +128,15 @@ export function ExportPanel({
     }
   };
 
-  const download = () => {
-    const blob = new Blob([documentMarkdown(doc)], { type: "text/markdown;charset=utf-8" });
+  /**
+   * A download is an outward send as much as a print is: handbook 5 step 8 asks
+   * for the permission recheck at send time. The parent rechecks, hands back the
+   * composed document, and only then is a file written.
+   */
+  const download = async () => {
+    const latest = await onRecheck();
+    if (!latest) return;
+    const blob = new Blob([documentMarkdown(latest)], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;
@@ -281,7 +294,12 @@ export function ExportPanel({
           <button id="print-document" type="button" className="button" onClick={() => onPrint()}>
             Print
           </button>
-          <button id="download-markdown" type="button" className="button button--quiet" onClick={download}>
+          <button
+          id="download-markdown"
+          type="button"
+          className="button button--quiet"
+          onClick={() => void download()}
+        >
             Download Markdown
           </button>
         </div>

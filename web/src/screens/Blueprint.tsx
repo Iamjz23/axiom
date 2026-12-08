@@ -374,6 +374,49 @@ export function BlueprintScreen() {
     }
   };
 
+  /**
+   * Handbook 5 step 8: "Recheck permissions at send time and at print time."
+   * Returns the document composed from the refreshed state, or null when the
+   * recheck failed — a caller must not send a page it could not verify.
+   */
+  const recheckForOutwardSend = async (): Promise<DocumentView | null> => {
+    const state = useBlueprint.getState();
+    if (!state.hydrated) return documentView;
+    try {
+      await state.flushSave();
+      await state.refreshSources();
+      await state.refreshLogs();
+      await refreshBlocked();
+    } catch {
+      window.alert("The sharing state could not be rechecked. Reopen the sources, then try again.");
+      return null;
+    }
+    const latest = useBlueprint.getState();
+    return buildDocument(
+      docKind,
+      factsFrom({
+        title,
+        route,
+        requestedUnits: latest.requestedUnits,
+        nodes: latest.nodes,
+        projection,
+        feeCents: pilotOffer?.feeCents ?? null,
+        permissions: permissionsFor(latest.nodes, {
+          sources: latest.sources,
+          logs: latest.logs,
+          privateLogs: latest.privateLogCount,
+          blocked: blockedFacts,
+        }),
+        revision: latest.rev,
+        draft: latest.saveState !== "saved",
+        selection: documentSelection ?? localSelection(latest.nodes),
+        branch: branchName,
+        timeBasis: demand?.data.period?.trim() || "one week",
+        evidenceCutoff: evidenceCutoff ? evidenceCutoff.slice(0, 10) : "no source yet",
+      }),
+    );
+  };
+
   const printWithCurrentPermissions = async () => {
     const state = useBlueprint.getState();
     if (state.hydrated) {
@@ -1098,6 +1141,7 @@ export function BlueprintScreen() {
           kind={docKind}
           onKind={setDocKind}
           onPrint={() => void printWithCurrentPermissions()}
+          onRecheck={recheckForOutwardSend}
           pilot={pilotOffer}
           onPilot={(next) => {
             if (!economicsNode) return;
