@@ -395,36 +395,69 @@ describe("alias-tolerant scoring", () => {
     expect(scoreItem(hold, "hold and check who can approve", "reviewer").aRight).toBe(true);
     expect(scoreItem(hold, "do not hold; just confirm", "reviewer").aRight).toBe(false);
   });
-  // Handbook 8: "Near transfer. Keep the sector and change one decision-relevant
-  // fact ... The answer may remain the same. Require the learner to identify
-  // why." The transfer item for a supplied missing field answered "release" and
-  // "keep the approval" for every case, so two memorised words passed without
-  // the learner reading which field had been supplied.
-  it("keys the supplied field into the transfer answer instead of a constant", () => {
-    const base = (field: string) => [
-      ...nodes.map((node) =>
-        node.id === "print"
-          ? { ...node, data: { ...node.data, activeSeconds: null, missingField: field } }
-          : node,
-      ),
-    ];
-    const timeInputs = capacityInputs(base("active time"), 10, keys)!;
-    const timeTransfer = makeItem(
-      { ...timeInputs, missingField: "active time" },
-      "transfer",
-      "missing_input",
-    )!;
-    const priceTransfer = makeItem(
-      { ...timeInputs, missingField: "selling price" },
-      "transfer",
-      "missing_input",
-    )!;
-    // Two different supplied fields cannot share one key.
-    expect(timeTransfer.variantId).not.toBe(priceTransfer.variantId);
-    expect(timeTransfer.expectedA).not.toBe(priceTransfer.expectedA);
-    expect(timeTransfer.expectedA).toContain("active time");
-    expect(priceTransfer.expectedA).toContain("selling price");
-    // The disposition half stays the same: the approval survives either way.
-    expect(timeTransfer.expectedB).toBe(priceTransfer.expectedB);
+
+  describe("near transfer keeps the sector and changes one fact", () => {
+    // Handbook 8: "Keep the sector and change one decision-relevant fact ... The
+    // answer may remain the same. Require the learner to identify why."
+    const changed = { label: "reviewer availability", from: "42 minutes", to: "48 minutes" };
+
+    it("asks for the reason, keyed to the fact that changed", () => {
+      const item = makeItem(
+        {
+          ...capacityInputs(nodes, 20, keys)!,
+          changedFact: changed,
+          nearTransferDecision: "prefill wins",
+        },
+        "mechanism",
+        "near_transfer",
+      )!;
+      expect(item).toBeTruthy();
+      expect(item.question).toContain("reviewer availability");
+      expect(item.question).toContain("48 minutes");
+      expect(item.expectedB).toBe("reviewer availability changed to 48 minutes");
+    });
+
+    it("cannot be passed by repeating the decision without the reason", () => {
+      const item = makeItem(
+        {
+          ...capacityInputs(nodes, 20, keys)!,
+          changedFact: changed,
+          nearTransferDecision: "prefill wins",
+        },
+        "mechanism",
+        "near_transfer",
+      )!;
+      // The decision alone is one of two marks.
+      expect(scoreItem(item, "prefill wins", "the same as before").score).toBe(1);
+      // Naming the changed fact earns the second mark.
+      expect(
+        scoreItem(item, "prefill wins", "reviewer availability changed to 48 minutes").score,
+      ).toBe(2);
+    });
+
+    it("is a different item for a different changed fact", () => {
+      const one = makeItem(
+        { ...capacityInputs(nodes, 20, keys)!, changedFact: changed, nearTransferDecision: "x" },
+        "mechanism",
+        "near_transfer",
+      )!;
+      const two = makeItem(
+        {
+          ...capacityInputs(nodes, 20, keys)!,
+          changedFact: { label: "delivery cutoff", from: "5 days", to: "3 days" },
+          nearTransferDecision: "x",
+        },
+        "mechanism",
+        "near_transfer",
+      )!;
+      expect(one.variantId).not.toBe(two.variantId);
+      expect(one.fingerprint).not.toBe(two.fingerprint);
+    });
+
+    it("refuses to build a near-transfer item with nothing changed", () => {
+      expect(
+        makeItem(capacityInputs(nodes, 20, keys)!, "mechanism", "near_transfer"),
+      ).toBeNull();
+    });
   });
 });

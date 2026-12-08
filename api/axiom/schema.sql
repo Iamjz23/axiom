@@ -107,6 +107,10 @@ CREATE TABLE drill_attempts (
   answers_json TEXT NOT NULL CHECK (json_valid(answers_json)),
   score INTEGER NOT NULL CHECK (score BETWEEN 0 AND 2),
   assisted INTEGER NOT NULL CHECK (assisted IN (0, 1)),
+  -- Handbook 8: "Save confidence and explanation before revealing feedback."
+  confidence TEXT CHECK (confidence IN ('guess', 'unsure', 'fairly', 'certain')),
+  practice_case_id TEXT,
+  explanation TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   FOREIGN KEY (blueprint_id, branch_id) REFERENCES branches(blueprint_id, id) ON DELETE CASCADE,
   FOREIGN KEY (blueprint_id, source_id) REFERENCES sources(blueprint_id, id)
@@ -302,5 +306,5 @@ CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, par
 CREATE UNIQUE INDEX claim_dependencies_unique
   ON claim_dependencies(child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 10;
+PRAGMA user_version = 11;
 COMMIT;

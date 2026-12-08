@@ -38,6 +38,9 @@ export function DrillPanel({
   const [family, setFamily] = useState<DrillFamily>("capacity_and_bottleneck");
   const [phase, setPhase] = useState<DrillPhase>("mechanism");
   const [answerA, setAnswerA] = useState("");
+  // Handbook 8: "Save confidence and explanation before revealing feedback."
+  const [confidence, setConfidence] = useState<"guess" | "unsure" | "fairly" | "certain">("unsure");
+  const [explanation, setExplanation] = useState("");
   const [answerB, setAnswerB] = useState("");
   const [hint, setHint] = useState(false);
   const [hinted, setHinted] = useState<Set<string>>(() => {
@@ -192,6 +195,10 @@ export function DrillPanel({
         answers: [answerA, answerB],
         score: scored.score,
         assisted: hint || hinted.has(item.fingerprint),
+        confidence,
+        explanation: explanation.trim() || null,
+        // The frozen case: same branch, concept and changed constraint.
+        practice_case_id: item.fingerprint,
       });
       setResult(`${scored.score} / 2`);
     } catch (problem) {
@@ -272,6 +279,28 @@ export function DrillPanel({
           </p>
         )}
 
+        <label className="mini-field" htmlFor="drill-confidence">
+          <span>How sure are you, before you see the answer?</span>
+          <select
+            id="drill-confidence"
+            value={confidence}
+            onChange={(event) => setConfidence(event.target.value as typeof confidence)}
+          >
+            <option value="guess">A guess</option>
+            <option value="unsure">Unsure</option>
+            <option value="fairly">Fairly sure</option>
+            <option value="certain">Certain</option>
+          </select>
+        </label>
+        <label className="mini-field" htmlFor="drill-explanation">
+          <span>Your reason (saved with the attempt)</span>
+          <input
+            id="drill-explanation"
+            type="text"
+            value={explanation}
+            onChange={(event) => setExplanation(event.target.value)}
+          />
+        </label>
         <label className="mini-field" htmlFor="drill-answer-a">
           <span>{item.labelA}</span>
           <input id="drill-answer-a" type="text" value={answerA} onChange={(event) => setAnswerA(event.target.value)} />

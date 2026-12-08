@@ -109,6 +109,10 @@ class DrillIn(StrictModel):
     answers: list[str | int] = Field(min_length=1, max_length=8)
     score: int = Field(ge=0, le=2)
     assisted: bool = False
+    # Handbook 8: captured before the answer is revealed.
+    confidence: Literal["guess", "unsure", "fairly", "certain"] | None = None
+    practice_case_id: str | None = Field(default=None, max_length=200)
+    explanation: str | None = Field(default=None, max_length=2000)
 
 
 class ImportMappingIn(StrictModel):

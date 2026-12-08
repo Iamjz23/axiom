@@ -222,6 +222,10 @@ type BlueprintState = {
     answers: Array<string | number>;
     score: number;
     assisted: boolean;
+    /** Handbook 8: captured before the answer was revealed. */
+    confidence?: "guess" | "unsure" | "fairly" | "certain" | null;
+    practice_case_id?: string | null;
+    explanation?: string | null;
   }) => Promise<DrillAttempt>;
   addSource: (input: {
     title: string;

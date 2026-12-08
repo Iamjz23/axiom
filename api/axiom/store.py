@@ -578,6 +578,11 @@ def _drill(row) -> dict:
         "answers": json.loads(row["answers_json"]),
         "score": row["score"],
         "assisted": bool(row["assisted"]),
+        # Handbook 8: confidence and explanation are recorded BEFORE the answer is
+        # revealed, so a later reader can tell an earned answer from a guess.
+        "confidence": row["confidence"],
+        "practice_case_id": row["practice_case_id"],
+        "explanation": row["explanation"],
         "created_at": row["created_at"],
     }
 
@@ -601,8 +606,9 @@ def add_drill_attempt(db: Database, branch_id: str, payload: dict) -> dict:
             connection.execute(
                 """INSERT INTO drill_attempts(id,blueprint_id,branch_id,branch_rev,node_id,
                                               source_id,phase,family,variant_id,input_fingerprint,
-                                              answers_json,score,assisted)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                              answers_json,score,assisted,confidence,
+                                              practice_case_id,explanation)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     attempt_id,
                     branch["blueprint_id"],
@@ -617,6 +623,9 @@ def add_drill_attempt(db: Database, branch_id: str, payload: dict) -> dict:
                     json.dumps(payload["answers"], ensure_ascii=False),
                     payload["score"],
                     1 if payload.get("assisted") else 0,
+                    payload.get("confidence"),
+                    payload.get("practice_case_id"),
+                    payload.get("explanation"),
                 ),
             )
         except Exception as error:

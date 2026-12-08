@@ -7,6 +7,8 @@ export type DrillFamily =
   | "capacity_and_bottleneck"
   | "accountable_handoff"
   | "missing_input"
+  /** Same sector, one decision-relevant fact changed (handbook 8, near transfer). */
+  | "near_transfer"
   | "cross_sector";
 
 export type CapacityKey = {
@@ -41,7 +43,15 @@ export type DrillInputs = {
   /** Source versions and reviewer decisions the current item depends on. */
   evidenceRefs: string;
   cohort: string;
+  /** The single fact a near-transfer item changes, and its two values. */
+  changedFact?: { label: string; from: string; to: string } | null;
+  /** The decision after the change; the reason is keyed from `changedFact`. */
+  nearTransferDecision?: string | null;
+  nearTransferAliases?: string[];
 };
+
+/** One decision-relevant fact a near-transfer item changes. */
+export type ChangedFact = { label: string; from: string; to: string };
 
 export type DrillItem = {
   family: DrillFamily;
@@ -72,6 +82,8 @@ export const FAMILIES: Array<{ id: DrillFamily; label: string }> = [
   { id: "capacity_and_bottleneck", label: "Capacity" },
   { id: "accountable_handoff", label: "Accountable handoff" },
   { id: "missing_input", label: "Missing input" },
+  // Near transfer: the sector stays, one decision-relevant fact changes.
+  { id: "near_transfer", label: "Same sector, one change" },
   // Far transfer: the same mechanism restated in another sector's vocabulary.
   { id: "cross_sector", label: "Cross-sector" },
 ];
@@ -205,6 +217,30 @@ export function makeItem(
     inputs.nodeId,
     inputs.resourceId,
   ];
+  // Handbook 8, near transfer: "Keep the sector and change one decision-relevant
+  // fact such as reviewer availability, delivery cutoff or missing approval. The
+  // answer may remain the same. Require the learner to identify why." The changed
+  // fact is named in the question and must be named in the reason, so the item
+  // cannot be passed by repeating the mechanism answer.
+  if (family === "near_transfer") {
+    const changed = inputs.changedFact;
+    if (!changed) return null;
+    return {
+      family,
+      phase,
+      nodeId: inputs.nodeId,
+      variantId: `near-${phase}-${changed.label}-${changed.from}-${changed.to}`,
+      fingerprint: [...fingerprintParts, changed.label, changed.from, changed.to].join("|"),
+      question: `Same sector, one change: ${changed.label} is now ${changed.to} (it was ${changed.from}). What is the decision now, and why does it change or hold?`,
+      context:
+        "The answer may stay the same. The reason has to name the fact that changed and what it does to the decision.",
+      labelA: "Decision",
+      labelB: "Why",
+      expectedA: inputs.nearTransferDecision ?? "unchanged decision",
+      expectedB: `${changed.label} changed to ${changed.to}`,
+      aliasesA: inputs.nearTransferAliases,
+    };
+  }
   // The capacity key is the engine's answer, so it depends on the whole route.
   // Only the capacity family must reopen when that answer changes; a handoff or
   // missing-input pass stays valid when a setup time moves.

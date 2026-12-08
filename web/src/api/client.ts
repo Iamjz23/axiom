@@ -78,6 +78,10 @@ export type DrillAttempt = {
   answers: Array<string | number>;
   score: number;
   assisted: boolean;
+  /** Handbook 8: confidence and reason, captured before the answer was shown. */
+  confidence: "guess" | "unsure" | "fairly" | "certain" | null;
+  practice_case_id: string | null;
+  explanation: string | null;
   created_at: string;
 };
 
@@ -569,6 +573,9 @@ export const api = {
       answers: Array<string | number>;
       score: number;
       assisted: boolean;
+      confidence?: "guess" | "unsure" | "fairly" | "certain" | null;
+      practice_case_id?: string | null;
+      explanation?: string | null;
     },
   ) =>
     request<DrillAttempt>(`/api/branches/${branchId}/drill-attempts`, {
