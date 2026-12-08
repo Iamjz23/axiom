@@ -1215,19 +1215,25 @@ def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
         }
         for row in rows
     ]
-    parent_key = events[0]["parent_key"] if events else None
+    # A case can legitimately appear under more than one parent (one item on two
+    # open orders, one application with two offers). Taking the first event's
+    # parent reported one and hid the others, and the sibling list then described
+    # only that one.
+    parent_keys = sorted({event["parent_key"] for event in events if event["parent_key"]})
+    parent_key = parent_keys[0] if parent_keys else None
     siblings = []
-    if parent_key:
+    if parent_keys:
         # Handbook 5 line 266: "A second offer increases offer workload on an
         # existing application ... prevent duplicate aggregation." The sibling
         # list is what makes that visible, and it is de-duplicated by case key so
         # one child cannot be counted twice for the same parent.
+        placeholders = ",".join("?" for _ in parent_keys)
         with db.connection() as connection:
             rows = connection.execute(
-                """SELECT DISTINCT case_key, object_type FROM case_events
-                   WHERE blueprint_id=? AND parent_key=? AND case_key<>?
-                   ORDER BY case_key""",
-                (blueprint_id, parent_key, case_key),
+                f"""SELECT DISTINCT case_key, object_type FROM case_events
+                    WHERE blueprint_id=? AND parent_key IN ({placeholders}) AND case_key<>?
+                    ORDER BY case_key""",
+                (blueprint_id, *parent_keys, case_key),
             ).fetchall()
         siblings = [{"case_key": row["case_key"], "object_type": row["object_type"]} for row in rows]
     return {
@@ -1236,6 +1242,7 @@ def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
         "ordering": events[0]["ordering"] if events else "unknown",
         "complete": any(event["lifecycle"] == "complete" for event in events),
         "parent_key": parent_key,
+        "parent_keys": parent_keys,
         "siblings": siblings,
     }
 

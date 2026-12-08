@@ -153,3 +153,49 @@ def test_the_http_mapping_accepts_a_parent_column():
 
     model = ImportMappingIn(case_key="InvoiceNo", currency="GBP", parent_key="OrderNo")
     assert model.parent_key == "OrderNo"
+
+def test_a_case_under_two_parents_reports_both(tmp_path):
+    """One item can sit on two open orders. The trace took the first event's
+    parent and hid the other, so the sibling list described only one of them."""
+    database, blueprint_id = make_db(tmp_path)
+    csv = "\n".join(
+        [
+            "OrderNo,InvoiceNo,StockCode,Quantity,InvoiceDate,UnitPrice",
+            "PO-1,536365,85123A,6,2010-12-01 08:26,2.55",
+            "PO-2,536365,85123A,6,2010-12-01 08:27,2.55",
+            "PO-1,536367,22632,4,2010-12-01 08:28,1.85",
+            "PO-2,536368,22633,2,2010-12-01 08:29,1.95",
+        ]
+    )
+    mapping = replace(MAPPING, parent_key="OrderNo")
+    preview = batches.preview_import(database, blueprint_id, csv, mapping)
+    batches.commit_import(database, blueprint_id, csv, mapping, preview["preview_fingerprint"])
+
+    trace = store.trace_for_case(database, blueprint_id, "536365")
+    assert trace["parent_keys"] == ["PO-1", "PO-2"]
+    assert trace["parent_key"] == "PO-1"
+    # Siblings from BOTH parents are visible, once each.
+    keys = [sibling["case_key"] for sibling in trace["siblings"]]
+    assert keys == sorted(set(keys))
+    assert "536367" in keys and "536368" in keys
+
+
+def test_siblings_do_not_leak_across_projects(tmp_path):
+    """The sibling query is scoped by blueprint: a second project importing the
+    same order id must not appear in the first project's trace."""
+    database, first = make_db(tmp_path)
+    second_created = store.create_blueprint(
+        database, title="Second", mode="business", graph=GraphIn(nodes=[], edges=[])
+    )
+    second = second_created["blueprint"]["id"]
+    csv_first = "OrderNo,InvoiceNo,StockCode,Quantity,InvoiceDate,UnitPrice\nPO-1,536365,A,6,2010-12-01 08:26,2.55\nPO-1,536366,B,4,2010-12-01 08:27,1.85"
+    csv_second = "OrderNo,InvoiceNo,StockCode,Quantity,InvoiceDate,UnitPrice\nPO-1,900001,C,1,2010-12-01 08:26,1.00"
+    mapping = replace(MAPPING, parent_key="OrderNo")
+    for blueprint_id, text in ((first, csv_first), (second, csv_second)):
+        preview = batches.preview_import(database, blueprint_id, text, mapping)
+        batches.commit_import(database, blueprint_id, text, mapping, preview["preview_fingerprint"])
+
+    trace = store.trace_for_case(database, first, "536365")
+    keys = [sibling["case_key"] for sibling in trace["siblings"]]
+    assert "900001" not in keys
+    assert "536366" in keys
