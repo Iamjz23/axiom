@@ -737,11 +737,18 @@ export function permissionFingerprint(input: {
   privateSources?: number;
   privateLogs?: number;
 }): string {
+  // Only the restricted records matter to a verdict: adding an unrelated
+  // shareable note cannot change whether the compared numbers may leave, and
+  // hashing it discarded a valid verdict for no reason.
   const parts = [
-    ...(input.sources ?? []).map(
-      (source) => `s:${source.id}:${source.share_scope ?? "private"}:${source.version ?? 0}`,
-    ),
-    ...(input.logs ?? []).map((log) => `l:${log.id}:${log.share_scope ?? "private"}`),
+    ...(input.sources ?? [])
+      .filter((source) => (source.share_scope ?? "private") !== "shareable")
+      .map(
+        (source) => `s:${source.id}:${source.share_scope ?? "private"}:${source.version ?? 0}`,
+      ),
+    ...(input.logs ?? [])
+      .filter((log) => (log.share_scope ?? "private") !== "shareable")
+      .map((log) => `l:${log.id}:${log.share_scope ?? "private"}`),
     `ps:${input.privateSources ?? 0}`,
     `pl:${input.privateLogs ?? 0}`,
   ].sort();

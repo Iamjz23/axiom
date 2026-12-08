@@ -82,19 +82,21 @@ describe("verdict fingerprint and permissions", () => {
   });
 
   it("changes when an observation is withdrawn or a new version lands", () => {
+    // Only a restricted record can bound a verdict, so the cases that matter are
+    // its withdrawal and a new version of it.
     const base = verdictFingerprint(seedNodes, seedEdges, {
-      sources: [{ id: "src-1", share_scope: "shareable", version: 1 }],
-      logs: [{ id: "log-1", share_scope: "shareable" }],
+      sources: [{ id: "src-1", share_scope: "private", version: 1 }],
+      logs: [{ id: "log-1", share_scope: "private" }],
     });
     expect(
       verdictFingerprint(seedNodes, seedEdges, {
-        sources: [{ id: "src-1", share_scope: "shareable", version: 2 }],
-        logs: [{ id: "log-1", share_scope: "shareable" }],
+        sources: [{ id: "src-1", share_scope: "private", version: 2 }],
+        logs: [{ id: "log-1", share_scope: "private" }],
       }),
     ).not.toBe(base);
     expect(
       verdictFingerprint(seedNodes, seedEdges, {
-        sources: [{ id: "src-1", share_scope: "shareable", version: 1 }],
+        sources: [{ id: "src-1", share_scope: "private", version: 1 }],
         logs: [],
       }),
     ).not.toBe(base);
@@ -111,5 +113,33 @@ describe("verdict fingerprint and permissions", () => {
     expect(verdictFingerprint(edited, seedEdges, same)).not.toBe(
       verdictFingerprint(seedNodes, seedEdges, same),
     );
+  });
+  it("does not stale a verdict because an unrelated shareable note was added", () => {
+    // Withdrawing a permission must stale a verdict; adding a note that changes
+    // nothing about the evidence behind it must not.
+    const base = verdictFingerprint(seedNodes, seedEdges, {
+      sources: [{ id: "src-1", share_scope: "private", version: 1 }],
+      logs: [],
+    });
+    const withExtraShareable = verdictFingerprint(seedNodes, seedEdges, {
+      sources: [
+        { id: "src-1", share_scope: "private", version: 1 },
+        { id: "src-2", share_scope: "shareable", version: 1 },
+      ],
+      logs: [],
+    });
+    expect(withExtraShareable).toBe(base);
+  });
+
+  it("still stales when a shareable note is withdrawn", () => {
+    const before = verdictFingerprint(seedNodes, seedEdges, {
+      sources: [{ id: "src-2", share_scope: "shareable", version: 1 }],
+      logs: [],
+    });
+    const after = verdictFingerprint(seedNodes, seedEdges, {
+      sources: [{ id: "src-2", share_scope: "private", version: 1 }],
+      logs: [],
+    });
+    expect(after).not.toBe(before);
   });
 });
