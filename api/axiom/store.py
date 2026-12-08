@@ -674,6 +674,11 @@ def _run_fingerprint(
     baseline_graph: str,
     candidate_branch_id: str,
     candidate_graph: str,
+    *,
+    metric: str | None = None,
+    contract: dict | None = None,
+    evidence_manifest: list | None = None,
+    case_set: list | None = None,
 ) -> str:
     """A deterministic digest of exactly what was compared.
 
@@ -686,13 +691,26 @@ def _run_fingerprint(
     """
     # Revisions identify *which* save was compared; the fingerprint is about the
     # semantic input, so a re-save or a dragged card does not fork the identity.
+    # The contract, the evidence behind it and the case set are inputs to the
+    # conclusion, not commentary: a different metric or a contradicting evidence
+    # manifest was producing an identical fingerprint, so two runs that could
+    # reach different verdicts looked like the same comparison. Handbook 4:
+    # "Fingerprint ... scope, authority and engine version", and section 9 asks a
+    # published decision to reference a frozen run.
+    def canon(value) -> str:
+        return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
     parts = [
         POLICY_VERSION,
         engine_version,
+        metric or "",
         baseline_branch_id,
         _canonical_graph(baseline_graph),
         candidate_branch_id,
         _canonical_graph(candidate_graph),
+        canon(contract) if contract is not None else "",
+        canon(evidence_manifest) if evidence_manifest is not None else "",
+        canon(case_set) if case_set is not None else "",
     ]
     return hashlib.sha256("\x1e".join(parts).encode("utf-8")).hexdigest()
 
@@ -751,6 +769,10 @@ def create_decision_run(
             baseline_graph,
             candidate_branch_id,
             candidate_graph,
+            metric=metric,
+            contract=contract,
+            evidence_manifest=evidence_manifest,
+            case_set=case_set,
         )
         connection.execute(
             """INSERT INTO decision_runs(id,blueprint_id,baseline_branch_id,baseline_rev,

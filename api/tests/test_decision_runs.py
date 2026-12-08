@@ -179,3 +179,34 @@ def test_a_card_move_does_not_change_the_semantic_fingerprint(tmp_path):
     assert second["input_fingerprint"] == first["input_fingerprint"]
     # The snapshot still records where the card was, so the run is reproducible.
     assert first["candidate_snapshot"]["nodes"][0]["position"] == {"x": 0, "y": 0}
+
+
+def test_the_fingerprint_covers_contract_evidence_and_cases(tmp_path):
+    """Handbook 4: "Fingerprint the normalized values, units, gate identities,
+    scope, authority and engine version." Two runs whose contract, evidence
+    manifest or case set differ can reach different verdicts, so they are not the
+    same comparison and must not share a fingerprint."""
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+
+    def freeze(**overrides):
+        payload = dict(
+            baseline_branch_id=baseline_id,
+            baseline_rev=0,
+            candidate_branch_id=child_id,
+            candidate_rev=0,
+            metric="weekly_contribution_delta",
+            engine_version="serial-week/1",
+            output={"verdict": "check_first"},
+            contract={"owner": "Shop owner", "stop": "late delivery"},
+            evidence_manifest=["src-1"],
+            case_set=[6, 8, 10],
+        )
+        payload.update(overrides)
+        return store.create_decision_run(database, blueprint_id, **payload)
+
+    base = freeze()
+    assert freeze()["input_fingerprint"] == base["input_fingerprint"]
+    assert freeze(contract={"owner": "AP lead", "stop": "late delivery"})["input_fingerprint"] != base["input_fingerprint"]
+    assert freeze(evidence_manifest=["src-2"])["input_fingerprint"] != base["input_fingerprint"]
+    assert freeze(case_set=[6, 8, 12])["input_fingerprint"] != base["input_fingerprint"]
+    assert freeze(metric="throughput")["input_fingerprint"] != base["input_fingerprint"]
