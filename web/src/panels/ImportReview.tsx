@@ -292,6 +292,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
             {columnSelect("import-activity", "Activity", "activity")}
             {/* Handbook 4 line 191: an item's order, an offer's application. */}
             {columnSelect("import-parent", "Parent object (optional)", "parent_key")}
+            {/* Handbook 4: the actor a row names; an empty cell stays empty. */}
+            {columnSelect("import-role", "Actor / role (optional)", "role")}
             {columnSelect("import-timestamp", "Timestamp", "timestamp")}
             <div className="two-up">
               <label className="mini-field" htmlFor="import-time-format">

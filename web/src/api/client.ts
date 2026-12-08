@@ -93,6 +93,8 @@ export type ImportMapping = {
   activity?: string | null;
   /** Handbook 4 line 191: the parent object a case belongs to. */
   parent_key?: string | null;
+  /** Handbook 4: the actor a row names; an empty cell stays empty. */
+  role?: string | null;
   timestamp?: string | null;
   time_format?: string | null;
   time_zone?: string | null;
