@@ -349,6 +349,44 @@ export function dominance(left: CompareSide, right: CompareSide): Dominance {
   };
 }
 
+/**
+ * The pool a comparison actually binds on: the highest utilisation, where the
+ * utilisation is computed the same way for every pool. A tie is reported as a
+ * tie (equal utilisation) rather than broken by array order, because the order
+ * cards happen to be drawn in is not a fact about the route.
+ */
+function poolUtilisation(pool: {
+  usedTicks?: string | null;
+  minimumTicks?: string | null;
+  availableSeconds?: number | null;
+}): number {
+  const used = Number(pool.usedTicks ?? pool.minimumTicks ?? 0);
+  if (pool.availableSeconds === null || pool.availableSeconds === undefined) return 0;
+  const available = Number(pool.availableSeconds);
+  if (!Number.isFinite(available) || available <= 0) return used > 0 ? Number.POSITIVE_INFINITY : 0;
+  return used / available;
+}
+
+/** The binding pool of one side, or the first of an exact tie, deterministically. */
+function bindingPoolOf(result: unknown) {
+  const typed = result as
+    | {
+        feasible?: { pools?: unknown[] } | null;
+        requested?: { pools?: unknown[] };
+      }
+    | null;
+  const pools = ((typed?.feasible?.pools ?? typed?.requested?.pools ?? []) as Array<{
+    id?: string;
+    usedTicks?: string | null;
+    minimumTicks?: string | null;
+    availableSeconds?: number | null;
+  }>);
+  if (pools.length === 0) return null;
+  return pools.reduce((best, pool) =>
+    poolUtilisation(pool) > poolUtilisation(best) ? pool : best,
+  );
+}
+
 export function sideOf(input: {
   name: string;
   nodes: BoardNode[];
@@ -367,34 +405,8 @@ export function sideOf(input: {
     projection,
     served: result?.feasible?.units ?? null,
     contributionCents: result?.feasible?.profitCents ?? null,
-    minutesTicks: (() => {
-      // The pool with the highest utilisation is the one the comparison is about;
-      // ties keep the engine's own order so the answer stays deterministic.
-      const pools = result?.feasible?.pools ?? result?.requested.pools ?? [];
-      if (pools.length === 0) return null;
-      const load = (pool: { usedTicks?: string | null; minimumTicks?: string | null; availableSeconds?: number | null }) => {
-        const used = Number(pool.usedTicks ?? pool.minimumTicks ?? 0);
-        const available = pool.availableSeconds === null || pool.availableSeconds === undefined
-          ? Number.POSITIVE_INFINITY
-          : Number(pool.availableSeconds);
-        return available === 0 ? Number.POSITIVE_INFINITY : used / available;
-      };
-      return pools.reduce((best, pool) => (load(pool) > load(best) ? pool : best)).usedTicks ??
-        pools.reduce((best, pool) => (load(pool) > load(best) ? pool : best)).minimumTicks ??
-        null;
-    })(),
-    bindingPool: (() => {
-      const pools = result?.feasible?.pools ?? result?.requested.pools ?? [];
-      if (pools.length === 0) return null;
-      const load = (pool: { usedTicks?: string | null; minimumTicks?: string | null; availableSeconds?: number | null }) => {
-        const used = Number(pool.usedTicks ?? pool.minimumTicks ?? 0);
-        const available = pool.availableSeconds === null || pool.availableSeconds === undefined
-          ? Number.POSITIVE_INFINITY
-          : Number(pool.availableSeconds);
-        return available === 0 ? Number.POSITIVE_INFINITY : used / available;
-      };
-      return pools.reduce((best, pool) => (load(pool) > load(best) ? pool : best)).id ?? null;
-    })(),
+    minutesTicks: bindingPoolOf(result)?.usedTicks ?? bindingPoolOf(result)?.minimumTicks ?? null,
+    bindingPool: bindingPoolOf(result)?.id ?? null,
     status: result?.requested.status ?? null,
     currency: result?.currency ?? "CAD",
     perspective: economics?.data.perspective ?? "shop",

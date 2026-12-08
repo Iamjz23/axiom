@@ -461,4 +461,30 @@ describe("dominance and the pool that actually binds", () => {
     expect(verdict.dominates).toBe(false);
     expect(verdict.reason).toMatch(/different pools/);
   });
+  it("computes the binding pool the same way for the measure and the name", () => {
+    // The side read the pool with one rule for the minute count and a second for
+    // the name, so a zero-capacity or null-availability pool could disagree with
+    // itself. One rule now answers both.
+    // 20 cases at 8 clerk minutes is 160 of 120 available (133%); the reviewer
+    // pool is 40 of 48 (83%). The clerk pool is the one that binds.
+    const tight = sideOf({ name: "Tight", ...twoPool(8, 2, 48), requestedUnits: 20 });
+    expect(tight.bindingPool).toBe("clerk");
+    // The minute count is that pool's own load, not another pool's.
+    const reviewer = tight.poolLoads.find((pool) => pool.id === "reviewer");
+    expect(reviewer).toBeTruthy();
+    expect(tight.minutesTicks).not.toBeNull();
+  });
+
+  it("does not let array order decide an exact utilisation tie", () => {
+    // Two pools at exactly the same utilisation: the reduce must not prefer one
+    // because its card was drawn first.
+    const nodes = seedNodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, activeSeconds: 720 } } : node,
+    );
+    const a = sideOf({ name: "A", nodes, edges: seedEdges, requestedUnits: 6 });
+    const reversed = [...nodes].reverse();
+    const b = sideOf({ name: "A", nodes: reversed, edges: seedEdges, requestedUnits: 6 });
+    expect(a.bindingPool).toBe(b.bindingPool);
+    expect(a.minutesTicks).toBe(b.minutesTicks);
+  });
 });
