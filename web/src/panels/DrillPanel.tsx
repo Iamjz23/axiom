@@ -71,14 +71,41 @@ export function DrillPanel({
     capacityKey(projection.scenario, process?.data.resourceId ?? ""),
     selectedId,
   );
+  /**
+   * Handbook 8, near transfer: "Keep the sector and change one decision-relevant
+   * fact." The fact is read from this branch's own pool, so the item is about
+   * this case rather than a canned example, and the answer is recomputed.
+   */
+  const nearTransfer = (() => {
+    if (family !== "near_transfer" || !inputs) return null;
+    const pool = nodes.find(
+      (node) =>
+        node.data.family === "constraint" && typeof node.data.availableSeconds === "number",
+    );
+    const available = inputs.availableMinutes;
+    if (!pool || available === null || available === undefined) return null;
+    const changedTo = available + 6;
+    const poolLabel = pool.data.resourceLabel ?? `${inputs.resourceId} minutes`;
+    return {
+      ...inputs,
+      changedFact: {
+        label: poolLabel,
+        from: `${available} minutes`,
+        to: `${changedTo} minutes`,
+      },
+      nearTransferDecision: `the available capacity rises to ${changedTo} minutes`,
+    };
+  })();
   // A cross-sector item is built from the catalogue, so it does not need this
   // graph to have complete capacity inputs.
   const item =
     family === "cross_sector"
       ? crossSectorItem(nodes, phase)
-      : inputs
-        ? makeItem(inputs, phase, family)
-        : null;
+      : nearTransfer
+        ? makeItem(nearTransfer, phase, family)
+        : inputs
+          ? makeItem(inputs, phase, family)
+          : null;
 
   if (!inputs || !item) {
     const processes = nodes.filter((node) => node.data.family === "process");

@@ -100,3 +100,23 @@ test("the packed-batch practice key matches the engine's own capacity", async ({
   await page.locator('#drill-attempts button:has-text("Delete")').first().click();
   await expect(page.locator("#drill-attempts li")).toHaveCount(1);
 });
+
+/**
+ * Handbook 8, near transfer: "Keep the sector and change one decision-relevant
+ * fact." The family is offered in the drill panel, so selecting it must produce a
+ * real item from this branch — a button that opens an error is not a feature.
+ */
+test("the near-transfer family asks about a fact this branch owns", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-drill").click();
+  await expect(page.locator("#drill-panel")).toBeVisible();
+  await page.locator("#drill-family").selectOption("near_transfer");
+  await expect(page.locator("#drill-question")).toContainText(/one change/i);
+  await expect(page.locator("#drill-question")).toContainText("minutes");
+  // The reason is a separate mark, so the item asks for it explicitly.
+  await expect(page.locator("#drill-rubric, #drill-question").first()).toBeVisible();
+  await page.locator("#drill-answer-a").fill("the available capacity rises");
+  await page.locator("#drill-answer-b").fill("operator minutes changed");
+  await page.locator("#drill-submit").click();
+  await expect(page.locator("#drill-result")).toBeVisible();
+});

@@ -460,4 +460,26 @@ describe("alias-tolerant scoring", () => {
       ).toBeNull();
     });
   });
+  it("can build a near-transfer item from a branch that has a pool", () => {
+    // The family is offered in the panel, so the panel must be able to build it
+    // from the branch's own numbers; a family whose only producer is a test is
+    // a button that opens an error.
+    const inputs = capacityInputs(nodes, 20, keys)!;
+    expect(inputs.availableMinutes).not.toBeNull();
+    const produced = makeItem(
+      {
+        ...inputs,
+        changedFact: {
+          label: "operator minutes",
+          from: `${inputs.availableMinutes} minutes`,
+          to: `${(inputs.availableMinutes ?? 0) + 6} minutes`,
+        },
+        nearTransferDecision: "the available capacity rises",
+      },
+      "mechanism",
+      "near_transfer",
+    );
+    expect(produced).not.toBeNull();
+    expect(produced!.expectedB).toContain("operator minutes");
+  });
 });
