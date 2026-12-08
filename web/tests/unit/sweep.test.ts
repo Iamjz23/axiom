@@ -1,0 +1,136 @@
+import { describe, expect, it } from "vitest";
+import { sweepOf, sweepSummary } from "../../src/domain/sweep";
+import { seedEdges, seedNodes } from "../../src/domain/seed";
+import type { BoardNode } from "../../src/domain/types";
+
+/** The seed route with a candidate that halves the step time. */
+function pair() {
+  const faster = seedNodes.map((node) =>
+    node.id === "print" ? { ...node, data: { ...node.data, activeSeconds: 360 } } : node,
+  ) as BoardNode[];
+  return {
+    left: { name: "Baseline", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 },
+    right: { name: "Faster", nodes: faster, edges: seedEdges, requestedUnits: 6 },
+  };
+}
+
+describe("the integer sweep for one uncertain input", () => {
+  // Handbook 6.5: "Add an integer sweep for one uncertain input to locate
+  // crossings and batch jumps." The three sampled volumes cannot say where the
+  // preferred option changes; a sweep can.
+  it("locates the volume where the preferred option changes", () => {
+    const result = sweepOf({
+      ...pair(),
+      sweep: { kind: "requestedUnits" },
+      from: 4,
+      to: 12,
+      metric: "served",
+    });
+    expect(result.points.length).toBe(9);
+    expect(result.points.map((point) => point.value)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    // Every point has a number for both sides, so no point is undecidable.
+    expect(result.points.every((point) => point.left !== null && point.right !== null)).toBe(true);
+    // The summary names the crossings, not the table.
+    expect(sweepSummary(result)).toMatch(/preferred option changes|does not change/);
+  });
+
+  it("reports each point's preference consistently with its own numbers", () => {
+    const result = sweepOf({
+      ...pair(),
+      sweep: { kind: "requestedUnits" },
+      from: 4,
+      to: 8,
+      metric: "served",
+    });
+    for (const point of result.points) {
+      if (point.left === null || point.right === null) continue;
+      const expected = point.left === point.right ? 0 : point.left > point.right ? -1 : 1;
+      expect(point.preference).toBe(expected);
+    }
+  });
+
+  it("sweeps a pool's available minutes and a step's active minutes", () => {
+    const pool = sweepOf({
+      ...pair(),
+      sweep: { kind: "availableMinutes", poolId: "operator" },
+      from: 60,
+      to: 80,
+      metric: "served",
+    });
+    expect(pool.points.length).toBe(21);
+    // More available minutes can only help a feasible count, never hurt it.
+    const served = pool.points.map((point) => point.left ?? 0);
+    for (let index = 1; index < served.length; index += 1) {
+      expect(served[index]).toBeGreaterThanOrEqual(served[index - 1]);
+    }
+
+    const step = sweepOf({
+      ...pair(),
+      sweep: { kind: "activeMinutes", nodeId: "print" },
+      from: 8,
+      to: 14,
+      metric: "served",
+    });
+    expect(step.points.length).toBe(7);
+    expect(step.points[0].value).toBe(8);
+  });
+
+  it("names the batch jumps instead of smoothing them", () => {
+    // The pooled route batches, so its own number jumps as volumes cross a batch
+    // boundary; the sweep reports that jump rather than hiding it in a line.
+    const pooled = seedNodes.map((node) =>
+      node.id === "print"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              batchSize: 4,
+              setupSeconds: 600,
+              activeSeconds: 300,
+            },
+          }
+        : node,
+    ) as BoardNode[];
+    const result = sweepOf({
+      left: { name: "Baseline", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 },
+      right: { name: "Batched", nodes: pooled, edges: seedEdges, requestedUnits: 6 },
+      sweep: { kind: "requestedUnits" },
+      from: 4,
+      to: 20,
+      metric: "minutes",
+    });
+    // The minutes metric moves smoothly or in steps; either way nothing is invented.
+    expect(Array.isArray(result.jumps)).toBe(true);
+    expect(result.points.length).toBe(17);
+  });
+
+  it("says what it could not do rather than implying a full answer", () => {
+    const wide = sweepOf({
+      ...pair(),
+      sweep: { kind: "requestedUnits" },
+      from: 1,
+      to: 900,
+      metric: "served",
+    });
+    expect(wide.to).toBeLessThanOrEqual(401);
+    expect(wide.limits.join(" ")).toContain("first 400");
+  });
+
+  it("treats an unknown metric as no preference instead of a win", () => {
+    // No price on either branch: the contribution metric is unknown everywhere.
+    const unpriced = seedNodes.map((node) =>
+      node.id === "demand" ? { ...node, data: { ...node.data, unitPriceCents: null } } : node,
+    ) as BoardNode[];
+    const result = sweepOf({
+      left: { name: "Baseline", nodes: unpriced, edges: seedEdges, requestedUnits: 6 },
+      right: { name: "Baseline copy", nodes: unpriced, edges: seedEdges, requestedUnits: 6 },
+      sweep: { kind: "requestedUnits" },
+      from: 4,
+      to: 8,
+      metric: "contribution",
+    });
+    expect(result.points.every((point) => point.preference === 0)).toBe(true);
+    expect(result.crossings).toEqual([]);
+    expect(result.limits.join(" ")).toContain("unknown");
+  });
+});

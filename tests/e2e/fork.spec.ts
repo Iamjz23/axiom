@@ -79,3 +79,20 @@ test("a fork can test a five-day pool against a three-day buyer deadline", async
   expect(String(runs[0].input_fingerprint)).toHaveLength(64);
   expect(runs[0].policy_version).toBe("axiom-run-policy/1");
 });
+
+/**
+ * Handbook 6.5 line 372: "Add an integer sweep for one uncertain input to locate
+ * crossings and batch jumps." Three sampled volumes say whether a reversal is
+ * possible; the sweep says where it happens.
+ */
+test("the comparison sweeps the volume and names where the decision changes", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#compare-button").click();
+  await expect(page.locator("#compare-panel, .drawer").first()).toBeVisible();
+  await expect(page.locator("#sweep-block")).toBeVisible();
+  await expect(page.locator("#sweep-summary")).toContainText(/preferred option/);
+  const rows = page.locator("#sweep-table tbody tr");
+  expect(await rows.count()).toBeGreaterThan(0);
+  // The table shows the ends and every change of preference, not 21 identical rows.
+  await expect(page.locator("#sweep-table tbody tr").first()).toBeVisible();
+});

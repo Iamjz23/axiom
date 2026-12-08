@@ -8,6 +8,7 @@ import {
   sideOf,
   type CompareSide,
 } from "../domain/compare";
+import { sweepOf, sweepSummary } from "../domain/sweep";
 import { fromGraphPayload } from "../domain/snapshot";
 import { useBlueprint } from "../state/blueprint";
 
@@ -267,6 +268,88 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                 {freezeError}
               </p>
             )}
+
+            {(() => {
+              // Handbook 6.5 line 372: an integer sweep for one uncertain input,
+              // to locate crossings and batch jumps. Three samples say whether a
+              // reversal is possible; a sweep says where it happens.
+              const sweep = sweepOf({
+                left: {
+                  name: left.name,
+                  nodes: left.nodes,
+                  edges: left.edges,
+                  requestedUnits,
+                },
+                right: {
+                  name: current.name,
+                  nodes: current.nodes,
+                  edges: current.edges,
+                  requestedUnits,
+                },
+                sweep: { kind: "requestedUnits" },
+                from: Math.max(0, requestedUnits - 10),
+                to: requestedUnits + 10,
+                metric: "served",
+              });
+              return (
+                <section id="sweep-block">
+                  <h3>Where the decision changes</h3>
+                  <p className="small" id="sweep-summary">
+                    {sweepSummary(sweep)}
+                  </p>
+                  {sweep.jumps.length > 0 && (
+                    <p className="small muted" id="sweep-jumps">
+                      Steps:{" "}
+                      {sweep.jumps
+                        .slice(0, 4)
+                        .map(
+                          (jump) =>
+                            `${jump.side} jumps at ${jump.value} (${jump.from} to ${jump.to})`,
+                        )
+                        .join("; ")}
+                    </p>
+                  )}
+                  {sweep.limits.map((limit) => (
+                    <p key={limit} className="small muted">
+                      {limit}
+                    </p>
+                  ))}
+                  <table className="compare-table" id="sweep-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Requested</th>
+                        <th scope="col">{left.name}</th>
+                        <th scope="col">{current.name}</th>
+                        <th scope="col">Prefers</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {sweep.points
+                        .filter(
+                          (point, index, all) =>
+                            index === 0 ||
+                            index === all.length - 1 ||
+                            point.preference !== all[index - 1].preference,
+                        )
+                        .map((point) => (
+                          <tr key={point.value} data-at={point.value}>
+                            <th scope="row">{point.value}</th>
+                            <td>{point.left ?? "unknown"}</td>
+                            <td>{point.right ?? "unknown"}</td>
+                            <td>
+                              {point.preference === 0
+                                ? "undetermined"
+                                : point.preference === -1
+                                  ? left.name
+                                  : current.name}
+                            </td>
+                          </tr>
+                        ))}
+                    </tbody>
+                  </table>
+                </section>
+              );
+            })()}
 
             <h3>Sensitivity</h3>
             <table className="compare-table" id="sensitivity-table">
