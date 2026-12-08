@@ -23,7 +23,7 @@ def test_health_reports_schema_and_engine_and_creates_the_database(tmp_path: Pat
     assert body == {
         "ok": True,
         "version": __version__,
-        "schema_version": 11,
+        "schema_version": 12,
         "engine_version": "serial-week/1",
         "mode": "fixture",
         "provider": "fixture",

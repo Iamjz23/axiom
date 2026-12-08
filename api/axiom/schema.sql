@@ -303,8 +303,10 @@ CREATE TABLE claim_dependencies (
 
 CREATE INDEX claim_dependencies_by_child ON claim_dependencies(blueprint_id, child_kind, child_id);
 CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, parent_id);
+-- Scoped by blueprint: two projects may each attach their own cards, and a
+-- project-owned link must never collide across projects (handbook 4, line 191).
 CREATE UNIQUE INDEX claim_dependencies_unique
-  ON claim_dependencies(child_kind, child_id, child_path, parent_kind, parent_id);
+  ON claim_dependencies(blueprint_id, child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 11;
+PRAGMA user_version = 12;
 COMMIT;

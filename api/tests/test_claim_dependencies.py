@@ -232,3 +232,49 @@ def test_a_parent_that_disappears_blocks_rather_than_unblocks(tmp_path):
         connection.execute("DELETE FROM sources WHERE id=?", (source_id,))
     blocked = store.outward_blockers(database, blueprint_id)["blocked"]
     assert "field:release" in blocked
+
+def test_two_projects_can_attach_their_own_links(tmp_path):
+    """Handbook 4 line 191: "Use composite foreign keys or equivalent scoped
+    checks for every project-owned link." The unique index omitted blueprint_id,
+    so two projects that each attached their own "release" card to their own
+    "demand" card collided - every project uses the same internal ids."""
+    database, first, _, _ = make_db(tmp_path)
+    second_created = store.create_blueprint(
+        database,
+        title="Second project",
+        mode="business",
+        graph=GraphIn(
+            nodes=[
+                {
+                    "id": "release",
+                    "type": "card",
+                    "position": {"x": 0, "y": 0},
+                    "data": {
+                        "family": "process",
+                        "title": "Release the exception",
+                        "activeSeconds": None,
+                        "batchSize": 1,
+                        "resourceId": "reviewer",
+                    },
+                }
+            ],
+            edges=[],
+        ),
+    )
+    second = second_created["blueprint"]["id"]
+
+    payload = {
+        "child_kind": "field",
+        "child_id": "release",
+        "child_path": "activeSeconds",
+        "parent_kind": "field",
+        "parent_id": "demand",
+        "permission": "private",
+    }
+    first_dependency = store.add_claim_dependency(database, first, payload)
+    # The identical (child, parent) pair in another project is a different link.
+    second_dependency = store.add_claim_dependency(database, second, payload)
+    assert first_dependency["blueprint_id"] == first
+    assert second_dependency["blueprint_id"] == second
+    assert store.list_claim_dependencies(database, first)["total"] == 1
+    assert store.list_claim_dependencies(database, second)["total"] == 1
