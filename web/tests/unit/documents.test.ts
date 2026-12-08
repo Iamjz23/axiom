@@ -327,4 +327,43 @@ describe("the disposition memo", () => {
     // With nothing unresolved and nothing missing, the memo says so plainly.
     expect(body).toContain("Every case names its receipt, amount, verifier");
   });
+  // Handbook 5 step 8: "a source quote already marked shareable does not
+  // authorize the other columns from its spreadsheet row." A register row is
+  // exactly that other column: the modeled figures can be withheld while the
+  // memo still prints CAD 840 of invoice value and the verifier's name.
+  it("withholds the register's amounts when the branch has restricted evidence", () => {
+    const nodes = seedNodes.map((node) =>
+      node.id === "score"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              title: "Exceptions released",
+              currency: "CAD" as const,
+              exceptionRegister: [row({})] as never,
+            },
+          }
+        : node,
+    );
+    const facts = factsFrom({
+      title: "Invoice exceptions — one week",
+      route: "individual",
+      requestedUnits: 6,
+      nodes,
+      projection: projectGraph(nodes, seedEdges, 6),
+      feeCents: null,
+      date: "2026-12-07",
+      // One private observation exists for the blueprint, with no field-level
+      // lineage yet. Handbook 2 (P1): "Until lineage is complete, withhold every
+      // potentially dependent field when restricted evidence exists."
+      permissions: permissionsFor(nodes, { privateLogs: 1 }),
+    });
+    expect(facts.withheld).toContain("contribution");
+    const body = buildDocument("disposition", facts)
+      .sections.map((section) => section.body)
+      .join("\n");
+    expect(body).not.toContain("CAD 420");
+    expect(body).not.toContain("CAD 840");
+    expect(body).toContain("withheld");
+  });
 });

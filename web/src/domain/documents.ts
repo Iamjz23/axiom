@@ -379,13 +379,22 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
     const register = facts.register;
     const money = (minor: number, currency: string) =>
       formatMoney(minor, currency === "USD" ? "USD" : "CAD");
+    // Handbook 5 step 8: a shareable quote does not authorize the other columns
+    // of its row. The register is one of those columns — invoice value, the
+    // verifier and the receipt reference — so a restricted branch that hides
+    // the modeled figures must hide these too. The case keys stay, because the
+    // memo is about which case was decided, not how much it was worth.
+    const amountText = (minor: number | null, currency: string) =>
+      numbersHidden ? "amount withheld" : minor === null ? "amount unrecorded" : money(minor, currency);
     const totalsText =
       register && register.totals.length > 0
-        ? register.totals.map((entry) => money(entry.amountMinor, entry.currency)).join(" · ")
+        ? numbersHidden
+          ? "withheld with the rest of the restricted record"
+          : register.totals.map((entry) => money(entry.amountMinor, entry.currency)).join(" · ")
         : "no amount is recorded";
     const rowText = (row: NonNullable<RegisterSummary["ordinary"]>) =>
       `${row.caseKey} · ${row.path} path · receipt ${row.receiptReference || "unrecorded"} · ` +
-      `${row.amountMinor === null ? "amount unrecorded" : money(row.amountMinor, row.currency)} · ` +
+      `${amountText(row.amountMinor, row.currency)} · ` +
       `verified by ${row.verifier || "nobody named"} on ${row.decidedAt || "an unrecorded date"} · ` +
       `${row.outcome}${row.duplicateCandidate ? " (duplicate candidate)" : ""}`;
     title = `Disposition memo — ${facts.title}`;
