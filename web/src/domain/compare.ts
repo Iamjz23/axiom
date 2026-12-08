@@ -668,6 +668,45 @@ export type { Projection };
  * evaluation itself) and the pilot offer — so a recomputation cannot invalidate
  * its own result, while a real edit to a time, price, gate or owner still does.
  */
+/**
+ * The permission state the comparison was computed under.
+ *
+ * Handbook 9 item 5: "A revised price or permission invalidates the relevant
+ * conclusion." Permission lives on sources and field logs rather than inside the
+ * graph, so the graph digest alone stayed identical when a scope was withdrawn
+ * and a Ready verdict kept standing on evidence it could no longer share.
+ */
+export function permissionFingerprint(input: {
+  sources?: Array<{ id: string; share_scope?: string | null; version?: number | null }>;
+  logs?: Array<{ id: string; share_scope?: string | null }>;
+  privateSources?: number;
+  privateLogs?: number;
+}): string {
+  const parts = [
+    ...(input.sources ?? []).map(
+      (source) => `s:${source.id}:${source.share_scope ?? "private"}:${source.version ?? 0}`,
+    ),
+    ...(input.logs ?? []).map((log) => `l:${log.id}:${log.share_scope ?? "private"}`),
+    `ps:${input.privateSources ?? 0}`,
+    `pl:${input.privateLogs ?? 0}`,
+  ].sort();
+  const text = parts.join("|");
+  let hash = 0;
+  for (let index = 0; index < text.length; index += 1) {
+    hash = (hash * 31 + text.charCodeAt(index)) | 0;
+  }
+  return (hash >>> 0).toString(36);
+}
+
+/** The digest a stored verdict is bound to: comparison inputs and permissions. */
+export function verdictFingerprint(
+  nodes: BoardNode[],
+  edges: BoardEdge[],
+  permissions: Parameters<typeof permissionFingerprint>[0] = {},
+): string {
+  return `${comparisonInputsFingerprint(nodes, edges)}.${permissionFingerprint(permissions)}`;
+}
+
 export function comparisonInputsFingerprint(nodes: BoardNode[], edges: BoardEdge[]): string {
   const payload = toGraphPayload(nodes, edges) as unknown as {
     nodes?: Array<{ data?: Record<string, unknown> }>;

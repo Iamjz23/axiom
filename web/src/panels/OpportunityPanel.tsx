@@ -6,7 +6,7 @@ import {
   evaluateCandidate,
   type CandidateEvaluation,
 } from "../domain/evaluateCandidate";
-import { comparisonInputsFingerprint } from "../domain/compare";
+import { verdictFingerprint } from "../domain/compare";
 import { bindingPoolId, projectGraph } from "../domain/project";
 import { fromGraphPayload } from "../domain/snapshot";
 import type { BoardEdge, BoardNode, Candidate, ScenarioCard } from "../domain/types";
@@ -52,6 +52,10 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   const currentBranchId = useBlueprint((state) => state.branchId);
   const currentRev = useBlueprint((state) => state.rev);
   const pack = useBlueprint((state) => state.pack);
+  // The sharing state is part of what a verdict rests on (handbook 9 item 5).
+  const sources = useBlueprint((state) => state.sources);
+  const logs = useBlueprint((state) => state.logs);
+  const privateLogCount = useBlueprint((state) => state.privateLogCount);
 
   const economics = nodes.find((node) => node.data.family === "economics");
   const candidates = economics?.data.candidates ?? [];
@@ -130,7 +134,12 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
     // revision, so a verdict cannot invalidate itself on write.
     if (isCurrent) {
       if (record.fingerprint) {
-        if (record.fingerprint !== comparisonInputsFingerprint(nodes, edges)) return true;
+        const current = verdictFingerprint(nodes, edges, {
+          sources,
+          logs,
+          privateLogs: privateLogCount,
+        });
+        if (record.fingerprint !== current) return true;
       } else if (record.candidateRev != null && record.candidateRev !== currentRev) {
         return true;
       }
@@ -243,7 +252,13 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
         : candidate.conditionId
           ? [candidate.conditionId]
           : [];
-      const fingerprint = comparisonInputsFingerprint(candGraph.nodes, candGraph.edges);
+      // Handbook 9 item 5: a permission change invalidates the conclusion, so the
+      // digest a verdict is bound to covers the sharing state as well as the graph.
+      const fingerprint = verdictFingerprint(candGraph.nodes, candGraph.edges, {
+        sources: state.sources,
+        logs: state.logs,
+        privateLogs: state.privateLogCount,
+      });
       const evaluation = evaluateCandidate({
         contract: {
           metric: candidate.metric,

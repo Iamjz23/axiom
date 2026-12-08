@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { comparisonInputsFingerprint, stableStringify } from "../../src/domain/compare";
+import {
+  comparisonInputsFingerprint,
+  stableStringify,
+  verdictFingerprint,
+} from "../../src/domain/compare";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 import { fromGraphPayload, toGraphPayload } from "../../src/domain/snapshot";
 import type { BoardNode } from "../../src/domain/types";
@@ -56,5 +60,56 @@ describe("comparison input fingerprint", () => {
       seedEdges,
     );
     expect(edited).not.toBe(plain);
+  });
+});
+/**
+ * Handbook 9 item 5: "A revised price or permission invalidates the relevant
+ * conclusion." Permission lives on sources and observations, not inside the
+ * graph, so a graph-only digest let a Ready verdict survive the withdrawal of
+ * the evidence it rested on.
+ */
+describe("verdict fingerprint and permissions", () => {
+  it("changes when a source's scope is withdrawn", () => {
+    const before = verdictFingerprint(seedNodes, seedEdges, {
+      sources: [{ id: "src-1", share_scope: "shareable", version: 1 }],
+      logs: [],
+    });
+    const after = verdictFingerprint(seedNodes, seedEdges, {
+      sources: [{ id: "src-1", share_scope: "private", version: 1 }],
+      logs: [],
+    });
+    expect(after).not.toBe(before);
+  });
+
+  it("changes when an observation is withdrawn or a new version lands", () => {
+    const base = verdictFingerprint(seedNodes, seedEdges, {
+      sources: [{ id: "src-1", share_scope: "shareable", version: 1 }],
+      logs: [{ id: "log-1", share_scope: "shareable" }],
+    });
+    expect(
+      verdictFingerprint(seedNodes, seedEdges, {
+        sources: [{ id: "src-1", share_scope: "shareable", version: 2 }],
+        logs: [{ id: "log-1", share_scope: "shareable" }],
+      }),
+    ).not.toBe(base);
+    expect(
+      verdictFingerprint(seedNodes, seedEdges, {
+        sources: [{ id: "src-1", share_scope: "shareable", version: 1 }],
+        logs: [],
+      }),
+    ).not.toBe(base);
+  });
+
+  it("is stable for the same inputs and still tracks the graph", () => {
+    const same = { sources: [{ id: "src-1", share_scope: "private", version: 1 }], logs: [] };
+    expect(verdictFingerprint(seedNodes, seedEdges, same)).toBe(
+      verdictFingerprint(seedNodes, seedEdges, same),
+    );
+    const edited = seedNodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, activeSeconds: 900 } } : node,
+    ) as BoardNode[];
+    expect(verdictFingerprint(edited, seedEdges, same)).not.toBe(
+      verdictFingerprint(seedNodes, seedEdges, same),
+    );
   });
 });
