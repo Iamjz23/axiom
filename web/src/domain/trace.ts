@@ -205,6 +205,12 @@ export function traceOf(
     for (const unknown of step.unknowns) unverified.push(`${step.title}: ${unknown}`);
   }
   if (outcome && !outcome.fixedKnown) unverified.push("fixed weekly cost");
+  // Handbook 6.1 and 6.2 separate the clocks: occupied work is not elapsed time.
+  // Without a recorded interval the trace cannot answer "how long did the case
+  // take", and saying so is the honest answer rather than implying the minutes.
+  if (demand && numberOrNull(demand.data.elapsedDays) === null) {
+    unverified.push("elapsed days from request to release");
+  }
 
   // The last gate on the route that names a person is the accountable release.
   const namingGates = steps.flatMap((step) =>
