@@ -85,3 +85,72 @@ fails).
 - Hosted provider behaviour, real spend and a live smoke: no key, never exercised. The ledger reports reservations as charges and says so.
 - The real UCI workbook and the BPI archives: not in the workspace.
 - Human-gated items M9 and T20–T21, plus the field-usefulness and usability records above.
+
+---
+
+## 2026-12-08 — the corrections applied after the independent verification
+
+The review above was the input to a second round. Each item below is now closed
+with a regression through its normal entry point; where the review found the
+claim already false, the entry is corrected rather than removed.
+
+**§2 corrections**
+
+- **P1 units — now also covers a money rate.** `parseUnit` read "48 CAD/hour" as
+  an hour and returned 172800 occupied seconds. A rate is its own dimension and
+  every field refuses it. Regression: `fieldlog.test.ts` (five phrasings).
+- **P1 gate conflicts — the delivery window is no longer resolved by an approval.**
+  A recorded `delivery_window: pass` released work whose buyer deadline was never
+  stated; the same graph without the card said "unknown". The gate now stays
+  unknown with a `delivery_window_unrecorded` diagnostic. Regression:
+  `project.test.ts`.
+- **P1 restricted facts — the memo no longer prints the register.** The AP
+  disposition memo printed invoice values and verifier names while the same page
+  withheld its modeled figures. Register amounts now follow the same permission
+  decision. Regression: `documents.test.ts`.
+- **P1 hydrate retention — money, deadlines and gates are cleared.** A new
+  industry inherited the previous one's price, fixed cost and approvals. The
+  relabel now leaves them unresolved and reports which numbers a retained card
+  kept. Regression: `hydrate.test.ts`.
+- **P2 currency — the entry path no longer re-derives it.** `FieldLogDrawer`
+  repeated the economics-card lookup instead of calling `branchCurrency`.
+- **P2 shortlist — confidence is reported as its own axis** (see §9 item 5) and
+  the missing-input transfer key now names the field that changed.
+- **Qualification — latency** still samples the painted frame after the DOM
+  commit, so it remains a lower bound; recorded here, not fixed.
+
+**§4/§5 data contracts**
+
+- **`claim_dependencies` exists.** Schema 9, migration 009, store, three routes,
+  a v1-notebook preservation test, and outward blockers that name every fact a
+  private or unknown parent blocks.
+- **A claim's row can be reopened.** The import panel reopens a case: its rows,
+  their exact line text, the source title and version, and the ordering
+  certainty. This also exposed a real defect: case-event ids were hashed from the
+  row alone, so importing the same file into a second project silently dropped
+  every event. Ids are now per import.
+
+**§7/§8/§9**
+
+- **Every pack states when it stops.** `ScenarioPack.stopCondition` is required
+  and admission refuses a pack without one.
+- **The live trial names its controls.** Schema 10 adds approver, stopper, period,
+  exception handling and rollback; a live trial without them is refused.
+- **A practice case records what the learner saw.** `domain/practiceCase.ts`
+  carries the frozen branch, the one changed constraint, the visible and withheld
+  facts with reasons, and the key's authority. Schema 11 adds confidence and the
+  explanation, captured before the answer is revealed.
+- **Near transfer exists** as its own family: same sector, one changed fact, and
+  the second mark is earned only by naming that fact.
+- **The 4/5 rubric exists** and is kept separate from practice mastery: four of
+  five without the binding constraint is not a pass.
+- **The field protocol is runnable**: a panel walks the seven steps, refuses to
+  score an unfinished session, and keeps the commercial outcome on its own line.
+- **Confidence of the inputs is its own axis** beside the verdict, and a
+  permission change now invalidates a stored comparison.
+- **The whole session runs on the keyboard** at 1366×768 and 900 px.
+
+**Release record.** `receipt.mjs` decides its result from the gate's exit code and
+any recorded failure, writes no publishable receipt on a failed run, and records
+the dirty basis and credential state it used. Eight contract tests in
+`infra/ci/receipt.test.mjs` fail on the previous script.
