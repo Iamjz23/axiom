@@ -1115,7 +1115,6 @@ def preview_staged(db: Database, staging_id: str, mapping) -> dict:
 def commit_staged(db: Database, staging_id: str, mapping, preview_fingerprint: str) -> dict:
     """Commit the staged file: one source version, one receipt, one event per row."""
     from .imports import batches
-    from .imports.events import events_for
 
     with db.connection() as connection:
         row = connection.execute(
@@ -1126,30 +1125,11 @@ def commit_staged(db: Database, staging_id: str, mapping, preview_fingerprint: s
     if row["state"] == "cancelled":
         raise ApiProblem(409, "cancelled", "That staged import was cancelled.")
     text = read_staged_bytes(db, staging_id).decode("utf-8")
+    # commit_import writes the observed trace in its own transaction, so both
+    # the pasted and the streamed path produce the same rows.
     receipt = batches.commit_import(db, row["blueprint_id"], text, mapping, preview_fingerprint)
     if not receipt.get("replayed"):
-        events = events_for(text, mapping)
         with db.write() as connection:
-            for event in events:
-                connection.execute(
-                    """INSERT OR IGNORE INTO case_events(id,blueprint_id,import_id,case_key,
-                                                       event_identity,activity,recorded_at,lifecycle,
-                                                       role,row_locator,ordering)
-                       VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
-                    (
-                        f"evt_{event.event_identity}",
-                        row["blueprint_id"],
-                        receipt["id"],
-                        event.case_key,
-                        event.event_identity,
-                        event.activity,
-                        event.recorded_at,
-                        event.lifecycle,
-                        event.role,
-                        event.row_locator,
-                        event.ordering,
-                    ),
-                )
             connection.execute(
                 "UPDATE import_staging SET state='committed', updated_at=? WHERE id=?",
                 (_now(), staging_id),

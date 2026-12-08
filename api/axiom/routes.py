@@ -508,6 +508,13 @@ def commit_staged_import(
 def read_case_trace(blueprint_id: str, case_key: str, request: Request) -> dict:
     return store.trace_for_case(_db(request), blueprint_id, case_key)
 
+
+@router.get("/blueprints/{blueprint_id}/imports/{import_id}")
+def read_import(blueprint_id: str, import_id: str, request: Request) -> dict:
+    """Reopen one receipt with the file it came from (handbook 5 step 7: "a
+    reviewer can reopen a source or row behind a claim")."""
+    return batches.get_import_detail(_db(request), blueprint_id, import_id)
+
 @router.post("/blueprints/{blueprint_id}/claim-dependencies", status_code=201)
 def add_claim_dependency(blueprint_id: str, payload: ClaimDependencyIn, request: Request) -> dict:
     return store.add_claim_dependency(_db(request), blueprint_id, payload.model_dump())

@@ -82,3 +82,41 @@ test("a changed mapping needs its own preview before it can commit", async ({ pa
   await page.locator("#import-accept").click();
   await expect(page.locator("#import-receipt")).toContainText("Committed receipt");
 });
+
+/**
+ * Handbook 5 step 7: "Expose the four row locators, scope and missing cases ...
+ * A reviewer can reopen a source or row behind a claim." The stored trace is the
+ * proof, so the journey checks the actual line text, not just that a panel opened.
+ */
+test("a case row reopens the stored lines behind the claim", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-import").click();
+  await expect(page.locator("#import-panel")).toBeVisible();
+  await page.locator("#import-text").fill(CSV);
+  await page.locator("#import-currency").fill("GBP");
+  await page.locator("#import-case-key").selectOption("InvoiceNo");
+  await page.locator("#import-quantity").selectOption("Quantity");
+  await page.locator("#import-unit-price").selectOption("UnitPrice");
+  await page.locator("#import-timestamp").selectOption("InvoiceDate");
+  await page.locator("#import-time-format").fill("%Y-%m-%d %H:%M");
+  await page.locator("#import-preview").click();
+  await expect(page.locator("#import-summary")).toContainText("7 imported");
+
+  // Before a commit there are no stored events to reopen.
+  await expect(page.locator("#reopen-536365")).toBeDisabled();
+  await page.locator("#import-accept").click();
+  await expect(page.locator("#import-receipt")).toContainText("Committed receipt");
+
+  await page.locator("#reopen-536365").click();
+  const reopened = page.locator("#reopened-case");
+  await expect(reopened).toBeVisible();
+  await expect(reopened).toContainText("Case 536365");
+  await expect(reopened).toContainText("version 1");
+  // The exact rows, in the file's own words.
+  await expect(reopened).toContainText("line 2");
+  await expect(reopened).toContainText("536365,85123A,6,2026-12-06 09:15,2.55");
+  await expect(reopened).toContainText("line 8");
+  await expect(reopened).toContainText("536365,21730,6,2026-12-06 09:15,4.25");
+  await page.locator("#close-reopened").click();
+  await expect(reopened).toHaveCount(0);
+});

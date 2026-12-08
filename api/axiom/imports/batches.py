@@ -16,6 +16,7 @@ from uuid import uuid4
 
 from ..errors import ApiProblem
 from .csv_reader import CsvProblem, read_csv
+from .events import events_for
 from .mapping import Mapping, MappingProblem, preview as normalise
 
 
@@ -144,6 +145,32 @@ def commit_import(
                 cohort["currency"],
             ),
         )
+        # The observed trace is written in the same transaction as the receipt:
+        # handbook 5 step 7 needs the row locator behind a claim, and a commit
+        # that records a cohort but no events cannot answer it.
+        for event in events_for(text, mapping):
+            connection.execute(
+                """INSERT OR IGNORE INTO case_events(id,blueprint_id,import_id,case_key,
+                                                   event_identity,activity,recorded_at,lifecycle,
+                                                   role,row_locator,ordering)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    # Scoped to the import: two projects can import the same file,
+                    # and an id hashed from the row alone collided across them, so
+                    # INSERT OR IGNORE silently dropped the second project's trace.
+                    f"evt_{import_id}_{event.event_identity}",
+                    blueprint_id,
+                    import_id,
+                    event.case_key,
+                    event.event_identity,
+                    event.activity,
+                    event.recorded_at,
+                    event.lifecycle,
+                    event.role,
+                    event.row_locator,
+                    event.ordering,
+                ),
+            )
         row = connection.execute("SELECT * FROM imports WHERE id=?", (import_id,)).fetchone()
     return {
         **_receipt(row),
@@ -161,7 +188,46 @@ def list_imports(db, blueprint_id: str) -> dict:
     return {"items": [_receipt(row) for row in rows]}
 
 
-__all__ = ["preview_import", "commit_import", "list_imports", "digest_of"]
+def get_import_detail(db, blueprint_id: str, import_id: str) -> dict:
+    """One receipt beside the file it came from.
+
+    Handbook section 5 step 7: "Expose the four row locators, scope and missing
+    cases ... A reviewer can reopen a source or row behind a claim." The stored
+    source text is the same immutable version the import froze, so the rows a
+    case came from can be read again without a second copy of the file.
+    """
+    with db.connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM imports WHERE id=? AND blueprint_id=?", (import_id, blueprint_id)
+        ).fetchone()
+        if row is None:
+            raise ApiProblem(404, "not_found", "That import does not exist on this project.")
+        source = connection.execute(
+            "SELECT * FROM sources WHERE id=?", (row["source_id"],)
+        ).fetchone()
+    detail = _receipt(row)
+    detail["source"] = (
+        None
+        if source is None
+        else {
+            "id": source["id"],
+            "title": source["title"],
+            "share_scope": source["share_scope"],
+            "text": source["source_text"],
+            "captured_at": source["captured_at"],
+            "version": source["version"],
+        }
+    )
+    return detail
+
+
+__all__ = [
+    "preview_import",
+    "commit_import",
+    "list_imports",
+    "get_import_detail",
+    "digest_of",
+]
 
 
 def digest_of(text: str) -> str:

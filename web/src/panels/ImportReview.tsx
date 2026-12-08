@@ -41,6 +41,14 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
   const [mapping, setMapping] = useState<ImportMapping>(EMPTY);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
+  // Handbook 5 step 7: "A reviewer can reopen a source or row behind a claim."
+  const [reopened, setReopened] = useState<{
+    caseKey: string;
+    rows: Array<{ locator: string; activity: string; text: string }>;
+    sourceTitle: string;
+    sourceVersion: number | null;
+    ordering: string;
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -51,6 +59,49 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
     () => columnsOf(text || header, mapping.delimiter ?? ","),
     [text, header, mapping.delimiter],
   );
+
+  /**
+   * Read the stored events for one case and the exact lines they came from, so
+   * a reviewer can check the row behind a claim rather than trusting a count.
+   */
+  const reopenCase = async (caseKey: string) => {
+    if (!blueprintId) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const trace = await api.readImportTrace(blueprintId, caseKey);
+      const first = trace.events[0];
+      let lines: string[] = [];
+      let sourceTitle = "the imported file";
+      let sourceVersion: number | null = null;
+      if (first?.import_id) {
+        const detail = await api.readImportReceipt(blueprintId, first.import_id);
+        if (detail.source) {
+          lines = detail.source.text.split(/\r?\n/);
+          sourceTitle = detail.source.title;
+          sourceVersion = detail.source.version;
+        }
+      }
+      setReopened({
+        caseKey,
+        ordering: trace.ordering,
+        sourceTitle,
+        sourceVersion,
+        rows: trace.events.map((event) => {
+          const number = Number((event.row_locator.match(/(\d+)/) ?? [])[1] ?? 0);
+          return {
+            locator: event.row_locator,
+            activity: event.activity,
+            text: number > 0 ? (lines[number - 1] ?? "(the line is no longer in the file)") : "(no locator)",
+          };
+        }),
+      });
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The case could not be reopened.");
+    } finally {
+      setBusy(false);
+    }
+  };
 
   const patch = (next: Partial<ImportMapping>) => {
     setMapping((current) => ({ ...current, ...next }));
@@ -297,10 +348,46 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
                     <td>{row.lines}</td>
                     <td>{row.units}</td>
                     <td>{formatMoney(row.value_minor, preview.cohort.currency)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="button button--quiet"
+                        id={`reopen-${row.key}`}
+                        disabled={!receipt || busy}
+                        onClick={() => void reopenCase(row.key)}
+                      >
+                        Reopen rows
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
             </table>
+            {reopened && (
+              <section id="reopened-case" className="card" aria-label="Reopened case">
+                <h3>Case {reopened.caseKey}</h3>
+                <p className="small">
+                  Read from {reopened.sourceTitle}
+                  {reopened.sourceVersion !== null ? ` (version ${reopened.sourceVersion})` : ""}, the
+                  version this import froze. Ordering: {reopened.ordering}.
+                </p>
+                <ol className="log-list">
+                  {reopened.rows.map((row) => (
+                    <li key={`${reopened.caseKey}-${row.locator}-${row.activity}`}>
+                      <strong>{row.locator}</strong> · {row.activity} · <code>{row.text}</code>
+                    </li>
+                  ))}
+                </ol>
+                <button
+                  type="button"
+                  className="button button--quiet"
+                  id="close-reopened"
+                  onClick={() => setReopened(null)}
+                >
+                  Close
+                </button>
+              </section>
+            )}
             {preview.problems.length > 0 && (
               <ul id="import-problems" className="log-list">
                 {preview.problems.slice(0, 8).map((problem) => (

@@ -124,6 +124,37 @@ export type ImportPreview = {
   warnings: string[];
 };
 
+/** The observed trace for one imported case, as the server stored it. */
+export type ImportTrace = {
+  case_key: string;
+  events: Array<{
+    id: string;
+    import_id: string;
+    case_key: string;
+    event_identity: string;
+    activity: string;
+    recorded_at: string | null;
+    lifecycle: string;
+    role: string | null;
+    row_locator: string;
+    ordering: string;
+  }>;
+  ordering: string;
+  complete: boolean;
+};
+
+/** A stored receipt's file, for reopening the rows a claim came from. */
+export type ImportReceiptDetail = ImportReceipt & {
+  source: {
+    id: string;
+    title: string;
+    share_scope: string;
+    text: string;
+    captured_at: string;
+    version: number;
+  } | null;
+};
+
 export type ImportReceipt = {
   id: string;
   blueprint_id: string;
@@ -355,6 +386,16 @@ export const api = {
 
   listImports: (blueprintId: string) =>
     request<{ items: ImportReceipt[] }>(`/api/blueprints/${blueprintId}/imports`),
+
+  /** Reopen the file a receipt came from, with the source as it was stored. */
+  readImportReceipt: (blueprintId: string, importId: string) =>
+    request<ImportReceiptDetail>(`/api/blueprints/${blueprintId}/imports/${importId}`),
+
+  /** The observed trace for one case: activity, recorded time and row locator. */
+  readImportTrace: (blueprintId: string, caseKey: string) =>
+    request<ImportTrace>(
+      `/api/blueprints/${blueprintId}/imports/trace/${encodeURIComponent(caseKey)}`,
+    ),
 
   /** Stream a file to the service's bounded staging area; nothing is parsed yet. */
   stageImport: (blueprintId: string, body: Blob) =>
