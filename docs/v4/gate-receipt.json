@@ -1,6 +1,6 @@
 {
   "receipt_version": 2,
-  "generated_at": "2026-12-08T06:40:03.313Z",
+  "generated_at": "2026-12-08T06:44:42.611Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "reasons": [],
@@ -8,10 +8,10 @@
     "exit_code": 0,
     "log": "docs/v4/gate-latest.log"
   },
-  "elapsed_seconds": 165,
+  "elapsed_seconds": 177,
   "code": {
     "branch": "v3",
-    "commit": "94278962b1b38b1aed8ac6bbbacd07915ecd85dc",
+    "commit": "99577038e1692c1ff50d64f6df8f8a44c8be74bd",
     "dirty": false,
     "changed_files": 0,
     "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
@@ -41,8 +41,8 @@
     "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
   },
   "inputs": {
-    "digest_sha256": "67feb318cbe71c94ed957ed8c78529d51ec3ba4e9c681244935030317f254e5d",
-    "file_count": 208,
+    "digest_sha256": "447dc408b816391176a5174084db80fa4d48b2700a71bcf7ef4eb81cb0a821b3",
+    "file_count": 210,
     "scope": [
       "web/src",
       "web/tests",
@@ -64,7 +64,7 @@
   },
   "tests": {
     "engine": 18,
-    "python": 140,
+    "python": 143,
     "python_subtests": 21,
     "web_unit": 222,
     "browser_journeys": 97,
@@ -85,30 +85,30 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 16.6,
-      "p95_ms": 17.7
+      "p50_ms": 16.5,
+      "p95_ms": 18
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 10.3,
-        "p95_ms": 14.8,
-        "max_ms": 16.3
+        "p50_ms": 11.1,
+        "p95_ms": 15.1,
+        "max_ms": 17
       },
       "first_painted_frame": {
-        "p50_ms": 14.1,
-        "p95_ms": 18.2,
-        "max_ms": 19.6,
+        "p50_ms": 14,
+        "p95_ms": 18.5,
+        "max_ms": 22.7,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 5.5,
-        "p95_ms": 6.1,
-        "max_ms": 7.1
+        "p50_ms": 6.4,
+        "p95_ms": 7.6,
+        "max_ms": 9.6
       },
-      "worst_frame_gap_ms": 23.8
+      "worst_frame_gap_ms": 27.4
     }
   },
   "omissions": [
