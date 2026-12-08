@@ -223,3 +223,63 @@ test("a calendar day applies to elapsed time, not to occupied work", async ({ pa
   await page.locator("#log-unit").fill("days");
   await expect(page.locator("#log-conversion")).toContainText("elapsed time, not occupied work");
 });
+
+/**
+ * Handbook 4 line 185 and 5 line 214: "traverse the dependency graph; permission
+ * withdrawal must affect derived outputs ... an unknown parent blocks outward
+ * release of that fact." The server computes the block set; until this round
+ * nothing read it, so a private parent attached through the new route withheld
+ * nothing from the document.
+ *
+ * The journey clears every OTHER reason to withhold first (the seed's assumed
+ * evidence card, private sources, private logs), so the only thing left that can
+ * hide a number is the dependency graph.
+ */
+test("a dependent fact blocked by a private parent is withheld from the page", async ({ page }) => {
+  await openSeed(page);
+  const state = await (await page.request.get("/api/state")).json();
+
+  // Make everything else shareable: one source, one claim, no private log.
+  const source = await page.request.post(`/api/blueprints/${state.blueprint.id}/sources`, {
+    data: { title: "Shared timing note", text: "A shareable timing note.", share_scope: "shareable" },
+  });
+  expect(source.ok()).toBeTruthy();
+  const sourceBody = (await source.json()) as { id: string };
+
+  // With no dependency, nothing is blocked and the page shows its numbers.
+  const clean = await (await page.request.get(`/api/blueprints/${state.blueprint.id}/outward-blockers`)).json();
+  expect(clean.blocked).toEqual([]);
+
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("#print-sheet")).not.toContainText("withheld");
+  await page.emulateMedia({ media: "screen" });
+
+  // Attach a private parent to the contribution calculation.
+  const dependency = await page.request.post(
+    `/api/blueprints/${state.blueprint.id}/claim-dependencies`,
+    {
+      data: {
+        child_kind: "calculation",
+        child_id: "contribution",
+        parent_kind: "source",
+        parent_id: sourceBody.id,
+        permission: "private",
+      },
+    },
+  );
+  expect(dependency.ok()).toBeTruthy();
+  const blockers = await (
+    await page.request.get(`/api/blueprints/${state.blueprint.id}/outward-blockers`)
+  ).json();
+  expect(blockers.blocked).toContain("calculation:contribution");
+
+  // The page now withholds, and the server is the reason.
+  await page.emulateMedia({ media: "screen" });
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("#print-sheet")).toContainText("withheld");
+  await expect(page.locator("#print-sheet")).not.toContainText("CAD 72");
+});

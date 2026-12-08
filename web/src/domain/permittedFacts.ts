@@ -43,6 +43,12 @@ export type PermissionInput = {
   privateLogs?: number;
   /** Source count when the caller only has the number, not the rows. */
   privateSources?: number;
+  /**
+   * Dependent facts the server's claim_dependencies graph blocks (handbook 4
+   * line 185 and 5 line 214: traverse the graph; an unknown parent blocks
+   * outward release). Keys are `<child_kind>:<child_id>`.
+   */
+  blocked?: string[];
 };
 
 export type FieldLineage = {
@@ -128,6 +134,18 @@ export function permissionsFor(nodes: BoardNode[], input: PermissionInput = {}):
           : `${node.data.title} · ${field} names observation ${meta.claimId}, which is no longer on this branch; its lineage is unknown.`,
       );
     }
+  }
+
+  // A dependency the server reports as blocked is withheld whether or not the
+  // branch looks restricted locally: the record lives in the database, and a
+  // private or unknown parent it names is a decision this client cannot see.
+  const blocked = input.blocked ?? [];
+  if (blocked.length > 0) {
+    for (const fact of EVERYTHING) withheld.add(fact);
+    reasons.push(
+      `${blocked.length} dependent fact(s) are blocked by a private or unknown parent: ` +
+        `${blocked.slice(0, 3).join("; ")}${blocked.length > 3 ? "…" : ""}.`,
+    );
   }
 
   if (restricted) {

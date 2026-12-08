@@ -402,6 +402,13 @@ export const api = {
   readImportReceipt: (blueprintId: string, importId: string) =>
     request<ImportReceiptDetail>(`/api/blueprints/${blueprintId}/imports/${importId}`),
 
+  /** Which dependent facts a private or unknown parent blocks from leaving. */
+  readOutwardBlockers: (blueprintId: string) =>
+    request<{
+      blocked: string[];
+      reasons: Record<string, string[]>;
+    }>(`/api/blueprints/${blueprintId}/outward-blockers`),
+
   /** The observed trace for one case: activity, recorded time and row locator. */
   readImportTrace: (blueprintId: string, caseKey: string) =>
     request<ImportTrace>(

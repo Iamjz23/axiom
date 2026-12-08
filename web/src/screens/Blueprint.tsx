@@ -115,6 +115,9 @@ export function BlueprintScreen() {
   const [importOpen, setImportOpen] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
   const [protocolOpen, setProtocolOpen] = useState(false);
+  // Handbook 4/5: dependent facts a private or unknown parent blocks. Read from
+  // the server, because the record lives in claim_dependencies, not the graph.
+  const [blockedFacts, setBlockedFacts] = useState<string[]>([]);
   const [docKind, setDocKind] = useState<DocumentKind>("interview");
   const [printBusy, setPrintBusy] = useState(false);
   const [documentSelection, setDocumentSelection] = useState<{
@@ -161,6 +164,27 @@ export function BlueprintScreen() {
     // A selected claim list belongs to one branch; switching clears it.
     setDocumentSelection(null);
   }, [branchId]);
+
+  useEffect(() => {
+    // The dependency graph is a blueprint record, so it is read once the project
+    // is known and again whenever the export path asks for it.
+    if (!blueprintId) {
+      setBlockedFacts([]);
+      return;
+    }
+    let live = true;
+    void api
+      .readOutwardBlockers(blueprintId)
+      .then((blockers) => {
+        if (live) setBlockedFacts(blockers.blocked);
+      })
+      .catch(() => {
+        if (live) setBlockedFacts(["dependency graph unavailable"]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [blueprintId]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -318,8 +342,14 @@ export function BlueprintScreen() {
     nodes,
     projection,
     feeCents: pilotOffer?.feeCents ?? null,
-    // One permission decision, taken before either document is built.
-    permissions: permissionsFor(nodes, { sources, logs, privateLogs: privateLogCount }),
+    // One permission decision, taken before either document is built. It reads
+    // both the branch's own sharing state and the server's dependency graph.
+    permissions: permissionsFor(nodes, {
+      sources,
+      logs,
+      privateLogs: privateLogCount,
+      blocked: blockedFacts,
+    }),
     revision: rev,
     draft: saveState !== "saved",
     selection: documentSelection ?? localSelection(nodes),
@@ -343,6 +373,21 @@ export function BlueprintScreen() {
    * an outward artifact, so it resolves the sharing state again before the page
    * is sent to the printer.
    */
+  const refreshBlocked = async () => {
+    const state = useBlueprint.getState();
+    if (!state.blueprintId) {
+      setBlockedFacts([]);
+      return;
+    }
+    try {
+      const blockers = await api.readOutwardBlockers(state.blueprintId);
+      setBlockedFacts(blockers.blocked);
+    } catch {
+      // A failure to read the graph must not open the document; withhold.
+      setBlockedFacts(["dependency graph unavailable"]);
+    }
+  };
+
   const printWithCurrentPermissions = async () => {
     const state = useBlueprint.getState();
     if (state.hydrated) {
@@ -350,6 +395,7 @@ export function BlueprintScreen() {
       try {
         await state.flushSave();
         await state.refreshSources();
+        await refreshBlocked();
       } catch {
         // A failed refresh must not print stale permissions. The document is
         // built from whatever this client last loaded, so the honest fallback
