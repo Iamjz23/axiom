@@ -55,6 +55,9 @@ export type DrillItem = {
   labelB: string;
   expectedA: string;
   expectedB: string;
+  /** Label aliases that earn credit for an equivalent term (handbook 8). */
+  aliasesA?: string[];
+  aliasesB?: string[];
 };
 
 export type Mastery = {
@@ -297,6 +300,15 @@ export function makeItem(
           : inputs.approver.toLowerCase(),
       expectedB:
         phase === "transfer" || unknownAuthority ? "keep the approval" : inputs.artifact.toLowerCase(),
+      // Equivalent terms, not a looser test: each says the same decision.
+      aliasesA:
+        phase === "transfer" || unknownAuthority
+          ? ["hold and verify", "hold until authority is confirmed"]
+          : [],
+      aliasesB:
+        phase === "transfer" || unknownAuthority
+          ? ["keep approval", "approval still required"]
+          : [],
     };
   }
 
@@ -324,7 +336,34 @@ export function makeItem(
 }
 
 function normalize(value: string): string {
-  return value.trim().toLowerCase().replace(/\s+/g, " ");
+  return value
+    .replace(/[\u2018\u2019\u201c\u201d]/g, "'")
+    .toLowerCase()
+    .replace(/[.,;:!?]+$/g, "")
+    .trim()
+    .replace(/\s+/g, " ");
+}
+
+/**
+ * A pure-number key accepts the number with a label around it.
+ *
+ * Handbook 8: "Use canonical entity IDs with label aliases so an equivalent
+ * term can earn credit." The decision behind "14" is the count, so "14 cases"
+ * earns it; "140" and "1 and 14" do not, because the answer names another
+ * number or two of them.
+ */
+function numberAnswer(expected: string, answer: string): boolean {
+  if (!/^\d+$/.test(expected)) return false;
+  const numbers = normalize(answer).match(/\d+/g) ?? [];
+  return numbers.length === 1 && numbers[0] === expected;
+}
+
+/** An expected phrase, its declared aliases, or the number rule. */
+function matches(expected: string, aliases: string[] | undefined, answer: string): boolean {
+  const value = normalize(answer);
+  if (value === normalize(expected)) return true;
+  if (numberAnswer(expected, answer)) return true;
+  return (aliases ?? []).some((alias) => value === normalize(alias));
 }
 
 /** The one key that accepts a family of correct answers instead of a phrase. */
@@ -350,9 +389,9 @@ export function scoreItem(
 ): { score: number; aRight: boolean; bRight: boolean } {
   const expectedA = normalize(item.expectedA);
   const aRight =
-    normalize(answerA) === expectedA ||
+    matches(item.expectedA, item.aliasesA, answerA) ||
     (expectedA === HOLD_KEY && isJustifiedHold(answerA));
-  const bRight = normalize(answerB) === normalize(item.expectedB);
+  const bRight = matches(item.expectedB, item.aliasesB, answerB);
   return { score: (aRight ? 1 : 0) + (bRight ? 1 : 0), aRight, bRight };
 }
 

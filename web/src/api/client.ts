@@ -210,7 +210,11 @@ export class ApiError extends Error {
 
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
-  if (init.body) headers.set("Content-Type", "application/json");
+  // A Blob body (a staged file) carries its own content type; everything else
+  // in this client speaks JSON.
+  if (init.body && !(init.body instanceof Blob) && !headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
   // One local operator: a stale cached list after a delete is a lie, so never
   // let the browser answer an API read from its cache.
   const response = await fetch(path, {
@@ -351,6 +355,34 @@ export const api = {
 
   listImports: (blueprintId: string) =>
     request<{ items: ImportReceipt[] }>(`/api/blueprints/${blueprintId}/imports`),
+
+  /** Stream a file to the service's bounded staging area; nothing is parsed yet. */
+  stageImport: (blueprintId: string, body: Blob) =>
+    request<{ id: string; bytes: number; sha256: string; state: string }>(
+      `/api/blueprints/${blueprintId}/imports/stage`,
+      { method: "POST", body, headers: { "content-type": "text/csv" } },
+    ),
+
+  previewStaged: (blueprintId: string, stagingId: string, mapping: ImportMapping) =>
+    request<ImportPreview>(`/api/blueprints/${blueprintId}/imports/staged/${stagingId}/preview`, {
+      method: "POST",
+      body: JSON.stringify({ mapping }),
+    }),
+
+  commitStaged: (
+    blueprintId: string,
+    stagingId: string,
+    input: { mapping: ImportMapping; preview_fingerprint: string },
+  ) =>
+    request<ImportReceipt>(
+      `/api/blueprints/${blueprintId}/imports/staged/${stagingId}/commit`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+
+  cancelStaged: (stagingId: string) =>
+    request<{ id: string; state: string }>(`/api/imports/staged/${stagingId}`, {
+      method: "DELETE",
+    }),
 
   createDecisionRun: (
     blueprintId: string,

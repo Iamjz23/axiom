@@ -345,3 +345,47 @@ describe("the handoff key names the authority, not the doer", () => {
     expect(scoreItem(transfer, "never hold; verify nothing", "keep the approval").score).toBe(1);
   });
 });
+
+describe("alias-tolerant scoring", () => {
+  const item = {
+    family: "capacity_and_bottleneck" as const,
+    phase: "mechanism" as const,
+    nodeId: "capacity",
+    variantId: "v1",
+    fingerprint: "f",
+    question: "How many whole orders fit, and which pool binds?",
+    context: "",
+    labelA: "Whole orders",
+    labelB: "Binding resource",
+    expectedA: "14",
+    expectedB: "reviewer",
+    aliasesB: ["reviewer minutes", "the reviewer"],
+  };
+
+  it("accepts a number with a label around it, and nothing else", () => {
+    expect(scoreItem(item, "14", "reviewer")).toMatchObject({ score: 2, aRight: true });
+    expect(scoreItem(item, "14 orders", "reviewer").aRight).toBe(true);
+    expect(scoreItem(item, " 14. ", "reviewer").aRight).toBe(true);
+    // A different number, or two numbers, is not the answer.
+    expect(scoreItem(item, "140", "reviewer").aRight).toBe(false);
+    expect(scoreItem(item, "13 or 14", "reviewer").aRight).toBe(false);
+  });
+
+  it("accepts a declared alias and refuses an undeclared synonym", () => {
+    expect(scoreItem(item, "14", "reviewer minutes").bRight).toBe(true);
+    expect(scoreItem(item, "14", "The Reviewer").bRight).toBe(true);
+    // No alias was declared for "clerk", so it stays wrong.
+    expect(scoreItem(item, "14", "clerk").bRight).toBe(false);
+  });
+
+  it("still scores the exact phrase and the justified hold", () => {
+    const hold = {
+      ...item,
+      expectedA: "hold and verify authority",
+      aliasesA: ["hold and verify", "hold until authority is confirmed"],
+    };
+    expect(scoreItem(hold, "hold until authority is confirmed", "reviewer").aRight).toBe(true);
+    expect(scoreItem(hold, "hold and check who can approve", "reviewer").aRight).toBe(true);
+    expect(scoreItem(hold, "do not hold; just confirm", "reviewer").aRight).toBe(false);
+  });
+});

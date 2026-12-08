@@ -36,15 +36,20 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const refreshSources = useBlueprint((state) => state.refreshSources);
   const [text, setText] = useState("");
+  // A streamed file is staged on the service; the text box is the small path.
+  const [staged, setStaged] = useState<{ id: string; bytes: number; sha256: string } | null>(null);
   const [mapping, setMapping] = useState<ImportMapping>(EMPTY);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  // A staged file's header is read from its own first bytes, so the mapping is a
+  // choice for a streamed file too.
+  const [header, setHeader] = useState("");
   const columns = useMemo(
-    () => columnsOf(text, mapping.delimiter ?? ","),
-    [text, mapping.delimiter],
+    () => columnsOf(text || header, mapping.delimiter ?? ","),
+    [text, header, mapping.delimiter],
   );
 
   const patch = (next: Partial<ImportMapping>) => {
@@ -59,7 +64,9 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
     setError(null);
     setReceipt(null);
     try {
-      const result = await api.previewImport(blueprintId, { text, mapping });
+      const result = staged
+        ? await api.previewStaged(blueprintId, staged.id, mapping)
+        : await api.previewImport(blueprintId, { text, mapping });
       setPreview(result);
     } catch (problem) {
       setPreview(null);
@@ -74,15 +81,58 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setError(null);
     try {
-      const result = await api.commitImport(blueprintId, {
-        text,
-        mapping,
-        preview_fingerprint: preview.preview_fingerprint,
-      });
+      const result = staged
+        ? await api.commitStaged(blueprintId, staged.id, {
+            mapping,
+            preview_fingerprint: preview.preview_fingerprint,
+          })
+        : await api.commitImport(blueprintId, {
+            text,
+            mapping,
+            preview_fingerprint: preview.preview_fingerprint,
+          });
       setReceipt(result);
+      // A committed import consumes its staging file, so the receipt goes too.
+      if (staged) {
+        setStaged(null);
+        setHeader("");
+      }
       await refreshSources();
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "The import did not commit.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const chooseFile = async (file: File | null) => {
+    if (!blueprintId || !file) return;
+    setBusy(true);
+    setError(null);
+    setPreview(null);
+    setReceipt(null);
+    try {
+      const receipt = await api.stageImport(blueprintId, file);
+      setStaged({ id: receipt.id, bytes: receipt.bytes, sha256: receipt.sha256 });
+      setText("");
+      setHeader(await file.slice(0, 4096).text());
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The file could not be staged.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelStaged = async () => {
+    if (!staged) return;
+    setBusy(true);
+    try {
+      await api.cancelStaged(staged.id);
+      setStaged(null);
+      setHeader("");
+      setPreview(null);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The staged file stayed behind.");
     } finally {
       setBusy(false);
     }
@@ -134,20 +184,23 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
           />
         </label>
         <label className="mini-field" htmlFor="import-file">
-          <span>Or choose a small file</span>
+          <span>Or stream a file to the service</span>
           <input
             id="import-file"
             type="file"
             accept=".csv,text/csv,text/plain"
-            onChange={async (event) => {
-              const file = event.target.files?.[0];
-              if (!file) return;
-              setText(await file.text());
-              setPreview(null);
-              setReceipt(null);
-            }}
+            onChange={(event) => void chooseFile(event.target.files?.[0] ?? null)}
           />
         </label>
+        {staged && (
+          <p id="import-staged" className="small">
+            Staged {staged.bytes.toLocaleString("en-CA")} bytes · sha {staged.sha256.slice(0, 12)}… ·
+            nothing is parsed until the preview runs.{" "}
+            <button id="import-cancel" type="button" className="quiet small" onClick={() => void cancelStaged()}>
+              Remove the staged file
+            </button>
+          </p>
+        )}
 
         <div className="two-up">
           <label className="mini-field" htmlFor="import-delimiter">
@@ -210,7 +263,7 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
           id="import-preview"
           type="button"
           className="button"
-          disabled={busy || !text.trim() || !mapping.case_key}
+          disabled={busy || (!text.trim() && !staged) || !mapping.case_key}
           onClick={() => void runPreview()}
         >
           Preview the import

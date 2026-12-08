@@ -1,18 +1,18 @@
 {
   "receipt_version": 1,
-  "generated_at": "2026-12-08T02:11:15.523Z",
+  "generated_at": "2026-12-08T02:26:36.210Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
-  "elapsed_seconds": 152,
+  "elapsed_seconds": 143,
   "code": {
     "branch": "v3",
-    "commit": "76dd70b3c2243daa01ca5cd91608d170fb66f7ee",
-    "dirty": false,
-    "changed_files": 0
+    "commit": "da1dd9a622a3dd48793521440c868d96f1c93e08",
+    "dirty": true,
+    "changed_files": 6
   },
   "inputs": {
-    "digest_sha256": "82a19ab431b412c0c95b141a370fe6a84920087dbc75cf45820255abfa511635",
-    "file_count": 175,
+    "digest_sha256": "d28478ea9c28055f1d036387db2a83de2d8d9520bf13ff71d85f424b55107ecf",
+    "file_count": 176,
     "scope": [
       "web/src",
       "web/tests",
@@ -36,13 +36,13 @@
     "engine": 18,
     "python": 114,
     "python_subtests": 21,
-    "web_unit": 151,
-    "browser_journeys": 79
+    "web_unit": 154,
+    "browser_journeys": 80
   },
   "build": {
     "tool": "vite",
-    "bundle_kb": 728.63,
-    "bundle_gzip_kb": 217.56
+    "bundle_kb": 730.47,
+    "bundle_gzip_kb": 218.03
   },
   "browser": {
     "engine": "chromium",
@@ -55,29 +55,29 @@
     "marked_edits": {
       "n": 100,
       "p50_ms": 16.6,
-      "p95_ms": 18.2
+      "p95_ms": 17.8
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 12,
-        "p95_ms": 19.8,
-        "max_ms": 29.3
+        "p50_ms": 9.2,
+        "p95_ms": 11.2,
+        "max_ms": 16.2
       },
       "first_painted_frame": {
-        "p50_ms": 15,
-        "p95_ms": 23.2,
-        "max_ms": 33.4,
+        "p50_ms": 14.4,
+        "p95_ms": 17.9,
+        "max_ms": 22.9,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 5.9,
-        "p95_ms": 10.9,
-        "max_ms": 15
+        "p50_ms": 5.4,
+        "p95_ms": 6,
+        "max_ms": 6.6
       },
-      "worst_frame_gap_ms": 35.3
+      "worst_frame_gap_ms": 23.9
     }
   },
   "omissions": [
