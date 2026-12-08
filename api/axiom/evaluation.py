@@ -66,7 +66,10 @@ def score_response(*, case_key: str, payload: dict, packet: dict, latency_ms: in
                           for step in steps)
 
     cited = {str(c.get("source_id")) for c in payload.get("citations") or []}
-    available = {str(s.get("id")) for s in packet.get("sources") or []}
+    # The packet carries "spans", not "sources": reading the wrong key scored every
+    # real citation as unsupported, which is worse than not measuring at all.
+    available = {str(s.get("source_id")) for s in packet.get("spans") or []}
+    available |= {str(s.get("id")) for s in packet.get("sources") or []}
     surviving = len(cited & available)
     unsupported = len(cited - available)
 

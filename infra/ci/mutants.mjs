@@ -87,6 +87,14 @@ export const CASES = [
     test: "WEB tests/unit/compare.test.ts",
   },
   {
+    id: "R56-citation-packet-keys",
+    why: "a citation of a sent source must survive, read from the packet's real keys",
+    file: "api/axiom/evaluation.py",
+    find: '    available = {str(s.get("source_id")) for s in packet.get("spans") or []}',
+    replace: '    available = {str(s.get("id")) for s in packet.get("sources") or []}',
+    test: "PY api/tests/test_evaluation.py",
+  },
+  {
     id: "R53-measures-in-response",
     why: "every action response reports the measures a release decision reads",
     file: "api/axiom/actions.py",

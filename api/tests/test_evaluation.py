@@ -305,3 +305,63 @@ def test_the_held_out_set_reports_every_measure_the_handbook_names(tmp_path: Pat
     ]
     header.extend(f"| {key} | {value} |" for key, value in row.items())
     report.write_text("\n".join(header) + "\n", encoding="utf-8")
+
+def test_a_case_with_a_source_produces_a_surviving_claim(tmp_path: Path) -> None:
+    """The held-out set as shipped sends no source spans, so surviving_claims and
+    preserved_conditions were structurally zero across the whole suite - a measure
+    that cannot move. This case sends a source and asserts the claim survives.
+    """
+    client, blueprint_id, branch_id = make_client(tmp_path)
+    source = client.post(
+        f"/api/blueprints/{blueprint_id}/sources",
+        json={
+            "title": "Buyer window",
+            "text": "The buyer window closes on the third working day after the order.",
+            "share_scope": "shareable",
+        },
+    ).json()
+    body = client.post(
+        "/api/deconstruct",
+        json={
+            "request_id": "req-with-source",
+            "blueprint_id": blueprint_id,
+            "branch_id": branch_id,
+            "base_rev": 0,
+            "target_id": None,
+            "source_spans": [{"source_id": source["id"], "start": 0, "end": 28}],
+            "args": {"topic": "buyer window"},
+        },
+    ).json()
+    measures = body["measures"]
+    assert measures['unsupported_claims'] == 0
+    assert measures['surviving_claims'] >= 1, measures
+
+def test_a_source_supplies_the_conditions_to_preserve(tmp_path: Path) -> None:
+    """preserved_conditions counts conditions the packet offers AND the response
+    schema can express. conditions_offered reports the denominator, so a zero
+    preserved count is interpretable rather than looking like a failure.
+    """
+    client, blueprint_id, branch_id = make_client(tmp_path)
+    source = client.post(
+        f"/api/blueprints/{blueprint_id}/sources",
+        json={
+            "title": "Case sequence",
+            "text": "Order 1: verify the window. Order 2: verify the window. Order 3: release.",
+            "share_scope": "shareable",
+        },
+    ).json()
+    body = client.post(
+        "/api/deconstruct",
+        json={
+            "request_id": "req-with-sequence",
+            "blueprint_id": blueprint_id,
+            "branch_id": branch_id,
+            "base_rev": 0,
+            "target_id": None,
+            "source_spans": [{"source_id": source["id"], "start": 0, "end": 40}],
+            "args": {"topic": "sequence"},
+        },
+    ).json()
+    measures = body["measures"]
+    assert 'conditions_offered' in measures
+    assert measures['preserved_conditions'] <= measures['conditions_offered']
