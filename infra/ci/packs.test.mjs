@@ -1,12 +1,17 @@
 #!/usr/bin/env node
 /**
  * The pack fixture check is part of the gate, so it gets a contract test: a check
- * that cannot fail is not a check. Each case builds a fixture tree in a temp
- * directory and points the script at it with AXIOM_PACKS_ROOT.
+ * that cannot fail is not a check. Each case builds a fixture tree plus its stamp
+ * in a temp directory and points the script at it with AXIOM_PACKS_ROOT.
+ *
+ * The check compares each manifest's digest against the stamp the generator wrote,
+ * so a deleted pack, an edited manifest and a manifest with no stamp are all
+ * caught - the three ways the tree can drift from the packs.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -16,7 +21,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
 const script = join(root, "infra", "ci", "packs.mjs");
 
-const COMPLETE = {
+const MANIFEST = {
   id: "ap-exception",
   version: 1,
   industry: "Finance operations",
@@ -27,13 +32,32 @@ const COMPLETE = {
   limitations: "Amounts are not modeled.",
 };
 
-function run(tree) {
+function manifestText(value) {
+  return JSON.stringify(value, null, 2) + "\n";
+}
+
+/** Build a tree and a stamp that matches it. */
+function tree(manifests, { stamp = true, stampDigests = null } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "axiom-packs-"));
-  for (const [packId, manifest] of Object.entries(tree)) {
+  const digests = {};
+  for (const [packId, value] of Object.entries(manifests)) {
     const target = join(dir, packId);
     mkdirSync(target, { recursive: true });
-    writeFileSync(join(target, "manifest.json"), JSON.stringify(manifest, null, 2), "utf8");
+    const body = manifestText(value);
+    writeFileSync(join(target, "manifest.json"), body, "utf8");
+    digests[packId] = createHash("sha256").update(body).digest("hex");
   }
+  if (stamp) {
+    writeFileSync(
+      join(dir, "_stamp.json"),
+      JSON.stringify({ note: "test", digests: stampDigests ?? digests }, null, 2) + "\n",
+      "utf8",
+    );
+  }
+  return dir;
+}
+
+function run(dir) {
   let status = 0;
   let stderr = "";
   try {
@@ -50,31 +74,52 @@ function run(tree) {
   return { status, stderr };
 }
 
-test("a complete fixture tree passes", () => {
-  const { status } = run({ "ap-exception": COMPLETE });
-  assert.equal(status, 0);
+test("a tree that matches its stamp passes", () => {
+  const { status, stderr } = run(tree({ "ap-exception": MANIFEST }));
+  assert.equal(status, 0, stderr);
 });
 
-test("an empty tree fails", () => {
-  const { status, stderr } = run({});
+test("a deleted pack fails", () => {
+  const dir = tree({ "ap-exception": MANIFEST, "retail-order": { ...MANIFEST, id: "retail-order" } });
+  // Remove a pack but keep the stamp that recorded it.
+  rmSync(join(dir, "retail-order", "manifest.json"), { force: true });
+  const { status, stderr } = run(dir);
   assert.notEqual(status, 0);
-  assert.match(stderr, /no pack fixtures exist/);
+  assert.match(stderr, /unreadable: fixtures\/packs\/retail-order/);
 });
 
-test("a manifest missing a required field fails and names it", () => {
-  const { status, stderr } = run({ "ap-exception": { ...COMPLETE, releaseOwner: undefined } });
+test("a manifest edited without regenerating fails", () => {
+  const dir = tree({ "ap-exception": MANIFEST });
+  // Edit the file after the stamp was taken.
+  writeFileSync(
+    join(dir, "ap-exception", "manifest.json"),
+    manifestText({ ...MANIFEST, rival: "an edit nobody regenerated" }),
+    "utf8",
+  );
+  const { status, stderr } = run(dir);
   assert.notEqual(status, 0);
-  assert.match(stderr, /missing releaseOwner/);
+  assert.match(stderr, /stale: fixtures\/packs\/ap-exception/);
 });
 
-test("a manifest whose id does not match its directory fails", () => {
-  const { status, stderr } = run({ "ap-exception": { ...COMPLETE, id: "something-else" } });
+test("a missing stamp fails", () => {
+  const dir = tree({ "ap-exception": MANIFEST }, { stamp: false });
+  const { status, stderr } = run(dir);
   assert.notEqual(status, 0);
-  assert.match(stderr, /manifest id is something-else/);
+  assert.match(stderr, /_stamp\.json is missing/);
 });
 
-test("a manifest with no stop condition fails", () => {
-  const { status, stderr } = run({ "ap-exception": { ...COMPLETE, stopCondition: "" } });
+test("an empty stamp fails", () => {
+  const dir = tree({}, { stampDigests: {} });
+  const { status, stderr } = run(dir);
   assert.notEqual(status, 0);
-  assert.match(stderr, /no stop condition/);
+  assert.match(stderr, /records no packs/);
+});
+
+test("an unexpected pack directory fails", () => {
+  const dir = tree({ "ap-exception": MANIFEST });
+  mkdirSync(join(dir, "ghost-pack"), { recursive: true });
+  writeFileSync(join(dir, "ghost-pack", "manifest.json"), manifestText({ ...MANIFEST, id: "ghost-pack" }), "utf8");
+  const { status, stderr } = run(dir);
+  assert.notEqual(status, 0);
+  assert.match(stderr, /unexpected pack: fixtures\/packs\/ghost-pack/);
 });

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -14,11 +15,11 @@ describe("pack fixture writer", () => {
     if (process.env.AXIOM_WRITE_PACK_FIXTURES !== "1") return;
     const here = dirname(fileURLToPath(import.meta.url));
     const root = resolve(here, "..", "..", "..");
+    const digests = new Map<string, string>();
     for (const pack of listPacks()) {
       const target = join(root, "fixtures", "packs", pack.id, "manifest.json");
       mkdirSync(dirname(target), { recursive: true });
-      writeFileSync(
-        target,
+      const body =
         JSON.stringify(
           {
             id: pack.id,
@@ -55,9 +56,16 @@ describe("pack fixture writer", () => {
           },
           null,
           2,
-        ) + "\n",
-        "utf8",
-      );
+        ) + "\n";
+      writeFileSync(target, body, "utf8");
+      // The stamp lets the gate prove the tree matches the packs without importing
+      // TypeScript: one hash per manifest, and the full set of ids.
+      digests.set(pack.id, createHash("sha256").update(body).digest("hex"));
     }
+    writeFileSync(
+      join(root, "fixtures", "packs", "_stamp.json"),
+      JSON.stringify({ note: "Generated with the manifests. Checked by infra/ci/packs.mjs.", digests: Object.fromEntries([...digests].sort()) }, null, 2) + "\n",
+      "utf8",
+    );
   });
 });
