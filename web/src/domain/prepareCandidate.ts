@@ -153,6 +153,13 @@ export type RewirePayload = {
   name: string;
   /** One of the six typed operators the edits perform. */
   operator?: OperatorId;
+  /** The named parts of the change the handbook asks every operation to carry. */
+  before?: string;
+  after?: string;
+  burden?: string;
+  guard?: string;
+  evidence_requirement?: string;
+  rollback?: string;
   edits: RewireEdit[];
   assumption: string;
   new_burden: string;

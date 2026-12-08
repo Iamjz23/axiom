@@ -43,6 +43,11 @@ test("a Deconstruct preview becomes a child, then Challenge and Re-Wire stay bou
   await expect(page.locator("#rewire-countercase")).toContainText(
     "A legitimate atypical case is rejected or misclassified",
   );
+  // The named parts of the operation, not just a label.
+  await expect(page.locator("#rewire-change")).toContainText("Before");
+  await expect(page.locator("#rewire-change")).toContainText("Scoping begins on an unstructured request");
+  await expect(page.locator("#rewire-change")).toContainText("Rollback");
+  await expect(page.locator("#rewire-change")).toContainText("Remove the inserted step");
   await page.locator("#apply-rewire-action").click();
   await expect(page.locator("#action-accepted")).toContainText("child branch");
   await expect(page.locator("#branch-select option")).toHaveCount(4);

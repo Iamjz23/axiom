@@ -489,6 +489,23 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
                     </p>
                   </>
                 )}
+                <dl id="rewire-change" className="rewire-change">
+                  {[
+                    ["Before", payload.before],
+                    ["After", payload.after],
+                    ["Burden", payload.burden],
+                    ["Guard", payload.guard],
+                    ["Evidence", payload.evidence_requirement],
+                    ["Rollback", payload.rollback],
+                  ]
+                    .filter(([, value]) => typeof value === "string" && value.trim() !== "")
+                    .map(([label, value]) => (
+                      <div key={String(label)}>
+                        <dt>{String(label)}</dt>
+                        <dd>{String(value)}</dd>
+                      </div>
+                    ))}
+                </dl>
                 <p><strong>Assumption:</strong> {String(payload.assumption)}</p>
                 <p><strong>New burden:</strong> {String(payload.new_burden)}</p>
                 <p><strong>Risk:</strong> {String(payload.risk)}</p>

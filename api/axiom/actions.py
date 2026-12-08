@@ -223,6 +223,15 @@ class RewireOut(StrictModel):
     # operators, so the preview can show the countercase that operator owes.
     operator: OperatorId = "assist_and_review"
     edits: list[RewireEdit] = Field(default_factory=list, max_length=8)
+    # Handbook 6.4: an operation names the affected field or step, before/after
+    # state, the person responsible, implementation burden, the affected guard,
+    # the evidence requirement and the rollback.
+    before: str = Field(default="", max_length=400)
+    after: str = Field(default="", max_length=400)
+    burden: str = Field(default="", max_length=400)
+    guard: str = Field(default="", max_length=300)
+    evidence_requirement: str = Field(default="", max_length=400)
+    rollback: str = Field(default="", max_length=400)
     assumption: str = Field(max_length=500)
     new_burden: str = Field(max_length=500)
     risk: str = Field(max_length=500)
