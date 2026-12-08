@@ -1,6 +1,6 @@
 {
   "receipt_version": 2,
-  "generated_at": "2026-12-08T07:56:55.149Z",
+  "generated_at": "2026-12-08T08:02:48.306Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "reasons": [],
@@ -8,10 +8,10 @@
     "exit_code": 0,
     "log": "docs/v4/gate-latest.log"
   },
-  "elapsed_seconds": 163,
+  "elapsed_seconds": 165,
   "code": {
     "branch": "v3",
-    "commit": "dc5170bcbadcb8d7d4a009368c669d8f9b7ba261",
+    "commit": "e24147827f53916d5df550b4454ab5ebde393a2e",
     "dirty": false,
     "changed_files": 0,
     "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
@@ -41,7 +41,7 @@
     "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
   },
   "inputs": {
-    "digest_sha256": "38dc08afeccd8989fe6ae267c897d0a0fda482e4de2fd82344e7788cc5c31fda",
+    "digest_sha256": "ef36da509345ddbe0315570ff6259eab39b659daec24086dcb66f807f08c291a",
     "missing": [],
     "file_count": 213,
     "scope": [
@@ -65,7 +65,7 @@
   },
   "tests": {
     "engine": 18,
-    "python": 148,
+    "python": 150,
     "python_subtests": 21,
     "web_unit": 222,
     "browser_journeys": 97,
@@ -73,8 +73,8 @@
   },
   "build": {
     "tool": "vite",
-    "bundle_kb": 760.02,
-    "bundle_gzip_kb": 226.89
+    "bundle_kb": 760.07,
+    "bundle_gzip_kb": 226.9
   },
   "browser": {
     "engine": "chromium",
@@ -86,19 +86,19 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 16.6,
-      "p95_ms": 18
+      "p50_ms": 16.7,
+      "p95_ms": 17.6
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 10.1,
-        "p95_ms": 13.6,
-        "max_ms": 18.9
+        "p50_ms": 10.2,
+        "p95_ms": 12.6,
+        "max_ms": 20.3
       },
       "first_painted_frame": {
-        "p50_ms": 14.5,
-        "p95_ms": 17.6,
-        "max_ms": 22.3,
+        "p50_ms": 14.2,
+        "p95_ms": 18.8,
+        "max_ms": 22.5,
         "overruns": 0
       }
     },
@@ -106,10 +106,10 @@
       "input_events": 41,
       "painted": {
         "p50_ms": 5.4,
-        "p95_ms": 5.8,
-        "max_ms": 7
+        "p95_ms": 6,
+        "max_ms": 6.6
       },
-      "worst_frame_gap_ms": 23.5
+      "worst_frame_gap_ms": 24.3
     }
   },
   "omissions": [
