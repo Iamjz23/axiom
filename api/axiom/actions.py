@@ -8,6 +8,8 @@ leave the graph untouched.
 
 from __future__ import annotations
 
+import time
+
 import hashlib
 import json
 import threading
@@ -774,6 +776,7 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             + ", ".join(withheld_labels)
             + "."
         )
+    started = time.perf_counter()
     status, charged = "settled", amount
     dropped_citations: list[str] = []
     try:
@@ -829,6 +832,19 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         charged = reported
         status = "settled"
     _settle(db, body.request_id, charged, status)
+    # Handbook 6.6 item 6: every generation reports what the evaluation set will
+    # score - a valid draft, surviving and unsupported claims, latency and charge -
+    # so a release decision reads one shape whether the provider was live or local.
+    elapsed_ms = (time.perf_counter() - started) * 1000
+    from .evaluation import score_response
+
+    measures = score_response(
+        case_key=body.request_id,
+        payload=payload.model_dump(mode="json"),
+        packet=packet,
+        latency_ms=int(round(elapsed_ms)),
+        charge_microusd=charged if charged else None,
+    )
     response = {
         "request_id": body.request_id,
         "branch_id": body.branch_id,
@@ -836,6 +852,16 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         "origin": origin,
         "payload": payload.model_dump(mode="json"),
         "warnings": warnings,
+        "measures": {
+            "valid_draft": measures.valid_draft,
+            "surviving_claims": measures.surviving_claims,
+            "unsupported_claims": measures.unsupported_claims,
+            "preserved_conditions": measures.preserved_conditions,
+            "dropped_conditions": measures.dropped_conditions,
+            "actionable_questions": measures.actionable_questions,
+            "latency_ms": measures.latency_ms,
+            "charge_microusd": measures.charge_microusd,
+        },
     }
     cache.put(body.request_id, request_hash, response)
     return response

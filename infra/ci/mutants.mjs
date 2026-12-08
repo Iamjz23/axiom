@@ -87,6 +87,14 @@ export const CASES = [
     test: "WEB tests/unit/compare.test.ts",
   },
   {
+    id: "R53-measures-in-response",
+    why: "every action response reports the measures a release decision reads",
+    file: "api/axiom/actions.py",
+    find: '        "measures": {',
+    replace: '        "_measures_removed": {',
+    test: "PY api/tests/test_evaluation_measures.py",
+  },
+  {
     id: "R53-unsupported-claims",
     why: "a citation the packet never sent must not count as surviving",
     file: "api/axiom/evaluation.py",

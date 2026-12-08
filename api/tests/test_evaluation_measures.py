@@ -95,3 +95,61 @@ def test_the_summary_carries_every_number_a_release_reads():
 def test_no_cost_reported_stays_unknown_not_zero():
     measures = [score_response(case_key="a", payload=good_payload(), packet=packet())]
     assert summarise(measures)["charge_microusd_total"] is None
+
+
+def test_a_real_action_reports_the_measures(tmp_path):
+    """The measures are not a library nobody calls: every action response carries
+    them, so a release decision reads one shape for a live or local provider."""
+    from fastapi.testclient import TestClient
+
+    from axiom.config import Settings
+    from axiom.main import create_app
+
+    client = TestClient(create_app(Settings.for_test(tmp_path)))
+    created = client.post(
+        "/api/blueprints",
+        json={
+            "title": "Measures",
+            "mode": "business",
+            "graph": {
+                "schema_version": 1,
+                "nodes": [
+                    {
+                        "id": "demand",
+                        "type": "card",
+                        "position": {"x": 0, "y": 0},
+                        "data": {"family": "demand", "title": "Loads", "requestedUnits": 6},
+                    }
+                ],
+                "edges": [],
+            },
+        },
+    ).json()
+    response = client.post(
+        "/api/deconstruct",
+        json={
+            "request_id": "req-measures",
+            "blueprint_id": created["blueprint"]["id"],
+            "branch_id": created["branch_id"],
+            "base_rev": 0,
+            "target_id": None,
+            "source_spans": [],
+            "args": {"topic": "supplier intake"},
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert "measures" in body
+    measures = body["measures"]
+    for key in (
+        "valid_draft",
+        "surviving_claims",
+        "unsupported_claims",
+        "preserved_conditions",
+        "dropped_conditions",
+        "actionable_questions",
+        "latency_ms",
+        "charge_microusd",
+    ):
+        assert key in measures, key
+    assert isinstance(measures["latency_ms"], int)
