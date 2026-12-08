@@ -197,8 +197,10 @@ export function DrillPanel({
         assisted: hint || hinted.has(item.fingerprint),
         confidence,
         explanation: explanation.trim() || null,
-        // The frozen case: same branch, concept and changed constraint.
-        practice_case_id: item.fingerprint,
+        // The frozen case: the variant id names the branch, concept and the one
+        // changed constraint. The full fingerprint is already stored separately
+        // in input_fingerprint, so repeating it here overflowed the column.
+        practice_case_id: item.variantId,
       });
       setResult(`${scored.score} / 2`);
     } catch (problem) {

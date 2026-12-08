@@ -4,8 +4,11 @@ import {
   changedConstraintOf,
   permittedFactsOf,
 } from "../../src/domain/practiceCase";
+import { capacityInputs, makeItem } from "../../src/domain/mastery";
 import { seedNodes } from "../../src/domain/seed";
 import type { BoardNode } from "../../src/domain/types";
+
+const keys = { mechanism: "k1", transfer: "k2" } as never;
 
 const noPrice = seedNodes.map((node) =>
   node.id === "demand" ? { ...node, data: { ...node.data, unitPriceCents: null } } : node,
@@ -101,5 +104,30 @@ describe("one changed constraint, chosen reproducibly", () => {
 
   it("reports no change rather than inventing one", () => {
     expect(changedConstraintOf(seedNodes, seedNodes)).toBeNull();
+  });
+  it("keeps the practice case id inside the column that stores it", () => {
+    // The stored field is capped at 200 characters; the drill passes the variant
+    // id, which carried the whole fingerprint and overflowed it, so every submit
+    // answered 422 and the attempt was never recorded.
+    const item = makeItem(
+      {
+        ...capacityInputs(seedNodes, 10, keys)!,
+        changedFact: { label: "reviewer availability", from: "42 minutes", to: "48 minutes" },
+        nearTransferDecision: "prefill wins",
+      },
+      "mechanism",
+      "near_transfer",
+    )!;
+    const built = buildPracticeCase({
+      family: item.family,
+      branchId: "br-1",
+      rev: 1,
+      fingerprint: item.fingerprint,
+      expectedA: item.expectedA,
+      expectedB: item.expectedB,
+      nodes: seedNodes,
+    });
+    expect(built.id.length).toBeLessThanOrEqual(200);
+    expect(item.variantId.length).toBeLessThanOrEqual(200);
   });
 });
