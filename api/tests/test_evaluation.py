@@ -310,8 +310,8 @@ def test_the_held_out_set_reports_every_measure_the_handbook_names(tmp_path: Pat
     header.extend(f"| {key} | {value} |" for key, value in committed.items())
     header.append("")
     header.append(
-        f"Latency is measured per run and not committed: this run saw "
-        f"{row.get('latency_ms_max')} ms at the slowest case."
+        "Latency is measured on the machine running the suite and reported in the "
+        "run output rather than here, so this file is byte-identical across runs."
     )
     report.write_text("\n".join(header) + "\n", encoding="utf-8")
 
