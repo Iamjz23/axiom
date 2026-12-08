@@ -130,7 +130,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             "risk": _STRING,
             "falsifier": _STRING,
         },
-        ["name", "target_id", "edits", "assumption", "new_burden", "risk", "falsifier"],
+        ["name", "target_id", "operator", "edits", "assumption", "new_burden", "risk", "falsifier"],
     ),
     "drill": _object(
         {

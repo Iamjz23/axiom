@@ -10,6 +10,7 @@ import {
 } from "../domain/prepareCandidate";
 import { toGraphPayload } from "../domain/snapshot";
 import type { BoardNode } from "../domain/types";
+import { operatorById } from "../domain/operators";
 import { useBlueprint } from "../state/blueprint";
 
 const LENS_MODE = { business: "business", role: "career", workflow: "workflow" } as const;
@@ -476,6 +477,18 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
                 {((payload.edits as RewirePayload["edits"]) ?? []).map((edit, index) => (
                   <p key={`${edit.target_id}-${edit.op}-${index}`}>{describeEdit(edit)}</p>
                 ))}
+                {operatorById(payload.operator as string) && (
+                  <>
+                    <p id="rewire-operator">
+                      <strong>Operator:</strong> {operatorById(payload.operator as string)!.label} —{" "}
+                      {operatorById(payload.operator as string)!.edit}
+                    </p>
+                    <p id="rewire-countercase">
+                      <strong>Countercase it must answer:</strong>{" "}
+                      {operatorById(payload.operator as string)!.countercase}
+                    </p>
+                  </>
+                )}
                 <p><strong>Assumption:</strong> {String(payload.assumption)}</p>
                 <p><strong>New burden:</strong> {String(payload.new_burden)}</p>
                 <p><strong>Risk:</strong> {String(payload.risk)}</p>

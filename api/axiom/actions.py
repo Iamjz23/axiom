@@ -206,9 +206,22 @@ RewireEdit = Annotated[
 ]
 
 
+OperatorId = Literal[
+    "collect_earlier",
+    "standardize_artifact",
+    "batch_compatible",
+    "assist_and_review",
+    "change_ownership",
+    "change_offer",
+]
+
+
 class RewireOut(StrictModel):
     name: str = Field(min_length=1, max_length=160)
     target_id: str = Field(min_length=1, max_length=64)
+    # Handbook 6.4: every operational change names one of the six typed
+    # operators, so the preview can show the countercase that operator owes.
+    operator: OperatorId = "assist_and_review"
     edits: list[RewireEdit] = Field(default_factory=list, max_length=8)
     assumption: str = Field(max_length=500)
     new_burden: str = Field(max_length=500)

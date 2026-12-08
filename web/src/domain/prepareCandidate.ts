@@ -1,4 +1,5 @@
 import { hydrateDraft, type DraftCitation, type DraftPayload } from "./hydrate";
+import type { OperatorId } from "./operators";
 import type { BoardEdge, BoardNode, CardData } from "./types";
 
 /**
@@ -150,6 +151,8 @@ export type RewireEdit = {
 
 export type RewirePayload = {
   name: string;
+  /** One of the six typed operators the edits perform. */
+  operator?: OperatorId;
   edits: RewireEdit[];
   assumption: string;
   new_burden: string;

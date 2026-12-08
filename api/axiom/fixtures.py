@@ -152,9 +152,14 @@ def rewire(packet: dict[str, Any]) -> dict[str, Any]:
                 **({"resource_id": resource_id} if resource_id else {}),
             }
         ]
+    operator = {
+        "incumbent_responds": "assist_and_review",
+        "borrow_mechanism": "batch_compatible",
+    }.get(option, "standardize_artifact")
     return {
         "name": name,
         "target_id": target_id,
+        "operator": operator,
         "edits": edits,
         "assumption": "A short review after intake catches missing fields before sign-off.",
         "new_burden": "The reviewer must spend one minute on every order, including clean ones.",

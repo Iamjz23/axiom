@@ -37,6 +37,12 @@ test("a Deconstruct preview becomes a child, then Challenge and Re-Wire stay bou
   await page.locator("#run-rewire").click();
   await expect(page.locator("#rewire-preview")).toContainText("Reviewer check");
   await expect(page.locator("#rewire-preview")).toContainText("insert");
+  // Handbook 6.4: the change names one of the six operators, and the preview
+  // shows the countercase that operator owes.
+  await expect(page.locator("#rewire-operator")).toContainText("Standardize an artifact");
+  await expect(page.locator("#rewire-countercase")).toContainText(
+    "A legitimate atypical case is rejected or misclassified",
+  );
   await page.locator("#apply-rewire-action").click();
   await expect(page.locator("#action-accepted")).toContainText("child branch");
   await expect(page.locator("#branch-select option")).toHaveCount(4);
