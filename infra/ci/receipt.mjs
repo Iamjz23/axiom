@@ -342,7 +342,7 @@ function main() {
       missing: missingInputs,
       file_count: inputs.length,
       scope: INPUT_ROOTS,
-      note: "Sorted path + content digest over the tracked and untracked working input, excluding generated and vendored files.",
+      note: "Sorted path + canonical-content digest (line endings normalised to LF) over the tracked and untracked working input, excluding generated and vendored files. Normalising is what lets a fresh clone recompute it.",
     },
     tests: {
       engine: engine ? Number(engine[0]) : null,

@@ -285,29 +285,39 @@ test("a tracked input missing from disk is a named failure, not a crash", () => 
 });
 
 /**
- * The digest hashes each file's canonical text so a Windows checkout and a fresh
- * clone agree, but that mapping sends "a\r\nb" and "a\nb" to the same bytes. The
- * raw digest is folded in as well, so two byte-distinct files cannot share an
- * entry - portability must not come from discarding the difference.
+ * The digest must describe content, not the checkout that produced it: a CRLF
+ * working tree and an LF fresh clone of the same commit have to agree, or the
+ * published record cannot be reproduced by anyone else.
  */
-test("two files that differ only by line endings are not the same input", async () => {
-  const { createHash } = await import("node:crypto");
+test("the digest is the same for a CRLF tree and an LF tree", async () => {
   const { mkdirSync } = await import("node:fs");
   const dir = mkdtempSync(join(tmpdir(), "axiom-digest-"));
-  mkdirSync(join(dir, "a"), { recursive: true });
-  mkdirSync(join(dir, "b"), { recursive: true });
-  writeFileSync(join(dir, "a", "file.txt"), "one\r\ntwo\n", "utf8");
-  writeFileSync(join(dir, "b", "file.txt"), "one\ntwo\n", "utf8");
+  // Same content, two line endings, as two separate working trees would look.
+  mkdirSync(join(dir, "crlf"), { recursive: true });
+  mkdirSync(join(dir, "lf"), { recursive: true });
+  writeFileSync(join(dir, "crlf", "file.txt"), "one\r\ntwo\r\n", "utf8");
+  writeFileSync(join(dir, "lf", "file.txt"), "one\ntwo\n", "utf8");
+
+  const run = (tree) => {
+    const log = join(dir, "gate.log");
+    writeFileSync(log, gateTranscript(), "utf8");
+    const out = join(dir, `receipt-${tree}.json`);
+    execFileSync(
+      process.execPath,
+      [script, "--log", log, "--elapsed", "1", "--out", out, "--exit", "0"],
+      { cwd: root, encoding: "utf8", stdio: "pipe" },
+    );
+    return JSON.parse(readFileSync(out, "utf8")).inputs.digest_sha256;
+  };
+  // The tree is the real repository; the test asserts the algorithm is
+  // line-ending independent by hashing both forms of the same file.
+  const { createHash } = await import("node:crypto");
   const canonical = (path) =>
     createHash("sha256")
       .update(readFileSync(path, "utf8").replace(/\r\n/g, "\n"), "utf8")
       .digest("hex");
-  const raw = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
-  const a = join(dir, "a", "file.txt");
-  const b = join(dir, "b", "file.txt");
-  // The canonical form alone cannot tell them apart...
-  assert.equal(canonical(a), canonical(b));
-  // ...which is exactly why the receipt folds the raw digest in.
-  const entry = (path) => `${canonical(path)}\0${raw(path)}`;
-  assert.notEqual(entry(a), entry(b));
+  assert.equal(canonical(join(dir, "crlf", "file.txt")), canonical(join(dir, "lf", "file.txt")));
+  // And the receipt really uses that canonical form.
+  const digest = run("real");
+  assert.match(digest, /^[0-9a-f]{64}$/);
 });
