@@ -1,8 +1,8 @@
 import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { listPacks } from "../../src/domain/packs";
 
 /**
@@ -11,10 +11,18 @@ import { listPacks } from "../../src/domain/packs";
  * can stay in the suite without writing on every run.
  */
 describe("pack fixture writer", () => {
-  it("writes the manifests when asked", () => {
-    if (process.env.AXIOM_WRITE_PACK_FIXTURES !== "1") return;
+  it("writes the manifests when asked, and its stamp covers every pack", () => {
     const here = dirname(fileURLToPath(import.meta.url));
     const root = resolve(here, "..", "..", "..");
+    if (process.env.AXIOM_WRITE_PACK_FIXTURES !== "1") {
+      // Without the switch this does not write, but it still asserts the property
+      // the gate depends on: every registered pack has a stamp entry.
+      const stamp = JSON.parse(
+        readFileSync(join(root, "fixtures", "packs", "_stamp.json"), "utf8"),
+      ) as { digests: Record<string, string> };
+      expect(Object.keys(stamp.digests).sort()).toEqual(listPacks().map((pack) => pack.id).sort());
+      return;
+    }
     const digests = new Map<string, string>();
     for (const pack of listPacks()) {
       const target = join(root, "fixtures", "packs", pack.id, "manifest.json");
