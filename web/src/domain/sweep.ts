@@ -49,6 +49,7 @@ function applyValue(
   nodes: BoardNode[],
   input: SweepInput,
   value: number,
+  requestedUnits: number,
 ): { nodes: BoardNode[]; requestedUnits: number } {
   if (input.kind === "requestedUnits") {
     return { nodes, requestedUnits: value };
@@ -63,7 +64,10 @@ function applyValue(
       ? { ...node, data: { ...node.data, activeSeconds: value * 60 } }
       : node;
   });
-  return { nodes: next, requestedUnits: value };
+  // Only the requested-volume sweep moves the volume. Returning `value` here for
+  // a minutes form rewrote the volume as a side effect, so a sweep of 100..102
+  // minutes actually ran at 100..102 units.
+  return { nodes: next, requestedUnits: requestedUnits };
 }
 
 function metricOf(side: CompareSide, metric: "served" | "contribution" | "minutes"): number | null {
@@ -137,8 +141,18 @@ export function sweepOf(input: {
   let previous: { left: number | null; right: number | null } | null = null;
 
   for (let value = lowest; value <= stop; value += 1) {
-    const leftApplied = applyValue(input.left.nodes, input.sweep, value);
-    const rightApplied = applyValue(input.right.nodes, input.sweep, value);
+    const leftApplied = applyValue(
+      input.left.nodes,
+      input.sweep,
+      value,
+      input.left.requestedUnits,
+    );
+    const rightApplied = applyValue(
+      input.right.nodes,
+      input.sweep,
+      value,
+      input.right.requestedUnits,
+    );
     const leftSide = sideOf({
       name: input.left.name,
       nodes: leftApplied.nodes,
@@ -172,15 +186,20 @@ export function sweepOf(input: {
     points.push({ value, left, right, preference });
   }
 
-  const crossings: number[] = [];
-  for (let index = 1; index < points.length; index += 1) {
-    const before = points[index - 1].preference;
-    const now = points[index].preference;
-    if (before !== 0 && now !== 0 && before !== now) crossings.push(points[index].value);
-  }
+  // A crossing is a change of the preferred side between two decided points, and
+  // it may pass THROUGH an undecided one: -1 then 0 then +1 is still a reversal.
+  const crossings = crossingsIn(points);
   if (points.some((point) => point.preference === 0)) {
+    // A tie and an unknown metric are different facts: a tie means the two sides
+    // agree, an unknown means one side has no number. Saying "unknown" for a tie
+    // replaced the crossing with a misleading sentence.
+    const tied = points.some(
+      (point) => point.preference === 0 && point.left !== null && point.right !== null,
+    );
     limits.push(
-      "Some values have no preference: the metric is unknown on one side, so the sweep cannot rank them.",
+      tied
+        ? "Some values tie: the two sides produce the same number there, so the sweep cannot rank them."
+        : "Some values have no preference: the metric is unknown on one side, so the sweep cannot rank them.",
     );
   }
 
@@ -193,6 +212,26 @@ export function sweepOf(input: {
     jumps,
     limits,
   };
+}
+
+/**
+ * Every value where the preferred side changed. A change may pass through a
+ * tied or unknown point: -1 then 0 then +1 is still a reversal, and requiring
+ * both neighbours to be decided lost exactly the crossing the sweep exists to
+ * report. Exported so the rule itself has a unit test rather than depending on
+ * an engine shape that happens to produce a tie.
+ */
+export function crossingsIn(points: SweepPoint[]): number[] {
+  const crossings: number[] = [];
+  let lastDecided: { preference: -1 | 1 } | null = null;
+  for (const point of points) {
+    if (point.preference === 0) continue;
+    if (lastDecided && point.preference !== lastDecided.preference) {
+      crossings.push(point.value);
+    }
+    lastDecided = { preference: point.preference };
+  }
+  return crossings;
 }
 
 /** The decision-relevant summary: where it flips, not the table. */

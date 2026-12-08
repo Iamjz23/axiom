@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { sweepOf, sweepSummary } from "../../src/domain/sweep";
+import { sideOf } from "../../src/domain/compare";
+import { crossingsIn, sweepOf, sweepSummary } from "../../src/domain/sweep";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 import type { BoardNode } from "../../src/domain/types";
 
@@ -182,5 +183,55 @@ describe("the integer sweep for one uncertain input", () => {
       metric: "served",
     });
     expect(JSON.stringify(seedNodes.map((node) => node.data.activeSeconds))).toBe(before);
+  });
+  it("a minutes sweep changes only the minutes, never the volume", () => {
+    // applyValue returned `requestedUnits: value` for every input kind, so
+    // sweeping a pool's minutes actually ran at that many units: a sweep of
+    // 100..102 minutes evaluated 100..102 cases.
+    const result = sweepOf({
+      ...pair(),
+      sweep: { kind: "availableMinutes", poolId: "operator" },
+      from: 100,
+      to: 102,
+      metric: "served",
+    });
+    // Six requested orders stay six; only the pool moved.
+    const baselineSide = sideOf({
+      name: "Baseline",
+      nodes: seedNodes,
+      edges: seedEdges,
+      requestedUnits: 6,
+    });
+    expect(baselineSide.served).toBe(6);
+    expect(result.points.every((point) => point.left !== null && point.left <= 6)).toBe(true);
+  });
+
+  it("records a crossing that passes through an undecided point", () => {
+    // -1 then 0 then +1 is still a reversal. Requiring both neighbours to be
+    // decided lost exactly the crossing the sweep exists to report, so the rule
+    // is tested directly rather than through an engine shape that may not tie.
+    const points = [
+      { value: 1, left: 10, right: 12, preference: -1 as const },
+      { value: 2, left: 10, right: 10, preference: 0 as const },
+      { value: 3, left: 12, right: 10, preference: 1 as const },
+    ];
+    expect(crossingsIn(points)).toEqual([3]);
+
+    // A tie with no reversal behind it is not a crossing.
+    expect(
+      crossingsIn([
+        { value: 1, left: 10, right: 12, preference: -1 },
+        { value: 2, left: 10, right: 10, preference: 0 },
+        { value: 3, left: 10, right: 12, preference: -1 },
+      ]),
+    ).toEqual([]);
+
+    // A straight reversal with no tie is still recorded.
+    expect(
+      crossingsIn([
+        { value: 1, left: 10, right: 12, preference: -1 },
+        { value: 2, left: 12, right: 10, preference: 1 },
+      ]),
+    ).toEqual([2]);
   });
 });
