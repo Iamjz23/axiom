@@ -113,8 +113,46 @@ describe("the integer sweep for one uncertain input", () => {
       to: 900,
       metric: "served",
     });
-    expect(wide.to).toBeLessThanOrEqual(401);
-    expect(wide.limits.join(" ")).toContain("first 400");
+    // 400 points inclusive, and the sentence names what was left out rather than
+    // claiming the whole range was covered.
+    expect(wide.points.length).toBe(400);
+    expect(wide.to).toBe(400);
+    expect(wide.limits.join(" ")).toContain("left 500 unswept");
+
+    // A bound that is not a number sweeps nothing and says so.
+    const broken = sweepOf({
+      ...pair(),
+      sweep: { kind: "requestedUnits" },
+      from: Number.NaN,
+      to: 8,
+      metric: "served",
+    });
+    expect(broken.points).toEqual([]);
+    expect(broken.limits.join(" ")).toContain("finite");
+    expect(sweepSummary(broken)).not.toContain("NaN");
+  });
+
+  it("accepts a pool the engine names by its node id", () => {
+    // project.ts derives a resource id as resourceId ?? node.id, so a capacity
+    // card carrying only its node id is a real pool. The guard matched
+    // resourceId alone and reported "nothing to sweep".
+    const idOnly = seedNodes.map((node) =>
+      node.id === "operator-pool"
+        ? { ...node, data: { ...node.data, resourceId: "operator-pool" } }
+        : node.id === "print"
+          ? { ...node, data: { ...node.data, resourceId: "operator-pool" } }
+          : node,
+    ) as BoardNode[];
+    const result = sweepOf({
+      left: { name: "L", nodes: idOnly, edges: seedEdges, requestedUnits: 6 },
+      right: { name: "R", nodes: idOnly, edges: seedEdges, requestedUnits: 6 },
+      sweep: { kind: "availableMinutes", poolId: "operator-pool" },
+      from: 60,
+      to: 70,
+      metric: "served",
+    });
+    expect(result.points.length).toBe(11);
+    expect(result.limits.join(" ")).not.toContain("nothing to sweep");
   });
 
   it("treats an unknown metric as no preference instead of a win", () => {

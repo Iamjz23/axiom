@@ -96,8 +96,13 @@ export function sweepOf(input: {
   // read as a finding, so the input is checked before the run.
   if (input.sweep.kind === "availableMinutes") {
     const poolId = input.sweep.poolId;
+    // The engine derives a pool's identity as resourceId ?? node.id, so a capacity
+    // card that carries only its node id is a real pool. Matching resourceId alone
+    // rejected it and reported "nothing to sweep".
     const known = [...input.left.nodes, ...input.right.nodes].some(
-      (node) => node.data.family === "constraint" && node.data.resourceId === poolId,
+      (node) =>
+        node.data.family === "constraint" &&
+        (node.data.resourceId ?? node.id) === poolId,
     );
     if (!known) {
       return {
@@ -130,12 +135,26 @@ export function sweepOf(input: {
   }
   const lowest = Math.min(input.from, input.to);
   const highest = Math.max(input.from, input.to);
-  if (highest - lowest > 400) {
+  // A bound that is not a number cannot sweep anything, and letting it through
+  // printed a confident sentence about "between NaN and NaN".
+  if (!Number.isFinite(lowest) || !Number.isFinite(highest)) {
+    return {
+      input: input.sweep,
+      from: Number.isFinite(lowest) ? lowest : 0,
+      to: Number.isFinite(highest) ? highest : 0,
+      points: [],
+      crossings: [],
+      jumps: [],
+      limits: ["The sweep needs two finite integer bounds; one was not a number."],
+    };
+  }
+  // `stop` is inclusive, so a 400-point sweep covers lowest..lowest+399.
+  const stop = Math.min(highest, lowest + 399);
+  if (stop < highest) {
     limits.push(
-      `The range spans ${highest - lowest} integers; only the first 400 are swept so the page stays responsive.`,
+      `The range spans ${highest - lowest + 1} integers; this sweep covered ${lowest} to ${stop} and left ${highest - stop} unswept so the page stays responsive.`,
     );
   }
-  const stop = Math.min(highest, lowest + 400);
   const points: SweepPoint[] = [];
   const jumps: SweepResult["jumps"] = [];
   // A jump is a change in the STEP SIZE, not any change of value: linear growth
