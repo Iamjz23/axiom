@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type LocateResult, type SourceSummary } from "../api/client";
 import { useBlueprint } from "../state/blueprint";
 
@@ -76,22 +76,11 @@ export function SourcesDrawer({
       setBody(detail.text);
       if (sourceKey) setSourceKey(null);
       if (span) {
-        // Reopen the exact characters the claim recorded, even if a later
-        // version of the same source exists. The stored offsets are code points
-        // (the server counts them); a textarea selects UTF-16 units, and an
-        // emoji is one code point but two units.
-        const points = Array.from(detail.text);
-        const toUnits = (index: number) => points.slice(0, index).join("").length;
-        requestAnimationFrame(() => {
-          const area = document.getElementById("source-body") as HTMLTextAreaElement | null;
-          if (!area) return;
-          area.focus();
-          area.setSelectionRange(toUnits(span.start), toUnits(span.end));
-          area.scrollTop = Math.max(
-            0,
-            (span.start / Math.max(1, points.length)) * area.scrollHeight - 40,
-          );
-        });
+        // The selection is applied by the effect below, once the textarea holds
+        // this text: a requestAnimationFrame raced the render under load.
+        spanRef.current = { start: span.start, end: span.end, text: detail.text };
+      } else {
+        spanRef.current = null;
       }
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Could not read the source.");
@@ -105,6 +94,26 @@ export function SourcesDrawer({
     if (source) void open(source, { start: focus.start, end: focus.end });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus?.id, focus?.start, focus?.end, sources.length]);
+
+  const spanRef = useRef<{ start: number; end: number; text: string } | null>(null);
+  const appliedRef = useRef<string | null>(null);
+
+  // The stored offsets are code points (the server counts them); a textarea
+  // selects UTF-16 units, and an emoji is one code point but two units.
+  useEffect(() => {
+    const span = spanRef.current;
+    if (!span || body !== span.text) return;
+    const key = `${span.start}-${span.end}`;
+    if (appliedRef.current === key) return;
+    const area = document.getElementById("source-body") as HTMLTextAreaElement | null;
+    if (!area) return;
+    const points = Array.from(span.text);
+    const toUnits = (index: number) => points.slice(0, index).join("").length;
+    area.focus();
+    area.setSelectionRange(toUnits(span.start), toUnits(span.end));
+    area.scrollTop = Math.max(0, (span.start / Math.max(1, points.length)) * area.scrollHeight - 40);
+    appliedRef.current = key;
+  }, [body]);
 
   const useSelection = async () => {
     if (!selected) return;
