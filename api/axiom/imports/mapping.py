@@ -57,6 +57,8 @@ class Mapping:
     # Handbook 4 line 191: the parent object a case belongs to, when the file
     # carries one (an item's order, an offer's application).
     parent_key: str | None = None
+    # Handbook 4: the actor a row names, when the file carries one.
+    role: str | None = None
     time_format: str | None = None
     time_zone: str | None = None
     locale: str = "en-CA"
@@ -198,7 +200,7 @@ def _parse_time(value: str, mapping: Mapping) -> datetime:
 def check_mapping(header: list[str], mapping: Mapping) -> None:
     # parent_key belongs here: a mapping that names a parent column the file does
     # not have imported every row with a NULL parent and no warning at all.
-    for role in ("case_key", "quantity", "unit_price", "activity", "timestamp", "parent_key"):
+    for role in ("case_key", "quantity", "unit_price", "activity", "timestamp", "parent_key", "role"):
         column = getattr(mapping, role)
         if column and column not in header:
             raise MappingProblem(f"The mapping names {role} column “{column}”, which is not in the file.")

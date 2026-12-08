@@ -62,6 +62,11 @@ def events_for(text: str, mapping: Mapping) -> list[CaseEvent]:
     # A second object type is optional: a file with an order column links each
     # item (the case) to its order (the parent).
     parent_at = index.get(mapping.parent_key or "", None)
+    # Handbook 4 names "role" as part of the event record, and section 5's BPI
+    # exercise is explicit: "never assigns a named human owner from an empty actor
+    # field". The role is read from the mapped column and stays None when the cell
+    # is empty rather than becoming a placeholder person.
+    role_at = index.get(mapping.role or "", None)
 
     collected: list[tuple[CaseEvent, float | None]] = []
     for line, row in rows:
@@ -84,7 +89,7 @@ def events_for(text: str, mapping: Mapping) -> list[CaseEvent]:
                     activity=activity or "row",
                     recorded_at=raw_time or None,
                     lifecycle=_lifecycle(activity),
-                    role=None,
+                    role=(values[role_at].strip() or None) if role_at is not None and role_at < len(values) else None,
                     row_locator=f"line {line}",
                     ordering="unknown",
                     parent_key=(values[parent_at].strip() or None) if parent_at is not None and parent_at < len(values) else None,

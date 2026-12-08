@@ -233,3 +233,34 @@ def test_a_sibling_appears_once_whatever_object_types_it_was_recorded_as(tmp_pat
     assert keys.count("536366") == 1
     sibling = next(item for item in trace["siblings"] if item["case_key"] == "536366")
     assert "offer" in sibling["object_types"]
+
+
+def test_a_row_names_its_actor_and_an_empty_cell_stays_empty(tmp_path):
+    """Handbook 4 names "role" in the event record, and section 5 forbids what the
+    BPI exercise calls assigning "a named human owner from an empty actor field".
+    The role is read from the mapped column; an empty cell stays None."""
+    database, blueprint_id = make_db(tmp_path)
+    csv = "\n".join(
+        [
+            "InvoiceNo,StockCode,Quantity,InvoiceDate,UnitPrice,Clerk",
+            "536365,A,6,2010-12-01 08:26,2.55,AC",
+            "536365,B,6,2010-12-01 08:27,3.39,",
+        ]
+    )
+    mapping = replace(MAPPING, role="Clerk")
+    preview = batches.preview_import(database, blueprint_id, csv, mapping)
+    batches.commit_import(database, blueprint_id, csv, mapping, preview["preview_fingerprint"])
+    trace = store.trace_for_case(database, blueprint_id, "536365")
+    roles = [event["role"] for event in trace["events"]]
+    # One named clerk, one empty cell that did NOT become a person.
+    assert "AC" in roles
+    assert None in roles
+    assert all(role in {"AC", None} for role in roles)
+
+
+def test_a_role_column_the_file_lacks_is_refused(tmp_path):
+    database, blueprint_id = make_db(tmp_path)
+    mapping = replace(MAPPING, role="NoSuchColumn")
+    with pytest.raises(ApiProblem) as raised:
+        batches.preview_import(database, blueprint_id, CSV, mapping)
+    assert "role" in raised.value.message

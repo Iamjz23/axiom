@@ -87,6 +87,14 @@ export const CASES = [
     test: "WEB tests/unit/compare.test.ts",
   },
   {
+    id: "R51-role-column",
+    why: "a named actor must reach the event, and an empty cell must stay empty",
+    file: "api/axiom/imports/events.py",
+    find: 'role=(values[role_at].strip() or None) if role_at is not None and role_at < len(values) else None,',
+    replace: "role=None,",
+    test: "PY api/tests/test_import_reopen.py",
+  },
+  {
     id: "R43-stamp-canonical",
     why: "the fixture check must not depend on line endings",
     file: "infra/ci/packs.mjs",
