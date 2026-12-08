@@ -144,14 +144,10 @@ export function BlueprintScreen() {
   const openPanel = activePanel?.key ?? null;
   const closePanel = () => activePanel?.close();
   const [announcement, setAnnouncement] = useState("");
-  const announceResult = () => {
-    const result = projection.result;
-    setAnnouncement(
-      `${requestedUnits} requested, ${result?.feasible?.units ?? "unknown"} feasible, ${
-        result ? statusLabel(result.requested.status) : "not computed"
-      }.`,
-    );
-  };
+  const [announcePending, setAnnouncePending] = useState(false);
+  // Announcing inside the commit handler would read the volume from the render
+  // that is still on screen, so the message is produced after the state settles.
+  const announceResult = () => setAnnouncePending(true);
 
   useEffect(() => {
     void hydrate();
@@ -268,6 +264,15 @@ export function BlueprintScreen() {
     () => projectGraph(nodes, edges, requestedUnits),
     [nodes, edges, requestedUnits],
   );
+  useEffect(() => {
+    if (!announcePending) return;
+    setAnnouncePending(false);
+    setAnnouncement(
+      `${requestedUnits} requested, ${projection.result?.feasible?.units ?? "unknown"} feasible, ${
+        projection.result ? statusLabel(projection.result.requested.status) : "not computed"
+      }.`,
+    );
+  }, [announcePending, requestedUnits, projection]);
   const demand = nodes.find((node) => node.data.family === "demand");
   const unitLabel = unitNoun(demand?.data.unitLabel);
   const unitPlural = pluralUnit(demand?.data.unitLabel);
@@ -389,7 +394,12 @@ export function BlueprintScreen() {
             >
               {health ? `${health.mode} · v${health.version}` : healthFailed ? "API offline" : "connecting…"}
             </span>
-            <span id="save-state" className={`chip chip--save-${saveState}`}>
+            <span
+              id="save-state"
+              className={`chip chip--save-${saveState}`}
+              role="status"
+              aria-live="polite"
+            >
               {SAVE_LABEL[saveState]}
             </span>
             <button id="open-export" type="button" className="button button--quiet" onClick={() => setExportOpen(true)}>
@@ -614,7 +624,12 @@ export function BlueprintScreen() {
                 onPointerUp={() => announceResult()}
                 onKeyUp={() => announceResult()}
               />
-              <VolumeControl value={requestedUnits} onChange={setRequestedUnits} unitLabel={unitPlural} />
+              <VolumeControl
+                value={requestedUnits}
+                onChange={setRequestedUnits}
+                onCommit={() => announceResult()}
+                unitLabel={unitPlural}
+              />
               <div className="scale" aria-hidden="true">
                 <span>0</span>
                 <span>10,000</span>
@@ -972,10 +987,13 @@ export function BlueprintScreen() {
 function VolumeControl({
   value,
   onChange,
+  onCommit,
   unitLabel,
 }: {
   value: number;
   onChange: (value: number) => void;
+  /** Announced after the precise field commits, not on every keystroke. */
+  onCommit?: () => void;
   unitLabel: string;
 }) {
   const [draft, setDraft] = useState(String(value));
@@ -993,6 +1011,7 @@ function VolumeControl({
     const next = Math.max(0, Math.min(10_000, Math.round(parsed)));
     onChange(next);
     setDraft(String(next));
+    onCommit?.();
   };
   return (
     <div className="volume-control">

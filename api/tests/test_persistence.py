@@ -614,3 +614,34 @@ def test_a_candidate_evaluation_round_trips_with_its_input_digest(tmp_path: Path
     stored = branch["graph"]["nodes"][1]["data"]["candidates"][0]["evaluation"]
     assert stored["fingerprint"] == "abc123"
     assert stored["units"] == 6
+
+def test_a_retried_fork_returns_the_child_it_created(tmp_path: Path) -> None:
+    """Handbook 9: a successful retry can return the original outcome."""
+    client = make_client(tmp_path)
+    created = client.post(
+        "/api/blueprints",
+        json={"title": "Fork", "mode": "business", "graph": graph()},
+    ).json()
+    parent = created["branch_id"]
+    first = client.post(
+        f"/api/branches/{parent}/fork",
+        json={"child_id": "br_retry", "name": "Retry", "base_rev": 0},
+    )
+    assert first.status_code == 201, first.text
+    retry = client.post(
+        f"/api/branches/{parent}/fork",
+        json={"child_id": "br_retry", "name": "Retry", "base_rev": 0},
+    )
+    assert retry.status_code == 201, retry.text
+    assert retry.json()["id"] == "br_retry"
+    assert retry.json().get("replayed") is True
+    # A different parent behind the same id is still a conflict, not a silent hit.
+    other = client.post(
+        "/api/blueprints",
+        json={"title": "Other", "mode": "business", "graph": graph()},
+    ).json()
+    conflict = client.post(
+        f"/api/branches/{other['branch_id']}/fork",
+        json={"child_id": "br_retry", "name": "Retry", "base_rev": 0},
+    )
+    assert conflict.status_code == 409

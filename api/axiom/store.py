@@ -308,6 +308,20 @@ def fork_branch(
             ).fetchone()
     except Exception as error:
         if "UNIQUE" in str(error):
+            # A retried fork is the same request, not a conflict: handbook 9 asks
+            # that "a successful retry can return the original outcome". Answer
+            # with the child the first attempt created, but only when it really is
+            # the same child of the same parent at the same revision.
+            with db.connection() as connection:
+                existing = connection.execute(
+                    "SELECT * FROM branches WHERE id=?", (child_id,)
+                ).fetchone()
+            if (
+                existing is not None
+                and existing["parent_id"] == parent_id
+                and int(existing["parent_rev"]) == base_rev
+            ):
+                return {**_branch(existing), "replayed": True}
             raise ApiProblem(409, "exists", "That child branch id already exists.") from error
         raise
     if parent is None:
