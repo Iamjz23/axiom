@@ -73,6 +73,12 @@ export type PackRef = {
   reversingObservation: string;
   /** What this case deliberately does not model (handbook 9 item 7). */
   limitations: string;
+  /**
+   * The condition that ends the intervention (handbook 7: "Stop the fast path
+   * if ...", "Stop expansion when ..."). A pack without one has no way to say
+   * when its own recommendation has failed.
+   */
+  stopCondition: string;
 };
 
 export type ScenarioPack = PackRef & {
@@ -89,6 +95,7 @@ export type ScenarioPack = PackRef & {
   rival: string;
   /** The observation that would reverse the pack's usual recommendation. */
   reversingObservation: string;
+  stopCondition: string;
   graph: GraphPayload;
   sources: PackSource[];
   examples: CaseExample[];
@@ -160,6 +167,13 @@ export function validatePack(pack: ScenarioPack): PackValidation {
   }
   // Handbook 9 item 7: "explicit evidence limits". A case that does not say what
   // it leaves out is claiming more than it measured.
+  // Handbook 7 gives every playbook a stop rule ("Stop the fast path if it
+  // releases an unsupported combination", "Stop expansion when a consequential
+  // false release occurs"). Admission refuses a pack that cannot say when its
+  // own recommendation has failed.
+  if (!isText(pack.stopCondition, 20, 400)) {
+    fail("stopCondition must name the observation that stops the intervention");
+  }
   if (!isText(pack.limitations, 20, 400)) {
     fail("limitations must name what this case does not model");
   }
@@ -334,5 +348,6 @@ export function packRef(pack: ScenarioPack): PackRef {
     rival: pack.rival,
     reversingObservation: pack.reversingObservation,
     limitations: pack.limitations,
+    stopCondition: pack.stopCondition,
   };
 }

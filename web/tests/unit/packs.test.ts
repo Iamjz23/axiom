@@ -290,4 +290,19 @@ describe("the presales pack names the matrix revision it was built on", () => {
     const source = pack!.graph.nodes.find((node) => (node.data.gates ?? []).length > 0);
     expect(source!.data.gates![0].state).toBe(b!.data.gates![0].state);
   });
+  // Handbook 7 gives every playbook a stop rule ("Stop the fast path if ...").
+  // A pack that cannot say when its own recommendation failed is not admissible.
+  it("requires a stop condition and shows it in the case brief", () => {
+    for (const pack of listPacks()) {
+      expect(pack.stopCondition, pack.id).toBeTruthy();
+      expect(pack.stopCondition.length).toBeGreaterThan(20);
+    }
+    const schemeless = { ...packById("ap-exception")!, stopCondition: "" };
+    const verdict = validatePack(schemeless);
+    expect(verdict.ok).toBe(false);
+    expect(verdict.errors.join(" ")).toMatch(/stopCondition/);
+    // The shortlist can read it from the pack the branch was instantiated from.
+    const instantiated = instantiatePack(packById("ap-exception")!);
+    expect(instantiated.pack.stopCondition).toContain("unapproved release");
+  });
 });

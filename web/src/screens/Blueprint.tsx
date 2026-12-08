@@ -577,6 +577,9 @@ export function BlueprintScreen() {
               <p className="small">Rival explanation: {packRef.rival}</p>
               <p className="small">Reversing observation: {packRef.reversingObservation}</p>
               <p className="small">Not modeled: {packRef.limitations}</p>
+            <p className="small" id="case-stop-condition">
+              Stop when: {packRef.stopCondition}
+            </p>
             </details>
           </div>
         )}

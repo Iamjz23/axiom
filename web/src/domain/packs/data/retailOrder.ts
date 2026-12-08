@@ -24,6 +24,8 @@ export const retailOrderPack: ScenarioPack = {
   rival: "The carrier picked the parcel up late even though the supplier acknowledged on time.",
   reversingObservation:
     "For both candidate routes, the supplier acknowledges within one business day and the carrier pickup explains the delay.",
+  stopCondition:
+    "Stop the promise check if uncovered orders, missed delivery commitments or refunds increase across a date-mature cohort.",
   limitations:
     "Supplier charge, carrier cost, refund allowance and acquisition spend are modeled as one variable charge of CAD 29.00 per paid order, not as four lines: a refund rate and a per-channel acquisition cost would move that number. The contribution is a modeled figure, not a margin.",
   mainMetric: { kind: "contribution", currency: "CAD", period: "week" },

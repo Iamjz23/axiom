@@ -36,6 +36,8 @@ export const salesQuotePack: ScenarioPack = {
   rival: "Purchasing confirms on time and the delay is the specialist's compatibility review.",
   reversingObservation:
     "Purchasing confirms dated availability inside one day for both routes, while the specialist review stays the same; then intake work is not what limits the promise.",
+  stopCondition:
+    "Stop the fast path if it releases an unsupported combination or consumes more partner time than the agreed burden.",
   limitations:
     "Prices, margins and win rates are unknown. The case measures qualified quotes completed in a week, not revenue.",
   mainMetric: { kind: "throughput", unit: "qualified quote", period: "week" },
@@ -174,6 +176,8 @@ export const presalesPack: ScenarioPack = {
   rival: "The partner sent an early configuration and the review simply waited in the specialist queue.",
   reversingObservation:
     "Partner preparation is already complete on ninety per cent of requests and the queue is the only delay; then a specification sheet cannot release more configurations.",
+  stopCondition:
+    "Stop preparing earlier if decision timing does not move, or if low-value contacts increase faster than budget owners appear.",
   limitations:
     "The compatibility-matrix revision is recorded as policy text, not a versioned source. The case measures configurations cleared, not deal value.",
   mainMetric: { kind: "throughput", unit: "reseller configuration", period: "week" },
@@ -297,6 +301,8 @@ export const renewalPack: ScenarioPack = {
   rival: "The account used less than its entitlement; procurement would have reduced scope regardless of timing.",
   reversingObservation:
     "Usage stays inside entitlement and the budget owner is already engaged before preparation starts; then earlier preparation cannot change the renewal.",
+  stopCondition:
+    "Stop expansion when a consequential false release occurs, or when the operator cannot recover the case from the handover.",
   limitations:
     "Contract values, churn and expansion are unknown. The case measures renewal decisions completed, not bookings or collected cash.",
   mainMetric: { kind: "contribution", currency: "CAD", period: "week" },
@@ -415,6 +421,8 @@ export const fdePack: ScenarioPack = {
   rival: "Upstream identity and schema drift explain the failures, not the quality of the drafted suggestions.",
   reversingObservation:
     "Inputs drift for both the human-only and the assisted route; then model quality is not the limiting condition and the acceptance test should change.",
+  stopCondition:
+    "Stop the promise check if uncovered loads, missed commitments or net burden increase across the matched cohort.",
   limitations:
     "Inference spend, reviewer minutes per case and support incidents are not modeled. The case measures accepted workflows, not a fee.",
   mainMetric: { kind: "throughput", unit: "accepted workflow", period: "week" },
@@ -541,6 +549,8 @@ export const glazingPack: ScenarioPack = {
   rival: "The site was not ready; the measured opening was right and access, not documentation, caused the delay.",
   reversingObservation:
     "Return visits are caused by site readiness for both routes; then a structured measure sheet cannot remove them.",
+  stopCondition:
+    "Stop the measure sheet if package errors persist or the added recording burden exceeds the saved return visits.",
   limitations:
     "Remake cost and travel are not modeled, and shop, field and supplier time run on different clocks; only the two internal pools are executable.",
   mainMetric: { kind: "contribution", currency: "CAD", period: "week" },
@@ -667,6 +677,8 @@ export const freightPack: ScenarioPack = {
   rival: "The shipper's appointment window moved after the carrier confirmed, which is outside the brokerage's control.",
   reversingObservation:
     "Carrier quotes expire for both routes at the same rate and appointments move after confirmation; then sourcing sequence is not what limits acceptance.",
+  stopCondition:
+    "Stop the sourcing change if it releases a confirmed duplicate, loses a required approval, or raises uncovered loads.",
   limitations:
     "Accessorials, collection timing and carrier replacement exposure are not modeled. The contribution uses the quoted buy rate only, in USD.",
   mainMetric: { kind: "contribution", currency: "USD", period: "week" },

@@ -28,6 +28,8 @@ export const apExceptionPack: ScenarioPack = {
   rival: "The hold is caused by an inaccurate supplier reference, not by the missing receipt.",
   reversingObservation:
     "Reviewer minutes available before the weekly cutoff stay at 42 while receipts arrive complete; then the prefilled route cannot win on throughput.",
+  stopCondition:
+    "Any unapproved release or unresolved matching discrepancy stops the redesign; a confirmed duplicate must never be released.",
   limitations:
     "Invoice amounts, currencies and any cash effect are not modeled. The case measures released exceptions per week and reviewer minutes; releasing a confirmed duplicate remains a stop condition, not a modeled cost.",
   mainMetric: { kind: "throughput", unit: "exception", period: "week" },
