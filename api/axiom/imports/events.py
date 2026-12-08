@@ -112,11 +112,13 @@ def events_for(text: str, mapping: Mapping) -> list[CaseEvent]:
             ordering = "tie"
         else:
             ordering = "known"
+        seen_activities: set[str] = set()
+        # Handbook 5 step 6: "Annotate rework rather than deduplicating it away."
         for event, _ in sorted(entries, key=lambda pair: (pair[1] is None, pair[1] or 0.0)):
             resolved.append(
                 CaseEvent(
                     case_key=event.case_key,
-                    activity=event.activity,
+                    activity=("rework: " + event.activity) if event.activity in seen_activities else event.activity,
                     recorded_at=event.recorded_at,
                     lifecycle=event.lifecycle,
                     role=event.role,
@@ -126,4 +128,5 @@ def events_for(text: str, mapping: Mapping) -> list[CaseEvent]:
                     object_type=event.object_type,
                 )
             )
+            seen_activities.add(event.activity)
     return resolved

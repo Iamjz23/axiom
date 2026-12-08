@@ -264,3 +264,43 @@ def test_a_role_column_the_file_lacks_is_refused(tmp_path):
     with pytest.raises(ApiProblem) as raised:
         batches.preview_import(database, blueprint_id, CSV, mapping)
     assert "role" in raised.value.message
+
+
+def test_a_second_pass_at_the_same_activity_is_kept_and_marked_rework(tmp_path):
+    """Handbook 5 step 6: "Annotate rework rather than deduplicating it away." A
+    case that matches the same invoice twice is doing the work again, so the event
+    is kept and marked; dropping it would hide the loop the trace exists to show."""
+    database, blueprint_id = make_db(tmp_path)
+    csv = "\n".join(
+        [
+            "InvoiceNo,StockCode,Quantity,InvoiceDate,UnitPrice",
+            "536365,MATCH,6,2010-12-01 08:26,2.55",
+            "536365,MATCH,6,2010-12-01 09:10,2.55",
+            "536365,RELEASE,6,2010-12-01 09:20,2.55",
+        ]
+    )
+    preview = batches.preview_import(database, blueprint_id, csv, MAPPING)
+    batches.commit_import(database, blueprint_id, csv, MAPPING, preview["preview_fingerprint"])
+    trace = store.trace_for_case(database, blueprint_id, "536365")
+    activities = [event["activity"] for event in trace["events"]]
+    # Nothing is dropped: three rows, three events.
+    assert len(activities) == 3
+    assert activities.count("MATCH") == 1
+    assert activities.count("rework: MATCH") == 1
+    assert "RELEASE" in activities
+
+
+def test_a_single_pass_at_each_activity_is_not_marked_rework(tmp_path):
+    """The annotation marks a real repetition, not every event."""
+    database, blueprint_id = make_db(tmp_path)
+    csv = "\n".join(
+        [
+            "InvoiceNo,StockCode,Quantity,InvoiceDate,UnitPrice",
+            "536365,MATCH,6,2010-12-01 08:26,2.55",
+            "536365,RELEASE,6,2010-12-01 09:20,2.55",
+        ]
+    )
+    preview = batches.preview_import(database, blueprint_id, csv, MAPPING)
+    batches.commit_import(database, blueprint_id, csv, MAPPING, preview["preview_fingerprint"])
+    trace = store.trace_for_case(database, blueprint_id, "536365")
+    assert all(not event["activity"].startswith("rework:") for event in trace["events"])

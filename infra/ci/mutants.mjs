@@ -87,6 +87,14 @@ export const CASES = [
     test: "WEB tests/unit/compare.test.ts",
   },
   {
+    id: "R52-rework-annotation",
+    why: "a second pass at the same activity is kept and marked, never dropped",
+    file: "api/axiom/imports/events.py",
+    find: 'activity=("rework: " + event.activity) if event.activity in seen_activities else event.activity,',
+    replace: "activity=event.activity,",
+    test: "PY api/tests/test_import_reopen.py",
+  },
+  {
     id: "R51-role-column",
     why: "a named actor must reach the event, and an empty cell must stay empty",
     file: "api/axiom/imports/events.py",
