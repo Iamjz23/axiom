@@ -87,6 +87,14 @@ export const CASES = [
     test: "WEB tests/unit/compare.test.ts",
   },
   {
+    id: "R53-unsupported-claims",
+    why: "a citation the packet never sent must not count as surviving",
+    file: "api/axiom/evaluation.py",
+    find: "    unsupported = len(cited - available)",
+    replace: "    unsupported = 0",
+    test: "PY api/tests/test_evaluation_measures.py",
+  },
+  {
     id: "R52-rework-annotation",
     why: "a second pass at the same activity is kept and marked, never dropped",
     file: "api/axiom/imports/events.py",
