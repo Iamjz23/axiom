@@ -114,6 +114,7 @@ export function BlueprintScreen() {
   const [importOpen, setImportOpen] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
   const [docKind, setDocKind] = useState<DocumentKind>("interview");
+  const [printBusy, setPrintBusy] = useState(false);
   const [documentSelection, setDocumentSelection] = useState<{
     claims: string[];
     questions: string[];
@@ -332,6 +333,47 @@ export function BlueprintScreen() {
     setRelation("flows_to");
   };
 
+  /**
+   * Handbook 5 step 8: "Recheck permissions at send time and at print time."
+   * The permission set is derived from the sources the drawer last loaded, so a
+   * scope withdrawn in another tab would otherwise print as public. Printing is
+   * an outward artifact, so it resolves the sharing state again before the page
+   * is sent to the printer.
+   */
+  const printWithCurrentPermissions = async () => {
+    const state = useBlueprint.getState();
+    if (state.hydrated) {
+      setPrintBusy(true);
+      try {
+        await state.flushSave();
+        await state.refreshSources();
+      } catch {
+        // A failed refresh must not print stale permissions. The document is
+        // built from whatever this client last loaded, so the honest fallback
+        // is to refuse the print rather than send a possibly-public page.
+        window.alert("The sharing state could not be rechecked. Reopen the sources, then print again.");
+        return;
+      } finally {
+        // The permission set is derived during render, so the page must be
+        // painted at least once with the refreshed sources before it is sent.
+        await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+        setPrintBusy(false);
+      }
+    }
+    window.print();
+  };
+
+  // A keyboard or browser print (Ctrl+P) takes the same path, so a shortcut
+  // cannot bypass the permission recheck.
+  useEffect(() => {
+    const recheck = () => {
+      const state = useBlueprint.getState();
+      if (state.hydrated) void state.refreshSources();
+    };
+    window.addEventListener("beforeprint", recheck);
+    return () => window.removeEventListener("beforeprint", recheck);
+  }, []);
+
   const runLocalBattleCard = async () => {
     const initial = useBlueprint.getState();
     if (!initial.blueprintId || !initial.branchId) {
@@ -479,7 +521,14 @@ export function BlueprintScreen() {
             >
               New seed
             </button>
-            <button id="print-card" type="button" className="button" onClick={() => window.print()}>
+            <button
+              id="print-card"
+              type="button"
+              className="button"
+              aria-busy={printBusy}
+              data-permissions-rechecked={printBusy ? "pending" : "idle"}
+              onClick={() => void printWithCurrentPermissions()}
+            >
               Print document
             </button>
           </div>

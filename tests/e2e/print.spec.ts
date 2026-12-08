@@ -73,3 +73,40 @@ test("a private observation prints one page with withheld figures", async ({ pag
   expect(await pageCount(page, "Letter")).toBe(1);
   expect(await pageCount(page, "A4")).toBe(1);
 });
+
+/** Handbook 5 step 8: "Recheck permissions at send time and at print time." */
+test("a permission revoked after load is applied before the page prints", async ({ page }) => {
+  await openSeed(page);
+  const state = await (await page.request.get("/api/state")).json();
+  const created = await page.request.post(`/api/blueprints/${state.blueprint.id}/sources`, {
+    data: { title: "Shared timing note", text: "A shareable timing note.", share_scope: "shareable" },
+  });
+  expect(created.ok()).toBeTruthy();
+  const source = (await created.json()) as { id: string };
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await page.emulateMedia({ media: "print" });
+  // Shareable while the drawer was loaded.
+  await expect(page.locator("#print-sheet")).not.toContainText("withheld");
+
+  // Revoked in another tab, with nothing in this one touched.
+  const revoked = await page.request.patch(`/api/sources/${source.id}/share`, {
+    data: { share_scope: "private" },
+  });
+  expect(revoked.ok()).toBeTruthy();
+
+  // Printing must resolve the permission again; the stale client state said
+  // shareable, and the printed page is the outward artifact. Chromium reports
+  // window.print() as a no-op, but the recheck is a plain API call, so observe
+  // it directly rather than waiting on a paint that keeps focus.
+  // The toolbar is hidden under print media, so come back to screen to press the
+  // real control, then read the sheet as it will be printed.
+  await page.emulateMedia({ media: "screen" });
+  const recheck = page.waitForResponse(
+    (response) => response.url().includes("/sources") && response.request().method() === "GET",
+  );
+  await page.locator("#print-card").click();
+  await recheck;
+  await page.emulateMedia({ media: "print" });
+  await expect(page.locator("#print-sheet")).toContainText("withheld", { timeout: 15000 });
+});
