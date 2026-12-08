@@ -336,3 +336,27 @@ def test_a_newer_notebook_is_preserved_and_explained(tmp_path):
     assert "AXIOM_DB" in message
     # And it really did not touch the file.
     assert path.read_bytes() == before
+
+def test_a_later_widening_does_not_release_a_withheld_link(tmp_path):
+    """A link the reviewer withheld stays withheld when the parent is later made
+    shareable: widening a source is not a review of every fact that depends on
+    it, and treating it as one released work nobody had cleared."""
+    database, blueprint_id, source_id, _ = make_db(tmp_path)
+    store.add_claim_dependency(
+        database,
+        blueprint_id,
+        {
+            "child_kind": "calculation",
+            "child_id": "contribution",
+            "parent_kind": "source",
+            "parent_id": source_id,
+            "permission": "private",
+        },
+    )
+    assert "calculation:contribution" in store.outward_blockers(database, blueprint_id)["blocked"]
+
+    store.set_source_share(database, source_id, "shareable")
+    blocked = store.outward_blockers(database, blueprint_id)["blocked"]
+    assert "calculation:contribution" in blocked
+    reasons = store.outward_blockers(database, blueprint_id)["reasons"]["calculation:contribution"]
+    assert "not a review" in reasons[0]

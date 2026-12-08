@@ -1394,8 +1394,14 @@ def outward_blockers(db: Database, blueprint_id: str) -> dict:
         if live == "shareable" and row["permission"] == "shareable":
             continue
         if live == "shareable" and row["permission"] != "shareable":
-            # The reviewer withheld it; a later widening is a new attachment, not
-            # a rewrite of what they decided.
+            # A reviewer withheld this link, or its parent was unknown when they
+            # looked. A later widening of the parent is not a review: the link has
+            # never been cleared, so it blocks until someone attaches it again.
+            blocked.setdefault(key, []).append(
+                f"{row['child_kind']} {row['child_id']} depends on "
+                f"{row['parent_kind']} {row['parent_id']}, which was {row['permission']} when it "
+                "was attached and is shareable now; that widening is not a review"
+            )
             continue
         reason = (
             f"{row['child_kind']} {row['child_id']} depends on "
