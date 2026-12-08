@@ -60,13 +60,58 @@ def test_inputs_plus_derived_plus_identity_are_every_column():
 
 
 def test_live_trial_controls_match_what_the_store_enforces():
-    """The constant is the promise the store keeps: drop one and a live trial
-    without it must be refused."""
-    from axiom.db import Database
-    from axiom.errors import ApiProblem
-    from axiom.graph import GraphIn
+    """The constant is the promise the store keeps: drop any one control and a live
+    trial without it must be refused, naming the control."""
     import tempfile
     from pathlib import Path as P
 
+    import pytest
+
+    from axiom import store
+    from axiom.db import Database
+    from axiom.errors import ApiProblem
+    from axiom.graph import GraphIn
+
     with tempfile.TemporaryDirectory() as tmp:
         database = Database(P(tmp) / "t.db")
+        database.initialize()
+        created = store.create_blueprint(
+            database, title="T", mode="business", graph=GraphIn(nodes=[], edges=[])
+        )
+        blueprint_id = created["blueprint"]["id"]
+        complete = {
+            "basis": "live_trial",
+            "owner_role": "AP lead",
+            "question": "Does earlier matching release more exceptions?",
+            "eligible": "Duplicate-flag exceptions before the cutoff",
+            "excluded": "",
+            "sample_rule": "Next consecutive eligible cases",
+            "prediction": "Clerk minutes fall; reviewer minutes rise.",
+            "rival": "The supplier reply arrives after the cutoff.",
+            "measures": ["correctly released exceptions per week"],
+            "stop_if": "Any unapproved release",
+            "approver": "AP lead",
+            "stopper": "Finance controller",
+            "period": "two weeks",
+            "exception_handling": "Escalate an unresolved match the same day.",
+            "rollback": "Restore the previous matching rule.",
+        }
+        # The complete record is accepted.
+        stored = store.create_trial(database, blueprint_id, {**complete, "id": "trial_ok"})
+        assert stored["controls_complete"] is True
+
+        # Each control in turn is the reason a trial is refused.
+        for control in trials.LIVE_TRIAL_CONTROLS:
+            payload = {**complete, "id": f"trial_{control}", control: ""}
+            with pytest.raises(ApiProblem) as raised:
+                store.create_trial(database, blueprint_id, payload)
+            assert raised.value.code == "trial_controls_missing", control
+            assert control in raised.value.message, control
+
+        # A synthetic example may leave them open, and says so.
+        synthetic = store.create_trial(
+            database,
+            blueprint_id,
+            {**complete, "id": "trial_syn", "basis": "synthetic_example", "approver": None},
+        )
+        assert synthetic["controls_complete"] is False
