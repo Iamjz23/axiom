@@ -23,6 +23,7 @@ export function ExportPanel({
   onPilot,
   doc,
   onSelection,
+  onPrint,
   onClose,
 }: {
   kind: DocumentKind;
@@ -31,6 +32,12 @@ export function ExportPanel({
   onPilot: (next: PilotOffer) => void;
   doc: DocumentView;
   onSelection: (selection: { claims: string[]; questions: string[] } | null) => void;
+  /**
+   * Handbook 5 step 8: "Recheck permissions at send time and at print time."
+   * This drawer used to call window.print() itself, so the one print path that
+   * refreshes the sharing state was bypassed from here.
+   */
+  onPrint: () => void;
   onClose: () => void;
 }) {
   const nodes = useBlueprint((state) => state.nodes);
@@ -271,7 +278,7 @@ export function ExportPanel({
           <button id="suggest-contents" type="button" className="button button--quiet" onClick={() => void suggest()}>
             Suggest contents
           </button>
-          <button id="print-document" type="button" className="button" onClick={() => window.print()}>
+          <button id="print-document" type="button" className="button" onClick={() => onPrint()}>
             Print
           </button>
           <button id="download-markdown" type="button" className="button button--quiet" onClick={download}>

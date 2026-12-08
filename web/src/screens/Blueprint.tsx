@@ -417,7 +417,11 @@ export function BlueprintScreen() {
   useEffect(() => {
     const recheck = () => {
       const state = useBlueprint.getState();
-      if (state.hydrated) void state.refreshSources();
+      if (!state.hydrated) return;
+      // A page composes from sources AND observations; refreshing only the first
+      // left a withdrawn private log printing as public.
+      void state.refreshSources();
+      void state.refreshLogs();
     };
     window.addEventListener("beforeprint", recheck);
     return () => window.removeEventListener("beforeprint", recheck);
@@ -1064,6 +1068,7 @@ export function BlueprintScreen() {
         <ExportPanel
           kind={docKind}
           onKind={setDocKind}
+          onPrint={() => void printWithCurrentPermissions()}
           pilot={pilotOffer}
           onPilot={(next) => {
             if (!economicsNode) return;

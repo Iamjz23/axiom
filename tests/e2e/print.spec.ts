@@ -110,3 +110,38 @@ test("a permission revoked after load is applied before the page prints", async 
   await page.emulateMedia({ media: "print" });
   await expect(page.locator("#print-sheet")).toContainText("withheld", { timeout: 15000 });
 });
+
+/**
+ * Handbook 5 step 8 names printing as an outward send. There are two print
+ * controls and the drawer's used to call window.print() itself, so a revoked
+ * scope still printed from the drawer while the toolbar button withheld.
+ */
+test("the export drawer's print button rechecks permissions as well", async ({ page }) => {
+  await openSeed(page);
+  const state = await (await page.request.get("/api/state")).json();
+  const created = await page.request.post(`/api/blueprints/${state.blueprint.id}/sources`, {
+    data: { title: "Shared timing note", text: "A shareable timing note.", share_scope: "shareable" },
+  });
+  expect(created.ok()).toBeTruthy();
+  const source = (await created.json()) as { id: string };
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+
+  // Revoked in another tab while this one holds a shareable set.
+  const revoked = await page.request.patch(`/api/sources/${source.id}/share`, {
+    data: { share_scope: "private" },
+  });
+  expect(revoked.ok()).toBeTruthy();
+
+  await page.locator("#open-export").click();
+  await expect(page.locator("#export-panel, .drawer").first()).toBeVisible();
+  await page.evaluate(() => {
+    window.print = () => undefined;
+  });
+  const recheck = page.waitForResponse(
+    (response) => response.url().includes("/sources") && response.request().method() === "GET",
+  );
+  await page.locator("#print-document").click();
+  await recheck;
+  await expect(page.locator("#print-sheet")).toContainText("withheld");
+});
