@@ -1,0 +1,121 @@
+{
+  "receipt_version": 2,
+  "generated_at": "2026-12-08T06:40:03.313Z",
+  "command": "bash infra/ci/verify.sh",
+  "result": "CI OK",
+  "reasons": [],
+  "gate": {
+    "exit_code": 0,
+    "log": "docs/v4/gate-latest.log"
+  },
+  "elapsed_seconds": 165,
+  "code": {
+    "branch": "v3",
+    "commit": "94278962b1b38b1aed8ac6bbbacd07915ecd85dc",
+    "dirty": false,
+    "changed_files": 0,
+    "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
+    "self_excluded": [
+      "docs/v4/gate-receipt.json"
+    ]
+  },
+  "credentials": {
+    "present": {
+      "AXIOM_LIVE_MODEL": false,
+      "OPENCODE_API_KEY": false,
+      "GEMINI_API_KEY": false,
+      "AXIOM_PROVIDER": false,
+      "AXIOM_PROVIDER_KEY": false,
+      "AXIOM_PROVIDER_BASE_URL": false,
+      "AXIOM_PROVIDER_MODEL": false
+    },
+    "cleared": [
+      "AXIOM_LIVE_MODEL",
+      "OPENCODE_API_KEY",
+      "GEMINI_API_KEY",
+      "AXIOM_PROVIDER",
+      "AXIOM_PROVIDER_KEY",
+      "AXIOM_PROVIDER_BASE_URL",
+      "AXIOM_PROVIDER_MODEL"
+    ],
+    "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
+  },
+  "inputs": {
+    "digest_sha256": "67feb318cbe71c94ed957ed8c78529d51ec3ba4e9c681244935030317f254e5d",
+    "file_count": 208,
+    "scope": [
+      "web/src",
+      "web/tests",
+      "web/package.json",
+      "web/tsconfig.json",
+      "web/vite.config.ts",
+      "api/axiom",
+      "api/tests",
+      "api/pyproject.toml",
+      "tests/e2e",
+      "fixtures",
+      "infra",
+      "package.json",
+      "pnpm-lock.yaml",
+      "pnpm-workspace.yaml",
+      "playwright.config.ts"
+    ],
+    "note": "Sorted path + content digest over the tracked and untracked working input, excluding generated and vendored files."
+  },
+  "tests": {
+    "engine": 18,
+    "python": 140,
+    "python_subtests": 21,
+    "web_unit": 222,
+    "browser_journeys": 97,
+    "failed": 0
+  },
+  "build": {
+    "tool": "vite",
+    "bundle_kb": 760.02,
+    "bundle_gzip_kb": 226.89
+  },
+  "browser": {
+    "engine": "chromium",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+    "cores": 20,
+    "viewport": "1440x900",
+    "device_pixel_ratio": 1
+  },
+  "latency": {
+    "marked_edits": {
+      "n": 100,
+      "p50_ms": 16.6,
+      "p95_ms": 17.7
+    },
+    "traced_edits_compare_open": {
+      "dom_commit": {
+        "p50_ms": 10.3,
+        "p95_ms": 14.8,
+        "max_ms": 16.3
+      },
+      "first_painted_frame": {
+        "p50_ms": 14.1,
+        "p95_ms": 18.2,
+        "max_ms": 19.6,
+        "overruns": 0
+      }
+    },
+    "continuous_drag": {
+      "input_events": 41,
+      "painted": {
+        "p50_ms": 5.5,
+        "p95_ms": 6.1,
+        "max_ms": 7.1
+      },
+      "worst_frame_gap_ms": 23.8
+    }
+  },
+  "omissions": [
+    "The public UCI workbook is not in this repository; fixtures/imports reproduces the 536365 basket shape and its export is checked elsewhere.",
+    "No hosted model is exercised in the gate. A live OpenCode Go smoke (deepseek-v4.1-flash, reasoning_effort=max) was measured separately on 2026-12-07 for all five actions; the ledger settles the gateway's reported list_cost when present and keeps the reservation otherwise, so no hosted spending guarantee is published.",
+    "M9 and T20-T21 need a real posting and a human answer; they are not measurable by this gate.",
+    "Field trials keep one current observation and a verdict; an observation history is not modeled.",
+    "The barely-reachable L4 requirements in handbook section 8 (delayed return, 4/5 explanation rubric, downstream commercial outcomes) remain human-gated."
+  ]
+}
