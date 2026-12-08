@@ -110,8 +110,19 @@ type ParsedUnit =
   | { kind: "duration"; seconds: number; label: string }
   | { kind: "elapsed_days"; label: string }
   | { kind: "money"; cents: number; currency: Currency | null; label: string }
+  /** Money per period: a different dimension from both money and duration. */
+  | { kind: "rate"; label: string }
   | { kind: "count"; label: string }
   | { kind: "unknown"; label: string };
+
+/** "48 CAD/hour", "USD per hour", "CAD / h", "$45 an hour". */
+export function isRatePhrase(text: string): boolean {
+  return (
+    /\b(cad|usd|c\$|us\$|\$)\s*(\/|per|an?)\s*(hour|hr|h|minute|min|month|week|day)\b/.test(text) ||
+    /\b(dollars?|cents?)\s*(\/|per|an?)\s*(hour|hr|h|minute|min|month|week|day)\b/.test(text) ||
+    /\bhourly\b|\bper[- ]hour\b/.test(text)
+  );
+}
 
 const CURRENCY_TOKEN = /\b(cad|c\$|ca\$|canadian)\b/;
 const USD_TOKEN = /\b(usd|us\$|u\$|american)\b|\bus dollars?\b/;
@@ -133,6 +144,12 @@ function detectCurrency(text: string): Currency | null {
 export function parseUnit(unit: string, fallbackCurrency: Currency = "CAD"): ParsedUnit {
   const text = (unit ?? "").toLowerCase().trim();
   if (!text) return { kind: "unknown", label: "" };
+
+  // A rate is money per period, which is neither money nor a duration. The
+  // scan below would otherwise read "48 CAD/hour" as an hour and hand back
+  // 172800 occupied seconds, so it is named as its own kind and refused by
+  // every quantity that is not a rate.
+  if (isRatePhrase(text)) return { kind: "rate", label: text };
 
   const currency = detectCurrency(text);
 
@@ -244,6 +261,17 @@ export function convertQuantity(input: ConvertInput): Conversion {
       reason:
         "A calendar day is elapsed time, not occupied work. Record the worker's minutes or hours on " +
         "this card and keep the elapsed interval as a separate dated observation.",
+    };
+  }
+  if (parsed.kind === "rate") {
+    // Money per period is its own dimension. There is no field that stores a
+    // rate yet, so it is never silently folded into money or into seconds.
+    return {
+      status: "unresolved",
+      reason:
+        `“${rawUnit}” is a money rate (money per period), not ${quantityLabel(key)}. Record the ` +
+        "charge as an amount and the time as its own quantity, or keep the rate as text on the " +
+        "source.",
     };
   }
   if (parsed.kind === "duration" && dimension !== "duration") {

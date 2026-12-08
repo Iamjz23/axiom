@@ -88,4 +88,24 @@ describe("elapsed time is its own field", () => {
     expect(unitOptions("activeSeconds").map((option) => option.unit)).toContain("seconds");
     expect(canonicalUnit("elapsedDays")).toBe("days");
   });
+  // Handbook 2 (P1) and 5 step 3: "Accept only explicit unit conversions of the
+  // same dimension and denominator." A money rate is a different dimension from
+  // a duration, so "48 CAD/hour" typed against an occupied-time field must be
+  // refused rather than silently multiplied into 172800 seconds.
+  it("refuses to read a money rate as occupied time", () => {
+    for (const phrase of ["CAD/hour", "CAD / hour", "USD per hour", "48 CAD/h", "CAD per hour"]) {
+      const result = convertQuantity({ key: "activeSeconds", text: "48", unit: phrase, currency: "CAD" });
+      expect(result.status, phrase).toBe("unresolved");
+      expect(result.status === "unresolved" && result.reason).toMatch(/rate|hourly|money/i);
+    }
+    // The amount inside the rate is still readable as money on a money field:
+    // the refusal is about the dimension, not about rejecting the number.
+    expect(convertQuantity({ key: "unitPriceCents", text: "48", unit: "CAD", currency: "CAD" })).toEqual(
+      expect.objectContaining({ status: "ok", value: 4800 }),
+    );
+    // A hand-typed rate phrase is not quietly accepted anywhere either.
+    expect(convertQuantity({ key: "unitPriceCents", text: "48", unit: "CAD/hour", currency: "CAD" })).toEqual(
+      expect.objectContaining({ status: "unresolved" }),
+    );
+  });
 });
