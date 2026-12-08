@@ -80,11 +80,24 @@ export function DrillPanel({
    */
   const nearTransfer = (() => {
     if (family !== "near_transfer" || !inputs) return null;
-    const pool = nodes.find(
-      (node) =>
-        node.data.family === "constraint" && typeof node.data.availableSeconds === "number",
-    );
-    const available = inputs.availableMinutes;
+    // The changed fact must be the pool the reason is keyed to. Taking the first
+    // constraint card asked about one pool and keyed the answer to another, so a
+    // correct reason scored zero and copying the prompt scored one.
+    const pool =
+      nodes.find(
+        (node) =>
+          node.data.family === "constraint" &&
+          node.data.resourceId === inputs.bindingResource,
+      ) ??
+      nodes.find(
+        (node) =>
+          node.data.family === "constraint" &&
+          typeof node.data.availableSeconds === "number",
+      );
+    const available =
+      typeof pool?.data.availableSeconds === "number"
+        ? Math.round(pool.data.availableSeconds / 60)
+        : inputs.availableMinutes;
     if (!pool || available === null || available === undefined) return null;
     const changedTo = available + 6;
     const poolLabel = pool.data.resourceLabel ?? `${inputs.resourceId} minutes`;

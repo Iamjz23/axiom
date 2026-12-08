@@ -120,3 +120,21 @@ test("the near-transfer family asks about a fact this branch owns", async ({ pag
   await page.locator("#drill-submit").click();
   await expect(page.locator("#drill-result")).toBeVisible();
 });
+
+/**
+ * Handbook 8: "Keep the sector and change one decision-relevant fact ... require
+ * the learner to identify why." The changed fact and the reason must be the same
+ * pool: taking the first constraint card asked about one pool and keyed the
+ * answer to another, so a correct reason scored zero.
+ */
+test("near transfer names the same pool the reason is keyed to", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-drill").click();
+  await expect(page.locator("#drill-panel")).toBeVisible();
+  await page.locator("#drill-family").selectOption("near_transfer");
+  const question = page.locator("#drill-question");
+  await expect(question).toContainText(/one change/i);
+  // The notice names the pool the answer will be checked against.
+  await page.locator("#drill-hint").click();
+  await expect(page.locator("#drill-hint-text")).toContainText(/binding constraint:/i);
+});
