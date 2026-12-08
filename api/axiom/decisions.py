@@ -21,7 +21,10 @@ from .store import (
     list_decision_runs,
 )
 
-#: What a published decision must carry to be reproducible.
+#: Every column a frozen run stores, in the order the table declares them.
+#: Kept beside the module so a reader can check a run's completeness against the
+#: schema without reading the insert statement. The first six are the arguments
+#: `create_decision_run` takes; the rest are derived inside its transaction.
 DECISION_RUN_FIELDS = (
     "baseline_branch_id",
     "baseline_rev",
@@ -29,14 +32,22 @@ DECISION_RUN_FIELDS = (
     "candidate_rev",
     "metric",
     "engine_version",
-    "output",
-    "baseline_graph",
-    "candidate_graph",
-    "contract",
-    "case_set",
-    "evidence_manifest",
+    "output_json",
+    "baseline_snapshot_json",
+    "candidate_snapshot_json",
+    "contract_json",
+    "evidence_manifest_json",
+    "case_set_json",
     "input_fingerprint",
     "policy_version",
 )
 
-__all__ = ["create_decision_run", "list_decision_runs", "DECISION_RUN_FIELDS"]
+#: The subset a caller supplies; everything else is computed from the input.
+DECISION_RUN_INPUTS = DECISION_RUN_FIELDS[:6]
+
+__all__ = [
+    "create_decision_run",
+    "list_decision_runs",
+    "DECISION_RUN_FIELDS",
+    "DECISION_RUN_INPUTS",
+]
