@@ -1285,6 +1285,23 @@ def add_claim_dependency(db: Database, blueprint_id: str, payload: dict) -> dict
                 connection.execute("SELECT 1 FROM sources WHERE id=?", (parent_id,)).fetchone()
                 is not None
             )
+        elif parent_kind in {"field", "calculation"}:
+            # An internal reference is a branch field or a derived calculation. It
+            # only counts as present when the branch's own graph has it; an id the
+            # graph does not contain is unknown, not implicitly shareable.
+            branch = (
+                connection.execute(
+                    "SELECT graph_json FROM branches WHERE id=?", (branch_id,)
+                ).fetchone()
+                if branch_id
+                else connection.execute(
+                    "SELECT graph_json FROM branches WHERE blueprint_id=? ORDER BY rowid LIMIT 1",
+                    (blueprint_id,),
+                ).fetchone()
+            )
+            graph = json.loads(branch["graph_json"]) if branch is not None else {}
+            known = {node.get("id") for node in graph.get("nodes", [])}
+            exists = parent_id in known
         permission = payload["permission"] if exists else "unknown"
         reviewed_scope = payload.get("reviewed_scope") or permission
         dependency_id = _new("dep")

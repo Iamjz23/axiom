@@ -278,3 +278,41 @@ def test_two_projects_can_attach_their_own_links(tmp_path):
     assert second_dependency["blueprint_id"] == second
     assert store.list_claim_dependencies(database, first)["total"] == 1
     assert store.list_claim_dependencies(database, second)["total"] == 1
+
+def test_an_unknown_internal_parent_is_unknown_not_shareable(tmp_path):
+    """Handbook 5 line 214: "an unknown parent blocks outward release of that
+    fact." Only field_log and source parents were existence-checked, so a "field"
+    or "calculation" parent naming an id the graph does not contain was recorded
+    with whatever permission the caller asked for - including shareable."""
+    database, blueprint_id, _, _ = make_db(tmp_path)
+    dependency = store.add_claim_dependency(
+        database,
+        blueprint_id,
+        {
+            "child_kind": "calculation",
+            "child_id": "contribution",
+            "parent_kind": "field",
+            "parent_id": "no-such-card",
+            "permission": "shareable",
+        },
+    )
+    assert dependency["permission"] == "unknown"
+    assert "calculation:contribution" in store.outward_blockers(database, blueprint_id)["blocked"]
+
+
+def test_a_known_internal_parent_keeps_its_reviewed_permission(tmp_path):
+    """The check must not refuse a link the graph can actually prove."""
+    database, blueprint_id, _, _ = make_db(tmp_path)
+    dependency = store.add_claim_dependency(
+        database,
+        blueprint_id,
+        {
+            "child_kind": "calculation",
+            "child_id": "contribution",
+            "parent_kind": "field",
+            "parent_id": "release",
+            "permission": "shareable",
+        },
+    )
+    assert dependency["permission"] == "shareable"
+    assert store.outward_blockers(database, blueprint_id)["blocked"] == []
