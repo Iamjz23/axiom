@@ -322,7 +322,8 @@ export function makeItem(
     fingerprint,
     question:
       phase === "transfer"
-        ? `On “${inputs.nodeTitle}”, the previously missing field (${missing}) is now supplied. What should happen to the held work, and what must remain in place?`
+        ? `On “${inputs.nodeTitle}”, the previously missing field (${missing}) is now supplied. ` +
+          "What should happen to the held work, and what must remain in place? Name the field that changed."
         : complete
           ? `No required field is missing on “${inputs.nodeTitle}”. What should happen to the work, and should anything be held?`
           : `On “${inputs.nodeTitle}”, which required field is missing, and should the work be held or released?`,
@@ -330,8 +331,13 @@ export function makeItem(
       "A missing fact is not a zero. The decision is to hold or release, and the approval right survives either way.",
     labelA: phase === "transfer" ? "Disposition" : "Missing field",
     labelB: phase === "transfer" ? "What remains" : "Disposition",
-    expectedA: phase === "transfer" ? "release" : complete ? "none" : missing.toLowerCase(),
-    expectedB: phase === "transfer" ? "keep the approval" : complete ? "release" : "hold",
+    // Handbook 8, near transfer: the answer may stay the same, but the learner
+    // must identify *why*. Supplying the field does release the work, so the
+    // transfer answer names the field that was supplied rather than a constant
+    // "release" that two memorised words could satisfy for every case.
+    expectedA: phase === "transfer" ? `release; ${missing.toLowerCase()} supplied` : missing.toLowerCase(),
+    expectedB:
+      phase === "transfer" ? "keep the approval" : complete ? "release" : "hold",
   };
 }
 

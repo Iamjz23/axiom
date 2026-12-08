@@ -78,7 +78,9 @@ describe("three keyed practice families", () => {
     expect(item.expectedA).toBe("buyer maximum days");
     expect(item.expectedB).toBe("hold");
     const transfer = makeItem(missing, "transfer", "missing_input")!;
-    expect(transfer.expectedA).toBe("release");
+    // Near transfer: the decision stays "release", but the learner must name the
+    // field that changed, or two memorised words pass every variant.
+    expect(transfer.expectedA).toBe("release; buyer maximum days supplied");
     expect(transfer.expectedB).toBe("keep the approval");
   });
 
@@ -112,6 +114,11 @@ describe("three keyed practice families", () => {
     expect(item.expectedB).toBe("release");
     expect(scoreItem(item, "none", "release").score).toBe(2);
     expect(scoreItem(item, "none", "hold").score).toBe(1);
+    // The transfer half of a complete route still has to explain the release.
+    const completeTransfer = makeItem(complete, "transfer", "missing_input")!;
+    expect(completeTransfer.expectedA).toBe("release; none supplied");
+    expect(scoreItem(completeTransfer, "release; none supplied", "keep the approval").score).toBe(2);
+    expect(scoreItem(completeTransfer, "release", "keep the approval").score).toBeLessThan(2);
   });
 
   it("scores both checks and stays per family", () => {
@@ -387,5 +394,37 @@ describe("alias-tolerant scoring", () => {
     expect(scoreItem(hold, "hold until authority is confirmed", "reviewer").aRight).toBe(true);
     expect(scoreItem(hold, "hold and check who can approve", "reviewer").aRight).toBe(true);
     expect(scoreItem(hold, "do not hold; just confirm", "reviewer").aRight).toBe(false);
+  });
+  // Handbook 8: "Near transfer. Keep the sector and change one decision-relevant
+  // fact ... The answer may remain the same. Require the learner to identify
+  // why." The transfer item for a supplied missing field answered "release" and
+  // "keep the approval" for every case, so two memorised words passed without
+  // the learner reading which field had been supplied.
+  it("keys the supplied field into the transfer answer instead of a constant", () => {
+    const base = (field: string) => [
+      ...nodes.map((node) =>
+        node.id === "print"
+          ? { ...node, data: { ...node.data, activeSeconds: null, missingField: field } }
+          : node,
+      ),
+    ];
+    const timeInputs = capacityInputs(base("active time"), 10, keys)!;
+    const timeTransfer = makeItem(
+      { ...timeInputs, missingField: "active time" },
+      "transfer",
+      "missing_input",
+    )!;
+    const priceTransfer = makeItem(
+      { ...timeInputs, missingField: "selling price" },
+      "transfer",
+      "missing_input",
+    )!;
+    // Two different supplied fields cannot share one key.
+    expect(timeTransfer.variantId).not.toBe(priceTransfer.variantId);
+    expect(timeTransfer.expectedA).not.toBe(priceTransfer.expectedA);
+    expect(timeTransfer.expectedA).toContain("active time");
+    expect(priceTransfer.expectedA).toContain("selling price");
+    // The disposition half stays the same: the approval survives either way.
+    expect(timeTransfer.expectedB).toBe(priceTransfer.expectedB);
   });
 });
