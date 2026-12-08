@@ -199,7 +199,23 @@ export function projectGraph(
     const existing = gateStateById.get("delivery_window");
     if (existing === undefined) {
       gates.push({ id: "delivery_window", state: derived });
-    } else if (derived !== "unknown" && derived !== existing) {
+    } else if (derived === "unknown") {
+      // A recorded approval cannot supply a deadline the branch never states.
+      // Handbook 9: "Unsupported legacy ambiguity gives a diagnostic." Reading
+      // the card's "pass" here let an unknown deadline release work whenever a
+      // card happened to carry the gate, and the same graph without the card
+      // said "unknown" — the gate itself changed the answer.
+      const entry = gates.find((gate) => gate.id === "delivery_window");
+      if (entry) entry.state = "unknown";
+      diagnostics.push({
+        severity: "error",
+        code: "delivery_window_unrecorded",
+        message:
+          `The recorded delivery_window approval says ${existing}, but the branch does not record ` +
+          `a ${promisedDays === null ? "promise" : "buyer deadline"}. The gate stays unknown until ` +
+          "both are recorded; an approval is not a deadline.",
+      });
+    } else if (derived !== existing) {
       const merged = GATE_RANK[derived] > GATE_RANK[existing] ? derived : existing;
       const entry = gates.find((gate) => gate.id === "delivery_window");
       if (entry) entry.state = merged;

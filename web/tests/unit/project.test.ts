@@ -271,4 +271,38 @@ describe("graph projection into the reference engine", () => {
       bindingTransfer: null,
     });
   });
+  // Handbook 9 acceptance: "two contradictory legacy records with same ID ...
+  // Unsupported legacy ambiguity gives a diagnostic." An unrecorded deadline is
+  // ambiguity, and a card that says "pass" must not resolve it silently.
+  it("refuses to read a recorded delivery pass as a release when the deadline is unknown", () => {
+    const recorded = graph("pooled").map((node) =>
+      node.id === "demand"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              promisedDays: 2,
+              buyerMaxDays: null,
+              gates: [{ id: "delivery_window", state: "pass" as const }],
+            },
+          }
+        : node,
+    );
+    const projection = projectGraph(recorded, seedEdges, 10);
+    expect(projection.result?.requested.unknownGates).toContain("delivery_window");
+    expect(projection.result?.requested.failedGates).not.toContain("delivery_window");
+    expect(projection.scenario?.gates).toContainEqual({ id: "delivery_window", state: "unknown" });
+    expect(projection.diagnostics.some((item) => item.code === "delivery_window_unrecorded")).toBe(
+      true,
+    );
+
+    // Without the card gate the same graph must answer the same way: the
+    // presence of an approval cannot be what makes an unknown deadline known.
+    const bare = recorded.map((node) =>
+      node.id === "demand" ? { ...node, data: { ...node.data, gates: [] } } : node,
+    );
+    const bareProjection = projectGraph(bare, seedEdges, 10);
+    expect(bareProjection.result?.requested.unknownGates).toContain("delivery_window");
+    expect(bareProjection.result?.feasible).toEqual(projection.result?.feasible);
+  });
 });
