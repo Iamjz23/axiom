@@ -20,7 +20,15 @@ const root = resolve(here, "..", "..");
 test("the harness has a real case list", () => {
   assert.ok(Array.isArray(CASES));
   assert.ok(CASES.length >= 6, `only ${CASES.length} cases`);
-  for (const caseSpec of CASES) {
+  const real = CASES.filter((caseSpec) => !caseSpec.control);
+  const controls = CASES.filter((caseSpec) => caseSpec.control);
+  // Exactly one control: a mutation that changes nothing and must NOT be caught.
+  // Without it a broken interpreter or a stale build would make every case look
+  // like a proven regression.
+  assert.equal(controls.length, 1, "exactly one control case");
+  assert.equal(controls[0].find, controls[0].replace, "the control must be a no-op");
+  assert.ok(real.length >= 6, `only ${real.length} real cases`);
+  for (const caseSpec of real) {
     assert.ok(caseSpec.id && caseSpec.file && caseSpec.find && caseSpec.replace && caseSpec.test);
     assert.notEqual(caseSpec.find, caseSpec.replace, `${caseSpec.id}: mutation changes nothing`);
   }
