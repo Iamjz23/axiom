@@ -1,6 +1,6 @@
 {
   "receipt_version": 2,
-  "generated_at": "2026-12-08T07:03:04.983Z",
+  "generated_at": "2026-12-08T07:18:21.056Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "reasons": [],
@@ -8,10 +8,10 @@
     "exit_code": 0,
     "log": "docs/v4/gate-latest.log"
   },
-  "elapsed_seconds": 190,
+  "elapsed_seconds": 164,
   "code": {
     "branch": "v3",
-    "commit": "40ff8fa1befd5afa69831905c2f14dc15da8e8cd",
+    "commit": "6d35ef1fb901fe1c80547ee2d416fa6bf33fb069",
     "dirty": false,
     "changed_files": 0,
     "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
@@ -41,7 +41,7 @@
     "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
   },
   "inputs": {
-    "digest_sha256": "c722e2f9cd7101838d9a681bfc29e3c6af968dc41543f6eeb00e47c857a040e8",
+    "digest_sha256": "d86a48d8a970c02970bcfb1a2041e63f5d90d34510733c2888fb3085d8a9ef16",
     "missing": [],
     "file_count": 211,
     "scope": [
@@ -61,11 +61,11 @@
       "pnpm-workspace.yaml",
       "playwright.config.ts"
     ],
-    "note": "Sorted path + content digest over the tracked and untracked working input, excluding generated and vendored files."
+    "note": "Sorted path + canonical-content digest (line endings normalised to LF) over the tracked and untracked working input, excluding generated and vendored files. Normalising is what lets a fresh clone recompute it."
   },
   "tests": {
     "engine": 18,
-    "python": 144,
+    "python": 146,
     "python_subtests": 21,
     "web_unit": 222,
     "browser_journeys": 97,
@@ -86,30 +86,30 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 16.6,
-      "p95_ms": 17.8
+      "p50_ms": 16.7,
+      "p95_ms": 17.6
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 11.5,
-        "p95_ms": 17.6,
-        "max_ms": 19.8
+        "p50_ms": 10.5,
+        "p95_ms": 14.5,
+        "max_ms": 18.4
       },
       "first_painted_frame": {
-        "p50_ms": 14.7,
-        "p95_ms": 21.7,
-        "max_ms": 24.4,
+        "p50_ms": 14.2,
+        "p95_ms": 18.9,
+        "max_ms": 23.1,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 8.5,
-        "p95_ms": 13,
-        "max_ms": 15
+        "p50_ms": 5.5,
+        "p95_ms": 6.4,
+        "max_ms": 7.3
       },
-      "worst_frame_gap_ms": 38.7
+      "worst_frame_gap_ms": 23.6
     }
   },
   "omissions": [
