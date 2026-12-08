@@ -653,7 +653,7 @@ def list_drill_attempts(db: Database, branch_id: str) -> dict:
     return {"items": [_drill(row) for row in rows]}
 
 
-POLICY_VERSION = "axiom-run-policy/1"
+POLICY_VERSION = "axiom-run-policy/2"
 
 
 def _canonical_graph(graph_json: str) -> str:

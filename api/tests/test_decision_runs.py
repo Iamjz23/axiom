@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -210,3 +211,25 @@ def test_the_fingerprint_covers_contract_evidence_and_cases(tmp_path):
     assert freeze(evidence_manifest=["src-2"])["input_fingerprint"] != base["input_fingerprint"]
     assert freeze(case_set=[6, 8, 12])["input_fingerprint"] != base["input_fingerprint"]
     assert freeze(metric="throughput")["input_fingerprint"] != base["input_fingerprint"]
+
+
+def test_the_policy_version_names_the_fingerprint_algorithm():
+    """R46 changed what the fingerprint hashes without recording it. A frozen run's
+    policy_version is how a reader knows which identity function produced it, so a
+    change to the inputs must be a new version, and this pins the current one."""
+    from axiom import store
+
+    assert store.POLICY_VERSION == "axiom-run-policy/2"
+    database, blueprint_id, baseline_id, child_id = make_db(Path(tempfile.mkdtemp()))
+    frozen = store.create_decision_run(
+        database,
+        blueprint_id,
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="weekly_contribution_delta",
+        engine_version="serial-week/1",
+        output={"verdict": "check_first"},
+    )
+    assert frozen["policy_version"] == store.POLICY_VERSION

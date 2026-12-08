@@ -100,8 +100,13 @@ def test_live_trial_controls_match_what_the_store_enforces():
         stored = store.create_trial(database, blueprint_id, {**complete, "id": "trial_ok"})
         assert stored["controls_complete"] is True
 
-        # Each control in turn is the reason a trial is refused.
-        for control in trials.LIVE_TRIAL_CONTROLS:
+        # The five controls are named HERE, not read from the constant: a constant
+        # used as its own loop bound cannot notice its own shrinkage. The check at
+        # the end then confirms the constant agrees with this list.
+        assert sorted(trials.LIVE_TRIAL_CONTROLS) == sorted(
+            ["approver", "stopper", "period", "exception_handling", "rollback"]
+        )
+        for control in ("approver", "stopper", "period", "exception_handling", "rollback"):
             payload = {**complete, "id": f"trial_{control}", control: ""}
             with pytest.raises(ApiProblem) as raised:
                 store.create_trial(database, blueprint_id, payload)
@@ -156,3 +161,27 @@ def test_the_freeze_route_goes_through_the_named_module(tmp_path):
     assert run["id"].startswith("run_")
     assert run["baseline_branch_id"] == baseline
     assert run["candidate_rev"] == 0
+
+
+def test_the_routes_import_the_named_modules():
+    """R45 proved the route returns a real record, but reverting the call to the
+    store function still passed. Pin the import itself: a route that bypasses the
+    layout module fails here."""
+    from pathlib import Path
+
+    routes = (Path(__file__).parent.parent / "axiom" / "routes.py").read_text(encoding="utf-8")
+    assert "decisions.create_decision_run" in routes
+    assert "trials.create_trial" in routes
+    assert "trials.list_trials" in routes
+    assert "trials.update_trial" in routes
+    # And no call site reaches the store directly, comments aside.
+    code = "\n".join(
+        line for line in routes.splitlines() if not line.lstrip().startswith("#")
+    )
+    for bypass in (
+        "return store.create_decision_run(",
+        "return store.create_trial(",
+        "return store.list_trials(",
+        "return store.update_trial(",
+    ):
+        assert bypass not in code, bypass
