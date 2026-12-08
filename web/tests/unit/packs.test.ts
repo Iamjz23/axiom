@@ -263,4 +263,31 @@ describe("the presales pack names the matrix revision it was built on", () => {
     // "current policy" is not a revision: the case says which one it quotes.
     expect(claim?.data.period).not.toBe("current policy");
   });
+  // Handbook 9 item 2: "Two newly instantiated copies have independent state."
+  // A one-level spread copies the card but shares its gates, field metadata,
+  // provenance and register rows, so editing copy A's gate rule changed copy B.
+  it("deep-clones every nested datum so two copies cannot share a gate", () => {
+    const pack = packById("ap-exception");
+    const first = instantiatePack(pack!);
+    const second = instantiatePack(pack!);
+    const withGates = (nodes: BoardNode[]) =>
+      nodes.find((node) => (node.data.gates ?? []).length > 0);
+    const a = withGates(first.nodes);
+    const b = withGates(second.nodes);
+    expect(a && b).toBeTruthy();
+    expect(a!.data.gates).not.toBe(b!.data.gates);
+    a!.data.gates![0].state = a!.data.gates![0].state === "fail" ? "pass" : "fail";
+    expect(b!.data.gates![0].state).not.toBe(a!.data.gates![0].state);
+
+    const withMeta = (nodes: BoardNode[]) =>
+      nodes.find((node) => Object.keys(node.data.fieldMeta ?? {}).length > 0);
+    const c = withMeta(first.nodes);
+    const d = withMeta(second.nodes);
+    if (c && d) {
+      expect(c.data.fieldMeta).not.toBe(d.data.fieldMeta);
+    }
+    // The module-level pack itself is untouched by either copy.
+    const source = pack!.graph.nodes.find((node) => (node.data.gates ?? []).length > 0);
+    expect(source!.data.gates![0].state).toBe(b!.data.gates![0].state);
+  });
 });
