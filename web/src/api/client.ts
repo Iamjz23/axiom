@@ -152,7 +152,8 @@ export type ImportTrace = {
   /** Handbook 4 line 191: the parent object and its other children. */
   parent_key: string | null;
   parent_keys: string[];
-  siblings: Array<{ case_key: string; object_type: string }>;
+  /** One entry per sibling CASE, whatever object types it was recorded as. */
+  siblings: Array<{ case_key: string; object_types: string[] }>;
 };
 
 /** A stored receipt's file, for reopening the rows a claim came from. */

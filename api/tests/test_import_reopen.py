@@ -199,3 +199,37 @@ def test_siblings_do_not_leak_across_projects(tmp_path):
     keys = [sibling["case_key"] for sibling in trace["siblings"]]
     assert "900001" not in keys
     assert "536366" in keys
+
+def test_a_sibling_appears_once_whatever_object_types_it_was_recorded_as(tmp_path):
+    """The sibling list answers "which other cases sit under this parent". The
+    same case recorded as two object types is still one sibling, so the list
+    groups by case key and reports the types as a set."""
+    database, blueprint_id = make_db(tmp_path)
+    csv = "\n".join(
+        [
+            "OrderNo,InvoiceNo,StockCode,Quantity,InvoiceDate,UnitPrice",
+            "PO-1,536365,A,6,2010-12-01 08:26,2.55",
+            "PO-1,536366,B,4,2010-12-01 08:27,1.85",
+        ]
+    )
+    mapping = replace(MAPPING, parent_key="OrderNo")
+    preview = batches.preview_import(database, blueprint_id, csv, mapping)
+    batches.commit_import(database, blueprint_id, csv, mapping, preview["preview_fingerprint"])
+
+    # Record the same sibling case a second time under a different object type.
+    with database.write() as connection:
+        connection.execute(
+            """INSERT INTO case_events(id,blueprint_id,import_id,case_key,event_identity,
+                                       activity,recorded_at,lifecycle,role,row_locator,ordering,
+                                       parent_key,object_type)
+               SELECT 'evt_alt', blueprint_id, import_id, case_key, 'alt-identity',
+                      activity, recorded_at, lifecycle, role, row_locator, ordering,
+                      parent_key, 'offer'
+               FROM case_events WHERE case_key='536366' LIMIT 1"""
+        )
+
+    trace = store.trace_for_case(database, blueprint_id, "536365")
+    keys = [sibling["case_key"] for sibling in trace["siblings"]]
+    assert keys.count("536366") == 1
+    sibling = next(item for item in trace["siblings"] if item["case_key"] == "536366")
+    assert "offer" in sibling["object_types"]

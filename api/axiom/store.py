@@ -1229,13 +1229,25 @@ def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
         # one child cannot be counted twice for the same parent.
         placeholders = ",".join("?" for _ in parent_keys)
         with db.connection() as connection:
+            # Grouped by case key, not by (case key, object_type): a sibling list
+            # answers "which other cases sit under this parent", and the same case
+            # appearing twice with two object types is still one sibling. The type
+            # is reported as the distinct set it actually is.
             rows = connection.execute(
-                f"""SELECT DISTINCT case_key, object_type FROM case_events
+                f"""SELECT case_key, GROUP_CONCAT(DISTINCT object_type) AS kinds
+                    FROM case_events
                     WHERE blueprint_id=? AND parent_key IN ({placeholders}) AND case_key<>?
+                    GROUP BY case_key
                     ORDER BY case_key""",
                 (blueprint_id, *parent_keys, case_key),
             ).fetchall()
-        siblings = [{"case_key": row["case_key"], "object_type": row["object_type"]} for row in rows]
+        siblings = [
+            {
+                "case_key": row["case_key"],
+                "object_types": sorted((row["kinds"] or "case").split(",")),
+            }
+            for row in rows
+        ]
     return {
         "case_key": case_key,
         "events": events,
