@@ -8,7 +8,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Request
 from pydantic import Field
 
-from . import __version__, store
+from . import __version__, decisions, store, trials
 from .db import SCHEMA_VERSION
 from .errors import ApiProblem
 from .graph import GraphIn
@@ -226,7 +226,7 @@ class DecisionRunIn(StrictModel):
 
 @router.post("/blueprints/{blueprint_id}/decision-runs", status_code=201)
 def create_decision_run(blueprint_id: str, payload: DecisionRunIn, request: Request) -> dict:
-    return store.create_decision_run(
+    return decisions.create_decision_run(
         _db(request),
         blueprint_id,
         baseline_branch_id=payload.baseline_branch_id,
@@ -440,18 +440,18 @@ class TrialPatch(StrictModel):
 
 @router.post("/blueprints/{blueprint_id}/trials", status_code=201)
 def create_trial(blueprint_id: str, payload: TrialIn, request: Request) -> dict:
-    return store.create_trial(_db(request), blueprint_id, payload.model_dump())
+    return trials.create_trial(_db(request), blueprint_id, payload.model_dump())
 
 
 @router.get("/blueprints/{blueprint_id}/trials")
 def list_trials(blueprint_id: str, request: Request) -> dict:
-    return store.list_trials(_db(request), blueprint_id)
+    return trials.list_trials(_db(request), blueprint_id)
 
 
 @router.patch("/trials/{trial_id}")
 def update_trial(trial_id: str, payload: TrialPatch, request: Request) -> dict:
     body = payload.model_dump(exclude_unset=True)
-    return store.update_trial(_db(request), trial_id, body)
+    return trials.update_trial(_db(request), trial_id, body)
 
 
 @router.get("/branches/{branch_id}/logs")
