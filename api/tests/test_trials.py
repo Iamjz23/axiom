@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import sqlite3
 from pathlib import Path
 
 import pytest
 
 from axiom import store
-from axiom.db import Database
+from axiom.db import SCHEMA_VERSION, Database
 from axiom.errors import ApiProblem
 from axiom.graph import GraphIn
 
@@ -96,3 +97,56 @@ def test_an_unknown_verdict_is_refused(tmp_path):
     with pytest.raises(Exception) as error:
         store.update_trial(database, trial["id"], {"operator_verdict": "banked"})
     assert "CHECK constraint" in str(error.value) or "constraint" in str(error.value).lower()
+
+def test_a_live_trial_must_agree_its_controls_before_it_starts(tmp_path):
+    """Handbook 8: "If the operator chooses a live trial, agree on who can approve
+    it, who can stop it, the period, exception handling, success measure and
+    rollback." A live trial with nobody able to stop it is not bounded, so the
+    store refuses it; a synthetic example may leave the controls open."""
+    database, blueprint_id, branch_id, run_id = make_db(tmp_path)
+    base = payload(run_id)
+    live = {**base, "id": "trial_live", "basis": "live_trial"}
+    with pytest.raises(ApiProblem) as raised:
+        store.create_trial(database, blueprint_id, live)
+    assert raised.value.code == "trial_controls_missing"
+    assert "stopper" in raised.value.message
+    assert "rollback" in raised.value.message
+
+    # Naming all five controls is enough, and they come back on the record.
+    complete = {
+        **live,
+        "approver": "AP lead",
+        "stopper": "Finance controller",
+        "period": "two weeks from 2026-12-08",
+        "exception_handling": "Escalate an unresolved match to the controller the same day.",
+        "rollback": "Stop the trial and restore the previous matching rule.",
+    }
+    trial = store.create_trial(database, blueprint_id, complete)
+    assert trial["controls_complete"] is True
+    assert trial["stopper"] == "Finance controller"
+    assert trial["rollback"].startswith("Stop the trial")
+
+    # A synthetic example is allowed to leave them open, and says so.
+    synthetic = store.create_trial(database, blueprint_id, {**base, "id": "trial_synthetic"})
+    assert synthetic["controls_complete"] is False
+    assert synthetic["approver"] is None
+
+
+def test_a_v1_notebook_gains_the_trial_controls_without_losing_a_trial(tmp_path):
+    """Schema 10 adds five nullable columns. A notebook created before schema 4
+    has no trials at all; one created at schema 4 has trials without controls.
+    Either way the migration must add the columns rather than assume them, and an
+    existing trial must report its controls as missing rather than invent them."""
+    path = tmp_path / "v1.db"
+    sqlite3.connect(path).executescript(
+        (Path(__file__).parent / "fixtures" / "schema_v1.sql").read_text(encoding="utf-8")
+    )
+    database = Database(path)
+    database.initialize()  # v1 -> current, running 002 .. 010 in order
+    with database.connection() as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+        columns = {
+            row["name"]
+            for row in connection.execute("PRAGMA table_info(trials)").fetchall()
+        }
+    assert {"approver", "stopper", "period", "exception_handling", "rollback"} <= columns

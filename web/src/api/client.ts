@@ -207,6 +207,13 @@ export type Trial = {
   observed: string | null;
   operator_verdict: "pending" | "retain" | "revise" | "retire";
   next_review: string | null;
+  /** Handbook 8: the controls a live trial agrees before it starts. */
+  approver: string | null;
+  stopper: string | null;
+  period: string | null;
+  exception_handling: string | null;
+  rollback: string | null;
+  controls_complete: boolean;
   created_at: string;
   updated_at: string;
   /** Every amendment, oldest first: a correction never erases its predecessor. */
@@ -473,6 +480,11 @@ export const api = {
       measures: string[];
       stop_if: string;
       next_review: string | null;
+      approver?: string | null;
+      stopper?: string | null;
+      period?: string | null;
+      exception_handling?: string | null;
+      rollback?: string | null;
     },
   ) =>
     request<Trial>(`/api/blueprints/${blueprintId}/trials`, {

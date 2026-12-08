@@ -27,6 +27,16 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
   const [measures, setMeasures] = useState("");
   const [stopIf, setStopIf] = useState("");
   const [nextReview, setNextReview] = useState("");
+  // Handbook 8: a live trial agrees its controls before it starts. `basis` above
+  // already selects synthetic / replay / live.
+  const [approver, setApprover] = useState("");
+  const [stopper, setStopper] = useState("");
+  const [period, setPeriod] = useState("");
+  const [exceptionHandling, setExceptionHandling] = useState("");
+  const [rollback, setRollback] = useState("");
+  const liveControlsMissing =
+    basis === "live_trial" &&
+    [approver, stopper, period, exceptionHandling, rollback].some((value) => !value.trim());
   const [observation, setObservation] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -69,6 +79,11 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
           .filter(Boolean),
         stop_if: stopIf.trim(),
         next_review: nextReview.trim() || null,
+        approver: approver.trim() || null,
+        stopper: stopper.trim() || null,
+        period: period.trim() || null,
+        exception_handling: exceptionHandling.trim() || null,
+        rollback: rollback.trim() || null,
       });
       setPrediction("");
       setRival("");
@@ -186,6 +201,40 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
             <input id="trial-review" type="date" value={nextReview} onChange={(event) => setNextReview(event.target.value)} />
           </label>
         </div>
+        <fieldset className="mini-field" id="trial-controls">
+          <legend>Controls the operator agrees before a live trial</legend>
+          <label htmlFor="trial-approver">
+            <span>Who can approve it</span>
+            <input id="trial-approver" type="text" value={approver} onChange={(event) => setApprover(event.target.value)} />
+          </label>
+          <label htmlFor="trial-stopper">
+            <span>Who can stop it</span>
+            <input id="trial-stopper" type="text" value={stopper} onChange={(event) => setStopper(event.target.value)} />
+          </label>
+          <label htmlFor="trial-period">
+            <span>Period</span>
+            <input id="trial-period" type="text" value={period} onChange={(event) => setPeriod(event.target.value)} />
+          </label>
+          <label htmlFor="trial-exception">
+            <span>Exception handling</span>
+            <input
+              id="trial-exception"
+              type="text"
+              value={exceptionHandling}
+              onChange={(event) => setExceptionHandling(event.target.value)}
+            />
+          </label>
+          <label htmlFor="trial-rollback">
+            <span>Rollback</span>
+            <input id="trial-rollback" type="text" value={rollback} onChange={(event) => setRollback(event.target.value)} />
+          </label>
+        </fieldset>
+        {liveControlsMissing && (
+          <p className="banner" role="status" id="trial-controls-gap">
+            A live trial must name who can approve it, who can stop it, the period, exception
+            handling and rollback. A synthetic example or a replay may leave them open.
+          </p>
+        )}
         <button
           id="declare-trial"
           type="button"
@@ -197,6 +246,7 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
             !eligible.trim() ||
             !prediction.trim() ||
             !rival.trim() ||
+            liveControlsMissing ||
             !measures.trim() ||
             !stopIf.trim()
           }
@@ -219,6 +269,11 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
               <p className="small">Prediction (frozen): {trial.prediction}</p>
               <p className="small muted">Rival: {trial.rival}</p>
               <p className="small muted">Measures: {trial.measures.join(", ")} · Stop if: {trial.stop_if}</p>
+        <p className="small" id={`trial-controls-${trial.id}`}>
+          {trial.controls_complete
+            ? `Controls: approved by ${trial.approver}, stopped by ${trial.stopper}, ${trial.period}; rollback: ${trial.rollback}.`
+            : "Controls not agreed: a live trial needs an approver, a stopper, a period, exception handling and a rollback."}
+        </p>
               <p className="small" id={`trial-observed-${trial.id}`}>
                 Observed: {trial.observed ?? "not yet observed"}
               </p>

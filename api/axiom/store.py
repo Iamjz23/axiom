@@ -824,6 +824,17 @@ def _trial(row, observations: list[dict] | None = None) -> dict:
         "observed": row["observed"],
         "operator_verdict": row["operator_verdict"],
         "next_review": row["next_review"],
+        # Handbook 8: the agreed controls, absent when the operator has not set
+        # them (the panel reports the gap rather than inventing an owner).
+        "approver": row["approver"],
+        "stopper": row["stopper"],
+        "period": row["period"],
+        "exception_handling": row["exception_handling"],
+        "rollback": row["rollback"],
+        "controls_complete": all(
+            str(row[key] or "").strip()
+            for key in ("approver", "stopper", "period", "exception_handling", "rollback")
+        ),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "observations": observations or [],
@@ -870,6 +881,28 @@ def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
     missing = [key for key in TRIAL_FIELDS if key not in payload]
     if missing:
         raise ApiProblem(422, "invalid_trial", f"A trial needs {', '.join(missing)}.")
+    # Handbook 8: a live trial must agree its controls BEFORE it starts. A
+    # synthetic example or a retrospective replay may leave them open, but a
+    # live trial with nobody able to stop it is not a bounded trial.
+    if payload.get("basis") == "live_trial":
+        controls = {
+            "approver": "who can approve it",
+            "stopper": "who can stop it",
+            "period": "the period",
+            "exception_handling": "exception handling",
+            "rollback": "rollback",
+        }
+        unset = [
+            f"{key} ({description})"
+            for key, description in controls.items()
+            if not str(payload.get(key) or "").strip()
+        ]
+        if unset:
+            raise ApiProblem(
+                422,
+                "trial_controls_missing",
+                "A live trial must name " + ", ".join(unset) + " before it starts.",
+            )
     with db.write() as connection:
         blueprint = connection.execute(
             "SELECT id FROM blueprints WHERE id=?", (blueprint_id,)
@@ -888,8 +921,9 @@ def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
             connection.execute(
                 """INSERT INTO trials(id,blueprint_id,decision_run_id,basis,owner_role,question,
                                       eligible,excluded,sample_rule,prediction,rival,measures_json,
-                                      stop_if,next_review)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                      stop_if,next_review,approver,stopper,period,
+                                      exception_handling,rollback)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     trial_id,
                     blueprint_id,
@@ -905,6 +939,11 @@ def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
                     _encoded(measures),
                     payload["stop_if"],
                     payload.get("next_review"),
+                    payload.get("approver"),
+                    payload.get("stopper"),
+                    payload.get("period"),
+                    payload.get("exception_handling"),
+                    payload.get("rollback"),
                 ),
             )
         except Exception as error:

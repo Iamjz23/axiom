@@ -122,44 +122,59 @@ def test_a_private_parent_blocks_the_fact_it_produced(tmp_path):
     assert "calculation:contribution" in blockers["blocked"]
     assert "private" in blockers["reasons"]["field:release"][0]
 
-def test_a_schema_eight_database_keeps_its_rows_through_the_migration(tmp_path):
+def test_an_old_notebook_keeps_its_rows_and_gains_the_new_table(tmp_path):
     """Handbook section 4: "Add a migration runner keyed by PRAGMA user_version
-    ... Exercise create, migrate, reopen." The nine-table schema must open an
-    eight-version notebook without losing a blueprint, a branch, a source, a log
-    or a trial, and the new table must exist afterwards."""
-    database, blueprint_id, source_id, log_id = make_db(tmp_path)
-    # Force the file back to version 8 with the old table shape dropped, which is
-    # exactly what a notebook written by the previous build looks like.
-    with database.write() as connection:
-        connection.execute("DROP TABLE claim_dependencies")
-        connection.execute("PRAGMA user_version = 8")
-    with database.connection() as connection:
-        assert (
-            connection.execute(
-                "SELECT 1 FROM sqlite_master WHERE type='table' AND name='claim_dependencies'"
-            ).fetchone()
-            is None
-        )
+    ... Exercise create, migrate, reopen." A v1 notebook must open under this
+    build without losing a blueprint, a branch, a source or a log, and must gain
+    claim_dependencies."""
+    path = tmp_path / "v1.db"
+    v1 = (Path(__file__).parent / "fixtures" / "schema_v1.sql").read_text(encoding="utf-8")
+    connection = sqlite3.connect(path)
+    connection.executescript(v1)
+    # The v1 shape has no created_at/updated_at columns; that is the point.
+    connection.execute(
+        "INSERT INTO blueprints(id,title,mode) VALUES('bp_old','Old notebook','business')"
+    )
+    connection.execute(
+        """INSERT INTO branches(id,blueprint_id,parent_id,name,rev,graph_json)
+           VALUES('br_old','bp_old',NULL,'baseline',0,'{"schema_version":1,"nodes":[],"edges":[]}')"""
+    )
+    connection.execute(
+        """INSERT INTO sources(id,blueprint_id,source_key,version,title,author,source_type,
+                               captured_at,as_of,url,source_text,sha256,share_scope)
+           VALUES('src_old','bp_old','key',1,'Old source',NULL,'pasted','2026-12-01',NULL,NULL,
+                  'Four packets arrived.',?,'private')""",
+        ("0" * 64,),
+    )
+    connection.commit()
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 1
+    connection.close()
 
-    database.initialize()  # reopen under this build: forward-migrate
-    reopened = store.get_blueprint(database, blueprint_id)
-    assert reopened["blueprint"]["id"] == blueprint_id
-    logs = store.list_field_logs(database, reopened["branches"][0]["id"])
-    assert len(logs["items"]) == 1
-    assert logs["items"][0]["id"] == log_id
-    source = store.get_source(database, source_id)
-    assert source["id"] == source_id
-    with database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
-    # And the new table accepts a row on the migrated database.
-    store.add_claim_dependency(
+    database = Database(path)
+    database.initialize()
+    with database.connection() as upgraded:
+        assert upgraded.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
+        assert upgraded.execute("SELECT title FROM blueprints WHERE id='bp_old'").fetchone()[0] == "Old notebook"
+        assert upgraded.execute("SELECT rev FROM branches WHERE id='br_old'").fetchone()[0] == 0
+        assert upgraded.execute("SELECT source_text FROM sources WHERE id='src_old'").fetchone()[0] == (
+            "Four packets arrived."
+        )
+        assert (
+            upgraded.execute(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type='table' AND name='claim_dependencies'"
+            ).fetchone()[0]
+            == 1
+        )
+    # And the new table accepts a row on the migrated notebook.
+    dependency = store.add_claim_dependency(
         database,
-        blueprint_id,
+        "bp_old",
         {
             "child_kind": "field",
             "child_id": "release",
-            "parent_kind": "field_log",
-            "parent_id": log_id,
+            "parent_kind": "source",
+            "parent_id": "src_old",
             "permission": "private",
         },
     )
+    assert dependency["permission"] == "private"

@@ -129,3 +129,34 @@ test("the return visit compares the frozen prediction with the observation and t
   await page.locator("#open-return").click();
   await expect(page.locator(`#return-visit-${id}`)).toContainText("Contribution rises");
 });
+
+/**
+ * Handbook 8: "If the operator chooses a live trial, agree on who can approve it,
+ * who can stop it, the period, exception handling, success measure and rollback."
+ * A live trial with no stopper is not bounded, so the control is disabled and the
+ * panel says which control is missing.
+ */
+test("a live trial cannot be declared without its controls", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-trials").click();
+  await expect(page.locator("#trial-panel, .drawer").first()).toBeVisible();
+  await page.locator("#trial-basis").selectOption("live_trial");
+  await expect(page.locator("#trial-controls-gap")).toContainText("who can stop it");
+
+  await page.locator("#trial-owner").fill("AP lead");
+  await page.locator("#trial-question").fill("Does earlier matching release more exceptions?");
+  await page.locator("#trial-eligible").fill("Duplicate-flag exceptions before the cutoff");
+  await page.locator("#trial-stop").fill("Any unapproved release");
+  await page.locator("#trial-prediction").fill("Clerk minutes fall; reviewer minutes rise.");
+  await page.locator("#trial-rival").fill("The supplier reply arrives after the cutoff.");
+  await expect(page.locator("#declare-trial")).toBeDisabled();
+
+  await page.locator("#trial-approver").fill("AP lead");
+  await page.locator("#trial-stopper").fill("Finance controller");
+  await page.locator("#trial-period").fill("two weeks");
+  await page.locator("#trial-exception").fill("Escalate an unresolved match the same day.");
+  await page.locator("#trial-rollback").fill("Restore the previous matching rule.");
+  await page.locator("#trial-measures").fill("correctly released exceptions per week");
+  await expect(page.locator("#trial-controls-gap")).toHaveCount(0);
+  await expect(page.locator("#declare-trial")).toBeEnabled();
+});

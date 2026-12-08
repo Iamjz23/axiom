@@ -266,6 +266,12 @@ CREATE TABLE trials (
   operator_verdict TEXT NOT NULL DEFAULT 'pending'
     CHECK (operator_verdict IN ('pending','retain','revise','retire')),
   next_review TEXT,
+  -- Handbook section 8: the controls a live trial must agree before it starts.
+  approver TEXT,
+  stopper TEXT,
+  period TEXT,
+  exception_handling TEXT,
+  rollback TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
@@ -296,5 +302,5 @@ CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, par
 CREATE UNIQUE INDEX claim_dependencies_unique
   ON claim_dependencies(child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 9;
+PRAGMA user_version = 10;
 COMMIT;

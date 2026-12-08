@@ -398,6 +398,13 @@ class TrialIn(StrictModel):
     measures: list[str] = Field(min_length=1, max_length=8)
     stop_if: str = Field(min_length=1, max_length=500)
     next_review: str | None = Field(default=None, max_length=40)
+    # Handbook 8: "agree on who can approve it, who can stop it, the period,
+    # exception handling, success measure and rollback."
+    approver: str | None = Field(default=None, max_length=120)
+    stopper: str | None = Field(default=None, max_length=120)
+    period: str | None = Field(default=None, max_length=120)
+    exception_handling: str | None = Field(default=None, max_length=1000)
+    rollback: str | None = Field(default=None, max_length=1000)
 
 
 class ClaimDependencyIn(StrictModel):
