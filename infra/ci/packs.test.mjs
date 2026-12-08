@@ -11,7 +11,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -122,4 +122,16 @@ test("an unexpected pack directory fails", () => {
   const { status, stderr } = run(dir);
   assert.notEqual(status, 0);
   assert.match(stderr, /unexpected pack: fixtures\/packs\/ghost-pack/);
+});
+
+test("a manifest written with CRLF still matches its stamp", () => {
+  // A Windows checkout writes CRLF. The stamp hashes canonical text, so the same
+  // manifest must match whichever line endings the clone produced.
+  const dir = tree({ "ap-exception": MANIFEST });
+  const target = join(dir, "ap-exception", "manifest.json");
+  const crlf = readFileSync(target, "utf8").replace(/\r?\n/g, "\r\n");
+  writeFileSync(target, crlf, "utf8");
+  assert.ok(readFileSync(target, "utf8").includes("\r\n"), "the fixture really is CRLF");
+  const { status, stderr } = run(dir);
+  assert.equal(status, 0, stderr);
 });

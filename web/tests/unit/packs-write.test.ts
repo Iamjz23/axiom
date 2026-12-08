@@ -60,7 +60,12 @@ describe("pack fixture writer", () => {
       writeFileSync(target, body, "utf8");
       // The stamp lets the gate prove the tree matches the packs without importing
       // TypeScript: one hash per manifest, and the full set of ids.
-      digests.set(pack.id, createHash("sha256").update(body).digest("hex"));
+      // Canonical line endings: a Windows checkout writes CRLF, and the stamp
+      // must describe the content, not the platform that produced it.
+      digests.set(
+        pack.id,
+        createHash("sha256").update(body.replace(/\r\n/g, "\n"), "utf8").digest("hex"),
+      );
     }
     writeFileSync(
       join(root, "fixtures", "packs", "_stamp.json"),

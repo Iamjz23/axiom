@@ -71,7 +71,8 @@ function main() {
       problems.push(`unreadable: fixtures/packs/${packId}/manifest.json`);
       continue;
     }
-    const actual = createHash("sha256").update(body).digest("hex");
+    // The same canonical form the writer used, so a CRLF checkout still matches.
+    const actual = createHash("sha256").update(body.replace(/\r\n/g, "\n"), "utf8").digest("hex");
     if (actual !== digest) {
       problems.push(`stale: fixtures/packs/${packId}/manifest.json differs from the pack it was generated from`);
     }
