@@ -3,9 +3,15 @@
  * fixtures/packs/<pack-id>/manifest.json, generated from the real TypeScript packs.
  *
  * Handbook section 9's layout names this path. The packs live in TypeScript because
- * the client imports them, so this script derives the fixture tree from that single
- * source. `--check` fails when the tree on disk differs, so a pack edit that forgot
- * to regenerate is caught by the gate.
+ * the client imports them, so the writer in the web suite derives this tree from
+ * that single source and records one SHA-256 per manifest in _stamp.json.
+ *
+ * `--check` compares the tree against that stamp. What it catches: a pack edited
+ * without regenerating, a deleted pack directory, a ghost directory with no stamp
+ * entry, and a missing or empty stamp. What it cannot catch: someone editing a
+ * manifest AND the stamp together, because proving agreement with the packs needs
+ * the TypeScript modules, which only the web suite can import. Stated here rather
+ * than implied - the probes for the caught cases are in infra/ci/packs.test.mjs.
  *
  * Usage: node infra/ci/packs.mjs [--check]
  */
