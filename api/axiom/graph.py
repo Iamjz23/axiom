@@ -97,6 +97,14 @@ class EvaluationRow(StrictModel):
     delta: float | None = None
 
 
+class ConfidenceBasis(StrictModel):
+    """How many inputs behind a verdict are reviewed, and which are not."""
+
+    supported: int = Field(default=0, ge=0, le=100)
+    assumed: int = Field(default=0, ge=0, le=100)
+    gaps: list[str] = Field(default_factory=list, max_length=12)
+
+
 class CandidateEvaluation(StrictModel):
     """The stored result of one recomputation, with the revisions it used."""
 
@@ -113,6 +121,11 @@ class CandidateEvaluation(StrictModel):
     # edit must. `units` is the volume it was computed at.
     fingerprint: str | None = Field(default=None, max_length=64)
     units: int | None = Field(default=None, ge=0, le=10_000)
+    # Handbook 9 item 5: confidence of the inputs is stored beside the verdict so
+    # a reader can see the two axes together. Strict on purpose — this model
+    # rejecting an unknown key is what caught the client sending them unmodelled.
+    inputConfidence: Literal["measured", "mixed", "assumed"] | None = None
+    confidenceBasis: ConfidenceBasis | None = None
 
 
 class CandidateIn(StrictModel):

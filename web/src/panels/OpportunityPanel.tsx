@@ -186,6 +186,25 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
     ];
   };
 
+  /** Every quantity the engine reads, with the review state behind it. */
+  const inputFieldsOf = (nodes: BoardNode[]): Array<{ label: string; supported: boolean }> => {
+    const seen = new Set<string>();
+    const fields: Array<{ label: string; supported: boolean }> = [];
+    for (const node of nodes) {
+      for (const [field, value] of Object.entries(node.data.fieldMeta ?? {})) {
+        if (typeof value !== "object" || value === null) continue;
+        const key = `${node.id}:${field}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        fields.push({
+          label: `${node.data.title} · ${field}`,
+          supported: (value as { review?: string }).review === "supported",
+        });
+      }
+    }
+    return fields;
+  };
+
   const questionOf = (candidate: Candidate): string | null =>
     evaluationStale(candidate)
       ? "Which field changed, and what does the engine say now?"
@@ -235,6 +254,10 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
           // The measured pool is the one the candidate's own step draws on.
           pool: candidate.poolId ?? bindingPoolOf(baseGraph.nodes, baseGraph.edges, units),
         },
+        // Handbook 9 item 5: the shortlist reports how well the inputs are
+        // known, separately from whether the change wins. Every quantity the
+        // engine reads on either side is listed with its review state.
+        inputFields: inputFieldsOf(baseGraph.nodes.concat(candGraph.nodes)),
         baseline: sideOf({
           name: baseBranch.name,
           nodes: baseGraph.nodes,
@@ -673,6 +696,31 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
                         {reason}
                       </p>
                     ))}
+                    {(() => {
+                      // Handbook 9 item 5: confidence is its own axis, printed
+                      // beside the verdict, never folded into it.
+                      const evaluation = (evaluationOf(candidate) ?? candidate.evaluation) as
+                        | (CandidateEvaluation & {
+                            inputConfidence?: "measured" | "mixed" | "assumed";
+                            confidenceBasis?: { supported: number; assumed: number; gaps: string[] };
+                          })
+                        | null;
+                      const confidence = evaluationStale(candidate)
+                        ? null
+                        : (evaluation?.inputConfidence ?? null);
+                      if (!confidence) return null;
+                      const basis = evaluation?.confidenceBasis;
+                      return (
+                        <p className="small" data-confidence={candidate.id} data-level={confidence}>
+                          Input confidence: <strong>{confidence}</strong>
+                          {basis
+                            ? ` — ${basis.supported} reviewed, ${basis.assumed} asserted${
+                                basis.gaps.length > 0 ? ` (${basis.gaps.slice(0, 3).join("; ")})` : ""
+                              }`
+                            : ""}
+                        </p>
+                      );
+                    })()}
                     {questionOf(candidate) && (
                       <p className="small muted" data-question={candidate.id}>
                         Next question: {questionOf(candidate)}

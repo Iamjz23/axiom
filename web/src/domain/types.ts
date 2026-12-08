@@ -91,6 +91,9 @@ export type CandidateEvaluationRecord = {
   fingerprint?: string | null;
   /** The volume the comparison was run at, when it came from the request. */
   units?: number | null;
+  /** Handbook 9 item 5: confidence of the inputs, separate from the verdict. */
+  inputConfidence?: "measured" | "mixed" | "assumed";
+  confidenceBasis?: { supported: number; assumed: number; gaps: string[] };
 };
 
 /**

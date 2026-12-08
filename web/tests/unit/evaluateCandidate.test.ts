@@ -231,4 +231,81 @@ describe("the selector on a throughput contract", () => {
     expect(held.reasons.join(" ")).toContain("unknown");
     expect(held.question).toContain("required condition");
   });
+
+  describe("confidence of the inputs is its own axis", () => {
+  // Handbook 9 item 5: "Add confidence of inputs as a separate axis from outcome
+  // sign." The same arithmetic can rest on measured fields or on asserted ones,
+  // and the verdict must not be the only thing the operator sees.
+  const fields = (supported: boolean) => [
+    { label: "reviewer minutes", supported },
+    { label: "clerk minutes", supported },
+  ];
+
+  it("reports a measured set when every named input is supported", () => {
+    const verdict = evaluateCandidate({
+      ...apSides(48),
+      contract: throughputContract,
+      cases: [20],
+      claims: [],
+      baselineRev: 1,
+      candidateRev: 2,
+      inputFields: fields(true),
+    });
+    expect(verdict.inputConfidence).toBe("measured");
+    expect(verdict.confidenceBasis.assumed).toBe(0);
+  });
+
+  it("keeps an assumed win a win but says the inputs are asserted", () => {
+    const verdict = evaluateCandidate({
+      ...apSides(48),
+      contract: throughputContract,
+      cases: [20],
+      claims: [],
+      baselineRev: 1,
+      candidateRev: 2,
+      inputFields: fields(false),
+    });
+    // The outcome sign is unchanged; only the confidence axis moves.
+    expect(verdict.verdict).toBe(verdictAt(48).verdict);
+    expect(verdict.inputConfidence).toBe("assumed");
+    // The verdict line stays about the outcome; the axis carries the evidence.
+    expect(verdict.reasons.join(" ")).not.toMatch(/asserted, not measured/);
+    expect(verdict.confidenceBasis.assumed).toBe(2);
+    expect(verdict.confidenceBasis.gaps).toContain("reviewer minutes");
+  });
+
+  it("calls a partly supported set mixed and names the gap", () => {
+    const verdict = evaluateCandidate({
+      ...apSides(48),
+      contract: throughputContract,
+      cases: [20],
+      claims: [],
+      baselineRev: 1,
+      candidateRev: 2,
+      inputFields: [
+        { label: "reviewer minutes", supported: true },
+        { label: "clerk minutes", supported: false },
+      ],
+    });
+    expect(verdict.inputConfidence).toBe("mixed");
+    expect(verdict.confidenceBasis).toEqual({
+      supported: 1,
+      assumed: 1,
+      gaps: ["clerk minutes"],
+    });
+  });
+
+  it("treats an unnamed input set as assumed rather than as a pass", () => {
+    const verdict = evaluateCandidate({
+      ...apSides(48),
+      contract: throughputContract,
+      cases: [20],
+      claims: [],
+      baselineRev: 1,
+      candidateRev: 2,
+    });
+    expect(verdict.inputConfidence).toBe("assumed");
+    expect(verdict.confidenceBasis.gaps.length).toBeGreaterThan(0);
+  });
+  });
 });

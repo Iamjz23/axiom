@@ -33,6 +33,24 @@ export type CandidateContract = {
 
 export type ClaimReview = { decisive: boolean; reviewed: boolean; label?: string };
 
+/**
+ * Handbook 9 item 5: "Add confidence of inputs as a separate axis from outcome
+ * sign." A modeled gain built on asserted, unmeasured inputs is not the same
+ * claim as the same gain built on reviewed evidence, even when the arithmetic is
+ * identical. The axis is deliberately not folded into `verdict`: a confident
+ * input set can still lose, and an unmeasured one can still win.
+ */
+export type InputConfidence = "measured" | "mixed" | "assumed";
+
+export type ConfidenceBasis = {
+  /** Fields the engine used that carry a reviewed claim. */
+  supported: number;
+  /** Fields the engine used that are typed, assumed or unreviewed. */
+  assumed: number;
+  /** Named gaps, in the operator's words. */
+  gaps: string[];
+};
+
 export type CandidateEvaluation = {
   verdict: "ready" | "check_first" | "parked";
   reasons: string[];
@@ -40,6 +58,9 @@ export type CandidateEvaluation = {
   /** The one observation that would change the verdict, when there is one. */
   question: string | null;
   metric: CandidateMetric;
+  /** How well the inputs themselves are supported — never the sign of the result. */
+  inputConfidence: InputConfidence;
+  confidenceBasis: ConfidenceBasis;
 };
 
 export type EvaluationInput = {
@@ -51,6 +72,12 @@ export type EvaluationInput = {
   claims: ClaimReview[];
   baselineRev?: number | null;
   candidateRev?: number | null;
+  /**
+   * The input fields the two sides actually used, with the review state of the
+   * claim behind each. Omitted means the caller cannot say, which reads as
+   * "assumed" rather than as a pass.
+   */
+  inputFields?: Array<{ label: string; supported: boolean }>;
 };
 
 function metricValue(side: CompareSide, metric: CandidateMetric, pool?: string | null): number | null {
@@ -96,14 +123,44 @@ export function candidateCases(cases: { low: string | null; base: string | null;
   return [...new Set(parsed.map((value) => Math.round(value)))];
 }
 
+/**
+ * Confidence of the inputs, computed once and attached to every verdict. The
+ * handbook asks for it as its own axis: it answers "how well do we know the
+ * numbers?" while `verdict` answers "does the change win?".
+ */
+function confidenceOf(input: EvaluationInput): {
+  inputConfidence: InputConfidence;
+  confidenceBasis: ConfidenceBasis;
+} {
+  const fields = input.inputFields ?? [];
+  const supported = fields.filter((field) => field.supported).length;
+  const assumed = fields.length - supported;
+  const gaps = fields.filter((field) => !field.supported).map((field) => field.label);
+  if (fields.length === 0) {
+    return {
+      inputConfidence: "assumed",
+      confidenceBasis: {
+        supported: 0,
+        assumed: 0,
+        gaps: ["No input field was named, so nothing behind this comparison is evidenced."],
+      },
+    };
+  }
+  const inputConfidence: InputConfidence =
+    assumed === 0 ? "measured" : supported === 0 ? "assumed" : "mixed";
+  return { inputConfidence, confidenceBasis: { supported, assumed, gaps } };
+}
+
 export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
   const { contract, baseline, candidate, claims } = input;
+  const confidence = confidenceOf(input);
   const base: CandidateEvaluation = {
     verdict: "check_first",
     reasons: [],
     rows: [],
     question: null,
     metric: contract.metric,
+    ...confidence,
   };
   if (!baseline || !candidate) {
     return {
@@ -229,6 +286,8 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
     claims.filter((claim) => claim.decisive).length > 0
       ? "the decisive claims are reviewed"
       : "no decisive claim is at stake";
+  // Handbook 9 item 5: confidence is its own axis. The verdict line stays about
+  // the outcome; the question asks for the input that is asserted, not measured.
   return {
     verdict: "ready",
     reasons: [
@@ -237,5 +296,6 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
     rows,
     question: null,
     metric: contract.metric,
+    ...confidence,
   };
 }

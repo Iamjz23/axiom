@@ -226,3 +226,43 @@ test("a named decisive claim that no reviewer supports blocks Ready", async ({ p
   await expect(item).toHaveAttribute("data-status", "check_first");
   await expect(item).toContainText("decisive claim");
 });
+
+/**
+ * Handbook 9 item 5: "Add confidence of inputs as a separate axis from outcome
+ * sign." The shortlist must say how well the numbers are known, on its own line,
+ * separately from what the verdict says about the outcome.
+ */
+test("a ranked redesign reports its input confidence beside the verdict", async ({ page }) => {
+  await openAccounting(page);
+  await page.locator("#open-opportunities").click();
+  await expect(page.locator("#opportunity-panel")).toBeVisible();
+
+  await page.locator("#opp-mechanism").fill("Structured intake form");
+  await page.locator("#opp-rival").fill("The checklist wording is unclear, not the case key.");
+  await page.locator("#opp-next").fill("Time consecutive clean forms, including incomplete ones.");
+  await page.locator("#opp-stop").fill("Fewer than two clean forms in the sample.");
+  await page.locator("#opp-sample").selectOption("available");
+  await page.locator("#opp-metric").selectOption("review_minutes_released");
+  await page.locator("#opp-pool").selectOption("reviewer");
+  await page.locator("#opp-minutes").fill("45");
+  await page.locator("#opp-owner").fill("Clerk");
+  await page.locator("#opp-case-low").fill("8");
+  await page.locator("#opp-case-base").fill("12");
+  await page.locator("#opp-case-high").fill("16");
+  await page.locator("#opp-case-unit").fill("reviewer minutes");
+  await page.locator("#opp-add").click();
+
+  const item = page.locator("#opportunity-list li[data-candidate]").first();
+  // A status needs two saved revisions, so the design is forked first.
+  await item.getByRole("button", { name: "Fork this design" }).click();
+  await expect(item.getByRole("button", { name: "Recompute against its baseline" })).toBeEnabled();
+  await item.getByRole("button", { name: "Recompute against its baseline" }).click();
+
+  const confidence = item.locator("[data-confidence]");
+  await expect(confidence).toBeVisible();
+  await expect(confidence).toContainText("Input confidence:");
+  const level = await confidence.getAttribute("data-level");
+  expect(["measured", "mixed", "assumed"]).toContain(level);
+  // The line describes the inputs, never the outcome sign.
+  await expect(confidence).toContainText(/reviewed|asserted/);
+});
