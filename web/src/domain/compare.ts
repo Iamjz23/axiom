@@ -367,7 +367,12 @@ function poolUtilisation(pool: {
   return used / available;
 }
 
-/** The binding pool of one side, or the first of an exact tie, deterministically. */
+/**
+ * The binding pool of one side. An exact utilisation tie is broken by the pool's
+ * OWN ID, not by the order its card happened to be drawn in: comparing a graph
+ * with itself refused a verdict because the two sides named different pools from
+ * identical data.
+ */
 function bindingPoolOf(result: unknown) {
   const typed = result as
     | {
@@ -382,9 +387,13 @@ function bindingPoolOf(result: unknown) {
     availableSeconds?: number | null;
   }>);
   if (pools.length === 0) return null;
-  return pools.reduce((best, pool) =>
-    poolUtilisation(pool) > poolUtilisation(best) ? pool : best,
-  );
+  return pools.reduce((best, pool) => {
+    const delta = poolUtilisation(pool) - poolUtilisation(best);
+    if (Math.abs(delta) > 1e-12) return delta > 0 ? pool : best;
+    // Equal utilisation: the id decides, so the same graph always names the same
+    // pool whatever the draw order.
+    return String(pool.id ?? "") < String(best.id ?? "") ? pool : best;
+  });
 }
 
 export function sideOf(input: {

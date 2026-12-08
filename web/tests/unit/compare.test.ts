@@ -476,15 +476,33 @@ describe("dominance and the pool that actually binds", () => {
   });
 
   it("does not let array order decide an exact utilisation tie", () => {
-    // Two pools at exactly the same utilisation: the reduce must not prefer one
-    // because its card was drawn first.
-    const nodes = seedNodes.map((node) =>
-      node.id === "print" ? { ...node, data: { ...node.data, activeSeconds: 720 } } : node,
-    );
-    const a = sideOf({ name: "A", nodes, edges: seedEdges, requestedUnits: 6 });
-    const reversed = [...nodes].reverse();
-    const b = sideOf({ name: "A", nodes: reversed, edges: seedEdges, requestedUnits: 6 });
-    expect(a.bindingPool).toBe(b.bindingPool);
-    expect(a.minutesTicks).toBe(b.minutesTicks);
+    // The seed graph has ONE pool, so the original version of this test proved
+    // nothing: there was no tie to break. Two pools at identical utilisation is
+    // the case that matters, and reversing the card order must not change the
+    // pool the comparison names.
+    const tied = [
+      { id: "demand", type: "card", position: { x: 0, y: 0 }, data: { family: "demand", title: "Cases", requestedUnits: 10, unitPriceCents: null, promisedDays: null, buyerMaxDays: null } },
+      { id: "a", type: "card", position: { x: 1, y: 0 }, data: { family: "process", title: "A", resourceId: "pa", activeSeconds: 600, setupSeconds: 0, batchSize: 1, reworkBps: 0, rateCentsPerHour: null } },
+      { id: "b", type: "card", position: { x: 2, y: 0 }, data: { family: "process", title: "B", resourceId: "pb", activeSeconds: 600, setupSeconds: 0, batchSize: 1, reworkBps: 0, rateCentsPerHour: null } },
+      { id: "pa", type: "card", position: { x: 1, y: 2 }, data: { family: "constraint", title: "PA", resourceId: "pa", availableSeconds: 6000 } },
+      { id: "pb", type: "card", position: { x: 2, y: 2 }, data: { family: "constraint", title: "PB", resourceId: "pb", availableSeconds: 6000 } },
+      { id: "economics", type: "card", position: { x: 0, y: 2 }, data: { family: "economics", title: "Internal", currency: "CAD", perspective: "internal" } },
+    ] as unknown as BoardNode[];
+    const edges = [
+      { id: "e1", source: "demand", target: "a", sourceHandle: "volume_out", targetHandle: "volume_in", relation: "flows_to" },
+      { id: "e2", source: "a", target: "b", sourceHandle: "volume_out", targetHandle: "volume_in", relation: "flows_to" },
+      { id: "e3", source: "b", target: "economics", sourceHandle: "volume_out", targetHandle: "volume_in", relation: "flows_to" },
+      { id: "e4", source: "pa", target: "a", sourceHandle: "resource_out", targetHandle: "resource_in", relation: "uses_resource" },
+      { id: "e5", source: "pb", target: "b", sourceHandle: "resource_out", targetHandle: "resource_in", relation: "uses_resource" },
+    ] as unknown as BoardEdge[];
+    const forward = sideOf({ name: "Same", nodes: tied, edges, requestedUnits: 10 });
+    const reverse = sideOf({ name: "Same", nodes: [...tied].reverse(), edges, requestedUnits: 10 });
+    expect(forward.bindingPool).toBe(reverse.bindingPool);
+    expect(forward.minutesTicks).toBe(reverse.minutesTicks);
+    // A self-comparison must not refuse itself for naming different pools.
+    expect(dominance(forward, reverse).reason).not.toContain("different pools");
+    // Both pools really are tied, so the choice above is a tie-break and not a
+    // coincidence of the engine listing one first.
+    expect(forward.poolLoads.map((pool) => pool.usedMinutes)).toEqual([100, 100]);
   });
 });
