@@ -1191,3 +1191,141 @@ def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
         "ordering": events[0]["ordering"] if events else "unknown",
         "complete": any(event["lifecycle"] == "complete" for event in events),
     }
+
+# --- claim dependencies (handbook section 4 and 5) -------------------------
+
+
+def _dependency(row) -> dict:
+    return {
+        "id": row["id"],
+        "blueprint_id": row["blueprint_id"],
+        "branch_id": row["branch_id"],
+        "child_kind": row["child_kind"],
+        "child_id": row["child_id"],
+        "child_path": row["child_path"],
+        "parent_kind": row["parent_kind"],
+        "parent_id": row["parent_id"],
+        "parent_field": row["parent_field"],
+        "reviewed_scope": row["reviewed_scope"],
+        "permission": row["permission"],
+        "reviewer": row["reviewer"],
+        "reviewed_at": row["reviewed_at"],
+        "note": row["note"],
+    }
+
+
+def add_claim_dependency(db: Database, blueprint_id: str, payload: dict) -> dict:
+    """Attach one reviewed parent to one dependent fact.
+
+    Handbook section 5: "permission withdrawal must affect derived outputs and
+    cached selections. An unknown parent blocks outward release of that fact."
+    The row records the scope the reviewer saw, so a later withdrawal is a new
+    fact rather than a silent rewrite of the evidence that supported the claim.
+    """
+    parent_kind = payload["parent_kind"]
+    parent_id = payload["parent_id"]
+    with db.write() as connection:
+        blueprint = connection.execute(
+            "SELECT id FROM blueprints WHERE id=?", (blueprint_id,)
+        ).fetchone()
+        if blueprint is None:
+            raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+        branch_id = payload.get("branch_id")
+        if branch_id:
+            branch = connection.execute(
+                "SELECT blueprint_id FROM branches WHERE id=?", (branch_id,)
+            ).fetchone()
+            if branch is None:
+                raise ApiProblem(404, "not_found", "That branch does not exist.")
+            if branch["blueprint_id"] != blueprint_id:
+                raise ApiProblem(
+                    422, "wrong_blueprint", "That branch belongs to a different blueprint."
+                )
+        # A parent that does not exist is recorded as unknown, never guessed:
+        # the handbook asks for an explicit unknown lineage rather than a
+        # plausible one.
+        exists = True
+        if parent_kind == "field_log":
+            exists = (
+                connection.execute(
+                    "SELECT 1 FROM field_logs WHERE id=?", (parent_id,)
+                ).fetchone()
+                is not None
+            )
+        elif parent_kind in {"source", "source_span"}:
+            exists = (
+                connection.execute("SELECT 1 FROM sources WHERE id=?", (parent_id,)).fetchone()
+                is not None
+            )
+        permission = payload["permission"] if exists else "unknown"
+        reviewed_scope = payload.get("reviewed_scope") or permission
+        dependency_id = _new("dep")
+        try:
+            connection.execute(
+                """INSERT INTO claim_dependencies(
+                     id, blueprint_id, branch_id, child_kind, child_id, child_path,
+                     parent_kind, parent_id, parent_field, reviewed_scope, permission,
+                     reviewer, reviewed_at, note)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    dependency_id,
+                    blueprint_id,
+                    branch_id,
+                    payload["child_kind"],
+                    payload["child_id"],
+                    payload.get("child_path", ""),
+                    parent_kind,
+                    parent_id,
+                    payload.get("parent_field"),
+                    reviewed_scope,
+                    permission,
+                    payload.get("reviewer"),
+                    _now(),
+                    payload.get("note", ""),
+                ),
+            )
+        except Exception as error:
+            if "UNIQUE" in str(error):
+                raise ApiProblem(
+                    409, "exists", "That parent is already attached to this fact."
+                ) from error
+            raise
+        row = connection.execute(
+            "SELECT * FROM claim_dependencies WHERE id=?", (dependency_id,)
+        ).fetchone()
+    return _dependency(row)
+
+
+def list_claim_dependencies(db: Database, blueprint_id: str) -> dict:
+    with db.connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM claim_dependencies WHERE blueprint_id=? ORDER BY reviewed_at, id",
+            (blueprint_id,),
+        ).fetchall()
+    return {"items": [_dependency(row) for row in rows], "total": len(rows)}
+
+
+def outward_blockers(db: Database, blueprint_id: str) -> dict:
+    """Which dependent facts an outward rendering must withhold, and why.
+
+    Handbook section 5: traverse the dependency graph; a private or unknown
+    parent blocks outward release of every fact that depends on it.
+    """
+    with db.connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM claim_dependencies WHERE blueprint_id=?", (blueprint_id,)
+        ).fetchall()
+    blocked: dict[str, list[str]] = {}
+    for row in rows:
+        if row["permission"] == "shareable":
+            continue
+        key = f"{row['child_kind']}:{row['child_id']}"
+        reason = (
+            f"{row['child_kind']} {row['child_id']} depends on "
+            f"{row['parent_kind']} {row['parent_id']}, which is {row['permission']}"
+        )
+        blocked.setdefault(key, []).append(reason)
+    return {
+        "blocked": sorted(blocked),
+        "reasons": {key: reasons for key, reasons in sorted(blocked.items())},
+    }

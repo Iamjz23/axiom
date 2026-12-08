@@ -270,5 +270,31 @@ CREATE TABLE trials (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 
-PRAGMA user_version = 8;
+-- Claim dependencies (handbook section 4 and 5): the reviewed parent behind a
+-- dependent field, calculation, document or selection. A private or unknown
+-- parent blocks outward release of the child; an unknown parent is recorded as
+-- unknown rather than guessed.
+CREATE TABLE claim_dependencies (
+  id TEXT PRIMARY KEY,
+  blueprint_id TEXT NOT NULL REFERENCES blueprints(id) ON DELETE CASCADE,
+  branch_id TEXT REFERENCES branches(id) ON DELETE SET NULL,
+  child_kind TEXT NOT NULL CHECK (child_kind IN ('field','calculation','document','selection')),
+  child_id TEXT NOT NULL,
+  child_path TEXT NOT NULL DEFAULT '',
+  parent_kind TEXT NOT NULL CHECK (parent_kind IN ('field_log','source','source_span','field','calculation')),
+  parent_id TEXT NOT NULL,
+  parent_field TEXT,
+  reviewed_scope TEXT NOT NULL CHECK (reviewed_scope IN ('private','shareable','unknown')),
+  permission TEXT NOT NULL CHECK (permission IN ('private','shareable','unknown')),
+  reviewer TEXT,
+  reviewed_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  note TEXT NOT NULL DEFAULT ''
+) STRICT;
+
+CREATE INDEX claim_dependencies_by_child ON claim_dependencies(blueprint_id, child_kind, child_id);
+CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, parent_id);
+CREATE UNIQUE INDEX claim_dependencies_unique
+  ON claim_dependencies(child_kind, child_id, child_path, parent_kind, parent_id);
+
+PRAGMA user_version = 9;
 COMMIT;

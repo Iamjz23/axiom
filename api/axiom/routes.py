@@ -400,6 +400,23 @@ class TrialIn(StrictModel):
     next_review: str | None = Field(default=None, max_length=40)
 
 
+class ClaimDependencyIn(StrictModel):
+    """Handbook section 4: claim or calculation ID, typed parent, field path,
+    reviewed scope and permission."""
+
+    branch_id: str | None = Field(default=None, max_length=64)
+    child_kind: Literal["field", "calculation", "document", "selection"]
+    child_id: str = Field(min_length=1, max_length=120)
+    child_path: str = Field(default="", max_length=200)
+    parent_kind: Literal["field_log", "source", "source_span", "field", "calculation"]
+    parent_id: str = Field(min_length=1, max_length=120)
+    parent_field: str | None = Field(default=None, max_length=120)
+    reviewed_scope: Literal["private", "shareable", "unknown"] | None = None
+    permission: Literal["private", "shareable", "unknown"] = "private"
+    reviewer: str | None = Field(default=None, max_length=120)
+    note: str = Field(default="", max_length=1000)
+
+
 class TrialPatch(StrictModel):
     observed: str | None = Field(default=None, max_length=2000)
     operator_verdict: Literal["pending", "retain", "revise", "retire"] | None = None
@@ -490,3 +507,18 @@ def commit_staged_import(
 @router.get("/blueprints/{blueprint_id}/imports/trace/{case_key}")
 def read_case_trace(blueprint_id: str, case_key: str, request: Request) -> dict:
     return store.trace_for_case(_db(request), blueprint_id, case_key)
+
+@router.post("/blueprints/{blueprint_id}/claim-dependencies", status_code=201)
+def add_claim_dependency(blueprint_id: str, payload: ClaimDependencyIn, request: Request) -> dict:
+    return store.add_claim_dependency(_db(request), blueprint_id, payload.model_dump())
+
+
+@router.get("/blueprints/{blueprint_id}/claim-dependencies")
+def list_claim_dependencies(blueprint_id: str, request: Request) -> dict:
+    return store.list_claim_dependencies(_db(request), blueprint_id)
+
+
+@router.get("/blueprints/{blueprint_id}/outward-blockers")
+def outward_blockers(blueprint_id: str, request: Request) -> dict:
+    """Which facts an outward page must withhold, by traversing dependencies."""
+    return store.outward_blockers(_db(request), blueprint_id)
