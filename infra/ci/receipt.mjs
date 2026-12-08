@@ -117,6 +117,24 @@ function firstMatch(log, pattern) {
   return match ? match.slice(1) : null;
 }
 
+/**
+ * The transcript of one stage, from its "== label ==" header to the next header.
+ *
+ * Every count used to be read from the first match anywhere in the log. That was
+ * safe while the engine stage ran first, but the receipt's own self-test now runs
+ * before it and prints "ℹ pass 8", so the receipt recorded 8 engine tests instead
+ * of 18 — and its "ℹ fail 0" masked a later "ℹ fail 3". A stage-scoped read is the
+ * only version that survives another stage being added.
+ */
+function stageOf(log, label) {
+  const lines = log.split(/\r?\n/);
+  const start = lines.findIndex((line) => line.trim() === `== ${label} ==`);
+  if (start < 0) return "";
+  const rest = lines.slice(start + 1);
+  const end = rest.findIndex((line) => /^== .+ ==$/.test(line.trim()));
+  return (end < 0 ? rest : rest.slice(0, end)).join("\n");
+}
+
 function numbers(match) {
   return match ? match.map((value) => Number(value)) : null;
 }
@@ -131,9 +149,16 @@ function failuresIn(log) {
     const match = line.match(/(\d+) failed/);
     if (match && Number(match[1]) > 0) failures.push({ count: Number(match[1]), line: line.trim() });
   }
-  const engineFail = firstMatch(log, /^\u2139 fail (\d+)$/m);
-  if (engineFail && Number(engineFail[0]) > 0) {
-    failures.push({ count: Number(engineFail[0]), line: `engine: ${engineFail[0]} failed` });
+  // Node's runner reports per stage. Each stage's own tail is read, so a clean
+  // self-test cannot answer for a failing engine either.
+  for (const [label, stageLabel] of [
+    ["receipt self-test", "receipt self-test"],
+    ["engine", "engine (Node, reference kit)"],
+  ]) {
+    const failed = firstMatch(stageOf(log, stageLabel), /^ℹ fail (\d+)$/m);
+    if (failed && Number(failed[0]) > 0) {
+      failures.push({ count: Number(failed[0]), line: `${label}: ${failed[0]} failed` });
+    }
   }
   return failures;
 }
@@ -146,14 +171,21 @@ function main() {
   const inputs = trackedInputs();
   const digest = digestOf(inputs);
 
-  const engine = firstMatch(log, /^\u2139 pass (\d+)$/m);
+  // Each count is read from the stage that prints it, never from the log at
+  // large: the receipt self-test runs first and would otherwise answer for the
+  // engine, and its own "fail 0" masked a later engine failure.
+  const engineStage = stageOf(log, "engine (Node, reference kit)");
+  const pythonStage = stageOf(log, "python (storage, grounding, routes)");
+  const unitStage = stageOf(log, "web unit");
+  const browserStage = stageOf(log, "browser journeys and print proof");
+  const engine = firstMatch(engineStage, /^ℹ pass (\d+)$/m);
   const python = firstMatch(
-    log,
+    pythonStage,
     /(?<!failed, )(\d+) passed(?:, \d+ warnings?)?(?:, (\d+) subtests? passed)?/,
   );
-  const subtests = log.match(/(\d+) subtests? passed/);
-  const unit = firstMatch(log, /Tests\s+(\d+) passed \(\d+\)/);
-  const journeys = firstMatch(log, /^\s+(\d+) passed \(/m);
+  const subtests = pythonStage.match(/(\d+) subtests? passed/);
+  const unit = firstMatch(unitStage, /Tests\s+(\d+) passed \(\d+\)/);
+  const journeys = firstMatch(browserStage, /^\s+(\d+) passed \(/m);
   const visible = numbers(
     firstMatch(log, /40-node visible input-to-result: p50 ([\d.]+) ms, p95 ([\d.]+) ms, n=(\d+)/),
   );

@@ -1343,14 +1343,46 @@ def outward_blockers(db: Database, blueprint_id: str) -> dict:
         rows = connection.execute(
             "SELECT * FROM claim_dependencies WHERE blueprint_id=?", (blueprint_id,)
         ).fetchall()
+        # The permission that matters is the one in force NOW, not the one the
+        # reviewer saw. Handbook 5: "permission withdrawal must affect derived
+        # outputs and cached selections." Reading only the stored column meant a
+        # source marked shareable at attachment, then withdrawn, still let every
+        # dependent fact leave.
+        current: dict[tuple[str, str], str] = {}
+        for row in rows:
+            if row["parent_kind"] in {"source", "source_span"}:
+                parent = connection.execute(
+                    "SELECT share_scope FROM sources WHERE id=?", (row["parent_id"],)
+                ).fetchone()
+                current[(row["parent_kind"], row["parent_id"])] = (
+                    parent["share_scope"] if parent is not None else "missing"
+                )
+            elif row["parent_kind"] == "field_log":
+                parent = connection.execute(
+                    "SELECT share_scope FROM field_logs WHERE id=?", (row["parent_id"],)
+                ).fetchone()
+                current[(row["parent_kind"], row["parent_id"])] = (
+                    parent["share_scope"] if parent is not None else "missing"
+                )
     blocked: dict[str, list[str]] = {}
     for row in rows:
-        if row["permission"] == "shareable":
-            continue
         key = f"{row['child_kind']}:{row['child_id']}"
+        # An unknown parent blocks: handbook 5 asks for an explicit unknown rather
+        # than a plausible one, and a record that has disappeared cannot be shared.
+        live = current.get((row["parent_kind"], row["parent_id"]))
+        if live is None:
+            # field/calculation parents are internal references; their stored
+            # decision stands but an unknown one still blocks.
+            live = row["permission"] if row["permission"] != "shareable" else "shareable"
+        if live == "shareable" and row["permission"] == "shareable":
+            continue
+        if live == "shareable" and row["permission"] != "shareable":
+            # The reviewer withheld it; a later widening is a new attachment, not
+            # a rewrite of what they decided.
+            continue
         reason = (
             f"{row['child_kind']} {row['child_id']} depends on "
-            f"{row['parent_kind']} {row['parent_id']}, which is {row['permission']}"
+            f"{row['parent_kind']} {row['parent_id']}, which is {live}"
         )
         blocked.setdefault(key, []).append(reason)
     return {

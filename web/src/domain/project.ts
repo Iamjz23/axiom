@@ -189,7 +189,12 @@ export function projectGraph(
   // card also carries the id, the stricter state survives.
   const promisedDays = numberOrNull(demand.data.promisedDays);
   const buyerMaxDays = numberOrNull(demand.data.buyerMaxDays);
-  if (promisedDays !== null || buyerMaxDays !== null) {
+  // A recorded approval for the delivery window is only meaningful beside a
+  // deadline, so the block runs whenever EITHER side exists — including the case
+  // where the card carries the gate and the branch records neither number. That
+  // last case used to skip the block entirely and let "pass" stand.
+  const existingDeliveryGate = gateStateById.get("delivery_window");
+  if (promisedDays !== null || buyerMaxDays !== null || existingDeliveryGate !== undefined) {
     const derived: GateState =
       promisedDays === null || buyerMaxDays === null
         ? "unknown"
@@ -207,13 +212,14 @@ export function projectGraph(
       // said "unknown" — the gate itself changed the answer.
       const entry = gates.find((gate) => gate.id === "delivery_window");
       if (entry) entry.state = "unknown";
+      else gates.push({ id: "delivery_window", state: "unknown" });
       diagnostics.push({
         severity: "error",
         code: "delivery_window_unrecorded",
         message:
           `The recorded delivery_window approval says ${existing}, but the branch does not record ` +
-          `a ${promisedDays === null ? "promise" : "buyer deadline"}. The gate stays unknown until ` +
-          "both are recorded; an approval is not a deadline.",
+          `${promisedDays === null && buyerMaxDays === null ? "a promise or a buyer deadline" : promisedDays === null ? "a promise" : "a buyer deadline"}. ` +
+          "The gate stays unknown until both are recorded; an approval is not a deadline.",
       });
     } else if (derived !== existing) {
       const merged = GATE_RANK[derived] > GATE_RANK[existing] ? derived : existing;

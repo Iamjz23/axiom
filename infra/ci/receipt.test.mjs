@@ -141,3 +141,55 @@ test("a hand run without the gate's exit code cannot publish CI OK", () => {
   assert.notEqual(status, 0);
   assert.ok(!receipt || receipt.result !== "CI OK");
 });
+
+/**
+ * The gate runs the receipt's own self-test first, and Node prints "ℹ pass 8" /
+ * "ℹ fail 0" for it. Reading counts from the first match anywhere made the
+ * receipt record 8 engine tests instead of 18 and hide a later "ℹ fail 3" behind
+ * the self-test's "fail 0". A real gate transcript has both stages; this one
+ * reproduces that shape.
+ */
+function gateTranscript({ enginePass = 18, engineFail = 0 } = {}) {
+  return [
+    "== receipt self-test ==",
+    "ℹ tests 8",
+    "ℹ pass 8",
+    "ℹ fail 0",
+    "== engine (Node, reference kit) ==",
+    "ℹ tests 18",
+    `ℹ pass ${enginePass}`,
+    `ℹ fail ${engineFail}`,
+    "== python (storage, grounding, routes) ==",
+    "114 passed, 1 warning, 21 subtests passed in 6.5s",
+    "== web typecheck ==",
+    "== web unit ==",
+    " Tests  154 passed (154)",
+    "== web build ==",
+    "== browser journeys and print proof ==",
+    "  80 passed (2.4m)",
+    "40-node visible input-to-result: p50 16.60 ms, p95 18.10 ms, n=100",
+    "DOM commit p50 12.3 ms, p95 18.7 ms, max 26.4 ms",
+    "first painted frame p50 15.7 ms, p95 22.2 ms, max 29.1 ms, overruns 0",
+    "continuous drag — 41 input events, painted p50 11.5 ms, p95 13.5 ms, max 16.2 ms; worst frame gap 38.9 ms",
+    "hardware: Chrome/159.0 · 20 cores · 1440x900 · dpr 1",
+    "dist/assets/index-abc123.js   730.47 kB │ gzip:   218.03 kB",
+    "",
+  ].join("\n");
+}
+
+test("counts come from their own stage, not from the self-test that runs first", () => {
+  const { receipt } = runGate(gateTranscript(), { exit: 0 });
+  assert.equal(receipt.result, "CI OK");
+  assert.equal(receipt.tests.engine, 18, "the engine count is the engine stage's");
+  assert.equal(receipt.tests.python, 114);
+  assert.equal(receipt.tests.web_unit, 154);
+  assert.equal(receipt.tests.browser_journeys, 80);
+});
+
+test("an engine failure after a clean self-test is still a failure", () => {
+  const { receipt, status } = runGate(gateTranscript({ engineFail: 3, enginePass: 15 }), { exit: 0 });
+  assert.notEqual(status, 0);
+  assert.equal(receipt.result, "FAILED");
+  assert.equal(receipt.tests.failed, 3);
+  assert.equal(receipt.tests.engine, 15);
+});

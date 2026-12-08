@@ -305,4 +305,40 @@ describe("graph projection into the reference engine", () => {
     expect(bareProjection.result?.requested.unknownGates).toContain("delivery_window");
     expect(bareProjection.result?.feasible).toEqual(projection.result?.feasible);
   });
+  it("does not release work when the card approves a window and no deadline exists", () => {
+    // The earlier fix covered one missing number; when NEITHER is recorded the
+    // block was skipped entirely, so a card's "pass" still released the work.
+    const nodes = graph("pooled").map((node) =>
+      node.id === "demand"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              promisedDays: null,
+              buyerMaxDays: null,
+              gates: [{ id: "delivery_window", state: "pass" as const }],
+            },
+          }
+        : node,
+    );
+    const projection = projectGraph(nodes, seedEdges, 10);
+    expect(projection.result?.requested.unknownGates).toContain("delivery_window");
+    expect(projection.result?.requested.failedGates).not.toContain("delivery_window");
+    expect(projection.diagnostics.some((item) => item.code === "delivery_window_unrecorded")).toBe(
+      true,
+    );
+    // The same graph without the card gate has no delivery_window gate at all —
+    // and still releases nothing on that condition, so the card's presence is
+    // not what decides whether the work can go.
+    const bare = nodes.map((node) =>
+      node.id === "demand" ? { ...node, data: { ...node.data, gates: [] } } : node,
+    );
+    const bareProjection = projectGraph(bare, seedEdges, 10);
+    expect(bareProjection.result?.requested.unknownGates ?? []).not.toContain("delivery_window");
+    expect(
+      bareProjection.scenario?.gates.some(
+        (gate) => gate.id === "delivery_window" && gate.state === "pass",
+      ) ?? false,
+    ).toBe(false);
+  });
 });

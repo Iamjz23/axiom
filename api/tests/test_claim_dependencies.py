@@ -41,12 +41,14 @@ def make_db(tmp_path: Path) -> tuple[Database, str, str]:
         ),
     )
     blueprint_id = created["blueprint"]["id"]
+    # Created shareable so a withdrawal can be observed; the private case is
+    # created by the tests that need it.
     source = store.add_source(
         database,
         blueprint_id,
         title="Operator note",
         text="The reviewer released four of eighteen exceptions after the cutoff.",
-        share_scope="private",
+        share_scope="shareable",
     )
     log = store.add_field_log(
         database,
@@ -106,6 +108,8 @@ def test_a_private_parent_blocks_the_fact_it_produced(tmp_path):
             "permission": "private",
         },
     )
+    # The fixture's source is shareable; this test is about a withheld one.
+    store.set_source_share(database, source_id, "private")
     store.add_claim_dependency(
         database,
         blueprint_id,
@@ -178,3 +182,53 @@ def test_an_old_notebook_keeps_its_rows_and_gains_the_new_table(tmp_path):
         },
     )
     assert dependency["permission"] == "private"
+
+def test_withdrawing_a_permission_blocks_the_fact_it_supported(tmp_path):
+    """Handbook 5 line 214: "permission withdrawal must affect derived outputs".
+
+    A parent attached while shareable, then withdrawn, still let every dependent
+    fact leave, because outward_blockers filtered on the permission stored at
+    attachment time instead of the one in force now.
+    """
+    database, blueprint_id, source_id, _ = make_db(tmp_path)
+    dependency = store.add_claim_dependency(
+        database,
+        blueprint_id,
+        {
+            "child_kind": "calculation",
+            "child_id": "contribution",
+            "parent_kind": "source",
+            "parent_id": source_id,
+            "permission": "shareable",
+        },
+    )
+    assert dependency["permission"] == "shareable"
+    assert store.outward_blockers(database, blueprint_id)["blocked"] == []
+
+    store.set_source_share(database, source_id, "private")
+    blocked = store.outward_blockers(database, blueprint_id)["blocked"]
+    assert "calculation:contribution" in blocked
+    reasons = store.outward_blockers(database, blueprint_id)["reasons"]["calculation:contribution"]
+    assert "private" in reasons[0]
+
+
+def test_a_parent_that_disappears_blocks_rather_than_unblocks(tmp_path):
+    """An unknown parent blocks (handbook 5 line 214): a deleted record cannot be
+    shared, so the fact that depended on it cannot leave either."""
+    database, blueprint_id, source_id, _ = make_db(tmp_path)
+    store.add_claim_dependency(
+        database,
+        blueprint_id,
+        {
+            "child_kind": "field",
+            "child_id": "release",
+            "parent_kind": "source",
+            "parent_id": source_id,
+            "permission": "shareable",
+        },
+    )
+    assert store.outward_blockers(database, blueprint_id)["blocked"] == []
+    with database.write() as connection:
+        connection.execute("DELETE FROM sources WHERE id=?", (source_id,))
+    blocked = store.outward_blockers(database, blueprint_id)["blocked"]
+    assert "field:release" in blocked
