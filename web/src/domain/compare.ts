@@ -26,6 +26,14 @@ export type CompareSide = {
   outcomeDefinition: string | null;
   owners: string[];
   openAssumptions: number;
+  /**
+   * Which pool the "operator minutes" measure reads. Handbook 6.5 compares one
+   * named measure; reading pools[0] meant the answer depended on the order the
+   * cards happened to be drawn in, so two runs of the same comparison could
+   * disagree. The binding pool is named, and dominance refuses when the two
+   * sides bind on different pools.
+   */
+  bindingPool: string | null;
   pools: Array<{ id: string; state: string; used: string; available: string; usedMinutes: number | null }>;
   /**
    * One entry per pool, numeric, so a branch is never summarised by its first
@@ -158,6 +166,17 @@ function overloadedPools(side: CompareSide): string[] {
 }
 
 /**
+ * The comparison measure reads one pool. When the two sides bind on different
+ * pools, "operator minutes" is not the same measure on each side and a verdict
+ * would depend on which card happened to be drawn first.
+ */
+function differingBindingPool(left: CompareSide, right: CompareSide): string | null {
+  if (!left.bindingPool || !right.bindingPool) return null;
+  if (left.bindingPool === right.bindingPool) return null;
+  return `the two routes bind on different pools (${left.bindingPool} and ${right.bindingPool}), so "operator minutes" is not the same measure on each side`;
+}
+
+/**
  * Handbook 715: a route dominates only when it is feasible, at least as good on
  * every chosen measure and strictly better on at least one. A missing mandatory
  * measure is "undetermined", never a win: skipping the measure with the missing
@@ -172,6 +191,16 @@ export function dominance(left: CompareSide, right: CompareSide): Dominance {
       basis: [],
       missing: [],
       reason: `No dominance claim: ${eligibility.reasons.join(" ")}`,
+    };
+  }
+  const poolMismatch = differingBindingPool(left, right);
+  if (poolMismatch) {
+    return {
+      verdict: "undetermined",
+      dominates: false,
+      basis: [],
+      missing: [],
+      reason: `No dominance claim: ${poolMismatch}.`,
     };
   }
   if (!left.projection.result || !right.projection.result) {
@@ -338,8 +367,34 @@ export function sideOf(input: {
     projection,
     served: result?.feasible?.units ?? null,
     contributionCents: result?.feasible?.profitCents ?? null,
-    minutesTicks:
-      result?.feasible?.pools[0]?.usedTicks ?? result?.requested.pools[0]?.usedTicks ?? null,
+    minutesTicks: (() => {
+      // The pool with the highest utilisation is the one the comparison is about;
+      // ties keep the engine's own order so the answer stays deterministic.
+      const pools = result?.feasible?.pools ?? result?.requested.pools ?? [];
+      if (pools.length === 0) return null;
+      const load = (pool: { usedTicks?: string | null; minimumTicks?: string | null; availableSeconds?: number | null }) => {
+        const used = Number(pool.usedTicks ?? pool.minimumTicks ?? 0);
+        const available = pool.availableSeconds === null || pool.availableSeconds === undefined
+          ? Number.POSITIVE_INFINITY
+          : Number(pool.availableSeconds);
+        return available === 0 ? Number.POSITIVE_INFINITY : used / available;
+      };
+      return pools.reduce((best, pool) => (load(pool) > load(best) ? pool : best)).usedTicks ??
+        pools.reduce((best, pool) => (load(pool) > load(best) ? pool : best)).minimumTicks ??
+        null;
+    })(),
+    bindingPool: (() => {
+      const pools = result?.feasible?.pools ?? result?.requested.pools ?? [];
+      if (pools.length === 0) return null;
+      const load = (pool: { usedTicks?: string | null; minimumTicks?: string | null; availableSeconds?: number | null }) => {
+        const used = Number(pool.usedTicks ?? pool.minimumTicks ?? 0);
+        const available = pool.availableSeconds === null || pool.availableSeconds === undefined
+          ? Number.POSITIVE_INFINITY
+          : Number(pool.availableSeconds);
+        return available === 0 ? Number.POSITIVE_INFINITY : used / available;
+      };
+      return pools.reduce((best, pool) => (load(pool) > load(best) ? pool : best)).id ?? null;
+    })(),
     status: result?.requested.status ?? null,
     currency: result?.currency ?? "CAD",
     perspective: economics?.data.perspective ?? "shop",

@@ -432,4 +432,33 @@ describe("dominance and the pool that actually binds", () => {
     expect(loads.length).toBe(2);
     expect(loads.every((load: { exceeds: boolean }) => typeof load.exceeds === "boolean")).toBe(true);
   });
+  it("does not let card order decide which pool the comparison reads", () => {
+    // Handbook 6.5 compares one named measure. Reading pools[0] meant the answer
+    // depended on the order the cards were drawn in, so the same comparison could
+    // flip between "dominates" and "trade-off".
+    const clerkFirst = twoPool(4, 3, 48);
+    const reviewerFirst = {
+      nodes: [...clerkFirst.nodes].reverse(),
+      edges: clerkFirst.edges,
+    };
+    const a = sideOf({ name: "Prefilled", ...clerkFirst, requestedUnits: 20 });
+    const b = sideOf({ name: "Prefilled", ...reviewerFirst, requestedUnits: 20 });
+    // Same graph, different draw order: the binding pool is the same one.
+    expect(a.bindingPool).toBe(b.bindingPool);
+    expect(a.minutesTicks).toBe(b.minutesTicks);
+  });
+
+  it("refuses a verdict when the two sides bind on different pools", () => {
+    // Baseline: 8 clerk min/case against a tight clerk pool -> clerk-bound.
+    // Prefill: 4 clerk min/case against a roomy clerk pool but only 24 reviewer
+    // minutes for 20 cases at 3 minutes each -> reviewer-bound.
+    const baseline = sideOf({ name: "Baseline", ...twoPool(8, 2, 600), requestedUnits: 20 });
+    const prefill = sideOf({ name: "Prefilled", ...twoPool(4, 3, 24), requestedUnits: 20 });
+    // The baseline is clerk-bound and the candidate reviewer-bound, so "operator
+    // minutes" is a different measure on each side.
+    expect(baseline.bindingPool).not.toBe(prefill.bindingPool);
+    const verdict = dominance(prefill, baseline);
+    expect(verdict.dominates).toBe(false);
+    expect(verdict.reason).toMatch(/different pools/);
+  });
 });
