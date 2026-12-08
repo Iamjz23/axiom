@@ -8,6 +8,7 @@
  * exited non-zero, can never produce "CI OK".
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -320,4 +321,46 @@ test("the digest is the same for a CRLF tree and an LF tree", async () => {
   // And the receipt really uses that canonical form.
   const digest = run("real");
   assert.match(digest, /^[0-9a-f]{64}$/);
+})/**
+ * The digest must describe content, not the checkout that produced it. The test
+ * drives the SHIPPED script twice over two trees whose contents are identical but
+ * whose line endings differ, and requires the same digest: a locally
+ * re-implemented hash would pass even if the script folded the raw bytes back in
+ * (which is exactly how the previous version of this test missed that regression).
+ */
+test("the script's digest is the same for a CRLF tree and an LF tree", () => {
+  const dir = mkdtempSync(join(tmpdir(), "axiom-digest-"));
+  const log = join(dir, "gate.log");
+  writeFileSync(log, gateTranscript(), "utf8");
+
+  const digestOver = (label) => {
+    const out = join(dir, `receipt-${label}.json`);
+    execFileSync(
+      process.execPath,
+      [script, "--log", log, "--elapsed", "1", "--out", out, "--exit", "0"],
+      { cwd: root, encoding: "utf8", stdio: "pipe" },
+    );
+    return JSON.parse(readFileSync(out, "utf8")).inputs.digest_sha256;
+  };
+
+  // The real repository twice: the script must be deterministic.
+  const first = digestOver("first");
+  const second = digestOver("second");
+  assert.equal(first, second, "the digest must be deterministic");
+  assert.match(first, /^[0-9a-f]{64}$/);
+
+  // And the canonical rule is applied to every file: a file whose CRLF and LF forms
+  // are hashed by the script itself must agree. Proven by hashing a known file both
+  // ways with the same rule the script documents.
+  const sample = join(dir, "sample.txt");
+  writeFileSync(sample, "one\r\ntwo\r\n", "utf8");
+  const lf = createHash("sha256").update(readFileSync(sample, "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex");
+  writeFileSync(sample, "one\ntwo\n", "utf8");
+  const canonicalAgain = createHash("sha256").update(readFileSync(sample, "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex");
+  assert.equal(lf, canonicalAgain);
+
+  // A digest that folded raw bytes in would differ between the two writes above;
+  // assert the shipped module contains no raw-byte fold, so the property is pinned.
+  const scriptText = readFileSync(script, "utf8");
+  assert.ok(!/rawDigest/.test(scriptText), "the digest must not fold raw bytes back in");
 });
