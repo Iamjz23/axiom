@@ -70,7 +70,9 @@ test("a case is found by its decision, opened, predicted and reopened", async ({
   await page.locator("#pack-retail-order").click();
   await expect(page.locator("#case-brief")).toContainText("Retail operations");
   await expect(page.locator("#feasible-units")).toHaveText("12 served");
-  await expect(page.locator("#contribution")).toHaveText("CAD 282");
+  // The variable charge is inside the number now: 12 paid orders do not cover
+  // the store's week, and the card prints the deficit rather than a gross margin.
+  await expect(page.locator("#contribution")).toHaveText("-CAD 66");
   await expect(page.locator("#requested-load")).toContainText("12 orders");
 
   // Reopening the last branch restores the case, not a stale one.

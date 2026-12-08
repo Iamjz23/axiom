@@ -62,6 +62,9 @@ function validate(s) {
   checkInt(s.requestedUnits, 'requestedUnits', MAX_UNITS);
   check(['CAD', 'USD'].includes(s.currency), 'Select CAD or USD for this two-decimal model');
   checkInt(s.unitPriceCents, 'unitPriceCents', undefined, true);
+  if (s.variableCentsPerUnit !== undefined) {
+    checkInt(s.variableCentsPerUnit, 'variableCentsPerUnit', undefined, true);
+  }
   checkInt(s.fixedWeeklyCents, 'fixedWeeklyCents', undefined, true);
   const resources = checkIds(s.resources, 'resources');
   for (const r of s.resources) checkInt(r.availableSeconds, 'availableSeconds', 1e9, true);
@@ -111,6 +114,14 @@ function evaluate(s, units) {
   const poolLoads = new Map(s.resources.map(r => [r.id, { ticks: 0n, timeKnown: true }]));
   let cost = BigInt(s.fixedWeeklyCents ?? 0) * COST_SCALE;
   let costKnown = s.fixedWeeklyCents !== null;
+  // Per-unit variable cost: a supplier charge, a carrier fee, a refund allowance
+  // and acquisition spend are not labour, so they are charged per served unit
+  // rather than folded into a step's seconds. Absent means "not modeled"; an
+  // explicit null means the operator says it is unknown, which makes cost unknown.
+  if (s.variableCentsPerUnit === null) costKnown = false;
+  else if (typeof s.variableCentsPerUnit === "number") {
+    cost += BigInt(s.variableCentsPerUnit) * BigInt(units) * COST_SCALE;
+  }
   for (const step of s.steps) {
     const line = stepAt(step, units);
     const pool = poolLoads.get(step.resourceId);

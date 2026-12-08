@@ -170,3 +170,40 @@ test('structural errors reject a computation before a value reaches the canvas',
   assert.throws(() => simulate(s));
   assert.throws(() => printShop('unknown', 10));
 });
+
+test("a per-unit variable cost is charged on every served unit", () => {
+  // One free step: the engine needs a route, and this test is about the charge.
+  const freeStep = {
+    id: "free",
+    resourceId: "pool",
+    activeSeconds: 0,
+    setupSeconds: 0,
+    batchSize: 1,
+    reworkBps: 0,
+    rateCentsPerHour: 0,
+    unitCents: 0,
+    setupCents: 0,
+    repeatCents: 0,
+  };
+  const base = {
+    currency: "CAD",
+    requestedUnits: 4,
+    unitPriceCents: 4200,
+    fixedWeeklyCents: 0,
+    resources: [{ id: "pool", availableSeconds: 100000 }],
+    gates: [],
+    steps: [freeStep],
+  };
+  const without = simulate(base);
+  const withCharge = simulate({ ...base, variableCentsPerUnit: 2900 });
+  assert.equal(without.requested.profitCents, "16800");
+  assert.equal(withCharge.requested.profitCents, "5200");
+  assert.equal(withCharge.requested.costCents, "11600");
+  // A charge above the price loses money at every volume, not just at scale.
+  assert.equal(
+    simulate({ ...base, requestedUnits: 8, variableCentsPerUnit: 4500 }).requested.coversCosts,
+    false,
+  );
+  // An explicit null means unknown, not zero.
+  assert.equal(simulate({ ...base, variableCentsPerUnit: null }).requested.profitCents, null);
+});

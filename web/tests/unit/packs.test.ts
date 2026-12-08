@@ -99,7 +99,11 @@ describe("scenario pack manifest", () => {
     expect(unitsFor(seed.nodes, seed.edges, 12)).toBe(12);
     expect(unitsFor(seed.nodes, seed.edges, 13)).toBe(12);
     const result = projectGraph(seed.nodes, seed.edges, 12).result;
-    expect(result?.feasible?.profitCents).toBe("28200");
+    // 12 paid orders at CAD 42.00 against CAD 29.00 of supplier charge, carrier
+    // fee, refund allowance and acquisition spend, less labour and CAD 180 of
+    // weekly fixed cost: the modeled week does not cover its costs, and the pack
+    // now says so instead of printing a contribution that omitted the charge.
+    expect(result?.feasible?.profitCents).toBe("-6600");
     expect(result?.currency).toBe("CAD");
     // The pack's more conservative change loses throughput in the same week.
     const confirmFirst = applyChange(seed.nodes, pack.idPrefix, "confirm-first");

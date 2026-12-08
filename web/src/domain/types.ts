@@ -146,6 +146,8 @@ export interface CardData extends Record<string, unknown> {
   currency?: "CAD" | "USD";
   perspective?: string;
   lossCondition?: string;
+  /** Per-unit variable cost: supplier, carrier, refund allowance, acquisition. */
+  variableCentsPerUnit?: number | null;
   actualCashCents?: number | null;
   assumedBenefitCents?: number | null;
   /** The AP exception register, when this branch is an invoice-exception case. */

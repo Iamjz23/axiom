@@ -241,6 +241,9 @@ class EconomicsCard(CommonCard):
     fixedWeeklyCents: int | None = Field(default=None, ge=0, le=10**12)
     perspective: str | None = Field(default=None, max_length=120)
     lossCondition: str | None = Field(default=None, max_length=300)
+    # A supplier charge, carrier fee, refund allowance or acquisition spend is
+    # charged per served unit rather than as labour seconds.
+    variableCentsPerUnit: int | None = Field(default=None, ge=0, le=10**12)
     actualCashCents: int | None = Field(default=None, ge=0, le=10**12)
     assumedBenefitCents: int | None = Field(default=None, ge=0, le=10**12)
     measuredResultCents: int | None = Field(default=None, ge=0, le=10**12)

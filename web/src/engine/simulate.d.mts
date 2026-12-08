@@ -17,6 +17,8 @@ export interface Scenario {
   requestedUnits: number;
   unitPriceCents: number | null;
   fixedWeeklyCents: number | null;
+  /** Supplier charge, carrier fee, refund allowance or acquisition, per unit. */
+  variableCentsPerUnit?: number | null;
   resources: { id: string; availableSeconds: number | null }[];
   gates: { id: string; state: 'pass' | 'fail' | 'unknown' }[];
   steps: ProcessStep[];

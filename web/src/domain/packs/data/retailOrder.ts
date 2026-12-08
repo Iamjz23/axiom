@@ -25,7 +25,7 @@ export const retailOrderPack: ScenarioPack = {
   reversingObservation:
     "For both candidate routes, the supplier acknowledges within one business day and the carrier pickup explains the delay.",
   limitations:
-    "Not modeled: supplier charge, carrier cost, refund rate and acquisition spend. The contribution is a modeled figure from selling price, coordinator labour and one fixed weekly cost, not a margin.",
+    "Supplier charge, carrier cost, refund allowance and acquisition spend are modeled as one variable charge of CAD 29.00 per paid order, not as four lines: a refund rate and a per-channel acquisition cost would move that number. The contribution is a modeled figure, not a margin.",
   mainMetric: { kind: "contribution", currency: "CAD", period: "week" },
   graph: {
     schema_version: 1,
@@ -128,6 +128,9 @@ export const retailOrderPack: ScenarioPack = {
           currency: "CAD",
           perspective: "store",
           fixedWeeklyCents: 18000,
+          // Supplier charge, carrier fee, refund allowance and acquisition spend,
+          // charged once per paid order.
+          variableCentsPerUnit: 2900,
         },
       },
       {

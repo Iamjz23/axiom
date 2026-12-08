@@ -220,6 +220,12 @@ export function projectGraph(
     requestedUnits,
     unitPriceCents: numberOrNull(demand.data.unitPriceCents),
     fixedWeeklyCents: numberOrNull(economics.data.fixedWeeklyCents),
+    // Absent means "not modeled" (no charge), not "unknown": only a number the
+    // operator typed becomes a charge, so every pack without one is unchanged.
+    variableCentsPerUnit:
+      typeof economics.data.variableCentsPerUnit === "number"
+        ? economics.data.variableCentsPerUnit
+        : undefined,
     resources,
     gates,
     steps,
