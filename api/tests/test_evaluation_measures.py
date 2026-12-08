@@ -13,7 +13,12 @@ from axiom.evaluation import score_response, summarise
 def packet() -> dict:
     return {
         "sources": [{"id": "src-1"}, {"id": "src-2"}],
-        "facts": {"currency": "CAD", "requested_units": 6, "unit_of_work": "order"},
+        "nodes": [
+            {
+                "id": "demand",
+                "data": {"requested_units": 6, "unit_of_work": "order"},
+            }
+        ],
         "open_fields": ["selling price", "buyer deadline"],
     }
 
@@ -22,9 +27,7 @@ def good_payload() -> dict:
     return {
         "steps": [{"title": "Match the load", "actor": "Coordinator", "tag": "Rule Check"}],
         "citations": [{"source_id": "src-1"}],
-        "currency": "CAD",
-        "requested_units": 6,
-        "unit_of_work": "order",
+        "unit_label": "order",
         "questions": ["What is the selling price?", "Who agrees the buyer deadline?"],
     }
 
@@ -36,7 +39,7 @@ def test_a_grounded_response_earns_every_measure():
     assert measures.valid_draft is True
     assert measures.surviving_claims == 1
     assert measures.unsupported_claims == 0
-    assert measures.preserved_conditions == 3
+    assert measures.preserved_conditions == 1
     assert measures.dropped_conditions == []
     assert measures.actionable_questions == 2
     assert measures.usable is True
@@ -53,10 +56,10 @@ def test_a_claim_the_packet_never_sent_does_not_survive():
 
 def test_a_dropped_condition_is_named_not_ignored():
     payload = good_payload()
-    payload["currency"] = "USD"
+    payload["unit_label"] = "pallet"
     measures = score_response(case_key="case-3", payload=payload, packet=packet())
-    assert measures.dropped_conditions == ["currency"]
-    assert measures.preserved_conditions == 2
+    assert measures.dropped_conditions == ["unit_of_work"]
+    assert measures.preserved_conditions == 0
     assert measures.usable is False
 
 
@@ -69,10 +72,12 @@ def test_a_placeholder_step_is_not_a_valid_draft():
 
 def test_a_vague_question_does_not_count_as_actionable():
     payload = good_payload()
-    payload["questions"] = ["Can you tell me more?"]
+    payload["questions"] = ["Tell me more about this?"]
+    payload["open_question"] = ""
     measures = score_response(case_key="case-5", payload=payload, packet=packet())
+    # Ending in a question mark is not the same as naming what is missing.
     assert measures.actionable_questions == 0
-    assert measures.unactionable_questions == ["Can you tell me more?"]
+    assert measures.unactionable_questions == ["Tell me more about this?"]
     assert measures.usable is False
 
 

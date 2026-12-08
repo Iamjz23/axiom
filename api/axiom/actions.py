@@ -857,6 +857,7 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             "surviving_claims": measures.surviving_claims,
             "unsupported_claims": measures.unsupported_claims,
             "preserved_conditions": measures.preserved_conditions,
+            "conditions_offered": measures.conditions_offered,
             "dropped_conditions": measures.dropped_conditions,
             "actionable_questions": measures.actionable_questions,
             "latency_ms": measures.latency_ms,

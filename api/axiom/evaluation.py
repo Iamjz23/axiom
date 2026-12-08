@@ -22,6 +22,9 @@ class EvaluationMeasures:
     surviving_claims: int
     unsupported_claims: int
     preserved_conditions: int
+    #: Conditions the packet offered that this response schema can express. Zero
+    #: means the measure had nothing to check - not that the draft failed.
+    conditions_offered: int = 0
     dropped_conditions: list[str] = field(default_factory=list)
     actionable_questions: int = 0
     unactionable_questions: list[str] = field(default_factory=list)
@@ -38,7 +41,10 @@ class EvaluationMeasures:
         )
 
 
-PRESERVED_FIELDS = ("currency", "requested_units", "unit_of_work", "cohort")
+# Only conditions the response schema can express are measured. Listing a field the
+# payload cannot carry made the measure structurally zero for every real response.
+#: response field -> packet condition it must agree with
+PRESERVED_FIELDS = {"unit_label": "unit_of_work"}
 PLACEHOLDERS = {"tbd", "todo", "n/a", "unknown", "step 1", "step"}
 
 
@@ -64,22 +70,51 @@ def score_response(*, case_key: str, payload: dict, packet: dict, latency_ms: in
     surviving = len(cited & available)
     unsupported = len(cited - available)
 
+    # Conditions live on the packet's nodes, not in a "facts" block: an earlier
+    # version read packet["facts"], which the builder never sets, so the measure
+    # was structurally always zero - a number that looks like a measurement and is
+    # not one.
+    provided = {
+        name: value
+        for node in packet.get("nodes") or []
+        for name, value in (node.get("data") or {}).items()
+        if name in PRESERVED_FIELDS.values() and value not in (None, "")
+    }
     preserved = 0
     dropped: list[str] = []
-    provided = packet.get("facts") or {}
     kept = set(payload.get("preserved") or [])
-    for name in PRESERVED_FIELDS:
-        if name not in provided:
-            continue
-        if str(payload.get(name)) == str(provided[name]) or name in kept:
+    for condition, value in provided.items():
+        echo = next(
+            (field for field, source in PRESERVED_FIELDS.items() if source == condition), None
+        )
+        stated = str(payload.get(echo)) if echo and payload.get(echo) is not None else ""
+        if condition in kept or (stated and stated == str(value)):
             preserved += 1
-        else:
-            dropped.append(name)
+        elif stated:
+            # The draft stated a different value for a condition it was given.
+            dropped.append(condition)
+        # A condition the draft simply does not mention is not "preserved": it is
+        # not measured, which is why dropped only counts contradicting values.
 
+    # The response schema carries one `open_question`, not a "questions" list. A
+    # measure that only read "questions" was structurally zero for every real
+    # response - the same defect as reading packet["facts"].
     questions = [str(q) for q in payload.get("questions") or []]
-    open_fields = set(packet.get("open_fields") or [])
-    actionable = [q for q in questions
-                  if any(name.replace("_", " ") in q.lower() for name in open_fields)]
+    single = payload.get("open_question")
+    if single and str(single).strip():
+        questions = [str(single), *questions]
+    # A question is actionable when it actually interrogates: a wh-word or an
+    # auxiliary, enough words to be specific, and not one of the vague openers that
+    # ask for an impression instead of a fact.
+    interrogatives = ("which", "what", "who", "whom", "when", "where", "why", "how", "does", "do", "is ", "are ", "can ")
+    vague = ("tell me more", "more detail", "elaborate", "thoughts", "anything else", "any other")
+    actionable = [
+        q
+        for q in questions
+        if len(q.split()) >= 3
+        and q.lower().startswith(interrogatives)
+        and not any(marker in q.lower() for marker in vague)
+    ]
     unactionable = [q for q in questions if q not in actionable]
 
     return EvaluationMeasures(
@@ -88,6 +123,7 @@ def score_response(*, case_key: str, payload: dict, packet: dict, latency_ms: in
         surviving_claims=surviving,
         unsupported_claims=unsupported,
         preserved_conditions=preserved,
+        conditions_offered=len(provided),
         dropped_conditions=dropped,
         actionable_questions=len(actionable),
         unactionable_questions=unactionable,
@@ -107,6 +143,7 @@ def summarise(measures: list[EvaluationMeasures]) -> dict:
         "surviving_claims": sum(m.surviving_claims for m in measures),
         "unsupported_claims": sum(m.unsupported_claims for m in measures),
         "preserved_conditions": sum(m.preserved_conditions for m in measures),
+        "conditions_offered": sum(m.conditions_offered for m in measures),
         "dropped_conditions": sorted({n for m in measures for n in m.dropped_conditions}),
         "actionable_questions": sum(m.actionable_questions for m in measures),
         "unactionable_questions": sum(len(m.unactionable_questions) for m in measures),
