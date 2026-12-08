@@ -341,4 +341,24 @@ describe("graph projection into the reference engine", () => {
       ) ?? false,
     ).toBe(false);
   });
+  it("never softens a recorded delivery fail just because a number is missing", () => {
+    // The ambiguity rule exists to stop an optimistic "pass" releasing work with
+    // no deadline. A recorded "fail" is the strictest state and must survive.
+    const nodes = graph("pooled").map((node) =>
+      node.id === "demand"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              promisedDays: null,
+              buyerMaxDays: 5,
+              gates: [{ id: "delivery_window", state: "fail" as const }],
+            },
+          }
+        : node,
+    );
+    const projection = projectGraph(nodes, seedEdges, 10);
+    expect(projection.result?.requested.failedGates).toContain("delivery_window");
+    expect(projection.result?.requested.status).toBe("blocked");
+  });
 });

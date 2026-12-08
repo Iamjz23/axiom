@@ -210,9 +210,13 @@ export function projectGraph(
       // the card's "pass" here let an unknown deadline release work whenever a
       // card happened to carry the gate, and the same graph without the card
       // said "unknown" — the gate itself changed the answer.
+      //
+      // A recorded FAIL is not optimistic and must never be softened: it is the
+      // stricter state, so GATE_RANK keeps it and the route stays blocked.
       const entry = gates.find((gate) => gate.id === "delivery_window");
-      if (entry) entry.state = "unknown";
-      else gates.push({ id: "delivery_window", state: "unknown" });
+      const strictest = GATE_RANK[existing] > GATE_RANK.unknown ? existing : "unknown";
+      if (entry) entry.state = strictest;
+      else gates.push({ id: "delivery_window", state: strictest });
       diagnostics.push({
         severity: "error",
         code: "delivery_window_unrecorded",
