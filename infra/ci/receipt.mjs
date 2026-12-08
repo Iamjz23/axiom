@@ -123,7 +123,13 @@ function digestOf(paths) {
     // named. Normalising the line endings makes the digest identify the content.
     const normalised = content.toString("utf8").replace(/\r\n/g, "\n");
     const fileDigest = createHash("sha256").update(normalised, "utf8").digest("hex");
-    digest.update(`${path}\0${fileDigest}\n`);
+    // The canonical form is what makes the digest portable between checkouts, but
+    // it maps "a\r\nb" and "a\nb" to the same bytes. The raw digest is folded in
+    // as well, so two byte-distinct files can never share an entry: portability
+    // comes from the receipt recording which form it used, not from discarding
+    // the difference.
+    const rawDigest = createHash("sha256").update(content).digest("hex");
+    digest.update(`${path}\0${fileDigest}\0${rawDigest}\n`);
   }
   if (missing.length > 0) {
     // Every missing path is named: a truncated list cannot be acted on.

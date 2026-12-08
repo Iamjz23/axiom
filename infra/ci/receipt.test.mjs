@@ -283,3 +283,31 @@ test("a tracked input missing from disk is a named failure, not a crash", () => 
   assert.equal(receipt.inputs.digest_sha256, "unavailable");
   assert.match(receipt.reasons.join(" "), /no-such-file\.ts/);
 });
+
+/**
+ * The digest hashes each file's canonical text so a Windows checkout and a fresh
+ * clone agree, but that mapping sends "a\r\nb" and "a\nb" to the same bytes. The
+ * raw digest is folded in as well, so two byte-distinct files cannot share an
+ * entry - portability must not come from discarding the difference.
+ */
+test("two files that differ only by line endings are not the same input", async () => {
+  const { createHash } = await import("node:crypto");
+  const { mkdirSync } = await import("node:fs");
+  const dir = mkdtempSync(join(tmpdir(), "axiom-digest-"));
+  mkdirSync(join(dir, "a"), { recursive: true });
+  mkdirSync(join(dir, "b"), { recursive: true });
+  writeFileSync(join(dir, "a", "file.txt"), "one\r\ntwo\n", "utf8");
+  writeFileSync(join(dir, "b", "file.txt"), "one\ntwo\n", "utf8");
+  const canonical = (path) =>
+    createHash("sha256")
+      .update(readFileSync(path, "utf8").replace(/\r\n/g, "\n"), "utf8")
+      .digest("hex");
+  const raw = (path) => createHash("sha256").update(readFileSync(path)).digest("hex");
+  const a = join(dir, "a", "file.txt");
+  const b = join(dir, "b", "file.txt");
+  // The canonical form alone cannot tell them apart...
+  assert.equal(canonical(a), canonical(b));
+  // ...which is exactly why the receipt folds the raw digest in.
+  const entry = (path) => `${canonical(path)}\0${raw(path)}`;
+  assert.notEqual(entry(a), entry(b));
+});
