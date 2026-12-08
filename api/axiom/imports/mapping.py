@@ -54,6 +54,9 @@ class Mapping:
     unit_price: str | None = None
     activity: str | None = None
     timestamp: str | None = None
+    # Handbook 4 line 191: the parent object a case belongs to, when the file
+    # carries one (an item's order, an offer's application).
+    parent_key: str | None = None
     time_format: str | None = None
     time_zone: str | None = None
     locale: str = "en-CA"

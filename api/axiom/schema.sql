@@ -203,10 +203,15 @@ CREATE TABLE case_events (
   role TEXT,
   row_locator TEXT NOT NULL,
   ordering TEXT NOT NULL CHECK (ordering IN ('known', 'tie', 'unknown')),
+  -- Handbook 4 line 191: a purchase order with several items, or an application
+  -- with several offers, needs the parent relationship stored beside the child.
+  parent_key TEXT,
+  object_type TEXT NOT NULL DEFAULT 'case',
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 
 CREATE INDEX case_events_by_case ON case_events(blueprint_id, case_key);
+CREATE INDEX case_events_by_parent ON case_events(blueprint_id, parent_key);
 
 -- A published comparison is a frozen run: both revisions, the metric, the
 -- engine version, the computed output and the canonical inputs it was evaluated
@@ -308,5 +313,5 @@ CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, par
 CREATE UNIQUE INDEX claim_dependencies_unique
   ON claim_dependencies(blueprint_id, child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 12;
+PRAGMA user_version = 13;
 COMMIT;

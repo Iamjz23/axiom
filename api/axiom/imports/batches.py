@@ -152,8 +152,8 @@ def commit_import(
             connection.execute(
                 """INSERT OR IGNORE INTO case_events(id,blueprint_id,import_id,case_key,
                                                    event_identity,activity,recorded_at,lifecycle,
-                                                   role,row_locator,ordering)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                                                   role,row_locator,ordering,parent_key,object_type)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     # Scoped to the import: two projects can import the same file,
                     # and an id hashed from the row alone collided across them, so
@@ -169,6 +169,8 @@ def commit_import(
                     event.role,
                     event.row_locator,
                     event.ordering,
+                    event.parent_key,
+                    event.object_type,
                 ),
             )
         row = connection.execute("SELECT * FROM imports WHERE id=?", (import_id,)).fetchone()

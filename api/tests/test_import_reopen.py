@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -97,3 +98,38 @@ def test_two_projects_can_import_the_same_file_without_losing_a_trace(tmp_path):
     assert {event["import_id"] for event in first_trace["events"]}.isdisjoint(
         {event["import_id"] for event in second_trace["events"]}
     )
+
+def test_a_child_case_names_its_parent_and_its_siblings(tmp_path):
+    """Handbook 4 line 191 and 5 line 266: "Use two object types linked by parent
+    ID. A second offer increases offer workload on an existing application ...
+    prevent duplicate aggregation." Line items (the case) hang off one order (the
+    parent), and the trace names the sibling lines under that order, once each."""
+    database, blueprint_id = make_db(tmp_path)
+    csv = "\n".join(
+        [
+            "OrderNo,InvoiceNo,StockCode,Quantity,InvoiceDate,UnitPrice",
+            "PO-900,536365,85123A,6,2010-12-01 08:26,2.55",
+            "PO-900,536365,71053,6,2010-12-01 08:26,3.39",
+            "PO-900,536367,22632,4,2010-12-01 08:28,1.85",
+        ]
+    )
+    mapping = replace(MAPPING, parent_key="OrderNo")
+    preview = batches.preview_import(database, blueprint_id, csv, mapping)
+    batches.commit_import(database, blueprint_id, csv, mapping, preview["preview_fingerprint"])
+
+    trace = store.trace_for_case(database, blueprint_id, "536365")
+    assert trace["parent_key"] == "PO-900"
+    # Each sibling appears once, whatever its activity count.
+    keys = [sibling["case_key"] for sibling in trace["siblings"]]
+    assert keys == sorted(set(keys))
+    assert "536367" in keys
+
+
+def test_a_parent_key_is_optional(tmp_path):
+    """A file with no parent column imports exactly as before."""
+    database, blueprint_id = make_db(tmp_path)
+    preview = batches.preview_import(database, blueprint_id, CSV, MAPPING)
+    batches.commit_import(database, blueprint_id, CSV, MAPPING, preview["preview_fingerprint"])
+    trace = store.trace_for_case(database, blueprint_id, "536365")
+    assert trace["parent_key"] is None
+    assert trace["siblings"] == []

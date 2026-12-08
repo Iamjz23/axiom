@@ -25,6 +25,12 @@ class CaseEvent:
     role: str | None
     row_locator: str
     ordering: str
+    # Handbook 4 line 191 / 5 line 266: two object types linked by parent id.
+    # A purchase order with several items, or an application with several offers,
+    # is a child event under one parent; the parent may arrive in another file,
+    # so it is a key rather than a foreign reference.
+    parent_key: str | None = None
+    object_type: str = "case"
 
     @property
     def event_identity(self) -> str:
@@ -53,6 +59,9 @@ def events_for(text: str, mapping: Mapping) -> list[CaseEvent]:
     key_at = index[mapping.case_key]
     activity_at = index.get(mapping.activity or "", None)
     time_at = index.get(mapping.timestamp or "", None)
+    # A second object type is optional: a file with an order column links each
+    # item (the case) to its order (the parent).
+    parent_at = index.get(mapping.parent_key or "", None)
 
     collected: list[tuple[CaseEvent, float | None]] = []
     for line, row in rows:
@@ -78,6 +87,7 @@ def events_for(text: str, mapping: Mapping) -> list[CaseEvent]:
                     role=None,
                     row_locator=f"line {line}",
                     ordering="unknown",
+                    parent_key=(values[parent_at].strip() or None) if parent_at is not None and parent_at < len(values) else None,
                 ),
                 parsed,
             )
@@ -107,6 +117,8 @@ def events_for(text: str, mapping: Mapping) -> list[CaseEvent]:
                     role=event.role,
                     row_locator=event.row_locator,
                     ordering=ordering,
+                    parent_key=event.parent_key,
+                    object_type=event.object_type,
                 )
             )
     return resolved

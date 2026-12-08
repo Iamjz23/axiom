@@ -1210,14 +1210,33 @@ def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
             "role": row["role"],
             "row_locator": row["row_locator"],
             "ordering": row["ordering"],
+            "parent_key": row["parent_key"],
+            "object_type": row["object_type"],
         }
         for row in rows
     ]
+    parent_key = events[0]["parent_key"] if events else None
+    siblings = []
+    if parent_key:
+        # Handbook 5 line 266: "A second offer increases offer workload on an
+        # existing application ... prevent duplicate aggregation." The sibling
+        # list is what makes that visible, and it is de-duplicated by case key so
+        # one child cannot be counted twice for the same parent.
+        with db.connection() as connection:
+            rows = connection.execute(
+                """SELECT DISTINCT case_key, object_type FROM case_events
+                   WHERE blueprint_id=? AND parent_key=? AND case_key<>?
+                   ORDER BY case_key""",
+                (blueprint_id, parent_key, case_key),
+            ).fetchall()
+        siblings = [{"case_key": row["case_key"], "object_type": row["object_type"]} for row in rows]
     return {
         "case_key": case_key,
         "events": events,
         "ordering": events[0]["ordering"] if events else "unknown",
         "complete": any(event["lifecycle"] == "complete" for event in events),
+        "parent_key": parent_key,
+        "siblings": siblings,
     }
 
 # --- claim dependencies (handbook section 4 and 5) -------------------------
