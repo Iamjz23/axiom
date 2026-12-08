@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { compareSides, dominance, sensitivity, sideOf } from "../../src/domain/compare";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
-import type { BoardNode } from "../../src/domain/types";
+import type { BoardEdge, BoardNode } from "../../src/domain/types";
 import { ROUTE_PRESETS } from "../../src/state/blueprint";
 
 function pooledNodes(promise = 5) {
@@ -20,10 +20,18 @@ function withDeadline(nodes: BoardNode[], days: number) {
 
 describe("fork comparison", () => {
   it("marks a route dominated only when no comparable measure is worse", () => {
-    const worse = seedNodes.map((node) =>
+    // Ten orders at twelve minutes is 120 minutes of work, so the pool has to
+    // hold it for either route to be a feasible dominator (handbook 6.5).
+    const roomy = (nodes: BoardNode[]) =>
+      nodes.map((node) =>
+        node.id === "operator-pool"
+          ? { ...node, data: { ...node.data, availableSeconds: 300 * 60 } }
+          : node,
+      );
+    const worse = roomy(seedNodes).map((node) =>
       node.id === "print" ? { ...node, data: { ...node.data, unitCents: 3700 } } : node,
     );
-    const good = sideOf({ name: "Individual", nodes: seedNodes, edges: seedEdges, requestedUnits: 10 });
+    const good = sideOf({ name: "Individual", nodes: roomy(seedNodes), edges: seedEdges, requestedUnits: 10 });
     const bad = sideOf({ name: "Costly", nodes: worse, edges: seedEdges, requestedUnits: 10 });
     const verdict = dominance(good, bad);
     expect(verdict.dominates).toBe(true);
@@ -300,5 +308,128 @@ describe("contract eligibility", () => {
     const left = sideName(same, "Baseline");
     const right = sideName(same.map((node) => ({ ...node, data: { ...node.data } })), "Copy");
     expect(compareSides(left, right).comparable).toBe(true);
+  });
+});
+describe("dominance and the pool that actually binds", () => {
+  // Handbook 6.5 ("Dominance", line 373): "A dominates B only when A is feasible,
+  // at least as good in every required direction, and strictly better in at least
+  // one." A route whose *reviewer* pool is over its available minutes is not
+  // feasible, whatever the first pool happens to say.
+  function twoPool(clerkMinutes: number, reviewMinutes: number, reviewerBudget: number) {
+    const nodes = [
+      {
+        id: "demand",
+        type: "card",
+        position: { x: 0, y: 0 },
+        data: {
+          family: "demand",
+          title: "Eligible exceptions",
+          requestedUnits: 20,
+          unitPriceCents: null,
+          promisedDays: null,
+          buyerMaxDays: null,
+        },
+      },
+      {
+        id: "match",
+        type: "card",
+        position: { x: 1, y: 0 },
+        data: {
+          family: "process",
+          title: "Match evidence",
+          resourceId: "clerk",
+          activeSeconds: clerkMinutes * 60,
+          setupSeconds: 0,
+          batchSize: 1,
+          reworkBps: 0,
+          rateCentsPerHour: null,
+        },
+      },
+      {
+        id: "release",
+        type: "card",
+        position: { x: 2, y: 0 },
+        data: {
+          family: "process",
+          title: "Release the exception",
+          resourceId: "reviewer",
+          activeSeconds: reviewMinutes * 60,
+          setupSeconds: 0,
+          batchSize: 1,
+          reworkBps: 0,
+          rateCentsPerHour: null,
+        },
+      },
+      {
+        id: "clerk",
+        type: "card",
+        position: { x: 1, y: 2 },
+        data: {
+          family: "constraint",
+          title: "Clerk minutes",
+          resourceId: "clerk",
+          availableSeconds: 120 * 60,
+        },
+      },
+      {
+        id: "reviewer",
+        type: "card",
+        position: { x: 2, y: 2 },
+        data: {
+          family: "constraint",
+          title: "Reviewer minutes",
+          resourceId: "reviewer",
+          availableSeconds: reviewerBudget * 60,
+        },
+      },
+      {
+        id: "economics",
+        type: "card",
+        position: { x: 0, y: 2 },
+        data: {
+          family: "economics",
+          title: "Internal service",
+          currency: "CAD",
+          perspective: "internal",
+        },
+      },
+    ] as unknown as BoardNode[];
+    const edges = [
+      { id: "e1", source: "demand", target: "match", sourceHandle: "volume_out", targetHandle: "volume_in", relation: "flows_to" },
+      { id: "e2", source: "match", target: "release", sourceHandle: "volume_out", targetHandle: "volume_in", relation: "flows_to" },
+      { id: "e3", source: "release", target: "economics", sourceHandle: "volume_out", targetHandle: "volume_in", relation: "flows_to" },
+      { id: "e4", source: "clerk", target: "match", sourceHandle: "resource_out", targetHandle: "resource_in", relation: "uses_resource" },
+      { id: "e5", source: "reviewer", target: "release", sourceHandle: "resource_out", targetHandle: "resource_in", relation: "uses_resource" },
+    ] as unknown as BoardEdge[];
+    return { nodes, edges };
+  }
+
+  it("does not call a route with an overloaded second pool the winner", () => {
+    const base = twoPool(8, 2, 48);
+    const prefill = twoPool(4, 3, 48);
+    const left = sideOf({ name: "Baseline", ...base, requestedUnits: 20 });
+    const right = sideOf({ name: "Prefilled", ...prefill, requestedUnits: 20 });
+
+    // Twenty cases at three reviewer minutes is sixty of forty-eight available.
+    const reviewer = right.poolLoads.find((pool) => pool.id === "reviewer");
+    expect(reviewer?.state).toBe("blocked");
+    expect(left.served).toBe(15);
+    expect(right.served).toBe(16);
+
+    const verdict = dominance(right, left);
+    expect(verdict.dominates).toBe(false);
+    expect(verdict.verdict).toBe("undetermined");
+    expect(verdict.reason).toMatch(/reviewer|pool/i);
+  });
+
+  it("reports a pool overload next to the verdict instead of one pool standing for the branch", () => {
+    const prefill = twoPool(4, 3, 48);
+    const right = sideOf({ name: "Prefilled", ...prefill, requestedUnits: 20 });
+    const blocked = right.poolLoads.filter((pool) => pool.state === "blocked").map((pool) => pool.id);
+    expect(blocked).toContain("reviewer");
+    const loads = right.poolLoads;
+    expect(Array.isArray(loads)).toBe(true);
+    expect(loads.length).toBe(2);
+    expect(loads.every((load: { exceeds: boolean }) => typeof load.exceeds === "boolean")).toBe(true);
   });
 });

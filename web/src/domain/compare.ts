@@ -27,6 +27,18 @@ export type CompareSide = {
   owners: string[];
   openAssumptions: number;
   pools: Array<{ id: string; state: string; used: string; available: string; usedMinutes: number | null }>;
+  /**
+   * One entry per pool, numeric, so a branch is never summarised by its first
+   * pool. Handbook 6.5: a route is feasible only if it can release work; an
+   * overloaded pool is the ordinary reason it cannot.
+   */
+  poolLoads: Array<{
+    id: string;
+    usedMinutes: number | null;
+    availableMinutes: number | null;
+    state: string;
+    exceeds: boolean;
+  }>;
 };
 
 export type CompareRow = {
@@ -135,6 +147,17 @@ function feasibleSide(side: CompareSide): boolean {
 }
 
 /**
+ * Handbook 6.5: "A dominates B only when A is feasible". A route that loads a
+ * pool past its own available minutes is not feasible for a dominance claim,
+ * even though it still serves some units — the AP case at 48 reviewer minutes
+ * serves 16 with the reviewer pool at 60 of 48, and the old code read only the
+ * first pool and called that a win.
+ */
+function overloadedPools(side: CompareSide): string[] {
+  return side.poolLoads.filter((pool) => pool.exceeds).map((pool) => pool.id);
+}
+
+/**
  * Handbook 715: a route dominates only when it is feasible, at least as good on
  * every chosen measure and strictly better on at least one. A missing mandatory
  * measure is "undetermined", never a win: skipping the measure with the missing
@@ -240,7 +263,8 @@ export function dominance(left: CompareSide, right: CompareSide): Dominance {
     };
   }
   if (better.length > 0 && worse.length === 0) {
-    if (!feasibleSide(left)) {
+    if (!feasibleSide(left) || overloadedPools(left).length > 0) {
+      const overloaded = overloadedPools(left);
       return {
         verdict: "undetermined",
         dominates: false,
@@ -248,7 +272,9 @@ export function dominance(left: CompareSide, right: CompareSide): Dominance {
         missing: [],
         reason:
           `${left.name} is better on ${better.join(", ")} but cannot serve the requested ` +
-          `${left.requestedUnits} units, so it cannot dominate a feasible route.`,
+          `${left.requestedUnits} units` +
+          (overloaded.length > 0 ? ` (over capacity: ${overloaded.join(", ")})` : "") +
+          ", so it cannot dominate a feasible route.",
       };
     }
     return {
@@ -260,7 +286,8 @@ export function dominance(left: CompareSide, right: CompareSide): Dominance {
     };
   }
   if (worse.length > 0 && better.length === 0) {
-    if (!feasibleSide(right)) {
+    if (!feasibleSide(right) || overloadedPools(right).length > 0) {
+      const overloaded = overloadedPools(right);
       return {
         verdict: "undetermined",
         dominates: false,
@@ -268,7 +295,9 @@ export function dominance(left: CompareSide, right: CompareSide): Dominance {
         missing: [],
         reason:
           `${right.name} is better on ${worse.join(", ")} but cannot serve the requested ` +
-          `${right.requestedUnits} units, so it cannot dominate a feasible route.`,
+          `${right.requestedUnits} units` +
+          (overloaded.length > 0 ? ` (over capacity: ${overloaded.join(", ")})` : "") +
+          ", so it cannot dominate a feasible route.",
       };
     }
     return {
@@ -363,6 +392,25 @@ export function sideOf(input: {
           ? null
           : Number(pool.usedTicks) / 600_000,
     })),
+    // Handbook 6.5: a route is feasible only when it can release work. The
+    // first pool cannot stand for the branch — the AP case at 48 reviewer
+    // minutes has a comfortable clerk pool and an overloaded reviewer pool, and
+    // the overloaded one is the decision.
+    poolLoads: (result?.requested.pools ?? []).map((pool) => {
+      const usedTicks = pool.usedTicks ?? pool.minimumTicks;
+      const usedMinutes = usedTicks === null || usedTicks === undefined ? null : Number(usedTicks) / 600_000;
+      const availableMinutes =
+        pool.availableSeconds === null ? null : Number(pool.availableSeconds) / 60;
+      return {
+        id: pool.id,
+        usedMinutes,
+        availableMinutes,
+        state: pool.state,
+        exceeds:
+          pool.state === "blocked" ||
+          (usedMinutes !== null && availableMinutes !== null && usedMinutes > availableMinutes),
+      };
+    }),
   };
 }
 
