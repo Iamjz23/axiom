@@ -114,8 +114,15 @@ a design that ignores a stress it should feel is reported failed, and the
 inspector runs the suite on the routed board.
 Evidence: [`2026-12-09_M5-EVIDENCE.md`](2026-12-09_M5-EVIDENCE.md).
 
+**M5.2 is delivered** (`20d36ed`): the propose → validate → replay → challenge
+→ decide loop runs on one frozen baseline, eliminates only for predeclared hard
+failures or domination, keeps an undecided release unresolved, can end with no
+acceptable redesign, stops on budget/duplicates/unknown decisive
+evidence/operator stop, and resumes without charging a settled replay twice.
+Evidence: [`2026-12-09_M5-EVIDENCE.md`](2026-12-09_M5-EVIDENCE.md).
+
 Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
-diagnostics; F09 with M7; four remaining operator presets; M5.2/M5.3.
+diagnostics; F09 with M7; four remaining operator presets; M5.3.
 
 ## 7 December round — against the 6 December handbook
 
