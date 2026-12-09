@@ -348,13 +348,66 @@ def test_an_import_ships_only_when_every_named_column_is_cleared(tmp_path: Path)
 
     # Nothing cleared: the file stays private even though nobody marked it private.
     assert commit({})["share_scope"] == "private"
-    # One column held back keeps the whole file private, and says which columns.
-    partial = commit({"quantity": "shareable", "unit_price": "private"})
+    # One header column held back keeps the whole file private, and says which.
+    partial = commit(
+        {"case_key": "shareable", "quantity": "shareable", "unit_price": "private"}
+    )
     assert partial["share_scope"] == "private"
-    assert partial["column_scopes"] == {"quantity": "shareable", "unit_price": "private"}
-    # Every mapped column cleared: the file may ship.
-    everything = commit({"quantity": "shareable", "unit_price": "shareable"})
+    assert partial["column_scopes"]["unit_price"] == "private"
+    # Header-wide coverage: a map that never names the case key is not clearance.
+    unnamed = commit({"quantity": "shareable", "unit_price": "shareable"})
+    assert unnamed["share_scope"] == "private"
+    # Every header column cleared: the file may ship.
+    everything = commit(
+        {"case_key": "shareable", "quantity": "shareable", "unit_price": "shareable"}
+    )
     assert everything["share_scope"] == "shareable"
     sources = client.get(f"/api/blueprints/{blueprint_id}/sources").json()["items"]
     shipped = next(item for item in sources if item["id"] == everything["source_id"])
     assert shipped["share_scope"] == "shareable"
+
+def test_a_column_added_on_refresh_starts_private(tmp_path: Path) -> None:
+    """DATA-2: the clearance covers the header it was given, not a fixed list."""
+    from axiom.imports.mapping import Mapping
+
+    mapping = Mapping(
+        case_key="case_key",
+        currency="CAD",
+        quantity="quantity",
+        unit_price="unit_price",
+        column_scopes={
+            "case_key": "shareable",
+            "quantity": "shareable",
+            "unit_price": "shareable",
+        },
+    )
+    original = ["case_key", "quantity", "unit_price"]
+    assert mapping.share_scope(original) == "shareable"
+    # A refreshed export adds a column nobody classified: the file is private.
+    refreshed = ["case_key", "quantity", "unit_price", "shipment"]
+    assert mapping.share_scope(refreshed) == "private"
+
+def test_an_upload_is_capped_while_receiving(tmp_path: Path, monkeypatch) -> None:
+    """DATA-2: the cap applies to the stream, not only after buffering the body."""
+    from axiom import store as store_module
+
+    client = make_client(tmp_path)
+    created = client.post(
+        "/api/blueprints",
+        json={
+            "title": "Cap",
+            "mode": "business",
+            "graph": {"schema_version": 1, "nodes": [], "edges": []},
+        },
+    ).json()
+    blueprint_id = created["blueprint"]["id"]
+    monkeypatch.setattr(store_module, "STAGING_LIMIT_BYTES", 1024)
+    response = client.post(
+        f"/api/blueprints/{blueprint_id}/imports/stage",
+        content=b"case,qty\nA1,1\n" + b"x" * 4096,
+        headers={"content-type": "text/csv"},
+    )
+    assert response.status_code == 413
+    assert response.json()["code"] == "import_too_large"
+    with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
+        assert connection.execute("SELECT COUNT(*) FROM import_staging").fetchone()[0] == 0

@@ -1,0 +1,150 @@
+"""DATA-2: a staged import is durable across retries, crashes and cancels.
+
+The review found that commit_staged read the staging file before locating a
+receipt, so an identical retry after a successful commit (which deletes the
+file) failed with 410 instead of returning the recorded receipt.
+"""
+
+from __future__ import annotations
+
+import io
+from pathlib import Path
+
+import pytest
+
+from axiom import store
+from axiom.db import Database
+from axiom.errors import ApiProblem
+from axiom.graph import GraphIn
+from axiom.imports.mapping import Mapping
+
+TEXT = "case,qty,price,activity\nA1,1,10.00,observe\n"
+MAPPING = Mapping(
+    case_key="case",
+    currency="CAD",
+    quantity="qty",
+    unit_price="price",
+    activity="activity",
+)
+
+
+def staged(tmp_path: Path, title: str = "Durable stage") -> tuple[Database, str, str]:
+    database = Database(tmp_path / f"{title.replace(' ', '_')}.db")
+    database.initialize()
+    created = store.create_blueprint(
+        database, title=title, mode="business", graph=GraphIn(nodes=[], edges=[])
+    )
+    blueprint_id = created["blueprint"]["id"]
+    row = store.stage_import(database, blueprint_id, source=io.BytesIO(TEXT.encode("utf-8")))
+    return database, blueprint_id, row["id"]
+
+
+def staged_path(database: Database, staging_id: str) -> Path:
+    with database.connection() as connection:
+        row = connection.execute(
+            "SELECT path FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()
+    return Path(row["path"])
+
+
+def commit(database, blueprint_id, staging_id, fingerprint):
+    return store.commit_staged(database, staging_id, MAPPING, fingerprint, blueprint_id)
+
+
+def test_a_retry_after_the_bytes_are_gone_returns_the_receipt(tmp_path):
+    database, blueprint_id, staging_id = staged(tmp_path)
+    preview = store.preview_staged(database, staging_id, MAPPING, blueprint_id)
+    first = commit(database, blueprint_id, staging_id, preview["preview_fingerprint"])
+    assert not staged_path(database, staging_id).exists()
+    record = store.get_staged_import(database, staging_id)
+    assert record["state"] == "committed"
+    assert record["receipt_import_id"] == first["id"]
+
+    # The file is gone; the retry must read the durable link, not the bytes.
+    again = commit(database, blueprint_id, staging_id, preview["preview_fingerprint"])
+    assert again["id"] == first["id"]
+    assert again["replayed"] is True
+    with database.connection() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM imports").fetchone()[0] == 1
+
+
+def test_a_crash_between_commit_and_cleanup_is_retried_on_start(tmp_path):
+    database, blueprint_id, staging_id = staged(tmp_path)
+    preview = store.preview_staged(database, staging_id, MAPPING, blueprint_id)
+    commit(database, blueprint_id, staging_id, preview["preview_fingerprint"])
+    path = staged_path(database, staging_id)
+    # Simulate a crash after the state was written but before the unlink.
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(TEXT, encoding="utf-8")
+    assert path.exists()
+    assert store.sweep_staging(database) == 1
+    assert not path.exists()
+
+
+def test_a_crash_after_the_claim_resumes_the_same_import(tmp_path):
+    database, blueprint_id, staging_id = staged(tmp_path)
+    preview = store.preview_staged(database, staging_id, MAPPING, blueprint_id)
+    with database.write() as connection:
+        connection.execute(
+            "UPDATE import_staging SET claim='committing', state='previewed' WHERE id=?",
+            (staging_id,),
+        )
+    receipt = commit(database, blueprint_id, staging_id, preview["preview_fingerprint"])
+    assert receipt["status"] == "committed"
+    assert store.get_staged_import(database, staging_id)["state"] == "committed"
+    assert not staged_path(database, staging_id).exists()
+
+
+def test_cancel_and_commit_cannot_both_win(tmp_path):
+    database, blueprint_id, staging_id = staged(tmp_path)
+    store.cancel_staged_import(database, staging_id)
+    assert store.get_staged_import(database, staging_id)["state"] == "cancelled"
+    with pytest.raises(ApiProblem) as cancelled:
+        store.preview_staged(database, staging_id, MAPPING, blueprint_id)
+    assert cancelled.value.code == "cancelled"
+    with pytest.raises(ApiProblem) as commit_after_cancel:
+        commit(database, blueprint_id, staging_id, "0" * 64)
+    assert commit_after_cancel.value.code == "cancelled"
+
+    database2, blueprint2, staging2 = staged(tmp_path, title="Committed stage")
+    preview = store.preview_staged(database2, staging2, MAPPING, blueprint2)
+    commit(database2, blueprint2, staging2, preview["preview_fingerprint"])
+    with pytest.raises(ApiProblem) as cancel_after_commit:
+        store.cancel_staged_import(database2, staging2)
+    assert cancel_after_commit.value.code == "already_committed"
+
+    database3, blueprint3, staging3 = staged(tmp_path, title="Claimed stage")
+    store.preview_staged(database3, staging3, MAPPING, blueprint3)
+    with database3.write() as connection:
+        connection.execute(
+            "UPDATE import_staging SET claim='committing' WHERE id=?", (staging3,)
+        )
+    with pytest.raises(ApiProblem) as busy:
+        store.cancel_staged_import(database3, staging3)
+    assert busy.value.code == "commit_in_progress"
+
+
+def test_a_stage_is_owned_by_its_notebook(tmp_path):
+    database, blueprint_id, staging_id = staged(tmp_path)
+    other = store.create_blueprint(
+        database, title="Other", mode="business", graph=GraphIn(nodes=[], edges=[])
+    )
+    with pytest.raises(ApiProblem) as wrong:
+        store.preview_staged(database, staging_id, MAPPING, other["blueprint"]["id"])
+    assert wrong.value.status == 404
+    with pytest.raises(ApiProblem) as wrong_commit:
+        commit(database, other["blueprint"]["id"], staging_id, "0" * 64)
+    assert wrong_commit.value.status == 404
+
+
+def test_a_committed_stage_without_a_link_is_not_replayed(tmp_path):
+    database, blueprint_id, staging_id = staged(tmp_path)
+    store.preview_staged(database, staging_id, MAPPING, blueprint_id)
+    with database.write() as connection:
+        connection.execute(
+            "UPDATE import_staging SET state='committed', receipt_import_id=NULL WHERE id=?",
+            (staging_id,),
+        )
+    with pytest.raises(ApiProblem) as error:
+        commit(database, blueprint_id, staging_id, "0" * 64)
+    assert error.value.code == "already_committed"

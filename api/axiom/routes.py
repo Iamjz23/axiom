@@ -534,9 +534,22 @@ async def stage_import(blueprint_id: str, request: Request) -> dict:
     """
     import tempfile
 
+    # The spool threshold (8 MB in memory) is separate from the upload cap. The
+    # cap is enforced WHILE receiving: buffering an unbounded body first and
+    # rejecting it afterwards is not a limit.
+    limit = store.STAGING_LIMIT_BYTES
     spool = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
+    total = 0
     try:
         async for chunk in request.stream():
+            total += len(chunk)
+            if total > limit:
+                raise ApiProblem(
+                    413,
+                    "import_too_large",
+                    f"Keep one import under {limit // (1024 * 1024)} MB; "
+                    "split the extract or raise the limit deliberately.",
+                )
             spool.write(chunk)
         spool.seek(0)
         return store.stage_import(_db(request), blueprint_id, source=spool)
@@ -556,7 +569,7 @@ def cancel_staged_import(staging_id: str, request: Request) -> dict:
 def preview_staged_import(
     blueprint_id: str, staging_id: str, payload: StagedPreviewIn, request: Request
 ) -> dict:
-    return store.preview_staged(_db(request), staging_id, _mapping(payload.mapping))
+    return store.preview_staged(_db(request), staging_id, _mapping(payload.mapping), blueprint_id)
 
 
 @router.post("/blueprints/{blueprint_id}/imports/staged/{staging_id}/commit", status_code=201)
@@ -564,7 +577,11 @@ def commit_staged_import(
     blueprint_id: str, staging_id: str, payload: StagedCommitIn, request: Request
 ) -> dict:
     return store.commit_staged(
-        _db(request), staging_id, _mapping(payload.mapping), payload.preview_fingerprint
+        _db(request),
+        staging_id,
+        _mapping(payload.mapping),
+        payload.preview_fingerprint,
+        blueprint_id,
     )
 
 

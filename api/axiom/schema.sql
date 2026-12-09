@@ -170,6 +170,9 @@ CREATE TABLE imports (
   units INTEGER NOT NULL CHECK (units >= 0),
   value_minor INTEGER NOT NULL CHECK (value_minor >= 0),
   currency TEXT NOT NULL CHECK (length(currency) = 3),
+  -- DATA-2: the resolved file scope (shareable only with header-wide coverage).
+  share_scope TEXT NOT NULL DEFAULT 'private'
+    CHECK (share_scope IN ('private', 'shareable')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE (blueprint_id, fingerprint),
   FOREIGN KEY (blueprint_id, source_id) REFERENCES sources(blueprint_id, id)
@@ -184,6 +187,11 @@ CREATE TABLE import_staging (
   bytes INTEGER NOT NULL CHECK (bytes >= 0),
   sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^a-f0-9]*'),
   state TEXT NOT NULL CHECK (state IN ('staged', 'previewed', 'committed', 'cancelled')),
+  -- DATA-2: the receipt this stage produced, the mapping it used, and a
+  -- compare-and-swap claim that keeps cancel and commit from both winning.
+  receipt_import_id TEXT,
+  mapping_digest TEXT,
+  claim TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
@@ -326,5 +334,5 @@ CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, par
 CREATE UNIQUE INDEX claim_dependencies_unique
   ON claim_dependencies(blueprint_id, child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 15;
+PRAGMA user_version = 16;
 COMMIT;

@@ -1398,9 +1398,48 @@ def _staged(row) -> dict:
         "bytes": row["bytes"],
         "sha256": row["sha256"],
         "state": row["state"],
+        "receipt_import_id": row["receipt_import_id"],
+        "mapping_digest": row["mapping_digest"],
+        "claim": row["claim"],
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
     }
+
+
+def _cleanup_stage_file(row) -> None:
+    """Best-effort and idempotent: a crash after commit is retried here."""
+    if row is None or row["state"] not in {"committed", "cancelled"}:
+        return
+    try:
+        Path(row["path"]).unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def sweep_staging(db: Database) -> int:
+    """Retry temporary-byte deletion for terminal stages (called on app start)."""
+    with db.connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM import_staging WHERE state IN ('committed', 'cancelled')"
+        ).fetchall()
+    removed = 0
+    for row in rows:
+        path = Path(row["path"])
+        if path.exists():
+            try:
+                path.unlink()
+                removed += 1
+            except OSError:
+                pass
+    return removed
+
+
+def _mapping_digest(mapping) -> str:
+    import json as _json
+
+    return hashlib.sha256(
+        _json.dumps(mapping.__dict__, sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
 
 
 def get_staged_import(db: Database, staging_id: str) -> dict:
@@ -1410,6 +1449,7 @@ def get_staged_import(db: Database, staging_id: str) -> dict:
         ).fetchone()
     if row is None:
         raise ApiProblem(404, "not_found", "That staged import does not exist.")
+    _cleanup_stage_file(row)
     return _staged(row)
 
 
@@ -1422,6 +1462,12 @@ def read_staged_bytes(db: Database, staging_id: str) -> bytes:
         raise ApiProblem(404, "not_found", "That staged import does not exist.")
     if row["state"] == "cancelled":
         raise ApiProblem(409, "cancelled", "That staged import was cancelled.")
+    if row["state"] == "committed":
+        raise ApiProblem(
+            409,
+            "already_committed",
+            "That staged import is committed; read its receipt from the import list.",
+        )
     path = Path(row["path"])
     if not path.exists():
         raise ApiProblem(410, "staging_missing", "The staged file is gone; stage it again.")
@@ -1429,7 +1475,7 @@ def read_staged_bytes(db: Database, staging_id: str) -> bytes:
 
 
 def cancel_staged_import(db: Database, staging_id: str) -> dict:
-    """Remove the temporary file and mark the row cancelled; the branch is untouched."""
+    """Cancel a stage that no commit has claimed; a commit and a cancel cannot both win."""
     with db.write() as connection:
         row = connection.execute(
             "SELECT * FROM import_staging WHERE id=?", (staging_id,)
@@ -1438,17 +1484,35 @@ def cancel_staged_import(db: Database, staging_id: str) -> dict:
             raise ApiProblem(404, "not_found", "That staged import does not exist.")
         if row["state"] == "committed":
             raise ApiProblem(409, "already_committed", "A committed import cannot be cancelled.")
-        Path(row["path"]).unlink(missing_ok=True)
-        connection.execute(
-            "UPDATE import_staging SET state='cancelled', updated_at=? WHERE id=?",
+        if row["claim"] == "committing":
+            raise ApiProblem(
+                409,
+                "commit_in_progress",
+                "A commit has already claimed this stage; finish it or read its receipt.",
+            )
+        changed = connection.execute(
+            """UPDATE import_staging SET state='cancelled', updated_at=?
+               WHERE id=? AND state IN ('staged','previewed') AND claim IS NULL""",
             (_now(), staging_id),
-        )
+        ).rowcount
+        if changed != 1:
+            latest = connection.execute(
+                "SELECT * FROM import_staging WHERE id=?", (staging_id,)
+            ).fetchone()
+            if latest is not None and latest["state"] == "committed":
+                raise ApiProblem(409, "already_committed", "A committed import cannot be cancelled.")
+            raise ApiProblem(
+                409,
+                "commit_in_progress",
+                "A commit has already claimed this stage; finish it or read its receipt.",
+            )
         updated = connection.execute(
             "SELECT * FROM import_staging WHERE id=?", (staging_id,)
         ).fetchone()
+    _cleanup_stage_file(updated)
     return _staged(updated)
 
-def preview_staged(db: Database, staging_id: str, mapping) -> dict:
+def preview_staged(db: Database, staging_id: str, mapping, blueprint_id: str) -> dict:
     """Preview the staged file without committing it; the branch stays untouched."""
     from .imports import batches
 
@@ -1456,10 +1520,18 @@ def preview_staged(db: Database, staging_id: str, mapping) -> dict:
         row = connection.execute(
             "SELECT * FROM import_staging WHERE id=?", (staging_id,)
         ).fetchone()
-    if row is None:
-        raise ApiProblem(404, "not_found", "That staged import does not exist.")
+    if row is None or row["blueprint_id"] != blueprint_id:
+        raise ApiProblem(404, "not_found", "That staged import is not in this notebook.")
     if row["state"] == "cancelled":
         raise ApiProblem(409, "cancelled", "That staged import was cancelled.")
+    if row["state"] == "committed":
+        raise ApiProblem(
+            409,
+            "already_committed",
+            "That staged import is committed; read its receipt from the import list.",
+        )
+    if row["claim"] == "committing":
+        raise ApiProblem(409, "commit_in_progress", "That stage is being committed.")
     payload = batches.preview_import(
         db, row["blueprint_id"], read_staged_bytes(db, staging_id).decode("utf-8"), mapping
     )
@@ -1471,34 +1543,78 @@ def preview_staged(db: Database, staging_id: str, mapping) -> dict:
     return payload
 
 
-def commit_staged(db: Database, staging_id: str, mapping, preview_fingerprint: str) -> dict:
-    """Commit the staged file: one source version, one receipt, one event per row."""
+def commit_staged(
+    db: Database, staging_id: str, mapping, preview_fingerprint: str, blueprint_id: str
+) -> dict:
+    """Commit the staged file: one source version, one receipt, one event per row.
+
+    The stage is claimed with a compare-and-swap before the import transaction.
+    An identical retry after the bytes were removed is answered from the durable
+    stage-to-receipt link; a retry after a crash between claim and finalize
+    resumes the same import (the import itself is idempotent by fingerprint).
+    """
     from .imports import batches
 
-    with db.connection() as connection:
+    with db.write() as connection:
         row = connection.execute(
             "SELECT * FROM import_staging WHERE id=?", (staging_id,)
         ).fetchone()
-    if row is None:
-        raise ApiProblem(404, "not_found", "That staged import does not exist.")
-    if row["state"] == "cancelled":
-        raise ApiProblem(409, "cancelled", "That staged import was cancelled.")
-    text = read_staged_bytes(db, staging_id).decode("utf-8")
+        if row is None or row["blueprint_id"] != blueprint_id:
+            raise ApiProblem(404, "not_found", "That staged import is not in this notebook.")
+        if row["state"] == "cancelled":
+            raise ApiProblem(409, "cancelled", "That staged import was cancelled.")
+        if row["state"] == "committed":
+            if row["receipt_import_id"]:
+                receipt = batches.import_receipt(db, row["receipt_import_id"])
+                if receipt is not None:
+                    _cleanup_stage_file(row)
+                    return {**receipt, "replayed": True}
+            raise ApiProblem(
+                409,
+                "already_committed",
+                "That staged import was already committed; read its receipt from the import list.",
+            )
+        if row["claim"] is None:
+            claimed = connection.execute(
+                """UPDATE import_staging SET claim='committing', mapping_digest=?, updated_at=?
+                   WHERE id=? AND claim IS NULL AND state IN ('staged','previewed')""",
+                (_mapping_digest(mapping), _now(), staging_id),
+            ).rowcount
+            if claimed != 1:
+                latest = connection.execute(
+                    "SELECT * FROM import_staging WHERE id=?", (staging_id,)
+                ).fetchone()
+                if latest is not None and latest["state"] == "cancelled":
+                    raise ApiProblem(409, "cancelled", "That staged import was cancelled.")
+                raise ApiProblem(
+                    409, "commit_in_progress", "Another commit has claimed this stage."
+                )
+        row = connection.execute(
+            "SELECT * FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()
+
+    try:
+        text = read_staged_bytes(db, staging_id).decode("utf-8")
+    except ApiProblem:
+        # A crash before finalize removed nothing; if the bytes are gone anyway
+        # the stage cannot be replayed, and that is said rather than guessed.
+        raise
+
     # commit_import writes the observed trace in its own transaction, so both
     # the pasted and the streamed path produce the same rows.
     receipt = batches.commit_import(db, row["blueprint_id"], text, mapping, preview_fingerprint)
-    if not receipt.get("replayed"):
-        with db.write() as connection:
-            connection.execute(
-                "UPDATE import_staging SET state='committed', updated_at=? WHERE id=?",
-                (_now(), staging_id),
-            )
-            staged_path = connection.execute(
-                "SELECT path FROM import_staging WHERE id=?", (staging_id,)
-            ).fetchone()
-        if staged_path is not None:
-            Path(staged_path["path"]).unlink(missing_ok=True)
-    return receipt
+    with db.write() as connection:
+        connection.execute(
+            """UPDATE import_staging SET state='committed', receipt_import_id=?,
+                                        mapping_digest=?, claim=NULL, updated_at=?
+               WHERE id=? AND state IN ('staged','previewed')""",
+            (receipt["id"], _mapping_digest(mapping), _now(), staging_id),
+        )
+        final = connection.execute(
+            "SELECT * FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()
+    _cleanup_stage_file(final)
+    return {**receipt, "replayed": bool(receipt.get("replayed"))}
 
 
 def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:

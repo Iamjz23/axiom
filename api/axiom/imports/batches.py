@@ -51,11 +51,11 @@ def _read_preview(db, blueprint_id: str, text: str, mapping: Mapping):
         raise ApiProblem(422, "invalid_import", str(error)) from error
     except ValueError as error:
         raise ApiProblem(422, "invalid_import", f"The mapping cannot read this file: {error}") from error
-    return result, parsed
+    return result, parsed, header
 
 
 def preview_import(db, blueprint_id: str, text: str, mapping: Mapping) -> dict:
-    result, _ = _read_preview(db, blueprint_id, text, mapping)
+    result, _, _ = _read_preview(db, blueprint_id, text, mapping)
     payload = result.to_dict()
     payload["preview_fingerprint"] = result.fingerprint
     return payload
@@ -76,9 +76,9 @@ def _receipt(row) -> dict:
             "excluded": row["rows_excluded"],
             "quarantined": row["rows_quarantined"],
         },
-        "share_scope": json.loads(row["mapping_json"]).get("column_scopes") and
-        all(scope == "shareable" for scope in json.loads(row["mapping_json"])["column_scopes"].values())
-        and "shareable" or "private",
+        # Stored at commit from the full header, never re-derived from a partial
+        # map: the resolved scope is what the source row actually carries.
+        "share_scope": row["share_scope"],
         "column_scopes": json.loads(row["mapping_json"]).get("column_scopes") or {},
         "cohort": {
             "cases": row["cases"],
@@ -96,7 +96,7 @@ def commit_import(
     mapping: Mapping,
     preview_fingerprint: str,
 ) -> dict:
-    normalised, parsed = _read_preview(db, blueprint_id, text, mapping)
+    normalised, parsed, header = _read_preview(db, blueprint_id, text, mapping)
     preview = normalised.to_dict()
     preview["preview_fingerprint"] = normalised.fingerprint
     if preview["preview_fingerprint"] != preview_fingerprint:
@@ -135,7 +135,7 @@ def commit_import(
                 None,
                 text,
                 text_digest,
-                mapping.share_scope(),
+                mapping.share_scope(header),
             ),
         )
         totals = preview["totals"]
@@ -143,8 +143,8 @@ def commit_import(
         connection.execute(
             """INSERT INTO imports(id,blueprint_id,fingerprint,mapping_json,source_id,status,
                                    rows_total,rows_imported,rows_excluded,rows_quarantined,
-                                   cases,units,value_minor,currency)
-               VALUES(?,?,?,?,?, 'committed', ?,?,?,?,?,?,?,?)""",
+                                   cases,units,value_minor,currency,share_scope)
+               VALUES(?,?,?,?,?, 'committed', ?,?,?,?,?,?,?,?,?)""",
             (
                 import_id,
                 blueprint_id,
@@ -159,6 +159,7 @@ def commit_import(
                 cohort["units"],
                 cohort["value_minor"],
                 cohort["currency"],
+                mapping.share_scope(header),
             ),
         )
         # The observed trace is written in the same transaction as the receipt:
@@ -200,6 +201,13 @@ def commit_import(
         "warnings": preview["warnings"],
         "problems": preview["problems"][:20],
     }
+
+
+def import_receipt(db, import_id: str) -> dict | None:
+    """The receipt for one recorded import, without its source text."""
+    with db.connection() as connection:
+        row = connection.execute("SELECT * FROM imports WHERE id=?", (import_id,)).fetchone()
+    return _receipt(row) if row is not None else None
 
 
 def list_imports(db, blueprint_id: str) -> dict:

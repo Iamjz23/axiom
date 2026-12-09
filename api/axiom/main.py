@@ -59,6 +59,14 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     settings.data_dir.mkdir(parents=True, exist_ok=True)
     database = Database(settings.db_path)
     database.initialize()
+    # Completed imports leave no temporary bytes; a crash between commit and
+    # unlink is retried here rather than leaking a file per restart.
+    try:
+        from . import store as _store
+
+        _store.sweep_staging(database)
+    except Exception:  # noqa: BLE001 - a sweep must never block startup
+        pass
 
     app = FastAPI(
         title="AXIOM",

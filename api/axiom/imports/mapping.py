@@ -69,12 +69,24 @@ class Mapping:
     # column has been cleared, so the file stays private.
     column_scopes: dict[str, str] = field(default_factory=dict)
 
-    def share_scope(self) -> str:
+    def share_scope(self, header: list[str] | None = None) -> str:
+        """Shareable only when EVERY header column was explicitly cleared.
+
+        A partial map used to pass `all()` over its own entries, so clearing one
+        column of a ten-column file authorized the whole file. With a header, the
+        coverage requirement is explicit; a new column starts private because it
+        is not in the map.
+        """
         if not self.column_scopes:
             return "private"
-        if all(scope == "shareable" for scope in self.column_scopes.values()):
-            return "shareable"
-        return "private"
+        required = set(header) if header is not None else set(self.column_scopes)
+        if not required or not required.issubset(self.column_scopes):
+            return "private"
+        return (
+            "shareable"
+            if all(self.column_scopes[column] == "shareable" for column in required)
+            else "private"
+        )
 
     def fingerprint(self, file_digest: str) -> str:
         payload = json.dumps(
