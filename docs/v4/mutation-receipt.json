@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-09T11:45:44.299Z",
-  "commit": "692aea0213a565135c1e859d0532c884a7d9e8d4",
-  "caught": 67,
-  "real": 67,
+  "generated_at": "2026-12-09T12:08:14.451Z",
+  "commit": "9d77fa148c72aaf6360bc3794a470c9527769679",
+  "caught": 70,
+  "real": 70,
   "controls": [
     {
       "id": "CONTROL-no-op",
@@ -40,7 +40,7 @@
       "id": "R48-digest-canonical",
       "why": "the digest must not fold raw bytes (that made it machine-dependent)",
       "status": "caught",
-      "detail": "✖ the shipped digest is the same for a CRLF tree and an LF tree (8.4583ms)",
+      "detail": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.5849ms)",
       "clean": "26 passed",
       "restored": "26 passed"
     },
@@ -72,7 +72,7 @@
       "id": "R46-fingerprint-inputs",
       "why": "the fingerprint must cover the contract, evidence and case set",
       "status": "caught",
-      "detail": "E       AssertionError: assert 'a1e56486d737a6f9ca505f703f64488a05279cb9ef6a6084aab679fe0c6af0ce' != 'a1e56486d737a6f9ca505f703f64488a05279cb9ef6a6084aab679fe0c6af0ce'",
+      "detail": "E       AssertionError: assert '1d9f8e78992142b876ffa047f6f1291c72c35a5f572fdbeb1676e4e4919ab8bc' != '1d9f8e78992142b876ffa047f6f1291c72c35a5f572fdbeb1676e4e4919ab8bc'",
       "clean": "20 passed",
       "restored": "20 passed"
     },
@@ -96,7 +96,7 @@
       "id": "R56-citation-packet-keys",
       "why": "a citation of a sent source must survive, read from the packet's real keys",
       "status": "caught",
-      "detail": "api\\tests\\test_evaluation.py:379: AssertionError",
+      "detail": "api\\tests\\test_evaluation.py:385: AssertionError",
       "clean": "12 passed",
       "restored": "12 passed"
     },
@@ -173,10 +173,34 @@
       "restored": "12 passed"
     },
     {
+      "id": "M1.5-parse-stage",
+      "why": "malformed provider JSON is counted as a parse failure, not a generic fallback",
+      "status": "caught",
+      "detail": "api\\tests\\test_stage_diagnostics.py:90: AssertionError",
+      "clean": "4 passed",
+      "restored": "4 passed"
+    },
+    {
+      "id": "F09-update",
+      "why": "saving a protocol session again updates the stored answers, marks and record",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_protocol.py::test_a_protocol_session_round_trips_and_updates_in_place",
+      "clean": "3 passed",
+      "restored": "3 passed"
+    },
+    {
+      "id": "F09-restore",
+      "why": "a saved protocol session is returned when the panel reopens",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_protocol.py::test_a_protocol_session_round_trips_and_updates_in_place",
+      "clean": "3 passed",
+      "restored": "3 passed"
+    },
+    {
       "id": "M7.1-case-attribution",
       "why": "an assessment belongs to its own case; the lookup cannot merge cases",
       "status": "caught",
-      "detail": "E       AssertionError: assert ['asm_29da9e8...baaf8ae6bcdb'] == ['asm_29da9e81ea13']",
+      "detail": "E       AssertionError: assert ['asm_63b9097...49418d20e37e'] == ['asm_63b9097393aa']",
       "clean": "5 passed",
       "restored": "5 passed"
     },
@@ -224,7 +248,7 @@
       "id": "M6.2-supersedes",
       "why": "a correction links to the entry it replaced rather than overwriting it",
       "status": "caught",
-      "detail": "E       AssertionError: assert None == 'obs_202aa28062d3'",
+      "detail": "E       AssertionError: assert None == 'obs_db9eb21c42aa'",
       "clean": "12 passed",
       "restored": "12 passed"
     },
@@ -424,7 +448,7 @@
       "id": "M3.2-hold-placement",
       "why": "a hold must stop the exception arm before any review is charged",
       "status": "caught",
-      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.7139ms)",
+      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.7259ms)",
       "clean": "10 passed",
       "restored": "10 passed"
     },
@@ -432,7 +456,7 @@
       "id": "M3.2-capacity",
       "why": "a step must not consume more pool time than the pool has",
       "status": "caught",
-      "detail": "✖ the requested-load overlay shows demand even when capacity defers work (0.774ms)",
+      "detail": "✖ the requested-load overlay shows demand even when capacity defers work (0.8167ms)",
       "clean": "10 passed",
       "restored": "10 passed"
     },
@@ -568,7 +592,7 @@
       "id": "R43-stamp-canonical",
       "why": "the fixture check must not depend on line endings",
       "status": "caught",
-      "detail": "✖ a manifest written with CRLF still matches its stamp (57.5179ms)",
+      "detail": "✖ a manifest written with CRLF still matches its stamp (64.1254ms)",
       "clean": "7 passed",
       "restored": "7 passed"
     }

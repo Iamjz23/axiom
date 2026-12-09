@@ -72,7 +72,8 @@ remains.
 
 ## Release note
 
-The fix commit is `692aea0`. The full mutation sweep on it caught **67/67**
-mutations, with all three no-op controls correctly not caught; the receipt is
+The fix commit is `692aea0`; the follow-up (F09 and M1.5) landed at `80c8343`.
+The latest full mutation sweep, at `9d77fa1`, caught **70/70** mutations with all
+three no-op controls correctly not caught; the receipt is
 `docs/v4/mutation-receipt.json` (commit, count and every case). The gate receipt
 in `docs/v4/gate-receipt.json` names the final commit and counts.
