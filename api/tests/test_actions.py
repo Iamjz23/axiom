@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from dataclasses import replace
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from axiom import fixtures, store
 from axiom.config import Settings
+from axiom.llm import ProviderResponse
 from axiom.main import create_app
 
 
@@ -188,12 +190,17 @@ class PricedProvider(CaptureProvider):
 
     def __init__(self, list_cost: float = 0.01051957):
         super().__init__()
-        self.last_usage = {
+        self.usage = {
             "prompt_tokens": 615,
             "completion_tokens": 8738,
             "completion_tokens_details": {"reasoning_tokens": 8542},
             "opencode": {"list_cost": list_cost, "billing_source": "go"},
         }
+
+    def generate(self, action, packet, response_schema=None, settings=None):
+        # The usage belongs to the call, so it travels in the call's envelope.
+        text = super().generate(action, packet, response_schema, settings)
+        return ProviderResponse(text, self.usage)
 
 
 def setup(tmp_path: Path, settings=None, provider=None):
@@ -811,3 +818,77 @@ def test_a_refused_request_releases_the_reservation(tmp_path: Path) -> None:
     usage = client.get("/api/usage").json()
     assert usage["spent_or_held_microusd"] == 0
     assert usage["by_status"]["settled"]["charged_microusd"] == 0
+
+
+class RacingProvider(CaptureProvider):
+    """Reports a different gateway cost per request, and ALSO parks the latest on
+    the instance the way the old adapter did, so a reader of shared state is wrong
+    exactly when two requests overlap."""
+
+    name = "racing"
+    COSTS = {"alpha": 0.002, "beta": 0.009}
+
+    def __init__(self):
+        super().__init__()
+        self.last_usage = None
+        self.generated = {"alpha": threading.Event(), "beta": threading.Event()}
+
+    def generate(self, action, packet, response_schema=None, settings=None):
+        topic = packet["args"]["topic"]
+        text = super().generate(action, packet, response_schema, settings)
+        usage = {"opencode": {"list_cost": self.COSTS[topic]}}
+        self.last_usage = usage
+        self.generated[topic].set()
+        return ProviderResponse(text, usage)
+
+
+def test_two_simultaneous_calls_each_settle_their_own_usage(tmp_path: Path, monkeypatch) -> None:
+    """D-58: usage was read from shared provider state after the generation lock
+    was released. Alpha finishes generating, then beta runs and overwrites the
+    shared field BEFORE alpha reads it. Each request must still settle its own
+    amount: alpha 2,000 micro-USD, beta 9,000."""
+    from axiom import actions
+
+    provider = RacingProvider()
+    client, created = setup(tmp_path, provider=provider)
+    real = actions._validate_refs
+
+    def hold_alpha_until_beta_has_generated(action, payload, packet, pools):
+        if packet["args"]["topic"] == "alpha":
+            assert provider.generated["beta"].wait(10), "beta never generated"
+        return real(action, payload, packet, pools)
+
+    monkeypatch.setattr(actions, "_validate_refs", hold_alpha_until_beta_has_generated)
+    results: dict[str, int] = {}
+
+    def call(topic: str) -> None:
+        results[topic] = client.post("/api/deconstruct", json=body(created, topic)).status_code
+
+    alpha = threading.Thread(target=call, args=("alpha",))
+    alpha.start()
+    assert provider.generated["alpha"].wait(10)
+    beta = threading.Thread(target=call, args=("beta",))
+    beta.start()
+    alpha.join(30)
+    beta.join(30)
+    assert results == {"alpha": 200, "beta": 200}
+    # Beta overwrote the shared field before alpha settled.
+    assert provider.last_usage == {"opencode": {"list_cost": 0.009}}
+
+    with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
+        charged = {
+            row["request_id"]: row["charged_microusd"]
+            for row in connection.execute("SELECT request_id, charged_microusd FROM ai_runs")
+        }
+    assert charged == {"req-alpha-0": 2_000, "req-beta-0": 9_000}
+
+
+def test_a_provider_that_reports_no_usage_never_borrows_anothers(tmp_path: Path) -> None:
+    """A call whose envelope carries no usage keeps its reservation, even when the
+    adapter object still holds a stale value from some earlier call."""
+    quiet = CaptureProvider()
+    quiet.last_usage = {"opencode": {"list_cost": 0.001}}
+    client, created = setup(tmp_path, provider=quiet)
+    assert client.post("/api/deconstruct", json=body(created, "second")).status_code == 200
+    settled = client.get("/api/usage").json()["by_status"]["settled"]
+    assert settled["charged_microusd"] == 250_000

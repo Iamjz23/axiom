@@ -13,13 +13,15 @@ Two hosted adapters exist:
   looks at the key.
 * `GeminiProvider` — the original Generative Language adapter.
 
-Neither adapter writes anything: they take a packet and return text, and the
+Neither adapter writes anything: they take a packet and return one `ProviderResponse`
+(text plus that call's own usage; no per-call state lives on the adapter), and the
 caller validates it against the action schema.
 """
 
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass
 from typing import Any
 from uuid import uuid4
 
@@ -38,6 +40,40 @@ _TYPES = {
     "NUMBER": "number",
     "BOOLEAN": "boolean",
 }
+
+
+@dataclass(frozen=True)
+class ProviderResponse:
+    """What ONE generate call returned: its text and ITS usage (D-58, EVAL-1).
+
+    Usage used to be left on the adapter (`last_usage`) and read by the action
+    after the generation lock was released, so a second request could overwrite
+    it and the first would settle the second's cost. The envelope travels with
+    the call instead; no adapter keeps per-call state.
+    """
+
+    text: str
+    usage: dict[str, Any] | None = None
+
+
+class ProviderCallError(RuntimeError):
+    """A failure AFTER the gateway answered; it carries that call's usage.
+
+    A truncated or refused response may still have been billed, so the usage
+    rides on the exception instead of being parked on the shared adapter.
+    """
+
+    def __init__(self, message: str, usage: dict[str, Any] | None = None):
+        super().__init__(message)
+        self.usage = usage
+
+
+def unpack_response(result: Any) -> tuple[str, dict[str, Any] | None]:
+    """Text and usage from an envelope; a bare string (the fixture, a simple
+    test double) reports no usage rather than borrowing anyone else's."""
+    if isinstance(result, ProviderResponse):
+        return result.text, result.usage
+    return result, None
 
 
 def model_schema(action: str) -> dict[str, Any] | None:
@@ -145,7 +181,6 @@ class OpenAICompatibleProvider:
         self.session_id = session_id or f"axiom-{uuid4().hex[:16]}"
         self.timeout = timeout
         self.transport = transport
-        self.last_usage: dict[str, Any] | None = None
 
     def _headers(self) -> dict[str, str]:
         return {
@@ -161,7 +196,7 @@ class OpenAICompatibleProvider:
         packet: dict[str, Any],
         response_schema: dict[str, Any] | None = None,
         settings: Settings | None = None,
-    ) -> str:
+    ) -> ProviderResponse:
         if not self.api_key:
             raise RuntimeError("No provider key is configured.")
         instruction = f"{prompts.SYSTEM_PROMPT}\n\n{prompts.PROMPTS.get(action, '')}".strip()
@@ -198,19 +233,23 @@ class OpenAICompatibleProvider:
             )
             response.raise_for_status()
             data = response.json()
-        self.last_usage = data.get("usage") if isinstance(data, dict) else None
+        usage = data.get("usage") if isinstance(data, dict) else None
         if isinstance(data, dict) and data.get("error"):
-            raise RuntimeError(f"The provider returned an error ({data['error']}).")
+            raise ProviderCallError(f"The provider returned an error ({data['error']}).", usage)
         choices = data.get("choices") or []
         if not choices:
-            raise RuntimeError("The provider returned no choice.")
+            raise ProviderCallError("The provider returned no choice.", usage)
         choice = choices[0]
         finish = choice.get("finish_reason")
         if finish == "length":
-            raise RuntimeError("The provider stopped at the token limit before one JSON object.")
+            raise ProviderCallError(
+                "The provider stopped at the token limit before one JSON object.", usage
+            )
         message = choice.get("message") or {}
         if message.get("refusal"):
-            raise RuntimeError(f"The provider refused the request ({message['refusal']}).")
+            raise ProviderCallError(
+                f"The provider refused the request ({message['refusal']}).", usage
+            )
         content = message.get("content")
         if isinstance(content, list):
             text = "".join(
@@ -221,8 +260,8 @@ class OpenAICompatibleProvider:
         else:
             text = content or ""
         if not text.strip():
-            raise RuntimeError("The provider returned no text.")
-        return text
+            raise ProviderCallError("The provider returned no text.", usage)
+        return ProviderResponse(text, usage)
 
 
 class GeminiProvider:
@@ -232,7 +271,6 @@ class GeminiProvider:
         self.api_key = api_key
         self.model = model
         self.max_output_tokens = max_output_tokens
-        self.last_usage: dict[str, Any] | None = None
 
     def generate(
         self,
@@ -240,7 +278,7 @@ class GeminiProvider:
         packet: dict[str, Any],
         response_schema: dict[str, Any] | None = None,
         settings: Settings | None = None,
-    ) -> str:
+    ) -> ProviderResponse:
         if not self.api_key:
             raise RuntimeError("No provider key is configured.")
         prompt = f"{prompts.SYSTEM_PROMPT}\n\n{prompts.PROMPTS.get(action, '')}".strip()
@@ -280,7 +318,7 @@ class GeminiProvider:
         text = "".join(part.get("text", "") for part in parts if not part.get("thought"))
         if not text.strip():
             raise RuntimeError("The provider returned no text.")
-        return text
+        return ProviderResponse(text, data.get("usageMetadata"))
 
 
 def provider_for(settings: Settings):

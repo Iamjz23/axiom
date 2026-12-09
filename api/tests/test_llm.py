@@ -47,13 +47,13 @@ def test_opencode_request_carries_the_session_header_and_the_model(monkeypatch=N
         )
 
     provider = adapter(handler)
-    text = provider.generate(
+    response = provider.generate(
         "deconstruct",
         {"nodes": [], "args": {"topic": "invoice"}},
         {"type": "OBJECT", "properties": {"open_question": {"type": "STRING"}}, "required": ["open_question"]},
     )
 
-    assert text == json.dumps({"ok": True})
+    assert response.text == json.dumps({"ok": True})
     assert captured["url"] == f"{OPENCODE_BASE_URL}/chat/completions"
     headers = captured["headers"]
     assert headers["authorization"] == f"Bearer {KEY}"
@@ -74,7 +74,9 @@ def test_opencode_request_carries_the_session_header_and_the_model(monkeypatch=N
     assert '"type": "object"' in system
     assert '"required"' in system
     assert "open_question" in system
-    assert provider.last_usage == {"prompt_tokens": 11, "completion_tokens": 3, "total_tokens": 14}
+    # The usage is part of THIS call's envelope; the adapter keeps none.
+    assert response.usage == {"prompt_tokens": 11, "completion_tokens": 3, "total_tokens": 14}
+    assert not hasattr(provider, "last_usage")
 
 
 def test_a_part_list_content_is_joined():
@@ -96,7 +98,7 @@ def test_a_part_list_content_is_joined():
             },
         )
 
-    assert adapter(handler).generate("drill", {}) == '{"a":1}'
+    assert adapter(handler).generate("drill", {}).text == '{"a":1}'
 
 
 def test_a_rejected_key_is_reported_without_leaking_it():

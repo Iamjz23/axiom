@@ -40,8 +40,18 @@ PREREGISTRATION_FIELDS = (
     "next_review",
 )
 
+#: Everything a live trial committed to before it began: the preregistration and
+#: the five controls. In place these cannot change once the trial exists (D-43);
+#: a correction is an appended amendment that keeps the original.
+FROZEN_AFTER_START = tuple(
+    dict.fromkeys(
+        (*PREREGISTRATION_FIELDS, *(key for key in LIVE_TRIAL_CONTROLS))
+    )
+)
+
 __all__ = [
     "CONTROLS",
+    "FROZEN_AFTER_START",
     "LIVE_TRIAL_CONTROLS",
     "LIVE_TRIAL_RUN",
     "PREREGISTRATION_FIELDS",

@@ -39,10 +39,23 @@ export type LoopProposal = {
   proposalId: string;
   title: string;
   source: "preset" | "preview";
-  status: "pending" | "accepted" | "rejected" | "dominated" | "unresolved";
+  /**
+   * `blocked_pending_evidence` is not a retirement: a hard condition has no
+   * value yet (handbook AI-2), so the candidate stays on the table until the
+   * condition is decided. Only a KNOWN failure is `rejected`.
+   */
+  status:
+    | "pending"
+    | "accepted"
+    | "rejected"
+    | "dominated"
+    | "unresolved"
+    | "blocked_pending_evidence";
   reason: string;
   previewId: string | null;
   hardFailure: string | null;
+  /** The hard conditions whose value is missing; empty unless blocked. */
+  blockedOn: string[];
   counterexamples: string[];
   newCosts: string[];
   metrics: { units: number | null; minutes: number | null } | null;
@@ -115,6 +128,7 @@ export function startLoop(request: LoopRequest): LoopState {
       reason: "",
       previewId: preview.previewId,
       hardFailure: null,
+      blockedOn: [],
       counterexamples: [],
       newCosts: [preview.addedBurden],
       metrics: null,
@@ -172,17 +186,33 @@ function unresolvedEvidence(request: LoopRequest): string[] {
     .map((node) => node.data.title ?? node.id);
 }
 
-function hardFailure(
-  preview: MechanismPreview,
-  request: LoopRequest,
-): { reason: string; counterexamples: string[]; unresolved?: boolean } | null {
+type HardOutcome = {
+  reason: string;
+  counterexamples: string[];
+  unresolved?: boolean;
+  /** Hard gates with no decided value: blocked, not failed. */
+  blockedOn?: string[];
+};
+
+/**
+ * A known failure retires; a missing value blocks (handbook AI-2). A gate that is
+ * `fail`, or absent from the design altogether, is a known violation. A gate
+ * that is `unknown` has no value, so the candidate is blocked pending evidence
+ * unless some other hard condition is already known to fail.
+ */
+function hardFailure(preview: MechanismPreview, request: LoopRequest): HardOutcome | null {
   const applied = applyPreviewTo(request.nodes, request.edges, preview);
+  const blockedOn: string[] = [];
   for (const gateId of request.hardGates ?? []) {
     const gate = applied.nodes
       .flatMap((node) => node.data.gates ?? [])
       .find((entry) => entry.id === gateId);
     if (!gate) {
       return { reason: "hard failure: gate " + gateId + " is not on the design", counterexamples: [] };
+    }
+    if (gate.state === "unknown") {
+      blockedOn.push(gateId);
+      continue;
     }
     if (gate.state !== "pass") {
       return {
@@ -215,6 +245,13 @@ function hardFailure(
       };
     }
   }
+  if (blockedOn.length > 0) {
+    return {
+      reason: "blocked pending evidence: " + blockedOn.join(", ") + " has no decided value",
+      counterexamples: [],
+      blockedOn,
+    };
+  }
   return null;
 }
 
@@ -222,6 +259,46 @@ export function advanceLoop(state: LoopState, request: LoopRequest): LoopState {
   if (state.status !== "running") return state;
   const next = state.proposals.find((proposal) => proposal.status === "pending");
   if (!next) {
+    const blocked = state.proposals.filter(
+      (proposal) => proposal.status === "blocked_pending_evidence",
+    );
+    if (blocked.length > 0) {
+      // Re-check each blocked candidate: the evidence may have been decided
+      // since it was set aside. A decided one goes back in the queue and is
+      // charged once, when it is really replayed; one still undecided keeps the
+      // loop paused with the reason, and costs nothing to look at again.
+      const resolvable = new Set(
+        blocked
+          .filter((proposal) => {
+            const preview =
+              previewsOf(request).previews.find((entry) => entry.previewId === proposal.proposalId) ??
+              null;
+            const outcome = preview ? hardFailure(preview, request) : null;
+            return !outcome?.blockedOn;
+          })
+          .map((proposal) => proposal.proposalId),
+      );
+      if (resolvable.size > 0) {
+        return advanceLoop(
+          {
+            ...state,
+            proposals: state.proposals.map((proposal) =>
+              resolvable.has(proposal.proposalId)
+                ? { ...proposal, status: "pending", reason: "", blockedOn: [] }
+                : proposal,
+            ),
+          },
+          request,
+        );
+      }
+      return {
+        ...state,
+        status: "paused",
+        stoppingReason:
+          "unknown decisive evidence: " +
+          [...new Set(blocked.flatMap((proposal) => proposal.blockedOn))].join(", "),
+      };
+    }
     return {
       ...state,
       status: "done",
@@ -279,6 +356,25 @@ export function advanceLoop(state: LoopState, request: LoopRequest): LoopState {
     };
   }
   const failure = hardFailure(resolved, request);
+  if (failure?.blockedOn) {
+    // Set aside, not retired, and not charged: nothing was replayed, and the
+    // same candidate must be evaluable again once the condition is decided.
+    return {
+      ...state,
+      proposals: state.proposals.map((proposal) =>
+        proposal.proposalId === next.proposalId
+          ? {
+              ...proposal,
+              status: "blocked_pending_evidence",
+              reason: failure.reason,
+              hardFailure: null,
+              blockedOn: failure.blockedOn ?? [],
+              counterexamples: [],
+            }
+          : proposal,
+      ),
+    };
+  }
   if (failure) {
     return {
       ...state,
@@ -292,6 +388,7 @@ export function advanceLoop(state: LoopState, request: LoopRequest): LoopState {
               status: failure.unresolved ? "unresolved" : "rejected",
               reason: failure.reason,
               hardFailure: failure.unresolved ? null : failure.reason,
+              blockedOn: [],
               counterexamples: failure.counterexamples,
             }
           : proposal,

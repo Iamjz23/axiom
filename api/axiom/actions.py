@@ -24,7 +24,7 @@ from . import fixtures, prompts, retrieval, store
 from .config import Settings
 from .errors import ApiProblem
 from .grounding import bind_quote
-from .llm import FixtureProvider, provider_for
+from .llm import FixtureProvider, provider_for, unpack_response
 from .schemas import StrictModel
 
 router = APIRouter(prefix="/api")
@@ -841,6 +841,8 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         )
     started = time.perf_counter()
     status, charged = "settled", amount
+    # Usage reported by this call only; stays None when the call failed.
+    call_usage: dict[str, Any] | None = None
     dropped_citations: list[str] = []
     # Counted before binding can filter: a fabricated reference costs the
     # attempt even when the delivered document carries no invalid quote.
@@ -853,7 +855,12 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     reference_failures = 0
     try:
         with _GENERATION_LOCK:
-            raw = provider.generate(action, packet, prompts.schema_for(action))
+            # The usage that settles THIS request travels with THIS call's
+            # response. Reading it from the provider after the lock is released
+            # let a concurrent request overwrite it (D-58).
+            raw, call_usage = unpack_response(
+                provider.generate(action, packet, prompts.schema_for(action))
+            )
         try:
             json.loads(raw)
         except (TypeError, ValueError):
@@ -949,7 +956,7 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             f"{len(dropped_citations)} citation(s) were dropped because the source was not "
             "sent with this preview: " + ", ".join(sorted(set(dropped_citations))) + "."
         )
-    reported = _reported_microusd(getattr(provider, "last_usage", None))
+    reported = _reported_microusd(call_usage)
     if reported is not None and origin == "live":
         charged = reported
         status = "settled"

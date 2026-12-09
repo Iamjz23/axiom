@@ -438,3 +438,245 @@ def test_a_verified_observation_cannot_be_born_through_the_amend_path(tmp_path):
             {"reviewer": "ap clerk", "decision": "verified"},
         )
     assert same.value.code == "review_not_independent"
+
+
+# --- D-43: a started live trial's preregistration is frozen ---------------------
+
+LIVE_FIELDS = {
+    "threshold": "At least 8 percent fewer reopened cases",
+    "baseline": "The last four weeks of the current route",
+    "comparison_method": "Same cohort, before and after, per week",
+    "schedule": "Four weeks from the first release",
+    "data_custodian": "Finance operations lead",
+    "shifted_burden": "Reviewer minutes per released case",
+    "approver": "Controller",
+    "stopper": "Operations lead",
+    "period": "Four weeks",
+    "exception_handling": "Escalate to the controller the same day",
+    "rollback": "Return to the previous route",
+}
+
+
+def live_trial(database, blueprint_id, run_id) -> dict:
+    return store.create_trial(
+        database,
+        blueprint_id,
+        {**payload(run_id), "basis": "live_trial", **LIVE_FIELDS},
+    )
+
+
+def test_a_live_trial_refuses_an_in_place_edit_and_names_the_frozen_fields(tmp_path):
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    for field in (*LIVE_FIELDS, "next_review"):
+        with pytest.raises(ApiProblem) as error:
+            store.update_trial(database, trial["id"], {field: "moved the goalposts"})
+        assert error.value.status == 409, field
+        assert error.value.code == "preregistration_frozen"
+        assert field in error.value.message
+        assert error.value.details == {"fields": [field]}
+    # Several at once are all named, and nothing was written for any of them.
+    with pytest.raises(ApiProblem) as error:
+        store.update_trial(
+            database, trial["id"], {"threshold": "lower", "baseline": "other", "observed": "x"}
+        )
+    assert error.value.details == {"fields": ["threshold", "baseline"]}
+    kept = store.list_trials(database, blueprint_id)["items"][0]
+    assert kept["threshold"] == LIVE_FIELDS["threshold"]
+    assert kept["baseline"] == LIVE_FIELDS["baseline"]
+    assert kept["observed"] is None
+    assert kept["observations"] == []
+
+
+def test_an_amendment_is_appended_with_its_reason_and_the_original_survives(tmp_path):
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    store.update_trial(database, trial["id"], {"observed": "week 1: 3 releases"})
+    first = store.update_trial(
+        database,
+        trial["id"],
+        {
+            "amendments": [
+                {
+                    "field": "threshold",
+                    "value": "At least 6 percent fewer reopened cases",
+                    "reason": "Week-1 volume was half the planned cohort",
+                    "amended_by": "Operations lead",
+                }
+            ]
+        },
+    )
+    second = store.update_trial(
+        database,
+        trial["id"],
+        {"amendments": [{"field": "threshold", "value": "5 percent", "reason": "Agreed again"}]},
+    )
+    assert second["threshold"] == LIVE_FIELDS["threshold"]
+    assert [item["new_value"] for item in second["amendments"]] == [
+        "At least 6 percent fewer reopened cases",
+        "5 percent",
+    ]
+    assert [item["previous_value"] for item in second["amendments"]] == [
+        LIVE_FIELDS["threshold"],
+        "At least 6 percent fewer reopened cases",
+    ]
+    assert second["amendments"][0]["reason"] == "Week-1 volume was half the planned cohort"
+    assert second["amendments"][0]["amended_by"] == "Operations lead"
+    assert second["amendments"][0]["amended_at"]
+    assert second["effective_preregistration"] == {"threshold": "5 percent"}
+    assert first["preregistration_frozen"] is True
+    # An amendment does not masquerade as an observation.
+    assert len(second["observations"]) == 1
+
+
+@pytest.mark.parametrize(
+    "entry",
+    [
+        {"field": "observed", "value": "x", "reason": "r"},
+        {"field": "threshold", "value": "  ", "reason": "r"},
+        {"field": "threshold", "value": "x", "reason": ""},
+    ],
+)
+def test_a_malformed_amendment_is_refused(tmp_path, entry):
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    with pytest.raises(ApiProblem) as error:
+        store.update_trial(database, trial["id"], {"amendments": [entry]})
+    assert error.value.status == 422
+    assert store.list_trials(database, blueprint_id)["items"][0]["amendments"] == []
+
+
+def test_a_rehearsal_may_still_edit_its_preregistration_freely(tmp_path):
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = store.create_trial(database, blueprint_id, payload(run_id))
+    assert trial["basis"] == "operator_replay"
+    store.update_trial(database, trial["id"], {"observed": "one"})
+    edited = store.update_trial(
+        database, trial["id"], {"threshold": "5 percent", "next_review": "2027-01-10"}
+    )
+    assert edited["threshold"] == "5 percent"
+    assert edited["next_review"] == "2027-01-10"
+    assert edited["preregistration_frozen"] is False
+
+
+def test_the_amend_route_returns_409_for_a_frozen_edit_and_accepts_an_amendment(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from axiom.config import Settings
+    from axiom.main import create_app
+
+    client = TestClient(create_app(Settings.for_test(tmp_path)))
+    created = client.post(
+        "/api/blueprints",
+        json={"title": "Trial", "mode": "business", "graph": {"nodes": [], "edges": []}},
+    ).json()
+    blueprint_id, baseline = created["blueprint"]["id"], created["branch_id"]
+    client.post(
+        f"/api/branches/{baseline}/fork", json={"child_id": "br_c", "name": "C", "base_rev": 0}
+    )
+    run = client.post(
+        f"/api/blueprints/{blueprint_id}/decision-runs",
+        json={
+            "baseline_branch_id": baseline,
+            "baseline_rev": 0,
+            "candidate_branch_id": "br_c",
+            "candidate_rev": 0,
+            "metric": "throughput",
+            "engine_version": "serial-week/1",
+            "output": {},
+        },
+    ).json()
+    made = client.post(
+        f"/api/blueprints/{blueprint_id}/trials",
+        json={
+            **{k: v for k, v in payload(run["id"]).items() if k != "basis"},
+            "basis": "live_trial",
+            **LIVE_FIELDS,
+        },
+    )
+    assert made.status_code == 201, made.text
+    trial_id = made.json()["id"]
+    frozen = client.patch(f"/api/trials/{trial_id}", json={"next_review": "2027-02-01"})
+    assert frozen.status_code == 409
+    assert frozen.json()["code"] == "preregistration_frozen"
+    assert "next_review" in frozen.json()["message"]
+    amended = client.patch(
+        f"/api/trials/{trial_id}",
+        json={
+            "amendments": [
+                {"field": "next_review", "value": "2027-02-01", "reason": "Holiday closure"}
+            ]
+        },
+    )
+    assert amended.status_code == 200, amended.text
+    assert amended.json()["next_review"] == "2026-12-20"
+    assert amended.json()["effective_preregistration"] == {"next_review": "2027-02-01"}
+
+
+def test_observations_and_amendments_are_physically_append_only(tmp_path):
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    store.update_trial(database, trial["id"], {"observed": "week 1"})
+    store.update_trial(
+        database,
+        trial["id"],
+        {"amendments": [{"field": "period", "value": "Six weeks", "reason": "Slow start"}]},
+    )
+    for statement in (
+        "UPDATE trial_observations SET observed='rewritten'",
+        "DELETE FROM trial_observations",
+        "UPDATE trial_amendments SET new_value='rewritten'",
+        "DELETE FROM trial_amendments",
+    ):
+        with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+            with database.write() as connection:
+                connection.execute(statement)
+    with database.connection() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM trial_observations").fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM trial_amendments").fetchone()[0] == 1
+
+
+def test_deleting_the_notebook_still_removes_its_trial_history(tmp_path):
+    """The append-only guard must not make a notebook undeletable."""
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    store.update_trial(database, trial["id"], {"observed": "week 1"})
+    store.update_trial(
+        database,
+        trial["id"],
+        {"amendments": [{"field": "period", "value": "Six weeks", "reason": "Slow start"}]},
+    )
+    store.delete_blueprint(database, blueprint_id)
+    with database.connection() as connection:
+        for table in ("trials", "trial_observations", "trial_amendments"):
+            assert connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0
+
+
+def test_a_notebook_at_schema_24_gains_amendments_and_keeps_its_trial(tmp_path):
+    """Migration 025 on a file that already holds a trial and an observation."""
+    from axiom import db as db_module
+
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    store.update_trial(database, trial["id"], {"observed": "week 1"})
+    # Step the file back to what schema 24 looked like: no amendments, no guards.
+    with sqlite3.connect(database.path) as connection:
+        for name in (
+            "trial_observations_no_update",
+            "trial_observations_no_delete",
+            "trial_amendments_no_update",
+            "trial_amendments_no_delete",
+        ):
+            connection.execute(f"DROP TRIGGER {name}")
+        connection.execute("DROP TABLE trial_amendments")
+        connection.execute("PRAGMA user_version = 24")
+    db_module.initialize(database.path)
+    with database.connection() as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 25
+        names = {
+            row[0] for row in connection.execute("SELECT name FROM sqlite_master").fetchall()
+        }
+    assert {"trial_amendments", "trial_observations_no_update"} <= names
+    kept = store.list_trials(database, blueprint_id)["items"][0]
+    assert kept["threshold"] == LIVE_FIELDS["threshold"]
+    assert [item["observed"] for item in kept["observations"]] == ["week 1"]

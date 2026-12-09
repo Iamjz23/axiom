@@ -75,18 +75,99 @@ describe("the failure-seeking loop", () => {
     expect(state.stoppingReason).toContain("accepted");
   });
 
-  it("rejects a hard failure by name and keeps the counterexample", () => {
-    const state = runLoop(
-      request({
-        candidates: [{ kind: "preset", presetId: "assist_review" }],
-        hardGates: ["machine_output_checked"],
-      }),
-    );
+  /** The assist preview with its added gate set to a stated state. */
+  function assistWith(base: LoopRequest, state: "pass" | "fail" | "unknown", extraGate?: string) {
+    const preview = previewMechanism(base.nodes, base.edges, "assist_review")!;
+    return {
+      ...preview,
+      previewId: "manual-assist-" + state + (extraGate ?? ""),
+      addNodes: preview.addNodes.map((node) => ({
+        ...node,
+        data: {
+          ...node.data,
+          gates: [
+            ...(node.data.gates ?? []).map((gate) =>
+              gate.id === "machine_output_checked" ? { ...gate, state } : gate,
+            ),
+            ...(extraGate ? [{ id: extraGate, state: "unknown" as const }] : []),
+          ],
+        },
+      })),
+    };
+  }
+
+  it("retires a candidate whose hard gate is KNOWN to fail, keeping the counterexample", () => {
+    const base = request({ hardGates: ["machine_output_checked"] });
+    const state = runLoop({
+      ...base,
+      candidates: [{ kind: "preview", preview: assistWith(base, "fail") }],
+    });
     const proposal = state.proposals[0];
     expect(proposal.status).toBe("rejected");
     expect(proposal.reason).toContain("hard failure");
-    expect(proposal.counterexamples.join(" ")).toContain("machine_output_checked");
+    expect(proposal.hardFailure).toContain("machine_output_checked is fail");
+    expect(proposal.counterexamples).toEqual(["machine_output_checked is fail"]);
+    expect(state.replays).toBe(1);
     expect(state.stoppingReason).toBe("no acceptable redesign");
+  });
+
+  it("blocks, and does not retire, a candidate whose hard gate has no value yet", () => {
+    // AI-2: missing that condition's value produces "blocked pending evidence".
+    const base = request({ hardGates: ["machine_output_checked"] });
+    const state = runLoop({
+      ...base,
+      candidates: [{ kind: "preset", presetId: "assist_review" }],
+    });
+    const proposal = state.proposals[0];
+    expect(proposal.status).toBe("blocked_pending_evidence");
+    expect(proposal.status).not.toBe("rejected");
+    expect(proposal.hardFailure).toBeNull();
+    expect(proposal.blockedOn).toEqual(["machine_output_checked"]);
+    expect(proposal.reason).toContain("blocked pending evidence");
+    expect(state.status).toBe("paused");
+    expect(state.stoppingReason).toBe("unknown decisive evidence: machine_output_checked");
+    expect(state.accepted).toEqual([]);
+    // Nothing was replayed, so nothing was charged.
+    expect(state.replays).toBe(0);
+    expect(state.spentMinutes).toBe(0);
+  });
+
+  it("lets a known failure win over a missing value on another hard gate", () => {
+    const base = request({ hardGates: ["late_check", "machine_output_checked"] });
+    const state = runLoop({
+      ...base,
+      candidates: [{ kind: "preview", preview: assistWith(base, "fail", "late_check") }],
+    });
+    // late_check is unknown, machine_output_checked is a known failure.
+    expect(state.proposals[0].status).toBe("rejected");
+    expect(state.proposals[0].blockedOn).toEqual([]);
+  });
+
+  it("evaluates a blocked candidate once, after its evidence is decided, and charges it once", () => {
+    const base = request({ hardGates: ["machine_output_checked"], requestedUnits: 10 });
+    const blockedRequest = {
+      ...base,
+      candidates: [{ kind: "preview" as const, preview: assistWith(base, "unknown") }],
+    };
+    // Same proposal identity, now decided: the preview id is the proposal id.
+    const decidedPreview = { ...assistWith(base, "pass"), previewId: "manual-assist-unknown" };
+    const decidedRequest = {
+      ...base,
+      candidates: [{ kind: "preview" as const, preview: decidedPreview }],
+    };
+    const paused = runLoop(blockedRequest);
+    expect(paused.proposals[0].status).toBe("blocked_pending_evidence");
+    // Looking again while the evidence is still missing costs nothing.
+    const again = advanceLoop(resumeLoop(paused, paused.budget), blockedRequest);
+    expect(again.status).toBe("paused");
+    expect(again.replays).toBe(0);
+
+    const continued = advanceLoop(resumeLoop(paused, paused.budget), decidedRequest);
+    expect(continued.proposals[0].status).toBe("accepted");
+    expect(continued.proposals[0].blockedOn).toEqual([]);
+    expect(continued.replays).toBe(1);
+    expect(continued.settled).toEqual(["manual-assist-unknown"]);
+    expect(advanceLoop(continued, decidedRequest).status).toBe("done");
   });
 
   it("stops on duplicates without charging a second replay", () => {

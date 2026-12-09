@@ -21,7 +21,13 @@ from typing import Any, Callable
 
 from . import __version__, actions, prompts
 from .config import Settings
-from .llm import FixtureProvider, GeminiProvider, OpenAICompatibleProvider, provider_for
+from .llm import (
+    FixtureProvider,
+    GeminiProvider,
+    OpenAICompatibleProvider,
+    provider_for,
+    unpack_response,
+)
 
 # A small, clearly synthetic packet: one demand, two steps, one constraint, one
 # economics card and one permitted span. Nothing here comes from a real record.
@@ -142,15 +148,17 @@ def run(settings: Settings, action: str = "deconstruct") -> dict[str, Any]:
     _, response_model = actions.MODELS[action]
     started = time.perf_counter()
     try:
-        raw = provider.generate(action, PACKET, prompts.schema_for(action))
+        raw, usage = unpack_response(
+            provider.generate(action, PACKET, prompts.schema_for(action))
+        )
     except Exception as error:  # noqa: BLE001 - the smoke reports the failure
         return {
             "ok": False,
             "configuration": describe(settings),
             "action": action,
             "elapsed_ms": round((time.perf_counter() - started) * 1000, 1),
-            # A truncated call still cost money, so its usage is part of the result.
-            "usage": getattr(provider, "last_usage", None),
+            # A truncated call still cost money; its usage rides on the error.
+            "usage": getattr(error, "usage", None),
             "error": f"{type(error).__name__}: {error}",
         }
     elapsed = round((time.perf_counter() - started) * 1000, 1)
@@ -163,7 +171,6 @@ def run(settings: Settings, action: str = "deconstruct") -> dict[str, Any]:
         valid = False
         detail = {"raw_head": raw[:400], "error": f"{type(error).__name__}: {error}"}
 
-    usage = getattr(provider, "last_usage", None)
     return {
         "ok": valid,
         "configuration": describe(settings),

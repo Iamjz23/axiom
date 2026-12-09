@@ -39,8 +39,31 @@ SEMANTIC_KEYS = (
 )
 
 
+#: Engines a frozen run may name (handbook "Version boundaries", D-10). The value
+#: says whether the pinned local runner can REPLAY that engine. `routed-week/1`
+#: is a real engine but `web/src/replay/entry.ts` only evaluates the serial
+#: comparison, so a routed run is accepted and recorded as `historical_unverified`
+#: with the reason; it is never given a verified label it did not earn.
+SERIAL_ENGINE = "serial-week/1"
+ROUTED_ENGINE = "routed-week/1"
+SUPPORTED_ENGINES: dict[str, bool] = {SERIAL_ENGINE: True, ROUTED_ENGINE: False}
+
+
 class ReplayProblem(Exception):
     """The runner could not be used; the run keeps its recorded inputs."""
+
+
+class ReplayUnavailable(ReplayProblem):
+    """A TEMPORARY runner failure: timeout, crash, unreadable output.
+
+    D-11. The input may be perfectly good, so this is never turned into a
+    recorded status. The route answers 503 `replay_unavailable` and writes
+    nothing; the same request key can be retried once the runner works.
+    """
+
+
+class ReplayUnsupported(ReplayProblem):
+    """The input cannot be replayed by this runner at all (422, not a retry)."""
 
 
 def node_executable() -> str | None:
@@ -76,16 +99,19 @@ def evaluate(
     changes a number comes from the two graphs.
     """
     if not available():
-        raise ReplayProblem("no local replay runner is built")
-    payload = {
-        "baseline": json.loads(baseline_graph),
-        "candidate": json.loads(candidate_graph),
-        "baseline_name": baseline_name,
-        "candidate_name": candidate_name,
-    }
+        raise ReplayUnavailable("no local replay runner is built")
+    try:
+        payload = {
+            "baseline": json.loads(baseline_graph),
+            "candidate": json.loads(candidate_graph),
+            "baseline_name": baseline_name,
+            "candidate_name": candidate_name,
+        }
+    except (TypeError, ValueError) as exc:
+        raise ReplayUnsupported("a stored snapshot is not readable JSON") from exc
     encoded = canonical(payload)
     if len(encoded.encode("utf-8")) > MAX_INPUT_BYTES:
-        raise ReplayProblem("the pair is too large to replay within the bound")
+        raise ReplayUnsupported("the pair is too large to replay within the bound")
     handle = tempfile.NamedTemporaryFile(
         "w", suffix=".json", delete=False, encoding="utf-8"
     )
@@ -103,28 +129,56 @@ def evaluate(
             check=False,
         )
     except subprocess.TimeoutExpired as exc:
-        raise ReplayProblem("the replay timed out") from exc
+        raise ReplayUnavailable("the replay timed out") from exc
+    except OSError as exc:
+        raise ReplayUnavailable(f"the replay runner could not be started ({type(exc).__name__})") from exc
     finally:
         try:
             os.unlink(name)
         except OSError:
             pass
     if result.returncode != 0:
-        detail = (result.stderr or result.stdout or "the replay failed").strip()
-        raise ReplayProblem(detail[:300])
+        detail = (result.stderr or result.stdout or "the replay failed").strip()[:300]
+        # Exit 2 is the runner saying the REQUEST is not acceptable; anything
+        # else is the runner failing on its own.
+        if result.returncode == 2:
+            raise ReplayUnsupported(detail)
+        raise ReplayUnavailable(detail)
     try:
         return json.loads(result.stdout)
     except ValueError as exc:
-        raise ReplayProblem("the replay returned unreadable output") from exc
+        raise ReplayUnavailable("the replay returned unreadable output") from exc
 
 
-def verify(*, baseline_graph: str, candidate_graph: str, output: dict) -> tuple[str, dict]:
+def verify(
+    *,
+    baseline_graph: str,
+    candidate_graph: str,
+    output: dict,
+    engine_version: str = SERIAL_ENGINE,
+) -> tuple[str, dict]:
     """The recorded status and the evidence behind it.
 
     `verified` requires a digest match; `mismatch` keeps the disagreement
-    inspectable; `historical_unverified` means no runner was available, which is
-    a fact about the machine, not a pass.
+    inspectable; `historical_unverified` records a FACT that no replay was
+    possible for this run (no runner is built, or the engine has no replay) and
+    is never a pass.
+
+    A temporary runner failure is deliberately not a status: it raises
+    `ReplayUnavailable` (D-11), which the caller turns into HTTP 503 without
+    writing anything, so a flaky runner cannot leave a run that looks settled.
+    Handbook "delivery boundary" says an unavailable replay saves an unverified
+    draft; the draft is the CLIENT's displayed comparison, which stays on screen
+    and is retried with the same request key. Nothing unverified is written on
+    the server for a failure that may clear in seconds.
     """
+    if not SUPPORTED_ENGINES.get(engine_version, False):
+        return "historical_unverified", {
+            "status": "unavailable",
+            "reason": f"{engine_version} has no local replay; the run is recorded unverified",
+            "runner": RUNNER_VERSION,
+            "engine_version": engine_version,
+        }
     if not available():
         return "historical_unverified", {
             "status": "unavailable",
@@ -133,19 +187,12 @@ def verify(*, baseline_graph: str, candidate_graph: str, output: dict) -> tuple[
         }
     baseline = output.get("baseline") if isinstance(output, dict) else None
     candidate = output.get("candidate") if isinstance(output, dict) else None
-    try:
-        replayed = evaluate(
-            baseline_graph=baseline_graph,
-            candidate_graph=candidate_graph,
-            baseline_name=(baseline or {}).get("name") if isinstance(baseline, dict) else None,
-            candidate_name=(candidate or {}).get("name") if isinstance(candidate, dict) else None,
-        )
-    except ReplayProblem as problem:
-        return "historical_unverified", {
-            "status": "unavailable",
-            "reason": str(problem),
-            "runner": RUNNER_VERSION,
-        }
+    replayed = evaluate(
+        baseline_graph=baseline_graph,
+        candidate_graph=candidate_graph,
+        baseline_name=(baseline or {}).get("name") if isinstance(baseline, dict) else None,
+        candidate_name=(candidate or {}).get("name") if isinstance(candidate, dict) else None,
+    )
     submitted_digest = digest(semantic_output(output))
     replay_digest = digest(replayed)
     status = "verified" if submitted_digest == replay_digest else "mismatch"

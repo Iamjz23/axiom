@@ -527,6 +527,28 @@ class TrialProvenance(StrictModel):
     kind: Literal["source", "log", "import", "manual"] = "manual"
 
 
+class TrialAmendmentIn(StrictModel):
+    """A dated correction to a frozen preregistered field (D-43)."""
+
+    field: Literal[
+        "threshold",
+        "baseline",
+        "comparison_method",
+        "schedule",
+        "data_custodian",
+        "shifted_burden",
+        "next_review",
+        "approver",
+        "stopper",
+        "period",
+        "exception_handling",
+        "rollback",
+    ]
+    value: str = Field(min_length=1, max_length=1000)
+    reason: str = Field(min_length=1, max_length=500)
+    amended_by: str | None = Field(default=None, max_length=120)
+
+
 class TrialPatch(StrictModel):
     observed: str | None = Field(default=None, max_length=2000)
     operator_verdict: Literal["pending", "retain", "revise", "retire"] | None = None
@@ -541,6 +563,8 @@ class TrialPatch(StrictModel):
     reviewer: str | None = Field(default=None, max_length=120)
     review_note: str | None = Field(default=None, max_length=1000)
     supersedes: str | None = Field(default=None, max_length=64)
+    # A live trial's preregistration is frozen; a correction is appended here.
+    amendments: list[TrialAmendmentIn] | None = Field(default=None, max_length=12)
 
 
 class ProtocolSessionIn(StrictModel):

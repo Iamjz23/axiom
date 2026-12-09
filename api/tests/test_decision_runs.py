@@ -219,7 +219,7 @@ def test_the_policy_version_names_the_fingerprint_algorithm():
     change to the inputs must be a new version, and this pins the current one."""
     from axiom import store
 
-    assert store.POLICY_VERSION == "axiom-run-policy/2"
+    assert store.POLICY_VERSION == "axiom-run-policy/3"
     database, blueprint_id, baseline_id, child_id = make_db(Path(tempfile.mkdtemp()))
     frozen = store.create_decision_run(
         database,

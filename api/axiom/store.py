@@ -15,7 +15,12 @@ from pathlib import Path
 from uuid import uuid4
 
 from .db import Database
-from .trial_controls import CONTROLS, LIVE_TRIAL_CONTROLS, PREREGISTRATION_FIELDS
+from .trial_controls import (
+    CONTROLS,
+    FROZEN_AFTER_START,
+    LIVE_TRIAL_CONTROLS,
+    PREREGISTRATION_FIELDS,
+)
 from . import replay
 from .errors import ApiProblem
 from .graph import GraphIn, dump_graph, load_graph
@@ -672,18 +677,39 @@ def list_drill_attempts(db: Database, branch_id: str) -> dict:
     return {"items": [_drill(row) for row in rows]}
 
 
-POLICY_VERSION = "axiom-run-policy/2"
+#: Canonicalization policy of the run fingerprint. A run records the policy it was
+#: fingerprinted under, and `_canonical_graph` keeps every earlier policy's
+#: algorithm, so a stored run's digest can still be recomputed from its own
+#: snapshots (`recompute_run_fingerprint`). Changing the algorithm means a new
+#: policy id, never an edit in place.
+#:   /2  positions removed, object keys sorted
+#:   /3  /2 plus nodes and edges ordered by id (D-12): the collections are sets,
+#:       so re-ordering them is not a different decision. Lists INSIDE a card
+#:       (gates, candidates, exception register, offer options, scenarios, case
+#:       sets) are sequences with meaning and are left in recorded order.
+POLICY_VERSION = "axiom-run-policy/3"
+FINGERPRINT_POLICIES = ("axiom-run-policy/2", "axiom-run-policy/3")
 
 
-def _canonical_graph(graph_json: str) -> str:
-    """The semantic input: card positions move without changing the decision."""
+def _canonical_graph(graph_json: str, policy: str = POLICY_VERSION) -> str:
+    """The semantic input: card positions and set order do not change the decision."""
     try:
         graph = json.loads(graph_json)
     except (TypeError, ValueError):
         return graph_json
+    if not isinstance(graph, dict):
+        return graph_json
     for node in graph.get("nodes", []) or []:
         if isinstance(node, dict):
             node.pop("position", None)
+    if policy != "axiom-run-policy/2":
+
+        def by_id(item) -> str:
+            return str(item.get("id", "")) if isinstance(item, dict) else ""
+
+        for key in ("nodes", "edges"):
+            if isinstance(graph.get(key), list):
+                graph[key] = sorted(graph[key], key=by_id)
     return json.dumps(graph, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
 
 
@@ -698,6 +724,7 @@ def _run_fingerprint(
     contract: dict | None = None,
     evidence_manifest: list | None = None,
     case_set: list | None = None,
+    policy: str = POLICY_VERSION,
 ) -> str:
     """A deterministic digest of exactly what was compared.
 
@@ -720,18 +747,138 @@ def _run_fingerprint(
         return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
     parts = [
-        POLICY_VERSION,
+        policy,
         engine_version,
         metric or "",
         baseline_branch_id,
-        _canonical_graph(baseline_graph),
+        _canonical_graph(baseline_graph, policy),
         candidate_branch_id,
-        _canonical_graph(candidate_graph),
+        _canonical_graph(candidate_graph, policy),
         canon(contract) if contract is not None else "",
         canon(evidence_manifest) if evidence_manifest is not None else "",
         canon(case_set) if case_set is not None else "",
     ]
     return hashlib.sha256("\x1e".join(parts).encode("utf-8")).hexdigest()
+
+
+SUPPORTED_CURRENCIES = ("CAD", "USD")
+MAX_RUN_UNITS = 10_000
+#: Keys in a contract or output that name a policy; an id this build does not
+#: know cannot be replayed under, so it is refused instead of recorded.
+POLICY_KEYS = ("policy_id", "policy_version", "projection_policy")
+
+
+def _unsupported(code: str, field: str, message: str) -> ApiProblem:
+    return ApiProblem(422, code, message, {"field": field})
+
+
+def validate_run_request(
+    engine_version: str,
+    *,
+    contract: dict | None = None,
+    output: dict | None = None,
+    case_set: list | None = None,
+) -> None:
+    """Refuse what the pinned runner cannot honestly stand behind (D-10).
+
+    Handbook freeze exchange: "Reject unknown units and unsupported execution
+    policy." Each refusal is a 422 whose message and `details.field` name the
+    offending field, so a client can point at it. The caller never supplies a
+    verification label; this only decides what may be recorded at all.
+    """
+    if engine_version not in replay.SUPPORTED_ENGINES:
+        raise _unsupported(
+            "unsupported_engine",
+            "engine_version",
+            f"engine_version {engine_version!r} is not supported; use one of "
+            + ", ".join(sorted(replay.SUPPORTED_ENGINES))
+            + ".",
+        )
+    for scope, body in (("contract", contract), ("output", output)):
+        if not isinstance(body, dict):
+            continue
+        if "currency" in body and body["currency"] not in SUPPORTED_CURRENCIES:
+            raise _unsupported(
+                "unsupported_currency",
+                f"{scope}.currency",
+                f"{scope}.currency {body['currency']!r} is not supported; use "
+                + " or ".join(SUPPORTED_CURRENCIES)
+                + ".",
+            )
+        if "requested_units" in body and not _valid_units(body["requested_units"]):
+            raise _unsupported(
+                "unsupported_units",
+                f"{scope}.requested_units",
+                f"{scope}.requested_units must be a whole number from 0 to {MAX_RUN_UNITS}.",
+            )
+        for key in POLICY_KEYS:
+            if key in body and body[key] != POLICY_VERSION:
+                raise _unsupported(
+                    "unsupported_policy",
+                    f"{scope}.{key}",
+                    f"{scope}.{key} {body[key]!r} is not a policy this build can run; "
+                    f"use {POLICY_VERSION}.",
+                )
+    for position, value in enumerate(case_set or []):
+        if not _valid_units(value):
+            raise _unsupported(
+                "unsupported_units",
+                f"case_set[{position}]",
+                f"case_set[{position}] must be a whole number from 0 to {MAX_RUN_UNITS}.",
+            )
+
+
+def _valid_units(value) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_RUN_UNITS
+
+
+def recompute_run_fingerprint(row) -> str | None:
+    """Re-derive a stored run's fingerprint from its own snapshots and policy.
+
+    None when the run predates snapshots or names a policy this build does not
+    know, so a caller can say "cannot be checked" instead of "differs".
+    """
+    policy = row["policy_version"]
+    if (
+        policy not in FINGERPRINT_POLICIES
+        or not row["baseline_snapshot_json"]
+        or not row["candidate_snapshot_json"]
+    ):
+        return None
+    return _run_fingerprint(
+        row["engine_version"],
+        row["baseline_branch_id"],
+        row["baseline_snapshot_json"],
+        row["candidate_branch_id"],
+        row["candidate_snapshot_json"],
+        metric=row["metric"],
+        contract=_json_or_none(row["contract_json"]),
+        evidence_manifest=_json_or_none(row["evidence_manifest_json"]),
+        case_set=_json_or_none(row["case_set_json"]),
+        policy=policy,
+    )
+
+
+def _retry_fingerprint_ok(row, expected: str | None) -> bool:
+    """A retry may carry the fingerprint of the run's own policy or the current one.
+
+    A client that previewed before a policy change and retries after it holds the
+    old digest; one that previews again holds the new digest of the same stored
+    inputs. Both name the run that exists.
+    """
+    if not expected or row["input_fingerprint"] == expected:
+        return True
+    return expected == _run_fingerprint(
+        row["engine_version"],
+        row["baseline_branch_id"],
+        row["baseline_snapshot_json"] or "{}",
+        row["candidate_branch_id"],
+        row["candidate_snapshot_json"] or "{}",
+        metric=row["metric"],
+        contract=_json_or_none(row["contract_json"]),
+        evidence_manifest=_json_or_none(row["evidence_manifest_json"]),
+        case_set=_json_or_none(row["case_set_json"]),
+    )
 
 
 def _revisions_for(
@@ -828,6 +975,7 @@ def preview_decision_run(
     fingerprint back; the freeze recomputes it, so a tab that displayed an older
     revision cannot record output against a newer baseline.
     """
+    validate_run_request(engine_version, contract=contract, case_set=case_set)
     with db.connection() as connection:
         blueprint = connection.execute(
             "SELECT id FROM blueprints WHERE id=?", (blueprint_id,)
@@ -870,6 +1018,40 @@ def preview_decision_run(
     }
 
 
+def _verify_or_refuse(
+    baseline_graph: str, candidate_graph: str, output: dict, engine_version: str
+) -> tuple[str, dict]:
+    """Verify, mapping runner failure to the right HTTP problem (D-11).
+
+    404 missing resource and 409 revision conflict are raised by the callers;
+    here: unsupported input is 422, a temporary runner failure is 503
+    `replay_unavailable` and persists nothing. The same request key can be
+    retried; no unverified row exists to be mistaken for the answer.
+    """
+    try:
+        return replay.verify(
+            baseline_graph=baseline_graph,
+            candidate_graph=candidate_graph,
+            output=output,
+            engine_version=engine_version,
+        )
+    except replay.ReplayUnsupported as problem:
+        raise ApiProblem(
+            422,
+            "replay_unsupported_format",
+            f"This comparison cannot be replayed: {problem}",
+        ) from problem
+    except replay.ReplayProblem as problem:
+        raise ApiProblem(
+            503,
+            "replay_unavailable",
+            "The local replay runner is unavailable right now, so nothing was saved as "
+            f"verified ({problem}). Retry the same request in a moment; the request key "
+            "makes the retry safe.",
+            {"retryable": True, "reason": str(problem)[:300]},
+        ) from problem
+
+
 def create_decision_run(
     db: Database,
     blueprint_id: str,
@@ -892,6 +1074,9 @@ def create_decision_run(
     The stored graphs are copied into the run in the same transaction, so a
     later save cannot rewrite what this run published.
     """
+    validate_run_request(
+        engine_version, contract=contract, output=output, case_set=case_set
+    )
     # 0. A retry is answered before anything else. Handbook §2: "A timeout after
     #    commit must return the original record on retry with the same request
     #    key." A later save must not turn the retry into a revision conflict;
@@ -903,10 +1088,7 @@ def create_decision_run(
                 (blueprint_id, request_key),
             ).fetchone()
         if existing is not None:
-            if (
-                expected_input_fingerprint
-                and existing["input_fingerprint"] != expected_input_fingerprint
-            ):
+            if not _retry_fingerprint_ok(existing, expected_input_fingerprint):
                 raise ApiProblem(
                     409,
                     "idempotency_conflict",
@@ -969,10 +1151,8 @@ def create_decision_run(
         )
     # The label is computed here, never accepted from the caller. A missing
     # runner is recorded as unavailable; a disagreement is kept as mismatch.
-    verification_status, verification = replay.verify(
-        baseline_graph=baseline_graph,
-        candidate_graph=candidate_graph,
-        output=output,
+    verification_status, verification = _verify_or_refuse(
+        baseline_graph, candidate_graph, output, engine_version
     )
 
     # 2. Short write transaction: retry lookup, a fresh revision check against
@@ -991,10 +1171,7 @@ def create_decision_run(
                 (blueprint_id, request_key),
             ).fetchone()
             if existing is not None:
-                if (
-                    expected_input_fingerprint
-                    and existing["input_fingerprint"] != expected_input_fingerprint
-                ):
+                if not _retry_fingerprint_ok(existing, expected_input_fingerprint):
                     raise ApiProblem(
                         409,
                         "idempotency_conflict",
@@ -1092,11 +1269,23 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
                 "This historical run did not store both snapshots, so it cannot be replayed.",
             )
         output = json.loads(row["output_json"])
-    status, verification = replay.verify(
-        baseline_graph=row["baseline_snapshot_json"],
-        candidate_graph=row["candidate_snapshot_json"],
-        output=output,
+    # A temporary runner failure refuses with 503 BEFORE the write below, so a
+    # verified run is never downgraded because the runner happened to time out.
+    status, verification = _verify_or_refuse(
+        row["baseline_snapshot_json"],
+        row["candidate_snapshot_json"],
+        output,
+        row["engine_version"],
     )
+    # Whether the digest recorded at freeze time still follows from the stored
+    # snapshots under the policy the run recorded (None: cannot be checked).
+    recomputed = recompute_run_fingerprint(row)
+    verification = {
+        **verification,
+        "input_fingerprint_matches": (
+            None if recomputed is None else recomputed == row["input_fingerprint"]
+        ),
+    }
     with db.write() as connection:
         changed = connection.execute(
             "UPDATE decision_runs SET verification_status=?, verification_json=? WHERE id=?",
@@ -1144,7 +1333,13 @@ def list_decision_runs(db: Database, blueprint_id: str) -> dict:
     return {"items": [_run(row) for row in rows]}
 
 
-def _trial(row, observations: list[dict] | None = None) -> dict:
+def _trial(
+    row, observations: list[dict] | None = None, amendments: list[dict] | None = None
+) -> dict:
+    amendments = amendments or []
+    # The row keeps what was preregistered; the effective value is the latest
+    # appended amendment for each field, so the original is never overwritten.
+    effective = {item["field"]: item["new_value"] for item in amendments}
     return {
         "id": row["id"],
         "blueprint_id": row["blueprint_id"],
@@ -1184,7 +1379,30 @@ def _trial(row, observations: list[dict] | None = None) -> dict:
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "observations": observations or [],
+        "amendments": amendments,
+        "effective_preregistration": effective,
+        "preregistration_frozen": row["basis"] == "live_trial",
     }
+
+
+def trial_amendments(db: Database, trial_id: str) -> list[dict]:
+    with db.connection() as connection:
+        rows = connection.execute(
+            "SELECT * FROM trial_amendments WHERE trial_id=? ORDER BY amended_at, rowid",
+            (trial_id,),
+        ).fetchall()
+    return [
+        {
+            "id": row["id"],
+            "field": row["field"],
+            "previous_value": row["previous_value"],
+            "new_value": row["new_value"],
+            "reason": row["reason"],
+            "amended_by": row["amended_by"],
+            "amended_at": row["amended_at"],
+        }
+        for row in rows
+    ]
 
 
 TRIAL_FIELDS = (
@@ -1350,12 +1568,40 @@ def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
 
 
 def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
-    """Amend a trial: an observation, a verdict, a review date. Never a rewrite.
+    """Amend a trial: an observation, a verdict, a dated amendment. Never a rewrite.
 
     M6.2: an observation may carry typed measurements, their denominator,
     provenance and a status (failure, inconclusive, stopped, corrected, verified,
     disputed). A correction links to the entry it supersedes; the original stays.
+
+    M6.1 / D-43: a LIVE trial's preregistration and controls
+    (`FROZEN_AFTER_START`) are frozen from the moment it exists, because
+    `create_trial` refuses to create one without them: there is no pre-start
+    state to correct in. Trying to patch one returns 409 naming the fields. A
+    genuine correction is an `amendments` entry: appended with its reason, the
+    previous value and a date, while the preregistered value stays on the row.
+    A rehearsal (synthetic example or operator replay) may still be edited freely.
     """
+    amendments = payload.get("amendments") or []
+    touched = [key for key in FROZEN_AFTER_START if key in payload]
+    for entry in amendments:
+        if entry.get("field") not in FROZEN_AFTER_START:
+            raise ApiProblem(
+                422,
+                "invalid_amendment",
+                f"Only a preregistered field can be amended, not {entry.get('field')!r}.",
+            )
+        if not str(entry.get("reason") or "").strip():
+            raise ApiProblem(
+                422, "invalid_amendment", "An amendment must say why the field is changing."
+            )
+        if not str(entry.get("value") or "").strip():
+            raise ApiProblem(
+                422,
+                "invalid_amendment",
+                f"An amendment to {entry['field']} needs a new value; a preregistered field "
+                "cannot be blanked.",
+            )
     fields: list[str] = []
     values: list[object] = []
     if "observed" in payload:
@@ -1364,22 +1610,6 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
     if "operator_verdict" in payload:
         fields.append("operator_verdict=?")
         values.append(payload["operator_verdict"])
-    if "next_review" in payload:
-        fields.append("next_review=?")
-        values.append(payload["next_review"])
-    # M6.1: preregistration may be corrected before the trial starts; each
-    # correction is still appended to the observation history below.
-    for key in (
-        "threshold",
-        "baseline",
-        "comparison_method",
-        "schedule",
-        "data_custodian",
-        "shifted_burden",
-    ):
-        if key in payload:
-            fields.append(f"{key}=?")
-            values.append(payload[key])
     observation_keys = {
         "status",
         "measurements",
@@ -1389,7 +1619,7 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
         "review_note",
         "supersedes",
     }
-    if not fields and not (observation_keys & payload.keys()):
+    if not fields and not touched and not amendments and not (observation_keys & payload.keys()):
         raise ApiProblem(422, "invalid_trial", "Nothing to amend.")
     status = payload.get("status") or ("corrected" if payload.get("supersedes") else "pending")
     if status in {"verified", "disputed"}:
@@ -1403,43 +1633,83 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
         row = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
         if row is None:
             raise ApiProblem(404, "not_found", "That trial does not exist.")
+        if touched and row["basis"] == "live_trial":
+            raise ApiProblem(
+                409,
+                "preregistration_frozen",
+                "A live trial's preregistration is frozen: "
+                + ", ".join(touched)
+                + " cannot be edited in place. Append an amendment with its reason; the "
+                "original value stays on the record.",
+                {"fields": touched},
+            )
+        for key in touched:
+            fields.append(f"{key}=?")
+            values.append(payload[key])
         if fields:
             connection.execute(
                 f"UPDATE trials SET {', '.join(fields)}, updated_at=? WHERE id=?",
                 (*values, _now(), trial_id),
             )
-        # Every amendment is also a dated record: a correction never erases the
-        # observation it replaced.
-        verdict = payload.get("operator_verdict", row["operator_verdict"])
-        version = connection.execute(
-            "SELECT COALESCE(MAX(version),0)+1 FROM trial_observations WHERE trial_id=?",
-            (trial_id,),
-        ).fetchone()[0]
-        connection.execute(
-            """INSERT INTO trial_observations(
-                 id,trial_id,observed,operator_verdict,status,measurements_json,
-                 provenance_json,recorded_by,reviewer,reviewed_at,review_note,
-                 supersedes,version,recorded_at)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
-            (
-                _new("obs"),
-                trial_id,
-                payload.get("observed", row["observed"]),
-                verdict,
-                status,
-                _encoded(payload.get("measurements") or []),
-                _encoded(payload.get("provenance") or []),
-                payload.get("recorded_by"),
-                payload.get("reviewer"),
-                _now() if payload.get("reviewer") else None,
-                payload.get("review_note"),
-                payload.get("supersedes"),
-                version,
-                _now(),
-            ),
-        )
+        for entry in amendments:
+            field = entry["field"]
+            latest = connection.execute(
+                "SELECT new_value FROM trial_amendments WHERE trial_id=? AND field=? "
+                "ORDER BY rowid DESC LIMIT 1",
+                (trial_id, field),
+            ).fetchone()
+            connection.execute(
+                """INSERT INTO trial_amendments(id,trial_id,field,previous_value,new_value,
+                                                reason,amended_by,amended_at)
+                   VALUES(?,?,?,?,?,?,?,?)""",
+                (
+                    _new("amd"),
+                    trial_id,
+                    field,
+                    latest["new_value"] if latest is not None else row[field],
+                    str(entry["value"]).strip(),
+                    str(entry["reason"]).strip(),
+                    entry.get("amended_by"),
+                    _now(),
+                ),
+            )
+        if amendments:
+            connection.execute(
+                "UPDATE trials SET updated_at=? WHERE id=?", (_now(), trial_id)
+            )
+        # An amendment has its own dated table; any other change is also a dated
+        # observation record, so a correction never erases what it replaced.
+        if set(payload) - {"amendments"}:
+            verdict = payload.get("operator_verdict", row["operator_verdict"])
+            version = connection.execute(
+                "SELECT COALESCE(MAX(version),0)+1 FROM trial_observations WHERE trial_id=?",
+                (trial_id,),
+            ).fetchone()[0]
+            connection.execute(
+                """INSERT INTO trial_observations(
+                     id,trial_id,observed,operator_verdict,status,measurements_json,
+                     provenance_json,recorded_by,reviewer,reviewed_at,review_note,
+                     supersedes,version,recorded_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    _new("obs"),
+                    trial_id,
+                    payload.get("observed", row["observed"]),
+                    verdict,
+                    status,
+                    _encoded(payload.get("measurements") or []),
+                    _encoded(payload.get("provenance") or []),
+                    payload.get("recorded_by"),
+                    payload.get("reviewer"),
+                    _now() if payload.get("reviewer") else None,
+                    payload.get("review_note"),
+                    payload.get("supersedes"),
+                    version,
+                    _now(),
+                ),
+            )
         updated = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
-    return _trial(updated, trial_observations(db, trial_id))
+    return _trial(updated, trial_observations(db, trial_id), trial_amendments(db, trial_id))
 
 
 def revise_observation_evidence(
@@ -1509,7 +1779,7 @@ def revise_observation_evidence(
             ),
         )
         trial = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
-    return _trial(trial, trial_observations(db, trial_id))
+    return _trial(trial, trial_observations(db, trial_id), trial_amendments(db, trial_id))
 
 
 def review_observation(
@@ -1590,7 +1860,7 @@ def review_observation(
         trial = connection.execute(
             "SELECT * FROM trials WHERE id=?", (trial_id,)
         ).fetchone()
-    return _trial(trial, trial_observations(db, trial_id))
+    return _trial(trial, trial_observations(db, trial_id), trial_amendments(db, trial_id))
 
 
 def list_trials(db: Database, blueprint_id: str) -> dict:
@@ -1599,7 +1869,10 @@ def list_trials(db: Database, blueprint_id: str) -> dict:
             "SELECT * FROM trials WHERE blueprint_id=? ORDER BY rowid DESC", (blueprint_id,)
         ).fetchall()
     return {
-        "items": [_trial(row, trial_observations(db, row["id"])) for row in rows]
+        "items": [
+            _trial(row, trial_observations(db, row["id"]), trial_amendments(db, row["id"]))
+            for row in rows
+        ]
     }
 
 
