@@ -75,8 +75,16 @@ held and deferred cases with its binding pool and memo, and the split gesture
 makes the selected step the standard arm so work is charged once. The full AP
 comparison (routed twin, side-by-side map, three seeded cases) remains.
 
+**M3.4 is delivered** (`96f7715`): the AP routed pack ships as the seeded
+comparison (ten exceptions, 3-minute old route, 19-minute reviewer, undecided
+release gate, the AP register), `validatePack` admits schema 2 through
+`projectRouted`, the old route is compared on the same cohort, and the
+disposition memo names `routed-week/1` and the holding gate. Named limits: the
+map is a schematic, not the two boards; the old route is limited to the binding
+pool.
+
 Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
-diagnostics; F09 with M7; the rest of M3.4.
+diagnostics; F09 with M7; M4.
 
 ## 7 December round — against the 6 December handbook
 
