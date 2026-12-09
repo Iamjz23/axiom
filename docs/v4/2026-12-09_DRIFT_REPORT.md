@@ -113,6 +113,27 @@ receipt contract tests).
 - The public UCI/BPI corpora are not present; the import fixtures are synthetic
   and labelled so.
 
+## Review round (independent, 2026-12-09)
+
+Three fresh-context reviewers read the M0/M1 change set. Findings and disposition:
+
+- **Standards (5 hard).** The replay subprocess ran inside the write transaction
+  (concurrent saves could hit the 5 s busy timeout); a retry key did not compare
+  the branch pair or output; the client minted a new key per attempt; the
+  generated replay bundle was tracked while excluded from the digest; dependency
+  cycles were not blocked. All five are fixed with regressions and mutants; the
+  bundle is untracked and rebuilt by the gate.
+- **Spec.** The retry lookup had moved after the revision check, so a retry after
+  a later save became a revision conflict; the step now runs first and is pinned
+  by a mutant. The evidence manifest now carries source version and span, and
+  the fingerprint test shows a re-version changes the identity. The Markdown
+  download path is now asserted to withhold the same facts as print. The
+  progress page no longer claims full M1 closure.
+- **Verifier (REJECT).** The rejection rested on the evidence page implying
+  completion while this report lists partials, and on the tree moving during
+  verification. The evidence page now opens with a status statement and names
+  every partial; the final tree is gated once and the receipt committed.
+
 ## What this means for the M1 exit
 
 The engineering claims above are testable and the named oracles pass. Four

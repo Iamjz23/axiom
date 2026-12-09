@@ -40,8 +40,10 @@ field, counts attempted references before binding, judges each action by its own
 criteria, validates fallbacks with the same reference rules, and reports origin,
 fallback and charge state as separate denominators.
 
-M1 is complete at the item level. M0.3's remaining reproducers land with their
-repairs (F04 with M3, F07 with M2, F09 with M7).
+The M1 items are delivered, but M1 is **not claimed fully closed**: the evidence
+page and the drift report name the partials (F07/F09 reproducers with M2/M7, the
+three-read authorization seam, the historical-run display, per-stage diagnostic
+counts). M0.3's remaining reproducers land with their repairs.
 
 ## 7 December round — against the 6 December handbook
 

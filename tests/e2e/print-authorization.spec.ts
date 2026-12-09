@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { openSeed } from "./open";
 
@@ -59,4 +60,15 @@ test("the workspace never prints itself, and a private source withholds the numb
   await expect.poll(() => page.evaluate(() => (window as unknown as { __printed: number }).__printed)).toBe(2);
   await expect(page.locator("#print-sheet")).toContainText("withheld");
   await expect(page.locator("#print-sheet")).not.toContainText("CAD 72");
+
+  // The download is the other outward channel and must withhold the same facts.
+  await page.locator("#open-export").click();
+  await page.locator("#doc-pilot").click();
+  const downloadPromise = page.waitForEvent("download");
+  await page.locator("#download-markdown").click();
+  const download = await downloadPromise;
+  const text = await readFile((await download.path()) ?? "", "utf8");
+  expect(text).toContain("withheld");
+  expect(text).not.toContain("CAD 72");
+  expect(text).not.toContain("Synthetic record: the reviewer held nine of ten invoices.");
 });

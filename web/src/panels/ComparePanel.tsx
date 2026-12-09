@@ -27,6 +27,7 @@ function newRequestKey(): string {
  */
 export function ComparePanel({ onClose }: { onClose: () => void }) {
   const branches = useBlueprint((state) => state.branches);
+  const sources = useBlueprint((state) => state.sources);
   const nodes = useBlueprint((state) => state.nodes);
   const edges = useBlueprint((state) => state.edges);
   const requestedUnits = useBlueprint((state) => state.requestedUnits);
@@ -188,13 +189,24 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         comparable: comparison.comparable,
         reasons: comparison.reasons,
       };
+      // The manifest is part of the fingerprint, so it names the source VERSION
+      // and the bound span, not only the evidence card: a source re-version
+      // changes what the comparison was evaluated against.
       const evidenceManifest = nodes
         .filter((node) => node.data.family === "evidence")
-        .map((node) => ({
-          id: node.id,
-          review: node.data.review ?? "assumed",
-          claim_id: node.data.claimId ?? null,
-        }));
+        .map((node) => {
+          const source = sources.find((entry) => entry.id === node.data.sourceId);
+          return {
+            id: node.id,
+            review: node.data.review ?? "assumed",
+            claim_id: node.data.claimId ?? null,
+            source_id: node.data.sourceId ?? null,
+            source_version: source?.version ?? null,
+            source_sha256: source?.sha256 ?? null,
+            start: node.data.sourceStart ?? null,
+            end: node.data.sourceEnd ?? null,
+          };
+        });
 
       // 1. Resolve the exact pair the server will freeze. A preview rejects a
       //    branch that moved since this panel loaded.

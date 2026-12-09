@@ -874,6 +874,46 @@ def create_decision_run(
     The stored graphs are copied into the run in the same transaction, so a
     later save cannot rewrite what this run published.
     """
+    # 0. A retry is answered before anything else. Handbook §2: "A timeout after
+    #    commit must return the original record on retry with the same request
+    #    key." A later save must not turn the retry into a revision conflict;
+    #    only a different body under the same key is a conflict.
+    if request_key:
+        with db.connection() as connection:
+            existing = connection.execute(
+                "SELECT * FROM decision_runs WHERE blueprint_id=? AND request_key=?",
+                (blueprint_id, request_key),
+            ).fetchone()
+        if existing is not None:
+            if (
+                expected_input_fingerprint
+                and existing["input_fingerprint"] != expected_input_fingerprint
+            ):
+                raise ApiProblem(
+                    409,
+                    "idempotency_conflict",
+                    "That request key already froze a different comparison. Use a new key.",
+                )
+            if not _same_request(
+                existing,
+                engine_version,
+                metric,
+                contract,
+                evidence_manifest,
+                case_set,
+                baseline_branch_id=baseline_branch_id,
+                baseline_rev=baseline_rev,
+                candidate_branch_id=candidate_branch_id,
+                candidate_rev=candidate_rev,
+                output=output,
+            ):
+                raise ApiProblem(
+                    409,
+                    "idempotency_conflict",
+                    "That request key already froze a different request. Use a new key.",
+                )
+            return _run(existing)
+
     # 1. Resolve the pair and verify OUTSIDE any write transaction. The replay
     #    spawns a local process (up to 20 s); holding BEGIN IMMEDIATE across it
     #    made every concurrent save wait past the 5 s busy timeout and fail.

@@ -175,6 +175,14 @@ export const CASES = [
     test: "WEB tests/unit/evaluateCandidate.test.ts",
   },
   {
+    id: "M1.3-retry-after-save",
+    why: "a retry must be answered before the revision check, even after a later save",
+    file: "api/axiom/store.py",
+    find: "    if request_key:",
+    replace: "    if False:",
+    test: "PY api/tests/test_decision_runs.py",
+  },
+  {
     id: "M1.3-idempotency-output",
     why: "a retry key must not return a run whose recorded output differs from the request",
     file: "api/axiom/store.py",
@@ -301,6 +309,7 @@ export const INTENDED_FAILURE = {
   "M1.2-id-only-pool": "writes an id-only pool: 11 minutes serves none, 12 serves one",
   "M1.1-named-pool-integrity": "reads a named pool on both sides and never substitutes another",
   "M1.1-absent-gate": "refuses Ready when a mandatory condition is absent rather than failed",
+  "M1.3-retry-after-save": "test_a_retry_after_a_later_save_returns_the_recorded_run",
   "M1.3-idempotency-output": "test_a_retry_with_a_different_output_is_a_conflict",
   "M1.4-dependency-cycle": "test_a_dependency_cycle_is_blocked_even_when_every_link_is_shareable",
   "M1.5-condition-key": "test_the_real_camel_case_condition_is_measured",

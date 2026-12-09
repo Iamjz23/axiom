@@ -560,3 +560,73 @@ def test_the_freeze_does_not_hold_the_write_lock_across_the_replay(tmp_path, mon
     )
     assert run["verification_status"] == "verified"
     assert store.get_branch(database, other_branch)["rev"] == 1
+
+def test_a_retry_after_a_later_save_returns_the_recorded_run(tmp_path, monkeypatch):
+    """Handbook §2: a timeout after commit returns the original record on retry.
+
+    The retry still names the revisions it displayed; those are no longer the
+    stored ones, but the request is the same request and its run exists.
+    """
+    monkeypatch.setattr(store.replay, "available", lambda: False)
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    arguments = dict(
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        output={"rows": []},
+        case_set=[6],
+        request_key="retry-after-save-1",
+    )
+    first = store.create_decision_run(database, blueprint_id, **arguments)
+    store.save_branch(
+        database,
+        baseline_id,
+        0,
+        GraphIn(
+            nodes=[
+                {
+                    "id": "later",
+                    "type": "card",
+                    "position": {"x": 0, "y": 0},
+                    "data": {"family": "process", "title": "Later edit", "activeSeconds": 60},
+                }
+            ],
+            edges=[],
+        ),
+    )
+    retried = store.create_decision_run(database, blueprint_id, **arguments)
+    assert retried["id"] == first["id"]
+    assert len(store.list_decision_runs(database, blueprint_id)["items"]) == 1
+
+def test_a_source_version_changes_the_evidence_fingerprint(tmp_path):
+    """M1.3: which source versions enter the calculation is a frozen input."""
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    common = dict(
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        case_set=[6],
+    )
+    version_one = store.preview_decision_run(
+        database,
+        blueprint_id,
+        evidence_manifest=[
+            {"id": "e1", "source_id": "src-1", "source_version": 1, "source_sha256": "a" * 64}
+        ],
+        **common,
+    )
+    version_two = store.preview_decision_run(
+        database,
+        blueprint_id,
+        evidence_manifest=[
+            {"id": "e1", "source_id": "src-1", "source_version": 2, "source_sha256": "a" * 64}
+        ],
+        **common,
+    )
+    assert version_one["input_fingerprint"] != version_two["input_fingerprint"]

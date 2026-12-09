@@ -1,0 +1,137 @@
+{
+  "receipt_version": 2,
+  "generated_at": "2026-12-09T07:22:49.184Z",
+  "command": "bash infra/ci/verify.sh",
+  "result": "CI OK",
+  "reasons": [],
+  "gate": {
+    "exit_code": 0,
+    "log": "docs/v4/gate-latest.log"
+  },
+  "elapsed_seconds": 194,
+  "versions": {
+    "release": "4.0.0",
+    "manifests": {
+      "package.json": "4.0.0",
+      "web/package.json": "4.0.0",
+      "api/pyproject.toml": "4.0.0"
+    },
+    "schema": 14,
+    "engine": "serial-week/1",
+    "consistent": true,
+    "reasons": []
+  },
+  "code": {
+    "branch": "v3",
+    "commit": "f111a5d71dd051d38668d0da085f8d7a2a5d263e",
+    "dirty": false,
+    "changed_files": 0,
+    "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
+    "self_excluded": [
+      "docs/v4/gate-receipt.json"
+    ]
+  },
+  "credentials": {
+    "present": {
+      "AXIOM_LIVE_MODEL": false,
+      "OPENCODE_API_KEY": false,
+      "GEMINI_API_KEY": false,
+      "AXIOM_PROVIDER": false,
+      "AXIOM_PROVIDER_KEY": false,
+      "AXIOM_PROVIDER_BASE_URL": false,
+      "AXIOM_PROVIDER_MODEL": false
+    },
+    "cleared": [
+      "AXIOM_LIVE_MODEL",
+      "OPENCODE_API_KEY",
+      "GEMINI_API_KEY",
+      "AXIOM_PROVIDER",
+      "AXIOM_PROVIDER_KEY",
+      "AXIOM_PROVIDER_BASE_URL",
+      "AXIOM_PROVIDER_MODEL"
+    ],
+    "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
+  },
+  "inputs": {
+    "digest_sha256": "16b8b07c4c8ea673ba9979b7dab9f94c77d4dc319026af9b753e48837152cca8",
+    "missing": [],
+    "file_count": 232,
+    "scope": [
+      "web/src",
+      "web/tests",
+      "web/package.json",
+      "web/index.html",
+      "web/tsconfig.json",
+      "web/vite.config.ts",
+      "web/vite.replay.config.ts",
+      "api/axiom",
+      "api/tests",
+      "api/pyproject.toml",
+      "api/uv.lock",
+      "tests/e2e",
+      "fixtures",
+      "infra",
+      "package.json",
+      "pnpm-lock.yaml",
+      "pnpm-workspace.yaml",
+      "playwright.config.ts"
+    ],
+    "note": "Sorted path + canonical-content digest (line endings normalised to LF) over the tracked and untracked working input, excluding generated and vendored files. Normalising is what lets a fresh clone recompute it."
+  },
+  "tests": {
+    "engine": 18,
+    "python": 186,
+    "python_subtests": 21,
+    "web_unit": 251,
+    "browser_journeys": 101,
+    "failed": 0
+  },
+  "build": {
+    "tool": "vite",
+    "bundle_kb": 775.09,
+    "bundle_gzip_kb": 231.22
+  },
+  "browser": {
+    "engine": "chromium",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+    "cores": 20,
+    "viewport": "1440x900",
+    "device_pixel_ratio": 1
+  },
+  "latency": {
+    "marked_edits": {
+      "n": 100,
+      "p50_ms": 16.7,
+      "p95_ms": 17.9
+    },
+    "traced_edits_compare_open": {
+      "dom_commit": {
+        "p50_ms": 10.3,
+        "p95_ms": 13.1,
+        "max_ms": 16.9
+      },
+      "first_painted_frame": {
+        "p50_ms": 14.2,
+        "p95_ms": 17.6,
+        "max_ms": 19.1,
+        "overruns": 0
+      }
+    },
+    "continuous_drag": {
+      "input_events": 41,
+      "painted": {
+        "p50_ms": 5.6,
+        "p95_ms": 7.5,
+        "max_ms": 10.8
+      },
+      "worst_frame_gap_ms": 28.1
+    }
+  },
+  "omissions": [
+    "The public UCI workbook is not in this repository; fixtures/imports reproduces the 536365 basket shape and its export is checked elsewhere.",
+    "No hosted model is exercised in the gate. A live OpenCode Go smoke (deepseek-v4.1-flash, reasoning_effort=max) was measured separately on 2026-12-07 for all five actions; the ledger settles the gateway's reported list_cost when present and keeps the reservation otherwise, so no hosted spending guarantee is published.",
+    "M7 and M8 need real participants, a real posting and a buyer; they are not measurable by this gate.",
+    "Field trials append observation history (schema 8); an independent reviewer's signed correction that supersedes an earlier observation is not modeled.",
+    "A live trial's recorded outcome is an operator self-report until a separate receipt and review exist (handbook PROOF-2)."
+  ]
+}
