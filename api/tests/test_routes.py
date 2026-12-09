@@ -7,6 +7,7 @@ from pathlib import Path
 from fastapi.testclient import TestClient
 
 from axiom import __version__
+from axiom.db import SCHEMA_VERSION
 from axiom.config import Settings
 from axiom.main import create_app
 
@@ -24,7 +25,7 @@ def test_health_reports_schema_and_engine_and_creates_the_database(tmp_path: Pat
         "ok": True,
         "version": __version__,
         "release_version": "4.0.0",
-        "schema_version": 13,
+        "schema_version": SCHEMA_VERSION,
         "engine_version": "serial-week/1",
         "mode": "fixture",
         "provider": "fixture",

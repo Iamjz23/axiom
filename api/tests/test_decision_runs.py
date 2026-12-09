@@ -233,3 +233,237 @@ def test_the_policy_version_names_the_fingerprint_algorithm():
         output={"verdict": "check_first"},
     )
     assert frozen["policy_version"] == store.POLICY_VERSION
+
+def test_a_preview_resolves_both_snapshots_without_writing(tmp_path):
+    """M1.3: the read-only half of a freeze returns the pair and its fingerprint."""
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    preview = store.preview_decision_run(
+        database,
+        blueprint_id,
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        contract={"metric": "throughput"},
+        case_set=[6],
+    )
+    assert preview["baseline"] == {
+        "branch_id": baseline_id,
+        "rev": 0,
+        "graph": {"schema_version": 1, "nodes": [], "edges": []},
+    }
+    assert preview["candidate"]["branch_id"] == child_id
+    assert len(preview["input_fingerprint"]) == 64
+    assert preview["policy_version"] == store.POLICY_VERSION
+    assert store.list_decision_runs(database, blueprint_id)["items"] == []
+
+
+def test_a_freeze_rejects_a_fingerprint_the_screen_did_not_show(tmp_path):
+    """The contract is an input: a caller cannot freeze a different one.
+
+    The two-tab case is the revision check; this is the other half. The panel
+    shows a contract and a case set, and the freeze must match exactly what the
+    preview returned, or the recorded output would answer a different question.
+    """
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    preview = store.preview_decision_run(
+        database,
+        blueprint_id,
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        contract={"metric": "throughput", "requested_units": 6},
+        case_set=[6],
+    )
+    with pytest.raises(ApiProblem) as error:
+        store.create_decision_run(
+            database,
+            blueprint_id,
+            baseline_branch_id=baseline_id,
+            baseline_rev=0,
+            candidate_branch_id=child_id,
+            candidate_rev=0,
+            metric="throughput",
+            engine_version="serial-week/1",
+            output={"rows": []},
+            contract={"metric": "throughput", "requested_units": 999},
+            case_set=[6],
+            expected_input_fingerprint=preview["input_fingerprint"],
+        )
+    assert error.value.status == 409
+    assert error.value.code == "stale_comparison"
+    assert store.list_decision_runs(database, blueprint_id)["items"] == []
+
+
+def test_a_preview_before_a_save_cannot_be_frozen_after_it(tmp_path):
+    """The two-tab case: the baseline moved between display and freeze."""
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    preview = store.preview_decision_run(
+        database,
+        blueprint_id,
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        case_set=[6],
+    )
+    store.save_branch(
+        database,
+        baseline_id,
+        0,
+        GraphIn(nodes=[], edges=[]),
+    )
+    with pytest.raises(ApiProblem) as error:
+        store.create_decision_run(
+            database,
+            blueprint_id,
+            baseline_branch_id=baseline_id,
+            baseline_rev=0,
+            candidate_branch_id=child_id,
+            candidate_rev=0,
+            metric="throughput",
+            engine_version="serial-week/1",
+            output={"rows": []},
+            case_set=[6],
+            expected_input_fingerprint=preview["input_fingerprint"],
+        )
+    assert error.value.status == 409
+    assert error.value.code == "revision_conflict"
+
+
+def test_an_identical_retry_returns_the_recorded_run(tmp_path, monkeypatch):
+    """A timeout after commit must not make the same request freeze twice."""
+    monkeypatch.setattr(store.replay, "available", lambda: False)
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    arguments = dict(
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        output={"rows": [{"units": 6}]},
+        case_set=[6],
+        request_key="retry-key-1",
+    )
+    first = store.create_decision_run(database, blueprint_id, **arguments)
+    second = store.create_decision_run(database, blueprint_id, **arguments)
+    assert second["id"] == first["id"]
+    assert len(store.list_decision_runs(database, blueprint_id)["items"]) == 1
+    assert second["verification_status"] == "historical_unverified"
+    assert second["verification"]["status"] == "unavailable"
+    assert "replay" in second["verification"]["reason"]
+
+
+def test_a_retry_with_a_different_contract_is_a_conflict(tmp_path):
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    base = dict(
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        output={"rows": []},
+        case_set=[6],
+        request_key="retry-key-2",
+    )
+    store.create_decision_run(database, blueprint_id, **base)
+    with pytest.raises(ApiProblem) as error:
+        store.create_decision_run(
+            database,
+            blueprint_id,
+            **{**base, "case_set": [99]},
+        )
+    assert error.value.status == 409
+    assert error.value.code == "idempotency_conflict"
+
+def test_a_replayed_run_is_verified_and_a_disagreement_is_a_mismatch(tmp_path, monkeypatch):
+    """M1.3: the label is computed from a replay, never supplied by the caller."""
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    output = {
+        "comparable": True,
+        "reasons": [],
+        "verdict": "ready",
+        "verdict_reason": "The candidate is never worse on a comparable measure.",
+        "rows": [
+            {"label": "Served units", "left": "6", "right": "6", "delta": 0},
+        ],
+        "currency": "CAD",
+        "requested_units": 6,
+    }
+    monkeypatch.setattr(store.replay, "available", lambda: True)
+    monkeypatch.setattr(store.replay, "evaluate", lambda **kwargs: dict(output))
+    arguments = dict(
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        output=output,
+    )
+    verified = store.create_decision_run(database, blueprint_id, **arguments)
+    assert verified["verification_status"] == "verified"
+    assert verified["verification"]["output_digest"] == verified["verification"]["replay_digest"]
+    assert verified["verification"]["runner"] == "axiom-replay/1"
+
+    # The same submitted output against a runner that disagrees cannot acquire
+    # a verified label; the disagreement stays on the record.
+    monkeypatch.setattr(
+        store.replay,
+        "evaluate",
+        lambda **kwargs: {**output, "verdict": "parked"},
+    )
+    mismatch = store.create_decision_run(database, blueprint_id, **arguments)
+    assert mismatch["verification_status"] == "mismatch"
+    assert mismatch["verification"]["output_digest"] != mismatch["verification"]["replay_digest"]
+
+def test_a_saved_run_is_rechecked_from_its_snapshots_after_restart(tmp_path, monkeypatch):
+    """M1.3: reopening the notebook and replaying keeps the disagreement visible."""
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    output = {
+        "comparable": True,
+        "reasons": [],
+        "verdict": "ready",
+        "verdict_reason": "recorded",
+        "rows": [{"label": "Served units", "left": "6", "right": "6", "delta": 0}],
+        "currency": "CAD",
+        "requested_units": 6,
+        "baseline": {"name": "Baseline", "rev": 0},
+        "candidate": {"name": "Fork", "rev": 0},
+    }
+    monkeypatch.setattr(store.replay, "available", lambda: True)
+    # The runner returns the semantic output only; identity fields stay in the
+    # recorded output and never enter the arithmetic digest.
+    semantic = store.replay.semantic_output(output)
+    monkeypatch.setattr(store.replay, "evaluate", lambda **kwargs: dict(semantic))
+    run = store.create_decision_run(
+        database,
+        blueprint_id,
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        output=output,
+    )
+    assert run["verification_status"] == "verified"
+
+    # A later replay (a new process, a changed runner) disagrees: the label
+    # moves, the recorded output does not.
+    monkeypatch.setattr(
+        store.replay, "evaluate", lambda **kwargs: {**semantic, "verdict": "parked"}
+    )
+    rechecked = store.replay_decision_run(database, run["id"])
+    assert rechecked["verification_status"] == "mismatch"
+    assert rechecked["output"] == run["output"]
+    assert rechecked["verification"]["status"] == "mismatch"

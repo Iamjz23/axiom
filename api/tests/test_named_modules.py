@@ -41,8 +41,9 @@ def test_the_input_subset_is_exactly_what_the_function_takes():
         for name in signature.parameters
         if name not in {"db", "blueprint_id", "self", "cls"}
     }
-    # Every documented input is a real parameter, and every parameter is documented.
-    assert set(decisions.DECISION_RUN_INPUTS) == names
+    # Every documented input and request control is a real parameter, and every
+    # parameter is documented.
+    assert set(decisions.DECISION_RUN_INPUTS) | set(decisions.DECISION_RUN_CONTROLS) == names
 
 
 def test_inputs_plus_derived_plus_identity_are_every_column():
@@ -54,7 +55,10 @@ def test_inputs_plus_derived_plus_identity_are_every_column():
         (f"{name}_json" if f"{name}_json" in columns else name): name
         for name in decisions.DECISION_RUN_INPUTS
     }
-    covered = set(stored) | set(decisions.DECISION_RUN_DERIVED)
+    # A control may also be a stored column (the retry key is); it is documented
+    # under controls rather than duplicated in the input list.
+    controls = set(decisions.DECISION_RUN_CONTROLS) & columns
+    covered = set(stored) | set(decisions.DECISION_RUN_DERIVED) | controls
     assert covered | {"id", "blueprint_id", "created_at"} == columns
     assert not (set(stored) & set(decisions.DECISION_RUN_DERIVED))
 

@@ -12,6 +12,14 @@ import { sweepOf, sweepSummary } from "../domain/sweep";
 import { fromGraphPayload } from "../domain/snapshot";
 import { useBlueprint } from "../state/blueprint";
 
+function newRequestKey(): string {
+  const random =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? crypto.randomUUID()
+      : `${Date.now()}-${Math.random().toString(16).slice(2)}`;
+  return `run-${random}`.slice(0, 64);
+}
+
 /**
  * Two saved branches are compared only on the same cohort, currency,
  * perspective and mandatory deadline. When those differ the table still shows
@@ -31,8 +39,11 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const [left, setLeft] = useState<CompareSide | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [frozen, setFrozen] = useState<string | null>(null);
+  const [frozenStatus, setFrozenStatus] = useState<string | null>(null);
   const [freezeError, setFreezeError] = useState<string | null>(null);
   const [freezing, setFreezing] = useState(false);
+  const [recomputed, setRecomputed] = useState<string | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const rev = useBlueprint((state) => state.rev);
   const pack = useBlueprint((state) => state.pack);
@@ -84,7 +95,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     return () => {
       live = false;
     };
-  }, [leftId, branchId, branches, nodes, edges, requestedUnits]);
+  }, [leftId, branchId, branches, nodes, edges, requestedUnits, reloadToken]);
 
   const current = sideOf({ name: branchName, nodes, edges, requestedUnits });
   const comparison = left ? compareSides(left, current) : null;
@@ -99,56 +110,122 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     if (!blueprintId || !left || !leftId || !comparison || !verdict) return;
     setFreezing(true);
     setFreezeError(null);
+    setRecomputed(null);
     try {
       await useBlueprint.getState().flushSave();
-      const fresh = await api.readBranch(leftId);
       const state = useBlueprint.getState();
-      const run = await api.createDecisionRun(blueprintId, {
+      // Read the stored baseline fresh: the branch metadata this panel loaded can
+      // be older than the row another tab just saved. When the compared branch is
+      // also the current one, the same fresh revision must serve both sides.
+      const baselineNow = await api.readBranch(leftId);
+      const candidateRev = leftId === state.branchId ? baselineNow.rev : state.rev;
+      // Handbook 4: the run keeps its own contract, case set and evidence
+      // manifest, so a later edit shows this run as historical instead of
+      // silently rewriting what it was evaluated on.
+      const contract = {
+        metric: runMetric,
+        currency: current.currency,
+        perspective: current.perspective,
+        buyer_max_days: current.buyerMaxDays,
+        cohort: current.cohort,
+        unit_of_work: current.unitOfWork,
+        period: current.period,
+        quality_floor: current.qualityFloor,
+        requested_units: requestedUnits,
+        comparable: comparison.comparable,
+        reasons: comparison.reasons,
+      };
+      const evidenceManifest = nodes
+        .filter((node) => node.data.family === "evidence")
+        .map((node) => ({
+          id: node.id,
+          review: node.data.review ?? "assumed",
+          claim_id: node.data.claimId ?? null,
+        }));
+
+      // 1. Resolve the exact pair the server will freeze. A preview rejects a
+      //    branch that moved since this panel loaded.
+      const preview = await api.previewDecisionRun(blueprintId, {
         baseline_branch_id: leftId,
-        baseline_rev: fresh.rev,
+        baseline_rev: baselineNow.rev,
         candidate_branch_id: state.branchId ?? "",
-        candidate_rev: state.rev,
+        candidate_rev: candidateRev,
         metric: runMetric,
         engine_version: ENGINE_VERSION,
-        // Handbook 4: the run keeps its own contract, case set and evidence
-        // manifest, so a later edit shows this run as historical instead of
-        // silently rewriting what it was evaluated on.
-        contract: {
-          metric: runMetric,
-          currency: current.currency,
-          perspective: current.perspective,
-          buyer_max_days: current.buyerMaxDays,
-          cohort: current.cohort,
-          unit_of_work: current.unitOfWork,
-          period: current.period,
-          quality_floor: current.qualityFloor,
-          requested_units: requestedUnits,
-          comparable: comparison.comparable,
-          reasons: comparison.reasons,
-        },
+        contract,
+        evidence_manifest: evidenceManifest,
         case_set: [requestedUnits],
-        evidence_manifest: nodes
-          .filter((node) => node.data.family === "evidence")
-          .map((node) => ({
-            id: node.id,
-            review: node.data.review ?? "assumed",
-            claim_id: node.data.claimId ?? null,
-          })),
+      });
+
+      // 2. Read the numbers from those canonical snapshots, not from a render
+      //    that may predate the save.
+      const leftGraph = fromGraphPayload(preview.baseline.graph);
+      const rightGraph = fromGraphPayload(preview.candidate.graph);
+      const freshLeft = sideOf({
+        name: left.name,
+        nodes: leftGraph.nodes,
+        edges: leftGraph.edges,
+        requestedUnits: leftGraph.requestedUnits,
+      });
+      const freshRight = sideOf({
+        name: state.branchName,
+        nodes: rightGraph.nodes,
+        edges: rightGraph.edges,
+        requestedUnits: rightGraph.requestedUnits,
+      });
+      const freshComparison = compareSides(freshLeft, freshRight);
+      const freshVerdict = dominance(freshLeft, freshRight);
+      if (
+        JSON.stringify(comparison.rows) !== JSON.stringify(freshComparison.rows) ||
+        verdict.verdict !== freshVerdict.verdict
+      ) {
+        setLeft(freshLeft);
+        setRecomputed(
+          "The saved branches differ from the comparison this panel showed. It now shows the " +
+            "saved revisions; check the result and freeze again to record it.",
+        );
+        return;
+      }
+
+      // 3. Freeze exactly what is displayed, with the fingerprint the preview
+      //    returned. The server recomputes it and refuses a mismatch.
+      const run = await api.createDecisionRun(blueprintId, {
+        baseline_branch_id: preview.baseline.branch_id,
+        baseline_rev: preview.baseline.rev,
+        candidate_branch_id: preview.candidate.branch_id,
+        candidate_rev: preview.candidate.rev,
+        metric: runMetric,
+        engine_version: ENGINE_VERSION,
+        contract,
+        case_set: [rightGraph.requestedUnits],
+        evidence_manifest: evidenceManifest,
+        expected_input_fingerprint: preview.input_fingerprint,
+        request_key: newRequestKey(),
         output: {
-          baseline: { name: left.name, rev: fresh.rev },
-          candidate: { name: state.branchName, rev: state.rev },
-          comparable: comparison.comparable,
-          reasons: comparison.reasons,
-          verdict: verdict.verdict,
-          verdict_reason: verdict.reason,
-          rows: comparison.rows,
-          currency: current.currency,
-          requested_units: requestedUnits,
+          baseline: { name: left.name, rev: preview.baseline.rev },
+          candidate: { name: state.branchName, rev: preview.candidate.rev },
+          comparable: freshComparison.comparable,
+          reasons: freshComparison.reasons,
+          verdict: freshVerdict.verdict,
+          verdict_reason: freshVerdict.reason,
+          rows: freshComparison.rows,
+          currency: freshRight.currency,
+          requested_units: rightGraph.requestedUnits,
+          input_fingerprint: preview.input_fingerprint,
         },
       });
       setFrozen(run.id);
+      setFrozenStatus(run.verification_status ?? "historical_unverified");
     } catch (problem) {
-      setFreezeError(problem instanceof Error ? problem.message : "The run did not freeze.");
+      const message = problem instanceof Error ? problem.message : "The run did not freeze.";
+      setFreezeError(message);
+      if (/revision|Recompute/i.test(message)) {
+        setRecomputed(
+          "The branches moved while this panel was open; reloading the saved revisions. " +
+            "Freeze again when the comparison is stable.",
+        );
+        setReloadToken((token) => token + 1);
+      }
     } finally {
       setFreezing(false);
     }
@@ -259,13 +336,23 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
               </button>
               {frozen && (
                 <span id="decision-run" className="good-text">
-                  Frozen run {frozen}; a later edit will show it as historical.
+                  Frozen run {frozen} ·{" "}
+                  {frozenStatus === "verified"
+                    ? "verified by local replay"
+                    : frozenStatus === "mismatch"
+                      ? "MISMATCH: the replay disagreed, recompute"
+                      : "historical: not replayed"}. A later edit will show it as historical.
                 </span>
               )}
             </div>
             {freezeError && (
               <p id="decision-run-error" role="alert" className="error-text">
                 {freezeError}
+              </p>
+            )}
+            {recomputed && (
+              <p id="compare-recomputed" className="banner" role="status">
+                {recomputed}
               </p>
             )}
 

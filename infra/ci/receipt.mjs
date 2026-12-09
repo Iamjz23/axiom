@@ -106,6 +106,7 @@ const INPUT_ROOTS = [
   "web/index.html",
   "web/tsconfig.json",
   "web/vite.config.ts",
+  "web/vite.replay.config.ts",
   "api/axiom",
   "api/tests",
   "api/pyproject.toml",
@@ -119,7 +120,7 @@ const INPUT_ROOTS = [
   "playwright.config.ts",
 ];
 
-const SKIP = /(^|\/)(node_modules|dist|__pycache__|\.venv|test-results|\.e2e-data|attachments)(\/|$)/;
+const SKIP = /(^|\/)(node_modules|dist|replay-dist|__pycache__|\.venv|test-results|\.e2e-data|attachments)(\/|$)/;
 
 function git(args) {
   return execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();

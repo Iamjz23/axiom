@@ -37,6 +37,8 @@ test("a fork can test a five-day pool against a three-day buyer deadline", async
   // Freezing stores both revisions and the verdict; a later edit cannot rewrite it.
   await page.locator("#freeze-comparison").click();
   await expect(page.locator("#decision-run")).toContainText("Frozen run");
+  // The local runner recomputed the pair from the stored snapshots.
+  await expect(page.locator("#decision-run")).toContainText("verified by local replay");
   const frozenText = (await page.locator("#decision-run").textContent()) ?? "";
   const runId = /run_[a-z0-9]+/.exec(frozenText)?.[0];
   expect(runId).toBeTruthy();
@@ -66,6 +68,8 @@ test("a fork can test a five-day pool against a three-day buyer deadline", async
     runs[0].output.rows.find((row: { label: string }) => row.label === "Served units").right,
   ).toBe("0");
   expect(runs[0].output.engaged_revisions ?? runs[0].baseline_rev).toBe(1);
+  expect(runs[0].verification_status).toBe("verified");
+  expect(runs[0].verification.replay_digest).toBe(runs[0].verification.output_digest);
 
   // Schema 5: the run keeps the inputs it was evaluated on, so one later save
   // cannot destroy what the run published.

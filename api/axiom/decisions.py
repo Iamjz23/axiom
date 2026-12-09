@@ -19,6 +19,8 @@ from __future__ import annotations
 from .store import (
     create_decision_run,
     list_decision_runs,
+    preview_decision_run,
+    replay_decision_run,
 )
 
 #: Every column a frozen run stores, in the order the table declares them.
@@ -40,6 +42,9 @@ DECISION_RUN_FIELDS = (
     "case_set_json",
     "input_fingerprint",
     "policy_version",
+    "verification_status",
+    "verification_json",
+    "request_key",
 )
 
 #: Everything a caller supplies. The optional three may be omitted; the rest are
@@ -58,17 +63,29 @@ DECISION_RUN_INPUTS = (
     "case_set",
 )
 
-#: Derived inside the freeze: the canonical snapshots, fingerprint and policy.
+#: Caller-supplied controls that are not part of the stored comparison: the
+#: fingerprint the displayed screen showed, and the retry key.
+DECISION_RUN_CONTROLS = (
+    "expected_input_fingerprint",
+    "request_key",
+)
+
+#: Derived inside the freeze: the canonical snapshots, fingerprint, policy and
+#: the verification state a replay may later fill in.
 DECISION_RUN_DERIVED = (
     "baseline_snapshot_json",
     "candidate_snapshot_json",
     "input_fingerprint",
     "policy_version",
+    "verification_status",
+    "verification_json",
 )
 
 __all__ = [
     "create_decision_run",
     "list_decision_runs",
+    "preview_decision_run",
+    "replay_decision_run",
     "DECISION_RUN_FIELDS",
     "DECISION_RUN_INPUTS",
     "DECISION_RUN_DERIVED",

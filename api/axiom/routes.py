@@ -226,6 +226,43 @@ class DecisionRunIn(StrictModel):
     contract: dict[str, Any] | None = None
     evidence_manifest: list[Any] | None = None
     case_set: list[int] | None = None
+    # M1.3: the fingerprint the displayed screen actually showed, and a retry
+    # key. A caller can never label its own output "verified"; only a replay can.
+    expected_input_fingerprint: str | None = Field(default=None, min_length=64, max_length=64)
+    request_key: str | None = Field(default=None, min_length=8, max_length=64)
+
+
+class DecisionRunPreviewIn(StrictModel):
+    """The read-only half of a freeze: resolve the pair and its fingerprint."""
+
+    baseline_branch_id: str = Field(min_length=1, max_length=64)
+    baseline_rev: int = Field(ge=0)
+    candidate_branch_id: str = Field(min_length=1, max_length=64)
+    candidate_rev: int = Field(ge=0)
+    metric: Literal["weekly_contribution_delta", "review_minutes_released", "throughput"] = (
+        "weekly_contribution_delta"
+    )
+    engine_version: str = Field(min_length=1, max_length=40)
+    contract: dict[str, Any] | None = None
+    evidence_manifest: list[Any] | None = None
+    case_set: list[int] | None = None
+
+
+@router.post("/blueprints/{blueprint_id}/decision-runs/preview")
+def preview_decision_run(blueprint_id: str, payload: DecisionRunPreviewIn, request: Request) -> dict:
+    return decisions.preview_decision_run(
+        _db(request),
+        blueprint_id,
+        baseline_branch_id=payload.baseline_branch_id,
+        baseline_rev=payload.baseline_rev,
+        candidate_branch_id=payload.candidate_branch_id,
+        candidate_rev=payload.candidate_rev,
+        metric=payload.metric,
+        engine_version=payload.engine_version,
+        contract=payload.contract,
+        evidence_manifest=payload.evidence_manifest,
+        case_set=payload.case_set,
+    )
 
 
 @router.post("/blueprints/{blueprint_id}/decision-runs", status_code=201)
@@ -243,12 +280,20 @@ def create_decision_run(blueprint_id: str, payload: DecisionRunIn, request: Requ
         contract=payload.contract,
         evidence_manifest=payload.evidence_manifest,
         case_set=payload.case_set,
+        expected_input_fingerprint=payload.expected_input_fingerprint,
+        request_key=payload.request_key,
     )
 
 
 @router.get("/blueprints/{blueprint_id}/decision-runs")
 def list_decision_runs(blueprint_id: str, request: Request) -> dict:
     return store.list_decision_runs(_db(request), blueprint_id)
+
+
+@router.post("/decision-runs/{run_id}/replay")
+def replay_decision_run(run_id: str, request: Request) -> dict:
+    """Re-check a saved run from its snapshots, e.g. after a restart (M1.3)."""
+    return store.replay_decision_run(_db(request), run_id)
 
 
 @router.get("/branches/{branch_id}")

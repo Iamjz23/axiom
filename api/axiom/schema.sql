@@ -234,12 +234,19 @@ CREATE TABLE decision_runs (
   case_set_json TEXT,
   input_fingerprint TEXT,
   policy_version TEXT,
+  verification_status TEXT NOT NULL DEFAULT 'historical_unverified'
+    CHECK (verification_status IN ('verified', 'historical_unverified', 'mismatch')),
+  verification_json TEXT,
+  request_key TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   FOREIGN KEY (blueprint_id, baseline_branch_id) REFERENCES branches(blueprint_id, id),
   FOREIGN KEY (blueprint_id, candidate_branch_id) REFERENCES branches(blueprint_id, id)
 ) STRICT;
 
 CREATE INDEX decision_runs_by_fingerprint ON decision_runs(blueprint_id, input_fingerprint);
+-- A client retry with the same key returns the recorded run (M1.3).
+CREATE UNIQUE INDEX decision_runs_request_key
+  ON decision_runs(blueprint_id, request_key) WHERE request_key IS NOT NULL;
 
 -- Every amendment to a trial is kept: the current observation is on the trial,
 -- and the history is here, dated, with the verdict it carried at that moment.
@@ -313,5 +320,5 @@ CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, par
 CREATE UNIQUE INDEX claim_dependencies_unique
   ON claim_dependencies(blueprint_id, child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 13;
+PRAGMA user_version = 14;
 COMMIT;

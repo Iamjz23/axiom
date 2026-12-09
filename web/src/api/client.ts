@@ -468,6 +468,10 @@ export const api = {
       contract?: Record<string, unknown>;
       evidence_manifest?: Array<Record<string, unknown>>;
       case_set?: number[];
+      /** The fingerprint the screen displayed (M1.3). */
+      expected_input_fingerprint?: string;
+      /** An identical retry returns the recorded run. */
+      request_key?: string;
     },
   ) =>
     request<{
@@ -479,7 +483,37 @@ export const api = {
       input_fingerprint?: string | null;
       baseline_snapshot?: Record<string, unknown> | null;
       candidate_snapshot?: Record<string, unknown> | null;
+      verification_status?: "verified" | "historical_unverified" | "mismatch";
     }>(`/api/blueprints/${blueprintId}/decision-runs`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  /**
+   * The read-only half of a freeze (M1.3): resolve both canonical snapshots and
+   * the fingerprint the panel must display the numbers from.
+   */
+  previewDecisionRun: (
+    blueprintId: string,
+    input: {
+      baseline_branch_id: string;
+      baseline_rev: number;
+      candidate_branch_id: string;
+      candidate_rev: number;
+      metric: string;
+      engine_version: string;
+      contract?: Record<string, unknown>;
+      evidence_manifest?: Array<Record<string, unknown>>;
+      case_set?: number[];
+    },
+  ) =>
+    request<{
+      input_fingerprint: string;
+      policy_version: string;
+      engine_version: string;
+      baseline: { branch_id: string; rev: number; graph: GraphPayload };
+      candidate: { branch_id: string; rev: number; graph: GraphPayload };
+    }>(`/api/blueprints/${blueprintId}/decision-runs/preview`, {
       method: "POST",
       body: JSON.stringify(input),
     }),

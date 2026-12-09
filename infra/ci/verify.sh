@@ -84,6 +84,7 @@ run "python (storage, grounding, routes)" $PYTHON -m pytest api/tests
 run "web typecheck" $PNPM --filter web typecheck
 run "web unit" $PNPM --filter web test
 run "web build" $PNPM --filter web build
+run "replay contract" node --test infra/replay/replay.test.mjs
 
 echo "== browser journey and print proof ==" | tee -a "$LOG"
 rm -rf "$ROOT/.e2e-data"
