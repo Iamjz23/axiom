@@ -159,6 +159,22 @@ export const CASES = [
     test: "PY api/tests/test_import_reopen.py",
   },
   {
+    id: "M1.3-caller-can-verify",
+    why: "only a digest match may carry the verified label; the caller cannot claim it",
+    file: "api/axiom/replay.py",
+    find: '    status = "verified" if submitted_digest == replay_digest else "mismatch"',
+    replace: '    status = "verified"',
+    test: "PY api/tests/test_decision_runs.py",
+  },
+  {
+    id: "M1.3-stale-fingerprint",
+    why: "a comparison that no longer matches the displayed fingerprint must be refused",
+    file: "api/axiom/store.py",
+    find: "        if expected_input_fingerprint is not None and expected_input_fingerprint != fingerprint:",
+    replace: "        if False:",
+    test: "PY api/tests/test_decision_runs.py",
+  },
+  {
     id: "M1.2-id-only-pool",
     why: "the sweep must mutate the pool that validation resolved (resourceId ?? node.id)",
     file: "web/src/domain/sweep.ts",
@@ -208,6 +224,8 @@ export const INTENDED_FAILURE = {
   "R51-role-column": "test_a_row_names_its_actor_and_an_empty_cell_stays_empty",
   "M1.1-unknown-cost": "withholds contribution and break-even when the cost is unknown",
   "M1.2-id-only-pool": "writes an id-only pool: 11 minutes serves none, 12 serves one",
+  "M1.3-caller-can-verify": "test_a_replayed_run_is_verified_and_a_disagreement_is_a_mismatch",
+  "M1.3-stale-fingerprint": "test_a_freeze_rejects_a_fingerprint_the_screen_did_not_show",
   "R43-stamp-canonical": "a manifest written with CRLF still matches its stamp",
 };
 

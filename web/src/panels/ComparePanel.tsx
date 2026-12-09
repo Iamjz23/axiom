@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { api } from "../api/client";
+import { api, type DecisionRun } from "../api/client";
 import { ENGINE_VERSION } from "../engine/simulate.mjs";
 import {
   compareSides,
@@ -44,6 +44,8 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const [freezing, setFreezing] = useState(false);
   const [recomputed, setRecomputed] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const [runs, setRuns] = useState<DecisionRun[]>([]);
+  const [replayError, setReplayError] = useState<string | null>(null);
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const rev = useBlueprint((state) => state.rev);
   const pack = useBlueprint((state) => state.pack);
@@ -54,6 +56,32 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
       : pack?.mainMetric.kind === "occupied_time"
         ? "review_minutes_released"
         : "weekly_contribution_delta";
+
+  const loadRuns = async () => {
+    if (!blueprintId) return;
+    try {
+      const listing = await api.listDecisionRuns(blueprintId);
+      setRuns(listing.items);
+    } catch {
+      // The list is evidence, not the comparison; a read failure must not hide
+      // the current screen.
+    }
+  };
+
+  useEffect(() => {
+    void loadRuns();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blueprintId]);
+
+  const replayRun = async (runId: string) => {
+    setReplayError(null);
+    try {
+      const updated = await api.replayDecisionRun(runId);
+      setRuns((current) => current.map((run) => (run.id === updated.id ? updated : run)));
+    } catch (problem) {
+      setReplayError(problem instanceof Error ? problem.message : "The replay did not run.");
+    }
+  };
 
   useEffect(() => {
     if (!leftId && branches.length > 0) {
@@ -216,6 +244,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
       });
       setFrozen(run.id);
       setFrozenStatus(run.verification_status ?? "historical_unverified");
+      void loadRuns();
     } catch (problem) {
       const message = problem instanceof Error ? problem.message : "The run did not freeze.";
       setFreezeError(message);
@@ -355,6 +384,48 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                 {recomputed}
               </p>
             )}
+            <section id="frozen-runs" aria-label="Frozen runs">
+              <h3>Frozen runs</h3>
+              {runs.length === 0 ? (
+                <p className="small muted">No run is frozen on this notebook yet.</p>
+              ) : (
+                <ul className="small">
+                  {runs.slice(0, 5).map((run) => {
+                    const rows = Array.isArray(run.output?.rows)
+                      ? (run.output.rows as Array<{ label: string; left: string; right: string }>)
+                      : [];
+                    const served = rows.find((row) => row.label === "Served units");
+                    const status = run.verification_status ?? "historical_unverified";
+                    return (
+                      <li key={run.id} data-run={run.id}>
+                        <span>
+                          {run.baseline_rev} → {run.candidate_rev} ·{" "}
+                          {status === "verified"
+                            ? "verified by local replay"
+                            : status === "mismatch"
+                              ? "MISMATCH: replay disagreed"
+                              : "historical: not replayed"}
+                          {served ? ` · ${served.left} vs ${served.right} served` : ""}
+                        </span>{" "}
+                        <button
+                          id={`replay-${run.id}`}
+                          type="button"
+                          className="quiet small"
+                          onClick={() => void replayRun(run.id)}
+                        >
+                          Replay
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+              {replayError && (
+                <p id="replay-error" role="alert" className="error-text">
+                  {replayError}
+                </p>
+              )}
+            </section>
 
             {(() => {
               // Handbook 6.5 line 372: an integer sweep for one uncertain input,

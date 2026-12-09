@@ -19,8 +19,18 @@ null is withheld and named rather than guessed. Regressions:
 `variableCost.test.ts` (14), the persistence round-trip test,
 `variable-cost.spec.ts`, and mutant `M1.1-unknown-cost`.
 
-Open: M0.3's F01–F09 reproducers land with their repairs (F02 is now pinned;
-F01, F03–F09 continue); M1.2–M1.5 are next.
+**M1.2 is closed** (`3930183`): one pool resolver, named preference states, a
+tie band, a reversal across unknowns and a coverage/limits line. The handbook's
+id-only fixture reads 0 served at 11 minutes and 1 at 12.
+
+**M1.3 is closed** (`6c62eb4`): a preview handshake binds the displayed pair to
+the freeze, a stale tab must recompute, an identical retry returns the recorded
+run, and a local replay recomputes the semantic output from the stored snapshots
+to award `verified` / `mismatch` / `historical_unverified`. Schema 14. Evidence:
+[`2026-12-09_M1-EVIDENCE.md`](2026-12-09_M1-EVIDENCE.md).
+
+Open: M1.4 (protected inputs and outward authorization), M1.5 (AI measurement);
+M0.3's remaining reproducers land with their repairs.
 
 ## 7 December round — against the 6 December handbook
 

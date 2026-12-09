@@ -42,6 +42,13 @@ test("a fork can test a five-day pool against a three-day buyer deadline", async
   const frozenText = (await page.locator("#decision-run").textContent()) ?? "";
   const runId = /run_[a-z0-9]+/.exec(frozenText)?.[0];
   expect(runId).toBeTruthy();
+  // The run is listed with its revision pair, its replay status and the served
+  // counts it recorded. Replaying it re-checks the same record in place.
+  await expect(page.locator(`[data-run="${runId}"]`)).toBeVisible();
+  await expect(page.locator(`[data-run="${runId}"]`)).toContainText("verified");
+  await expect(page.locator(`[data-run="${runId}"]`)).toContainText("8 vs 0 served");
+  await page.locator(`#replay-${runId}`).click();
+  await expect(page.locator(`[data-run="${runId}"]`)).toContainText("verified");
   await page.getByRole("button", { name: "Close" }).click();
 
   // The selected child survives a reload; the baseline remains one select away.

@@ -202,6 +202,15 @@ export type DecisionRun = {
   case_set: number[] | null;
   input_fingerprint: string | null;
   policy_version: string | null;
+  /** M1.3: computed by the server, never supplied by the caller. */
+  verification_status?: "verified" | "historical_unverified" | "mismatch";
+  verification?: {
+    status: string;
+    reason?: string;
+    output_digest?: string;
+    replay_digest?: string;
+    runner?: string;
+  } | null;
   created_at: string;
 };
 
@@ -520,6 +529,10 @@ export const api = {
 
   listDecisionRuns: (blueprintId: string) =>
     request<{ items: DecisionRun[] }>(`/api/blueprints/${blueprintId}/decision-runs`),
+
+  /** Re-check a recorded run from its snapshots; the output is never rewritten. */
+  replayDecisionRun: (runId: string) =>
+    request<DecisionRun>(`/api/decision-runs/${runId}/replay`, { method: "POST" }),
 
   createTrial: (
     blueprintId: string,
