@@ -159,3 +159,51 @@ tie, behind, or unknown. It is enumeration, not a closed form. At most 400 mixes
 are evaluated; a capped run reports the covered interval and how many counts were
 left out. With ample capacity the enumeration reproduces the mix table above (ahead
 at 0–3, a tie at 4, first behind at 5).
+
+## Freeze and replay (W2a; drift D-01, D-08, D-09)
+
+A board with a split freezes under **`routed-week/1`**; every other board keeps
+`serial-week/1`. `ComparePanel` picks the engine from the board
+(`engineForBoard`) and `web/src/replay/entry.ts` dispatches on the
+`engine_version` the run names. Both call the same evaluator
+(`domain/routedRun.ts: evaluateRoutedRun`), so a routed run is *verified* only
+when the local runner, in a second process over the stored canonical snapshots,
+produces the digest the client submitted. A request with no engine is serial, so
+every earlier run replays unchanged.
+
+**What the routed output records.** Besides `rows`, `verdict`, `currency` and
+`requested_units`: `ledgers` (the aggregate ledger and requested/feasible state of
+the routed week, of the old route run through the same solver, and of the baseline
+when it is itself routed; the per-case trace is not stored), `eligibility`
+(comparable, reasons, which kind of board each side is), `diagnostics` (the
+compiler's notes per side) and `comparison` (pool, basis, completions, minutes, the
+enumerated reversal and its coverage). The verified digest
+(`replay.ROUTED_SEMANTIC_KEYS`) covers all of them, so a changed ledger value, a
+changed eligibility decision or a changed diagnostic is a `mismatch`. The serial
+keys are unchanged and serial digests are bit-identical to before.
+
+**The server resolves the terms.** The currency, perspective, buyer deadline,
+cohort, unit of work, period, quality floor and requested volume (the `contract`),
+and the case set, are read from the stored candidate board, not trusted from the
+caller. The case set is `[requested]` for a serial run and
+`[standard, exception, missing]` for a routed one. The preview returns the resolved
+`contract`, `case_set` and `contract_resolution`; a caller's own notes in the
+contract are kept. A board that states no requested volume has nothing to resolve:
+the caller's values are stored and the run records
+`verification.contract_resolution = "caller_supplied"` (`"server"` otherwise).
+
+**Policy identity at commit.** `policy_identity()` is `{policy_version,
+engine_version, runner}`. The preview returns it; the freeze accepts
+`expected_policy_version` and, inside the write transaction that stores the row,
+compares the identity and the fingerprint it recomputes under the policy in force
+with the ones the freeze started under. `axiom-run-policy/2` runs stay
+re-derivable (`recompute_run_fingerprint`); a new policy is a new id.
+
+| Status | Code | When |
+|---|---|---|
+| 422 | `engine_board_mismatch` | `routed-week/1` on a candidate with no split, or `serial-week/1` with a split on either side (`details.field = engine_version`) |
+| 422 | `contract_mismatch` | a caller's contract term disagrees with the saved board (`details.field = contract.<term>`, `details.resolved`) |
+| 422 | `case_set_mismatch` | the caller's case set disagrees with the board (`details.resolved`) |
+| 409 | `policy_mismatch` | `expected_policy_version` is not the server's policy, or the policy/engine/runner/fingerprint moved between the start of the freeze and its commit; nothing is written |
+| 422 | `replay_unsupported_format` | the runner rejects the request (exit 2), e.g. an engine it does not replay |
+| 503 | `replay_unavailable` | a temporary runner failure; nothing is written and the same request key can be retried |

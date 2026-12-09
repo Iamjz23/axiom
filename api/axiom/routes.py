@@ -249,6 +249,9 @@ class DecisionRunIn(StrictModel):
     # M1.3: the fingerprint the displayed screen actually showed, and a retry
     # key. A caller can never label its own output "verified"; only a replay can.
     expected_input_fingerprint: str | None = Field(default=None, min_length=64, max_length=64)
+    # D-09: the policy the preview ran under. A different one is a 409
+    # `policy_mismatch`, here and again where the run is committed.
+    expected_policy_version: str | None = Field(default=None, min_length=1, max_length=64)
     request_key: str | None = Field(default=None, min_length=8, max_length=64)
 
 
@@ -301,6 +304,7 @@ def create_decision_run(blueprint_id: str, payload: DecisionRunIn, request: Requ
         evidence_manifest=payload.evidence_manifest,
         case_set=payload.case_set,
         expected_input_fingerprint=payload.expected_input_fingerprint,
+        expected_policy_version=payload.expected_policy_version,
         request_key=payload.request_key,
     )
 

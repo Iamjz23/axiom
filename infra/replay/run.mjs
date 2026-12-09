@@ -33,6 +33,13 @@ if (!request || typeof request !== "object" || !request.baseline || !request.can
 try {
   process.stdout.write(JSON.stringify(evaluateRun(request)));
 } catch (error) {
+  // An engine this build does not replay, or a board that does not belong to the
+  // named engine, is a problem with the REQUEST (exit 2); anything else is the
+  // runner failing (exit 1).
+  if (error && error.name === "ReplayRequestError") {
+    console.error("replay: " + error.message);
+    process.exit(2);
+  }
   console.error("replay: the pair could not be evaluated: " + String(error));
   process.exit(1);
 }

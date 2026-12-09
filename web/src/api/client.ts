@@ -229,6 +229,9 @@ export type DecisionRun = {
     output_digest?: string;
     replay_digest?: string;
     runner?: string;
+    engine_version?: string;
+    /** "server" when the contract and case set were resolved from the saved board. */
+    contract_resolution?: "server" | "caller_supplied";
   } | null;
   created_at: string;
 };
@@ -596,6 +599,8 @@ export const api = {
       case_set?: number[];
       /** The fingerprint the screen displayed (M1.3). */
       expected_input_fingerprint?: string;
+      /** The policy the preview ran under; a different one is a 409 `policy_mismatch`. */
+      expected_policy_version?: string;
       /** An identical retry returns the recorded run. */
       request_key?: string;
     },
@@ -636,7 +641,12 @@ export const api = {
     request<{
       input_fingerprint: string;
       policy_version: string;
+      policy_identity?: { policy_version: string; engine_version: string; runner: string };
       engine_version: string;
+      /** The terms the server resolved from the saved board (D-09). */
+      contract?: Record<string, unknown> | null;
+      case_set?: number[] | null;
+      contract_resolution?: "server" | "caller_supplied";
       baseline: { branch_id: string; rev: number; graph: GraphPayload };
       candidate: { branch_id: string; rev: number; graph: GraphPayload };
     }>(`/api/blueprints/${blueprintId}/decision-runs/preview`, {

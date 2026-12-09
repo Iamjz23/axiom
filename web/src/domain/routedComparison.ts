@@ -48,6 +48,8 @@ export type RoutedComparison = {
   /** Exception counts actually evaluated, and how many were left out by the cap. */
   coverage: { from: number; to: number; omitted: number };
   changes: Array<{ id: string; text: string; target: string }>;
+  /** The old route's own ledger from the same solver, so a frozen run can record both sides. */
+  oldLedger: RoutedResult["ledger"];
 };
 
 /** The handbook's sweep budget: never evaluate more than this many mixes. */
@@ -313,5 +315,6 @@ export function compareRouted(
     sweep,
     coverage,
     changes,
+    oldLedger: oldResult.ledger,
   };
 }

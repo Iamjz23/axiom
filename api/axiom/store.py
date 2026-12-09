@@ -832,6 +832,162 @@ def _valid_units(value) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and 0 <= value <= MAX_RUN_UNITS
 
 
+def policy_identity(engine_version: str) -> dict:
+    """What a run's fingerprint and verification are only valid under (D-09).
+
+    The policy canonicalizes the inputs, the engine does the arithmetic and the
+    runner replays it. A freeze records all three; the commit compares them with
+    what the freeze started under, so a run cannot be stored under a policy other
+    than the one its digest was computed with. Read at call time, never bound
+    early, so a reload or a hot change is seen.
+    """
+    return {
+        "policy_version": POLICY_VERSION,
+        "engine_version": engine_version,
+        "runner": replay.RUNNER_VERSION,
+    }
+
+
+def _stored_graph(graph_json: str) -> dict:
+    try:
+        graph = json.loads(graph_json)
+    except (TypeError, ValueError):
+        return {}
+    return graph if isinstance(graph, dict) else {}
+
+
+def _first_card(graph: dict, family: str) -> dict | None:
+    """The first card of a family in recorded order, as the client's `find` reads it."""
+    for node in graph.get("nodes") or []:
+        data = node.get("data") if isinstance(node, dict) else None
+        if isinstance(data, dict) and data.get("family") == family:
+            return data
+    return None
+
+
+def _has_split(graph_json: str) -> bool:
+    return _first_card(_stored_graph(graph_json), "decision") is not None
+
+
+def check_engine_matches_boards(
+    engine_version: str, baseline_graph: str, candidate_graph: str
+) -> None:
+    """The engine a run names must be the one its boards need (version dispatch).
+
+    A board with a split is a routed week: the serial comparison cannot read it
+    and a routed replay cannot read a board without one. Refusing here gives a
+    named 422 even when no runner is built, instead of a recorded `unverified`
+    run that only looks settled.
+    """
+    candidate_split = _has_split(candidate_graph)
+    if engine_version == replay.ROUTED_ENGINE and not candidate_split:
+        raise _unsupported(
+            "engine_board_mismatch",
+            "engine_version",
+            f"{engine_version} freezes a board with a split; the candidate branch has none. "
+            f"Freeze it under {replay.SERIAL_ENGINE}.",
+        )
+    if engine_version == replay.SERIAL_ENGINE and (candidate_split or _has_split(baseline_graph)):
+        raise _unsupported(
+            "engine_board_mismatch",
+            "engine_version",
+            f"{engine_version} cannot freeze a board with a split. "
+            f"Freeze it under {replay.ROUTED_ENGINE}.",
+        )
+
+
+def _text_term(value) -> str | None:
+    return value.strip() if isinstance(value, str) and value.strip() else None
+
+
+def _number_term(value):
+    return value if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+def resolve_run_terms(
+    candidate_graph: str, *, metric: str, engine_version: str
+) -> tuple[dict, list[int] | None] | None:
+    """The comparison contract and case set, read from the stored candidate board.
+
+    Handbook freeze steps 1 and 3 (D-09): the terms a run was evaluated on are
+    facts about the saved board, so the server derives them instead of trusting a
+    caller. These are the same terms `sideOf` reads for the screen: currency,
+    perspective, the buyer deadline, cohort, unit of work, period, quality floor
+    and the requested volume. The case set is the requested volume for a serial
+    run and the class counts (standard, exception, missing) for a routed one.
+    None when the board states no requested volume: there is nothing to resolve.
+    """
+    graph = _stored_graph(candidate_graph)
+    demand = _first_card(graph, "demand")
+    if demand is None or not _valid_units(demand.get("requestedUnits")):
+        return None
+    economics = _first_card(graph, "economics") or {}
+    perspective = economics.get("perspective")
+    terms = {
+        "metric": metric,
+        "currency": "USD" if economics.get("currency") == "USD" else "CAD",
+        "perspective": "shop" if perspective is None else perspective,
+        "buyer_max_days": _number_term(demand.get("buyerMaxDays")),
+        "cohort": _text_term(demand.get("cohort")),
+        "unit_of_work": _text_term(demand.get("unitOfWork")),
+        "period": _text_term(demand.get("period")),
+        "quality_floor": _text_term(demand.get("qualityFloor")),
+        "requested_units": demand["requestedUnits"],
+    }
+    cases: list[int] | None = [demand["requestedUnits"]]
+    if engine_version == replay.ROUTED_ENGINE:
+        decision = _first_card(graph, "decision") or {}
+        counts = [
+            decision.get("standardCases"),
+            decision.get("exceptionCases"),
+            decision.get("missingCases") or 0,
+        ]
+        cases = counts if all(_valid_units(count) for count in counts) else None
+    return terms, cases
+
+
+def resolve_contract_and_cases(
+    candidate_graph: str,
+    *,
+    metric: str,
+    engine_version: str,
+    contract: dict | None,
+    case_set: list | None,
+) -> tuple[dict | None, list | None, str]:
+    """Merge what the caller sent with what the board says, refusing a disagreement.
+
+    The server's value always wins and a caller that sent a different one is told
+    so (422 `contract_mismatch` / `case_set_mismatch`, `details.field` names it).
+    Keys the server does not resolve (a caller's notes, the displayed
+    `comparable`/`reasons`) are kept as supplied. Returns the third element
+    `server` when terms were resolved and `caller_supplied` when the board states
+    no requested volume, so a stored run says which one it is.
+    """
+    resolved = resolve_run_terms(candidate_graph, metric=metric, engine_version=engine_version)
+    if resolved is None:
+        return contract, case_set, "caller_supplied"
+    terms, cases = resolved
+    for key, value in terms.items():
+        if contract is not None and key in contract and contract[key] != value:
+            raise ApiProblem(
+                422,
+                "contract_mismatch",
+                f"contract.{key} {contract[key]!r} disagrees with the saved board ({value!r}); "
+                "the server resolves the contract from the board.",
+                {"field": f"contract.{key}", "resolved": value},
+            )
+    if cases is not None and case_set is not None and list(case_set) != cases:
+        raise ApiProblem(
+            422,
+            "case_set_mismatch",
+            f"case_set {list(case_set)!r} disagrees with the saved board ({cases!r}); "
+            "the server resolves the case set from the board.",
+            {"field": "case_set", "resolved": cases},
+        )
+    merged = {**(contract or {}), **terms}
+    return merged, (cases if cases is not None else case_set), "server"
+
+
 def recompute_run_fingerprint(row) -> str | None:
     """Re-derive a stored run's fingerprint from its own snapshots and policy.
 
@@ -943,15 +1099,25 @@ def _same_request(
         or row["candidate_rev"] != candidate_rev
     ):
         return False
-    if replay.semantic_output(json.loads(row["output_json"])) != replay.semantic_output(output):
+    if replay.semantic_output(json.loads(row["output_json"]), engine_version) != replay.semantic_output(
+        output, engine_version
+    ):
         return False
-    return (
-        row["engine_version"] == engine_version
-        and row["metric"] == metric
-        and _json_or_none(row["contract_json"]) == contract
-        and _json_or_none(row["evidence_manifest_json"]) == evidence_manifest
-        and _json_or_none(row["case_set_json"]) == case_set
-    )
+    if row["engine_version"] != engine_version or row["metric"] != metric:
+        return False
+    if _json_or_none(row["evidence_manifest_json"]) != evidence_manifest:
+        return False
+    stored_contract = _json_or_none(row["contract_json"])
+    stored_cases = _json_or_none(row["case_set_json"])
+    if (_json_or_none(row["verification_json"]) or {}).get("contract_resolution") == "server":
+        # The server filled in what the board states, so a retry that left a term
+        # out is the same request; one that states a different value is not.
+        contract_ok = contract is None or (
+            isinstance(stored_contract, dict)
+            and all(key in stored_contract and stored_contract[key] == value for key, value in contract.items())
+        )
+        return contract_ok and (case_set is None or stored_cases == case_set)
+    return stored_contract == contract and stored_cases == case_set
 
 
 def preview_decision_run(
@@ -990,6 +1156,14 @@ def preview_decision_run(
             candidate_branch_id,
             candidate_rev,
         )
+    check_engine_matches_boards(engine_version, baseline_graph, candidate_graph)
+    contract, case_set, resolution = resolve_contract_and_cases(
+        candidate_graph,
+        metric=metric,
+        engine_version=engine_version,
+        contract=contract,
+        case_set=case_set,
+    )
     fingerprint = _run_fingerprint(
         engine_version,
         baseline_branch_id,
@@ -1004,7 +1178,13 @@ def preview_decision_run(
     return {
         "input_fingerprint": fingerprint,
         "policy_version": POLICY_VERSION,
+        "policy_identity": policy_identity(engine_version),
         "engine_version": engine_version,
+        # What the server resolved from the saved board, so the screen can show
+        # the contract and case set the run will actually be frozen on.
+        "contract": contract,
+        "case_set": case_set,
+        "contract_resolution": resolution,
         "baseline": {
             "branch_id": baseline_branch_id,
             "rev": baseline_rev,
@@ -1067,6 +1247,7 @@ def create_decision_run(
     evidence_manifest: list | None = None,
     case_set: list | None = None,
     expected_input_fingerprint: str | None = None,
+    expected_policy_version: str | None = None,
     request_key: str | None = None,
 ) -> dict:
     """Freeze one comparison: both revisions must still be the stored ones.
@@ -1131,6 +1312,26 @@ def create_decision_run(
             candidate_branch_id,
             candidate_rev,
         )
+    check_engine_matches_boards(engine_version, baseline_graph, candidate_graph)
+    # The contract and case set are facts about the saved board; resolve them here
+    # so what is fingerprinted and stored is never merely what a caller claimed.
+    contract, case_set, resolution = resolve_contract_and_cases(
+        candidate_graph,
+        metric=metric,
+        engine_version=engine_version,
+        contract=contract,
+        case_set=case_set,
+    )
+    # The identity this freeze starts under; checked again where the row is written.
+    started_under = policy_identity(engine_version)
+    if expected_policy_version is not None and expected_policy_version != started_under["policy_version"]:
+        raise ApiProblem(
+            409,
+            "policy_mismatch",
+            f"The comparison was previewed under {expected_policy_version}, but this server runs "
+            f"{started_under['policy_version']}. Preview again before freezing.",
+            {"expected": expected_policy_version, "current": started_under["policy_version"]},
+        )
     fingerprint = _run_fingerprint(
         engine_version,
         baseline_branch_id,
@@ -1141,6 +1342,7 @@ def create_decision_run(
         contract=contract,
         evidence_manifest=evidence_manifest,
         case_set=case_set,
+        policy=started_under["policy_version"],
     )
     if expected_input_fingerprint is not None and expected_input_fingerprint != fingerprint:
         raise ApiProblem(
@@ -1154,6 +1356,11 @@ def create_decision_run(
     verification_status, verification = _verify_or_refuse(
         baseline_graph, candidate_graph, output, engine_version
     )
+    verification = {
+        **verification,
+        "policy_version": started_under["policy_version"],
+        "contract_resolution": resolution,
+    }
 
     # 2. Short write transaction: retry lookup, a fresh revision check against
     #    the verified pair, then one insert. If a branch moved while the replay
@@ -1210,6 +1417,30 @@ def create_decision_run(
                 "revision_conflict",
                 "A compared branch changed while the run was being verified. "
                 "Recompute the comparison before freezing it.",
+            )
+        # Policy identity at commit (D-09). The graphs are unchanged, so the only
+        # way the digest could now differ is a different policy, engine or runner
+        # than the freeze started under; the row records POLICY_VERSION, so a run
+        # must never be stored under one that did not produce its fingerprint.
+        policy_moved = policy_identity(engine_version) != started_under or fingerprint != _run_fingerprint(
+            engine_version,
+            baseline_branch_id,
+            current_baseline,
+            candidate_branch_id,
+            current_candidate,
+            metric=metric,
+            contract=contract,
+            evidence_manifest=evidence_manifest,
+            case_set=case_set,
+            policy=POLICY_VERSION,
+        )
+        if policy_moved:
+            raise ApiProblem(
+                409,
+                "policy_mismatch",
+                "The run policy changed while the run was being verified. "
+                "Preview again before freezing it.",
+                {"started_under": started_under, "current": policy_identity(engine_version)},
             )
         connection.execute(
             """INSERT INTO decision_runs(id,blueprint_id,baseline_branch_id,baseline_rev,
@@ -1280,10 +1511,17 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
     # Whether the digest recorded at freeze time still follows from the stored
     # snapshots under the policy the run recorded (None: cannot be checked).
     recomputed = recompute_run_fingerprint(row)
+    previous = _json_or_none(row["verification_json"]) or {}
     verification = {
         **verification,
         "input_fingerprint_matches": (
             None if recomputed is None else recomputed == row["input_fingerprint"]
+        ),
+        # How the contract was obtained is a fact of the freeze, not of a replay.
+        **(
+            {"contract_resolution": previous["contract_resolution"]}
+            if "contract_resolution" in previous
+            else {}
         ),
     }
     with db.write() as connection:

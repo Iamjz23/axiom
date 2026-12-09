@@ -62,3 +62,90 @@ test("a request without both graphs is refused by the CLI", () => {
   }
   assert.equal(status, 2);
 });
+
+// --- W2a: version dispatch -------------------------------------------------------
+
+const card = (id, family, data = {}) => ({
+  id,
+  type: "card",
+  position: { x: 0, y: 0 },
+  data: { family, title: id, ...data },
+});
+const wire = (id, source, target, sourceHandle = "volume_out") => ({
+  id,
+  source,
+  target,
+  sourceHandle,
+  targetHandle: "volume_in",
+  relation: "flows_to",
+});
+const routed = () => ({
+  schema_version: 2,
+  nodes: [
+    card("demand", "demand", { requestedUnits: 10 }),
+    card("split", "decision", {
+      holdGate: "authorized_release",
+      standardCases: 8,
+      exceptionCases: 2,
+      baselineSeconds: 180,
+    }),
+    card("std", "process", {
+      activeSeconds: 60,
+      resourceId: "reviewer",
+      gates: [{ id: "authorized_release", state: "pass" }],
+    }),
+    card("exc", "process", { activeSeconds: 360, resourceId: "reviewer" }),
+    card("reviewer", "constraint", { resourceId: "reviewer", availableSeconds: 1140 }),
+    card("score", "economics", { currency: "CAD", fixedWeeklyCents: 0 }),
+  ],
+  edges: [
+    wire("e1", "demand", "split"),
+    wire("e2", "split", "std", "standard_out"),
+    wire("e3", "split", "exc", "exception_out"),
+    wire("e4", "std", "score"),
+    wire("e5", "exc", "score"),
+  ],
+});
+
+function runCli(request) {
+  const directory = mkdtempSync(join(tmpdir(), "axiom-replay-"));
+  const requestPath = join(directory, "request.json");
+  writeFileSync(requestPath, JSON.stringify(request), "utf8");
+  try {
+    const stdout = execFileSync(process.execPath, [runner, requestPath], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+    return { status: 0, stdout };
+  } catch (error) {
+    return { status: error.status ?? 1, stdout: "" };
+  }
+}
+
+test("a routed request is replayed by the routed engine, through the CLI too", () => {
+  const request = { baseline: empty(), candidate: routed(), engine_version: "routed-week/1" };
+  const direct = evaluateRun(request);
+  assert.equal(direct.engine_version, "routed-week/1");
+  assert.equal(direct.ledgers.candidate.ledger.arrived, 10);
+  const viaCli = runCli(request);
+  assert.equal(viaCli.status, 0);
+  assert.deepEqual(JSON.parse(viaCli.stdout), direct);
+});
+
+test("a request with no engine is still the serial comparison", () => {
+  const output = evaluateRun({ baseline: empty(), candidate: empty() });
+  assert.equal(output.ledgers, undefined);
+  assert.equal(output.verdict.length > 0, true);
+});
+
+test("an unknown engine, or a routed replay of a plain board, is a request problem (exit 2)", () => {
+  assert.equal(
+    runCli({ baseline: empty(), candidate: empty(), engine_version: "serial-week/9" }).status,
+    2,
+  );
+  assert.equal(
+    runCli({ baseline: empty(), candidate: empty(), engine_version: "routed-week/1" }).status,
+    2,
+  );
+});

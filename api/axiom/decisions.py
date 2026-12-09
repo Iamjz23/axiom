@@ -64,9 +64,11 @@ DECISION_RUN_INPUTS = (
 )
 
 #: Caller-supplied controls that are not part of the stored comparison: the
-#: fingerprint the displayed screen showed, and the retry key.
+#: fingerprint the displayed screen showed, the policy the preview ran under
+#: (a different one is a 409 `policy_mismatch`), and the retry key.
 DECISION_RUN_CONTROLS = (
     "expected_input_fingerprint",
+    "expected_policy_version",
     "request_key",
 )
 

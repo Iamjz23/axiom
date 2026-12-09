@@ -1,5 +1,6 @@
 import type { DecisionRun, Trial } from "../api/client";
 import { dominance, sideOf } from "./compare";
+import { ROUTED_ENGINE_VERSION, evaluateRoutedRun } from "./routedRun";
 import type { BoardEdge, BoardNode } from "./types";
 
 /**
@@ -58,6 +59,15 @@ function currentVerdictOf(
   const base = branches[run.baseline_branch_id];
   const candidate = branches[run.candidate_branch_id];
   if (!base || !candidate) return null;
+  // A routed run is re-read by the routed evaluator it was frozen under; the
+  // serial comparison cannot read a split, and a routed case set is the class
+  // counts, not a requested volume.
+  if (run.engine_version === ROUTED_ENGINE_VERSION) {
+    return evaluateRoutedRun({
+      baseline: { name: base.id, nodes: base.nodes, edges: base.edges },
+      candidate: { name: candidate.id, nodes: candidate.nodes, edges: candidate.edges },
+    }).verdict;
+  }
   const units = run.case_set?.[0] ?? base.requestedUnits;
   const left = sideOf({
     name: base.id,

@@ -1,14 +1,23 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, type DecisionRun } from "../api/client";
-import { ENGINE_VERSION } from "../engine/simulate.mjs";
 import {
   compareSides,
   dominance,
   sensitivity,
   sideOf,
+  type CompareResult,
   type CompareSide,
+  type Dominance,
 } from "../domain/compare";
+import { branchCurrency } from "../domain/format";
 import { historicalRunView, verificationLabel } from "../domain/historicalRun";
+import { projectRouted } from "../domain/routedProjection";
+import {
+  ROUTED_ENGINE_VERSION,
+  engineForBoard,
+  evaluateRoutedRun,
+  type RoutedRunOutput,
+} from "../domain/routedRun";
 import { comparisonSweep, sweepCoverageLine, sweepRecord, sweepSummary } from "../domain/sweep";
 import { fromGraphPayload } from "../domain/snapshot";
 import { useBlueprint } from "../state/blueprint";
@@ -138,11 +147,49 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     return run ? historicalRunView(run) : null;
   })();
   const current = sideOf({ name: branchName, nodes, edges, requestedUnits });
-  const comparison = left ? compareSides(left, current) : null;
-  const verdict = left ? dominance(left, current) : null;
+  // Version dispatch (D-01): a board with a split is a routed week and freezes
+  // under routed-week/1; every other board keeps the serial engine. The panel and
+  // the replay runner call the same evaluator for the chosen engine.
+  const engine = engineForBoard(nodes);
+  const routedMode = engine === ROUTED_ENGINE_VERSION;
+  // The routed evaluation runs the solver across every exception count, so it is
+  // memoised on the two boards instead of repeated on each render.
+  const routedRun = useMemo<RoutedRunOutput | null>(
+    () =>
+      routedMode && left
+        ? evaluateRoutedRun({
+            baseline: { name: left.name, nodes: left.nodes, edges: left.edges },
+            candidate: { name: branchName, nodes, edges },
+          })
+        : null,
+    [routedMode, left, branchName, nodes, edges],
+  );
+  const comparison: CompareResult | null = left
+    ? routedRun
+      ? {
+          // The node/field diff does not depend on the engine; the numbers do.
+          ...compareSides(left, current),
+          rows: routedRun.rows,
+          comparable: routedRun.comparable,
+          reasons: routedRun.reasons,
+        }
+      : compareSides(left, current)
+    : null;
+  const verdict: Dominance | null = left
+    ? routedRun
+      ? {
+          verdict: routedRun.verdict,
+          dominates: routedRun.verdict === "left" || routedRun.verdict === "right",
+          basis: [],
+          missing: routedRun.comparable ? [] : routedRun.reasons,
+          reason: routedRun.verdict_reason,
+        }
+      : dominance(left, current)
+    : null;
   // One sweep, shown on screen and recorded with the run, so the readable limits
-  // and the frozen evidence cannot disagree.
-  const sweep = left
+  // and the frozen evidence cannot disagree. A routed week's reversal comes from
+  // the solver (`routedRun.verdict_reason`), not from the serial volume sweep.
+  const sweep = left && !routedMode
     ? comparisonSweep(
         { name: left.name, nodes: left.nodes, edges: left.edges, requestedUnits },
         { name: current.name, nodes: current.nodes, edges: current.edges, requestedUnits },
@@ -171,9 +218,17 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
       // Handbook 4: the run keeps its own contract, case set and evidence
       // manifest, so a later edit shows this run as historical instead of
       // silently rewriting what it was evaluated on.
+      // The server resolves the graph-derived terms itself and refuses a
+      // disagreement (422 contract_mismatch / case_set_mismatch); what is sent
+      // here is what the screen showed, so the two can be compared.
+      const routedSpec = routedMode ? projectRouted(nodes, edges).spec : null;
+      const caseSet = routedSpec
+        ? [routedSpec.cases.standard, routedSpec.cases.exception, routedSpec.cases.missing ?? 0]
+        : [requestedUnits];
       const contract = {
         metric: runMetric,
-        currency: current.currency,
+        // The branch contract owns the currency, as the server resolves it.
+        currency: branchCurrency(nodes),
         perspective: current.perspective,
         buyer_max_days: current.buyerMaxDays,
         cohort: current.cohort,
@@ -211,10 +266,10 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         candidate_branch_id: state.branchId ?? "",
         candidate_rev: candidateRev,
         metric: runMetric,
-        engine_version: ENGINE_VERSION,
+        engine_version: engine,
         contract,
         evidence_manifest: evidenceManifest,
-        case_set: [requestedUnits],
+        case_set: caseSet,
       });
 
       // 2. Read the numbers from those canonical snapshots, not from a render
@@ -233,12 +288,21 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         edges: rightGraph.edges,
         requestedUnits: rightGraph.requestedUnits,
       });
+      // Serial: rows and verdict. Routed: the whole routed output (rows, ledgers,
+      // eligibility, diagnostics), because those are what the verified digest covers.
+      const freshRouted: RoutedRunOutput | null = routedMode
+        ? evaluateRoutedRun({
+            baseline: { name: left.name, nodes: leftGraph.nodes, edges: leftGraph.edges },
+            candidate: { name: state.branchName, nodes: rightGraph.nodes, edges: rightGraph.edges },
+          })
+        : null;
       const freshComparison = compareSides(freshLeft, freshRight);
       const freshVerdict = dominance(freshLeft, freshRight);
-      if (
-        JSON.stringify(comparison.rows) !== JSON.stringify(freshComparison.rows) ||
-        verdict.verdict !== freshVerdict.verdict
-      ) {
+      const displayedDiffers = freshRouted
+        ? JSON.stringify(routedRun) !== JSON.stringify(freshRouted)
+        : JSON.stringify(comparison.rows) !== JSON.stringify(freshComparison.rows) ||
+          verdict.verdict !== freshVerdict.verdict;
+      if (displayedDiffers) {
         setLeft(freshLeft);
         setRecomputed(
           "The saved branches differ from the comparison this panel showed. It now shows the " +
@@ -261,22 +325,25 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         candidate_branch_id: preview.candidate.branch_id,
         candidate_rev: preview.candidate.rev,
         metric: runMetric,
-        engine_version: ENGINE_VERSION,
+        engine_version: engine,
         contract,
-        case_set: [rightGraph.requestedUnits],
+        case_set: caseSet,
         evidence_manifest: evidenceManifest,
         expected_input_fingerprint: preview.input_fingerprint,
+        expected_policy_version: preview.policy_version,
         request_key: key,
         output: {
           baseline: { name: left.name, rev: preview.baseline.rev },
           candidate: { name: state.branchName, rev: preview.candidate.rev },
-          comparable: freshComparison.comparable,
-          reasons: freshComparison.reasons,
-          verdict: freshVerdict.verdict,
-          verdict_reason: freshVerdict.reason,
-          rows: freshComparison.rows,
-          currency: freshRight.currency,
-          requested_units: rightGraph.requestedUnits,
+          ...(freshRouted ?? {
+            comparable: freshComparison.comparable,
+            reasons: freshComparison.reasons,
+            verdict: freshVerdict.verdict,
+            verdict_reason: freshVerdict.reason,
+            rows: freshComparison.rows,
+            currency: freshRight.currency,
+            requested_units: rightGraph.requestedUnits,
+          }),
           input_fingerprint: preview.input_fingerprint,
           // The readable limits travel with the frozen comparison, so the screen
           // and the recorded evidence cannot report different coverage.
@@ -524,14 +591,18 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                     const rows = Array.isArray(run.output?.rows)
                       ? (run.output.rows as Array<{ label: string; left: string; right: string }>)
                       : [];
-                    const served = rows.find((row) => row.label === "Served units");
+                    const served = rows.find(
+                      (row) => row.label === "Served units" || row.label === "Released cases",
+                    );
                     const status = run.verification_status ?? "historical_unverified";
                     return (
                       <li key={run.id} data-run={run.id}>
                         <span>
                           {run.baseline_rev} → {run.candidate_rev} ·{" "}
                           {verificationLabel(status)}
-                          {served ? ` · ${served.left} vs ${served.right} served` : ""}
+                          {served
+                            ? ` · ${served.left} vs ${served.right} ${served.label === "Released cases" ? "released" : "served"}`
+                            : ""}
                         </span>{" "}
                         <button
                           id={`open-${run.id}`}
@@ -660,6 +731,13 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                 </section>
             )}
 
+            {routedMode ? (
+              <p className="hint" id="routed-sensitivity-note">
+                The reversal above comes from running the routed solver at every exception count at
+                this capacity, not from the serial volume samples.
+              </p>
+            ) : (
+              <>
             <h3>Sensitivity</h3>
             <table className="compare-table" id="sensitivity-table">
               <thead>
@@ -686,6 +764,8 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
               </tbody>
             </table>
             <p className="hint">Three sampled volumes around the saved request, not probabilities.</p>
+              </>
+            )}
           </>
         )}
       </section>

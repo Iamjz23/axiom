@@ -26,8 +26,12 @@ RUNNER_VERSION = "axiom-replay/1"
 MAX_INPUT_BYTES = 4_000_000
 TIMEOUT_SECONDS = 20
 
-#: The part of an output that is the arithmetic. Identity fields (names,
-#: revisions) are provenance, not the result the runner can reproduce.
+SERIAL_ENGINE = "serial-week/1"
+ROUTED_ENGINE = "routed-week/1"
+
+#: The part of a serial output that is the arithmetic. Identity fields (names,
+#: revisions) are provenance, not the result the runner can reproduce. Unchanged
+#: since the first verified run, so every stored serial digest stays comparable.
 SEMANTIC_KEYS = (
     "comparable",
     "reasons",
@@ -38,15 +42,30 @@ SEMANTIC_KEYS = (
     "requested_units",
 )
 
+#: A routed week can be wrong while the headline table looks right (D-08): the
+#: case ledgers (completed, held, rejected, deferred, capacity-unknown and the
+#: money that follows from them), the eligibility decision and the compiler
+#: diagnostics all feed the verified digest, as does the one-solver comparison.
+ROUTED_SEMANTIC_KEYS = SEMANTIC_KEYS + (
+    "engine_version",
+    "ledgers",
+    "eligibility",
+    "diagnostics",
+    "comparison",
+)
+
+#: The semantic keys of each engine. An engine absent here has no replay.
+ENGINE_SEMANTIC_KEYS: dict[str, tuple[str, ...]] = {
+    SERIAL_ENGINE: SEMANTIC_KEYS,
+    ROUTED_ENGINE: ROUTED_SEMANTIC_KEYS,
+}
+
 
 #: Engines a frozen run may name (handbook "Version boundaries", D-10). The value
-#: says whether the pinned local runner can REPLAY that engine. `routed-week/1`
-#: is a real engine but `web/src/replay/entry.ts` only evaluates the serial
-#: comparison, so a routed run is accepted and recorded as `historical_unverified`
-#: with the reason; it is never given a verified label it did not earn.
-SERIAL_ENGINE = "serial-week/1"
-ROUTED_ENGINE = "routed-week/1"
-SUPPORTED_ENGINES: dict[str, bool] = {SERIAL_ENGINE: True, ROUTED_ENGINE: False}
+#: says whether the pinned local runner can REPLAY that engine. Both are replayed
+#: by `web/src/replay/entry.ts`, which dispatches on `engine_version`; a run is
+#: given a verified label only when its output digest equals the runner's.
+SUPPORTED_ENGINES: dict[str, bool] = {SERIAL_ENGINE: True, ROUTED_ENGINE: True}
 
 
 class ReplayProblem(Exception):
@@ -82,8 +101,14 @@ def digest(value: Any) -> str:
     return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
 
 
-def semantic_output(output: dict) -> dict:
-    return {key: output.get(key) for key in SEMANTIC_KEYS}
+def semantic_output(output: dict, engine_version: str = SERIAL_ENGINE) -> dict:
+    """The keys of `output` the engine's digest covers (D-08).
+
+    An unknown engine falls back to the serial keys: such a run is never replayed,
+    so the choice only matters for the idempotency comparison.
+    """
+    keys = ENGINE_SEMANTIC_KEYS.get(engine_version, SEMANTIC_KEYS)
+    return {key: output.get(key) for key in keys}
 
 
 def evaluate(
@@ -92,11 +117,14 @@ def evaluate(
     candidate_graph: str,
     baseline_name: str | None = None,
     candidate_name: str | None = None,
+    engine_version: str = SERIAL_ENGINE,
 ) -> dict:
     """Run the pinned local entry point over both stored snapshots.
 
     The names travel because the verdict sentence quotes them; everything that
-    changes a number comes from the two graphs.
+    changes a number comes from the two graphs. `engine_version` selects the
+    evaluator inside the runner (version dispatch), so a routed run is replayed by
+    the routed solver and never by the serial comparison.
     """
     if not available():
         raise ReplayUnavailable("no local replay runner is built")
@@ -106,6 +134,7 @@ def evaluate(
             "candidate": json.loads(candidate_graph),
             "baseline_name": baseline_name,
             "candidate_name": candidate_name,
+            "engine_version": engine_version,
         }
     except (TypeError, ValueError) as exc:
         raise ReplayUnsupported("a stored snapshot is not readable JSON") from exc
@@ -192,13 +221,17 @@ def verify(
         candidate_graph=candidate_graph,
         baseline_name=(baseline or {}).get("name") if isinstance(baseline, dict) else None,
         candidate_name=(candidate or {}).get("name") if isinstance(candidate, dict) else None,
+        engine_version=engine_version,
     )
-    submitted_digest = digest(semantic_output(output))
-    replay_digest = digest(replayed)
+    # Both sides are reduced to the engine's semantic keys, so a key the runner
+    # reports that the digest does not cover cannot make two equal answers differ.
+    submitted_digest = digest(semantic_output(output, engine_version))
+    replay_digest = digest(semantic_output(replayed, engine_version))
     status = "verified" if submitted_digest == replay_digest else "mismatch"
     return status, {
         "status": status,
         "output_digest": submitted_digest,
         "replay_digest": replay_digest,
         "runner": RUNNER_VERSION,
+        "engine_version": engine_version,
     }

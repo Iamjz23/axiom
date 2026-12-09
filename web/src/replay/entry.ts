@@ -1,4 +1,11 @@
 import { compareSides, dominance, sideOf, type CompareResult } from "../domain/compare";
+import {
+  ROUTED_ENGINE_VERSION,
+  SERIAL_ENGINE_VERSION,
+  evaluateRoutedRun,
+  type RoutedRunOutput,
+} from "../domain/routedRun";
+import { hasDecisionCard } from "../domain/routedProjection";
 import { fromGraphPayload, type GraphPayload } from "../domain/snapshot";
 
 /**
@@ -14,6 +21,11 @@ import { fromGraphPayload, type GraphPayload } from "../domain/snapshot";
 export type ReplayRequest = {
   baseline: GraphPayload;
   candidate: GraphPayload;
+  /**
+   * The engine the run was frozen under. Absent means `serial-week/1`, so a
+   * request written before the routed engine existed still replays unchanged.
+   */
+  engine_version?: string;
   /** The names the displayed comparison used; the verdict text quotes them. */
   baseline_name?: string;
   candidate_name?: string;
@@ -29,7 +41,44 @@ export type ReplayOutput = {
   requested_units: number;
 };
 
-export function evaluateRun(request: ReplayRequest): ReplayOutput {
+/**
+ * The request cannot be replayed by this entry (an engine it does not know, or a
+ * board that does not belong to the named engine). `infra/replay/run.mjs` turns
+ * it into exit 2, which the API reports as 422 `replay_unsupported_format`,
+ * distinct from a crash (exit 1, 503 `replay_unavailable`).
+ */
+export class ReplayRequestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ReplayRequestError";
+  }
+}
+
+export type ReplayResult = ReplayOutput | RoutedRunOutput;
+
+/** Dispatch on the engine the run names; never on the shape of the answer. */
+export function evaluateRun(request: ReplayRequest): ReplayResult {
+  const engine = request.engine_version ?? SERIAL_ENGINE_VERSION;
+  if (engine === SERIAL_ENGINE_VERSION) return evaluateSerialRun(request);
+  if (engine === ROUTED_ENGINE_VERSION) return evaluateRoutedReplay(request);
+  throw new ReplayRequestError("engine_version " + JSON.stringify(engine) + " has no replay in this build");
+}
+
+function evaluateRoutedReplay(request: ReplayRequest): RoutedRunOutput {
+  const baseline = fromGraphPayload(request.baseline);
+  const candidate = fromGraphPayload(request.candidate);
+  if (!hasDecisionCard(candidate.nodes)) {
+    throw new ReplayRequestError(
+      "routed-week/1 replays a board with a split; the candidate has none",
+    );
+  }
+  return evaluateRoutedRun({
+    baseline: { name: request.baseline_name, nodes: baseline.nodes, edges: baseline.edges },
+    candidate: { name: request.candidate_name, nodes: candidate.nodes, edges: candidate.edges },
+  });
+}
+
+export function evaluateSerialRun(request: ReplayRequest): ReplayOutput {
   const leftGraph = fromGraphPayload(request.baseline);
   const rightGraph = fromGraphPayload(request.candidate);
   const left = sideOf({

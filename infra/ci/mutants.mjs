@@ -186,9 +186,9 @@ export const CASES = [
     id: "M1.3-idempotency-output",
     why: "a retry key must not return a run whose recorded output differs from the request",
     file: "api/axiom/store.py",
-    find: '    if replay.semantic_output(json.loads(row["output_json"])) != replay.semantic_output(output):',
+    find: '    if replay.semantic_output(json.loads(row["output_json"]), engine_version) != replay.semantic_output(',
     replace:
-      '    if False and replay.semantic_output(json.loads(row["output_json"])) != replay.semantic_output(output):',
+      '    if False and replay.semantic_output(json.loads(row["output_json"]), engine_version) != replay.semantic_output(',
     test: "PY api/tests/test_decision_runs.py",
   },
   {
@@ -807,6 +807,38 @@ export const CASES = [
     replace: "      omitted = 0;",
     test: "WEB tests/unit/historicalRun.test.ts",
   },
+  {
+    id: "W2a-routed-evidence-in-digest",
+    why: "the verified digest of a routed run must cover its ledgers, eligibility and diagnostics (D-08)",
+    file: "api/axiom/replay.py",
+    find: '    "engine_version",\n    "ledgers",\n    "eligibility",\n    "diagnostics",\n    "comparison",\n)',
+    replace: '    "engine_version",\n)',
+    test: "PY api/tests/test_routed_runs.py",
+  },
+  {
+    id: "W2a-policy-recheck-at-commit",
+    why: "a run must not be stored under a policy other than the one its digest was computed with (D-09)",
+    file: "api/axiom/store.py",
+    find: "        if policy_moved:",
+    replace: "        if False:",
+    test: "PY api/tests/test_routed_runs.py",
+  },
+  {
+    id: "W2a-server-resolves-contract",
+    why: "the contract is resolved from the saved board; a caller's disagreeing value is refused (D-09)",
+    file: "api/axiom/store.py",
+    find: "        if contract is not None and key in contract and contract[key] != value:",
+    replace: "        if False:",
+    test: "PY api/tests/test_routed_runs.py",
+  },
+  {
+    id: "W2a-replay-dispatch",
+    why: "a routed run must be replayed by the routed evaluator, not the serial comparison (D-01)",
+    file: "web/src/replay/entry.ts",
+    find: "  if (engine === ROUTED_ENGINE_VERSION) return evaluateRoutedReplay(request);",
+    replace: "  if (engine === ROUTED_ENGINE_VERSION) return evaluateSerialRun(request);",
+    test: "WEB tests/unit/routedRun.test.ts",
+  },
 ];
 
 
@@ -910,6 +942,10 @@ export const INTENDED_FAILURE = {
   "W2c-sweep-exact-compare": "separates two amounts above 2^53 that differ by one cent",
   "W2c-markdown-limits": "states the coverage interval, the omitted count and the limits",
   "W2c-historical-omitted": "carries the recorded sweep summary, coverage, omitted count and limits",
+  "W2a-routed-evidence-in-digest": "test_changing_routed_evidence_changes_the_semantic_digest",
+  "W2a-policy-recheck-at-commit": "test_a_policy_that_changes_while_the_run_is_verified_is_not_committed",
+  "W2a-server-resolves-contract": "test_a_contract_that_disagrees_with_the_board_is_refused",
+  "W2a-replay-dispatch": "replays a routed request with the routed evaluator",
 };
 
 for (const caseSpec of CASES) {

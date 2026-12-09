@@ -122,9 +122,9 @@ def test_the_preview_applies_the_same_engine_allowlist(tmp_path):
     assert response.json()["details"]["field"] == "engine_version"
 
 
-def test_a_routed_run_is_accepted_but_never_verified(tmp_path, monkeypatch):
-    """routed-week/1 has no replay in web/src/replay/entry.ts, so even an
-    available runner and a byte-identical output must not earn `verified`."""
+def test_a_routed_run_on_a_board_without_a_split_is_refused(tmp_path, monkeypatch):
+    """W2a: routed-week/1 is replayable now (see test_routed_runs.py), so the
+    guard moves from "never verified" to "the board must be a routed week"."""
     client, blueprint_id, baseline_id, child_id = make_client(tmp_path)
     monkeypatch.setattr(replay, "available", lambda: True)
     monkeypatch.setattr(replay, "evaluate", lambda **kwargs: {"verdict": "ready"})
@@ -137,11 +137,10 @@ def test_a_routed_run_is_accepted_but_never_verified(tmp_path, monkeypatch):
             output={"verdict": "ready"},
         ),
     )
-    assert response.status_code == 201, response.text
-    run = response.json()
-    assert run["engine_version"] == "routed-week/1"
-    assert run["verification_status"] == "historical_unverified"
-    assert "routed-week/1" in run["verification"]["reason"]
+    assert response.status_code == 422, response.text
+    assert response.json()["code"] == "engine_board_mismatch"
+    assert response.json()["details"]["field"] == "engine_version"
+    assert client.get(f"/api/blueprints/{blueprint_id}/decision-runs").json()["items"] == []
 
 
 def test_a_caller_cannot_claim_a_verified_label(tmp_path):
