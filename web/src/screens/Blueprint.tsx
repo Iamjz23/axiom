@@ -4,6 +4,7 @@ import { edgeLabel } from "../domain/connections";
 import { buildDocument, factsFrom, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
 import { branchCurrency, formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "../domain/format";
 import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
+import { buildDesignSet, type DesignSet } from "../domain/designs";
 import { PRESETS, previewMechanism, type MechanismPreview } from "../domain/mechanisms";
 import { compareRouted } from "../domain/routedComparison";
 import { summariseRouted } from "../domain/routedSummary";
@@ -1487,6 +1488,7 @@ function Inspector({
   // M4.1: a mechanism is previewed against this route before anything changes.
   const [mechanism, setMechanism] = useState<MechanismPreview | null>(null);
   const [mechanismStatus, setMechanismStatus] = useState<string | null>(null);
+  const [designs, setDesigns] = useState<DesignSet | null>(null);
   const applyMechanism = useBlueprint((state) => state.applyMechanism);
   const linkedEvidence = edges
     .filter((edge) => edge.relation === "attaches_evidence" && edge.target === node.id)
@@ -2236,6 +2238,85 @@ function Inspector({
                     </span>
                   )}
                 </div>
+              </div>
+            )}
+          </section>
+          <section className="inspector__designs" id="designs">
+            <p className="inspector__detail">Competing designs</p>
+            <p className="hint">
+              Current practice, a low-tech change and an assisted version, each with its claimant,
+              beneficiary and the party absorbing the work. An ownership change needs evidence.
+            </p>
+            <button
+              id="compare-designs"
+              type="button"
+              className="button button--quiet"
+              onClick={() => setDesigns(buildDesignSet(nodes, edges, requestedUnits))}
+            >
+              Compare designs
+            </button>
+            {designs && (
+              <div id="design-comparison">
+                <p id="designs-statement" className="small">
+                  {designs.statement}
+                </p>
+                <table className="pool-table" aria-label="Competing designs">
+                  <thead>
+                    <tr>
+                      <th scope="col">Design</th>
+                      <th scope="col">Result</th>
+                      <th scope="col">Who</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {designs.designs.map((design) => (
+                      <tr key={design.kind} id={`design-${design.kind}`}>
+                        <td>{design.title}</td>
+                        <td>
+                          {design.rejected
+                            ? "Rejected: " + design.rejected
+                            : design.result
+                              ? (design.result.units ?? "unknown") +
+                                " served · " +
+                                design.result.status +
+                                " · " +
+                                (design.result.contributionCents === null
+                                  ? "contribution unknown"
+                                  : formatMoney(design.result.contributionCents, currency))
+                              : "not computed"}
+                        </td>
+                        <td className="small">
+                          Claimant: {design.claimant}; beneficiary: {design.beneficiary};
+                          burden: {design.burdenParty}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="row">
+                  {designs.designs
+                    .filter((design) => design.preview && !design.rejected)
+                    .map((design) => (
+                      <button
+                        key={design.kind}
+                        id={`apply-design-${design.kind}`}
+                        type="button"
+                        className="button"
+                        onClick={() => {
+                          if (design.preview) applyMechanism(design.preview.presetId);
+                        }}
+                      >
+                        Apply {design.title}
+                      </button>
+                    ))}
+                </div>
+                <p className="small muted">
+                  Provenance:{" "}
+                  {designs.provenanceComplete
+                    ? "every design names its inputs or its rejection"
+                    : "a design has no provenance"}
+                  .
+                </p>
               </div>
             )}
           </section>
