@@ -139,6 +139,56 @@ describe("candidate evaluation", () => {
     expect(verdict.rows[0].delta).toBe(16);
   });
 
+  it("reads a named pool on both sides and never substitutes another", () => {
+    // Handbook M1.1: "A requested named pool must resolve on both sides at the
+    // same number of completions." The old selector fell back to the binding
+    // pool, so an absent "specialist" still produced a plausible 36 minutes.
+    const faster = seedNodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, activeSeconds: 600 } } : node,
+    );
+    const named = evaluate({
+      contract: { ...contract, metric: "review_minutes_released", pool: "operator" },
+      baseline: side("Baseline", seedNodes, 10),
+      candidate: side("Faster", faster, 10),
+      cases: [10],
+    });
+    expect(named.verdict).toBe("ready");
+    expect(named.rows[0]).toMatchObject({ baseline: 96, candidate: 80, delta: 16 });
+
+    const missing = evaluate({
+      contract: { ...contract, metric: "review_minutes_released", pool: "specialist" },
+      baseline: side("Baseline", seedNodes, 10),
+      candidate: side("Faster", faster, 10),
+      cases: [10],
+    });
+    expect(missing.verdict).toBe("check_first");
+    expect(missing.rows).toEqual([]);
+    expect(missing.reasons.join(" ")).toContain("specialist");
+    expect(missing.reasons.join(" ")).toContain("not substituted");
+  });
+
+  it("refuses Ready when a mandatory condition is absent rather than failed", () => {
+    // Intersecting failed gate ids let an absent mandatory condition escape the
+    // check: the candidate was Ready with a gate that was never recorded.
+    const faster = seedNodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, activeSeconds: 600 } } : node,
+    );
+    const absent = evaluate({
+      contract: {
+        ...contract,
+        metric: "review_minutes_released",
+        requiredConditions: ["additional_approval"],
+      },
+      baseline: side("Baseline", seedNodes, 10),
+      candidate: side("Faster", faster, 10),
+      cases: [10],
+    });
+    expect(absent.verdict).toBe("check_first");
+    expect(absent.reasons.join(" ")).toContain("additional_approval");
+    expect(absent.rows).toEqual([]);
+    expect(absent.question).toContain("record that condition");
+  });
+
   it("will not claim a delta for incomparable revisions", () => {
     const usd = seedNodes.map((node) =>
       node.id === "score" ? { ...node, data: { ...node.data, currency: "USD" as const } } : node,

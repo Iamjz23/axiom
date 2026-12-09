@@ -49,6 +49,11 @@ test("a fork can test a five-day pool against a three-day buyer deadline", async
   await expect(page.locator(`[data-run="${runId}"]`)).toContainText("8 vs 0 served");
   await page.locator(`#replay-${runId}`).click();
   await expect(page.locator(`[data-run="${runId}"]`)).toContainText("verified");
+  // The recorded comparison and the sweep limits travel with the run, so the
+  // screen and the frozen evidence cannot report different coverage.
+  await page.locator(`[data-run="${runId}"] summary`).click();
+  await expect(page.locator(`[data-run="${runId}"]`)).toContainText("Served units: 8 vs 0");
+  await expect(page.locator(`[data-run="${runId}"]`)).toContainText(/preferred|tie/);
   await page.getByRole("button", { name: "Close" }).click();
 
   // The selected child survives a reload; the baseline remains one select away.

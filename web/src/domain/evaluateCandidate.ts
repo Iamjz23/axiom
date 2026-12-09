@@ -91,13 +91,17 @@ function metricValue(side: CompareSide, metric: CandidateMetric, pool?: string |
   if (metric === "throughput") {
     return side.served;
   }
-  // Review minutes belong to a named pool. Reading "the first pool" would let a
-  // different constraint answer for the reviewer.
-  const named = pool
-    ? result.feasible?.pools.find((candidate) => candidate.id === pool) ??
-      result.requested.pools.find((candidate) => candidate.id === pool)
-    : undefined;
-  const ticks = named?.usedTicks ?? side.minutesTicks;
+  // Review minutes belong to a named pool. Reading "the first pool", or falling
+  // back to a side's overall minutes, would let a different constraint answer
+  // for the reviewer. An absent named pool is unknown, never substituted.
+  if (!pool) {
+    return side.minutesTicks === null ? null : Number(side.minutesTicks) / 600_000;
+  }
+  const named =
+    result.feasible?.pools.find((candidate) => candidate.id === pool) ??
+    result.requested.pools.find((candidate) => candidate.id === pool);
+  if (!named) return null;
+  const ticks = named.usedTicks;
   if (ticks === null || ticks === undefined) return null;
   return Number(ticks) / 600_000;
 }
@@ -199,6 +203,39 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
       reasons: [`A required condition already fails on this revision: ${failed.join(", ")}.`],
       question: "Who can clear that condition, and what artifact would let them?",
     };
+  }
+  // A required condition that is not recorded at all is not a pass: intersecting
+  // failed ids let an absent mandatory gate escape the check entirely.
+  const gateStates = new Map(
+    (candidate.projection.scenario?.gates ?? []).map((gate) => [gate.id, gate.state]),
+  );
+  const absentConditions = contract.requiredConditions.filter((id) => !gateStates.has(id));
+  if (absentConditions.length > 0) {
+    return {
+      ...base,
+      reasons: [
+        `The required condition ${absentConditions.join(", ")} is not recorded on this revision, so it cannot pass. See the process card's gates.`,
+      ],
+      question: "Who can record that condition on this revision, and what artifact would support it?",
+    };
+  }
+  const namedPool = contract.pool ?? null;
+  if (contract.metric === "review_minutes_released" && namedPool) {
+    const missingOn = [baseline, candidate].filter(
+      (which) =>
+        !(which.projection.result?.requested.pools ?? []).some((entry) => entry.id === namedPool),
+    );
+    if (missingOn.length > 0) {
+      return {
+        ...base,
+        reasons: [
+          `The named pool “${namedPool}” does not exist on ${missingOn
+            .map((which) => which.name)
+            .join(" and ")}. Minutes from another pool are not substituted for it.`,
+        ],
+        question: "Which pool holds this work on both revisions, or who can record its capacity?",
+      };
+    }
   }
   const cases = input.cases.length > 0 ? input.cases : [baseline.requestedUnits];
   const sideAt = (which: CompareSide, units: number) =>

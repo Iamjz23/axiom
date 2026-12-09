@@ -128,6 +128,28 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const current = sideOf({ name: branchName, nodes, edges, requestedUnits });
   const comparison = left ? compareSides(left, current) : null;
   const verdict = left ? dominance(left, current) : null;
+  // One sweep, shown on screen and recorded with the run, so the readable limits
+  // and the frozen evidence cannot disagree.
+  const sweep = left
+    ? sweepOf({
+        left: {
+          name: left.name,
+          nodes: left.nodes,
+          edges: left.edges,
+          requestedUnits,
+        },
+        right: {
+          name: current.name,
+          nodes: current.nodes,
+          edges: current.edges,
+          requestedUnits,
+        },
+        sweep: { kind: "requestedUnits" },
+        from: Math.max(0, requestedUnits - 10),
+        to: requestedUnits + 10,
+        metric: "served",
+      })
+    : null;
 
   /**
    * A published comparison is frozen: both revisions, the metric, the engine
@@ -240,6 +262,19 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
           currency: freshRight.currency,
           requested_units: rightGraph.requestedUnits,
           input_fingerprint: preview.input_fingerprint,
+          // The readable limits travel with the frozen comparison, so the screen
+          // and the recorded evidence cannot report different coverage.
+          sweep: sweep
+            ? {
+                summary: sweepSummary(sweep),
+                limits: sweep.limits,
+                from: sweep.from,
+                to: sweep.to,
+                requestedFrom: sweep.requestedFrom,
+                requestedTo: sweep.requestedTo,
+                unit: sweep.unit,
+              }
+            : null,
         },
       });
       setFrozen(run.id);
@@ -415,6 +450,36 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                         >
                           Replay
                         </button>
+                        <details>
+                          <summary>Recorded comparison</summary>
+                          <ul>
+                            {rows.map((row) => (
+                              <li key={row.label}>
+                                {row.label}: {row.left} vs {row.right}
+                              </li>
+                            ))}
+                          </ul>
+                          {typeof (run.output?.sweep as { summary?: string } | null)?.summary ===
+                            "string" && (
+                            <p>
+                              {
+                                (run.output.sweep as { summary: string; limits?: string[] })
+                                  .summary
+                              }
+                            </p>
+                          )}
+                          {Array.isArray(
+                            (run.output?.sweep as { limits?: string[] } | null)?.limits,
+                          ) && (
+                            <ul>
+                              {(
+                                (run.output.sweep as { limits: string[] }).limits
+                              ).map((limit) => (
+                                <li key={limit}>{limit}</li>
+                              ))}
+                            </ul>
+                          )}
+                        </details>
                       </li>
                     );
                   })}
@@ -427,29 +492,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
               )}
             </section>
 
-            {(() => {
-              // Handbook 6.5 line 372: an integer sweep for one uncertain input,
-              // to locate crossings and batch jumps. Three samples say whether a
-              // reversal is possible; a sweep says where it happens.
-              const sweep = sweepOf({
-                left: {
-                  name: left.name,
-                  nodes: left.nodes,
-                  edges: left.edges,
-                  requestedUnits,
-                },
-                right: {
-                  name: current.name,
-                  nodes: current.nodes,
-                  edges: current.edges,
-                  requestedUnits,
-                },
-                sweep: { kind: "requestedUnits" },
-                from: Math.max(0, requestedUnits - 10),
-                to: requestedUnits + 10,
-                metric: "served",
-              });
-              return (
+            {sweep && (
                 <section id="sweep-block" aria-label="Sensitivity sweep">
                   <h3>Where the decision changes</h3>
                   <p className="small" id="sweep-summary" role="status" aria-live="polite">
@@ -517,8 +560,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                     </tbody>
                   </table>
                 </section>
-              );
-            })()}
+            )}
 
             <h3>Sensitivity</h3>
             <table className="compare-table" id="sensitivity-table">
