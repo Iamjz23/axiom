@@ -616,5 +616,27 @@ function main() {
   const failures = results.filter((result) =>
     result.id.startsWith("CONTROL-") ? result.status !== "NOT CAUGHT" : result.status !== "caught",
   );
+  const jsonIndex = process.argv.indexOf("--json");
+  if (jsonIndex >= 0 && process.argv[jsonIndex + 1]) {
+    let commit = null;
+    try {
+      commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+    } catch {
+      commit = null;
+    }
+    const receipt = {
+      generated_at: new Date().toISOString(),
+      commit,
+      caught,
+      real: real.length,
+      controls: controls.map((control) => ({ id: control.id, status: control.status })),
+      cases: results,
+    };
+    writeFileSync(
+      resolve(process.cwd(), process.argv[jsonIndex + 1]),
+      JSON.stringify(receipt, null, 2) + "\n",
+      "utf8",
+    );
+  }
   process.exit(failures.length === 0 ? 0 : 1);
 }

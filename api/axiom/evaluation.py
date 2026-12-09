@@ -304,6 +304,8 @@ def summarise(measures: list[EvaluationMeasures]) -> dict:
                 "fallbacks": sum(1 for m in rows if m.fallback),
                 "attempted_citations": sum(m.attempted_citations for m in rows),
                 "rejected_citations": sum(m.rejected_citations for m in rows),
+                "delivered_citations": sum(m.delivered_citations for m in rows),
+                "excerpts_offered": sum(m.excerpts_offered for m in rows),
             }
             for action, rows in sorted(by_action.items())
         },
