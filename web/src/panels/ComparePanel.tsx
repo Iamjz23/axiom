@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api, type DecisionRun } from "../api/client";
 import { ENGINE_VERSION } from "../engine/simulate.mjs";
 import {
@@ -46,6 +46,9 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const [reloadToken, setReloadToken] = useState(0);
   const [runs, setRuns] = useState<DecisionRun[]>([]);
   const [replayError, setReplayError] = useState<string | null>(null);
+  // One retry key per displayed comparison: a timeout after the server committed
+  // must return that run on retry, not freeze a second one.
+  const requestKey = useRef<{ fingerprint: string; key: string } | null>(null);
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const rev = useBlueprint((state) => state.rev);
   const pack = useBlueprint((state) => state.pack);
@@ -239,6 +242,12 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
 
       // 3. Freeze exactly what is displayed, with the fingerprint the preview
       //    returned. The server recomputes it and refuses a mismatch.
+      const key =
+        requestKey.current?.fingerprint === preview.input_fingerprint
+          ? requestKey.current.key
+          : newRequestKey();
+      // Set it before the call: if the response is lost, the retry reuses it.
+      requestKey.current = { fingerprint: preview.input_fingerprint, key };
       const run = await api.createDecisionRun(blueprintId, {
         baseline_branch_id: preview.baseline.branch_id,
         baseline_rev: preview.baseline.rev,
@@ -250,7 +259,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         case_set: [rightGraph.requestedUnits],
         evidence_manifest: evidenceManifest,
         expected_input_fingerprint: preview.input_fingerprint,
-        request_key: newRequestKey(),
+        request_key: key,
         output: {
           baseline: { name: left.name, rev: preview.baseline.rev },
           candidate: { name: state.branchName, rev: preview.candidate.rev },

@@ -467,3 +467,96 @@ def test_a_saved_run_is_rechecked_from_its_snapshots_after_restart(tmp_path, mon
     assert rechecked["verification_status"] == "mismatch"
     assert rechecked["output"] == run["output"]
     assert rechecked["verification"]["status"] == "mismatch"
+
+def test_a_retry_with_a_different_pair_is_a_conflict(tmp_path, monkeypatch):
+    """A request key identifies one body; a reversed pair is a different body."""
+    monkeypatch.setattr(store.replay, "available", lambda: False)
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    arguments = dict(
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        output={"rows": []},
+        case_set=[6],
+        request_key="pair-key-1",
+    )
+    first = store.create_decision_run(database, blueprint_id, **arguments)
+    with pytest.raises(ApiProblem) as error:
+        store.create_decision_run(
+            database,
+            blueprint_id,
+            **{
+                **arguments,
+                "baseline_branch_id": child_id,
+                "candidate_branch_id": baseline_id,
+            },
+        )
+    assert error.value.status == 409
+    assert error.value.code == "idempotency_conflict"
+    assert len(store.list_decision_runs(database, blueprint_id)["items"]) == 1
+    assert store.list_decision_runs(database, blueprint_id)["items"][0]["id"] == first["id"]
+
+
+def test_a_retry_with_a_different_output_is_a_conflict(tmp_path, monkeypatch):
+    monkeypatch.setattr(store.replay, "available", lambda: False)
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    arguments = dict(
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        output={"rows": [{"label": "Served units", "left": "6", "right": "6", "delta": 0}]},
+        case_set=[6],
+        request_key="output-key-1",
+    )
+    store.create_decision_run(database, blueprint_id, **arguments)
+    with pytest.raises(ApiProblem) as error:
+        store.create_decision_run(
+            database,
+            blueprint_id,
+            **{
+                **arguments,
+                "output": {"rows": [{"label": "Served units", "left": "0", "right": "6", "delta": 6}]},
+            },
+        )
+    assert error.value.status == 409
+    assert error.value.code == "idempotency_conflict"
+
+
+def test_the_freeze_does_not_hold_the_write_lock_across_the_replay(tmp_path, monkeypatch):
+    """The replay spawns a process; a 20 s lock made concurrent saves fail.
+
+    The probe writes to another notebook from inside verify. With the old
+    ordering that write waited out the 5 s busy timeout and raised; now it
+    completes while the freeze is still being verified.
+    """
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    other = store.create_blueprint(
+        database, title="Elsewhere", mode="business", graph=GraphIn(nodes=[], edges=[])
+    )
+    other_branch = other["branch_id"]
+
+    def verify_writing(**kwargs):
+        store.save_branch(database, other_branch, 0, GraphIn(nodes=[], edges=[]))
+        return "verified", {"status": "verified"}
+
+    monkeypatch.setattr(store.replay, "available", lambda: True)
+    monkeypatch.setattr(store.replay, "verify", verify_writing)
+    run = store.create_decision_run(
+        database,
+        blueprint_id,
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        output={"rows": []},
+    )
+    assert run["verification_status"] == "verified"
+    assert store.get_branch(database, other_branch)["rev"] == 1

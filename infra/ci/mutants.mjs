@@ -175,6 +175,23 @@ export const CASES = [
     test: "WEB tests/unit/evaluateCandidate.test.ts",
   },
   {
+    id: "M1.3-idempotency-output",
+    why: "a retry key must not return a run whose recorded output differs from the request",
+    file: "api/axiom/store.py",
+    find: '    if replay.semantic_output(json.loads(row["output_json"])) != replay.semantic_output(output):',
+    replace:
+      '    if False and replay.semantic_output(json.loads(row["output_json"])) != replay.semantic_output(output):',
+    test: "PY api/tests/test_decision_runs.py",
+  },
+  {
+    id: "M1.4-dependency-cycle",
+    why: "cyclic ancestry must block outward release even when every link is shareable",
+    file: "api/axiom/store.py",
+    find: "    for node in cyclic:",
+    replace: "    for node in []:",
+    test: "PY api/tests/test_claim_dependencies.py",
+  },
+  {
     id: "M1.5-condition-key",
     why: "the scorer must read the packet's real camelCase field, not a stale key",
     file: "api/axiom/evaluation.py",
@@ -284,6 +301,8 @@ export const INTENDED_FAILURE = {
   "M1.2-id-only-pool": "writes an id-only pool: 11 minutes serves none, 12 serves one",
   "M1.1-named-pool-integrity": "reads a named pool on both sides and never substitutes another",
   "M1.1-absent-gate": "refuses Ready when a mandatory condition is absent rather than failed",
+  "M1.3-idempotency-output": "test_a_retry_with_a_different_output_is_a_conflict",
+  "M1.4-dependency-cycle": "test_a_dependency_cycle_is_blocked_even_when_every_link_is_shareable",
   "M1.5-condition-key": "test_the_real_camel_case_condition_is_measured",
   "M1.5-attempted-not-counted": "test_attempted_and_delivered_references_are_separate_denominators",
   "M1.5-fallback-unvalidated": "test_a_fallback_that_cannot_reference_the_branch_is_refused",

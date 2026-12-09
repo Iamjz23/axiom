@@ -758,8 +758,28 @@ def _same_request(
     contract: dict | None,
     evidence_manifest: list | None,
     case_set: list | None,
+    *,
+    baseline_branch_id: str,
+    baseline_rev: int,
+    candidate_branch_id: str,
+    candidate_rev: int,
+    output: dict,
 ) -> bool:
-    """Whether a retry carries the same contract, cases and evidence."""
+    """Whether a retry is the same request, not merely the same metric.
+
+    Handbook §2: "A different body with that key is a conflict." The pair and
+    the semantic output are part of the body; comparing only the contract let a
+    reversed pair with the same key return the first run.
+    """
+    if (
+        row["baseline_branch_id"] != baseline_branch_id
+        or row["baseline_rev"] != baseline_rev
+        or row["candidate_branch_id"] != candidate_branch_id
+        or row["candidate_rev"] != candidate_rev
+    ):
+        return False
+    if replay.semantic_output(json.loads(row["output_json"])) != replay.semantic_output(output):
+        return False
     return (
         row["engine_version"] == engine_version
         and row["metric"] == metric
@@ -854,6 +874,52 @@ def create_decision_run(
     The stored graphs are copied into the run in the same transaction, so a
     later save cannot rewrite what this run published.
     """
+    # 1. Resolve the pair and verify OUTSIDE any write transaction. The replay
+    #    spawns a local process (up to 20 s); holding BEGIN IMMEDIATE across it
+    #    made every concurrent save wait past the 5 s busy timeout and fail.
+    with db.connection() as connection:
+        blueprint = connection.execute(
+            "SELECT id FROM blueprints WHERE id=?", (blueprint_id,)
+        ).fetchone()
+        if blueprint is None:
+            raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+        baseline_graph, candidate_graph = _revisions_for(
+            connection,
+            blueprint_id,
+            baseline_branch_id,
+            baseline_rev,
+            candidate_branch_id,
+            candidate_rev,
+        )
+    fingerprint = _run_fingerprint(
+        engine_version,
+        baseline_branch_id,
+        baseline_graph,
+        candidate_branch_id,
+        candidate_graph,
+        metric=metric,
+        contract=contract,
+        evidence_manifest=evidence_manifest,
+        case_set=case_set,
+    )
+    if expected_input_fingerprint is not None and expected_input_fingerprint != fingerprint:
+        raise ApiProblem(
+            409,
+            "stale_comparison",
+            "The saved inputs changed since this comparison was displayed. "
+            "Recompute, then freeze the new result.",
+        )
+    # The label is computed here, never accepted from the caller. A missing
+    # runner is recorded as unavailable; a disagreement is kept as mismatch.
+    verification_status, verification = replay.verify(
+        baseline_graph=baseline_graph,
+        candidate_graph=candidate_graph,
+        output=output,
+    )
+
+    # 2. Short write transaction: retry lookup, a fresh revision check against
+    #    the verified pair, then one insert. If a branch moved while the replay
+    #    ran, the freeze is refused and the caller recomputes.
     run_id = _new("run")
     with db.write() as connection:
         blueprint = connection.execute(
@@ -861,8 +927,6 @@ def create_decision_run(
         ).fetchone()
         if blueprint is None:
             raise ApiProblem(404, "not_found", "That blueprint does not exist.")
-        # An identical retry returns the recorded run before the revision check:
-        # a retry after a later save is still the same request (M1.3).
         if request_key:
             existing = connection.execute(
                 "SELECT * FROM decision_runs WHERE blueprint_id=? AND request_key=?",
@@ -879,15 +943,25 @@ def create_decision_run(
                         "That request key already froze a different comparison. Use a new key.",
                     )
                 if not _same_request(
-                    existing, engine_version, metric, contract, evidence_manifest, case_set
+                    existing,
+                    engine_version,
+                    metric,
+                    contract,
+                    evidence_manifest,
+                    case_set,
+                    baseline_branch_id=baseline_branch_id,
+                    baseline_rev=baseline_rev,
+                    candidate_branch_id=candidate_branch_id,
+                    candidate_rev=candidate_rev,
+                    output=output,
                 ):
                     raise ApiProblem(
                         409,
                         "idempotency_conflict",
-                        "That request key already froze a different contract or case set. Use a new key.",
+                        "That request key already froze a different request. Use a new key.",
                     )
                 return _run(existing)
-        baseline_graph, candidate_graph = _revisions_for(
+        current_baseline, current_candidate = _revisions_for(
             connection,
             blueprint_id,
             baseline_branch_id,
@@ -895,31 +969,13 @@ def create_decision_run(
             candidate_branch_id,
             candidate_rev,
         )
-        fingerprint = _run_fingerprint(
-            engine_version,
-            baseline_branch_id,
-            baseline_graph,
-            candidate_branch_id,
-            candidate_graph,
-            metric=metric,
-            contract=contract,
-            evidence_manifest=evidence_manifest,
-            case_set=case_set,
-        )
-        if expected_input_fingerprint is not None and expected_input_fingerprint != fingerprint:
+        if (current_baseline, current_candidate) != (baseline_graph, candidate_graph):
             raise ApiProblem(
                 409,
-                "stale_comparison",
-                "The saved inputs changed since this comparison was displayed. "
-                "Recompute, then freeze the new result.",
+                "revision_conflict",
+                "A compared branch changed while the run was being verified. "
+                "Recompute the comparison before freezing it.",
             )
-        # The label is computed here, never accepted from the caller. A missing
-        # runner is recorded as unavailable; a disagreement is kept as mismatch.
-        verification_status, verification = replay.verify(
-            baseline_graph=baseline_graph,
-            candidate_graph=candidate_graph,
-            output=output,
-        )
         connection.execute(
             """INSERT INTO decision_runs(id,blueprint_id,baseline_branch_id,baseline_rev,
                                          candidate_branch_id,candidate_rev,metric,engine_version,
@@ -963,7 +1019,9 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
     change, so a disagreement after a restart stays visible instead of silently
     promoting the run.
     """
-    with db.write() as connection:
+    # Read the recorded inputs, replay outside any write transaction, then write
+    # only the label. Holding the write lock across the runner blocked saves.
+    with db.connection() as connection:
         row = connection.execute(
             "SELECT * FROM decision_runs WHERE id=?", (run_id,)
         ).fetchone()
@@ -976,15 +1034,18 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
                 "This historical run did not store both snapshots, so it cannot be replayed.",
             )
         output = json.loads(row["output_json"])
-        status, verification = replay.verify(
-            baseline_graph=row["baseline_snapshot_json"],
-            candidate_graph=row["candidate_snapshot_json"],
-            output=output,
-        )
-        connection.execute(
+    status, verification = replay.verify(
+        baseline_graph=row["baseline_snapshot_json"],
+        candidate_graph=row["candidate_snapshot_json"],
+        output=output,
+    )
+    with db.write() as connection:
+        changed = connection.execute(
             "UPDATE decision_runs SET verification_status=?, verification_json=? WHERE id=?",
             (status, _encoded(verification), run_id),
-        )
+        ).rowcount
+        if changed != 1:
+            raise ApiProblem(404, "not_found", "That frozen run does not exist.")
         updated = connection.execute(
             "SELECT * FROM decision_runs WHERE id=?", (run_id,)
         ).fetchone()
@@ -1663,6 +1724,36 @@ def outward_blockers(db: Database, blueprint_id: str) -> dict:
     # private-dependent intermediate still released the fact above it.
     def key_of(kind: str, identifier: str) -> str:
         return f"{kind}:{identifier}"
+
+    # A cycle has no earlier blocked link to start from, so it is found first and
+    # blocked on its own: an ancestry that cannot be ordered cannot be verified.
+    adjacency: dict[str, set[str]] = {}
+    for row in rows:
+        adjacency.setdefault(key_of(row["child_kind"], row["child_id"]), set()).add(
+            key_of(row["parent_kind"], row["parent_id"])
+        )
+    state: dict[str, int] = {}
+    stack: list[str] = []
+    cyclic: set[str] = set()
+
+    def visit(node: str) -> None:
+        state[node] = 1
+        stack.append(node)
+        for parent in adjacency.get(node, ()):
+            if state.get(parent) == 1:
+                cyclic.update(stack[stack.index(parent) :])
+            elif parent not in state:
+                visit(parent)
+        stack.pop()
+        state[node] = 2
+
+    for node in list(adjacency):
+        if node not in state:
+            visit(node)
+    for node in cyclic:
+        blocked.setdefault(node, []).append(
+            f"{node} participates in a dependency cycle, so its ancestry cannot be verified"
+        )
 
     changed = True
     rounds = 0

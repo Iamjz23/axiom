@@ -2,6 +2,7 @@
 node_modules/
 .pnpm-store/
 dist/
+replay-dist/
 build/
 .venv/
 __pycache__/

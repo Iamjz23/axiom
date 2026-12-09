@@ -393,3 +393,35 @@ def test_a_blocked_fact_propagates_through_an_intermediary(tmp_path):
     chain = blockers["reasons"]["calculation:weekly-contribution"]
     assert any("itself blocked" in reason for reason in chain)
     assert any("source " + source_id in reason for reason in chain)
+
+def test_a_dependency_cycle_is_blocked_even_when_every_link_is_shareable(tmp_path):
+    """PROOF-2: block missing or cyclic ancestry. A cycle has no ordered root."""
+    database, blueprint_id, _source_id, _log_id = make_db(tmp_path)
+    store.add_claim_dependency(
+        database,
+        blueprint_id,
+        {
+            "child_kind": "field",
+            "child_id": "a",
+            "parent_kind": "field",
+            "parent_id": "b",
+            "permission": "shareable",
+        },
+    )
+    store.add_claim_dependency(
+        database,
+        blueprint_id,
+        {
+            "child_kind": "field",
+            "child_id": "b",
+            "parent_kind": "field",
+            "parent_id": "a",
+            "permission": "shareable",
+        },
+    )
+    blockers = store.outward_blockers(database, blueprint_id)
+    assert "field:a" in blockers["blocked"]
+    assert "field:b" in blockers["blocked"]
+    assert any(
+        "cycle" in reason for reason in blockers["reasons"]["field:a"]
+    )

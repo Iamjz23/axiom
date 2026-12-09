@@ -54,6 +54,11 @@ test("a fork can test a five-day pool against a three-day buyer deadline", async
   await page.locator(`[data-run="${runId}"] summary`).click();
   await expect(page.locator(`[data-run="${runId}"]`)).toContainText("Served units: 8 vs 0");
   await expect(page.locator(`[data-run="${runId}"]`)).toContainText(/preferred|tie/);
+
+  // A second Freeze of the same display is a retry: the same key returns the
+  // recorded run instead of writing another one.
+  await page.locator("#freeze-comparison").click();
+  await expect(page.locator("#decision-run")).toContainText(runId!);
   await page.getByRole("button", { name: "Close" }).click();
 
   // The selected child survives a reload; the baseline remains one select away.
@@ -75,6 +80,7 @@ test("a fork can test a five-day pool against a three-day buyer deadline", async
     return (await response.json()).items;
   });
   expect(runs.map((item: { id: string }) => item.id)).toContain(runId);
+  expect(runs).toHaveLength(1);
   expect(runs[0].output.comparable).toBe(true);
   expect(
     runs[0].output.rows.find((row: { label: string }) => row.label === "Served units").right,
