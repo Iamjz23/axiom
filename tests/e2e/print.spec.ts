@@ -1,6 +1,6 @@
 import { PDFDocument } from "pdf-lib";
 import { expect, test, type Page } from "@playwright/test";
-import { openSeed } from "./open";
+import { openSeed, preparePrint } from "./open";
 
 async function pageCount(page: Page, format: "Letter" | "A4"): Promise<number> {
   const pdf = await page.pdf({ format, printBackground: true });
@@ -11,7 +11,7 @@ async function pageCount(page: Page, format: "Letter" | "A4"): Promise<number> {
 /** T18: both outputs fit one printed page in both supported paper sizes. */
 test("both documents are one page at Letter and A4", async ({ page }) => {
   await openSeed(page);
-  await page.emulateMedia({ media: "print" });
+  await preparePrint(page);
   expect(await pageCount(page, "Letter")).toBe(1);
   expect(await pageCount(page, "A4")).toBe(1);
 
@@ -19,8 +19,7 @@ test("both documents are one page at Letter and A4", async ({ page }) => {
   await page.locator("#open-export").click();
   await page.locator("#doc-pilot").click();
   await page.locator("#pilot-fee").fill("60");
-  await page.getByRole("button", { name: "Close" }).click();
-  await page.emulateMedia({ media: "print" });
+  await preparePrint(page, { kind: "pilot" });
   await expect(page.locator("#print-sheet")).toContainText("Paid pilot proposal");
   expect(await pageCount(page, "Letter")).toBe(1);
   expect(await pageCount(page, "A4")).toBe(1);
@@ -43,7 +42,7 @@ test("both documents are one page at Letter and A4", async ({ page }) => {
   );
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
-  await page.emulateMedia({ media: "print" });
+  await preparePrint(page);
   await expect(page.locator("#print-sheet")).toContainText(longTitle);
   await expect(page.locator("#print-sheet")).toContainText("revision 0");
   await expect(page.locator("#print-sheet")).toContainText("serial-week/1");
@@ -68,7 +67,7 @@ test("a private observation prints one page with withheld figures", async ({ pag
   expect(created.ok()).toBeTruthy();
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
-  await page.emulateMedia({ media: "print" });
+  await preparePrint(page);
   await expect(page.locator("#print-sheet")).toContainText("withheld");
   expect(await pageCount(page, "Letter")).toBe(1);
   expect(await pageCount(page, "A4")).toBe(1);
@@ -85,8 +84,8 @@ test("a permission revoked after load is applied before the page prints", async 
   const source = (await created.json()) as { id: string };
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
-  await page.emulateMedia({ media: "print" });
-  // Shareable while the drawer was loaded.
+  // Prepare once while the source is shareable: the sheet carries the figures.
+  await preparePrint(page);
   await expect(page.locator("#print-sheet")).not.toContainText("withheld");
 
   // Revoked in another tab, with nothing in this one touched.

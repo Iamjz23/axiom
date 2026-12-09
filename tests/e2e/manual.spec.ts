@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { preparePrint } from "./open";
 import { openAccounting, openSeed } from "./open";
 
 /**
@@ -45,7 +46,7 @@ test("the accounting case survives a full manual session and a reload", async ({
   await expect(page.locator("#drill-result")).toHaveText("2 / 2");
   await page.getByRole("button", { name: "Close" }).click();
 
-  await page.emulateMedia({ media: "print" });
+  await preparePrint(page);
   await expect(page.locator("#print-sheet")).toContainText("Accounting");
   await page.emulateMedia({ media: "screen" });
 

@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { preparePrint } from "./open";
 
 /**
  * Handbook section 7, playbook 7: "Build an exception register with case key,
@@ -37,8 +38,8 @@ test("the AP case produces a disposition memo from its own register", async ({ p
   // The held case is aged from its own decision date, whatever today is.
   await expect(preview).toContainText(/an unresolved case is \d+ day\(s\) old/);
 
-  // The memo prints as one page with the same content.
-  await page.emulateMedia({ media: "print" });
+  // The memo prints as one page with the same content, after one prepared check.
+  await preparePrint(page, { kind: "disposition" });
   const sheet = page.locator("#print-sheet");
   await expect(sheet).toContainText("Disposition memo");
   await expect(sheet.locator(".print-kicker")).toHaveText("AXIOM · disposition memo");

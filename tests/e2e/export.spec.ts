@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { preparePrint } from "./open";
 import { openSeed } from "./open";
 
 /**
@@ -18,10 +19,9 @@ test("the interview card and the pilot proposal both render offline", async ({ p
   await expect(page.locator("#battle-origin")).toHaveText("fixture");
   await expect(page.locator("#battle-ids")).toContainText("proof-evidence");
 
-  // Printing while the drawer is open must print the page, not the drawer.
-  await page.emulateMedia({ media: "print" });
+  // Printing while the drawer is open prints the prepared page, not the drawer.
+  await preparePrint(page, { kind: "interview" });
   await expect(page.locator(".drawer")).toBeHidden();
-  await expect(page.locator("#print-sheet")).toBeVisible();
   await expect(page.locator("#print-sheet")).toContainText("Selected evidence and questions");
   await page.emulateMedia({ media: "screen" });
   await expect(page.locator(".drawer")).toBeVisible();
@@ -64,8 +64,12 @@ test("the interview card and the pilot proposal both render offline", async ({ p
     (url) => url.includes("/actions") || url.includes("/deconstruct") || url.includes("/usage"),
   );
   expect(providerCall).toHaveLength(0);
-  // The recheck itself is allowed and expected.
-  expect(apiRequests.every((url) => /sources|logs|outward-blockers/.test(url))).toBe(true);
+  // The recheck itself is allowed and expected: it now reads sources, logs, the
+  // blueprint's private-log count and the dependency blockers, and flushes a
+  // pending draft before composing.
+  expect(
+    apiRequests.every((url) => /sources|logs|outward-blockers|blueprints|branches/.test(url)),
+  ).toBe(true);
 
   await page.getByRole("button", { name: "Close" }).click();
   await page.emulateMedia({ media: "print" });

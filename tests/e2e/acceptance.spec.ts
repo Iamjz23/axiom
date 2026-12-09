@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { openSeed } from "./open";
+import { openSeed, preparePrint } from "./open";
 
 /**
  * T01–T03: one origin, the reference economics, and the first practice loop.
@@ -51,7 +51,7 @@ test("the first practice loop: six to ten, both routes, predict, print", async (
   await expect(page.locator("#field-active-minutes")).toHaveValue("12");
 
   // T03 print proof: the app chrome disappears and the card keeps the numbers.
-  await page.emulateMedia({ media: "print" });
+  await preparePrint(page);
   await expect(page.locator(".app-shell")).toBeHidden();
   const sheet = page.locator("#print-sheet");
   await expect(sheet).toBeVisible();
