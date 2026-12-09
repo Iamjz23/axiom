@@ -35,8 +35,13 @@ export and print compose from one returned permission snapshot; dependency
 chains are traversed transitively; and the workspace no longer prints itself —
 only a prepared, permission-checked artifact prints.
 
-Open: M1.5 (AI measurement); M0.3's remaining reproducers land with their
-repairs.
+**M1.5 is closed** (`pending gate`): the scorer reads the real `unitOfWork`
+field, counts attempted references before binding, judges each action by its own
+criteria, validates fallbacks with the same reference rules, and reports origin,
+fallback and charge state as separate denominators.
+
+M1 is complete at the item level. M0.3's remaining reproducers land with their
+repairs (F04 with M3, F07 with M2, F09 with M7).
 
 ## 7 December round — against the 6 December handbook
 

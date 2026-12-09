@@ -646,7 +646,47 @@ def _bind_citations(
     return dropped
 
 
-def _validate_refs(action: str, payload: StrictModel, packet: dict[str, Any]) -> None:
+def _fallback_payload(
+    action: str,
+    response_model,
+    packet: dict[str, Any],
+    *,
+    db,
+    request_id: str,
+    charged: int,
+    status: str,
+    pools: set[str] | None = None,
+):
+    """The local template, validated exactly like a provider response.
+
+    Handbook F08: "Rewire fixtures fall back on invalid pool references after
+    generation." A fallback that cannot reference the branch is not a draft; the
+    reservation is settled and the caller gets an actionable unavailable state
+    instead of an inapplicable patch.
+    """
+    fallback = response_model.model_validate(fixtures.payload(action, packet))
+    try:
+        _validate_refs(action, fallback, packet, pools)
+    except ValueError as invalid:
+        _settle(db, request_id, charged, status)
+        raise ApiProblem(
+            503,
+            "fallback_unavailable",
+            "The provider failed and the local template could not satisfy this branch's "
+            "references, so no draft was returned. Nothing was changed; the manual path "
+            "is still available.",
+        ) from invalid
+    attempted = list(getattr(fallback, "citations", []) or [])
+    dropped = _bind_citations(action, fallback, packet)
+    return fallback, dropped, len(attempted)
+
+
+def _validate_refs(
+    action: str,
+    payload: StrictModel,
+    packet: dict[str, Any],
+    branch_pools: set[str] | None = None,
+) -> None:
     node_ids = {node["id"] for node in packet["nodes"]}
     families = {
         node["id"]: node["data"].get("family") for node in packet["nodes"]
@@ -657,11 +697,25 @@ def _validate_refs(action: str, payload: StrictModel, packet: dict[str, Any]) ->
         if families.get(payload.target_id) != "process":  # type: ignore[attr-defined]
             raise ValueError("challenge target is not a process card")
     if action == "rewire":
+        # A pool is named either by the constraint card's node id or by the
+        # domain resourceId the engine resolves (resourceId ?? node.id). Reading
+        # only node ids rejected a valid domain reference and pushed the rewire
+        # onto a template that could not reference the pool either.
+        # The pool lives on the branch, not necessarily in the target's packet
+        # neighbourhood, so the branch's own pool identifiers are the authority.
+        pools = set(branch_pools or set()) | {
+            node["id"] for node in packet["nodes"] if families.get(node["id"]) == "constraint"
+        } | {
+            str(node["data"].get("resourceId"))
+            for node in packet["nodes"]
+            if families.get(node["id"]) == "constraint" and node["data"].get("resourceId")
+        }
         for edit in payload.edits:  # type: ignore[attr-defined]
             if edit.target_id not in node_ids:
                 raise ValueError("rewire target is not in the branch")
-            if getattr(edit, "resource_id", None) and families.get(edit.resource_id) != "constraint":
-                raise ValueError("rewire insert references a resource that is not a pool")
+            resource = getattr(edit, "resource_id", None)
+            if resource and resource not in pools:
+                raise ValueError("rewire insert references a pool that is not in this branch")
     if action == "drill":
         args = packet["args"]
         if payload.family not in args.get("families", []):  # type: ignore[attr-defined]
@@ -705,6 +759,13 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         )
 
     nodes = branch["graph"]["nodes"]
+    pools = {
+        node["id"] for node in nodes if node["data"].get("family") == "constraint"
+    } | {
+        str(node["data"].get("resourceId"))
+        for node in nodes
+        if node["data"].get("family") == "constraint" and node["data"].get("resourceId")
+    }
     if body.target_id:
         target = next((node for node in nodes if node["id"] == body.target_id), None)
         if target is None:
@@ -779,25 +840,36 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     started = time.perf_counter()
     status, charged = "settled", amount
     dropped_citations: list[str] = []
+    # Counted before binding can filter: a fabricated reference costs the
+    # attempt even when the delivered document carries no invalid quote.
+    attempted_citations: list[Any] = []
+    fallback_attempts = 0
     try:
         with _GENERATION_LOCK:
             raw = provider.generate(action, packet, prompts.schema_for(action))
         payload = response_model.model_validate_json(raw)
-        _validate_refs(action, payload, packet)
+        attempted_citations = list(getattr(payload, "citations", []) or [])
+        _validate_refs(action, payload, packet, pools)
         dropped_citations = _bind_citations(action, payload, packet)
     except (httpx.TimeoutException, TimeoutError) as error:
         # An ambiguous timeout keeps the reserved maximum, never refunds it.
         status, charged = "uncertain", amount
-        payload = response_model.model_validate(fixtures.payload(action, packet))
-        _bind_citations(action, payload, packet)
+        payload, dropped_citations, fallback_attempts = _fallback_payload(
+            action,
+            response_model,
+            packet,
+            db=db,
+            request_id=body.request_id,
+            charged=charged,
+            status=status,
+            pools=pools,
+        )
         origin = "template"
         warnings.append(
             "The provider timed out; the reserved budget is held as uncertain. "
             f"A labeled local template is shown. ({type(error).__name__})"
         )
     except Exception as error:  # noqa: BLE001 - one boundary owns all provider failure
-        payload = response_model.model_validate(fixtures.payload(action, packet))
-        _bind_citations(action, payload, packet)
         origin = "template"
         charged = 0 if isinstance(provider, FixtureProvider) else amount
         detail = str(error).strip().replace("\n", " ")
@@ -820,6 +892,19 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
                 "The provider output did not satisfy the contract; a labeled local template is shown. "
                 f"({type(error).__name__}: {detail[:240]})"
             )
+        # Validate the fallback AFTER the charge is known, so a refusal settles
+        # the reservation it actually owes before the caller is told no draft
+        # could be made from this branch.
+        payload, dropped_citations, fallback_attempts = _fallback_payload(
+            action,
+            response_model,
+            packet,
+            db=db,
+            request_id=body.request_id,
+            charged=charged,
+            status=status,
+            pools=pools,
+        )
     # The gateway reports the actual charge for the request; when it does, that
     # is what the ledger settles. A flat reservation cannot be an invoice.
     if dropped_citations:
@@ -831,6 +916,16 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     if reported is not None and origin == "live":
         charged = reported
         status = "settled"
+    # A legitimate zero, an unpriced reservation and an ambiguous timeout are
+    # different facts; a single nullable amount could not say which.
+    if status == "uncertain":
+        charge_state = "uncertain"
+    elif charged == 0:
+        charge_state = "zero"
+    elif origin == "live" and reported is None:
+        charge_state = "reserved"
+    else:
+        charge_state = "settled"
     _settle(db, body.request_id, charged, status)
     # Handbook 6.6 item 6: every generation reports what the evaluation set will
     # score - a valid draft, surviving and unsupported claims, latency and charge -
@@ -839,11 +934,19 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     from .evaluation import score_response
 
     measures = score_response(
+        action=action,
         case_key=body.request_id,
         payload=payload.model_dump(mode="json"),
         packet=packet,
         latency_ms=int(round(elapsed_ms)),
-        charge_microusd=charged if charged else None,
+        charge_microusd=charged,
+        charge_state=charge_state,
+        origin=origin,
+        attempted_citations=(
+            len(attempted_citations) if attempted_citations else fallback_attempts
+        ),
+        rejected_citations=len(dropped_citations),
+        delivered_citations=len(getattr(payload, "citations", []) or []),
     )
     response = {
         "request_id": body.request_id,
@@ -853,15 +956,26 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         "payload": payload.model_dump(mode="json"),
         "warnings": warnings,
         "measures": {
+            "action": measures.action,
             "valid_draft": measures.valid_draft,
+            "usable": measures.usable,
+            "criteria_met": measures.criteria_met,
+            "criteria_missing": measures.criteria_missing,
             "surviving_claims": measures.surviving_claims,
             "unsupported_claims": measures.unsupported_claims,
             "preserved_conditions": measures.preserved_conditions,
             "conditions_offered": measures.conditions_offered,
             "dropped_conditions": measures.dropped_conditions,
             "actionable_questions": measures.actionable_questions,
+            "attempted_citations": measures.attempted_citations,
+            "rejected_citations": measures.rejected_citations,
+            "delivered_citations": measures.delivered_citations,
+            "excerpts_offered": measures.excerpts_offered,
+            "origin": measures.origin,
+            "fallback": measures.fallback,
             "latency_ms": measures.latency_ms,
             "charge_microusd": measures.charge_microusd,
+            "charge_state": measures.charge_state,
         },
     }
     cache.put(body.request_id, request_hash, response)

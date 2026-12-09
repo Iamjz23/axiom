@@ -6,8 +6,8 @@ hosted provider must beat are the ones the suite actually produced.
 | Measure | Value |
 |---|---|
 | cases | 6 |
-| valid_drafts | 2 |
-| usable | 2 |
+| valid_drafts | 6 |
+| usable | 5 |
 | surviving_claims | 0 |
 | unsupported_claims | 0 |
 | preserved_conditions | 0 |
@@ -15,6 +15,14 @@ hosted provider must beat are the ones the suite actually produced.
 | dropped_conditions | [] |
 | actionable_questions | 2 |
 | unactionable_questions | 0 |
-| charge_microusd_total | 4000 |
+| attempted_citations | 0 |
+| rejected_citations | 0 |
+| delivered_citations | 0 |
+| excerpts_offered | 0 |
+| fallbacks | 0 |
+| origins | {'fixture': 6} |
+| charge_states | {'settled': 6} |
+| by_action | {'battle-card': {'cases': 1, 'usable': 1, 'fallbacks': 0, 'attempted_citations': 0, 'rejected_citations': 0}, 'challenge': {'cases': 1, 'usable': 0, 'fallbacks': 0, 'attempted_citations': 0, 'rejected_citations': 0}, 'deconstruct': {'cases': 2, 'usable': 2, 'fallbacks': 0, 'attempted_citations': 0, 'rejected_citations': 0}, 'rewire': {'cases': 2, 'usable': 2, 'fallbacks': 0, 'attempted_citations': 0, 'rejected_citations': 0}} |
+| charge_microusd_total | 6000 |
 
 Latency is measured on the machine running the suite and printed in the run output rather than here, so this file is byte-identical across runs.

@@ -244,18 +244,31 @@ def test_the_held_out_set_reports_every_measure_the_handbook_names(tmp_path: Pat
         body = run_case(client, blueprint_id, branch_id, case)
         record = body["measures"]
         assert set(record) == {
+            "action",
             "valid_draft",
+            "usable",
+            "criteria_met",
+            "criteria_missing",
             "surviving_claims",
             "unsupported_claims",
             "preserved_conditions",
             "conditions_offered",
             "dropped_conditions",
             "actionable_questions",
+            "attempted_citations",
+            "rejected_citations",
+            "delivered_citations",
+            "excerpts_offered",
+            "origin",
+            "fallback",
             "latency_ms",
             "charge_microusd",
+            "charge_state",
         }
+        assert record["action"] == case["action"]
         measures.append(
             EvaluationMeasures(
+                action=record["action"],
                 case_key=case["id"],
                 valid_draft=record["valid_draft"],
                 surviving_claims=record["surviving_claims"],
@@ -264,8 +277,17 @@ def test_the_held_out_set_reports_every_measure_the_handbook_names(tmp_path: Pat
                 conditions_offered=record["conditions_offered"],
                 dropped_conditions=record["dropped_conditions"],
                 actionable_questions=record["actionable_questions"],
+                criteria_met=record["criteria_met"],
+                criteria_missing=record["criteria_missing"],
+                attempted_citations=record["attempted_citations"],
+                rejected_citations=record["rejected_citations"],
+                delivered_citations=record["delivered_citations"],
+                excerpts_offered=record["excerpts_offered"],
+                origin=record["origin"],
+                fallback=record["fallback"],
                 latency_ms=record["latency_ms"],
                 charge_microusd=record["charge_microusd"],
+                charge_state=record["charge_state"],
             )
         )
 
@@ -280,8 +302,13 @@ def test_the_held_out_set_reports_every_measure_the_handbook_names(tmp_path: Pat
     ]
     assert len(drafted) == len(deconstructs) > 0
     assert all(item.valid_draft for item in drafted)
-    # No action may cite a source it was not sent, whatever its shape.
+    # No action may cite a source it was not sent, whatever its shape. The
+    # attempted count is a separate denominator from the delivered one, so a
+    # fabricated attempt cannot hide behind a clean delivered document.
     assert row["unsupported_claims"] == 0
+    assert row["attempted_citations"] >= row["delivered_citations"]
+    assert row["rejected_citations"] == 0
+    assert set(row["by_action"]).issuperset({case["action"] for case in CASES})
     # The fixture provider reports a nominal charge so the budget ledger is
     # exercised; what must hold is that the measure records what was charged, not
     # that it is zero. A provider that reports nothing stays unknown.
