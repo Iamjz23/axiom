@@ -137,9 +137,9 @@ function tryGit(args, fallback) {
 }
 
 /** A toolchain probe records "unavailable" instead of failing the receipt. */
-function toolVersion(command, args) {
+function toolVersion(command, args, { shell = false } = {}) {
   try {
-    return execFileSync(command, args, { cwd: root, encoding: "utf8", shell: process.platform === "win32" })
+    return execFileSync(command, args, { cwd: root, encoding: "utf8", shell, stdio: ["ignore", "pipe", "ignore"] })
       .trim()
       .split(/\r?\n/)[0];
   } catch {
@@ -437,8 +437,16 @@ function main() {
     // Handbook M0.1: the toolchain is recorded alongside the input digest.
     toolchain: {
       node: process.version,
-      pnpm: toolVersion("corepack", ["pnpm", "--version"]),
-      python: toolVersion(process.platform === "win32" ? "api/.venv/Scripts/python" : "api/.venv/bin/python", ["--version"]),
+      // corepack is a .cmd shim on Windows, so it needs a shell; python is a real
+      // executable addressed by an absolute path, so it must not go through cmd.
+      pnpm:
+        process.platform === "win32"
+          ? toolVersion("corepack pnpm --version", [], { shell: true })
+          : toolVersion("corepack", ["pnpm", "--version"]),
+      python: toolVersion(
+        join(root, "api", ".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python"),
+        ["--version"],
+      ),
     },
     code: {
       branch: tryGit(["rev-parse", "--abbrev-ref", "HEAD"], "unavailable").value,

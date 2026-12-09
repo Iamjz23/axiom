@@ -1104,12 +1104,22 @@ function execute(command, cwd) {
  * baseline pass -> mutate -> named failure -> restore -> baseline pass again,
  * all in the same prepared copy with the same interpreter.
  */
+/**
+ * Anchors are written with LF. A checkout with core.autocrlf=true stores CRLF, so a
+ * multi-line anchor is adapted to the file's own line ending before matching.
+ */
+export function inLineEndingsOf(text, snippet) {
+  return text.includes("\r\n") ? snippet.replace(/\r?\n/g, "\r\n") : snippet;
+}
+
 function runCase(caseSpec) {
   const { dir, tree } = prepareCopy(caseSpec);
   try {
     const target = join(tree, caseSpec.file);
     const original = readFileSync(target, "utf8");
-    if (!original.includes(caseSpec.find)) {
+    const find = inLineEndingsOf(original, caseSpec.find);
+    const replace = inLineEndingsOf(original, caseSpec.replace);
+    if (!original.includes(find)) {
       return { id: caseSpec.id, why: caseSpec.why, status: "ANCHOR-MISSING" };
     }
     const kind = kindOf(caseSpec);
@@ -1127,7 +1137,7 @@ function runCase(caseSpec) {
       };
     }
 
-    writeFileSync(target, original.replace(caseSpec.find, caseSpec.replace), "utf8");
+    writeFileSync(target, original.replace(find, () => replace), "utf8");
     const mutated = execute(command, tree);
     const mutatedVerdict = judgeMutated(kind, mutated, caseSpec.expect ?? null);
     if (!mutatedVerdict.caught) {

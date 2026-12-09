@@ -12,7 +12,15 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { CASES, INTENDED_FAILURE, countsIn, judgeClean, judgeMutated, looksLikeSetupError } from "./mutants.mjs";
+import {
+  CASES,
+  INTENDED_FAILURE,
+  countsIn,
+  inLineEndingsOf,
+  judgeClean,
+  judgeMutated,
+  looksLikeSetupError,
+} from "./mutants.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -43,10 +51,12 @@ test("the harness has a real case list", () => {
 test("every anchor exists in the file it names", () => {
   for (const caseSpec of CASES) {
     const text = readFileSync(join(root, caseSpec.file), "utf8");
-    assert.ok(text.includes(caseSpec.find), `${caseSpec.id}: anchor not found in ${caseSpec.file}`);
+    const find = inLineEndingsOf(text, caseSpec.find);
+    const replace = inLineEndingsOf(text, caseSpec.replace);
+    assert.ok(text.includes(find), `${caseSpec.id}: anchor not found in ${caseSpec.file}`);
     // And the mutated form must not already be there, or the case proves nothing.
     assert.ok(
-      !text.includes(caseSpec.replace) || caseSpec.replace.includes(caseSpec.find),
+      !text.includes(replace) || replace.includes(find),
       `${caseSpec.id}: the un-fixed form is already present`,
     );
   }
@@ -196,4 +206,12 @@ test("a syntax error reports a failing test but is not a caught mutation", () =>
     output: "SyntaxError: Unexpected token\nℹ pass 0\nℹ fail 1",
   };
   assert.equal(judgeMutated("node", run, "anything").caught, false);
+});
+
+test("a multi-line anchor matches a CRLF checkout as well as an LF one", () => {
+  const lf = "a\n  b\n";
+  const crlf = "a\r\n  b\r\n";
+  assert.equal(inLineEndingsOf(lf, "a\n  b"), "a\n  b");
+  assert.equal(inLineEndingsOf(crlf, "a\n  b"), "a\r\n  b");
+  assert.ok(crlf.includes(inLineEndingsOf(crlf, "a\n  b")));
 });
