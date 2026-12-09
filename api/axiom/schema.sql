@@ -359,6 +359,9 @@ CREATE TABLE assessments (
   case_key TEXT NOT NULL,
   question TEXT NOT NULL,
   answer TEXT NOT NULL,
+  -- The first answer and score survive later amendments (M7.1).
+  first_answer TEXT,
+  first_score INTEGER,
   answer_label TEXT,
   outcome_selected TEXT,
   score INTEGER CHECK (score IS NULL OR (score >= 0 AND score <= 5)),
@@ -408,6 +411,7 @@ CREATE TABLE outcome_patterns (
 ) STRICT;
 
 CREATE INDEX outcome_patterns_by_index ON outcome_patterns(mechanism, sector, unit);
+CREATE INDEX outcome_patterns_by_cohort_scale ON outcome_patterns(cohort, scale);
 
 CREATE TABLE outcome_hypotheses (
   id TEXT PRIMARY KEY,
@@ -447,5 +451,5 @@ CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, par
 CREATE UNIQUE INDEX claim_dependencies_unique
   ON claim_dependencies(blueprint_id, child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 21;
+PRAGMA user_version = 22;
 COMMIT;

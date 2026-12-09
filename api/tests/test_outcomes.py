@@ -199,3 +199,40 @@ def test_a_pattern_from_another_notebook_cannot_name_this_trial(tmp_path):
             {**pattern_payload(), "trial_id": source["id"]},
         )
     assert wrong.value.code == "invalid_reference"
+
+def test_redaction_checks_every_travelling_field_and_drops_the_reviewer_name(tmp_path):
+    """M6.3: every string that travels is checked, and a reviewer's name is not one."""
+    database, blueprint_id, _ = make_db(tmp_path)
+    source = trial(database, blueprint_id)
+    for field, value in (
+        ("cohort", "exceptions worth CAD 500"),
+        ("constraint", "the reviewer saves 12% of the queue"),
+        ("mechanism", "collect earlier, saving 40 minutes"),
+        ("applicability_questions", ["Did the AP systems owner approve this?"]),
+    ):
+        with pytest.raises(ApiProblem) as refused:
+            outcomes.create_pattern(
+                database,
+                blueprint_id,
+                {**pattern_payload(), "trial_id": source["id"], field: value},
+            )
+        assert refused.value.code == "redaction_required", field
+
+    pattern = outcomes.create_pattern(database, blueprint_id, pattern_payload())
+    outcomes.review_pattern(database, pattern["id"], "Jane Reviewer")
+    view = outcomes.transfer_view(database, pattern["id"])
+    assert "Jane Reviewer" not in str(view)
+    assert "reviewer" not in view
+    assert view["review_status"] == "reviewed"
+
+
+def test_cohort_and_scale_are_index_filters(tmp_path):
+    database, blueprint_id, _ = make_db(tmp_path)
+    cohort = outcomes.create_pattern(
+        database, blueprint_id, {**pattern_payload(), "cohort": "rush orders"}
+    )
+    outcomes.create_pattern(database, blueprint_id, pattern_payload())
+    found = outcomes.list_patterns(database, blueprint_id, {"cohort": "rush orders"})
+    assert [item["id"] for item in found["items"]] == [cohort["id"]]
+    scale = outcomes.list_patterns(database, blueprint_id, {"scale": "ten cases per week"})
+    assert len(scale["items"]) == 2

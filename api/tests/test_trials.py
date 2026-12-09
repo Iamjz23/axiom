@@ -364,6 +364,7 @@ def test_changed_evidence_marks_the_observation_stale(tmp_path):
         trial["id"],
         {
             "observed": "9 of 12.",
+            "recorded_by": "AP clerk",
             "provenance": [{"source_id": first["id"], "sha256": first["sha256"], "kind": "source"}],
         },
     )
@@ -378,3 +379,62 @@ def test_changed_evidence_marks_the_observation_stale(tmp_path):
     assert second["version"] == 2
     refreshed = store.trial_observations(database, trial["id"])
     assert refreshed[0]["provenance"][0]["stale"] is True
+
+    # M6.2: the changed evidence becomes a new version, still requiring review.
+    revised = store.revise_observation_evidence(
+        database, trial["id"], refreshed[0]["id"], {"note": "The export was reissued."}
+    )
+    version = revised["observations"][-1]
+    assert version["status"] == "corrected"
+    assert version["supersedes"] == refreshed[0]["id"]
+    assert version["provenance"][0]["sha256"] == second["sha256"]
+    assert version["provenance"][0]["stale"] is False
+    assert version["version"] == 2
+
+    reviewed = store.review_observation(
+        database,
+        trial["id"],
+        version["id"],
+        {"reviewer": "AP lead", "decision": "verified", "note": "Recounted against the new export."},
+    )
+    assert reviewed["observations"][-1]["status"] == "verified"
+    assert reviewed["observations"][-1]["supersedes"] == version["id"]
+
+def test_a_verified_observation_cannot_be_born_through_the_amend_path(tmp_path):
+    """M6.2: verified/disputed come from the independent review, not a status edit."""
+    database, blueprint_id, branch_id, run_id = make_db(tmp_path)
+    trial = store.create_trial(database, blueprint_id, payload(run_id))
+    with pytest.raises(ApiProblem) as bypass:
+        store.update_trial(
+            database,
+            trial["id"],
+            {"observed": "9 of 12 released.", "status": "verified", "recorded_by": "AP clerk"},
+        )
+    assert bypass.value.code == "review_required"
+
+    # The review path still records a verified decision, and needs a recorder.
+    unrecorded = store.update_trial(
+        database, trial["id"], {"observed": "9 of 12 released."}
+    )["observations"][0]
+    with pytest.raises(ApiProblem) as no_recorder:
+        store.review_observation(
+            database,
+            trial["id"],
+            unrecorded["id"],
+            {"reviewer": "AP lead", "decision": "verified"},
+        )
+    assert no_recorder.value.code == "recorded_by_missing"
+
+    recorded = store.update_trial(
+        database,
+        trial["id"],
+        {"observed": "9 of 12 released.", "recorded_by": "AP Clerk"},
+    )["observations"][-1]
+    with pytest.raises(ApiProblem) as same:
+        store.review_observation(
+            database,
+            trial["id"],
+            recorded["id"],
+            {"reviewer": "ap clerk", "decision": "verified"},
+        )
+    assert same.value.code == "review_not_independent"

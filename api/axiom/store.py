@@ -15,6 +15,7 @@ from pathlib import Path
 from uuid import uuid4
 
 from .db import Database
+from .trial_controls import CONTROLS, LIVE_TRIAL_CONTROLS, PREREGISTRATION_FIELDS
 from . import replay
 from .errors import ApiProblem
 from .graph import GraphIn, dump_graph, load_graph
@@ -1176,34 +1177,10 @@ def _trial(row, observations: list[dict] | None = None) -> dict:
         "data_custodian": row["data_custodian"],
         "shifted_burden": row["shifted_burden"],
         "controls_complete": all(
-            str(row[key] or "").strip()
-            for key in (
-                "approver",
-                "stopper",
-                "period",
-                "exception_handling",
-                "rollback",
-                "threshold",
-                "baseline",
-                "comparison_method",
-                "schedule",
-                "data_custodian",
-                "shifted_burden",
-                "next_review",
-            )
+            str(row[key] or "").strip() for key in LIVE_TRIAL_CONTROLS
         ),
-        "preregistered": bool(row["decision_run_id"]) and all(
-            str(row[key] or "").strip()
-            for key in (
-                "threshold",
-                "baseline",
-                "comparison_method",
-                "schedule",
-                "data_custodian",
-                "next_review",
-                "shifted_burden",
-            )
-        ),
+        "preregistered": bool(row["decision_run_id"])
+        and all(str(row[key] or "").strip() for key in PREREGISTRATION_FIELDS),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "observations": observations or [],
@@ -1302,22 +1279,7 @@ def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
     # synthetic example or a retrospective replay may leave them open, but a
     # live trial with nobody able to stop it is not a bounded trial.
     if payload.get("basis") == "live_trial":
-        controls = {
-            # M6.1 preregistration is part of the live control set.
-            "decision_run_id": "the frozen compared run",
-            "threshold": "the threshold",
-            "baseline": "the baseline",
-            "comparison_method": "the comparison method",
-            "schedule": "the intended schedule",
-            "data_custodian": "the data custodian",
-            "next_review": "the review date",
-            "shifted_burden": "how shifted burden is measured",
-            "approver": "who can approve it",
-            "stopper": "who can stop it",
-            "period": "the period",
-            "exception_handling": "exception handling",
-            "rollback": "rollback",
-        }
+        controls = CONTROLS
         unset = [
             f"{key} ({description})"
             for key, description in controls.items()
@@ -1430,6 +1392,13 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
     if not fields and not (observation_keys & payload.keys()):
         raise ApiProblem(422, "invalid_trial", "Nothing to amend.")
     status = payload.get("status") or ("corrected" if payload.get("supersedes") else "pending")
+    if status in {"verified", "disputed"}:
+        raise ApiProblem(
+            422,
+            "review_required",
+            "A verified or disputed observation is recorded through the review endpoint, "
+            "where the reviewer is named and checked for independence.",
+        )
     with db.write() as connection:
         row = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
         if row is None:
@@ -1473,6 +1442,76 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
     return _trial(updated, trial_observations(db, trial_id))
 
 
+def revise_observation_evidence(
+    db: Database, trial_id: str, observation_id: str, payload: dict
+) -> dict:
+    """A changed evidence record becomes a new, reviewed observation version.
+
+    The new row points its provenance at the latest source versions, keeps the
+    original measurement and links to the entry it supersedes. It starts as a
+    `corrected` observation that still needs its independent review.
+    """
+    with db.write() as connection:
+        original = connection.execute(
+            "SELECT * FROM trial_observations WHERE id=? AND trial_id=?",
+            (observation_id, trial_id),
+        ).fetchone()
+        if original is None:
+            raise ApiProblem(404, "not_found", "That observation is not on this trial.")
+        provenance = json.loads(original["provenance_json"] or "[]")
+        updated: list[dict] = []
+        for entry in provenance:
+            item = dict(entry) if isinstance(entry, dict) else {"label": str(entry)}
+            source_id = item.get("source_id")
+            if source_id:
+                source = connection.execute(
+                    "SELECT blueprint_id,source_key FROM sources WHERE id=?", (source_id,)
+                ).fetchone()
+                if source is not None:
+                    latest = connection.execute(
+                        """SELECT id,sha256,version FROM sources
+                           WHERE blueprint_id=? AND source_key=?
+                           ORDER BY version DESC LIMIT 1""",
+                        (source["blueprint_id"], source["source_key"]),
+                    ).fetchone()
+                    if latest is not None:
+                        item.update(
+                            source_id=latest["id"],
+                            sha256=latest["sha256"],
+                            version=latest["version"],
+                        )
+            updated.append(item)
+        version = connection.execute(
+            "SELECT COALESCE(MAX(version),0)+1 FROM trial_observations WHERE trial_id=?",
+            (trial_id,),
+        ).fetchone()[0]
+        connection.execute(
+            """INSERT INTO trial_observations(
+                 id,trial_id,observed,operator_verdict,status,measurements_json,
+                 provenance_json,recorded_by,reviewer,reviewed_at,review_note,
+                 supersedes,version,recorded_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                _new("obs"),
+                trial_id,
+                original["observed"],
+                original["operator_verdict"],
+                "corrected",
+                original["measurements_json"],
+                _encoded(updated),
+                original["recorded_by"],
+                None,
+                None,
+                payload.get("note") or "Evidence updated; review required.",
+                observation_id,
+                version,
+                _now(),
+            ),
+        )
+        trial = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
+    return _trial(trial, trial_observations(db, trial_id))
+
+
 def review_observation(
     db: Database, trial_id: str, observation_id: str, payload: dict
 ) -> dict:
@@ -1495,7 +1534,14 @@ def review_observation(
         ).fetchone()
         if original is None:
             raise ApiProblem(404, "not_found", "That observation is not on this trial.")
-        if str(original["recorded_by"] or "").strip() == reviewer:
+        recorded_by = str(original["recorded_by"] or "").strip()
+        if not recorded_by:
+            raise ApiProblem(
+                422,
+                "recorded_by_missing",
+                "The observation does not name who recorded it; record the recorder before reviewing.",
+            )
+        if recorded_by.casefold() == reviewer.casefold():
             raise ApiProblem(
                 422,
                 "review_not_independent",

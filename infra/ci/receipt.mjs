@@ -487,8 +487,8 @@ function main() {
     omissions: [
       "The public UCI workbook is not in this repository; fixtures/imports reproduces the 536365 basket shape and its export is checked elsewhere.",
       "No hosted model is exercised in the gate. A live OpenCode Go smoke (deepseek-v4.1-flash, reasoning_effort=max) was measured separately on 2026-12-07 for all five actions; the ledger settles the gateway's reported list_cost when present and keeps the reservation otherwise, so no hosted spending guarantee is published.",
-      "M7 and M8 need real participants, a real posting and a buyer; they are not measurable by this gate.",
-      "Field trials append observation history (schema 8); an independent reviewer's signed correction that supersedes an earlier observation is not modeled.",
+      "M7.1 assessments (schema 21) and the M8.3 restore/rollback drill are exercised by this gate. The field studies (M7.2/M7.3) and operator/buyer evidence (M8.1/M8.2) need real participants and are not measurable by this gate.",
+      "Field trials append typed observations (schema 19); an independent review and a superseding corrected version are modeled and tested. A live trial's outcome remains an operator self-report until a separate receipt exists.",
       "A live trial's recorded outcome is an operator self-report until a separate receipt and review exist (handbook PROOF-2).",
     ],
   };

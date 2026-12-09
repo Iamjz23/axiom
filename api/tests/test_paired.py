@@ -146,8 +146,17 @@ def test_the_fixture_and_offline_paths_produce_a_paired_table(tmp_path: Path) ->
     offline_client, offline_created = make_client(tmp_path / "offline", provider=OfflineProvider())
     offline_rows = run_actions(offline_client, offline_created, "offline")
 
-    table = compare(fixture_rows, offline_rows, primary_name="fixture", secondary_name="offline")
+    table = compare(
+        fixture_rows,
+        offline_rows,
+        primary_name="fixture",
+        secondary_name="offline",
+        primary_config={"provider": "fixture", "prompts_sha256": "a" * 64},
+        secondary_config={"provider": "offline", "prompts_sha256": "a" * 64},
+    )
     require_complete(table)
+    assert table["config"]["primary"]["provider"] == "fixture"
+    assert table["config"]["secondary"]["provider"] == "offline"
     assert table["guard"]["complete"] is True
     assert [row["action"] for row in table["rows"]] == list(ACTIONS)
     for row in table["rows"]:
@@ -167,9 +176,14 @@ def test_the_fixture_and_offline_paths_produce_a_paired_table(tmp_path: Path) ->
     # The offline run answered from the local template on every action.
     assert sum(row["secondary"]["fallbacks"] for row in table["rows"]) >= 1
     assert sum(row["primary"]["fallbacks"] for row in table["rows"]) == 0
-    # Cost and duration include the failed provider attempt.
-    assert all(row["secondary"]["latency_ms_total"] >= 0 for row in table["rows"])
-    assert sum(row["secondary"]["charge_states"].get("zero", 0) for row in table["rows"]) >= 0
+    # The failed provider attempt is a reservation, not a settled cost: the pair
+    # records it as unknown and the delta cannot pretend both sides agree.
+    for row in table["rows"]:
+        assert row["secondary"]["charge_known"] is False
+        assert row["secondary"]["charge_states"].get("uncertain", 0) == 1
+        assert row["delta"]["charge_microusd"] is None
+        # A real duration invariant, not a tautology.
+        assert row["secondary"]["latency_ms_total"] >= row["secondary"]["latency_ms_max"]
 
 
 def test_a_table_missing_an_action_cannot_authorize_a_change(tmp_path: Path) -> None:

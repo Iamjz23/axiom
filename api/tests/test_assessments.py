@@ -93,6 +93,9 @@ def test_amending_one_case_does_not_touch_the_other(tmp_path):
         database, first["id"], {"score": 5, "answer": "serves", "follow_up": "returned"}
     )
     assert amended["score"] == 5
+    # The first answer and score survive the return visit.
+    assert amended["first_score"] == 4
+    assert amended["first_answer"] == "serves"
     assert amended["follow_up"] == "returned"
     assert amended["answer"] == "serves"
     other = assessments.list_assessments(database, blueprint_id, {"case_key": "case-b"})

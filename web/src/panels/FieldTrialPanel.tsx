@@ -454,15 +454,7 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
                   }
                 >
                   {(
-                    [
-                      "pending",
-                      "failure",
-                      "inconclusive",
-                      "stopped",
-                      "corrected",
-                      "verified",
-                      "disputed",
-                    ] as const
+                    ["pending", "failure", "inconclusive", "stopped", "corrected"] as const
                   ).map((status) => (
                     <option key={status} value={status}>
                       {status}

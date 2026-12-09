@@ -1,4 +1,4 @@
-import { simulateRouted } from "../engine/routed.mjs";
+import { ROUTED_ENGINE_VERSION, simulateRouted } from "../engine/routed.mjs";
 import type { RoutedResult, RoutedSpec } from "../engine/routed.mjs";
 
 /**
@@ -91,11 +91,6 @@ function baseline(spec: RoutedSpec) {
     completed: result.ledger.completed,
     held: result.ledger.held,
     deferred: result.ledger.deferred,
-    unknownGates: (spec.gates ?? [])
-      .filter((gate) => gate.state === "unknown")
-      .map((gate) => gate.id),
-    status: result.requested.status,
-    minutes: result.ledger.pools.reduce((total, pool) => total + pool.usedSeconds, 0) / 60,
   };
 }
 
@@ -207,6 +202,20 @@ export const STRESS_PATCHES: StressPatch[] = [
     },
   },
   {
+    id: "malformed_capacity",
+    version: 1,
+    title: "Malformed capacity value",
+    origin: "Desktop review: the export prints a negative capacity for the reviewer.",
+    kind: "failure",
+    expectation: "observes",
+    breadth: 10,
+    applies: () => ({ ok: true }),
+    apply: (spec) => {
+      const pool = reviewPool(spec);
+      return setPool(spec, pool ?? spec.pools[0].id, -60);
+    },
+  },
+  {
     id: "control_normal",
     version: 1,
     title: "Control: the normal week",
@@ -280,8 +289,26 @@ export function runStressSuite(
       });
       continue;
     }
-    const patched = patch.apply(frozen.spec);
-    const result = simulateRouted(patched);
+    let patched: RoutedSpec;
+    let result: RoutedResult;
+    try {
+      patched = patch.apply(frozen.spec);
+      result = simulateRouted(patched);
+    } catch (error) {
+      outcomes.push({
+        patchId: patch.id,
+        version: patch.version,
+        title: patch.title,
+        kind: patch.kind,
+        status: "failed",
+        reason:
+          "the engine refused the malformed case: " +
+          (error instanceof Error ? error.message : String(error)),
+        caseIds: [],
+        detail: null,
+      });
+      continue;
+    }
     const detail = {
       completed: result.ledger.completed,
       held: result.ledger.held,
@@ -344,7 +371,7 @@ export function runStressSuite(
   };
   return {
     baselineId: frozen.baselineId,
-    engineVersion: "routed-week/1",
+    engineVersion: ROUTED_ENGINE_VERSION,
     outcomes,
     counts,
     statement:

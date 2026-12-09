@@ -11,13 +11,17 @@ another notebook; an unreviewed one cannot.
 from __future__ import annotations
 
 import json
+import re
 
 from .errors import ApiProblem
 from .store import _encoded, _new, _now
 
 PROOF_LEVELS = ("reviewed", "observed", "assumed", "inferred")
 OUTCOMES = ("failed", "inconclusive", "favorable")
-REDACTION_TOKENS = ("CAD", "USD", "$", "€", "£")
+REDACTION_TOKENS = ("CAD", "USD", "EUR", "GBP", "CHF", "$", "€", "£")
+MONEY_LIKE = re.compile(r"(?i)(cad|usd|eur|gbp|chf|\$|€|£)\s*\d")
+PERCENT_LIKE = re.compile(r"\d\s*%")
+SAVINGS_LIKE = re.compile(r"(?i)(saved|saving|savings|cost reduction).{0,24}\d")
 REDACTED_FIELDS = (
     "amounts",
     "buyer names",
@@ -63,18 +67,30 @@ def _private_tokens(connection, trial_id: str | None) -> list[str]:
     trial = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
     if trial is None:
         return []
-    values = [trial["owner_role"], trial["data_custodian"]]
+    values = [
+        trial["owner_role"],
+        trial["data_custodian"],
+        trial["approver"],
+        trial["stopper"],
+    ]
     return [value.strip() for value in values if value and value.strip()]
 
 
 def _redaction_problem(values: list[str], private: list[str]) -> str | None:
     for value in values:
         text = str(value or "")
+        folded = text.casefold()
         for token in REDACTION_TOKENS:
-            if token in text:
+            if token.casefold() in folded:
                 return f"Remove “{token}”: the pattern travels without amounts or currency."
+        if MONEY_LIKE.search(text):
+            return "Remove the amount: the pattern travels without prices or currency."
+        if PERCENT_LIKE.search(text):
+            return "Remove the percentage: the pattern travels without an achieved-saving claim."
+        if SAVINGS_LIKE.search(text):
+            return "Remove the savings claim: the pattern travels without an achieved result."
         for name in private:
-            if name and name in text:
+            if name and name.casefold() in folded:
                 return "Remove a recorded name: the pattern travels without buyer or worker identities."
     return None
 
@@ -114,9 +130,19 @@ def create_pattern(db, blueprint_id: str, payload: dict) -> dict:
             if trial is None:
                 raise ApiProblem(422, "invalid_reference", "That trial is not in this notebook.")
         private = _private_tokens(connection, trial_id)
-        problem = _redaction_problem(
-            [title, payload.get("pattern"), payload.get("limitations")], private
-        )
+        travelling = [
+            title,
+            payload.get("mechanism"),
+            payload.get("sector"),
+            payload.get("cohort"),
+            payload.get("unit"),
+            payload.get("scale"),
+            payload.get("constraint"),
+            payload.get("pattern"),
+            payload.get("limitations"),
+            *questions,
+        ]
+        problem = _redaction_problem([str(value) for value in travelling], private)
         if problem:
             raise ApiProblem(422, "redaction_required", problem)
         pattern_id = _new("out")
@@ -177,7 +203,9 @@ def list_patterns(db, blueprint_id: str, filters: dict) -> dict:
     columns = {
         "mechanism": "mechanism",
         "sector": "sector",
+        "cohort": "cohort",
         "unit": "unit",
+        "scale": "scale",
         "constraint": "constraint_label",
         "proof_level": "proof_level",
         "outcome": "outcome",
@@ -189,7 +217,8 @@ def list_patterns(db, blueprint_id: str, filters: dict) -> dict:
             values.append(value)
     with db.connection() as connection:
         rows = connection.execute(
-            f"SELECT * FROM outcome_patterns WHERE {' AND '.join(clauses)} ORDER BY created_at DESC",
+            f"SELECT * FROM outcome_patterns WHERE {' AND '.join(clauses)} "
+            "ORDER BY created_at DESC, rowid DESC",
             tuple(values),
         ).fetchall()
     items = [_pattern(row) for row in rows]
@@ -227,7 +256,6 @@ def transfer_view(db, pattern_id: str) -> dict:
         "transferable": pattern["transferable"],
         "limitations": pattern["limitations"],
         "review_status": pattern["review_status"],
-        "reviewer": pattern["reviewer"],
         "redacted": list(REDACTED_FIELDS),
         "note": (
             "Local questions first. The pattern carries no price, buyer name, worker "

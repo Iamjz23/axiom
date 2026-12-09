@@ -34,6 +34,8 @@ def _assessment(row) -> dict:
         "case_key": row["case_key"],
         "question": row["question"],
         "answer": row["answer"],
+        "first_answer": row["first_answer"],
+        "first_score": row["first_score"],
         "answer_label": row["answer_label"],
         "outcome_selected": row["outcome_selected"],
         "score": row["score"],
@@ -76,12 +78,13 @@ def create_assessment(db, blueprint_id: str, payload: dict) -> dict:
         ).fetchone()
         if blueprint is None:
             raise ApiProblem(404, "not_found", "That blueprint does not exist.")
-        connection.execute(
-            """INSERT INTO assessments(
-                 id,blueprint_id,branch_id,session_id,case_key,question,answer,answer_label,
-                 outcome_selected,score,binding_correct,rubric_version,revision,
-                 help_used_json,follow_up)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+        try:
+            connection.execute(
+                """INSERT INTO assessments(
+                     id,blueprint_id,branch_id,session_id,case_key,question,answer,answer_label,
+                     outcome_selected,score,binding_correct,rubric_version,revision,
+                     help_used_json,follow_up,first_answer,first_score)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 assessment_id,
                 blueprint_id,
@@ -98,8 +101,14 @@ def create_assessment(db, blueprint_id: str, payload: dict) -> dict:
                 int(payload.get("revision") or 0),
                 _encoded(help_used),
                 follow_up,
+                str(payload["answer"])[:80],
+                score,
             ),
-        )
+            )
+        except Exception as error:
+            if "UNIQUE" in str(error):
+                raise ApiProblem(409, "exists", "That assessment id already exists.") from error
+            raise
         row = connection.execute(
             "SELECT * FROM assessments WHERE id=?", (assessment_id,)
         ).fetchone()

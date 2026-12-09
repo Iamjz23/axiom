@@ -51,6 +51,10 @@ describe("the stress library", () => {
     expect(approval.detail?.held).toBe(2);
     const success = report.outcomes.find((entry) => entry.patchId === "control_success")!;
     expect(success.status).toBe("passed");
+    // Malformed data is refused by the engine and reported, not thrown past the suite.
+    const malformed = report.outcomes.find((entry) => entry.patchId === "malformed_capacity")!;
+    expect(malformed.status).toBe("failed");
+    expect(malformed.reason).toContain("refused the malformed case");
   });
 
   it("is deterministic: the same baseline and suite give an identical report", () => {

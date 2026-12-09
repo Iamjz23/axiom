@@ -141,13 +141,15 @@ web/                     React + TypeScript + Vite + React Flow + Zustand
   src/panels/            inspector, compare, drill, field log, export, opportunities,
                          scenario library, import review, field trials
 api/                     FastAPI + Pydantic + stdlib sqlite3
-  axiom/schema.sql       schema 5: nine STRICT tables, JSON and revision guards
-  axiom/migrations/      forward-only migrations 002–005 with a preservation test
+  axiom/schema.sql       the current schema (the gate receipt names the version):
+                         STRICT tables, JSON and revision guards
+  axiom/migrations/      forward-only migrations 000–022 with preservation tests
   axiom/imports/         CSV reader, deliberate mapping, idempotent batch receipt
   axiom/retrieval.py     deterministic ranking over the approved packet
   axiom/grounding.py     exact quote anchors (Python code points)
   tests/                 storage, grounding, routes, actions, imports, runs, trials, evaluation
-tests/e2e/               sixty-six journeys: boundary, library, cross-industry, import, trials, print
+tests/e2e/               the browser journeys (the gate receipt names the count):
+                         boundary, library, cross-industry, import, trials, print
 fixtures/imports/        the 536365 basket shape (sythetic line items)
 fixtures/evaluation/     held-out cases for the assisted path
 docs/v3/                 v3 handbook, map, backlog, status

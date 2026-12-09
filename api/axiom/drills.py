@@ -116,14 +116,37 @@ def backup_and_restore(path: str | Path, backup: str | Path, restored: str | Pat
     }
 
 
+def rollback_to_v3(pre_upgrade: str | Path, restored: str | Path) -> dict:
+    """The release rollback: restore the notebook as it was before the upgrade."""
+    pre_upgrade, restored = Path(pre_upgrade), Path(restored)
+    shutil.copyfile(pre_upgrade, restored)
+    connection = sqlite3.connect(restored)
+    try:
+        integrity = connection.execute("PRAGMA integrity_check").fetchone()[0]
+        version = connection.execute("PRAGMA user_version").fetchone()[0]
+        blueprints = connection.execute("SELECT COUNT(*) FROM blueprints").fetchone()[0]
+    finally:
+        connection.close()
+    return {
+        "restored": str(restored),
+        "schema": version,
+        "blueprints": blueprints,
+        "integrity": integrity,
+    }
+
+
 def run_all(root: str | Path) -> dict:
     """The whole rehearsed sequence, with a pass/fail a release can cite."""
     root = Path(root)
     v3 = build_v3_database(root / "v3.db")
+    # Keep the pre-upgrade file so rollback is rehearsed, not asserted.
+    pre_upgrade = root / "pre-upgrade.db"
+    shutil.copyfile(root / "v3.db", pre_upgrade)
     upgraded = upgrade_and_verify(root / "v3.db")
     restored = backup_and_restore(
         root / "v3.db", root / "backup.db", root / "restored.db"
     )
+    rollback = rollback_to_v3(pre_upgrade, root / "rollback.db")
     checks = {
         "v3_schema": v3["schema_before"] == 3,
         "upgraded_schema": upgraded["schema_after"] == upgraded["target_schema"],
@@ -132,11 +155,17 @@ def run_all(root: str | Path) -> dict:
         "new_tables_present": upgraded["has_assessments"] and upgraded["has_outcomes"],
         "integrity": upgraded["integrity"] == "ok" and restored["integrity"] == "ok",
         "restored_rows": restored["blueprints"] == 1 and restored["branches"] == 1,
+        "rollback_schema_v3": (
+            rollback["schema"] == 3
+            and rollback["blueprints"] == 1
+            and rollback["integrity"] == "ok"
+        ),
     }
     return {
         "v3": v3,
         "upgraded": upgraded,
         "restored": restored,
+        "rollback": rollback,
         "checks": checks,
         "passed": all(checks.values()),
     }

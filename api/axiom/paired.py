@@ -57,18 +57,28 @@ def summarise(measures: list[EvaluationMeasures | dict]) -> dict:
         entry["latency_ms_total"] += latency
         entry["latency_ms_max"] = max(entry["latency_ms_max"], latency)
         charge = row.get("charge_microusd")
-        if charge is None:
-            entry["charge_known"] = False
-        else:
-            entry["charge_microusd"] += int(charge)
         state = row.get("charge_state") or "unknown"
+        # A reservation or an uncertain timeout is not a settled cost, even when
+        # the gateway reports the amount it reserved.
+        if charge is None or state in {"reserved", "uncertain"}:
+            entry["charge_known"] = False
+        if charge is not None:
+            entry["charge_microusd"] += int(charge)
         entry["charge_states"][state] = entry["charge_states"].get(state, 0) + 1
         origin = row.get("origin") or "unknown"
         entry["origins"][origin] = entry["origins"].get(origin, 0) + 1
     return table
 
 
-def compare(primary: list, secondary: list, *, primary_name: str, secondary_name: str) -> dict:
+def compare(
+    primary: list,
+    secondary: list,
+    *,
+    primary_name: str,
+    secondary_name: str,
+    primary_config: dict | None = None,
+    secondary_config: dict | None = None,
+) -> dict:
     """The paired table plus the guard a provider change must pass."""
     left = summarise(primary)
     right = summarise(secondary)
@@ -98,6 +108,10 @@ def compare(primary: list, secondary: list, *, primary_name: str, secondary_name
     return {
         "primary": primary_name,
         "secondary": secondary_name,
+        "config": {
+            "primary": primary_config or {},
+            "secondary": secondary_config or {},
+        },
         "rows": rows,
         "guard": {
             "complete": not missing,

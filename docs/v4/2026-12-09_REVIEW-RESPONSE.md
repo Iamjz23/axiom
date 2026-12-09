@@ -1,0 +1,60 @@
+# Review response — standards and spec axes (2026-12-09)
+
+Range `f7ad822..HEAD` (M5–M8), two fresh-context reviews run in parallel. Both
+axes reported; this page records what was fixed, how it is pinned, and what
+remains.
+
+## Fixed in this pass
+
+| Finding | Fix | Pinned by |
+|---|---|---|
+| **P1** verified/disputed could be written by the ordinary amend path, bypassing independence | `update_trial` refuses those statuses (`review_required`); the panel no longer offers them | `test_a_verified_observation_cannot_be_born_through_the_amend_path`, mutant **M6.2-status-bypass** |
+| **P1** independence failed open with no recorder and was case-sensitive | a review needs a named recorder; the comparison is casefolded | the same test (missing recorder, “ap clerk” vs “AP Clerk”) |
+| **P1** the transfer view shipped the reviewer's name and checked 3 of 10 fields | reviewer removed from the payload; every travelling string is checked for currency, money-like, percentage, savings-like and recorded names; `approver`/`stopper` count as private | `test_redaction_checks_every_travelling_field_and_drops_the_reviewer_name`, mutant **M6.3-redaction** |
+| **P1** “mutants are caught” had no receipt for the M5–M8 cases | a full sweep receipt is committed at `docs/v4/mutation-receipt.json` (see the release note below) | the receipt names the commit, the count and each case |
+| **P2** a declared hard scenario silently passed when the route had no routed spec | it is now `unresolved`, never a pass | `loop.test.ts` “does not pass a declared hard scenario it cannot evaluate” |
+| **P2** domination compared only the first pool | it compares total occupied minutes across pools | `loop.test.ts` “compares total minutes, not only the first pool” |
+| **P2** M6.2 “changing the evidence creates a new reviewed version” was only a stale flag | `revise-evidence` appends a `corrected` version pointing at the latest source versions, which is then independently reviewed | `test_changed_evidence_marks_the_observation_stale` (revision + review) |
+| **P2** M6.3 lookup had no cohort/scale filters and an index on three columns | both filters and a cohort/scale index | `test_cohort_and_scale_are_index_filters` |
+| **P2** M7.1 “close” was untested and false (`sessionStorage`) | `localStorage`; the journey closes the tab, opens a new page and finds the record | `assessment.spec.ts` |
+| **P2** amending an assessment overwrote the original | `first_answer`/`first_score` survive, shown on return | `test_amending_one_case_does_not_touch_the_other` |
+| **P2** M8.3 rollback was prose | the drill copies the pre-upgrade file, restores it and checks schema 3, rows and integrity | `test_drills.py`, the gate's restore-drill step |
+| **P2** M5.1 had no bad-data patch | `malformed_capacity` is refused by the engine and reported as a failed outcome with the reason | `stress.test.ts` |
+| **P2** the paired table compared a settled and an uncertain charge as `delta 0` | a reservation/uncertain charge makes the side unknown, so the delta is `null`; prompt/provider identity is recorded | `test_paired.py`; regenerated `paired-evaluation.json` |
+| **P2** the live-control set was copied four times | one owner (`trial_controls.py`); the store's refusal and both derived flags read it; the named-module test loops an explicit list | `test_named_modules.py`, mutant **R49** |
+| **P2** the loop request was built twice with different budgets | one `loopRequest()` for Run and Resume | typecheck + the loop journey |
+| **P2** silent failures in the stress and assessment controls | the stress panel states why it cannot run; assessment errors show the API message | typecheck + the journeys |
+| **P3** stress literal engine version, dead baseline fields | reads `ROUTED_ENGINE_VERSION`; dead fields removed | existing stress tests |
+| **P3** `startLoop` mislabelled manual previews and said “duplicate proposals” for an empty list | source per candidate; “no proposals” when nothing was supplied | loop tests |
+| **P3** assessment id collision returned 500 | UNIQUE is translated to 409 | store convention |
+| **P3** outcomes list ordering lacked a tiebreaker | `created_at DESC, rowid DESC` | existing tests |
+| **P3** README/receipt drift | README points at the current schema/migrations and the receipt for counts; the receipt's M7/M8 and observation notes are current | this commit |
+
+## Still open, stated rather than smoothed
+
+- **M5.3 “before a prompt or provider change”**: there is no automated provider
+  switch in the product, so the paired table is a **procedure** the operator runs
+  (`scripts/paired_eval.py`, which refuses an incomplete table). The evidence
+  pages no longer claim an enforcement point that does not exist.
+- **“Useful reviewed result”**: the action response carries no reviewer field, so
+  the table reports **useful** results and says review is not part of the
+  measurement.
+- **M5.1 coupled mix** still holds total volume constant; a separate volume+margin
+  coupling is not modeled.
+- **M6.2** the corrected version inherits the original measurement; only its
+  provenance and version change.
+- **M6.3** a reviewer's name is no longer exported, but `review_status` is.
+- **M7.1** “case” is the project+branch; two branches of one project keep
+  separate histories, and the session is per browser, not per person.
+- **M8.3** the rollback drill restores the **file**, not a partial graph edit;
+  the client undo and branch revisions remain the graph-level history.
+- **M5.3** the paired table still uses `source_spans: []`, so citation counts are
+  zero by construction; the table measures the fallback path, not a sourced one.
+- **Human gates** (M7.2/M7.3, M8.1/M8.2) remain not run, as the qualification page
+  says.
+
+## Release note
+
+The fix commit is the one this page ships with. The full mutation sweep receipt is
+`docs/v4/mutation-receipt.json`; the gate receipt in `docs/v4/gate-receipt.json`
+names the final commit and counts.

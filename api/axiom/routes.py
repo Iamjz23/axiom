@@ -623,6 +623,19 @@ def update_trial(trial_id: str, payload: TrialPatch, request: Request) -> dict:
     return trials.update_trial(_db(request), trial_id, body)
 
 
+class EvidenceRevisionIn(StrictModel):
+    note: str | None = Field(default=None, max_length=1000)
+
+
+@router.post("/trials/{trial_id}/observations/{observation_id}/revise-evidence", status_code=201)
+def revise_trial_observation_evidence(
+    trial_id: str, observation_id: str, payload: EvidenceRevisionIn, request: Request
+) -> dict:
+    return store.revise_observation_evidence(
+        _db(request), trial_id, observation_id, payload.model_dump()
+    )
+
+
 @router.post("/trials/{trial_id}/observations/{observation_id}/review", status_code=201)
 def review_trial_observation(
     trial_id: str, observation_id: str, payload: TrialReviewIn, request: Request

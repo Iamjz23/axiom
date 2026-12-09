@@ -84,10 +84,25 @@ function previewsOf(request: LoopRequest): { previews: MechanismPreview[]; dupli
 
 export function startLoop(request: LoopRequest): LoopState {
   const { previews, duplicates } = previewsOf(request);
+  const sourceFor = (previewId: string): "preset" | "preview" => {
+    for (const candidate of request.candidates) {
+      const candidateId =
+        candidate.kind === "preset"
+          ? previewMechanism(request.nodes, request.edges, candidate.presetId)?.previewId
+          : candidate.preview.previewId;
+      if (candidateId === previewId) return candidate.kind === "preset" ? "preset" : "preview";
+    }
+    return "preview";
+  };
   const state: LoopState = {
     baselineId: request.baselineId,
     status: previews.length === 0 ? "stopped" : "running",
-    stoppingReason: previews.length === 0 ? "duplicate proposals" : null,
+    stoppingReason:
+      previews.length === 0
+        ? duplicates > 0
+          ? "duplicate proposals"
+          : "no proposals"
+        : null,
     budget: { ...request.budget },
     spentMinutes: 0,
     replays: 0,
@@ -95,7 +110,7 @@ export function startLoop(request: LoopRequest): LoopState {
     proposals: previews.map((preview) => ({
       proposalId: preview.previewId,
       title: preview.title,
-      source: "preset",
+      source: sourceFor(preview.previewId),
       status: "pending",
       reason: "",
       previewId: preview.previewId,
@@ -120,9 +135,15 @@ function metricsOf(preview: MechanismPreview, request: LoopRequest) {
   const applied = applyPreviewTo(request.nodes, request.edges, preview);
   const projection = projectGraph(applied.nodes, applied.edges, request.requestedUnits);
   if (!projection.result) return null;
+  // Total occupied minutes across every pool, not only the first resource card:
+  // a mechanism that moves work from the clerk to the reviewer must show it.
+  const totalTicks = (projection.result.feasible?.pools ?? []).reduce(
+    (total, pool) => total + Number(pool.usedTicks ?? 0),
+    0,
+  );
   return {
     units: projection.result.feasible?.units ?? null,
-    minutes: minutesOf(projection.result.feasible?.pools?.[0]?.usedTicks),
+    minutes: minutesOf(totalTicks),
   };
 }
 
@@ -154,7 +175,7 @@ function unresolvedEvidence(request: LoopRequest): string[] {
 function hardFailure(
   preview: MechanismPreview,
   request: LoopRequest,
-): { reason: string; counterexamples: string[] } | null {
+): { reason: string; counterexamples: string[]; unresolved?: boolean } | null {
   const applied = applyPreviewTo(request.nodes, request.edges, preview);
   for (const gateId of request.hardGates ?? []) {
     const gate = applied.nodes
@@ -172,18 +193,26 @@ function hardFailure(
   }
   if ((request.hardScenarios ?? []).length > 0) {
     const compiled = projectRouted(applied.nodes, applied.edges);
-    if (compiled.spec) {
-      const report = runStressSuite(
-        { baselineId: request.baselineId, spec: compiled.spec },
-        { patchIds: request.hardScenarios },
-      );
-      const failed = report.outcomes.find((outcome) => outcome.status === "failed");
-      if (failed) {
-        return {
-          reason: "hard failure: " + failed.title + " — " + failed.reason,
-          counterexamples: [failed.reason],
-        };
-      }
+    if (!compiled.spec) {
+      // A declared hard scenario that cannot be evaluated is not a pass.
+      return {
+        reason:
+          "unresolved: the declared hard scenario(s) cannot be evaluated on this route " +
+          "(no routed specification)",
+        counterexamples: ["the route has no routed specification"],
+        unresolved: true,
+      };
+    }
+    const report = runStressSuite(
+      { baselineId: request.baselineId, spec: compiled.spec },
+      { patchIds: request.hardScenarios },
+    );
+    const failed = report.outcomes.find((outcome) => outcome.status === "failed");
+    if (failed) {
+      return {
+        reason: "hard failure: " + failed.title + " — " + failed.reason,
+        counterexamples: [failed.reason],
+      };
     }
   }
   return null;
@@ -260,9 +289,9 @@ export function advanceLoop(state: LoopState, request: LoopRequest): LoopState {
         proposal.proposalId === next.proposalId
           ? {
               ...proposal,
-              status: "rejected",
+              status: failure.unresolved ? "unresolved" : "rejected",
               reason: failure.reason,
-              hardFailure: failure.reason,
+              hardFailure: failure.unresolved ? null : failure.reason,
               counterexamples: failure.counterexamples,
             }
           : proposal,

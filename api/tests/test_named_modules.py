@@ -113,25 +113,24 @@ def test_live_trial_controls_match_what_the_store_enforces():
         assert "decision_run_id" in no_run.value.message
 
         # The controls are named HERE, not read from the constant: a constant used
-        # as its own loop bound cannot notice its own shrinkage. The check at the
-        # end then confirms the constant agrees with this list.
-        assert sorted(trials.LIVE_TRIAL_CONTROLS) == sorted(
-            [
-                "threshold",
-                "baseline",
-                "comparison_method",
-                "schedule",
-                "data_custodian",
-                "shifted_burden",
-                "next_review",
-                "approver",
-                "stopper",
-                "period",
-                "exception_handling",
-                "rollback",
-            ]
+        # as its own loop bound cannot notice its own shrinkage. The check then
+        # confirms the constant agrees with this list.
+        controls = (
+            "threshold",
+            "baseline",
+            "comparison_method",
+            "schedule",
+            "data_custodian",
+            "shifted_burden",
+            "next_review",
+            "approver",
+            "stopper",
+            "period",
+            "exception_handling",
+            "rollback",
         )
-        for control in trials.LIVE_TRIAL_CONTROLS:
+        assert sorted(trials.LIVE_TRIAL_CONTROLS) == sorted(controls)
+        for control in controls:
             payload = {**complete, "id": f"trial_{control}", control: ""}
             with pytest.raises(ApiProblem) as raised:
                 store.create_trial(database, blueprint_id, payload)

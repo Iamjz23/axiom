@@ -23,15 +23,20 @@ def test_a_v3_notebook_restores_into_the_current_schema(tmp_path: Path) -> None:
         "new_tables_present": True,
         "integrity": True,
         "restored_rows": True,
+        "rollback_schema_v3": True,
     }
     assert report["v3"]["schema_before"] == 3
     assert report["upgraded"]["schema_after"] == SCHEMA_VERSION
     assert report["upgraded"]["blueprint_title"] == "Restore drill"
     assert report["restored"]["blueprints"] == 1
     assert report["restored"]["branches"] == 1
+    # The rollback restores the file as it was before the upgrade.
+    assert report["rollback"]["schema"] == 3
+    assert report["rollback"]["blueprints"] == 1
+    assert report["rollback"]["integrity"] == "ok"
 
 
-def test_the_drill_refuses_a_database_that_is_not_v3(tmp_path: Path) -> None:
+def test_a_second_open_keeps_the_upgraded_data(tmp_path: Path) -> None:
     v3 = drills.build_v3_database(tmp_path / "v3.db")
     assert v3["schema_before"] == 3
     upgraded = drills.upgrade_and_verify(tmp_path / "v3.db")

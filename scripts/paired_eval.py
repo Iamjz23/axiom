@@ -11,6 +11,7 @@ Usage: python scripts/paired_eval.py --out docs/v4/paired-evaluation.json
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import sys
 import tempfile
@@ -24,6 +25,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from axiom.config import Settings  # noqa: E402
 from axiom.main import create_app  # noqa: E402
+from axiom import prompts  # noqa: E402
 from axiom.paired import ACTIONS, compare, require_complete  # noqa: E402
 
 GRAPH = {
@@ -108,7 +110,15 @@ def main() -> None:
         fixture_rows = run_actions(fixture_client, created, "fixture")
         offline_client, offline_created = make_client(Path(tmp) / "offline", provider=OfflineProvider())
         offline_rows = run_actions(offline_client, offline_created, "offline")
-    table = compare(fixture_rows, offline_rows, primary_name="fixture", secondary_name="offline")
+    prompts_hash = hashlib.sha256(Path(prompts.__file__).read_bytes()).hexdigest()
+    table = compare(
+        fixture_rows,
+        offline_rows,
+        primary_name="fixture",
+        secondary_name="offline",
+        primary_config={"provider": "fixture", "prompts_sha256": prompts_hash},
+        secondary_config={"provider": "offline", "prompts_sha256": prompts_hash},
+    )
     require_complete(table)
     Path(args.out).write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(table["guard"]))

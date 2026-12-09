@@ -303,6 +303,9 @@ export type Assessment = {
   case_key: string;
   question: string;
   answer: string;
+  /** The first answer and score, unchanged by a later amendment. */
+  first_answer?: string | null;
+  first_score?: number | null;
   answer_label: string | null;
   outcome_selected: string | null;
   score: number | null;

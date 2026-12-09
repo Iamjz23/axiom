@@ -9,6 +9,8 @@ Handbook section 8: a live trial agrees who can approve it, who can stop it, the
 period, exception handling and rollback BEFORE it starts; every amendment is
 appended as a dated observation, so a correction never erases what it replaced;
 opening or closing a trial never writes revenue into the model automatically.
+The control set itself lives in `trial_controls.py`, one owner for the store and
+the flags.
 """
 
 from __future__ import annotations
@@ -17,35 +19,20 @@ from .store import (
     create_trial,
     list_trials,
     review_observation,
+    revise_observation_evidence,
     trial_observations,
     update_trial,
 )
-
-#: The controls a live trial must name before it starts (handbook section 8 and
-#: M6.1). The frozen compared run is required alongside them and is checked
-#: against the decision-run table, so it is a reference rather than a text control.
-LIVE_TRIAL_CONTROLS = (
-    "threshold",
-    "baseline",
-    "comparison_method",
-    "schedule",
-    "data_custodian",
-    "shifted_burden",
-    "next_review",
-    "approver",
-    "stopper",
-    "period",
-    "exception_handling",
-    "rollback",
-)
-LIVE_TRIAL_RUN = "decision_run_id"
+from .trial_controls import CONTROLS, LIVE_TRIAL_CONTROLS, LIVE_TRIAL_RUN
 
 __all__ = [
+    "CONTROLS",
+    "LIVE_TRIAL_CONTROLS",
+    "LIVE_TRIAL_RUN",
     "create_trial",
     "list_trials",
     "review_observation",
+    "revise_observation_evidence",
     "trial_observations",
     "update_trial",
-    "LIVE_TRIAL_CONTROLS",
-    "LIVE_TRIAL_RUN",
 ]

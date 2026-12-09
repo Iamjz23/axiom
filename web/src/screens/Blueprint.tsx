@@ -128,7 +128,11 @@ export function BlueprintScreen() {
   const [assessmentHelp, setAssessmentHelp] = useState("");
   const [assessmentRows, setAssessmentRows] = useState<Assessment[]>([]);
   const [assessmentStatus, setAssessmentStatus] = useState<string | null>(null);
-  const assessmentCaseKey = branchIdForAssessment ?? blueprintId ?? "unassigned";
+  // The case is the project plus its branch: two projects cannot collide on a
+  // branch id, and a return visit to the same case lands on the same key.
+  const assessmentCaseKey = blueprintId
+    ? blueprintId + ":" + (branchIdForAssessment ?? "baseline")
+    : "unassigned";
 
   useEffect(() => {
     if (!predictOpen || !blueprintId) {
@@ -181,10 +185,11 @@ export function BlueprintScreen() {
     try {
       await api.updateAssessment(assessmentId, { score });
       setAssessmentStatus("amended");
-    } catch {
-      setAssessmentStatus("error");
+    } catch (problem) {
+      setAssessmentStatus(problem instanceof Error ? problem.message : "error");
     }
   };
+
   const [sourceId, setSourceId] = useState("demand");
   const [targetId, setTargetId] = useState("print");
   const [relation, setRelation] = useState<Relation>("flows_to");
@@ -1217,6 +1222,11 @@ export function BlueprintScreen() {
                               <li key={row.id} data-assessment={row.id}>
                                 score {row.score ?? "—"} · {row.answer_label ?? row.answer} ·{" "}
                                 {row.follow_up}
+                                {row.first_score !== null &&
+                                row.first_score !== undefined &&
+                                row.first_score !== row.score
+                                  ? " · first score " + row.first_score
+                                  : ""}
                                 {row.assessor_decision
                                   ? " · assessor " + row.assessor_decision
                                   : ""}
@@ -1642,10 +1652,23 @@ function Inspector({
   const [mechanismStatus, setMechanismStatus] = useState<string | null>(null);
   const [designs, setDesigns] = useState<DesignSet | null>(null);
   const [stress, setStress] = useState<StressReport | null>(null);
+  const [stressError, setStressError] = useState<string | null>(null);
   const [loop, setLoop] = useState<LoopState | null>(null);
   const applyMechanism = useBlueprint((state) => state.applyMechanism);
   const branchName = useBlueprint((state) => state.branchName);
   const rev = useBlueprint((state) => state.rev);
+  // One request builder for Run and Resume, so a new candidate is one edit.
+  const loopRequest = () => ({
+    baselineId: branchName + " · rev " + rev,
+    nodes,
+    edges,
+    requestedUnits,
+    candidates: [
+      { kind: "preset" as const, presetId: "prefill_inputs" },
+      { kind: "preset" as const, presetId: "assist_review" },
+    ],
+    budget: { maxReplays: 2, maxMinutes: 5 },
+  });
   const linkedEvidence = edges
     .filter((edge) => edge.relation === "attaches_evidence" && edge.target === node.id)
     .map((edge) => nodes.find((candidate) => candidate.id === edge.source))
@@ -2488,20 +2511,7 @@ function Inspector({
                 id="run-loop"
                 type="button"
                 className="button button--quiet"
-                onClick={() => {
-                  const request = {
-                    baselineId: branchName + " · rev " + rev,
-                    nodes,
-                    edges,
-                    requestedUnits,
-                    candidates: [
-                      { kind: "preset" as const, presetId: "prefill_inputs" },
-                      { kind: "preset" as const, presetId: "assist_review" },
-                    ],
-                    budget: { maxReplays: 2, maxMinutes: 5 },
-                  };
-                  setLoop(runLoop(request));
-                }}
+                onClick={() => setLoop(runLoop(loopRequest()))}
               >
                 Run the loop
               </button>
@@ -2510,20 +2520,11 @@ function Inspector({
                   id="resume-loop"
                   type="button"
                   className="button"
-                  onClick={() => {
-                    const request = {
-                      baselineId: branchName + " · rev " + rev,
-                      nodes,
-                      edges,
-                      requestedUnits,
-                      candidates: [
-                        { kind: "preset" as const, presetId: "prefill_inputs" },
-                        { kind: "preset" as const, presetId: "assist_review" },
-                      ],
-                      budget: { maxReplays: 2, maxMinutes: 5 },
-                    };
-                    setLoop(advanceLoop(resumeLoop(loop, { maxReplays: 4, maxMinutes: 10 }), request));
-                  }}
+                  onClick={() =>
+                    setLoop(
+                      advanceLoop(resumeLoop(loop, { maxReplays: 4, maxMinutes: 10 }), loopRequest()),
+                    )
+                  }
                 >
                   Resume with a larger budget
                 </button>
@@ -2559,7 +2560,14 @@ function Inspector({
                 className="button button--quiet"
                 onClick={() => {
                   const compiled = projectRouted(nodes, edges);
-                  if (!compiled.spec) return;
+                  if (!compiled.spec) {
+                    setStress(null);
+                    setStressError(
+                      "This board has no routed week to stress; add the split and both arms first.",
+                    );
+                    return;
+                  }
+                  setStressError(null);
                   setStress(
                     runStressSuite({
                       baselineId: branchName + " · rev " + rev,
@@ -2570,6 +2578,11 @@ function Inspector({
               >
                 Run the stress suite
               </button>
+              {stressError && (
+                <p id="stress-error" role="alert" className="error-text">
+                  {stressError}
+                </p>
+              )}
               {stress && (
                 <div id="stress-report">
                   <p id="stress-statement">{stress.statement}</p>

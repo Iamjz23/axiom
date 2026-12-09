@@ -149,6 +149,53 @@ describe("the failure-seeking loop", () => {
     expect(JSON.stringify({ nodes: base.nodes, edges: base.edges })).toBe(before);
   });
 
+  it("does not pass a declared hard scenario it cannot evaluate", () => {
+    // The serial AP board has no routed specification, so the declared stress
+    // cannot run; that is unresolved, never a silent pass.
+    const base = request();
+    const preview = previewMechanism(base.nodes, base.edges, "prefill_inputs")!;
+    const decided = {
+      ...preview,
+      previewId: "manual-uncheckable",
+      patches: preview.patches.filter((patch) => patch.field !== "gates"),
+    };
+    const state = runLoop({
+      ...base,
+      candidates: [{ kind: "preview", preview: decided }],
+      hardScenarios: ["reviewer_absent"],
+    });
+    expect(state.proposals[0].status).toBe("unresolved");
+    expect(state.proposals[0].reason).toContain("cannot be evaluated");
+  });
+
+  it("compares total minutes, not only the first pool, when challenging", () => {
+    const base = request({ requestedUnits: 10 });
+    const preview = previewMechanism(base.nodes, base.edges, "prefill_inputs")!;
+    const decided = {
+      ...preview,
+      previewId: "manual-decided",
+      patches: preview.patches.filter((patch) => patch.field !== "gates"),
+    };
+    const slower = {
+      ...decided,
+      previewId: "manual-slower-second",
+      patches: decided.patches.map((patch, index) =>
+        index === 1 && patch.field === "activeSeconds"
+          ? { ...patch, after: Number(patch.after) + 60 }
+          : patch,
+      ),
+    };
+    const state = runLoop({
+      ...base,
+      candidates: [
+        { kind: "preview", preview: decided },
+        { kind: "preview", preview: slower },
+      ],
+    });
+    expect(state.proposals[0].status).toBe("accepted");
+    expect(state.proposals[1].status).toBe("dominated");
+  });
+
   it("returns no acceptable redesign when nothing applies", () => {
     const retail = instantiatePack(packById("retail-order")!);
     const state = runLoop(
