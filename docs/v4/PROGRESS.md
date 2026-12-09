@@ -29,8 +29,14 @@ run, and a local replay recomputes the semantic output from the stored snapshots
 to award `verified` / `mismatch` / `historical_unverified`. Schema 14. Evidence:
 [`2026-12-09_M1-EVIDENCE.md`](2026-12-09_M1-EVIDENCE.md).
 
-Open: M1.4 (protected inputs and outward authorization), M1.5 (AI measurement);
-M0.3's remaining reproducers land with their repairs.
+**M1.4 is closed** (`d45851d`): pasted company material defaults to private and
+says so before saving; a failed source write keeps the text and offers a retry;
+export and print compose from one returned permission snapshot; dependency
+chains are traversed transitively; and the workspace no longer prints itself —
+only a prepared, permission-checked artifact prints.
+
+Open: M1.5 (AI measurement); M0.3's remaining reproducers land with their
+repairs.
 
 ## 7 December round — against the 6 December handbook
 
