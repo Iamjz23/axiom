@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-09T12:51:08.926Z",
-  "commit": "3191392737449a1517279630036051f53269ae41",
-  "caught": 70,
-  "real": 70,
+  "generated_at": "2026-12-09T21:23:04.254Z",
+  "commit": "48e50ceefb8b68e029362979c594e893feb95a43",
+  "caught": 92,
+  "real": 92,
   "controls": [
     {
       "id": "CONTROL-no-op",
@@ -40,9 +40,9 @@
       "id": "R48-digest-canonical",
       "why": "the digest must not fold raw bytes (that made it machine-dependent)",
       "status": "caught",
-      "detail": "✖ the shipped digest is the same for a CRLF tree and an LF tree (6.723ms)",
-      "clean": "26 passed",
-      "restored": "26 passed"
+      "detail": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.3828ms)",
+      "clean": "27 passed",
+      "restored": "27 passed"
     },
     {
       "id": "R49-live-trial-controls",
@@ -64,7 +64,7 @@
       "id": "R49-policy-version",
       "why": "the fingerprint algorithm and its version must move together",
       "status": "caught",
-      "detail": "E       AssertionError: assert 'axiom-run-policy/1' == 'axiom-run-policy/2'",
+      "detail": "E       AssertionError: assert 'axiom-run-policy/2' == 'axiom-run-policy/3'",
       "clean": "20 passed",
       "restored": "20 passed"
     },
@@ -72,7 +72,7 @@
       "id": "R46-fingerprint-inputs",
       "why": "the fingerprint must cover the contract, evidence and case set",
       "status": "caught",
-      "detail": "E       AssertionError: assert '4b38c93aef1d468ce1933597c591fd1f94f051c63873fbfd08004f1693fb79f0' != '4b38c93aef1d468ce1933597c591fd1f94f051c63873fbfd08004f1693fb79f0'",
+      "detail": "E       AssertionError: assert 'a34a64084661ed81ad18422065598a3ee67300e256d8624008c4b4819bc8e70a' != 'a34a64084661ed81ad18422065598a3ee67300e256d8624008c4b4819bc8e70a'",
       "clean": "20 passed",
       "restored": "20 passed"
     },
@@ -136,17 +136,17 @@
       "id": "M1.1-named-pool-integrity",
       "why": "an absent named pool must be reported as unknown, not replaced by another pool's minutes",
       "status": "caught",
-      "detail": "Tests  1 failed | 15 passed (16)",
-      "clean": "16 passed",
-      "restored": "16 passed"
+      "detail": "Tests  2 failed | 20 passed (22)",
+      "clean": "22 passed",
+      "restored": "22 passed"
     },
     {
       "id": "M1.1-absent-gate",
       "why": "a mandatory condition that is not recorded must not count as a pass",
       "status": "caught",
-      "detail": "Tests  1 failed | 15 passed (16)",
-      "clean": "16 passed",
-      "restored": "16 passed"
+      "detail": "Tests  2 failed | 20 passed (22)",
+      "clean": "22 passed",
+      "restored": "22 passed"
     },
     {
       "id": "M1.3-retry-after-save",
@@ -200,7 +200,7 @@
       "id": "M7.1-case-attribution",
       "why": "an assessment belongs to its own case; the lookup cannot merge cases",
       "status": "caught",
-      "detail": "E       AssertionError: assert ['asm_c5b35be...f21221147b38'] == ['asm_c5b35be1d5c2']",
+      "detail": "E       AssertionError: assert ['asm_29e72df...296fd0edc81a'] == ['asm_29e72dfead97']",
       "clean": "5 passed",
       "restored": "5 passed"
     },
@@ -233,48 +233,48 @@
       "why": "a verified or disputed observation is born only through the review endpoint",
       "status": "caught",
       "detail": "FAILED api\\tests\\test_trials.py::test_a_verified_observation_cannot_be_born_through_the_amend_path",
-      "clean": "12 passed",
-      "restored": "12 passed"
+      "clean": "22 passed",
+      "restored": "22 passed"
     },
     {
       "id": "M6.2-independence",
       "why": "the reviewer must not be the person who recorded the observation",
       "status": "caught",
       "detail": "FAILED api\\tests\\test_trials.py::test_an_independent_review_is_dated_and_linked",
-      "clean": "12 passed",
-      "restored": "12 passed"
+      "clean": "22 passed",
+      "restored": "22 passed"
     },
     {
       "id": "M6.2-supersedes",
       "why": "a correction links to the entry it replaced rather than overwriting it",
       "status": "caught",
-      "detail": "E       AssertionError: assert None == 'obs_bba7a07d7e13'",
-      "clean": "12 passed",
-      "restored": "12 passed"
+      "detail": "E       AssertionError: assert None == 'obs_3302f32f9485'",
+      "clean": "22 passed",
+      "restored": "22 passed"
     },
     {
       "id": "M6.2-stale",
       "why": "a newer version of the same evidence marks the observation stale",
       "status": "caught",
       "detail": "api\\tests\\test_trials.py:381: AssertionError",
-      "clean": "12 passed",
-      "restored": "12 passed"
+      "clean": "22 passed",
+      "restored": "22 passed"
     },
     {
       "id": "M6.1-live-gate",
       "why": "a live trial cannot start without its preregistered controls",
       "status": "caught",
       "detail": "FAILED api\\tests\\test_trials.py::test_a_live_trial_must_agree_its_controls_before_it_starts",
-      "clean": "12 passed",
-      "restored": "12 passed"
+      "clean": "22 passed",
+      "restored": "22 passed"
     },
     {
       "id": "M6.1-name-missing",
       "why": "the refusal names the specific missing preregistration field",
       "status": "caught",
       "detail": "E       AssertionError: assert 'stopper' in 'A live trial must name its controls before it starts.'",
-      "clean": "12 passed",
-      "restored": "12 passed"
+      "clean": "22 passed",
+      "restored": "22 passed"
     },
     {
       "id": "M5.3-guard",
@@ -296,25 +296,25 @@
       "id": "M5.2-budget",
       "why": "the loop terminates on its declared replay budget instead of overspending",
       "status": "caught",
-      "detail": "Tests  1 failed | 10 passed (11)",
-      "clean": "11 passed",
-      "restored": "11 passed"
+      "detail": "Tests  1 failed | 13 passed (14)",
+      "clean": "14 passed",
+      "restored": "14 passed"
     },
     {
       "id": "M5.2-evidence",
       "why": "unknown decisive evidence pauses the loop before any replay",
       "status": "caught",
-      "detail": "Tests  1 failed | 10 passed (11)",
-      "clean": "11 passed",
-      "restored": "11 passed"
+      "detail": "Tests  1 failed | 13 passed (14)",
+      "clean": "14 passed",
+      "restored": "14 passed"
     },
     {
       "id": "M5.2-domination",
       "why": "a candidate dominated by an accepted one is eliminated, not accepted",
       "status": "caught",
-      "detail": "Tests  2 failed | 9 passed (11)",
-      "clean": "11 passed",
-      "restored": "11 passed"
+      "detail": "Tests  2 failed | 12 passed (14)",
+      "clean": "14 passed",
+      "restored": "14 passed"
     },
     {
       "id": "M5.1-order",
@@ -408,17 +408,17 @@
       "id": "M3.4-reversal-threshold",
       "why": "the reversal names the true exception share where the routed week stops winning",
       "status": "caught",
-      "detail": "Tests  1 failed | 4 passed (5)",
-      "clean": "5 passed",
-      "restored": "5 passed"
+      "detail": "Tests  2 failed | 9 passed (11)",
+      "clean": "11 passed",
+      "restored": "11 passed"
     },
     {
       "id": "M3.4-stopper",
       "why": "a held case must name the gate that stopped it",
       "status": "caught",
-      "detail": "Tests  1 failed | 4 passed (5)",
-      "clean": "5 passed",
-      "restored": "5 passed"
+      "detail": "Tests  3 failed | 8 passed (11)",
+      "clean": "11 passed",
+      "restored": "11 passed"
     },
     {
       "id": "M3.4-served-verb",
@@ -440,25 +440,41 @@
       "id": "M3.3-hold-gate",
       "why": "a hold that names a gate no card records must be refused, not invented",
       "status": "caught",
-      "detail": "Tests  1 failed | 4 passed (5)",
-      "clean": "5 passed",
-      "restored": "5 passed"
+      "detail": "Tests  1 failed | 9 passed (10)",
+      "clean": "10 passed",
+      "restored": "10 passed"
     },
     {
       "id": "M3.2-hold-placement",
       "why": "a hold must stop the exception arm before any review is charged",
       "status": "caught",
-      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.8565ms)",
-      "clean": "10 passed",
-      "restored": "10 passed"
+      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.7634ms)",
+      "clean": "18 passed",
+      "restored": "18 passed"
+    },
+    {
+      "id": "M3.2-held-intake",
+      "why": "a held case keeps the intake cost it consumed before it stopped",
+      "status": "caught",
+      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.7546ms)",
+      "clean": "18 passed",
+      "restored": "18 passed"
+    },
+    {
+      "id": "M3.2-null-rate",
+      "why": "an absent labour rate is an unknown cost, never a free pool",
+      "status": "caught",
+      "detail": "✖ an absent labour rate is unknown, never zero (0.7215ms)",
+      "clean": "18 passed",
+      "restored": "18 passed"
     },
     {
       "id": "M3.2-capacity",
       "why": "a step must not consume more pool time than the pool has",
       "status": "caught",
-      "detail": "✖ the requested-load overlay shows demand even when capacity defers work (0.7998ms)",
-      "clean": "10 passed",
-      "restored": "10 passed"
+      "detail": "✖ the requested-load overlay shows demand even when capacity defers work (0.7553ms)",
+      "clean": "18 passed",
+      "restored": "18 passed"
     },
     {
       "id": "M2.3-sequence-known-only",
@@ -576,9 +592,9 @@
       "id": "M1.2-id-only-pool",
       "why": "the sweep must mutate the pool that validation resolved (resourceId ?? node.id)",
       "status": "caught",
-      "detail": "Tests  1 failed | 19 passed (20)",
-      "clean": "20 passed",
-      "restored": "20 passed"
+      "detail": "Tests  1 failed | 25 passed (26)",
+      "clean": "26 passed",
+      "restored": "26 passed"
     },
     {
       "id": "M1.1-unknown-cost",
@@ -592,9 +608,169 @@
       "id": "R43-stamp-canonical",
       "why": "the fixture check must not depend on line endings",
       "status": "caught",
-      "detail": "✖ a manifest written with CRLF still matches its stamp (68.5518ms)",
+      "detail": "✖ a manifest written with CRLF still matches its stamp (53.0229ms)",
       "clean": "7 passed",
       "restored": "7 passed"
+    },
+    {
+      "id": "W1b-non-finite-decimal",
+      "why": "Infinity/NaN/sNaN must quarantine with a named non-finite reason, not fall through",
+      "status": "caught",
+      "detail": "E       AssertionError: assert ['bad_quantit...out_of_range'] == ['non_finite_...out_of_range']",
+      "clean": "13 passed",
+      "restored": "13 passed"
+    },
+    {
+      "id": "W1b-quantity-bound",
+      "why": "a quantity past the declared bound must quarantine rather than enter the cohort",
+      "status": "caught",
+      "detail": "api\\tests\\test_import_integrity.py:135: AssertionError",
+      "clean": "13 passed",
+      "restored": "13 passed"
+    },
+    {
+      "id": "W1b-role-field",
+      "why": "the actor mapping the panel sends must be accepted by the import mapping model",
+      "status": "caught",
+      "detail": "E       AssertionError: {\"detail\":[{\"type\":\"extra_forbidden\",\"loc\":[\"body\",\"mapping\",\"role\"],\"msg\":\"Extra inputs are not permitted\",\"input\":\"actor\"}]}",
+      "clean": "13 passed",
+      "restored": "13 passed"
+    },
+    {
+      "id": "W1b-stage-link-transaction",
+      "why": "the stage-to-receipt link must be written inside the import transaction",
+      "status": "caught",
+      "detail": "E       AssertionError: assert ('currency' in 'That staged import was already committed with a different mapping (the claim holds mapping digest 83b8cc6018d5, this ...8ec850eb). Retry with the origina",
+      "clean": "13 passed",
+      "restored": "13 passed"
+    },
+    {
+      "id": "W1b-mapping-digest-compare",
+      "why": "a retry with a different mapping must not be answered with the first receipt",
+      "status": "caught",
+      "detail": "api\\tests\\test_import_integrity.py:324: AssertionError",
+      "clean": "13 passed",
+      "restored": "13 passed"
+    },
+    {
+      "id": "W1b-migration-atomic",
+      "why": "a migration that fails mid-file must roll back its earlier statements",
+      "status": "caught",
+      "detail": "api\\tests\\test_migration_atomicity.py:87: AssertionError",
+      "clean": "11 passed",
+      "restored": "11 passed"
+    },
+    {
+      "id": "W1c-engine-allowlist",
+      "why": "a run may name only an engine, currency, unit and policy the runner supports (D-10)",
+      "status": "caught",
+      "detail": "E       AssertionError: {\"id\":\"run_0a5d6edb2816\",\"blueprint_id\":\"bp_0817bbd01da5\",\"baseline_branch_id\":\"br_112b4a18ba33\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_child\",\"candidate_rev\":0,\"metric\":\"t",
+      "clean": "24 passed",
+      "restored": "24 passed"
+    },
+    {
+      "id": "W1c-runner-failure-is-historical",
+      "why": "a runner timeout or crash must be a 503 that writes nothing, not a recorded status (D-11)",
+      "status": "caught",
+      "detail": "api\\tests\\test_run_integrity.py:183: AssertionError",
+      "clean": "24 passed",
+      "restored": "24 passed"
+    },
+    {
+      "id": "W1c-canonical-set-order",
+      "why": "node and edge order must not change the semantic digest (D-12)",
+      "status": "caught",
+      "detail": "E           AssertionError: assert '05fbc0df0c52...fddc02c205f5b' == '319545640af2...7685987f20eaa'",
+      "clean": "24 passed",
+      "restored": "24 passed"
+    },
+    {
+      "id": "W1c-trial-freeze",
+      "why": "a live trial's preregistration cannot be overwritten in place (D-43)",
+      "status": "caught",
+      "detail": "api\\tests\\test_trials.py:600: AssertionError",
+      "clean": "22 passed",
+      "restored": "22 passed"
+    },
+    {
+      "id": "W1c-trial-append-only",
+      "why": "an observation row cannot be rewritten once recorded (D-43)",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_trials.py::test_observations_and_amendments_are_physically_append_only",
+      "clean": "22 passed",
+      "restored": "22 passed"
+    },
+    {
+      "id": "W1c-shared-usage",
+      "why": "a request settles the usage of its own provider call, not the adapter's latest (D-58)",
+      "status": "caught",
+      "detail": "api\\tests\\test_actions.py:755: AssertionError",
+      "clean": "31 passed",
+      "restored": "31 passed"
+    },
+    {
+      "id": "W1c-unknown-gate-is-failure",
+      "why": "a hard gate with no value blocks pending evidence; only a known failure retires (D-41)",
+      "status": "caught",
+      "detail": "Tests  2 failed | 12 passed (14)",
+      "clean": "14 passed",
+      "restored": "14 passed"
+    },
+    {
+      "id": "W2c-named-pool-unknown-minutes",
+      "why": "a requested pool that does not exist must give unknown minutes, never another pool's (D-04)",
+      "status": "caught",
+      "detail": "Tests  2 failed | 20 passed (22)",
+      "clean": "22 passed",
+      "restored": "22 passed"
+    },
+    {
+      "id": "W2c-lower-bound-not-exact",
+      "why": "the floor of an incomplete load must never be reported as exact minutes (D-04)",
+      "status": "caught",
+      "detail": "Tests  1 failed | 21 passed (22)",
+      "clean": "22 passed",
+      "restored": "22 passed"
+    },
+    {
+      "id": "W2c-sweep-minutes-floor",
+      "why": "a sweep over occupied time must read the exact load, not the floor of an incomplete one (D-22)",
+      "status": "caught",
+      "detail": "Tests  1 failed | 25 passed (26)",
+      "clean": "26 passed",
+      "restored": "26 passed"
+    },
+    {
+      "id": "W2c-sweep-eligibility",
+      "why": "an ineligible pair must get no preference from the sweep (D-22)",
+      "status": "caught",
+      "detail": "Tests  2 failed | 24 passed (26)",
+      "clean": "26 passed",
+      "restored": "26 passed"
+    },
+    {
+      "id": "W2c-sweep-exact-compare",
+      "why": "two cent amounts above 2^53 must be ranked exactly, not through Number() (D-22)",
+      "status": "caught",
+      "detail": "Tests  1 failed | 25 passed (26)",
+      "clean": "26 passed",
+      "restored": "26 passed"
+    },
+    {
+      "id": "W2c-markdown-limits",
+      "why": "the Markdown must carry the sweep's limits, not only its summary (D-22)",
+      "status": "caught",
+      "detail": "Tests  1 failed | 25 passed (26)",
+      "clean": "26 passed",
+      "restored": "26 passed"
+    },
+    {
+      "id": "W2c-historical-omitted",
+      "why": "a recorded run must state how many requested values its sweep left out (D-23)",
+      "status": "caught",
+      "detail": "Tests  1 failed | 4 passed (5)",
+      "clean": "5 passed",
+      "restored": "5 passed"
     }
   ]
 }

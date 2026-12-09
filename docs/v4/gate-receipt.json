@@ -1,6 +1,6 @@
 {
   "receipt_version": 2,
-  "generated_at": "2026-12-09T12:55:07.758Z",
+  "generated_at": "2026-12-09T21:07:55.997Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "reasons": [],
@@ -8,7 +8,7 @@
     "exit_code": 0,
     "log": "docs/v4/gate-latest.log"
   },
-  "elapsed_seconds": 212,
+  "elapsed_seconds": 289,
   "versions": {
     "release": "4.0.0",
     "manifests": {
@@ -16,14 +16,19 @@
       "web/package.json": "4.0.0",
       "api/pyproject.toml": "4.0.0"
     },
-    "schema": 24,
+    "schema": 25,
     "engine": "serial-week/1",
     "consistent": true,
     "reasons": []
   },
+  "toolchain": {
+    "node": "v24.15.0",
+    "pnpm": "12.15.0",
+    "python": "Python 3.12.14"
+  },
   "code": {
-    "branch": "v3",
-    "commit": "a3ca7bf8b50684fdb86da2dd973c66715479783b",
+    "branch": "HEAD",
+    "commit": "48e50ceefb8b68e029362979c594e893feb95a43",
     "dirty": false,
     "changed_files": 0,
     "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
@@ -53,9 +58,9 @@
     "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
   },
   "inputs": {
-    "digest_sha256": "0fe5219c1fd02a1ef5ca73a3a272eae25975a3c35271d886fdcea697d9aed57a",
+    "digest_sha256": "23a6fd198fef3a4b886b9baa2d5e01ea3559aad68df7cbf373836f19d3a9e944",
     "missing": [],
-    "file_count": 297,
+    "file_count": 319,
     "scope": [
       "web/src",
       "web/tests",
@@ -79,17 +84,17 @@
     "note": "Sorted path + canonical-content digest (line endings normalised to LF) over the tracked and untracked working input, excluding generated and vendored files. Normalising is what lets a fresh clone recompute it."
   },
   "tests": {
-    "engine": 28,
-    "python": 245,
+    "engine": 36,
+    "python": 305,
     "python_subtests": 21,
-    "web_unit": 300,
-    "browser_journeys": 116,
+    "web_unit": 487,
+    "browser_journeys": 118,
     "failed": 0
   },
   "build": {
     "tool": "vite",
-    "bundle_kb": 861.05,
-    "bundle_gzip_kb": 255.22
+    "bundle_kb": 877.98,
+    "bundle_gzip_kb": 260.17
   },
   "browser": {
     "engine": "chromium",
@@ -102,18 +107,18 @@
     "marked_edits": {
       "n": 100,
       "p50_ms": 16.7,
-      "p95_ms": 17.9
+      "p95_ms": 17.5
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 9.9,
-        "p95_ms": 13.1,
-        "max_ms": 15.2
+        "p50_ms": 9.2,
+        "p95_ms": 13,
+        "max_ms": 21.4
       },
       "first_painted_frame": {
-        "p50_ms": 14,
-        "p95_ms": 17.5,
-        "max_ms": 21,
+        "p50_ms": 14.5,
+        "p95_ms": 18.2,
+        "max_ms": 27.1,
         "overruns": 0
       }
     },
@@ -121,15 +126,15 @@
       "input_events": 41,
       "painted": {
         "p50_ms": 5.3,
-        "p95_ms": 6.6,
-        "max_ms": 8.1
+        "p95_ms": 9.7,
+        "max_ms": 11.2
       },
-      "worst_frame_gap_ms": 25.4
+      "worst_frame_gap_ms": 26.8
     }
   },
   "omissions": [
     "The public UCI workbook is not in this repository; fixtures/imports reproduces the 536365 basket shape and its export is checked elsewhere.",
-    "No hosted model is exercised in the gate. A live OpenCode Go smoke (deepseek-v4.1-flash, reasoning_effort=max) was measured separately on 2026-12-07 for all five actions; the ledger settles the gateway's reported list_cost when present and keeps the reservation otherwise, so no hosted spending guarantee is published.",
+    "No hosted model is exercised in the gate; the fixture adapter and the offline provider are what it measures. Earlier operator-reported live smokes are dated records in docs/v4/LIVE-PROVIDER.md, not gate evidence.",
     "M7.1 assessments (schema 21) and the M8.3 restore/rollback drill are exercised by this gate. The field studies (M7.2/M7.3) and operator/buyer evidence (M8.1/M8.2) need real participants and are not measurable by this gate.",
     "Field trials append typed observations (schema 19); an independent review and a superseding corrected version are modeled and tested. A live trial's outcome remains an operator self-report until a separate receipt exists.",
     "A live trial's recorded outcome is an operator self-report until a separate receipt and review exist (handbook PROOF-2)."
