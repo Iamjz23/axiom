@@ -121,8 +121,16 @@ acceptable redesign, stops on budget/duplicates/unknown decisive
 evidence/operator stop, and resumes without charging a settled replay twice.
 Evidence: [`2026-12-09_M5-EVIDENCE.md`](2026-12-09_M5-EVIDENCE.md).
 
+**M5.3 is delivered** (`cc94a8e`): the five actions run through the fixture
+adapter and an offline provider that raises; the paired table keeps attempted,
+validated, fallback, abstention, supported and useful results apart, reports cost
+and charge state and duration including failures, and refuses a table missing an
+action. The offline path answered every action from the template. Evidence:
+[`2026-12-09_M5-EVIDENCE.md`](2026-12-09_M5-EVIDENCE.md) and
+[`paired-evaluation.json`](paired-evaluation.json).
+
 Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
-diagnostics; F09 with M7; four remaining operator presets; M5.3.
+diagnostics; F09 with M7; four remaining operator presets; M6.
 
 ## 7 December round — against the 6 December handbook
 
