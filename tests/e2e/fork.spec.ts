@@ -85,12 +85,25 @@ test("a fork can test a five-day pool against a three-day buyer deadline", async
  * crossings and batch jumps." Three sampled volumes say whether a reversal is
  * possible; the sweep says where it happens.
  */
-test("the comparison sweeps the volume and names where the decision changes", async ({ page }) => {
+test("the comparison sweeps the volume and states the preference and coverage", async ({ page }) => {
   await openSeed(page);
+  // Compare reads a branch against its parent, so fork first and then change the
+  // child: a 6-minute step against the baseline's 12. An identical pair is a tie
+  // band, and the sweep must say "tie" rather than invent a preferred option.
+  await page.locator("#fork-name").fill("Faster print");
+  await page.locator("#fork-button").click();
+  await expect(page.locator(".branchbar")).toContainText("child of baseline");
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+  await page.getByRole("article", { name: /Process: Print labels/ }).click();
+  await page.locator("#field-active-minutes").fill("6");
+  await expect(page.locator("#save-state")).toHaveText("Saved");
   await page.locator("#compare-button").click();
   await expect(page.locator("#compare-panel, .drawer").first()).toBeVisible();
   await expect(page.locator("#sweep-block")).toBeVisible();
-  await expect(page.locator("#sweep-summary")).toContainText(/preferred option/);
+  await expect(page.locator("#sweep-summary")).toContainText(
+    /preferred wherever|preferred option changes|tie at every comparable/,
+  );
+  await expect(page.locator("#sweep-coverage")).toContainText("comparable");
   const rows = page.locator("#sweep-table tbody tr");
   expect(await rows.count()).toBeGreaterThan(0);
   // The table shows the ends and every change of preference, not 21 identical rows.

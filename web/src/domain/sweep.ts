@@ -2,14 +2,18 @@ import { sideOf, type CompareSide } from "./compare";
 import type { BoardEdge, BoardNode } from "./types";
 
 /**
- * Handbook 6.5, scenario cases (line 372): "Add an integer sweep for one
- * uncertain input to locate crossings and batch jumps. With multiple inputs show
- * the observed combinations; avoid implying all cross-products are possible."
+ * Handbook M1.2: one integer sweep for one uncertain input, with explicit
+ * states. The earlier version overloaded `0` for "tie" and "unknown", so three
+ * unknown comparisons produced the headline "the preferred option does not
+ * change"; and validation resolved a pool as `resourceId ?? node.id` while the
+ * mutation matched `resourceId` alone, so an id-only capacity card reported the
+ * same served count at 11 and 12 available minutes (the fixture below).
  *
- * A sweep answers one question the three sampled volumes cannot: *where* does the
- * preferred option change, and where does the engine's output jump because a
- * batch boundary was crossed? Crossing points are the decision-relevant output;
- * every integer value in between is not.
+ * A sweep answers one question the three sampled volumes cannot: *where* does
+ * the preferred option change, and where does the engine's output jump because a
+ * batch boundary was crossed. Unknown values are never silently folded into a
+ * tie, and every limit is returned as text the screen reader and the printed
+ * panel can read.
  */
 
 export type SweepInput =
@@ -17,19 +21,33 @@ export type SweepInput =
   | { kind: "activeMinutes"; nodeId: string }
   | { kind: "requestedUnits" };
 
+/**
+ * Named preference states. `equal` is a tie with both numbers present;
+ * `unknown` means one side has no number; `ineligible` means a side has no
+ * computed result at all (a broken or incomplete route).
+ */
+export type Preference = "left" | "right" | "equal" | "unknown" | "ineligible";
+
 export type SweepPoint = {
   value: number;
-  /** The metric the comparison is ranked on, per side. */
+  /** The metric as each side reports it; null means the side cannot answer. */
   left: number | null;
   right: number | null;
-  /** -1 left better, 1 right better, 0 tie or undecidable. */
-  preference: -1 | 0 | 1;
+  preference: Preference;
+  /** Why this point is not `left`/`right`, when it is not. */
+  reason: string | null;
 };
 
 export type SweepResult = {
   input: SweepInput;
+  /** First and last values actually tested (after clamping and capping). */
   from: number;
   to: number;
+  /** The bounds the caller asked for, before clamping and capping. */
+  requestedFrom: number;
+  requestedTo: number;
+  /** What the swept number means, for the summary and the column heading. */
+  unit: string;
   points: SweepPoint[];
   /**
    * Values where the preferred side changed. These are the answer: "the decision
@@ -41,9 +59,40 @@ export type SweepResult = {
    * a batch boundary looks like from outside.
    */
   jumps: Array<{ value: number; side: "left" | "right"; from: number; to: number }>;
+  /** Points where both sides reported a number (left, right or equal). */
+  usable: number;
+  /** Points where one side's metric is unknown. */
+  unknown: number;
+  /** Points where a side has no computed result at all. */
+  ineligible: number;
   /** What the sweep could not do, said rather than implied. */
   limits: string[];
 };
+
+/**
+ * One resolver for a pool's identity, used by validation, mutation and the
+ * operator's heading. The engine derives it as `resourceId ?? node.id`; matching
+ * only `resourceId` in the writer was the M1.2 defect.
+ */
+export function poolNodeId(node: BoardNode): string {
+  return node.data.resourceId ?? node.id;
+}
+
+function unitOf(input: SweepInput): string {
+  if (input.kind === "availableMinutes") return "minutes available";
+  if (input.kind === "activeMinutes") return "minutes per case";
+  return "requested units";
+}
+
+function targets(input: SweepInput, node: BoardNode): boolean {
+  if (input.kind === "availableMinutes") {
+    return node.data.family === "constraint" && poolNodeId(node) === input.poolId;
+  }
+  if (input.kind === "activeMinutes") {
+    return node.data.family === "process" && node.id === input.nodeId;
+  }
+  return false;
+}
 
 function applyValue(
   nodes: BoardNode[],
@@ -55,19 +104,15 @@ function applyValue(
     return { nodes, requestedUnits: value };
   }
   const next = nodes.map((node) => {
+    if (!targets(input, node)) return node;
     if (input.kind === "availableMinutes") {
-      return node.data.family === "constraint" && node.data.resourceId === input.poolId
-        ? { ...node, data: { ...node.data, availableSeconds: value * 60 } }
-        : node;
+      return { ...node, data: { ...node.data, availableSeconds: value * 60 } };
     }
-    return node.id === input.nodeId
-      ? { ...node, data: { ...node.data, activeSeconds: value * 60 } }
-      : node;
+    return { ...node, data: { ...node.data, activeSeconds: value * 60 } };
   });
   // Only the requested-volume sweep moves the volume. Returning `value` here for
-  // a minutes form rewrote the volume as a side effect, so a sweep of 100..102
-  // minutes actually ran at 100..102 units.
-  return { nodes: next, requestedUnits: requestedUnits };
+  // a minutes form rewrote the volume as a side effect.
+  return { nodes: next, requestedUnits };
 }
 
 function metricOf(side: CompareSide, metric: "served" | "contribution" | "minutes"): number | null {
@@ -78,6 +123,9 @@ function metricOf(side: CompareSide, metric: "served" | "contribution" | "minute
   return side.minutesTicks === null ? null : Number(side.minutesTicks);
 }
 
+const domainMax = (input: SweepInput): number =>
+  input.kind === "requestedUnits" ? 10_000 : 1_000_000;
+
 export function sweepOf(input: {
   left: { name: string; nodes: BoardNode[]; edges: BoardEdge[]; requestedUnits: number };
   right: { name: string; nodes: BoardNode[]; edges: BoardEdge[]; requestedUnits: number };
@@ -85,98 +133,89 @@ export function sweepOf(input: {
   from: number;
   to: number;
   metric?: "served" | "contribution" | "minutes";
-  /** Higher is better for served and contribution; lower for minutes. */
 }): SweepResult {
   const metric = input.metric ?? "served";
   const higherIsBetter = metric !== "minutes";
   const limits: string[] = [];
+  const empty = (reason: string, bounds?: { from: number; to: number }): SweepResult => ({
+    input: input.sweep,
+    from: bounds?.from ?? input.from,
+    to: bounds?.to ?? input.from,
+    requestedFrom: input.from,
+    requestedTo: input.to,
+    unit: unitOf(input.sweep),
+    points: [],
+    crossings: [],
+    jumps: [],
+    usable: 0,
+    unknown: 0,
+    ineligible: 0,
+    limits: [reason],
+  });
 
-  // A sweep that changes nothing is not a result. Naming a pool or a step that
-  // the branch does not have made every point identical while the summary still
-  // read as a finding, so the input is checked before the run.
-  if (input.sweep.kind === "availableMinutes") {
-    const poolId = input.sweep.poolId;
-    // The engine derives a pool's identity as resourceId ?? node.id, so a capacity
-    // card that carries only its node id is a real pool. Matching resourceId alone
-    // rejected it and reported "nothing to sweep".
-    const known = [...input.left.nodes, ...input.right.nodes].some(
-      (node) =>
-        node.data.family === "constraint" &&
-        (node.data.resourceId ?? node.id) === poolId,
-    );
-    if (!known) {
-      return {
-        input: input.sweep,
-        from: Math.min(input.from, input.to),
-        to: Math.min(input.from, input.to),
-        points: [],
-        crossings: [],
-        jumps: [],
-        limits: [
-          `No pool on either side uses “${poolId}”, so there was nothing to sweep.`,
-        ],
-      };
+  // --- target resolution (one rule for validation and mutation) -------------
+  if (input.sweep.kind === "availableMinutes" || input.sweep.kind === "activeMinutes") {
+    const named = input.sweep.kind === "availableMinutes" ? input.sweep.poolId : input.sweep.nodeId;
+    if (input.sweep.kind === "activeMinutes") {
+      // A time sweep must land on a process; naming a capacity card is a
+      // different question and is refused by name.
+      const other = [...input.left.nodes, ...input.right.nodes].find(
+        (node) => node.id === named && node.data.family !== "process",
+      );
+      if (other) {
+        return empty(
+          `Active time belongs to a process card; “${named}” is a ${other.data.family} card.`,
+        );
+      }
+    }
+    const onLeft = input.left.nodes.some((node) => targets(input.sweep, node));
+    const onRight = input.right.nodes.some((node) => targets(input.sweep, node));
+    if (!onLeft && !onRight) {
+      const what = input.sweep.kind === "availableMinutes" ? "pool" : "process card";
+      return empty(`No ${what} on either side answers to “${named}”, so there was nothing to sweep.`);
+    }
+    const only = onLeft && !onRight ? input.left.name : onRight && !onLeft ? input.right.name : null;
+    if (only) {
+      limits.push(
+        `“${named}” exists only on ${only}; the sweep moves that side and leaves the other branch's own value in place.`,
+      );
     }
   }
-  if (input.sweep.kind === "activeMinutes") {
-    const nodeId = input.sweep.nodeId;
-    const known = [...input.left.nodes, ...input.right.nodes].some((node) => node.id === nodeId);
-    if (!known) {
-      return {
-        input: input.sweep,
-        from: Math.min(input.from, input.to),
-        to: Math.min(input.from, input.to),
-        points: [],
-        crossings: [],
-        jumps: [],
-        limits: [`No card with id “${nodeId}” is on either side, so there was nothing to sweep.`],
-      };
-    }
+
+  // --- bounds against the field's domain -----------------------------------
+  if (!Number.isFinite(input.from) || !Number.isFinite(input.to)) {
+    return empty("The sweep needs two finite integer bounds; one was not a number.");
   }
   const lowest = Math.min(input.from, input.to);
   const highest = Math.max(input.from, input.to);
-  // A bound that is not a number cannot sweep anything, and letting it through
-  // printed a confident sentence about "between NaN and NaN".
-  if (!Number.isFinite(lowest) || !Number.isFinite(highest)) {
-    return {
-      input: input.sweep,
-      from: Number.isFinite(lowest) ? lowest : 0,
-      to: Number.isFinite(highest) ? highest : 0,
-      points: [],
-      crossings: [],
-      jumps: [],
-      limits: ["The sweep needs two finite integer bounds; one was not a number."],
-    };
-  }
-  // `stop` is inclusive, so a 400-point sweep covers lowest..lowest+399.
-  const stop = Math.min(highest, lowest + 399);
-  if (stop < highest) {
-    limits.push(
-      `The range spans ${highest - lowest + 1} integers; this sweep covered ${lowest} to ${stop} and left ${highest - stop} unswept so the page stays responsive.`,
+  if (!Number.isInteger(lowest) || !Number.isInteger(highest) || lowest < 0) {
+    return empty(
+      `The sweep needs whole, non-negative values in ${unitOf(input.sweep)}; ${input.from}–${input.to} is not a valid range.`,
     );
   }
+  const max = domainMax(input.sweep);
+  if (highest > max) limits.push(`Values above ${max} ${unitOf(input.sweep)} are outside what this model accepts; the sweep stops at ${max}.`);
+  const cappedHighest = Math.min(highest, max);
+
+  // `stop` is inclusive, so a 400-point sweep covers lowest..lowest+399.
+  const stop = Math.min(cappedHighest, lowest + 399);
+  if (stop < cappedHighest) {
+    limits.push(
+      `The range spans ${cappedHighest - lowest + 1} integers; this sweep covered ${lowest} to ${stop} and left ${cappedHighest - stop} unswept so the page stays responsive.`,
+    );
+  }
+
   const points: SweepPoint[] = [];
   const jumps: SweepResult["jumps"] = [];
   // A jump is a change in the STEP SIZE, not any change of value: linear growth
   // changes the value at every point, and reporting that as a "batch jump" made
-  // the field useless - 14 "jumps" on a straight line. A batch boundary is where
-  // the step itself changes, which is the second difference.
+  // the field useless.
   let previous: { left: number | null; right: number | null } | null = null;
   let previousStep: { left: number | null; right: number | null } | null = null;
 
   for (let value = lowest; value <= stop; value += 1) {
-    const leftApplied = applyValue(
-      input.left.nodes,
-      input.sweep,
-      value,
-      input.left.requestedUnits,
-    );
-    const rightApplied = applyValue(
-      input.right.nodes,
-      input.sweep,
-      value,
-      input.right.requestedUnits,
-    );
+    const leftApplied = applyValue(input.left.nodes, input.sweep, value, input.left.requestedUnits);
+    const rightApplied = applyValue(input.right.nodes, input.sweep, value, input.right.requestedUnits);
     const leftSide = sideOf({
       name: input.left.name,
       nodes: leftApplied.nodes,
@@ -191,12 +230,23 @@ export function sweepOf(input: {
     });
     const left = metricOf(leftSide, metric);
     const right = metricOf(rightSide, metric);
-    const preference: SweepPoint["preference"] =
-      left === null || right === null || left === right
-        ? 0
-        : (left > right) === higherIsBetter
-          ? -1
-          : 1;
+    let preference: Preference;
+    let reason: string | null = null;
+    if (!leftSide.projection.result || !rightSide.projection.result) {
+      preference = "ineligible";
+      reason = "one side has no computed result at this value";
+    } else if (left === null || right === null) {
+      preference = "unknown";
+      reason =
+        left === null && right === null
+          ? `${metric} is unknown on both sides`
+          : `${metric} is unknown on ${left === null ? input.left.name : input.right.name}`;
+    } else if (left === right) {
+      preference = "equal";
+    } else {
+      preference = (left > right) === higherIsBetter ? "left" : "right";
+    }
+
     if (previous) {
       const step = {
         left: left !== null && previous.left !== null ? left - previous.left : null,
@@ -219,61 +269,134 @@ export function sweepOf(input: {
       previousStep = step;
     }
     previous = { left, right };
-    points.push({ value, left, right, preference });
+    points.push({ value, left, right, preference, reason });
   }
 
-  // A crossing is a change of the preferred side between two decided points, and
-  // it may pass THROUGH an undecided one: -1 then 0 then +1 is still a reversal.
-  const crossings = crossingsIn(points);
-  if (points.some((point) => point.preference === 0)) {
-    // A tie and an unknown metric are different facts: a tie means the two sides
-    // agree, an unknown means one side has no number. Saying "unknown" for a tie
-    // replaced the crossing with a misleading sentence.
-    const tied = points.some(
-      (point) => point.preference === 0 && point.left !== null && point.right !== null,
-    );
+  const usable = points.filter((point) => point.preference === "left" || point.preference === "right" || point.preference === "equal").length;
+  const unknown = points.filter((point) => point.preference === "unknown").length;
+  const ineligible = points.filter((point) => point.preference === "ineligible").length;
+  if (unknown > 0) {
     limits.push(
-      tied
-        ? "Some values tie: the two sides produce the same number there, so the sweep cannot rank them."
-        : "Some values have no preference: the metric is unknown on one side, so the sweep cannot rank them.",
+      `${unknown} of ${points.length} tested values are unknown on at least one side; only comparable values support the summary.`,
     );
   }
+  if (ineligible > 0) {
+    limits.push(
+      `${ineligible} tested value(s) are not comparable because one side has no computed result.`,
+    );
+  }
+  if (usable === 1) {
+    limits.push("Only one comparable value was tested; that cannot establish stability.");
+  }
+  if (usable > 1 && points.every((point) => point.preference === "equal" || point.preference === "unknown")) {
+    limits.push("Every comparable value is a tie; the sweep cannot rank the two sides at those values.");
+  }
 
+  const crossings = crossingsIn(points);
   return {
     input: input.sweep,
     from: lowest,
     to: stop,
+    requestedFrom: input.from,
+    requestedTo: input.to,
+    unit: unitOf(input.sweep),
     points,
     crossings,
     jumps,
+    usable,
+    unknown,
+    ineligible,
     limits,
   };
 }
 
 /**
  * Every value where the preferred side changed. A change may pass through a
- * tied or unknown point: -1 then 0 then +1 is still a reversal, and requiring
+ * tied or unknown point: left, unknown, right is still a reversal, and requiring
  * both neighbours to be decided lost exactly the crossing the sweep exists to
- * report. Exported so the rule itself has a unit test rather than depending on
- * an engine shape that happens to produce a tie.
+ * report. Exported so the rule itself has a unit test.
  */
 export function crossingsIn(points: SweepPoint[]): number[] {
   const crossings: number[] = [];
-  let lastDecided: { preference: -1 | 1 } | null = null;
+  let lastDecided: Preference | null = null;
   for (const point of points) {
-    if (point.preference === 0) continue;
-    if (lastDecided && point.preference !== lastDecided.preference) {
-      crossings.push(point.value);
-    }
-    lastDecided = { preference: point.preference };
+    if (point.preference !== "left" && point.preference !== "right") continue;
+    if (lastDecided && point.preference !== lastDecided) crossings.push(point.value);
+    lastDecided = point.preference;
   }
   return crossings;
 }
 
+/** The point where a reversal is observed, with the unknown gap it crossed. */
+type Reversal = { from: number | null; to: number; unknowns: number[] };
+
+function reversalsIn(result: SweepResult): Reversal[] {
+  const reversals: Reversal[] = [];
+  let previousDecided: SweepPoint | null = null;
+  let between: SweepPoint[] = [];
+  for (const point of result.points) {
+    if (point.preference !== "left" && point.preference !== "right") {
+      between.push(point);
+      continue;
+    }
+    if (previousDecided && point.preference !== previousDecided.preference) {
+      reversals.push({
+        from: previousDecided.value,
+        to: point.value,
+        unknowns: between
+          .filter((gap) => gap.preference === "unknown")
+          .map((gap) => gap.value),
+      });
+    }
+    previousDecided = point;
+    between = [];
+  }
+  return reversals;
+}
+
 /** The decision-relevant summary: where it flips, not the table. */
 export function sweepSummary(result: SweepResult): string {
-  if (result.crossings.length === 0) {
-    return `The preferred option does not change between ${result.from} and ${result.to}.`;
+  if (result.points.length === 0) {
+    return result.limits[0] ?? "No values were tested.";
   }
-  return `The preferred option changes at ${result.crossings.join(", ")}.`;
+  const decided = result.points.filter(
+    (point) => point.preference === "left" || point.preference === "right",
+  );
+  if (result.usable === 0) {
+    return `No comparable values between ${result.from} and ${result.to}: every tested value is ${
+      result.ineligible > 0 ? "ineligible or unknown" : "unknown"
+    } on at least one side.`;
+  }
+  if (result.usable === 1) {
+    const point = result.points.find((candidate) => candidate.preference === "equal" || candidate.preference === "left" || candidate.preference === "right");
+    return `Only one comparable value was tested (${point?.value} ${result.unit}); that cannot establish stability.`;
+  }
+  if (decided.length === 0) {
+    return `The two sides tie at every comparable value between ${result.from} and ${result.to}.`;
+  }
+  const sides = new Set(decided.map((point) => point.preference));
+  if (sides.size === 1) {
+    const winner = decided[0].preference === "left" ? "The baseline" : "The candidate";
+    const ties = result.points.filter((point) => point.preference === "equal").length;
+    const tieText =
+      ties > 0 ? ` They tie at ${ties} comparable value(s).` : "";
+    const gap =
+      result.unknown === 0
+        ? ""
+        : ` (${result.unknown} value(s) are unknown, so this holds only where both sides report a number)`;
+    return `${winner} is preferred wherever the two sides differ between ${result.from} and ${result.to}.${tieText}${gap}`;
+  }
+  const reversals = reversalsIn(result);
+  const parts = reversals.map((reversal) => {
+    const missing =
+      reversal.unknowns.length === 0
+        ? ""
+        : ` (values ${reversal.unknowns[0]}–${reversal.unknowns[reversal.unknowns.length - 1]} are unknown, so the precise flip is unknown)`;
+    const bracket =
+      reversal.from === null
+        ? `at ${reversal.to}`
+        : `between ${reversal.from} and ${reversal.to}`;
+    return bracket + missing;
+  });
+  return `The preferred option changes ${parts.join("; ")}.`;
 }

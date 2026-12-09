@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { sideOf } from "../../src/domain/compare";
-import { crossingsIn, sweepOf, sweepSummary } from "../../src/domain/sweep";
+import { crossingsIn, sweepOf, sweepSummary, type SweepResult } from "../../src/domain/sweep";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 import type { BoardNode } from "../../src/domain/types";
 
@@ -32,7 +32,9 @@ describe("the integer sweep for one uncertain input", () => {
     // Every point has a number for both sides, so no point is undecidable.
     expect(result.points.every((point) => point.left !== null && point.right !== null)).toBe(true);
     // The summary names the crossings, not the table.
-    expect(sweepSummary(result)).toMatch(/preferred option changes|does not change/);
+    expect(sweepSummary(result)).toMatch(
+      /preferred option changes|preferred wherever|tie at every|No comparable values/,
+    );
   });
 
   it("reports each point's preference consistently with its own numbers", () => {
@@ -45,7 +47,8 @@ describe("the integer sweep for one uncertain input", () => {
     });
     for (const point of result.points) {
       if (point.left === null || point.right === null) continue;
-      const expected = point.left === point.right ? 0 : point.left > point.right ? -1 : 1;
+      // "served" is higher-is-better, so the larger number is the preferred side.
+      const expected = point.left === point.right ? "equal" : point.left > point.right ? "left" : "right";
       expect(point.preference).toBe(expected);
     }
   });
@@ -168,7 +171,7 @@ describe("the integer sweep for one uncertain input", () => {
       to: 8,
       metric: "contribution",
     });
-    expect(result.points.every((point) => point.preference === 0)).toBe(true);
+    expect(result.points.every((point) => point.preference === "unknown")).toBe(true);
     expect(result.crossings).toEqual([]);
     expect(result.limits.join(" ")).toContain("unknown");
   });
@@ -249,27 +252,200 @@ describe("the integer sweep for one uncertain input", () => {
     // decided lost exactly the crossing the sweep exists to report, so the rule
     // is tested directly rather than through an engine shape that may not tie.
     const points = [
-      { value: 1, left: 10, right: 12, preference: -1 as const },
-      { value: 2, left: 10, right: 10, preference: 0 as const },
-      { value: 3, left: 12, right: 10, preference: 1 as const },
+      { value: 1, left: 10, right: 12, preference: "left" as const, reason: null },
+      { value: 2, left: 10, right: 10, preference: "equal" as const, reason: null },
+      { value: 3, left: 12, right: 10, preference: "right" as const, reason: null },
     ];
     expect(crossingsIn(points)).toEqual([3]);
 
     // A tie with no reversal behind it is not a crossing.
     expect(
       crossingsIn([
-        { value: 1, left: 10, right: 12, preference: -1 },
-        { value: 2, left: 10, right: 10, preference: 0 },
-        { value: 3, left: 10, right: 12, preference: -1 },
+        { value: 1, left: 10, right: 12, preference: "left", reason: null },
+        { value: 2, left: 10, right: 10, preference: "equal", reason: null },
+        { value: 3, left: 10, right: 12, preference: "left", reason: null },
       ]),
     ).toEqual([]);
 
     // A straight reversal with no tie is still recorded.
     expect(
       crossingsIn([
-        { value: 1, left: 10, right: 12, preference: -1 },
-        { value: 2, left: 12, right: 10, preference: 1 },
+        { value: 1, left: 10, right: 12, preference: "left", reason: null },
+        { value: 2, left: 12, right: 10, preference: "right", reason: null },
       ]),
     ).toEqual([2]);
+  });
+});
+
+/**
+ * Handbook M1.2 acceptance, run as numbers rather than prose. The old writer
+ * matched a pool by resourceId alone while validation accepted resourceId ??
+ * node.id, so this card reported six served at both 11 and 12 available minutes.
+ */
+describe("M1.2 sensitivity contract", () => {
+  function idOnlySide(name: string) {
+    const nodes = seedNodes.map((node) => {
+      if (node.id === "operator-pool") {
+        return { ...node, data: { ...node.data, resourceId: undefined } };
+      }
+      if (node.id === "print") {
+        return {
+          ...node,
+          data: { ...node.data, resourceId: "operator-pool", activeSeconds: 720 },
+        };
+      }
+      return node;
+    }) as BoardNode[];
+    return { name, nodes, edges: seedEdges, requestedUnits: 6 };
+  }
+
+  it("writes an id-only pool: 11 minutes serves none, 12 serves one", () => {
+    const side = idOnlySide("Case");
+    const result = sweepOf({
+      left: side,
+      right: side,
+      sweep: { kind: "availableMinutes", poolId: "operator-pool" },
+      from: 11,
+      to: 12,
+      metric: "served",
+    });
+    expect(result.points.map((point) => point.value)).toEqual([11, 12]);
+    expect(result.points.map((point) => point.left)).toEqual([0, 1]);
+    expect(result.points.map((point) => point.preference)).toEqual(["equal", "equal"]);
+    expect(result.limits.join(" ")).not.toContain("nothing to sweep");
+  });
+
+  it("reports a tie band as ties, not as missing values", () => {
+    const side = { name: "Case", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 };
+    const result = sweepOf({
+      left: side,
+      right: side,
+      sweep: { kind: "requestedUnits" },
+      from: 4,
+      to: 6,
+      metric: "served",
+    });
+    expect(result.points.every((point) => point.preference === "equal")).toBe(true);
+    expect(result.unknown).toBe(0);
+    expect(sweepSummary(result)).toBe(
+      "The two sides tie at every comparable value between 4 and 6.",
+    );
+  });
+
+  it("brackets a reversal across unknowns and says the flip is unknown", () => {
+    const result: SweepResult = {
+      input: { kind: "requestedUnits" },
+      from: 4,
+      to: 7,
+      requestedFrom: 4,
+      requestedTo: 7,
+      unit: "requested units",
+      points: [
+        { value: 4, left: 10, right: 8, preference: "left", reason: null },
+        { value: 5, left: null, right: 8, preference: "unknown", reason: "served is unknown on Baseline" },
+        { value: 6, left: null, right: 8, preference: "unknown", reason: "served is unknown on Baseline" },
+        { value: 7, left: 8, right: 10, preference: "right", reason: null },
+      ],
+      crossings: [7],
+      jumps: [],
+      usable: 2,
+      unknown: 2,
+      ineligible: 0,
+      limits: [],
+    };
+    const summary = sweepSummary(result);
+    expect(summary).toContain("between 4 and 7");
+    expect(summary).toContain("values 5\u20136 are unknown");
+    expect(summary).toContain("precise flip is unknown");
+  });
+
+  it("says no comparable values when every point is unknown", () => {
+    const unpriced = seedNodes.map((node) =>
+      node.id === "demand" ? { ...node, data: { ...node.data, unitPriceCents: null } } : node,
+    ) as BoardNode[];
+    const side = { name: "Unpriced", nodes: unpriced, edges: seedEdges, requestedUnits: 6 };
+    const result = sweepOf({
+      left: side,
+      right: { ...side, name: "Unpriced copy" },
+      sweep: { kind: "requestedUnits" },
+      from: 4,
+      to: 6,
+      metric: "contribution",
+    });
+    expect(result.usable).toBe(0);
+    expect(sweepSummary(result)).toMatch(/No comparable values between 4 and 6/);
+  });
+
+  it("refuses to call one known point stable", () => {
+    const result: SweepResult = {
+      input: { kind: "requestedUnits" },
+      from: 4,
+      to: 5,
+      requestedFrom: 4,
+      requestedTo: 5,
+      unit: "requested units",
+      points: [
+        { value: 4, left: 10, right: 10, preference: "equal", reason: null },
+        { value: 5, left: null, right: 10, preference: "unknown", reason: "served is unknown on Baseline" },
+      ],
+      crossings: [],
+      jumps: [],
+      usable: 1,
+      unknown: 1,
+      ineligible: 0,
+      limits: ["Only one comparable value was tested; that cannot establish stability."],
+    };
+    expect(sweepSummary(result)).toContain("Only one comparable value was tested (4");
+    expect(sweepSummary(result)).toContain("cannot establish stability");
+  });
+
+  it("names the side a single-branch target moves", () => {
+    const result = sweepOf({
+      left: { name: "Baseline", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 },
+      right: {
+        name: "Candidate",
+        nodes: seedNodes.filter((node) => node.id !== "operator-pool") as BoardNode[],
+        edges: seedEdges,
+        requestedUnits: 6,
+      },
+      sweep: { kind: "availableMinutes", poolId: "operator" },
+      from: 60,
+      to: 62,
+      metric: "served",
+    });
+    expect(result.limits.join(" ")).toContain("exists only on Baseline");
+  });
+
+  it("refuses fractional or negative bounds instead of sweeping them", () => {
+    const fractional = sweepOf({
+      ...pair(),
+      sweep: { kind: "requestedUnits" },
+      from: 4.5,
+      to: 6,
+      metric: "served",
+    });
+    expect(fractional.points).toEqual([]);
+    expect(fractional.limits.join(" ")).toContain("whole, non-negative");
+
+    const negative = sweepOf({
+      ...pair(),
+      sweep: { kind: "requestedUnits" },
+      from: -2,
+      to: 4,
+      metric: "served",
+    });
+    expect(negative.points).toEqual([]);
+  });
+
+  it("refuses a time sweep aimed at a capacity card", () => {
+    const wrong = sweepOf({
+      ...pair(),
+      sweep: { kind: "activeMinutes", nodeId: "operator-pool" },
+      from: 8,
+      to: 10,
+      metric: "served",
+    });
+    expect(wrong.points).toEqual([]);
+    expect(wrong.limits.join(" ")).toContain("process card");
   });
 });

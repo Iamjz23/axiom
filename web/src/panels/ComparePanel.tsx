@@ -292,10 +292,15 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                 metric: "served",
               });
               return (
-                <section id="sweep-block">
+                <section id="sweep-block" aria-label="Sensitivity sweep">
                   <h3>Where the decision changes</h3>
-                  <p className="small" id="sweep-summary">
+                  <p className="small" id="sweep-summary" role="status" aria-live="polite">
                     {sweepSummary(sweep)}
+                  </p>
+                  <p className="small muted" id="sweep-coverage">
+                    Tested {sweep.from}–{sweep.to} of {sweep.requestedFrom}–{sweep.requestedTo}{" "}
+                    {sweep.unit}; {sweep.usable} comparable, {sweep.unknown} unknown
+                    {sweep.ineligible > 0 ? `, ${sweep.ineligible} ineligible` : ""}.
                   </p>
                   {sweep.jumps.length > 0 && (
                     <p className="small muted" id="sweep-jumps">
@@ -309,15 +314,17 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                         .join("; ")}
                     </p>
                   )}
-                  {sweep.limits.map((limit) => (
-                    <p key={limit} className="small muted">
-                      {limit}
-                    </p>
-                  ))}
+                  {sweep.limits.length > 0 && (
+                    <ul className="small muted" id="sweep-limits" aria-label="Sweep limits">
+                      {sweep.limits.map((limit) => (
+                        <li key={limit}>{limit}</li>
+                      ))}
+                    </ul>
+                  )}
                   <table className="compare-table" id="sweep-table">
                     <thead>
                       <tr>
-                        <th scope="col">Requested</th>
+                        <th scope="col">Requested units</th>
                         <th scope="col">{left.name}</th>
                         <th scope="col">{current.name}</th>
                         <th scope="col">Prefers</th>
@@ -337,11 +344,15 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                             <td>{point.left ?? "unknown"}</td>
                             <td>{point.right ?? "unknown"}</td>
                             <td>
-                              {point.preference === 0
-                                ? "undetermined"
-                                : point.preference === -1
-                                  ? left.name
-                                  : current.name}
+                              {point.preference === "equal"
+                                ? "tie"
+                                : point.preference === "unknown"
+                                  ? "unknown"
+                                  : point.preference === "ineligible"
+                                    ? "not comparable"
+                                    : point.preference === "left"
+                                      ? left.name
+                                      : current.name}
                             </td>
                           </tr>
                         ))}

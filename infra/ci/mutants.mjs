@@ -159,6 +159,14 @@ export const CASES = [
     test: "PY api/tests/test_import_reopen.py",
   },
   {
+    id: "M1.2-id-only-pool",
+    why: "the sweep must mutate the pool that validation resolved (resourceId ?? node.id)",
+    file: "web/src/domain/sweep.ts",
+    find: '    return node.data.family === "constraint" && poolNodeId(node) === input.poolId;',
+    replace: '    return node.data.family === "constraint" && node.data.resourceId === input.poolId;',
+    test: "WEB tests/unit/sweep.test.ts",
+  },
+  {
     id: "M1.1-unknown-cost",
     why: "an explicitly unknown per-unit cost must not become a no-charge projection",
     file: "web/src/domain/project.ts",
@@ -199,6 +207,7 @@ export const INTENDED_FAILURE = {
   "R52-rework-annotation": "test_a_second_pass_at_the_same_activity_is_kept_and_marked_rework",
   "R51-role-column": "test_a_row_names_its_actor_and_an_empty_cell_stays_empty",
   "M1.1-unknown-cost": "withholds contribution and break-even when the cost is unknown",
+  "M1.2-id-only-pool": "writes an id-only pool: 11 minutes serves none, 12 serves one",
   "R43-stamp-canonical": "a manifest written with CRLF still matches its stamp",
 };
 
