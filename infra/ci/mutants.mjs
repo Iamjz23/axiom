@@ -122,8 +122,8 @@ export const CASES = [
     id: "R56-citation-packet-keys",
     why: "a citation of a sent source must survive, read from the packet's real keys",
     file: "api/axiom/evaluation.py",
-    find: '    available = {str(s.get("source_id")) for s in packet.get("spans") or []}',
-    replace: '    available = {str(s.get("id")) for s in packet.get("sources") or []}',
+    find: '    available = {str(span.get("source_id")) for span in packet.get("spans") or []}',
+    replace: '    available = {str(span.get("id")) for span in packet.get("sources") or []}',
     test: "PY api/tests/test_evaluation.py",
   },
   {
@@ -138,7 +138,7 @@ export const CASES = [
     id: "R53-unsupported-claims",
     why: "a citation the packet never sent must not count as surviving",
     file: "api/axiom/evaluation.py",
-    find: "    unsupported = len(cited - available)",
+    find: "    unsupported = len(cited - available) + rejected_citations",
     replace: "    unsupported = 0",
     test: "PY api/tests/test_evaluation_measures.py",
   },
@@ -171,7 +171,7 @@ export const CASES = [
     why: "a rejected reference must count against the attempt even when delivery is clean",
     file: "api/axiom/evaluation.py",
     find: "    unsupported = len(cited - available) + rejected_citations",
-    replace: "    unsupported = len(cited - available)",
+    replace: "    unsupported = len(cited - available) + 0",
     test: "PY api/tests/test_evaluation_repair.py",
   },
   {
