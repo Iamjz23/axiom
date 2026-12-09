@@ -1,5 +1,18 @@
 # AXIOM v4 — progress against the handbook handoff
 
+## December 9 handbook (M0–M8)
+
+The 8 December handbook opens a new numbered backlog (M0–M8). Its M0 work is
+recorded in [`2026-12-09_M0-BASELINE.md`](2026-12-09_M0-BASELINE.md): the
+baseline gate reproduced (215 inputs, digest `550fdcb…`, 18/163+21/222/97), one
+release identity across manifests and API, the receipt extended to 218 inputs
+and failing on manifest drift, and F11's mutation harness rebuilt (13/13 caught,
+each with a clean baseline, a named failing assertion and a restore pass, plus a
+correct no-op control). M0.3's F01–F09 reproducers land with their repairs; the
+M1 items are next.
+
+## 7 December round — against the 6 December handbook
+
 **Round:** 7 December 2026 · **Baseline:** `v3` @ `0d902bb` + fix-pass tree.
 **Method:** one sequence item at a time, each with a regression through its normal entry point,
 then the full gate. **Every number below is copied from `docs/v4/gate-receipt.json`, a single
