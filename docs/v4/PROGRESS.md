@@ -83,8 +83,16 @@ disposition memo names `routed-week/1` and the holding gate. Named limits: the
 map is a schematic, not the two boards; the old route is limited to the binding
 pool.
 
+**M4.1 is delivered** (`9833c24`): two executable presets on the typed
+operators — `prefill_inputs` and `assist_review` — with typed applicability,
+local binding, semantic diff, sources, added burden and its owner, protected
+gate, stop condition, rollback and a named candidate. The same preset binds
+locally on AP and the quote case, is refused on retail by rule, reuses its named
+preview, forks only when asked, and applies in one undoable command.
+Evidence: [`2026-12-09_M4-EVIDENCE.md`](2026-12-09_M4-EVIDENCE.md).
+
 Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
-diagnostics; F09 with M7; M4.
+diagnostics; F09 with M7; four remaining operator presets and M4.2.
 
 ## 7 December round — against the 6 December handbook
 
