@@ -12,7 +12,7 @@ from typing import Literal
 from fastapi import APIRouter, Request
 from pydantic import Field
 
-from . import engagements, proof, protocol
+from . import engagements, ledger, offers, proof, protocol
 from .schemas import StrictModel
 
 router = APIRouter(prefix="/api")
@@ -129,6 +129,41 @@ class ArtifactIn(StrictModel):
     created_by: str | None = Field(default=None, max_length=120)
 
 
+class LedgerEntryIn(StrictModel):
+    """A cost or an assumption. There is no field for a total: the ledger is read."""
+
+    entry_kind: Literal["external_cost", "imputed_labor"]
+    category: str = Field(min_length=1, max_length=200)
+    amount_minor: Exact | None = None
+    currency: str = Field(min_length=3, max_length=3)
+    incurred_on: str | None = Field(default=None, max_length=40)
+    evidence_source_id: str | None = Field(default=None, max_length=64)
+    labor_minutes: Exact | None = None
+    labor_rate_minor_per_hour: Exact | None = None
+    assumption_note: str | None = Field(default=None, max_length=1000)
+    paid_costs_include_labor: bool | None = None
+    supersedes_id: str | None = Field(default=None, max_length=64)
+    correction_reason: str | None = Field(default=None, max_length=1000)
+    created_by: str | None = Field(default=None, max_length=120)
+
+
+class OfferIn(StrictModel):
+    shape: Literal["diagnostic", "workflow_fix", "recurring"]
+    payer: str = Field(min_length=1, max_length=200)
+    paid_unit: str = Field(min_length=1, max_length=200)
+    buyer_alternative: str = Field(min_length=1, max_length=500)
+    switching_cost: str = Field(min_length=1, max_length=500)
+    purchase_authority: str = Field(min_length=1, max_length=500)
+    quoted_scope: str = Field(min_length=1, max_length=500)
+    kill_question: str = Field(min_length=1, max_length=500)
+    fee_minor: Exact | None = None
+    currency: str | None = Field(default=None, min_length=3, max_length=3)
+    engagement_id: str | None = Field(default=None, max_length=64)
+    supersedes_id: str | None = Field(default=None, max_length=64)
+    correction_reason: str | None = Field(default=None, max_length=1000)
+    created_by: str | None = Field(default=None, max_length=120)
+
+
 class LearningIn(StrictModel):
     learner: str = Field(min_length=1, max_length=120)
     learner_ref: str | None = Field(default=None, max_length=120)
@@ -226,6 +261,31 @@ def list_engagements(blueprint_id: str, request: Request) -> dict:
 @router.get("/engagements/{engagement_id}")
 def get_engagement(engagement_id: str, request: Request) -> dict:
     return engagements.get_engagement(_db(request), engagement_id)
+
+
+@router.post("/engagements/{engagement_id}/ledger-entries", status_code=201)
+def record_ledger_entry(engagement_id: str, payload: LedgerEntryIn, request: Request) -> dict:
+    return ledger.record_entry(_db(request), engagement_id, payload.model_dump())
+
+
+@router.get("/engagements/{engagement_id}/ledger-entries")
+def list_ledger_entries(engagement_id: str, request: Request) -> dict:
+    return ledger.list_entries(_db(request), engagement_id)
+
+
+@router.get("/engagements/{engagement_id}/value-ledger")
+def get_value_ledger(engagement_id: str, request: Request) -> dict:
+    return ledger.get_ledger(_db(request), engagement_id)
+
+
+@router.post("/blueprints/{blueprint_id}/offers", status_code=201)
+def record_offer(blueprint_id: str, payload: OfferIn, request: Request) -> dict:
+    return offers.record_offer(_db(request), blueprint_id, payload.model_dump())
+
+
+@router.get("/blueprints/{blueprint_id}/offers")
+def list_offers(blueprint_id: str, request: Request) -> dict:
+    return offers.list_offers(_db(request), blueprint_id)
 
 
 @router.post("/blueprints/{blueprint_id}/learning-records", status_code=201)

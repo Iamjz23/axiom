@@ -47,20 +47,34 @@ export type OfferComparison = {
   problems: Array<{ shape: OfferShape; problems: string[] }>;
 };
 
-const REQUIRED: Array<[keyof PilotOffer, string]> = [
-  ["buyer", "who pays"],
-  ["buyerAlternative", "what the buyer would otherwise do"],
-  ["switchingCost", "what switching costs them"],
-  ["purchaseAuthority", "who can authorize the purchase"],
-  ["quotedScope", "the quoted scope"],
-  ["killQuestion", "the question whose answer would kill the offer"],
+/** A term states something: a name of two characters, or a sentence of twelve. */
+const MIN_TERM_CHARS = 12;
+const MIN_NAME_CHARS = 2;
+const PLACEHOLDERS = new Set(["tbd", "tba", "n/a", "na", "none", "unknown", "todo", "xxx", "???", "-", "..."]);
+
+const REQUIRED: Array<[keyof PilotOffer, string, number]> = [
+  ["buyer", "who pays", MIN_NAME_CHARS],
+  ["buyerAlternative", "what the buyer would otherwise do", MIN_TERM_CHARS],
+  ["switchingCost", "what switching costs them", MIN_TERM_CHARS],
+  ["purchaseAuthority", "who can authorize the purchase", MIN_TERM_CHARS],
+  ["quotedScope", "the quoted scope", MIN_TERM_CHARS],
+  ["killQuestion", "the question whose answer would kill the offer", MIN_TERM_CHARS],
 ];
+
+function statesTerm(value: unknown, minChars: number): boolean {
+  if (typeof value !== "string") return false;
+  const text = value.trim().replace(/\s+/g, " ");
+  return text.length >= minChars && !PLACEHOLDERS.has(text.toLowerCase());
+}
 
 export function offerProblems(offer: PilotOffer): string[] {
   const problems: string[] = [];
-  for (const [field, label] of REQUIRED) {
+  for (const [field, label, minChars] of REQUIRED) {
     const value = offer[field];
-    if (typeof value !== "string" || value.trim().length < 3) problems.push("Name " + label + ".");
+    if (!statesTerm(value, minChars)) problems.push("Name " + label + ".");
+  }
+  if (typeof offer.killQuestion === "string" && statesTerm(offer.killQuestion, MIN_TERM_CHARS) && !offer.killQuestion.includes("?")) {
+    problems.push("Phrase the kill question as a question.");
   }
   if (offer.feeCents !== null && (!Number.isInteger(offer.feeCents) || offer.feeCents < 0)) {
     problems.push("A fee must be a whole, non-negative number or left to agree.");

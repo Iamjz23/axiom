@@ -25,3 +25,24 @@ Convergence: two consecutive clean rounds (no unsettled Blocker/Major), cap 5. D
 | R1-15 | 🟢 | Engine/board mismatch advice is a dead end when only the baseline has a split | FIX: message names the real cause |
 | R1-16 | 🟢 | Uncomputable routed board sends `[requestedUnits]` → raw `case_set_mismatch` | FIX: send the class counts or show why it cannot freeze |
 | R1-17 | 🟢 | `freeze()` leaves an old banner; Python `strip` vs JS `trim` Unicode mismatch | FIX: clear `frozen`; normalize whitespace identically |
+
+## Round 2 (reviewed at 335199e) — not clean
+
+R1 fixes confirmed real: R1-1..4, R1-6, R1-9..12, R1-14..17. Gate after the verify.sh replay-artifact fix failed one journey: the new R1-13 three-link print journey (its seed never records the claim).
+
+| id | sev | finding | decision |
+|---|---|---|---|
+| R1-5 (re-opened) | 🟡 | `stale_check: "unchecked"` is stored but never shown; historical view labels a legacy run "verified"; `legacy_unchecked` is a plain request flag | FIX: show "stale check skipped"; accept the flag only when a server setting allows it (tests enable it) |
+| R1-10 (re-opened) | 🟢 | parse/schema failure after a live answer settles at full reservation though usage is known | FIX |
+| R1-13 (re-opened) | 🟢 | the three-link journey fails in the gate: the claim is never seeded | FIX the journey setup |
+| R2-1 | 🟡 | `output.sweep` is outside the semantic digest but shown under "verified"; recorded from the displayed render | FIX: recompute in the replay entry and digest it |
+| R2-2 | 🟡 | Trial amendments unreachable from the UI; `_trial`, FieldTrialPanel, ReturnVisitPanel, outcomes.py read the original controls | FIX: overlay effective values server-side, render amendments, add the client call |
+| R2-3 | 🟡 | Routed verdict ignores contribution and other pools; `tradeoff` never emitted | FIX: tradeoff/undetermined when contribution or other pools disagree |
+| R2-4 | 🟢 | concurrent startup: `current > target` raises instead of converging | FIX |
+| R2-5 | 🟢 | a crash after claim wedges the stage forever | FIX: claim timestamp + TTL / clear on startup |
+| R2-6 | 🟢 | the loser of two identical concurrent commits gets 409 | FIX: answer from the receipt |
+| R2-7 | 🟢 | dead `_cents` (mapping.py) and `digest` (batches.py) | FIX: delete |
+| R2-8 | 🟢 | `sweepSummary` omits the ineligible count | FIX |
+| R2-9 | 🟢 | `deltaCents` via `Number` | FIX: BigInt |
+| R2-10 | 🟢 | print-release timer cleared before the body is read | FIX |
+| R2-11 | 🟢 | routed eligibility inputs weaker than serial (missing baseline demand; uncomputable baseline route) | FIX |

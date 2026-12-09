@@ -291,8 +291,10 @@ def record_artifact(db, blueprint_id: str, payload: dict) -> dict:
                 "earlier record of the engagement.",
             )
         if currency:
-            fixed = next((r["currency"] for r in history if r["kind"] in MONEY_KINDS), None)
-            if kind in MONEY_KINDS and fixed and fixed != currency:
+            # One currency per engagement, offers and orders included, so the value
+            # ledger never adds amounts of two currencies.
+            fixed = next((r["currency"] for r in history if r["currency"]), None)
+            if fixed and fixed != currency:
                 raise ApiProblem(
                     422, "currency_mismatch", f"This engagement is in {fixed}."
                 )

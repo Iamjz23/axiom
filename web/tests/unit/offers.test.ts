@@ -55,6 +55,17 @@ describe("commercial offers", () => {
     expect(offerProblems(offer())).toEqual([]);
   });
 
+  it("does not accept a three-character stub or a placeholder as a term", () => {
+    expect(offerProblems(offer({ buyerAlternative: "abc" }))).toEqual(["Name what the buyer would otherwise do."]);
+    expect(offerProblems(offer({ purchaseAuthority: "TBD" }))).toHaveLength(1);
+    expect(offerProblems(offer({ switchingCost: "n/a" }))).toHaveLength(1);
+    expect(offerProblems(offer({ buyer: "x" }))).toEqual(["Name who pays."]);
+    expect(offerProblems(offer({ killQuestion: "They would sign it" }))).toEqual([
+      "Phrase the kill question as a question.",
+    ]);
+    expect(offerProblems(offer({ buyer: "Acme" }))).toEqual([]);
+  });
+
   it("compares shapes only under the same payer and paid outcome", () => {
     const branch = { payer: "Finance function", paidOutcome: "released exception" };
     const options = seedOfferOptions(offer());

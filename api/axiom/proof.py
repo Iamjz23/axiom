@@ -94,6 +94,7 @@ _TRIGGER_PROBLEMS = (
     ("refund cannot exceed", 422, "refund_exceeds_settlement"),
     ("already reviewed that revision", 409, "review_exists"),
     ("not its recorder", 422, "review_not_independent"),
+    ("share one currency", 422, "currency_mismatch"),
     ("append-only", 409, "append_only"),
     ("is immutable", 409, "append_only"),
 )
