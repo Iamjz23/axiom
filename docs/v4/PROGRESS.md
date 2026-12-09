@@ -151,9 +151,18 @@ questions — never amounts, names, identities, ids or a savings claim. A
 non-transferable case is findable and explains why it does not travel. Evidence:
 [`2026-12-09_M6-EVIDENCE.md`](2026-12-09_M6-EVIDENCE.md).
 
+**M7.1 is delivered** (`68de5fa`): assessments are persisted against a real
+session id, a stable rubric version and the graph revision; each case keeps its
+own answer, selected outcome and score through close, reload, another case,
+return and amend; help used and expired/absent follow-up stay in the record; an
+independent assessor decision is dated and never rewrites the learner's answer.
+The Predict panel records and amends them. M7.2/M7.3 are **not run**: they need
+human participants, and no claim is made. Evidence:
+[`2026-12-09_M7-EVIDENCE.md`](2026-12-09_M7-EVIDENCE.md).
+
 Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
-diagnostics; F09 with M7; four remaining operator presets; M7.1 (buildable) and
-the human studies of M7.2/M7.3.
+diagnostics; F09 with M7 (protocol persistence); four remaining operator presets;
+the human studies M7.2/M7.3; M8.
 
 ## 7 December round — against the 6 December handbook
 
