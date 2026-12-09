@@ -9,6 +9,7 @@ import { api, ApiError, type BranchMeta, type BlueprintListItem, type DrillAttem
 import { relationForHandles, validateConnection } from "../domain/connections";
 import { convertQuantity, isQuantity } from "../domain/fieldlog";
 import { freezePrediction, type PredictionCase, type PredictionKey } from "../domain/predict";
+import { applyPreview, previewMechanism } from "../domain/mechanisms";
 import { seedEdges, seedNodes } from "../domain/seed";
 import { detectPack, packRef } from "../domain/packs";
 import type { PackRef } from "../domain/packs/manifest";
@@ -314,6 +315,15 @@ type BlueprintState = {
   addProcess: () => string;
   /** Insert one split with a completed standard and exception arm (M3.3). */
   addDecision: () => string | null;
+  /** Preview and apply a mechanism preset on this route (M4.1). */
+  applyMechanism: (
+    presetId: string,
+    options?: { fork?: boolean },
+  ) => {
+    status: "applied" | "already_applied" | "fork_previewed" | "rejected";
+    previewId: string | null;
+    reasons: string[];
+  };
   addQuestionCard: (targetId: string, text: string) => string | null;
   deleteNode: (id: string) => void;
   deleteEdge: (id: string) => void;
@@ -1580,6 +1590,37 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     });
     get().touch();
     return splitId;
+  },
+
+  applyMechanism: (presetId, options = {}) => {
+    const preview = previewMechanism(get().nodes, get().edges, presetId, options);
+    if (!preview) {
+      return {
+        status: "rejected" as const,
+        previewId: null,
+        reasons: ["That mechanism is not in this release."],
+      };
+    }
+    if (!preview.applicability.ok) {
+      return {
+        status: "rejected" as const,
+        previewId: preview.previewId,
+        reasons: preview.applicability.reasons,
+      };
+    }
+    if (preview.alreadyApplied) {
+      // A fork is a distinct proposal, not a second mutation of the same route.
+      return {
+        status: options.fork ? ("fork_previewed" as const) : ("already_applied" as const),
+        previewId: preview.previewId,
+        reasons: [],
+      };
+    }
+    get().record(`mechanism:${presetId}`);
+    const next = applyPreview(get().nodes, get().edges, preview);
+    set({ nodes: next.nodes, edges: next.edges, connectError: null });
+    get().touch();
+    return { status: "applied" as const, previewId: preview.previewId, reasons: [] };
   },
 
   addQuestionCard: (targetId, text) => {

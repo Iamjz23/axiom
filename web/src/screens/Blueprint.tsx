@@ -4,6 +4,7 @@ import { edgeLabel } from "../domain/connections";
 import { buildDocument, factsFrom, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
 import { branchCurrency, formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "../domain/format";
 import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
+import { PRESETS, previewMechanism, type MechanismPreview } from "../domain/mechanisms";
 import { compareRouted } from "../domain/routedComparison";
 import { summariseRouted } from "../domain/routedSummary";
 import { simulateRouted } from "../engine/routed.mjs";
@@ -1483,6 +1484,10 @@ function Inspector({
   const toggleFocus = useBlueprint((state) => state.toggleFocus);
   const drills = useBlueprint((state) => state.drills);
   const [tab, setTab] = useState<"how" | "inputs" | "evidence" | "practice">("inputs");
+  // M4.1: a mechanism is previewed against this route before anything changes.
+  const [mechanism, setMechanism] = useState<MechanismPreview | null>(null);
+  const [mechanismStatus, setMechanismStatus] = useState<string | null>(null);
+  const applyMechanism = useBlueprint((state) => state.applyMechanism);
   const linkedEvidence = edges
     .filter((edge) => edge.relation === "attaches_evidence" && edge.target === node.id)
     .map((edge) => nodes.find((candidate) => candidate.id === edge.source))
@@ -2145,6 +2150,95 @@ function Inspector({
             labour minutes × rate − batch setup fee − fixed weekly. The batch setup fee is on the
             process card; this card owns the fixed weekly cost and the per-unit charge.
           </p>
+          <section className="inspector__mechanisms" id="mechanisms">
+            <p className="inspector__detail">Mechanism presets</p>
+            <p className="hint">
+              A preset binds to this route's own minutes, pools and owners. Preview it before
+              applying; undo is one command.
+            </p>
+            <div className="row">
+              {PRESETS.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  id={`preview-mechanism-${preset.id}`}
+                  className="button button--quiet"
+                  onClick={() => {
+                    setMechanism(previewMechanism(nodes, edges, preset.id));
+                    setMechanismStatus(null);
+                  }}
+                >
+                  Preview: {preset.title}
+                </button>
+              ))}
+            </div>
+            {mechanism && (
+              <div id="mechanism-preview">
+                <p>
+                  <strong>{mechanism.title}</strong> · {mechanism.operator}
+                </p>
+                <p>{mechanism.thesis}</p>
+                <ul>
+                  {mechanism.diff.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+                <p className="small">
+                  Burden: {mechanism.addedBurden} ({mechanism.burdenOwner || "unassigned"})
+                </p>
+                <p className="small">
+                  Protected gate: {mechanism.protectedGate ?? "none"} · Source:{" "}
+                  {mechanism.sources.join(", ") || "none"}
+                </p>
+                <p className="small">Stop if: {mechanism.stopCondition}</p>
+                <p className="small">Rollback: {mechanism.rollback}</p>
+                {!mechanism.applicability.ok &&
+                  mechanism.applicability.reasons.map((reason) => (
+                    <p key={reason} role="alert" className="error-text">
+                      {reason}
+                    </p>
+                  ))}
+                <div className="row">
+                  <button
+                    id="apply-mechanism"
+                    type="button"
+                    className="button"
+                    disabled={!mechanism.applicability.ok || mechanism.alreadyApplied}
+                    onClick={() => {
+                      const result = applyMechanism(mechanism.presetId);
+                      setMechanismStatus(result.status);
+                      const state = useBlueprint.getState();
+                      setMechanism(previewMechanism(state.nodes, state.edges, mechanism.presetId));
+                    }}
+                  >
+                    Apply
+                  </button>
+                  <button
+                    id="fork-mechanism"
+                    type="button"
+                    className="button button--quiet"
+                    onClick={() => {
+                      const result = applyMechanism(mechanism.presetId, { fork: true });
+                      setMechanismStatus(result.status);
+                      const state = useBlueprint.getState();
+                      setMechanism(
+                        previewMechanism(state.nodes, state.edges, mechanism.presetId, {
+                          fork: true,
+                        }),
+                      );
+                    }}
+                  >
+                    Fork instead
+                  </button>
+                  {mechanismStatus && (
+                    <span id="mechanism-status" role="status">
+                      {mechanismStatus}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+          </section>
         </>
       )}
 
