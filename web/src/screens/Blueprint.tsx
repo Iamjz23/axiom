@@ -5,6 +5,7 @@ import { buildDocument, factsFrom, localSelection, type DocumentKind, type Docum
 import { branchCurrency, formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "../domain/format";
 import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
 import { buildDesignSet, type DesignSet } from "../domain/designs";
+import { runStressSuite, type StressReport } from "../domain/stress";
 import { PRESETS, previewMechanism, type MechanismPreview } from "../domain/mechanisms";
 import { compareRouted } from "../domain/routedComparison";
 import { summariseRouted } from "../domain/routedSummary";
@@ -1494,7 +1495,10 @@ function Inspector({
   const [mechanism, setMechanism] = useState<MechanismPreview | null>(null);
   const [mechanismStatus, setMechanismStatus] = useState<string | null>(null);
   const [designs, setDesigns] = useState<DesignSet | null>(null);
+  const [stress, setStress] = useState<StressReport | null>(null);
   const applyMechanism = useBlueprint((state) => state.applyMechanism);
+  const branchName = useBlueprint((state) => state.branchName);
+  const rev = useBlueprint((state) => state.rev);
   const linkedEvidence = edges
     .filter((edge) => edge.relation === "attaches_evidence" && edge.target === node.id)
     .map((edge) => nodes.find((candidate) => candidate.id === edge.source))
@@ -2325,6 +2329,48 @@ function Inspector({
               </div>
             )}
           </section>
+          {hasDecisionCard(nodes) && (
+            <section id="stress">
+              <p className="inspector__detail">Stress the routed week</p>
+              <p className="hint">
+                Bad data, a shifted mix, an absent reviewer, a delayed gate, a refused budget and an
+                incumbent response, plus two controls — against this frozen baseline.
+              </p>
+              <button
+                id="run-stress"
+                type="button"
+                className="button button--quiet"
+                onClick={() => {
+                  const compiled = projectRouted(nodes, edges);
+                  if (!compiled.spec) return;
+                  setStress(
+                    runStressSuite({
+                      baselineId: branchName + " · rev " + rev,
+                      spec: compiled.spec,
+                    }),
+                  );
+                }}
+              >
+                Run the stress suite
+              </button>
+              {stress && (
+                <div id="stress-report">
+                  <p id="stress-statement">{stress.statement}</p>
+                  <ul>
+                    {stress.outcomes.map((outcome) => (
+                      <li
+                        key={outcome.patchId}
+                        id={`stress-${outcome.patchId}`}
+                        data-status={outcome.status}
+                      >
+                        <strong>{outcome.title}</strong> — {outcome.status}: {outcome.reason}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </section>
+          )}
         </>
       )}
 
