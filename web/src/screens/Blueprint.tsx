@@ -4,6 +4,7 @@ import { edgeLabel } from "../domain/connections";
 import { buildDocument, factsFrom, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
 import { branchCurrency, formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "../domain/format";
 import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
+import { compareRouted } from "../domain/routedComparison";
 import { summariseRouted } from "../domain/routedSummary";
 import { simulateRouted } from "../engine/routed.mjs";
 import { RoutedStatus } from "../panels/RoutedStatus";
@@ -302,14 +303,20 @@ export function BlueprintScreen() {
     () => (hasDecisionCard(nodes) ? projectRouted(nodes, edges) : null),
     [nodes, edges],
   );
-  const routedSummary = useMemo(() => {
+  const routedRun = useMemo(() => {
     if (!routed?.spec) return null;
     try {
-      return summariseRouted(simulateRouted(routed.spec), routed.spec);
+      const result = simulateRouted(routed.spec);
+      return {
+        summary: summariseRouted(result, routed.spec),
+        // The old route is only drawn when the split records its baseline.
+        comparison: compareRouted(routed.spec, result, routed.baselineSeconds),
+      };
     } catch {
       return null;
     }
   }, [routed]);
+  const routedSummary = routedRun?.summary ?? null;
   const projection = useMemo(
     () => projectGraph(nodes, edges, requestedUnits),
     [nodes, edges, requestedUnits],
@@ -1156,7 +1163,11 @@ export function BlueprintScreen() {
         </main>
 
         {routedSummary ? (
-          <RoutedStatus summary={routedSummary} masked={masked} />
+          <RoutedStatus
+            summary={routedSummary}
+            comparison={routedRun?.comparison ?? null}
+            masked={masked}
+          />
         ) : (
           <ScoreBar
             projection={projection}

@@ -265,6 +265,8 @@ class DecisionCard(CommonCard):
     holdPlacement: Literal["before_exception", "after_exception"] | None = None
     standardCases: int | None = Field(default=None, ge=0, le=10_000)
     exceptionCases: int | None = Field(default=None, ge=0, le=10_000)
+    # What the old, unsplit route spent per case; the comparison's baseline.
+    baselineSeconds: int | None = Field(default=None, ge=0, le=86_400)
 
 
 class EconomicsCard(CommonCard):

@@ -11,7 +11,12 @@ import type { Diagnostic } from "./project";
  * a case count or a capacity. The plan itself is validated by the engine, so the
  * two boundaries agree on what is admissible.
  */
-export type RoutedCompilation = { spec: RoutedSpec | null; diagnostics: Diagnostic[] };
+export type RoutedCompilation = {
+  spec: RoutedSpec | null;
+  diagnostics: Diagnostic[];
+  /** The old route's per-case time, when the split carries it. */
+  baselineSeconds: number | null;
+};
 
 export function hasDecisionCard(nodes: BoardNode[]): boolean {
   return nodes.some((node) => node.data.family === "decision");
@@ -21,7 +26,7 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
   const diagnostics: Diagnostic[] = [];
   const fail = (code: string, message: string): RoutedCompilation => {
     diagnostics.push({ severity: "error", code, message });
-    return { spec: null, diagnostics };
+    return { spec: null, diagnostics, baselineSeconds: null };
   };
   const note = (code: string, message: string) => {
     diagnostics.push({ severity: "note", code, message });
@@ -78,7 +83,7 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
   const entry = nodes.find((node) => node.id === intoDecision[0].source);
   if (entry && entry.data.family === "process") {
     const step = compileStep(entry, "intake", diagnostics);
-    if (!step) return { spec: null, diagnostics };
+    if (!step) return { spec: null, diagnostics, baselineSeconds: null };
     if (outgoing(entry.id).length !== 1) {
       return fail("intake_branches", "The intake step must feed only the split.");
     }
@@ -250,7 +255,7 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
     gates: [...gateStates.entries()].map(([id, state]) => ({ id, state })),
     hold,
   };
-  return { spec, diagnostics };
+  return { spec, diagnostics, baselineSeconds: decision.data.baselineSeconds ?? null };
 }
 
 function compileStep(

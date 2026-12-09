@@ -1530,6 +1530,9 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         holdPlacement: "before_exception",
         standardCases: total,
         exceptionCases: 0,
+        // The old route ran every case through this step; the comparison uses
+        // that same per-case time, not a number invented at read time.
+        baselineSeconds: anchor.data.activeSeconds ?? 300,
       },
     };
     set((current) => {

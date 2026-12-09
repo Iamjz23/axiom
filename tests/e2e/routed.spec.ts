@@ -22,6 +22,17 @@ test("a split renders its routed result and survives a reload", async ({ page })
   await page.locator("#field-split-exception").press("Enter");
   await expect(page.locator("#requested-load")).toContainText("4 standard + 2 exception");
   await expect(page.locator("#decision-driver")).toContainText("4 standard + 2 exception");
+  // The old route and the routed week are shown at the same scale, with a
+  // focusable change list drawn from the same result.
+  await expect(page.locator("#comparison-old")).toContainText("Old route:");
+  await expect(page.locator("#comparison-new")).toContainText("Routed:");
+  await expect(page.locator("#comparison-reversal")).not.toBeEmpty();
+  const changes = page.locator("#change-list button");
+  await expect(changes.first()).toBeVisible();
+  await changes.first().click();
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.id ?? ""))
+    .toMatch(/^map-(old|new)-/);
   await expect(page.locator("#save-state")).toHaveText("Saved");
 
   // The memo states the same result: released/held/deferred, not a serial count.

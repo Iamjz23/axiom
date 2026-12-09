@@ -1,4 +1,5 @@
 import type { RoutedSummary } from "../domain/routedSummary";
+import type { RoutedComparison } from "../domain/routedComparison";
 
 const STATUS_WORD: Record<string, string> = {
   pass: "Fits",
@@ -14,9 +15,11 @@ const STATUS_WORD: Record<string, string> = {
  */
 export function RoutedStatus({
   summary,
+  comparison,
   masked,
 }: {
   summary: RoutedSummary;
+  comparison: RoutedComparison | null;
   masked: boolean;
 }) {
   return (
@@ -47,6 +50,67 @@ export function RoutedStatus({
           {masked ? "hidden" : summary.driver}
         </span>
       </div>
+      {comparison && (
+        <div className="scorebar__cell scorebar__cell--note" id="routed-comparison">
+          <span className="scorebar__label">Old route versus routed week</span>
+          <span id="comparison-old">
+            Old route: {comparison.oldUnits} served · {comparison.oldMinutes} minutes
+          </span>
+          <span id="comparison-new">
+            Routed: {comparison.newUnits} released · {comparison.newMinutes} minutes
+          </span>
+          <span id="comparison-stopper" className="small">
+            {comparison.stopper
+              ? "Stopped by " + comparison.stopper.gate + " on " + comparison.stopper.count + " case(s)."
+              : "No gate stops release at this mix."}
+          </span>
+          <span id="comparison-reversal" className="small muted">
+            {comparison.reversal}
+          </span>
+        </div>
+      )}
+      {comparison && (
+        <div className="route-compare" aria-label="Old and new route at the same scale">
+          <div className="route-map" id="route-map-old">
+            <span className="route-map__label">Old route</span>
+            <div className="route-map__row">
+              <span className="route-box">Demand {summary.standard + summary.exception}</span>
+              <button type="button" className="route-box route-box--changed" id="map-old-step">
+                One path · {summary.standard + summary.exception} cases
+              </button>
+              <span className="route-box">Outcome</span>
+            </div>
+          </div>
+          <div className="route-map" id="route-map-new">
+            <span className="route-map__label">Routed week</span>
+            <div className="route-map__row">
+              <span className="route-box">Demand {summary.standard + summary.exception}</span>
+              <button type="button" className="route-box route-box--changed" id="map-new-split">
+                Split {summary.standard}/{summary.exception}
+              </button>
+              <span className="route-box" id="map-new-standard" tabIndex={0}>Standard arm</span>
+              <span className="route-box" id="map-new-exception" tabIndex={0}>Exception arm</span>
+              {comparison.overloaded && (
+                <span className="route-box route-box--changed" id={"map-new-pool-" + comparison.overloaded.pool} tabIndex={0}>
+                  {comparison.overloaded.pool} {comparison.overloaded.demandMinutes}/{comparison.overloaded.availableMinutes} min
+                </span>
+              )}
+            </div>
+          </div>
+          <ul id="change-list" aria-label="What changed">
+            {comparison.changes.map((change) => (
+              <li key={change.id}>
+                <button
+                  type="button"
+                  onClick={() => document.getElementById(change.target)?.focus()}
+                >
+                  {change.text}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
       <table className="pool-table" id="pool-table" aria-label="Routed pools">
         <thead>
           <tr>
