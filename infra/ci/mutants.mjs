@@ -245,8 +245,8 @@ export const CASES = [
     id: "M1.3-stale-fingerprint",
     why: "a comparison that no longer matches the displayed fingerprint must be refused",
     file: "api/axiom/store.py",
-    find: "        if expected_input_fingerprint is not None and expected_input_fingerprint != fingerprint:",
-    replace: "        if False:",
+    find: "    if expected_input_fingerprint is not None and expected_input_fingerprint != fingerprint:",
+    replace: "    if False:",
     test: "PY api/tests/test_decision_runs.py",
   },
   {
