@@ -111,8 +111,9 @@ reported per response rather than through a summary route.
 
 ## Release note
 
-The fix commit is `692aea0`; the follow-up (F09 and M1.5) landed at `80c8343`.
-The latest full mutation sweep, at `9d77fa1`, caught **70/70** mutations with all
-three no-op controls correctly not caught; the receipt is
-`docs/v4/mutation-receipt.json` (commit, count and every case). The gate receipt
-in `docs/v4/gate-receipt.json` names the final commit and counts.
+The fix commit is `692aea0`; the follow-ups landed at `80c8343` (F09, M1.5),
+`787f7a2` (DATA-3 panel) and `2de0ef9` (delta-review fixes). The latest full
+mutation sweep, at `3191392`, caught **70/70** mutations with all three no-op
+controls correctly not caught; the receipt is `docs/v4/mutation-receipt.json`
+(commit, count and every case). The gate receipt in `docs/v4/gate-receipt.json`
+names the final commit and counts.
