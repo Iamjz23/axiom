@@ -10,6 +10,7 @@ from pydantic import Field
 
 from . import (
     ENGINE_VERSION,
+    assessments,
     RELEASE_VERSION,
     __version__,
     decisions,
@@ -538,6 +539,41 @@ class TrialPatch(StrictModel):
     supersedes: str | None = Field(default=None, max_length=64)
 
 
+class AssessmentIn(StrictModel):
+    """M7.1: one case's answer, rubric and revision, attributable to its session."""
+
+    id: str | None = Field(default=None, max_length=64)
+    branch_id: str | None = Field(default=None, max_length=64)
+    session_id: str = Field(min_length=1, max_length=80)
+    case_key: str = Field(min_length=1, max_length=120)
+    question: str = Field(min_length=1, max_length=1000)
+    answer: str = Field(min_length=1, max_length=80)
+    answer_label: str | None = Field(default=None, max_length=300)
+    outcome_selected: str | None = Field(default=None, max_length=120)
+    score: int | None = Field(default=None, ge=0, le=5)
+    binding_correct: bool = False
+    rubric_version: str | None = Field(default=None, max_length=40)
+    revision: int = Field(default=0, ge=0)
+    help_used: list[str] = Field(default_factory=list, max_length=8)
+    follow_up: Literal["pending", "returned", "expired", "absent"] = "pending"
+
+
+class AssessmentPatch(StrictModel):
+    answer: str | None = Field(default=None, max_length=80)
+    answer_label: str | None = Field(default=None, max_length=300)
+    outcome_selected: str | None = Field(default=None, max_length=120)
+    score: int | None = Field(default=None, ge=0, le=5)
+    binding_correct: bool | None = None
+    help_used: list[str] | None = Field(default=None, max_length=8)
+    follow_up: Literal["pending", "returned", "expired", "absent"] | None = None
+
+
+class AssessmentReviewIn(StrictModel):
+    assessor: str = Field(min_length=1, max_length=120)
+    decision: Literal["accepted", "revised", "rejected"]
+    note: str | None = Field(default=None, max_length=1000)
+
+
 class OutcomePatternIn(StrictModel):
     """M6.3: a reviewed abstraction that can travel; no amounts or names."""
 
@@ -594,6 +630,32 @@ def review_trial_observation(
     return store.review_observation(
         _db(request), trial_id, observation_id, payload.model_dump()
     )
+
+
+@router.post("/blueprints/{blueprint_id}/assessments", status_code=201)
+def create_assessment(blueprint_id: str, payload: AssessmentIn, request: Request) -> dict:
+    return assessments.create_assessment(_db(request), blueprint_id, payload.model_dump())
+
+
+@router.get("/blueprints/{blueprint_id}/assessments")
+def list_assessments(blueprint_id: str, request: Request) -> dict:
+    filters = {
+        "session_id": request.query_params.get("session_id"),
+        "case_key": request.query_params.get("case_key"),
+    }
+    return assessments.list_assessments(_db(request), blueprint_id, filters)
+
+
+@router.patch("/assessments/{assessment_id}")
+def update_assessment(assessment_id: str, payload: AssessmentPatch, request: Request) -> dict:
+    return assessments.update_assessment(
+        _db(request), assessment_id, payload.model_dump(exclude_unset=True)
+    )
+
+
+@router.post("/assessments/{assessment_id}/assessor", status_code=201)
+def assess_assessment(assessment_id: str, payload: AssessmentReviewIn, request: Request) -> dict:
+    return assessments.assess(_db(request), assessment_id, payload.model_dump())
 
 
 @router.post("/blueprints/{blueprint_id}/outcomes", status_code=201)

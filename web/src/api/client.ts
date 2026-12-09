@@ -295,6 +295,31 @@ export type Trial = {
   }>;
 };
 
+export type Assessment = {
+  id: string;
+  blueprint_id: string;
+  branch_id: string | null;
+  session_id: string;
+  case_key: string;
+  question: string;
+  answer: string;
+  answer_label: string | null;
+  outcome_selected: string | null;
+  score: number | null;
+  binding_correct: boolean;
+  rubric_version: string;
+  rubric_criteria: string[];
+  revision: number;
+  help_used: string[];
+  follow_up: "pending" | "returned" | "expired" | "absent";
+  assessor: string | null;
+  assessor_decision: "accepted" | "revised" | "rejected" | null;
+  assessor_note: string | null;
+  assessor_at: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type ActionResult = {
   request_id: string;
   branch_id: string;
@@ -620,6 +645,70 @@ export const api = {
 
   listTrials: (blueprintId: string) =>
     request<{ items: Trial[] }>(`/api/blueprints/${blueprintId}/trials`),
+
+  createAssessment: (
+    blueprintId: string,
+    input: {
+      branch_id?: string | null;
+      session_id: string;
+      case_key: string;
+      question: string;
+      answer: string;
+      answer_label?: string | null;
+      outcome_selected?: string | null;
+      score?: number | null;
+      binding_correct?: boolean;
+      revision?: number;
+      help_used?: string[];
+      follow_up?: "pending" | "returned" | "expired" | "absent";
+    },
+  ) =>
+    request<Assessment>(`/api/blueprints/${blueprintId}/assessments`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  listAssessments: (blueprintId: string, params: { session_id?: string; case_key?: string } = {}) => {
+    const query = new URLSearchParams();
+    if (params.session_id) query.set("session_id", params.session_id);
+    if (params.case_key) query.set("case_key", params.case_key);
+    const suffix = query.toString() ? "?" + query.toString() : "";
+    return request<{
+      items: Assessment[];
+      rubric_version: string;
+      counts: {
+        assessed: number;
+        score_4_or_more: number;
+        binding_correct: number;
+        help_used: number;
+        follow_up: Record<string, number>;
+      };
+    }>(`/api/blueprints/${blueprintId}/assessments${suffix}`);
+  },
+
+  updateAssessment: (
+    assessmentId: string,
+    input: {
+      score?: number | null;
+      answer?: string;
+      binding_correct?: boolean;
+      help_used?: string[];
+      follow_up?: "pending" | "returned" | "expired" | "absent";
+    },
+  ) =>
+    request<Assessment>(`/api/assessments/${assessmentId}`, {
+      method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+
+  assessAssessment: (
+    assessmentId: string,
+    input: { assessor: string; decision: "accepted" | "revised" | "rejected"; note?: string | null },
+  ) =>
+    request<Assessment>(`/api/assessments/${assessmentId}/assessor`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
 
   listOutcomePatterns: (blueprintId: string) =>
     request<{

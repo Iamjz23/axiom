@@ -43,7 +43,8 @@ import { FieldTrialPanel } from "../panels/FieldTrialPanel";
 import { FieldProtocolPanel } from "../panels/FieldProtocolPanel";
 import { ImportReview } from "../panels/ImportReview";
 import { ScenarioLibrary } from "../panels/ScenarioLibrary";
-import { api } from "../api/client";
+import { api, type Assessment } from "../api/client";
+import { sessionId } from "../domain/session";
 import { TemplatePanel } from "../panels/TemplatePanel";
 import { ActionPanel } from "../panels/ActionPanel";
 import { useBlueprint } from "../state/blueprint";
@@ -114,12 +115,76 @@ export function BlueprintScreen() {
   const openPredict = useBlueprint((state) => state.openPredict);
   const answerPredict = useBlueprint((state) => state.answerPredict);
   const undo = useBlueprint((state) => state.undo);
+  const branchIdForAssessment = useBlueprint((state) => state.branchId);
   const redo = useBlueprint((state) => state.redo);
   const history = useBlueprint((state) => state.history);
   const future = useBlueprint((state) => state.future);
 
   const [health, setHealth] = useState<Health | null>(null);
   const [healthFailed, setHealthFailed] = useState(false);
+  // M7.1: the assessment of this case, attributable to its own session.
+  const [assessmentScore, setAssessmentScore] = useState(4);
+  const [assessmentBinding, setAssessmentBinding] = useState(false);
+  const [assessmentHelp, setAssessmentHelp] = useState("");
+  const [assessmentRows, setAssessmentRows] = useState<Assessment[]>([]);
+  const [assessmentStatus, setAssessmentStatus] = useState<string | null>(null);
+  const assessmentCaseKey = branchIdForAssessment ?? blueprintId ?? "unassigned";
+
+  useEffect(() => {
+    if (!predictOpen || !blueprintId) {
+      setAssessmentRows([]);
+      return;
+    }
+    let cancelled = false;
+    api
+      .listAssessments(blueprintId, { case_key: assessmentCaseKey })
+      .then((response) => {
+        if (!cancelled) setAssessmentRows(response.items);
+      })
+      .catch(() => {
+        if (!cancelled) setAssessmentRows([]);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [predictOpen, blueprintId, assessmentCaseKey, assessmentStatus]);
+
+  const recordAssessment = async () => {
+    if (!blueprintId || !predictCase || prediction === null) return;
+    setAssessmentStatus("saving");
+    try {
+      await api.createAssessment(blueprintId, {
+        branch_id: branchIdForAssessment,
+        session_id: sessionId(),
+        case_key: assessmentCaseKey,
+        question: predictCase.question,
+        answer: prediction,
+        answer_label:
+          predictionChoices(predictCase).find((choice) => choice.key === prediction)?.label ?? null,
+        outcome_selected: predictCase.key,
+        score: assessmentScore,
+        binding_correct: assessmentBinding,
+        revision: rev,
+        help_used: assessmentHelp
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean),
+      });
+      setAssessmentStatus("recorded");
+    } catch {
+      setAssessmentStatus("error");
+    }
+  };
+
+  const amendAssessment = async (assessmentId: string, score: number) => {
+    setAssessmentStatus("amending");
+    try {
+      await api.updateAssessment(assessmentId, { score });
+      setAssessmentStatus("amended");
+    } catch {
+      setAssessmentStatus("error");
+    }
+  };
   const [sourceId, setSourceId] = useState("demand");
   const [targetId, setTargetId] = useState("print");
   const [relation, setRelation] = useState<Relation>("flows_to");
@@ -1096,6 +1161,86 @@ export function BlueprintScreen() {
                         The question was frozen at {predictCase.units} {pluralUnit(predictCase.unitLabel)}{" "}
                         when it opened; a later edit does not re-grade it.
                       </p>
+                      <div id="assessment-record">
+                        <label className="mini-field" htmlFor="assessment-score">
+                          <span>Score</span>
+                          <select
+                            id="assessment-score"
+                            value={assessmentScore}
+                            onChange={(event) => setAssessmentScore(Number(event.target.value))}
+                          >
+                            {[0, 1, 2, 3, 4, 5].map((value) => (
+                              <option key={value} value={value}>
+                                {value}
+                              </option>
+                            ))}
+                          </select>
+                        </label>
+                        <label className="small" htmlFor="assessment-binding">
+                          <input
+                            id="assessment-binding"
+                            type="checkbox"
+                            checked={assessmentBinding}
+                            onChange={(event) => setAssessmentBinding(event.target.checked)}
+                          />{" "}
+                          I named the binding pool
+                        </label>
+                        <label className="mini-field" htmlFor="assessment-help">
+                          <span>Help used (comma separated)</span>
+                          <input
+                            id="assessment-help"
+                            type="text"
+                            value={assessmentHelp}
+                            onChange={(event) => setAssessmentHelp(event.target.value)}
+                          />
+                        </label>
+                        <button
+                          id="record-assessment"
+                          type="button"
+                          className="button"
+                          disabled={assessmentStatus === "saving"}
+                          onClick={() => void recordAssessment()}
+                        >
+                          Record assessment
+                        </button>
+                        {assessmentStatus && assessmentStatus !== "saving" && (
+                          <span id="assessment-status" role="status" className="small muted">
+                            {assessmentStatus}
+                          </span>
+                        )}
+                      </div>
+                      {assessmentRows.length > 0 && (
+                        <div id="assessment-history">
+                          <p className="small muted">Your assessments of this case</p>
+                          <ul className="log-list">
+                            {assessmentRows.map((row) => (
+                              <li key={row.id} data-assessment={row.id}>
+                                score {row.score ?? "—"} · {row.answer_label ?? row.answer} ·{" "}
+                                {row.follow_up}
+                                {row.assessor_decision
+                                  ? " · assessor " + row.assessor_decision
+                                  : ""}
+                                <label className="mini-field" htmlFor={"amend-score-" + row.id}>
+                                  <span>Amend score</span>
+                                  <select
+                                    id={"amend-score-" + row.id}
+                                    value={row.score ?? 4}
+                                    onChange={(event) =>
+                                      void amendAssessment(row.id, Number(event.target.value))
+                                    }
+                                  >
+                                    {[0, 1, 2, 3, 4, 5].map((value) => (
+                                      <option key={value} value={value}>
+                                        {value}
+                                      </option>
+                                    ))}
+                                  </select>
+                                </label>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
