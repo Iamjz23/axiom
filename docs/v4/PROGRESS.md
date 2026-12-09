@@ -35,7 +35,7 @@ export and print compose from one returned permission snapshot; dependency
 chains are traversed transitively; and the workspace no longer prints itself —
 only a prepared, permission-checked artifact prints.
 
-**M1.5 is closed** (`pending gate`): the scorer reads the real `unitOfWork`
+**M1.5 is closed** (`15618e3`): the scorer reads the real `unitOfWork`
 field, counts attempted references before binding, judges each action by its own
 criteria, validates fallbacks with the same reference rules, and reports origin,
 fallback and charge state as separate denominators.
