@@ -1,4 +1,5 @@
 import { apExceptionPack } from "./data/apException";
+import { apRoutedPack } from "./data/apRouted";
 import { PLAYBOOK_PACKS } from "./data/playbooks";
 import { retailOrderPack } from "./data/retailOrder";
 import type { ScenarioPack } from "./manifest";
@@ -9,7 +10,12 @@ import { validatePack } from "./manifest";
  * industry is data, never a second simulator. `PACKS` is ordered by decision
  * only for display; every lookup is by id so a saved project keeps its pack.
  */
-export const PACKS: ScenarioPack[] = [retailOrderPack, apExceptionPack, ...PLAYBOOK_PACKS];
+export const PACKS: ScenarioPack[] = [
+  retailOrderPack,
+  apExceptionPack,
+  apRoutedPack,
+  ...PLAYBOOK_PACKS,
+];
 
 export function listPacks(): ScenarioPack[] {
   return [...PACKS];

@@ -1,3 +1,4 @@
+import { ROUTED_ENGINE_VERSION } from "../engine/routed.mjs";
 import { ENGINE_VERSION } from "../engine/simulate.mjs";
 import { formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "./format";
 import type { RoutedSummary } from "./routedSummary";
@@ -237,7 +238,9 @@ export function factsFrom(input: {
     failedGates: result?.requested.failedGates ?? [],
     unknownGates: result?.requested.unknownGates ?? [],
     feeCents: input.feeCents ?? pilot?.feeCents ?? null,
-    engineVersion: ENGINE_VERSION,
+    // The memo names the engine that produced this result, so a routed week
+    // never carries the serial version on a serial-looking stamp.
+    engineVersion: routed ? ROUTED_ENGINE_VERSION : ENGINE_VERSION,
     capacityMinutes:
       typeof pool?.data.availableSeconds === "number"
         ? formatMinutes(pool.data.availableSeconds * 10_000)
@@ -449,7 +452,8 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
           `Outcome counted: ${facts.outcome}. ` +
           (numbersHidden
             ? "The modeled quantities are withheld with the rest of the restricted record."
-            : `The route is ${statusWord} at ${servedText} of ${facts.requestedUnits} requested.`),
+            : `The route is ${statusWord} at ${servedText} of ${facts.requestedUnits} requested.` +
+              (facts.routedNote ? ` ${facts.routedNote}` : "")),
       },
       {
         heading: "The register",

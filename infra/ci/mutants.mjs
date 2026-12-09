@@ -200,6 +200,14 @@ export const CASES = [
     test: "PY api/tests/test_claim_dependencies.py",
   },
   {
+    id: "M3.4-memo-engine",
+    why: "a routed memo names routed-week/1, never the serial engine",
+    file: "web/src/domain/documents.ts",
+    find: "    engineVersion: routed ? ROUTED_ENGINE_VERSION : ENGINE_VERSION,",
+    replace: "    engineVersion: ENGINE_VERSION,",
+    test: "WEB tests/unit/routedDocument.test.ts",
+  },
+  {
     id: "M3.4-reversal-threshold",
     why: "the reversal names the true exception share where the routed week stops winning",
     file: "web/src/domain/routedComparison.ts",
@@ -424,6 +432,7 @@ export const INTENDED_FAILURE = {
   "M1.3-retry-after-save": "test_a_retry_after_a_later_save_returns_the_recorded_run",
   "M1.3-idempotency-output": "test_a_retry_with_a_different_output_is_a_conflict",
   "M1.4-dependency-cycle": "test_a_dependency_cycle_is_blocked_even_when_every_link_is_shareable",
+  "M3.4-memo-engine": "states released and held from the same routed result",
   "M3.4-reversal-threshold": "draws the old route from the recorded baseline and finds where it reverses",
   "M3.4-stopper": "names the gate that stops release, with its count",
   "M3.4-served-verb": "states released and held from the same routed result",

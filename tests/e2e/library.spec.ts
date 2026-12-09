@@ -19,11 +19,15 @@ async function openLibrary(page: Page) {
 test("a case is found by its decision, opened, predicted and reopened", async ({ page }) => {
   await openLibrary(page);
 
-  // Search by the business problem, not by the case title.
+  // Search by the business problem, not by the case title. The routed AP pack is
+  // a second answer to "invoice": the catalog lists both, side by side.
   await page.locator("#library-search").fill("invoice");
-  await expect(page.locator("#library-cards [data-pack]")).toHaveCount(1);
+  await expect(page.locator("#library-cards [data-pack]")).toHaveCount(2);
   await expect(page.locator('[data-pack="ap-exception"]')).toContainText(
     "Release or hold an invoice exception?",
+  );
+  await expect(page.locator('[data-pack="ap-routed"]')).toContainText(
+    "Which exceptions take the short path?",
   );
   await page.locator("#library-search").fill("carrier");
   await expect(page.locator("#library-cards [data-pack]")).toHaveCount(1);
@@ -33,7 +37,7 @@ test("a case is found by its decision, opened, predicted and reopened", async ({
   await page.locator("#library-search").fill("no such decision");
   await expect(page.locator("#library-empty")).toBeVisible();
   await page.locator("#library-search").fill("");
-  await expect(page.locator("#library-cards [data-pack]")).toHaveCount(8);
+  await expect(page.locator("#library-cards [data-pack]")).toHaveCount(9);
 
   // The pack instantiates the same editable graph shape, with its own unit.
   await page.locator("#pack-ap-exception").click();

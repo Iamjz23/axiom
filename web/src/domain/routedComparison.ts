@@ -40,11 +40,11 @@ export function compareRouted(
     ) ?? result.ledger.pools[0];
   if (!reviewPool) return null;
 
-  const oldUnits =
-    reviewPool.availableSeconds === null
-      ? units
-      : Math.min(units, Math.floor(reviewPool.availableSeconds / baselineSeconds));
-  const oldMinutes = minutes(oldUnits * baselineSeconds);
+  // The old route is compared on the same cohort: what the ten cases cost at the
+  // recorded baseline. Flooring it by the routed pool would conflate a smaller
+  // capacity with the redesign's effect.
+  const oldUnits = units;
+  const oldMinutes = minutes(units * baselineSeconds);
   const newMinutes = minutes(reviewPool.usedSeconds);
   const standardSeconds = stepSeconds(spec.arms.standard);
   const exceptionSeconds = stepSeconds(spec.arms.exception);

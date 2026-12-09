@@ -2,6 +2,7 @@
   "note": "Generated with the manifests. Checked by infra/ci/packs.mjs.",
   "digests": {
     "ap-exception": "9360ad6dcde5e9f6d7e16761fc52366ea93152e88495795bc64e4695aab2ac35",
+    "ap-routed": "27fd9c3521a370a8c42658405e555e44f13ef8cd7c41091b38787a8a458e1fce",
     "fde-acceptance": "2539ff142e6f48b4b701ebefdbb53e084313de12f4fd7a93dc8ea78af10b87f3",
     "freight-load": "de24208b2b483b9f9a50069ea2b0e0b091012078efefb606221c9ed38e9082b1",
     "glazing-release": "4bfead0a50a2da01762a4d6bcf292d7612af7068676470fefc95444177850568",

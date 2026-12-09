@@ -54,7 +54,7 @@ export function RoutedStatus({
         <div className="scorebar__cell scorebar__cell--note" id="routed-comparison">
           <span className="scorebar__label">Old route versus routed week</span>
           <span id="comparison-old">
-            Old route: {comparison.oldUnits} served · {comparison.oldMinutes} minutes
+            Old route: {comparison.oldUnits} cases · {comparison.oldMinutes} minutes
           </span>
           <span id="comparison-new">
             Routed: {comparison.newUnits} released · {comparison.newMinutes} minutes

@@ -51,5 +51,7 @@ describe("the routed memo", () => {
     expect(built.routedNote).toContain("8 released");
     expect(built.routedNote).toContain("held");
     expect(built.contribution).toBe("unknown");
+    // The memo names the engine that produced the result, not the serial one.
+    expect(built.engineVersion).toBe("routed-week/1");
   });
 });

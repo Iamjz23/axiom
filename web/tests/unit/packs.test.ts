@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { projectGraph } from "../../src/domain/project";
+import { projectRouted } from "../../src/domain/routedProjection";
+import { simulateRouted } from "../../src/engine/routed.mjs";
 import { fromGraphPayload, toGraphPayload } from "../../src/domain/snapshot";
 import { auditCatalog, instantiatePack, listPacks, packById, packRef, searchPacks, validatePack } from "../../src/domain/packs";
 import { seedFor, seedFromPack } from "../../src/domain/seeds";
@@ -127,6 +129,16 @@ describe("scenario pack manifest", () => {
       const seed = instantiatePack(pack);
       const demand = seed.nodes.find((node) => node.data.family === "demand");
       const requested = demand?.data.requestedUnits ?? 0;
+      if (pack.graph.schema_version === 2) {
+        // A routed pack compiles to routed-week/1 and releases the seeded cohort.
+        const compiled = projectRouted(seed.nodes, seed.edges);
+        expect(compiled.spec, pack.id).not.toBeNull();
+        expect(compiled.diagnostics.filter((item) => item.severity === "error"), pack.id).toEqual([]);
+        const result = simulateRouted(compiled.spec!);
+        expect(result.ledger.completed, pack.id).toBe(pack.id === "ap-routed" ? 8 : expected[pack.id]);
+        expect(result.ledger.held, pack.id).toBe(pack.id === "ap-routed" ? 2 : 0);
+        continue;
+      }
       const projection = projectGraph(seed.nodes, seed.edges, requested);
       expect(projection.result, pack.id).not.toBeNull();
       expect(projection.diagnostics.filter((item) => item.severity === "error"), pack.id).toEqual([]);

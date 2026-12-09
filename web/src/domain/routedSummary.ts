@@ -76,6 +76,16 @@ export function summariseRouted(result: RoutedResult, spec: RoutedSpec): RoutedS
         left.demandMinutes / Math.max(left.availableMinutes ?? Infinity, 1),
     )[0];
 
+  const outcome =
+    result.ledger.completed +
+    " released, " +
+    result.ledger.held +
+    " held" +
+    (heldReasons ? " (" + heldReasons + ")" : "") +
+    ", " +
+    result.ledger.deferred +
+    " deferred" +
+    (deferred ? " (" + deferred + ")" : "");
   const note =
     result.requested.status === "blocked"
       ? "At " +
@@ -89,22 +99,11 @@ export function summariseRouted(result: RoutedResult, spec: RoutedSpec): RoutedS
         " of " +
         (binding.availableMinutes ?? "?") +
         " minutes; " +
-        result.ledger.completed +
-        " released, " +
-        result.ledger.deferred +
-        " deferred" +
-        (deferred ? " (" + deferred + ")" : "") +
+        outcome +
         "."
       : result.requested.status === "unknown"
         ? "A capacity or gate input is unknown; no release is guessed."
-        : result.ledger.completed +
-          " released, " +
-          result.ledger.held +
-          " held" +
-          (heldReasons ? " (" + heldReasons + ")" : "") +
-          ". Pools: " +
-          poolLine(pools) +
-          ".";
+        : outcome + ". Pools: " + poolLine(pools) + ".";
 
   return {
     standard: spec.cases.standard,

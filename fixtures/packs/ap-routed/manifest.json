@@ -1,0 +1,68 @@
+{
+  "id": "ap-routed",
+  "version": 1,
+  "industry": "Finance operations",
+  "decision": "Which exceptions take the short path?",
+  "beneficiary": "Finance function",
+  "unit": "invoice exception",
+  "releaseOwner": "AP lead",
+  "mainMetric": {
+    "kind": "throughput",
+    "unit": "exception",
+    "period": "week"
+  },
+  "artifact": "a dated disposition memo for the exception",
+  "exception": "EXC-2061 shares a receipt with EXC-2055; the receipt match is ambiguous.",
+  "rival": "The exception arm is slow because of the authority check, not the receipt work.",
+  "reversingObservation": "At four exceptions the routed week ties the old route on reviewer minutes; a fifth makes the old route cheaper.",
+  "stopCondition": "Any unapproved release or unresolved matching discrepancy stops the redesign; a confirmed duplicate must never be released.",
+  "limitations": "The seeded cohort is ten synthetic exceptions. Amounts and cash effects are not modeled; the comparison is throughput and reviewer minutes, and the register cases are illustrative of the shape, not the full population.",
+  "sources": [
+    {
+      "key": "ap-release-policy",
+      "title": "Release policy (synthetic)",
+      "attribution": "AXIOM training fixture (synthetic); no real ledger or supplier was inspected",
+      "capturedAt": "2026-12-06",
+      "allowedUse": "synthetic"
+    }
+  ],
+  "examples": [
+    {
+      "key": "exc-2041",
+      "kind": "ordinary",
+      "unit": "invoice exception",
+      "outcome": "receipt matched on the first pass and the reviewer released it in two minutes"
+    },
+    {
+      "key": "exc-2055",
+      "kind": "exception",
+      "unit": "invoice exception",
+      "outcome": "duplicate flagged, receipt missing, held for the AP lead"
+    },
+    {
+      "key": "exc-2066",
+      "kind": "held-out",
+      "unit": "invoice exception",
+      "outcome": "outcome withheld for the transfer item"
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "prefill-evidence",
+      "nodeId": "apr-standard",
+      "field": "activeSeconds",
+      "operator": "collect_earlier",
+      "owner": "AP clerk",
+      "anticipatedFailure": "A faster standard check moves the bottleneck to the exception arm; it does not raise the ten-case ceiling."
+    },
+    {
+      "id": "added-review",
+      "nodeId": "apr-exception",
+      "field": "activeSeconds",
+      "operator": "assist_and_review",
+      "owner": "AP reviewer",
+      "anticipatedFailure": "Longer exception review loses on reviewer minutes at every exception share; the old route wins from the first exception."
+    }
+  ],
+  "note": "Generated from web/src/domain/packs by packs-write.test.ts. Edit the pack, not this file."
+}

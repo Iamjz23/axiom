@@ -1,4 +1,6 @@
+import { projectRouted } from "../routedProjection";
 import type { GraphPayload } from "../snapshot";
+import type { BoardEdge, BoardNode } from "../types";
 
 /**
  * A scenario pack is a compact teaching case with its own commercial or
@@ -110,8 +112,8 @@ export const PACK_LIMITS = {
   alternatives: 8,
 } as const;
 
-const FLOW_SOURCE = new Set(["demand", "process"]);
-const FLOW_TARGET = new Set(["process", "economics"]);
+const FLOW_SOURCE = new Set(["demand", "process", "decision"]);
+const FLOW_TARGET = new Set(["process", "decision", "economics"]);
 const RELATION_PORTS: Record<string, [string, string]> = {
   flows_to: ["volume_out", "volume_in"],
   uses_resource: ["resource_out", "resource_in"],
@@ -182,7 +184,13 @@ export function validatePack(pack: ScenarioPack): PackValidation {
 
   const nodes = pack.graph?.nodes ?? [];
   const edges = pack.graph?.edges ?? [];
-  if (pack.graph?.schema_version !== 1) fail("the graph must use schema version 1");
+  const schemaVersion = pack.graph?.schema_version ?? 1;
+  if (schemaVersion !== 1 && schemaVersion !== 2) {
+    fail("the graph must use schema version 1 or 2");
+  }
+  if (schemaVersion === 2 && !nodes.some((node) => node.data.family === "decision")) {
+    fail("a schema-2 pack needs a decision card");
+  }
   if (nodes.length === 0) fail("a pack needs at least one card");
   if (nodes.length > PACK_LIMITS.nodes) fail("too many cards for one pack");
   if (edges.length > PACK_LIMITS.edges) fail("too many wires for one pack");
@@ -194,7 +202,11 @@ export function validatePack(pack: ScenarioPack): PackValidation {
     if (ids.has(node.id)) fail(`duplicate card id ${node.id}`);
     ids.add(node.id);
     families.set(node.id, String(node.data?.family ?? ""));
-    if (!["demand", "process", "constraint", "economics", "evidence", "action"].includes(node.data?.family)) {
+    if (
+      !["demand", "process", "constraint", "decision", "economics", "evidence", "action"].includes(
+        node.data?.family,
+      )
+    ) {
       fail(`card ${node.id} has no family`);
     }
   }
@@ -220,10 +232,12 @@ export function validatePack(pack: ScenarioPack): PackValidation {
       if (!FLOW_SOURCE.has(source) || !FLOW_TARGET.has(target)) {
         fail(`wire ${edge.id}: volume runs from a demand or process card to a process or economics card`);
       }
-      if (flowOut.has(edge.source)) fail(`card ${edge.source} has two volume-out wires`);
-      if (flowIn.has(edge.target)) fail(`card ${edge.target} has two volume-in wires`);
-      flowOut.add(edge.source);
-      flowIn.add(edge.target);
+      if (schemaVersion === 1) {
+        if (flowOut.has(edge.source)) fail(`card ${edge.source} has two volume-out wires`);
+        if (flowIn.has(edge.target)) fail(`card ${edge.target} has two volume-in wires`);
+        flowOut.add(edge.source);
+        flowIn.add(edge.target);
+      }
     } else if (edge.relation === "uses_resource") {
       if (source !== "constraint" || target !== "process") {
         fail(`wire ${edge.id}: a resource wire runs from a capacity card to a process`);
@@ -238,15 +252,23 @@ export function validatePack(pack: ScenarioPack): PackValidation {
       fail(`wire ${edge.id} uses an unknown relation`);
     }
     const ports = RELATION_PORTS[edge.relation];
-    if (ports) {
+    if (ports && !(schemaVersion === 2 && edge.relation === "flows_to")) {
       const [out, into] = ports;
       if ((edge.sourceHandle ?? out) !== out || (edge.targetHandle ?? into) !== into) {
         fail(`wire ${edge.id} uses the wrong ports for ${edge.relation}`);
       }
     }
   }
+  // A routed pack compiles through the same compiler the editor uses.
+  if (errors.length === 0 && schemaVersion === 2) {
+    const compiled = projectRouted(nodes as BoardNode[], edges as BoardEdge[]);
+    if (!compiled.spec) {
+      const firstError = compiled.diagnostics.find((item) => item.severity === "error");
+      fail(firstError?.message ?? "the routed graph does not compile");
+    }
+  }
   // One serial slice: every process card is reachable from demand and leads to economics.
-  if (errors.length === 0) {
+  if (errors.length === 0 && schemaVersion === 1) {
     const demand = nodes.find((node) => node.data.family === "demand")!;
     const economics = nodes.find((node) => node.data.family === "economics")!;
     const next = new Map(edges.filter((edge) => edge.relation === "flows_to").map((edge) => [edge.source, edge.target]));

@@ -1,0 +1,34 @@
+import { expect, test } from "@playwright/test";
+
+/**
+ * Handbook M3.4: the AP pack ships the seeded comparison. Ten exceptions, a
+ * three-minute old route, one standard and six exception minutes, nineteen
+ * reviewer minutes and an undecided release authority: the strip must show the
+ * overloaded reviewer, the gate that holds two cases, and where the decision
+ * reverses — and the memo must draw from the same result.
+ */
+test("the AP routed pack opens on the comparison, the gate and the reversal", async ({ page }) => {
+  await page.goto("/");
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  if (!(await page.locator("#pack-ap-routed").count())) {
+    await page.locator("#open-library").click();
+    await expect(page.locator("#library-panel")).toBeVisible();
+  }
+  await page.locator("#pack-ap-routed").click();
+
+  await expect(page.locator("#feasible-units")).toHaveText("8 released");
+  await expect(page.locator("#requested-state")).toHaveText("Blocked");
+  await expect(page.locator("#result-note")).toContainText("authorized_release");
+  await expect(page.locator("#comparison-old")).toContainText("Old route: 10 cases");
+  await expect(page.locator("#comparison-new")).toContainText("Routed: 8 released");
+  await expect(page.locator("#comparison-stopper")).toContainText("authorized_release");
+  await expect(page.locator("#comparison-reversal")).toContainText("above 4 exceptions");
+  await expect(page.locator("#change-list button")).toHaveCount(3);
+
+  await page.locator("#open-export").click();
+  await page.locator("#doc-disposition").click();
+  const preview = page.locator("#export-preview");
+  await expect(preview).toContainText("EXC-2055");
+  await expect(preview).toContainText("released");
+  await expect(preview).toContainText("authorized_release");
+});
