@@ -70,7 +70,7 @@ unknown price/cost. **M3.3 is delivered** (pending gate): graph schema 2 with a
 split card, two exclusive arms, a reunion rule, one insertion gesture with one
 undo, and a board-to-plan compiler that names what it cannot compile.
 
-**M3.4 (first half) is delivered** (pending gate): a routed board shows released,
+**M3.4 (first half) is delivered** (`59534c6`): a routed board shows released,
 held and deferred cases with its binding pool and memo, and the split gesture
 makes the selected step the standard arm so work is charged once. The full AP
 comparison (routed twin, side-by-side map, three seeded cases) remains.
