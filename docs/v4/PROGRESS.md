@@ -45,6 +45,14 @@ page and the drift report name the partials (F07/F09 reproducers with M2/M7, the
 three-read authorization seam, the historical-run display, per-stage diagnostic
 counts). M0.3's remaining reproducers land with their repairs.
 
+**M2 DATA-1 is delivered** (`1223c9a`): one parsed row, one disposition, one
+trace. A fractional whole-unit value is quarantined rather than truncated, and a
+quarantined amount keeps a `trace_only` observation whose amount stays out of
+the economics. Schema 15. Evidence:
+[`2026-12-09_M2-EVIDENCE.md`](2026-12-09_M2-EVIDENCE.md).
+
+Open: M2 DATA-2/DATA-3, M1.5's per-stage diagnostics, F09 with M7.
+
 ## 7 December round — against the 6 December handbook
 
 **Round:** 7 December 2026 · **Baseline:** `v3` @ `0d902bb` + fix-pass tree.
