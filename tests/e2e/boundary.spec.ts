@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { openAccounting, openSeed } from "./open";
+import { openAccounting, openSeed, preparePrint } from "./open";
 
 /**
  * Handbook section 2 P1/P2: each correction is exercised through its normal
@@ -73,7 +73,7 @@ test("a private source withholds every number, and revoking permission returns t
   const source = await addPrivateSource(page, "Private note");
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
-  await page.emulateMedia({ media: "print" });
+  await preparePrint(page);
   const sheet = page.locator("#print-sheet");
   await expect(sheet).toContainText("withheld");
   // The requested quantity used to escape beside the withheld headline.
@@ -88,7 +88,7 @@ test("a private source withholds every number, and revoking permission returns t
   await page.emulateMedia({ media: "screen" });
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
-  await page.emulateMedia({ media: "print" });
+  await preparePrint(page);
   await expect(sheet).toContainText("6 compatible orders this week at");
   await expect(sheet).toContainText("CAD 48");
 });
