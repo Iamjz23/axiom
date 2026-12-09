@@ -1,6 +1,6 @@
 {
   "receipt_version": 2,
-  "generated_at": "2026-12-08T15:47:38.084Z",
+  "generated_at": "2026-12-09T05:24:02.343Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "reasons": [],
@@ -8,10 +8,22 @@
     "exit_code": 0,
     "log": "docs/v4/gate-latest.log"
   },
-  "elapsed_seconds": 170,
+  "elapsed_seconds": 187,
+  "versions": {
+    "release": "4.0.0",
+    "manifests": {
+      "package.json": "4.0.0",
+      "web/package.json": "4.0.0",
+      "api/pyproject.toml": "4.0.0"
+    },
+    "schema": 13,
+    "engine": "serial-week/1",
+    "consistent": true,
+    "reasons": []
+  },
   "code": {
     "branch": "v3",
-    "commit": "2d4114ff3357a4bac3e5239ebd4a4b6fd4104c7b",
+    "commit": "d7ba1908d97131796f6762dec6605cb021411957",
     "dirty": false,
     "changed_files": 0,
     "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
@@ -41,18 +53,20 @@
     "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
   },
   "inputs": {
-    "digest_sha256": "550fdcb7ab0c156de495c3e6d44d5d4a4663efd70ca9c9793afc7edcf06b42e4",
+    "digest_sha256": "b707219488a4d735a481815ad66ecbc23834611a12e00081e72452a87fea4d26",
     "missing": [],
-    "file_count": 215,
+    "file_count": 218,
     "scope": [
       "web/src",
       "web/tests",
       "web/package.json",
+      "web/index.html",
       "web/tsconfig.json",
       "web/vite.config.ts",
       "api/axiom",
       "api/tests",
       "api/pyproject.toml",
+      "api/uv.lock",
       "tests/e2e",
       "fixtures",
       "infra",
@@ -65,7 +79,7 @@
   },
   "tests": {
     "engine": 18,
-    "python": 163,
+    "python": 167,
     "python_subtests": 21,
     "web_unit": 222,
     "browser_journeys": 97,
@@ -86,37 +100,37 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 16.7,
-      "p95_ms": 17.8
+      "p50_ms": 16.6,
+      "p95_ms": 17.6
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 10.7,
-        "p95_ms": 14.1,
-        "max_ms": 19.1
+        "p50_ms": 11.4,
+        "p95_ms": 15.1,
+        "max_ms": 17.3
       },
       "first_painted_frame": {
-        "p50_ms": 14.1,
-        "p95_ms": 17.9,
-        "max_ms": 21.5,
+        "p50_ms": 14.3,
+        "p95_ms": 18.6,
+        "max_ms": 21.4,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 5.6,
-        "p95_ms": 7.1,
-        "max_ms": 8.8
+        "p50_ms": 5.9,
+        "p95_ms": 7.8,
+        "max_ms": 9.2
       },
-      "worst_frame_gap_ms": 27.9
+      "worst_frame_gap_ms": 29
     }
   },
   "omissions": [
     "The public UCI workbook is not in this repository; fixtures/imports reproduces the 536365 basket shape and its export is checked elsewhere.",
     "No hosted model is exercised in the gate. A live OpenCode Go smoke (deepseek-v4.1-flash, reasoning_effort=max) was measured separately on 2026-12-07 for all five actions; the ledger settles the gateway's reported list_cost when present and keeps the reservation otherwise, so no hosted spending guarantee is published.",
-    "M9 and T20-T21 need a real posting and a human answer; they are not measurable by this gate.",
-    "Field trials keep one current observation and a verdict; an observation history is not modeled.",
-    "The barely-reachable L4 requirements in handbook section 8 (delayed return, 4/5 explanation rubric, downstream commercial outcomes) remain human-gated."
+    "M7 and M8 need real participants, a real posting and a buyer; they are not measurable by this gate.",
+    "Field trials append observation history (schema 8); an independent reviewer's signed correction that supersedes an earlier observation is not modeled.",
+    "A live trial's recorded outcome is an operator self-report until a separate receipt and review exist (handbook PROOF-2)."
   ]
 }
