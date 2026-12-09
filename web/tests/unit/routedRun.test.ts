@@ -9,6 +9,8 @@ import {
   evaluateRoutedRun,
 } from "../../src/domain/routedRun";
 import { toGraphPayload } from "../../src/domain/snapshot";
+import { compareEligibility, sideOf } from "../../src/domain/compare";
+import { projectRouted, routedCaseCounts } from "../../src/domain/routedProjection";
 import type { BoardEdge, BoardNode } from "../../src/domain/types";
 
 /**
@@ -292,5 +294,214 @@ describe("the return visit of a routed run", () => {
     });
     expect(visit.entries[0].currentVerdict).toBe("right");
     expect(visit.entries[0].changed).toBe(false);
+  });
+});
+
+/** Set one field on the first card of a family. */
+function withField(board: { nodes: BoardNode[]; edges: BoardEdge[] }, family: string, data: Record<string, unknown>) {
+  return {
+    edges: board.edges,
+    nodes: board.nodes.map((entry) =>
+      entry.data.family === family ? ({ ...entry, data: { ...entry.data, ...data } } as BoardNode) : entry,
+    ),
+  };
+}
+
+describe("R1-1: a routed run is only as comparable as the serial one", () => {
+  // Each term the serial `compareEligibility` reads, and where the board records it.
+  const terms: Array<[string, string, Record<string, unknown>, RegExp]> = [
+    ["perspective", "economics", { perspective: "payer" }, /payer perspectives differ/],
+    ["buyer deadline", "demand", { buyerMaxDays: 5 }, /deadline differs/],
+    ["cohort", "demand", { cohort: "Premium accounts" }, /cohorts differ/],
+    ["unit of work", "demand", { unitOfWork: "invoice line" }, /units of work differ/],
+    ["period", "demand", { period: "month" }, /observation periods differ/],
+    ["committed load", "demand", { committedLoad: "40 per day" }, /committed load differs/],
+    ["quality floor", "demand", { qualityFloor: "99% accurate" }, /quality or service floors differ/],
+    ["outcome definition", "demand", { outcomeDefinition: "paid in full" }, /outcome definitions differ/],
+  ];
+
+  it("serves a clear verdict only when the contract terms agree", () => {
+    const agreed = evaluateRoutedRun({ baseline: serialBoard(), candidate: routedBoard() });
+    expect(agreed.verdict).toBe("right");
+    expect(agreed.rows.find((row) => row.label === "Released cases")?.delta).toBe("+2");
+  });
+
+  for (const [label, family, data, pattern] of terms) {
+    it("refuses a verdict when the " + label + " differs", () => {
+      const baseline = withField(serialBoard(), family, data);
+      const output = evaluateRoutedRun({ baseline, candidate: routedBoard() });
+      expect(output.comparable).toBe(false);
+      expect(output.reasons.join(" ")).toMatch(pattern);
+      expect(output.eligibility.comparable).toBe(false);
+      expect(output.eligibility.reasons).toEqual(output.reasons);
+      expect(output.verdict).toBe("undetermined");
+      expect(output.verdict_reason).toMatch(/^No verdict: /);
+      // The columns stay, the delta does not.
+      expect(output.rows.length).toBeGreaterThan(0);
+      expect(output.rows.every((row) => row.delta === null)).toBe(true);
+      // Replaying the same boards gives the same answer.
+      const replayed = evaluateRun(request(routedBoard(), baseline)) as ReturnType<typeof evaluateRoutedRun>;
+      expect(replayed.verdict).toBe("undetermined");
+      expect(JSON.stringify(replayed.eligibility)).toBe(JSON.stringify(output.eligibility));
+    });
+  }
+
+  it("applies the same test on a candidate-side difference, and to a routed baseline", () => {
+    const candidate = withField(routedBoard(), "demand", { cohort: "Premium accounts" });
+    expect(evaluateRoutedRun({ baseline: serialBoard(), candidate }).verdict).toBe("undetermined");
+    expect(evaluateRoutedRun({ baseline: routedBoard(), candidate }).verdict).toBe("undetermined");
+    expect(
+      evaluateRoutedRun({
+        baseline: withField(routedBoard(), "economics", { perspective: "payer" }),
+        candidate: routedBoard(),
+      }).comparable,
+    ).toBe(false);
+  });
+
+  it("reads the terms the way the serial test does (one definition)", () => {
+    const baseline = withField(serialBoard(), "demand", { cohort: " Premium accounts ", period: "week" });
+    const candidate = withField(routedBoard(), "demand", { cohort: "Premium accounts", period: "month" });
+    const routed = evaluateRoutedRun({ baseline, candidate });
+    const serial = compareEligibility(
+      sideOf({ name: "baseline", ...baseline, requestedUnits: 10 }),
+      sideOf({ name: "candidate", ...candidate, requestedUnits: 10 }),
+    );
+    // Padding is not a difference; the period is.
+    expect(routed.reasons.filter((reason) => /cohorts/.test(reason))).toEqual([]);
+    expect(routed.reasons.filter((reason) => /periods/.test(reason))).toEqual(
+      serial.reasons.filter((reason) => /periods/.test(reason)),
+    );
+  });
+
+  it("makes a return visit read an incomparable pair as undetermined", () => {
+    const base = withField(serialBoard(), "demand", { qualityFloor: "99% accurate" });
+    const child = routedBoard();
+    const visit = returnVisitOf({
+      trials: [{ id: "t1", decision_run_id: "run_1", question: "q", prediction: "p" } as unknown as Trial],
+      runs: [
+        {
+          id: "run_1",
+          baseline_branch_id: "b",
+          baseline_rev: 1,
+          candidate_branch_id: "c",
+          candidate_rev: 1,
+          engine_version: "routed-week/1",
+          case_set: [8, 2, 0],
+          output: { verdict: "right" },
+        } as unknown as DecisionRun,
+      ],
+      branches: {
+        b: { id: "b", rev: 1, nodes: base.nodes, edges: base.edges, requestedUnits: 10 },
+        c: { id: "c", rev: 1, nodes: child.nodes, edges: child.edges, requestedUnits: 10 },
+      },
+    });
+    expect(visit.entries[0].currentVerdict).toBe("undetermined");
+    expect(visit.entries[0].changed).toBe(true);
+  });
+});
+
+describe("R1-2: a step above the engine's range is a named result, not a throw", () => {
+  function slow(seconds: number) {
+    const board = routedBoard();
+    return {
+      edges: board.edges,
+      nodes: board.nodes.map((entry) =>
+        entry.id === "exc" ? ({ ...entry, data: { ...entry.data, activeSeconds: seconds } } as BoardNode) : entry,
+      ),
+    };
+  }
+
+  it("names the step in the compiler", () => {
+    const plan = projectRouted(slow(1_000_000).nodes, slow(1_000_000).edges);
+    expect(plan.spec).toBeNull();
+    expect(plan.diagnostics.map((item) => item.code)).toContain("time_out_of_range");
+    const fractional = projectRouted(slow(90.5).nodes, slow(90.5).edges);
+    expect(fractional.diagnostics.map((item) => item.code)).toContain("time_out_of_range");
+    // The boundary itself is fine.
+    expect(projectRouted(slow(86_400).nodes, slow(86_400).edges).spec).not.toBeNull();
+  });
+
+  it("names what the engine rejects that the compiler did not check itself", () => {
+    // 2e9 seconds of capacity is above the engine's range; `graph.py` does not stop it.
+    const board = routedBoard();
+    const nodes = board.nodes.map((entry) =>
+      entry.id === "reviewer"
+        ? ({ ...entry, data: { ...entry.data, availableSeconds: 2_000_000_000 } } as BoardNode)
+        : entry,
+    );
+    const plan = projectRouted(nodes, board.edges);
+    expect(plan.spec).toBeNull();
+    expect(plan.diagnostics.map((item) => item.code)).toContain("engine_rejected");
+    const output = evaluateRoutedRun({ baseline: serialBoard(), candidate: { nodes, edges: board.edges } });
+    expect(output.verdict).toBe("undetermined");
+    expect(output.reasons.join(" ")).toMatch(/routed engine cannot take this board/);
+  });
+
+  it("evaluates to an undetermined output instead of throwing", () => {
+    const board = slow(1_000_000);
+    const output = evaluateRoutedRun({ baseline: serialBoard(), candidate: board });
+    expect(output.comparable).toBe(false);
+    expect(output.verdict).toBe("undetermined");
+    expect(output.reasons.join(" ")).toMatch(/86400/);
+    expect(output.ledgers.candidate).toBeNull();
+    expect(output.diagnostics.candidate.map((item) => item.code)).toContain("time_out_of_range");
+  });
+
+  it("replays the same result, so a frozen run of it verifies", () => {
+    const board = slow(1_000_000);
+    const replay = request(board);
+    const first = JSON.stringify(evaluateRun(replay));
+    expect(JSON.stringify(evaluateRun(replay))).toBe(first);
+    expect(JSON.parse(first).verdict).toBe("undetermined");
+  });
+
+  it("says so when the old-route time is out of range", () => {
+    const output = evaluateRoutedRun({
+      baseline: serialBoard(),
+      candidate: routedBoard({ baselineSeconds: 200_000 }),
+    });
+    expect(output.verdict).toBe("undetermined");
+    expect(output.reasons.join(" ")).toMatch(/old-route time per case \(200000 seconds\)/);
+  });
+
+  it("reports an unreadable snapshot as a request problem (422), not a crash (503)", () => {
+    expect(() =>
+      evaluateRun({
+        baseline: { nodes: null, edges: [] } as never,
+        candidate: toGraphPayload(routedBoard().nodes, routedBoard().edges),
+        engine_version: "routed-week/1",
+      }),
+    ).toThrow(ReplayRequestError);
+  });
+});
+
+describe("R1-16: an uncomputable routed board still names its class counts", () => {
+  it("reads the counts from the split whether or not the board compiles", () => {
+    const board = routedBoard();
+    expect(routedCaseCounts(board.nodes)).toEqual([8, 2, 0]);
+    // Uncomputable (a step above the engine's range), yet the counts are the case set.
+    const slow = board.nodes.map((entry) =>
+      entry.id === "exc" ? ({ ...entry, data: { ...entry.data, activeSeconds: 1_000_000 } } as BoardNode) : entry,
+    );
+    expect(projectRouted(slow, board.edges).spec).toBeNull();
+    expect(routedCaseCounts(slow)).toEqual([8, 2, 0]);
+    // A missing-classification count is the third class.
+    const missing = board.nodes.map((entry) =>
+      entry.id === "split" ? ({ ...entry, data: { ...entry.data, missingCases: 3 } } as BoardNode) : entry,
+    );
+    expect(routedCaseCounts(missing)).toEqual([8, 2, 3]);
+  });
+
+  it("is null when the split carries no whole counts, and for a board with no split", () => {
+    const board = routedBoard();
+    const fractional = board.nodes.map((entry) =>
+      entry.id === "split" ? ({ ...entry, data: { ...entry.data, standardCases: 7.5 } } as BoardNode) : entry,
+    );
+    expect(routedCaseCounts(fractional)).toBeNull();
+    const absent = board.nodes.map((entry) =>
+      entry.id === "split" ? ({ ...entry, data: { ...entry.data, exceptionCases: undefined } } as BoardNode) : entry,
+    );
+    expect(routedCaseCounts(absent)).toBeNull();
+    expect(routedCaseCounts(serialBoard().nodes)).toBeNull();
   });
 });

@@ -4,6 +4,7 @@ import {
   comparisonFacts,
   documentMarkdown,
   factsFrom,
+  heldDocument,
   localSelection,
 } from "../../src/domain/documents";
 import { permissionsFor } from "../../src/domain/permittedFacts";
@@ -609,5 +610,24 @@ describe("the comparison's sweep travels into the Markdown", () => {
     expect(comparisonFacts({ baseline: null, candidate: candidateSide(6) })).toBeNull();
     const plain = documentMarkdown(buildDocument("pilot", facts));
     expect(plain).not.toContain("Sensitivity of the comparison");
+  });
+});
+
+describe("R1-3: the export drawer holds until the sharing state is read", () => {
+  it("carries no card, number or claim while the envelope is pending or unreadable", () => {
+    const real = documentMarkdown(buildDocument("pilot", facts));
+    expect(real).toContain("CAD");
+    for (const failed of [false, true]) {
+      const held = heldDocument("pilot", failed);
+      expect(held.held).toBe(true);
+      expect(held.sections).toEqual([]);
+      const text = documentMarkdown(held);
+      for (const node of seedNodes) {
+        const title = node.data.title;
+        if (title && title.length > 3) expect(text).not.toContain(title);
+      }
+      expect(text).not.toMatch(/\d/);
+      expect(held.title).toBe(failed ? "Preview withheld" : "Checking the sharing state");
+    }
   });
 });

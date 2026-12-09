@@ -887,17 +887,60 @@ def check_engine_matches_boards(
             f"{engine_version} freezes a board with a split; the candidate branch has none. "
             f"Freeze it under {replay.SERIAL_ENGINE}.",
         )
-    if engine_version == replay.SERIAL_ENGINE and (candidate_split or _has_split(baseline_graph)):
+    if engine_version == replay.SERIAL_ENGINE and candidate_split:
         raise _unsupported(
             "engine_board_mismatch",
             "engine_version",
             f"{engine_version} cannot freeze a board with a split. "
             f"Freeze it under {replay.ROUTED_ENGINE}.",
         )
+    if engine_version == replay.SERIAL_ENGINE and _has_split(baseline_graph):
+        # Only the baseline has a split. Advising routed-week/1 would be a dead
+        # end: it freezes a candidate WITH a split, and this candidate has none.
+        raise _unsupported(
+            "engine_board_mismatch",
+            "engine_version",
+            f"{engine_version} cannot freeze a pair whose baseline has a split. "
+            f"The baseline branch has a split and the candidate has none; "
+            f"{replay.ROUTED_ENGINE} needs the split on the candidate. "
+            "Add the split to the candidate, or compare against a baseline without one.",
+        )
+
+
+def _term_whitespace() -> str:
+    """The characters a free-text contract term is stripped of at either end.
+
+    Python's `str.strip()` and JavaScript's `String.prototype.trim()` disagree
+    (U+001C..U+001F and U+0085 are whitespace only to Python, U+FEFF only to
+    JavaScript), so the two sides would read one cohort as blank and as named.
+    Both now strip exactly this set: `TERM_WHITESPACE` in `web/src/domain/compare.ts`
+    is the same list, and `api/tests/fixtures/term_normalization.json` pins the
+    results for both (R1-17).
+    """
+    ranges = [
+        (0x09, 0x0D),
+        (0x1C, 0x20),
+        (0x85, 0x85),
+        (0xA0, 0xA0),
+        (0x1680, 0x1680),
+        (0x2000, 0x200A),
+        (0x2028, 0x2029),
+        (0x202F, 0x202F),
+        (0x205F, 0x205F),
+        (0x3000, 0x3000),
+        (0xFEFF, 0xFEFF),
+    ]
+    return "".join(chr(code) for low, high in ranges for code in range(low, high + 1))
+
+
+TERM_WHITESPACE = _term_whitespace()
 
 
 def _text_term(value) -> str | None:
-    return value.strip() if isinstance(value, str) and value.strip() else None
+    if not isinstance(value, str):
+        return None
+    text = value.strip(TERM_WHITESPACE)
+    return text or None
 
 
 def _number_term(value):
@@ -1249,15 +1292,30 @@ def create_decision_run(
     expected_input_fingerprint: str | None = None,
     expected_policy_version: str | None = None,
     request_key: str | None = None,
+    legacy_unchecked: bool = False,
 ) -> dict:
     """Freeze one comparison: both revisions must still be the stored ones.
 
     The stored graphs are copied into the run in the same transaction, so a
     later save cannot rewrite what this run published.
+
+    D-02: `expected_input_fingerprint` is required. A freeze without it would skip
+    the stale-input check without saying so, so omitting it is a 422
+    `fingerprint_required` unless the caller declares `legacy_unchecked`, a client
+    written before the fingerprint existed; the run then records
+    `stale_check: unchecked` in its verification, so the gap is a stored fact.
     """
     validate_run_request(
         engine_version, contract=contract, output=output, case_set=case_set
     )
+    if expected_input_fingerprint is None and not legacy_unchecked:
+        raise _unsupported(
+            "fingerprint_required",
+            "expected_input_fingerprint",
+            "expected_input_fingerprint is required: preview the comparison, then freeze it with "
+            "the fingerprint the preview returned. A legacy client that cannot supply one must "
+            "say so with legacy_unchecked, and the run records that its stale check was skipped.",
+        )
     # 0. A retry is answered before anything else. Handbook §2: "A timeout after
     #    commit must return the original record on retry with the same request
     #    key." A later save must not turn the retry into a revision conflict;
@@ -1360,6 +1418,7 @@ def create_decision_run(
         **verification,
         "policy_version": started_under["policy_version"],
         "contract_resolution": resolution,
+        "stale_check": "checked" if expected_input_fingerprint is not None else "unchecked",
     }
 
     # 2. Short write transaction: retry lookup, a fresh revision check against
@@ -1523,6 +1582,7 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
             if "contract_resolution" in previous
             else {}
         ),
+        **({"stale_check": previous["stale_check"]} if "stale_check" in previous else {}),
     }
     with db.write() as connection:
         changed = connection.execute(
@@ -2287,6 +2347,28 @@ def read_staged_bytes(db: Database, staging_id: str) -> bytes:
     return path.read_bytes()
 
 
+def read_staged_text(db: Database, staging_id: str) -> str:
+    """The staged file as text, or a 422 `invalid_import` that names the encoding.
+
+    The importer reads UTF-8. A spreadsheet that exported "CSV" in the Windows
+    code page decodes to bytes that are not UTF-8; an unmapped `UnicodeDecodeError`
+    was an unhandled 500 on both preview and commit (R1-9). The refusal is a fact
+    about the file, so retrying the same bytes cannot succeed.
+    """
+    raw = read_staged_bytes(db, staging_id)
+    try:
+        return raw.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ApiProblem(
+            422,
+            "invalid_import",
+            "The staged file is not UTF-8 text: byte "
+            f"{error.start} cannot be read as UTF-8. Excel and other tools can save a CSV in the "
+            "Windows (cp1252) code page; re-save it as \"CSV UTF-8\" and stage it again.",
+            {"encoding": "utf-8", "byte_offset": error.start},
+        ) from error
+
+
 def cancel_staged_import(db: Database, staging_id: str) -> dict:
     """Cancel a stage that no commit has claimed; a commit and a cancel cannot both win."""
     with db.write() as connection:
@@ -2346,7 +2428,7 @@ def preview_staged(db: Database, staging_id: str, mapping, blueprint_id: str) ->
     if row["claim"] == "committing":
         raise ApiProblem(409, "commit_in_progress", "That stage is being committed.")
     payload = batches.preview_import(
-        db, row["blueprint_id"], read_staged_bytes(db, staging_id).decode("utf-8"), mapping
+        db, row["blueprint_id"], read_staged_text(db, staging_id), mapping
     )
     with db.write() as connection:
         connection.execute(
@@ -2442,7 +2524,7 @@ def commit_staged(
         ).fetchone()
 
     try:
-        text = read_staged_bytes(db, staging_id).decode("utf-8")
+        text = read_staged_text(db, staging_id)
         # commit_import writes the source, receipt, trace AND the stage link in
         # one transaction, so the pasted and streamed paths produce the same rows.
         receipt = batches.commit_import(

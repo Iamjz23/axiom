@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { compareSides, dominance, sensitivity, sideOf } from "../../src/domain/compare";
+import { compareSides, dominance, normalizeTerm, sensitivity, sideOf } from "../../src/domain/compare";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 import type { BoardEdge, BoardNode } from "../../src/domain/types";
 import { ROUTE_PRESETS } from "../../src/state/blueprint";
+import termTable from "../../../api/tests/fixtures/term_normalization.json";
 
 function pooledNodes(promise = 5) {
   return seedNodes.map((node) => {
@@ -504,5 +505,25 @@ describe("dominance and the pool that actually binds", () => {
     // Both pools really are tied, so the choice above is a tie-break and not a
     // coincidence of the engine listing one first.
     expect(forward.poolLoads.map((pool) => pool.usedMinutes)).toEqual([100, 100]);
+  });
+});
+describe("R1-17: one definition of a blank contract term", () => {
+  // The same table api/tests/test_decision_runs.py reads: Python's `strip` and
+  // JavaScript's `trim` disagree on U+001C..U+001F, U+0085 and U+FEFF, so the two
+  // sides must not call either of them.
+  const table = termTable as { cases: Array<{ input: string; expected: string | null }> };
+
+  it("normalizes every case in the shared table", () => {
+    expect(table.cases.length).toBeGreaterThan(10);
+    for (const entry of table.cases) {
+      expect(normalizeTerm(entry.input), JSON.stringify(entry.input)).toBe(entry.expected);
+    }
+  });
+
+  it("reads a side's cohort through it", () => {
+    const board = seedNodes.map((node) =>
+      node.id === "demand" ? { ...node, data: { ...node.data, cohort: "Retail " } } : node,
+    );
+    expect(sideOf({ name: "a", nodes: board, edges: seedEdges, requestedUnits: 10 }).cohort).toBe("Retail");
   });
 });

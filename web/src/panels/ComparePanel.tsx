@@ -11,7 +11,7 @@ import {
 } from "../domain/compare";
 import { branchCurrency } from "../domain/format";
 import { historicalRunView, verificationLabel } from "../domain/historicalRun";
-import { projectRouted } from "../domain/routedProjection";
+import { routedCaseCounts } from "../domain/routedProjection";
 import {
   ROUTED_ENGINE_VERSION,
   engineForBoard,
@@ -167,7 +167,11 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const comparison: CompareResult | null = left
     ? routedRun
       ? {
-          // The node/field diff does not depend on the engine; the numbers do.
+          // The node/field diff does not depend on the engine; the numbers do. The
+          // eligibility below is the routed run's, which runs the SAME
+          // `compareEligibility` (every contract term, not only currency and volume)
+          // with the routed compiler standing in for the serial projection that
+          // cannot read a split; it replaces the serial answer, never weakens it (R1-1).
           ...compareSides(left, current),
           rows: routedRun.rows,
           comparable: routedRun.comparable,
@@ -207,6 +211,10 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     setFreezing(true);
     setFreezeError(null);
     setRecomputed(null);
+    // A new attempt never leaves the last run's banner on screen: if this one
+    // fails or is withheld, the old "Frozen run" line would read as its result.
+    setFrozen(null);
+    setFrozenStatus(null);
     try {
       await useBlueprint.getState().flushSave();
       const state = useBlueprint.getState();
@@ -221,10 +229,11 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
       // The server resolves the graph-derived terms itself and refuses a
       // disagreement (422 contract_mismatch / case_set_mismatch); what is sent
       // here is what the screen showed, so the two can be compared.
-      const routedSpec = routedMode ? projectRouted(nodes, edges).spec : null;
-      const caseSet = routedSpec
-        ? [routedSpec.cases.standard, routedSpec.cases.exception, routedSpec.cases.missing ?? 0]
-        : [requestedUnits];
+      // A routed board that does not compile still records its class counts (the
+      // server resolves them from the split); `[requestedUnits]` is the serial case
+      // set and is sent only when the split carries no whole counts at all.
+      const routedCounts = routedMode ? routedCaseCounts(nodes) : null;
+      const caseSet = routedCounts ? [...routedCounts] : [requestedUnits];
       const contract = {
         metric: runMetric,
         // The branch contract owns the currency, as the server resolves it.

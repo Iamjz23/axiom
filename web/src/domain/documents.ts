@@ -105,6 +105,8 @@ export type DocumentView = {
   /** A pre-print edit prompt, shown in the drawer and never printed. */
   printPrompt: string | null;
   wordCount: number;
+  /** True when the sharing state has not been read: no content is shown (R1-3). */
+  held?: true;
 };
 
 const TITLE_LIMIT = 60;
@@ -459,6 +461,26 @@ function claimsSection(facts: DocumentFacts): DocumentSection {
  * source scope; a model may later suggest which permitted IDs to show, but it
  * cannot write a number here.
  */
+/**
+ * What the export drawer shows before the authorization envelope for this
+ * revision has arrived, or when it cannot be read (R1-3). It names no card, no
+ * number and no claim: the preview is composed only from a returned envelope, so
+ * until there is one there is nothing it may say.
+ */
+export function heldDocument(kind: DocumentKind, failed: boolean): DocumentView {
+  return {
+    kind,
+    title: failed ? "Preview withheld" : "Checking the sharing state",
+    subtitle: failed
+      ? "The sharing state could not be read, so no document text is shown."
+      : "The preview appears once the sharing state for this revision has been read.",
+    sections: [],
+    printPrompt: null,
+    wordCount: 0,
+    held: true,
+  };
+}
+
 export function buildDocument(kind: DocumentKind, facts: DocumentFacts): DocumentView {
   const withheld = new Set(facts.withheld);
   const hide = (fact: FactId, text: string) => (withheld.has(fact) ? "withheld" : text);

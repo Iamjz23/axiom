@@ -193,7 +193,8 @@ def runner(monkeypatch):
 def test_a_routed_run_is_replayed_by_the_routed_engine_and_can_be_verified(tmp_path, runner):
     database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
     run = store.create_decision_run(
-        database, blueprint_id, **freeze_arguments(baseline_id, child_id)
+        database, blueprint_id, **freeze_arguments(baseline_id, child_id),
+        legacy_unchecked=True,
     )
     assert runner.calls[0]["engine_version"] == "routed-week/1"
     assert run["engine_version"] == "routed-week/1"
@@ -234,6 +235,7 @@ def test_a_serial_run_still_asks_the_runner_for_the_serial_engine(tmp_path, monk
             engine_version="serial-week/1",
             output=serial,
         ),
+        legacy_unchecked=True,
     )
     assert seen == ["serial-week/1"]
     assert run["verification_status"] == "verified"
@@ -242,7 +244,8 @@ def test_a_serial_run_still_asks_the_runner_for_the_serial_engine(tmp_path, monk
 def test_a_stored_routed_run_is_rechecked_by_the_routed_engine(tmp_path, runner):
     database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
     run = store.create_decision_run(
-        database, blueprint_id, **freeze_arguments(baseline_id, child_id)
+        database, blueprint_id, **freeze_arguments(baseline_id, child_id),
+        legacy_unchecked=True,
     )
     runner.answer = routed_output(
         ledgers={**routed_output()["ledgers"], "old_route": {"completed": 7}}
@@ -269,7 +272,7 @@ def test_an_engine_that_does_not_fit_the_boards_is_refused_by_name(
     )
     arguments = freeze_arguments(baseline_id, child_id, engine_version=engine)
     with pytest.raises(ApiProblem) as error:
-        store.create_decision_run(database, blueprint_id, **arguments)
+        store.create_decision_run(database, blueprint_id, **arguments, legacy_unchecked=True)
     assert (error.value.status, error.value.code) == (422, "engine_board_mismatch")
     assert error.value.details["field"] == "engine_version"
     assert runner.calls == []
@@ -278,6 +281,36 @@ def test_an_engine_that_does_not_fit_the_boards_is_refused_by_name(
     with pytest.raises(ApiProblem) as previewed:
         store.preview_decision_run(database, blueprint_id, **arguments)
     assert previewed.value.code == "engine_board_mismatch"
+
+
+def test_the_mismatch_message_names_the_real_cause_for_each_board_shape(tmp_path, runner):
+    """R1-15: when only the BASELINE has a split, routed-week/1 is not the remedy (it
+    needs the split on the candidate), so the message must not advise it."""
+    cases = {
+        # candidate has a split under the serial engine: freeze it routed
+        "candidate": (routed_graph(), None, ["routed-week/1"], ["baseline"]),
+        # only the baseline has a split: name that, never advise the routed engine
+        "baseline": (serial_graph(), routed_graph(), ["baseline has a split", "split on the candidate"],
+                     ["Freeze it under"]),
+    }
+    for label, (candidate, baseline, expected, forbidden) in cases.items():
+        sub = tmp_path / label
+        sub.mkdir()
+        database, blueprint_id, baseline_id, child_id = make_db(
+            sub, candidate=candidate, baseline=baseline
+        )
+        with pytest.raises(ApiProblem) as error:
+            store.create_decision_run(
+                database,
+                blueprint_id,
+                **freeze_arguments(baseline_id, child_id, engine_version="serial-week/1"),
+                legacy_unchecked=True,
+            )
+        assert error.value.code == "engine_board_mismatch"
+        for text in expected:
+            assert text in error.value.message, (label, error.value.message)
+        for text in forbidden:
+            assert text not in error.value.message, (label, error.value.message)
 
 
 # --- the digest covers the routed evidence ---------------------------------------
@@ -307,7 +340,8 @@ def test_a_changed_ledger_cannot_be_verified(tmp_path, runner):
     claimed["ledgers"] = copy.deepcopy(claimed["ledgers"])
     claimed["ledgers"]["candidate"]["ledger"]["completed"] = 11
     run = store.create_decision_run(
-        database, blueprint_id, **freeze_arguments(baseline_id, child_id, output=claimed)
+        database, blueprint_id, **freeze_arguments(baseline_id, child_id, output=claimed),
+        legacy_unchecked=True,
     )
     assert run["verification_status"] == "mismatch"
 
@@ -338,7 +372,8 @@ def test_the_serial_digest_is_unchanged_by_the_routed_keys():
 def test_the_server_fills_in_the_contract_and_case_set_from_the_saved_board(tmp_path, runner):
     database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
     run = store.create_decision_run(
-        database, blueprint_id, **freeze_arguments(baseline_id, child_id)
+        database, blueprint_id, **freeze_arguments(baseline_id, child_id),
+        legacy_unchecked=True,
     )
     assert run["contract"] == {
         "metric": "throughput",
@@ -367,6 +402,7 @@ def test_a_contract_that_disagrees_with_the_board_is_refused(tmp_path, runner):
                 child_id,
                 contract={"requested_units": 999, "owner": "AP lead"},
             ),
+            legacy_unchecked=True,
         )
     assert (error.value.status, error.value.code) == (422, "contract_mismatch")
     assert error.value.details["field"] == "contract.requested_units"
@@ -381,6 +417,7 @@ def test_a_case_set_that_disagrees_with_the_board_is_refused(tmp_path, runner):
             database,
             blueprint_id,
             **freeze_arguments(baseline_id, child_id, case_set=[10]),
+            legacy_unchecked=True,
         )
     assert (error.value.status, error.value.code) == (422, "case_set_mismatch")
     assert error.value.details["resolved"] == [8, 2, 0]
@@ -397,6 +434,7 @@ def test_caller_notes_survive_and_server_terms_win_the_merge(tmp_path, runner):
             contract={"owner": "AP lead", "comparable": True, "reasons": [], "metric": "throughput"},
             case_set=[8, 2, 0],
         ),
+        legacy_unchecked=True,
     )
     assert run["contract"]["owner"] == "AP lead"
     assert run["contract"]["requested_units"] == 10
@@ -427,11 +465,13 @@ def test_a_retry_that_leaves_the_resolved_terms_out_returns_the_recorded_run(tmp
         database,
         blueprint_id,
         **freeze_arguments(baseline_id, child_id, request_key="routed-retry-1"),
+        legacy_unchecked=True,
     )
     again = store.create_decision_run(
         database,
         blueprint_id,
         **freeze_arguments(baseline_id, child_id, request_key="routed-retry-1"),
+        legacy_unchecked=True,
     )
     assert again["id"] == first["id"]
     with pytest.raises(ApiProblem) as error:
@@ -441,6 +481,7 @@ def test_a_retry_that_leaves_the_resolved_terms_out_returns_the_recorded_run(tmp
             **freeze_arguments(
                 baseline_id, child_id, request_key="routed-retry-1", case_set=[7, 3, 0]
             ),
+            legacy_unchecked=True,
         )
     assert error.value.code == "idempotency_conflict"
 
@@ -467,6 +508,7 @@ def test_a_board_that_states_no_volume_keeps_what_the_caller_sent(tmp_path, monk
         output={},
         contract={"requested_units": 6},
         case_set=[6],
+        legacy_unchecked=True,
     )
     assert run["contract"] == {"requested_units": 6}
     assert run["case_set"] == [6]
@@ -484,6 +526,7 @@ def test_a_preview_under_another_policy_is_refused_before_anything_runs(tmp_path
             blueprint_id,
             **freeze_arguments(baseline_id, child_id),
             expected_policy_version="axiom-run-policy/2",
+            legacy_unchecked=True,
         )
     assert (error.value.status, error.value.code) == (409, "policy_mismatch")
     assert error.value.details["expected"] == "axiom-run-policy/2"
@@ -499,6 +542,7 @@ def test_the_current_policy_is_accepted(tmp_path, runner):
         blueprint_id,
         **freeze_arguments(baseline_id, child_id),
         expected_policy_version=store.POLICY_VERSION,
+        legacy_unchecked=True,
     )
     assert run["policy_version"] == store.POLICY_VERSION
 
@@ -515,7 +559,8 @@ def test_a_policy_that_changes_while_the_run_is_verified_is_not_committed(tmp_pa
     monkeypatch.setattr(replay, "verify", verify_while_policy_moves)
     with pytest.raises(ApiProblem) as error:
         store.create_decision_run(
-            database, blueprint_id, **freeze_arguments(baseline_id, child_id)
+            database, blueprint_id, **freeze_arguments(baseline_id, child_id),
+            legacy_unchecked=True,
         )
     assert (error.value.status, error.value.code) == (409, "policy_mismatch")
     assert error.value.details["started_under"]["policy_version"] == "axiom-run-policy/3"
@@ -526,7 +571,7 @@ def test_a_policy_that_changes_while_the_run_is_verified_is_not_committed(tmp_pa
 def test_a_run_recorded_under_the_earlier_policy_can_still_be_rederived(tmp_path, runner):
     database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
     arguments = freeze_arguments(baseline_id, child_id)
-    run = store.create_decision_run(database, blueprint_id, **arguments)
+    run = store.create_decision_run(database, blueprint_id, **arguments, legacy_unchecked=True)
     with database.connection() as connection:
         row = connection.execute(
             "SELECT * FROM decision_runs WHERE id=?", (run["id"],)
@@ -584,6 +629,7 @@ def test_the_routes_report_the_documented_codes(tmp_path, monkeypatch):
         "metric": "throughput",
         "engine_version": "routed-week/1",
         "output": routed_output(),
+        "legacy_unchecked": True,
     }
     url = f"/api/blueprints/{blueprint_id}/decision-runs"
 
@@ -601,3 +647,56 @@ def test_the_routes_report_the_documented_codes(tmp_path, monkeypatch):
     assert ok.status_code == 201, ok.text
     assert ok.json()["verification_status"] == "verified"
     assert ok.json()["case_set"] == [8, 2, 0]
+
+
+# --- R1-2: an out-of-range step is a recorded, verifiable result, never a 503 --------
+
+
+def test_an_out_of_range_step_freezes_as_an_undetermined_run_that_verifies(tmp_path):
+    """`graph.py` accepts up to 10^9 active seconds, `routed.mjs` runs up to 86 400 per
+    step. The REAL runner must answer with a named undetermined output (exit 0), so the
+    freeze is verified (201) instead of a crash the API would call a retryable 503."""
+    if not replay.available():
+        pytest.skip("the replay bundle is not built (npm run build:replay in web/)")
+    graph = routed_graph()
+    for node in graph["nodes"]:
+        if node["id"] == "exception":
+            node["data"]["activeSeconds"] = 1_000_000
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path, candidate=graph)
+    preview = store.preview_decision_run(
+        database,
+        blueprint_id,
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=1,
+        metric="throughput",
+        engine_version="routed-week/1",
+    )
+    import json
+
+    replayed = replay.evaluate(
+        baseline_graph=json.dumps(preview["baseline"]["graph"]),
+        candidate_graph=json.dumps(preview["candidate"]["graph"]),
+        baseline_name="Baseline",
+        candidate_name="Split",
+        engine_version="routed-week/1",
+    )
+    assert replayed["verdict"] == "undetermined"
+    assert "86400" in " ".join(replayed["reasons"])
+    run = store.create_decision_run(
+        database,
+        blueprint_id,
+        **freeze_arguments(
+            baseline_id,
+            child_id,
+            output={
+                **replayed,
+                "baseline": {"name": "Baseline", "rev": 0},
+                "candidate": {"name": "Split", "rev": 1},
+            },
+        ),
+        expected_input_fingerprint=preview["input_fingerprint"],
+    )
+    assert run["verification_status"] == "verified"
+    assert run["output"]["verdict"] == "undetermined"

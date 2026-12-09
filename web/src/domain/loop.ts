@@ -149,16 +149,43 @@ function metricsOf(preview: MechanismPreview, request: LoopRequest) {
   const applied = applyPreviewTo(request.nodes, request.edges, preview);
   const projection = projectGraph(applied.nodes, applied.edges, request.requestedUnits);
   if (!projection.result) return null;
-  // Total occupied minutes across every pool, not only the first resource card:
-  // a mechanism that moves work from the clerk to the reviewer must show it.
-  const totalTicks = (projection.result.feasible?.pools ?? []).reduce(
-    (total, pool) => total + Number(pool.usedTicks ?? 0),
-    0,
-  );
   return {
     units: projection.result.feasible?.units ?? null,
-    minutes: minutesOf(totalTicks),
+    minutes: totalMinutes(projection.result.feasible?.pools ?? []),
   };
+}
+
+/**
+ * Total occupied minutes across every pool, not only the first resource card: a
+ * mechanism that moves work from the clerk to the reviewer must show it. A pool
+ * whose load is unknown makes the total unknown (null), never a smaller number:
+ * `Number(null ?? 0)` read an unknown pool as zero minutes and let a design with
+ * a hole in it look the cheapest (R1-6).
+ */
+export function totalMinutes(pools: ReadonlyArray<{ usedTicks?: unknown }>): number | null {
+  let total = 0;
+  for (const pool of pools) {
+    const ticks = pool.usedTicks;
+    if (ticks === null || ticks === undefined) return null;
+    const value = Number(ticks);
+    if (!Number.isFinite(value)) return null;
+    total += value;
+  }
+  return minutesOf(total);
+}
+
+type Metrics = { units: number | null; minutes: number | null };
+
+/**
+ * `held` dominates `candidate` only when both known measures are at least as good.
+ * An unknown measure on either side is not comparable: it neither dominates nor is
+ * dominated (the old `?? Infinity` made an unknown time the worst possible, so any
+ * accepted design "dominated" a candidate whose time was merely unknown).
+ */
+export function dominatesMetrics(held: Metrics, candidate: Metrics): boolean {
+  if (held.units === null || candidate.units === null) return false;
+  if (held.minutes === null || candidate.minutes === null) return false;
+  return held.units >= candidate.units && held.minutes <= candidate.minutes;
 }
 
 // Kept local so the loop never mutates the frozen baseline.
@@ -418,8 +445,7 @@ export function advanceLoop(state: LoopState, request: LoopRequest): LoopState {
     (proposal) =>
       proposal.status === "accepted" &&
       proposal.metrics !== null &&
-      (proposal.metrics.units ?? -1) >= (metrics.units ?? -1) &&
-      (proposal.metrics.minutes ?? Infinity) <= (metrics.minutes ?? Infinity),
+      dominatesMetrics(proposal.metrics, metrics),
   );
   if (dominatedBy) {
     return {
@@ -447,7 +473,7 @@ export function advanceLoop(state: LoopState, request: LoopRequest): LoopState {
     accepted: [...state.accepted, next.proposalId],
     proposals: state.proposals.map((proposal) =>
       proposal.proposalId === next.proposalId
-        ? { ...proposal, status: "accepted", reason: "serves " + metrics.units + " at " + metrics.minutes + " minutes", metrics }
+        ? { ...proposal, status: "accepted", reason: "serves " + metrics.units + " at " + (metrics.minutes === null ? "unknown" : metrics.minutes) + " minutes", metrics }
         : proposal,
     ),
   };

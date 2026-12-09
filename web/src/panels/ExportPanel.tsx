@@ -481,7 +481,12 @@ export function ExportPanel({
           </p>
         )}
 
-        <article className="export-preview" id="export-preview" aria-label="Document preview">
+        <article
+          className="export-preview"
+          id="export-preview"
+          aria-label="Document preview"
+          data-held={doc.held ? "true" : undefined}
+        >
           <header>
             <p className="print-kicker">
           AXIOM · {kind === "pilot" ? "pilot proposal" : kind === "disposition" ? "disposition memo" : "interview card"}

@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from axiom import fixtures, store
 from axiom.config import Settings
-from axiom.llm import ProviderResponse
+from axiom.llm import ProviderCallError, ProviderResponse
 from axiom.main import create_app
 
 
@@ -892,3 +892,42 @@ def test_a_provider_that_reports_no_usage_never_borrows_anothers(tmp_path: Path)
     assert client.post("/api/deconstruct", json=body(created, "second")).status_code == 200
     settled = client.get("/api/usage").json()["by_status"]["settled"]
     assert settled["charged_microusd"] == 250_000
+
+
+class TruncatingProvider(CaptureProvider):
+    """The gateway answered and billed, then the answer failed the contract."""
+
+    name = "truncating"
+
+    def __init__(self, usage):
+        super().__init__()
+        self.usage = usage
+
+    def generate(self, action, packet, response_schema=None, settings=None):
+        raise ProviderCallError("The provider stopped at the token limit before one JSON object.", self.usage)
+
+
+def test_a_failed_call_settles_at_the_usage_it_reported(tmp_path: Path) -> None:
+    """R1-10: `ProviderCallError.usage` is the call's own bill. A truncated answer
+    that cost 0.002 USD settles at 2,000 micro-USD, not the 250,000 reservation."""
+    provider = TruncatingProvider({"opencode": {"list_cost": 0.002}})
+    client, created = setup(tmp_path, provider=provider)
+    response = client.post("/api/deconstruct", json=body(created, "Truncated"))
+    assert response.status_code == 200, response.text
+    # The person still gets the labeled template, and the measure carries the charge.
+    assert response.json()["origin"] == "template"
+    assert response.json()["measures"]["charge_microusd"] == 2_000
+    assert response.json()["measures"]["charge_state"] == "settled"
+    settled = client.get("/api/usage").json()["by_status"]["settled"]
+    assert settled["charged_microusd"] == 2_000
+    assert client.get("/api/usage").json()["spent_or_held_microusd"] == 2_000
+
+
+def test_a_failed_call_with_no_report_still_holds_the_reservation(tmp_path: Path) -> None:
+    for usage in (None, {}, {"opencode": {}}, {"opencode": {"list_cost": "free"}}):
+        sub = tmp_path / f"case-{abs(hash(json.dumps(usage, default=str)))}"
+        sub.mkdir()
+        client, created = setup(sub, provider=TruncatingProvider(usage))
+        assert client.post("/api/deconstruct", json=body(created, "Truncated")).status_code == 200
+        settled = client.get("/api/usage").json()["by_status"]["settled"]
+        assert settled["charged_microusd"] == 250_000, usage

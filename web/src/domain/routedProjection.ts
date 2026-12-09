@@ -1,7 +1,17 @@
+import { compileRouted } from "../engine/routed.mjs";
 import type { RoutedSpec, RoutedStep } from "../engine/routed.mjs";
 import type { BoardEdge, BoardNode } from "./types";
 import { resolveVariableCost } from "./variableCost";
 import type { Diagnostic } from "./project";
+
+/**
+ * The routed engine's per-step ceiling (`routed.mjs`: one day of active time). The
+ * API accepts a card with up to 10^9 active seconds (`graph.py`), so the compiler
+ * has to name a step above this instead of handing the engine a spec it throws on
+ * (R1-2): a thrown error here was a screen crash and a replay exit 1 (503 retry)
+ * for an input no retry can fix.
+ */
+export const ROUTED_MAX_STEP_SECONDS = 86_400;
 
 /**
  * Compile a schema-2 board into the routed plan (handbook M3.3).
@@ -20,6 +30,29 @@ export type RoutedCompilation = {
 
 export function hasDecisionCard(nodes: BoardNode[]): boolean {
   return nodes.some((node) => node.data.family === "decision");
+}
+
+/**
+ * The class counts the split records (standard, exception, missing), read the way
+ * the API resolves a routed case set (`store.resolve_run_terms`): whole counts
+ * from the decision card, whether or not the rest of the board compiles. Null
+ * when the split does not carry whole counts for both arms. A board the engine
+ * cannot compute still freezes (as an undetermined run), and its case set must be
+ * these counts, not a requested volume (R1-16).
+ */
+export function routedCaseCounts(nodes: BoardNode[]): [number, number, number] | null {
+  const decision = nodes.find((node) => node.data.family === "decision");
+  if (!decision) return null;
+  const counts = [
+    decision.data.standardCases,
+    decision.data.exceptionCases,
+    decision.data.missingCases ?? 0,
+  ];
+  return counts.every(
+    (count) => typeof count === "number" && Number.isInteger(count) && count >= 0,
+  )
+    ? (counts as [number, number, number])
+    : null;
 }
 
 export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCompilation {
@@ -296,6 +329,20 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
       .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)),
     hold,
   };
+  // The engine is the authority on what it accepts. Anything it refuses that the
+  // checks above did not name (a count, a capacity or a price outside its range)
+  // becomes a named diagnostic here, so a board never reaches `simulateRouted`
+  // with a spec that throws.
+  try {
+    compileRouted(spec);
+  } catch (problem) {
+    return fail(
+      "engine_rejected",
+      "The routed engine cannot take this board: " +
+        (problem instanceof Error ? problem.message : String(problem)) +
+        ".",
+    );
+  }
   return { spec, diagnostics, baselineSeconds: decision.data.baselineSeconds ?? null };
 }
 
@@ -318,6 +365,17 @@ function compileStep(
       severity: "error",
       code: "missing_time",
       message: "A step on the " + arm + " arm needs a positive active time.",
+    });
+    return null;
+  }
+  if (!Number.isInteger(data.activeSeconds) || data.activeSeconds > ROUTED_MAX_STEP_SECONDS) {
+    diagnostics.push({
+      severity: "error",
+      code: "time_out_of_range",
+      message:
+        "A step on the " + arm + " arm records " + data.activeSeconds + " active seconds; " +
+        "routed-week/1 takes a whole number of seconds up to " + ROUTED_MAX_STEP_SECONDS +
+        " (one day) per step.",
     });
     return null;
   }

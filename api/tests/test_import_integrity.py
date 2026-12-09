@@ -400,3 +400,29 @@ def test_a_refused_commit_does_not_wedge_the_stage(tmp_path):
         store.commit_staged(database, staging_id, MAPPING, "0" * 64, blueprint_id)
     assert raised.value.code == "preview_changed"
     assert store.cancel_staged_import(database, staging_id)["state"] == "cancelled"
+
+
+def test_a_price_below_the_cent_is_fractional_however_small(tmp_path):
+    """R1-12. `Decimal("1e-2000000")` underflows to 0 when multiplied, which read as
+    an exact 0.00. Expected: it is `fractional_price` (like 0.001), while a padded
+    exact amount ("10.0000") and a real zero ("0", "0.00", "0e-2000000") still import."""
+    client, blueprint_id = make_client(tmp_path)
+    text = csv_of(
+        [
+            ("1", "10.00", ""),  # control
+            ("1", "1e-2000000", ""),  # fractional_price, not 0.00
+            ("1", "-1e-2000000", ""),  # fractional_price
+            ("1", "1e-999999999", ""),  # fractional_price
+            ("1", "0.001", ""),  # fractional_price
+            ("1", "10.0000", ""),  # exact: trailing zeros are not a fraction
+            ("1", "0", ""),  # a real zero is a value
+            ("1", "0.00", ""),  # a real zero is a value
+        ]
+    )
+    body = client.post(
+        f"/api/blueprints/{blueprint_id}/imports/preview",
+        json={"text": text, "mapping": mapping_json()},
+    ).json()
+    assert body["totals"]["imported"] == 4
+    assert sorted(problem["code"] for problem in body["problems"]) == ["fractional_price"] * 4
+    assert sorted(problem["row"] for problem in body["problems"]) == [3, 4, 5, 6]

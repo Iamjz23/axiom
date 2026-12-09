@@ -50,6 +50,7 @@ def make_db(tmp_path: Path, name: str = "proof") -> tuple[Database, str, str, st
         metric="weekly_contribution_delta",
         engine_version="serial-week/1",
         output={"verdict": "ready"},
+        legacy_unchecked=True,
     )
     return database, blueprint_id, created["branch_id"], run["id"]
 

@@ -24,7 +24,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import Decimal, InvalidOperation, localcontext
+from decimal import Decimal, InvalidOperation, Underflow, localcontext
 
 from .mapping import Mapping, MappingProblem, _parse_time, check_mapping
 
@@ -142,11 +142,21 @@ def _minor_units(value: str) -> tuple[int | None, str | None]:
     amount, reason = _decimal(value, "price")
     if reason:
         return None, reason
+    # `Decimal("1e-2000000")` is a valid decimal whose product underflows to 0
+    # under the context's exponent floor, which would read as an exact 0.00.
+    # Any nonzero amount whose last significant digit is below the cent is
+    # fractional, however far below (trailing zeros such as "10.0000" are not).
+    if amount != 0:
+        sign, digits, exponent = amount.as_tuple()
+        trailing = len(digits) - len(("".join(map(str, digits))).rstrip("0"))
+        if isinstance(exponent, int) and exponent + trailing < -2:
+            return None, "fractional_price"
     try:
         # The ambient context rounds at 28 digits, which would let
         # 10.00000000000000000000000000001 pass as exactly 10.00.
         with localcontext() as context:
             context.prec = 100
+            context.traps[Underflow] = True
             scaled = amount * PRICE_SCALE
             if scaled != scaled.to_integral_value():
                 return None, "fractional_price"

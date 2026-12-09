@@ -92,10 +92,71 @@ export type Dominance = {
   reason: string;
 };
 
-/** The one eligibility test. Compare, dominance and the shortlist call it. */
+/**
+ * The contract terms two sides must share for a comparison to mean anything
+ * (handbook 6.5). Read from the board's cards, so the serial projection and the
+ * routed compiler describe one comparison the same way.
+ */
+export type ContractTerms = Pick<
+  CompareSide,
+  | "currency"
+  | "perspective"
+  | "buyerMaxDays"
+  | "cohort"
+  | "unitOfWork"
+  | "period"
+  | "committedLoad"
+  | "qualityFloor"
+  | "outcomeDefinition"
+>;
+
+/**
+ * What `compareEligibility` reads from a side. A serial `CompareSide` satisfies
+ * it; a routed side supplies `projection.result` from its own compiler, because
+ * the serial projection cannot read a split (R1-1).
+ */
+export type EligibilitySide = ContractTerms &
+  Pick<CompareSide, "name" | "requestedUnits"> & { projection: { result: unknown } };
+
+/**
+ * One definition of "blank" for free-text contract terms, shared with the API
+ * (`api/axiom/store.py: TERM_WHITESPACE`). `String.prototype.trim` and Python's
+ * `str.strip` disagree about U+001C..U+001F and U+0085 (Python only) and U+FEFF
+ * (JavaScript only), so a cohort of U+001C alone was a blank term on one side and a
+ * named one on the other. Both sides strip exactly this set (R1-17).
+ */
+export const TERM_WHITESPACE =
+  "\t\n\u000b\u000c\r\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
+const TERM_EDGE = new RegExp("^[" + TERM_WHITESPACE + "]+|[" + TERM_WHITESPACE + "]+$", "g");
+
+/** A free-text term with surrounding whitespace removed; null when nothing is left. */
+export function normalizeTerm(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const text = value.replace(TERM_EDGE, "");
+  return text === "" ? null : text;
+}
+
+/** The contract terms a board's cards record (the same read `sideOf` uses). */
+export function contractTermsOf(nodes: BoardNode[], currency: string): ContractTerms {
+  const economics = nodes.find((node) => node.data.family === "economics");
+  const demand = nodes.find((node) => node.data.family === "demand");
+  return {
+    currency,
+    perspective: economics?.data.perspective ?? "shop",
+    buyerMaxDays: typeof demand?.data.buyerMaxDays === "number" ? demand.data.buyerMaxDays : null,
+    cohort: normalizeTerm(demand?.data.cohort),
+    unitOfWork: normalizeTerm(demand?.data.unitOfWork),
+    period: normalizeTerm(demand?.data.period),
+    committedLoad: normalizeTerm(demand?.data.committedLoad),
+    qualityFloor: normalizeTerm(demand?.data.qualityFloor),
+    outcomeDefinition: normalizeTerm(demand?.data.outcomeDefinition),
+  };
+}
+
+/** The one eligibility test. Compare, dominance, the shortlist and the routed run call it. */
 export function compareEligibility(
-  left: CompareSide,
-  right: CompareSide,
+  left: EligibilitySide,
+  right: EligibilitySide,
 ): { comparable: boolean; reasons: string[] } {
   const reasons: string[] = [];
   if (!left.projection.result) reasons.push(`${left.name} has no computable route.`);
@@ -404,7 +465,6 @@ export function sideOf(input: {
 }): CompareSide {
   const projection = projectGraph(input.nodes, input.edges, input.requestedUnits);
   const result = projection.result;
-  const economics = input.nodes.find((node) => node.data.family === "economics");
   const demand = input.nodes.find((node) => node.data.family === "demand");
   return {
     name: input.name,
@@ -417,20 +477,9 @@ export function sideOf(input: {
     minutesTicks: bindingPoolOf(result)?.usedTicks ?? bindingPoolOf(result)?.minimumTicks ?? null,
     bindingPool: bindingPoolOf(result)?.id ?? null,
     status: result?.requested.status ?? null,
-    currency: result?.currency ?? "CAD",
-    perspective: economics?.data.perspective ?? "shop",
-    buyerMaxDays:
-      typeof demand?.data.buyerMaxDays === "number" ? demand.data.buyerMaxDays : null,
+    ...contractTermsOf(input.nodes, result?.currency ?? "CAD"),
     promisedDays:
       typeof demand?.data.promisedDays === "number" ? demand.data.promisedDays : null,
-    cohort: demand?.data.cohort?.trim() ? demand.data.cohort.trim() : null,
-    unitOfWork: demand?.data.unitOfWork?.trim() ? demand.data.unitOfWork.trim() : null,
-    period: demand?.data.period?.trim() ? demand.data.period.trim() : null,
-    committedLoad: demand?.data.committedLoad?.trim() ? demand.data.committedLoad.trim() : null,
-    qualityFloor: demand?.data.qualityFloor?.trim() ? demand.data.qualityFloor.trim() : null,
-    outcomeDefinition: demand?.data.outcomeDefinition?.trim()
-      ? demand.data.outcomeDefinition.trim()
-      : null,
     owners: Array.from(
       new Set(
         input.nodes

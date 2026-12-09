@@ -1,6 +1,7 @@
 import { ROUTED_ENGINE_VERSION, simulateRouted } from "../engine/routed.mjs";
 import type { RoutedResult, RoutedSpec } from "../engine/routed.mjs";
 import { ENGINE_VERSION } from "../engine/simulate.mjs";
+import { compareEligibility, contractTermsOf } from "./compare";
 import { branchCurrency, formatMoney } from "./format";
 import type { Diagnostic } from "./project";
 import { compareRouted, type RoutedComparison } from "./routedComparison";
@@ -125,7 +126,6 @@ export function evaluateRoutedRun(input: {
   candidate: RoutedSideInput;
 }): RoutedRunOutput {
   const { baseline, candidate } = input;
-  const reasons: string[] = [];
   const baselineName = baseline.name || "baseline";
   const candidateName = candidate.name || "candidate";
 
@@ -133,24 +133,60 @@ export function evaluateRoutedRun(input: {
   const baselineRouted = hasDecisionCard(baseline.nodes);
   const baselinePlan = baselineRouted ? projectRouted(baseline.nodes, baseline.edges) : null;
 
+  // The engine refuses a plan it cannot take, and the compiler has already named
+  // every such board (R1-2). A throw here would still be a screen crash and a
+  // replay exit 1 (503) for an input no retry can fix, so it becomes a named
+  // reason in the output instead.
+  const guarded = (spec: RoutedSpec | null): { result: RoutedResult | null; reason: string | null } => {
+    if (!spec) return { result: null, reason: null };
+    try {
+      return { result: simulateRouted(spec), reason: null };
+    } catch (problem) {
+      return {
+        result: null,
+        reason:
+          "The routed engine cannot run this board: " +
+          (problem instanceof Error ? problem.message : String(problem)) +
+          ".",
+      };
+    }
+  };
+  const candidateRun = guarded(candidatePlan.spec);
+  const baselineRun = guarded(baselinePlan?.spec ?? null);
+  const candidateResult = candidateRun.result;
+  const baselineResult = baselineRun.result;
+
+  const currency = candidatePlan.spec?.currency ?? branchCurrency(candidate.nodes);
+  const candidateUnits = candidatePlan.spec ? totalOf(candidatePlan.spec) : demandUnits(candidate.nodes);
+  const baselineUnits = baselinePlan?.spec ? totalOf(baselinePlan.spec) : demandUnits(baseline.nodes);
+
+  // R1-1: the SAME eligibility test the serial comparison uses (`compareEligibility`):
+  // perspective, buyer deadline, cohort, unit of work, period, committed load,
+  // quality floor and outcome definition, as well as currency and volume. A serial
+  // baseline is not projected (the old route is run through the routed solver
+  // instead), so it counts as computable; a routed side counts only when it compiled.
+  const baselineCurrency = baselinePlan?.spec?.currency ?? branchCurrency(baseline.nodes);
+  const eligibility = compareEligibility(
+    {
+      name: baselineName,
+      requestedUnits: baselineUnits ?? candidateUnits ?? 0,
+      projection: { result: baselineRouted ? baselineResult : true },
+      ...contractTermsOf(baseline.nodes, baselineCurrency),
+    },
+    {
+      name: candidateName,
+      requestedUnits: candidateUnits ?? 0,
+      projection: { result: candidateResult },
+      ...contractTermsOf(candidate.nodes, currency),
+    },
+  );
+  const reasons: string[] = [...eligibility.reasons];
+  for (const reason of [candidateRun.reason, baselineRun.reason]) if (reason) reasons.push(reason);
   if (!candidatePlan.spec) {
-    reasons.push(candidateName + " has no computable routed week.");
     for (const item of errorsOf(candidatePlan.diagnostics)) reasons.push(item.message);
   }
   if (baselinePlan && !baselinePlan.spec) {
-    reasons.push(baselineName + " has no computable routed week.");
     for (const item of errorsOf(baselinePlan.diagnostics)) reasons.push(item.message);
-  }
-
-  const candidateResult = candidatePlan.spec ? simulateRouted(candidatePlan.spec) : null;
-  const baselineResult = baselinePlan?.spec ? simulateRouted(baselinePlan.spec) : null;
-
-  const currency = candidatePlan.spec?.currency ?? branchCurrency(candidate.nodes);
-  if (branchCurrency(baseline.nodes) !== currency) reasons.push("The currencies differ.");
-  const candidateUnits = candidatePlan.spec ? totalOf(candidatePlan.spec) : demandUnits(candidate.nodes);
-  const baselineUnits = baselinePlan?.spec ? totalOf(baselinePlan.spec) : demandUnits(baseline.nodes);
-  if (candidateUnits !== null && baselineUnits !== null && candidateUnits !== baselineUnits) {
-    reasons.push("The requested volumes differ (" + baselineUnits + " vs " + candidateUnits + ").");
   }
 
   let comparison: RoutedComparison | null = null;
@@ -158,7 +194,12 @@ export function evaluateRoutedRun(input: {
     comparison = compareRouted(candidatePlan.spec, candidateResult, candidatePlan.baselineSeconds);
     if (!comparison) {
       reasons.push(
-        "The split records no old-route time per case, so the old route cannot be run through the solver.",
+        candidatePlan.baselineSeconds === null
+          ? "The split records no old-route time per case, so the old route cannot be run through the solver."
+          : "The old-route time per case (" +
+              candidatePlan.baselineSeconds +
+              " seconds) is not one the solver can run: it takes a whole number from 1 to 86400 seconds, " +
+              "on a pool the week uses.",
       );
     }
   }
@@ -167,7 +208,7 @@ export function evaluateRoutedRun(input: {
   const rows: RoutedRunRow[] = [];
   let verdict: RoutedRunOutput["verdict"] = "undetermined";
   let verdictReason =
-    "No verdict: " + (reasons.length > 0 ? reasons[0] : "the routed week cannot be compared.");
+    "No verdict: " + (reasons.length > 0 ? reasons.join(" ") : "the routed week cannot be compared.");
   if (comparison && candidateResult && candidatePlan.spec) {
     const money = (result: RoutedResult["ledger"]) =>
       result.contributionKnown ? formatMoney(result.contributionCents, currency) : "unknown";
@@ -205,9 +246,17 @@ export function evaluateRoutedRun(input: {
     );
     const here = comparison.sweep.find((row) => row.exceptions === candidatePlan.spec!.cases.exception);
     const side = here?.verdict ?? "unknown";
-    verdict =
-      side === "ahead" ? "right" : side === "behind" ? "left" : side === "tie" ? "tie" : "undetermined";
-    verdictReason = comparison.reversal;
+    // A verdict is a claim that the two sides answer one question. With any reason
+    // against that, the table still shows both columns but no delta and no winner,
+    // exactly as the serial `dominance()` does.
+    if (comparable) {
+      verdict =
+        side === "ahead" ? "right" : side === "behind" ? "left" : side === "tie" ? "tie" : "undetermined";
+      verdictReason = comparison.reversal;
+    } else {
+      for (const row of rows) row.delta = null;
+      verdictReason = "No verdict: " + reasons.join(" ");
+    }
   }
 
   return {
@@ -226,7 +275,7 @@ export function evaluateRoutedRun(input: {
     },
     eligibility: {
       comparable,
-      reasons,
+      reasons: [...reasons],
       baseline_kind: baselineRouted ? "routed" : "serial",
       candidate_kind: "routed",
     },

@@ -33,6 +33,7 @@ def make_db(tmp_path: Path) -> tuple[Database, str, str, str]:
         metric="weekly_contribution_delta",
         engine_version="serial-week/1",
         output={"verdict": "ready"},
+        legacy_unchecked=True,
     )
     return database, blueprint_id, created["branch_id"], run["id"]
 
@@ -584,6 +585,7 @@ def test_the_amend_route_returns_409_for_a_frozen_edit_and_accepts_an_amendment(
             "metric": "throughput",
             "engine_version": "serial-week/1",
             "output": {},
+            "legacy_unchecked": True,
         },
     ).json()
     made = client.post(

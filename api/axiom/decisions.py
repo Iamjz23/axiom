@@ -70,6 +70,9 @@ DECISION_RUN_CONTROLS = (
     "expected_input_fingerprint",
     "expected_policy_version",
     "request_key",
+    # D-02: a legacy client that cannot supply the fingerprint says so, and the
+    # run records `stale_check: unchecked`. Without it the fingerprint is required.
+    "legacy_unchecked",
 )
 
 #: Derived inside the freeze: the canonical snapshots, fingerprint, policy and

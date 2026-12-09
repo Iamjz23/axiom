@@ -1,9 +1,17 @@
 """One authorization envelope for every outward rendering (handbook M1.4, F05).
 
-Export, print, clipboard and provider packets used to be composed from three
-separate reads (sources, observations, blockers) that could each observe a
+Export (Markdown), print and the export drawer's preview used to be composed from
+three separate reads (sources, observations, blockers) that could each observe a
 different moment, and the blocker read only looked at direct links. This module
-answers the whole question in ONE read transaction and returns it in full:
+answers the whole question in ONE read transaction and returns it in full.
+
+Coverage today: the web client consumes this envelope for the `markdown` and
+`print` destinations and for the on-screen export preview (which asks for
+`markdown`). `provider` and `clipboard` are accepted destination names and get a
+correctly bound envelope, but nothing consumes them yet: the provider-packet path
+still reads `store.outward_blockers` directly and is W3c scope, and there is no
+clipboard path. Do not read this module as proof that either of those is covered.
+The envelope holds:
 
 * the source and field-log scopes in force now,
 * the transitive blocker set with the reason path for each blocked fact

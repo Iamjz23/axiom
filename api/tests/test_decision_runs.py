@@ -39,6 +39,7 @@ def test_a_run_records_both_revisions_and_its_output(tmp_path):
         metric="weekly_contribution_delta",
         engine_version="serial-week/1",
         output={"rows": [{"units": 6, "delta": 1200}], "verdict": "ready"},
+        legacy_unchecked=True,
     )
     assert run["id"].startswith("run_")
     assert run["output"]["verdict"] == "ready"
@@ -61,6 +62,7 @@ def test_a_stale_revision_cannot_be_frozen(tmp_path):
             metric="contribution",
             engine_version="serial-week/1",
             output={},
+            legacy_unchecked=True,
         )
     assert error.value.status == 409
     assert "Recompute" in error.value.message
@@ -82,6 +84,7 @@ def test_a_branch_from_another_blueprint_is_refused(tmp_path):
             metric="contribution",
             engine_version="serial-week/1",
             output={},
+            legacy_unchecked=True,
         )
     assert error.value.status == 404
 
@@ -106,6 +109,7 @@ def test_a_frozen_run_keeps_the_inputs_a_later_save_overwrites(tmp_path):
         contract={"metric": "throughput", "owner": "AP lead"},
         evidence_manifest=[{"id": "evidence-1", "review": "supported"}],
         case_set=[20],
+        legacy_unchecked=True,
     )
     assert run["baseline_snapshot"] == {"schema_version": 1, "nodes": [], "edges": []}
     assert run["contract"] == {"metric": "throughput", "owner": "AP lead"}
@@ -139,7 +143,7 @@ def test_the_fingerprint_separates_two_different_inputs(tmp_path):
         engine_version="serial-week/1",
         output={},
     )
-    first = store.create_decision_run(database, blueprint_id, **common)
+    first = store.create_decision_run(database, blueprint_id, **common, legacy_unchecked=True)
     store.save_branch(
         database, child_id, 0, GraphIn(nodes=[
             {
@@ -151,7 +155,8 @@ def test_the_fingerprint_separates_two_different_inputs(tmp_path):
         ], edges=[]),
     )
     second = store.create_decision_run(
-        database, blueprint_id, **{**common, "candidate_rev": 1}
+        database, blueprint_id, **{**common, "candidate_rev": 1},
+        legacy_unchecked=True,
     )
     assert first["input_fingerprint"] != second["input_fingerprint"]
 def test_a_card_move_does_not_change_the_semantic_fingerprint(tmp_path):
@@ -173,10 +178,10 @@ def test_a_card_move_does_not_change_the_semantic_fingerprint(tmp_path):
         engine_version="serial-week/1",
         output={},
     )
-    first = store.create_decision_run(database, blueprint_id, candidate_rev=1, **common)
+    first = store.create_decision_run(database, blueprint_id, candidate_rev=1, **common, legacy_unchecked=True)
     moved = {**step, "position": {"x": 420, "y": 260}}
     store.save_branch(database, child_id, 1, GraphIn(nodes=[moved], edges=[]))
-    second = store.create_decision_run(database, blueprint_id, candidate_rev=2, **common)
+    second = store.create_decision_run(database, blueprint_id, candidate_rev=2, **common, legacy_unchecked=True)
     assert second["input_fingerprint"] == first["input_fingerprint"]
     # The snapshot still records where the card was, so the run is reproducible.
     assert first["candidate_snapshot"]["nodes"][0]["position"] == {"x": 0, "y": 0}
@@ -203,7 +208,7 @@ def test_the_fingerprint_covers_contract_evidence_and_cases(tmp_path):
             case_set=[6, 8, 10],
         )
         payload.update(overrides)
-        return store.create_decision_run(database, blueprint_id, **payload)
+        return store.create_decision_run(database, blueprint_id, **payload, legacy_unchecked=True)
 
     base = freeze()
     assert freeze()["input_fingerprint"] == base["input_fingerprint"]
@@ -231,6 +236,7 @@ def test_the_policy_version_names_the_fingerprint_algorithm():
         metric="weekly_contribution_delta",
         engine_version="serial-week/1",
         output={"verdict": "check_first"},
+        legacy_unchecked=True,
     )
     assert frozen["policy_version"] == store.POLICY_VERSION
 
@@ -353,8 +359,8 @@ def test_an_identical_retry_returns_the_recorded_run(tmp_path, monkeypatch):
         case_set=[6],
         request_key="retry-key-1",
     )
-    first = store.create_decision_run(database, blueprint_id, **arguments)
-    second = store.create_decision_run(database, blueprint_id, **arguments)
+    first = store.create_decision_run(database, blueprint_id, **arguments, legacy_unchecked=True)
+    second = store.create_decision_run(database, blueprint_id, **arguments, legacy_unchecked=True)
     assert second["id"] == first["id"]
     assert len(store.list_decision_runs(database, blueprint_id)["items"]) == 1
     assert second["verification_status"] == "historical_unverified"
@@ -375,12 +381,13 @@ def test_a_retry_with_a_different_contract_is_a_conflict(tmp_path):
         case_set=[6],
         request_key="retry-key-2",
     )
-    store.create_decision_run(database, blueprint_id, **base)
+    store.create_decision_run(database, blueprint_id, **base, legacy_unchecked=True)
     with pytest.raises(ApiProblem) as error:
         store.create_decision_run(
             database,
             blueprint_id,
             **{**base, "case_set": [99]},
+            legacy_unchecked=True,
         )
     assert error.value.status == 409
     assert error.value.code == "idempotency_conflict"
@@ -410,7 +417,7 @@ def test_a_replayed_run_is_verified_and_a_disagreement_is_a_mismatch(tmp_path, m
         engine_version="serial-week/1",
         output=output,
     )
-    verified = store.create_decision_run(database, blueprint_id, **arguments)
+    verified = store.create_decision_run(database, blueprint_id, **arguments, legacy_unchecked=True)
     assert verified["verification_status"] == "verified"
     assert verified["verification"]["output_digest"] == verified["verification"]["replay_digest"]
     assert verified["verification"]["runner"] == "axiom-replay/1"
@@ -422,7 +429,7 @@ def test_a_replayed_run_is_verified_and_a_disagreement_is_a_mismatch(tmp_path, m
         "evaluate",
         lambda **kwargs: {**output, "verdict": "parked"},
     )
-    mismatch = store.create_decision_run(database, blueprint_id, **arguments)
+    mismatch = store.create_decision_run(database, blueprint_id, **arguments, legacy_unchecked=True)
     assert mismatch["verification_status"] == "mismatch"
     assert mismatch["verification"]["output_digest"] != mismatch["verification"]["replay_digest"]
 
@@ -455,6 +462,7 @@ def test_a_saved_run_is_rechecked_from_its_snapshots_after_restart(tmp_path, mon
         metric="throughput",
         engine_version="serial-week/1",
         output=output,
+        legacy_unchecked=True,
     )
     assert run["verification_status"] == "verified"
 
@@ -483,7 +491,7 @@ def test_a_retry_with_a_different_pair_is_a_conflict(tmp_path, monkeypatch):
         case_set=[6],
         request_key="pair-key-1",
     )
-    first = store.create_decision_run(database, blueprint_id, **arguments)
+    first = store.create_decision_run(database, blueprint_id, **arguments, legacy_unchecked=True)
     with pytest.raises(ApiProblem) as error:
         store.create_decision_run(
             database,
@@ -493,6 +501,7 @@ def test_a_retry_with_a_different_pair_is_a_conflict(tmp_path, monkeypatch):
                 "baseline_branch_id": child_id,
                 "candidate_branch_id": baseline_id,
             },
+            legacy_unchecked=True,
         )
     assert error.value.status == 409
     assert error.value.code == "idempotency_conflict"
@@ -514,7 +523,7 @@ def test_a_retry_with_a_different_output_is_a_conflict(tmp_path, monkeypatch):
         case_set=[6],
         request_key="output-key-1",
     )
-    store.create_decision_run(database, blueprint_id, **arguments)
+    store.create_decision_run(database, blueprint_id, **arguments, legacy_unchecked=True)
     with pytest.raises(ApiProblem) as error:
         store.create_decision_run(
             database,
@@ -523,6 +532,7 @@ def test_a_retry_with_a_different_output_is_a_conflict(tmp_path, monkeypatch):
                 **arguments,
                 "output": {"rows": [{"label": "Served units", "left": "0", "right": "6", "delta": 6}]},
             },
+            legacy_unchecked=True,
         )
     assert error.value.status == 409
     assert error.value.code == "idempotency_conflict"
@@ -557,6 +567,7 @@ def test_the_freeze_does_not_hold_the_write_lock_across_the_replay(tmp_path, mon
         metric="throughput",
         engine_version="serial-week/1",
         output={"rows": []},
+        legacy_unchecked=True,
     )
     assert run["verification_status"] == "verified"
     assert store.get_branch(database, other_branch)["rev"] == 1
@@ -580,7 +591,7 @@ def test_a_retry_after_a_later_save_returns_the_recorded_run(tmp_path, monkeypat
         case_set=[6],
         request_key="retry-after-save-1",
     )
-    first = store.create_decision_run(database, blueprint_id, **arguments)
+    first = store.create_decision_run(database, blueprint_id, **arguments, legacy_unchecked=True)
     store.save_branch(
         database,
         baseline_id,
@@ -597,7 +608,7 @@ def test_a_retry_after_a_later_save_returns_the_recorded_run(tmp_path, monkeypat
             edges=[],
         ),
     )
-    retried = store.create_decision_run(database, blueprint_id, **arguments)
+    retried = store.create_decision_run(database, blueprint_id, **arguments, legacy_unchecked=True)
     assert retried["id"] == first["id"]
     assert len(store.list_decision_runs(database, blueprint_id)["items"]) == 1
 
@@ -630,3 +641,134 @@ def test_a_source_version_changes_the_evidence_fingerprint(tmp_path):
         **common,
     )
     assert version_one["input_fingerprint"] != version_two["input_fingerprint"]
+
+
+# --- D-02 (R1-5): the stale check is required unless a legacy client says otherwise ---
+
+
+def _freeze_arguments(baseline_id: str, child_id: str) -> dict:
+    return dict(
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        output={"rows": [], "currency": "CAD", "requested_units": 0},
+    )
+
+
+def test_a_freeze_without_the_fingerprint_is_refused_by_name(tmp_path):
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    with pytest.raises(ApiProblem) as error:
+        store.create_decision_run(
+            database, blueprint_id, **_freeze_arguments(baseline_id, child_id)
+        )
+    assert (error.value.status, error.value.code) == (422, "fingerprint_required")
+    assert error.value.details == {"field": "expected_input_fingerprint"}
+    # Nothing was written for the refused request.
+    assert store.list_decision_runs(database, blueprint_id)["items"] == []
+
+
+def test_a_legacy_client_records_that_its_stale_check_was_skipped(tmp_path):
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    run = store.create_decision_run(
+        database,
+        blueprint_id,
+        **_freeze_arguments(baseline_id, child_id),
+        legacy_unchecked=True,
+    )
+    assert run["verification"]["stale_check"] == "unchecked"
+
+
+def test_a_fingerprinted_freeze_records_a_checked_stale_test(tmp_path):
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    arguments = _freeze_arguments(baseline_id, child_id)
+    preview_keys = (
+        "baseline_branch_id baseline_rev candidate_branch_id candidate_rev metric engine_version"
+    ).split()
+    preview = store.preview_decision_run(
+        database, blueprint_id, **{key: arguments[key] for key in preview_keys}
+    )
+    run = store.create_decision_run(
+        database,
+        blueprint_id,
+        **arguments,
+        expected_input_fingerprint=preview["input_fingerprint"],
+    )
+    assert run["verification"]["stale_check"] == "checked"
+    # A wrong fingerprint is still the 409 it always was, with or without the flag.
+    with pytest.raises(ApiProblem) as stale:
+        store.create_decision_run(
+            database,
+            blueprint_id,
+            **arguments,
+            expected_input_fingerprint="0" * 64,
+            legacy_unchecked=True,
+        )
+    assert (stale.value.status, stale.value.code) == (409, "stale_comparison")
+
+
+def test_the_freeze_route_requires_the_fingerprint_unless_it_declares_a_legacy_client(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from axiom.config import Settings
+    from axiom.main import create_app
+
+    client = TestClient(create_app(Settings.for_test(tmp_path)))
+    created = client.post(
+        "/api/blueprints",
+        json={"title": "Route", "mode": "business", "graph": {"nodes": [], "edges": []}},
+    ).json()
+    blueprint_id, baseline = created["blueprint"]["id"], created["branch_id"]
+    assert (
+        client.post(
+            f"/api/branches/{baseline}/fork",
+            json={"child_id": "br_route", "name": "Fork", "base_rev": 0},
+        ).status_code
+        == 201
+    )
+    body = {
+        "baseline_branch_id": baseline,
+        "baseline_rev": 0,
+        "candidate_branch_id": "br_route",
+        "candidate_rev": 0,
+        "metric": "throughput",
+        "engine_version": "serial-week/1",
+        "output": {"rows": [], "currency": "CAD", "requested_units": 0},
+    }
+    url = f"/api/blueprints/{blueprint_id}/decision-runs"
+    refused = client.post(url, json=body)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "fingerprint_required"
+    assert client.get(url).json()["items"] == []
+
+    preview = client.post(
+        f"{url}/preview",
+        json={key: body[key] for key in body if key != "output"},
+    ).json()
+    checked = client.post(url, json={**body, "expected_input_fingerprint": preview["input_fingerprint"]})
+    assert checked.status_code == 201, checked.text
+    assert checked.json()["verification"]["stale_check"] == "checked"
+
+    legacy = client.post(url, json={**body, "legacy_unchecked": True, "request_key": "legacy-key-1"})
+    assert legacy.status_code == 201, legacy.text
+    assert legacy.json()["verification"]["stale_check"] == "unchecked"
+    # A recheck keeps the recorded fact.
+    rechecked = client.post(f"/api/decision-runs/{legacy.json()['id']}/replay").json()
+    assert rechecked["verification"]["stale_check"] == "unchecked"
+
+
+def test_a_blank_contract_term_is_read_the_way_the_screen_reads_it(tmp_path):
+    """R1-17: both sides strip the same characters (`api/tests/fixtures/term_normalization.json`)."""
+    import json
+
+    table = json.loads(
+        (Path(__file__).parent / "fixtures" / "term_normalization.json").read_text(encoding="utf-8")
+    )
+    for entry in table["cases"]:
+        assert store._text_term(entry["input"]) == entry["expected"], repr(entry["input"])
+    # Python's own strip() would have called these blank or trimmed them differently.
+    assert "\x1c".strip() == "" and store._text_term("\x1c") is None
+    assert store._text_term("﻿") is None
+    assert store._text_term("​") == "​"

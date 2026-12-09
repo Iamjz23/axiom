@@ -1,0 +1,19 @@
+{
+  "note": "One definition of a blank free-text contract term, read by web/tests/unit/compare.test.ts and api/tests/test_decision_runs.py (R1-17). The web code strips TERM_WHITESPACE (compare.ts) and the API strips store.TERM_WHITESPACE; both must give these results.",
+  "cases": [
+    { "input": "  x  ", "expected": "x" },
+    { "input": "a b", "expected": "a b" },
+    { "input": "\u00a0x\u00a0", "expected": "x" },
+    { "input": "\u001cx\u001f", "expected": "x" },
+    { "input": "\u0085x", "expected": "x" },
+    { "input": "\ufeffx", "expected": "x" },
+    { "input": "\u2028x\u2029", "expected": "x" },
+    { "input": "\u3000x\u2003", "expected": "x" },
+    { "input": "\u200bx", "expected": "\u200bx" },
+    { "input": "\u200b", "expected": "\u200b" },
+    { "input": "\u180ex", "expected": "\u180ex" },
+    { "input": "   ", "expected": null },
+    { "input": "\u00a0\u001c\u3000\ufeff", "expected": null },
+    { "input": "", "expected": null }
+  ]
+}

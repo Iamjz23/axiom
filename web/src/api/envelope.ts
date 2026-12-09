@@ -68,11 +68,21 @@ export class PrintRefused extends Error {
   }
 }
 
+/**
+ * How long the release check may take before the print is treated as unverified.
+ * Without a bound a hung connection left the sheet waiting forever, and a sheet
+ * that is not released must not be printable (R1-4).
+ */
+export const PRINT_RELEASE_TIMEOUT_MS = 10_000;
+
 /** The last check before the printer: unexpired, and still the same generation. */
 export async function releasePrintArtifact(
   blueprintId: string,
   artifact: { envelopeId: string; generationId: string },
+  options: { timeoutMs?: number } = {},
 ): Promise<void> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), options.timeoutMs ?? PRINT_RELEASE_TIMEOUT_MS);
   let response: Response;
   try {
     response = await fetch(`/api/blueprints/${encodeURIComponent(blueprintId)}/print-artifacts/release`, {
@@ -81,10 +91,18 @@ export async function releasePrintArtifact(
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ envelope_id: artifact.envelopeId, generation_id: artifact.generationId }),
+      signal: controller.signal,
     });
   } catch {
-    throw new PrintRefused("print_unverified", "The print could not be checked, so it did not go out.");
+    clearTimeout(timer);
+    throw new PrintRefused(
+      "print_unverified",
+      controller.signal.aborted
+        ? "The print check did not answer in time, so it did not go out."
+        : "The print could not be checked, so it did not go out.",
+    );
   }
+  clearTimeout(timer);
   if (response.ok) return;
   let code = "print_unverified";
   let message = "The print could not be checked, so it did not go out.";

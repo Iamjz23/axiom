@@ -177,6 +177,7 @@ def test_the_freeze_route_goes_through_the_named_module(tmp_path):
             "metric": "weekly_contribution_delta",
             "engine_version": "serial-week/1",
             "output": {"verdict": "check_first"},
+            "legacy_unchecked": True,
         },
     )
     assert response.status_code == 201, response.text

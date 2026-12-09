@@ -65,8 +65,16 @@ export function evaluateRun(request: ReplayRequest): ReplayResult {
 }
 
 function evaluateRoutedReplay(request: ReplayRequest): RoutedRunOutput {
-  const baseline = fromGraphPayload(request.baseline);
-  const candidate = fromGraphPayload(request.candidate);
+  let baseline: ReturnType<typeof fromGraphPayload>;
+  let candidate: ReturnType<typeof fromGraphPayload>;
+  try {
+    baseline = fromGraphPayload(request.baseline);
+    candidate = fromGraphPayload(request.candidate);
+  } catch {
+    // A stored snapshot that is not a graph is a fact about the input; retrying
+    // cannot change it (D-11: 422, never 503).
+    throw new ReplayRequestError("a stored snapshot is not a readable graph");
+  }
   if (!hasDecisionCard(candidate.nodes)) {
     throw new ReplayRequestError(
       "routed-week/1 replays a board with a split; the candidate has none",

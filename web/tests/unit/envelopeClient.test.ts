@@ -41,6 +41,37 @@ describe("the print release gate", () => {
   });
 });
 
+describe("R1-4: a release that never answers is unverified", () => {
+  it("aborts the request and names print_unverified when the timeout passes", async () => {
+    let signalSeen: AbortSignal | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init: RequestInit) => {
+        signalSeen = init.signal ?? undefined;
+        // A connection that hangs until it is aborted.
+        return new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        });
+      }),
+    );
+    const outcome = releasePrintArtifact(
+      "bp_1",
+      { envelopeId: "env_1", generationId: "gen_1" },
+      { timeoutMs: 20 },
+    );
+    await expect(outcome).rejects.toMatchObject({ name: "PrintRefused", code: "print_unverified" });
+    await expect(outcome).rejects.toThrow(/in time/);
+    expect(signalSeen?.aborted).toBe(true);
+  });
+
+  it("does not abort a release that answers in time", async () => {
+    vi.stubGlobal("fetch", reply(200, { released: true }));
+    await expect(
+      releasePrintArtifact("bp_1", { envelopeId: "env_1", generationId: "gen_1" }, { timeoutMs: 1000 }),
+    ).resolves.toBeUndefined();
+  });
+});
+
 describe("the envelope read", () => {
   it("returns no envelope when the read fails or is incomplete", async () => {
     vi.stubGlobal("fetch", reply(500, { code: "internal", message: "locked" }));

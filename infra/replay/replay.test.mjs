@@ -149,3 +149,30 @@ test("an unknown engine, or a routed replay of a plain board, is a request probl
     2,
   );
 });
+
+// --- R1-2: a step above the engine's range is a recorded result, not a crash -------
+
+test("a step above one day is an undetermined output with a named reason, exit 0", () => {
+  const board = routed();
+  board.nodes.find((entry) => entry.id === "exc").data.activeSeconds = 1_000_000;
+  const request = { baseline: empty(), candidate: board, engine_version: "routed-week/1" };
+  const direct = evaluateRun(request);
+  assert.equal(direct.verdict, "undetermined");
+  assert.equal(direct.comparable, false);
+  assert.match(direct.reasons.join(" "), /86400/);
+  assert.equal(direct.ledgers.candidate, null);
+  // Through the CLI: exit 0 with the same answer. Exit 1 would be a 503 retry for
+  // an input no retry can fix.
+  const viaCli = runCli(request);
+  assert.equal(viaCli.status, 0);
+  assert.deepEqual(JSON.parse(viaCli.stdout), direct);
+});
+
+test("an unreadable snapshot is a request problem (exit 2), never a crash (exit 1)", () => {
+  const request = {
+    baseline: { nodes: null, edges: [] },
+    candidate: routed(),
+    engine_version: "routed-week/1",
+  };
+  assert.equal(runCli(request).status, 2);
+});

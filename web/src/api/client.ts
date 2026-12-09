@@ -537,13 +537,6 @@ export const api = {
   readImportReceipt: (blueprintId: string, importId: string) =>
     request<ImportReceiptDetail>(`/api/blueprints/${blueprintId}/imports/${importId}`),
 
-  /** Which dependent facts a private or unknown parent blocks from leaving. */
-  readOutwardBlockers: (blueprintId: string) =>
-    request<{
-      blocked: string[];
-      reasons: Record<string, string[]>;
-    }>(`/api/blueprints/${blueprintId}/outward-blockers`),
-
   readSequences: (blueprintId: string, importId?: string) =>
     request<ObservedSequences>(
       `/api/blueprints/${blueprintId}/imports/sequences` +
@@ -598,7 +591,7 @@ export const api = {
       evidence_manifest?: Array<Record<string, unknown>>;
       case_set?: number[];
       /** The fingerprint the screen displayed (M1.3). */
-      expected_input_fingerprint?: string;
+      expected_input_fingerprint: string;
       /** The policy the preview ran under; a different one is a 409 `policy_mismatch`. */
       expected_policy_version?: string;
       /** An identical retry returns the recorded run. */

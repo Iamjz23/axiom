@@ -7,6 +7,8 @@ import {
   startLoop,
   stopLoop,
   resumeLoop,
+  dominatesMetrics,
+  totalMinutes,
   type LoopRequest,
 } from "../../src/domain/loop";
 import { previewMechanism } from "../../src/domain/mechanisms";
@@ -306,5 +308,42 @@ describe("the failure-seeking loop", () => {
     });
     expect(state.duplicates).toBe(1);
     expect(state.proposals).toHaveLength(1);
+  });
+});
+
+describe("R1-6: an unknown load is unknown, not zero and not worst", () => {
+  it("totals every pool, and is null when any pool's load is unknown", () => {
+    // 10_000 ticks per second: 600_000 ticks is one minute.
+    expect(totalMinutes([{ usedTicks: "600000" }, { usedTicks: 1_200_000 }])).toBe(3);
+    expect(totalMinutes([])).toBe(0);
+    expect(totalMinutes([{ usedTicks: "600000" }, { usedTicks: null }])).toBeNull();
+    expect(totalMinutes([{ usedTicks: undefined }, { usedTicks: "600000" }])).toBeNull();
+    expect(totalMinutes([{ usedTicks: "not a number" }])).toBeNull();
+    // A known zero is a value.
+    expect(totalMinutes([{ usedTicks: 0 }])).toBe(0);
+  });
+
+  it("never lets an unknown time dominate or be dominated", () => {
+    const known = { units: 10, minutes: 5 };
+    const unknown = { units: 10, minutes: null };
+    expect(dominatesMetrics(known, { units: 10, minutes: 6 })).toBe(true);
+    expect(dominatesMetrics(known, unknown)).toBe(false);
+    expect(dominatesMetrics(unknown, known)).toBe(false);
+    expect(dominatesMetrics(unknown, unknown)).toBe(false);
+    expect(dominatesMetrics({ units: null, minutes: 1 }, known)).toBe(false);
+    expect(dominatesMetrics(known, { units: null, minutes: 9 })).toBe(false);
+  });
+
+  it("keeps a candidate with an unknown pool load, rather than retiring it as dominated", () => {
+    const base = request({ requestedUnits: 10 });
+    const preview = previewMechanism(base.nodes, base.edges, "prefill_inputs")!;
+    const decided = {
+      ...preview,
+      previewId: "manual-known",
+      patches: preview.patches.filter((patch) => patch.field !== "gates"),
+    };
+    const state = runLoop({ ...base, candidates: [{ kind: "preview", preview: decided }] });
+    expect(state.proposals[0].status).toBe("accepted");
+    expect(state.proposals[0].metrics?.minutes).not.toBeNull();
   });
 });

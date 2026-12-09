@@ -248,7 +248,11 @@ class DecisionRunIn(StrictModel):
     case_set: list[int] | None = None
     # M1.3: the fingerprint the displayed screen actually showed, and a retry
     # key. A caller can never label its own output "verified"; only a replay can.
+    # D-02: required in practice. Omitting it is a 422 `fingerprint_required`
+    # unless the caller declares `legacy_unchecked`, which records that the stale
+    # check was skipped (`verification.stale_check == "unchecked"`).
     expected_input_fingerprint: str | None = Field(default=None, min_length=64, max_length=64)
+    legacy_unchecked: bool = False
     # D-09: the policy the preview ran under. A different one is a 409
     # `policy_mismatch`, here and again where the run is committed.
     expected_policy_version: str | None = Field(default=None, min_length=1, max_length=64)
@@ -306,6 +310,7 @@ def create_decision_run(blueprint_id: str, payload: DecisionRunIn, request: Requ
         expected_input_fingerprint=payload.expected_input_fingerprint,
         expected_policy_version=payload.expected_policy_version,
         request_key=payload.request_key,
+        legacy_unchecked=payload.legacy_unchecked,
     )
 
 

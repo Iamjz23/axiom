@@ -256,6 +256,7 @@ def test_a_released_version_one_database_migrates_and_keeps_its_rows(tmp_path):
         metric="weekly_contribution_delta",
         engine_version="serial-week/1",
         output={"verdict": "check_first"},
+        legacy_unchecked=True,
     )
     # Schema 5: a run written after the upgrade carries both canonical
     # snapshots and a fingerprint, not just the two revision numbers.

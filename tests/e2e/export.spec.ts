@@ -70,7 +70,10 @@ test("the interview card and the pilot proposal both render offline", async ({ p
   expect(
     apiRequests.every((url) => /sources|logs|outward-envelope|print-artifacts|blueprints|branches/.test(url)),
   ).toBe(true);
-  expect(apiRequests.filter((url) => url.includes("outward-envelope"))).toHaveLength(1);
+  // One print envelope. The drawer's preview reads its own `markdown` envelope (R1-3)
+  // when the drawer opens and when the saved revision moves, so only the print
+  // destination is counted here.
+  expect(apiRequests.filter((url) => /outward-envelope.*destination=print/.test(url))).toHaveLength(1);
   expect(apiRequests.filter((url) => url.includes("outward-blockers"))).toHaveLength(0);
 
   await page.getByRole("button", { name: "Close" }).click();

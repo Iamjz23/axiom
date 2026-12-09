@@ -148,3 +148,84 @@ def test_a_committed_stage_without_a_link_is_not_replayed(tmp_path):
     with pytest.raises(ApiProblem) as error:
         commit(database, blueprint_id, staging_id, "0" * 64)
     assert error.value.code == "already_committed"
+
+
+# --- R1-9: a staged file that is not UTF-8 is a 422, not a 500 ------------------
+
+CP1252 = "case,qty,price,activity\nA1,1,10.00,café review\n".encode("cp1252")
+
+
+def staged_cp1252(tmp_path: Path):
+    database = Database(tmp_path / "cp1252.db")
+    database.initialize()
+    created = store.create_blueprint(
+        database, title="Windows file", mode="business", graph=GraphIn(nodes=[], edges=[])
+    )
+    blueprint_id = created["blueprint"]["id"]
+    row = store.stage_import(database, blueprint_id, source=io.BytesIO(CP1252))
+    return database, blueprint_id, row["id"]
+
+
+def test_a_non_utf8_stage_previews_as_a_named_422(tmp_path):
+    database, blueprint_id, staging_id = staged_cp1252(tmp_path)
+    with pytest.raises(ApiProblem) as error:
+        store.preview_staged(database, staging_id, MAPPING, blueprint_id)
+    assert (error.value.status, error.value.code) == (422, "invalid_import")
+    assert "UTF-8" in error.value.message and "cp1252" in error.value.message
+    # The file is still staged and unclaimed: the person can cancel it or stage again.
+    record = store.get_staged_import(database, staging_id)
+    assert record["state"] == "staged"
+
+
+def test_a_non_utf8_commit_is_a_422_and_leaves_no_claim(tmp_path):
+    database, blueprint_id, staging_id = staged_cp1252(tmp_path)
+    with pytest.raises(ApiProblem) as error:
+        commit(database, blueprint_id, staging_id, "0" * 64)
+    assert (error.value.status, error.value.code) == (422, "invalid_import")
+    with database.connection() as connection:
+        row = connection.execute(
+            "SELECT claim, state FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()
+    assert row["claim"] is None, "a refused commit must not leave a claimed stage"
+    assert row["state"] in ("staged", "previewed")
+    # The same answer on a second attempt (not a stuck commit_in_progress).
+    with pytest.raises(ApiProblem) as again:
+        commit(database, blueprint_id, staging_id, "0" * 64)
+    assert again.value.code == "invalid_import"
+    # And the stage can still be cancelled.
+    assert store.cancel_staged_import(database, staging_id)["state"] == "cancelled"
+
+
+def test_a_non_utf8_stage_is_a_422_over_http(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from axiom.config import Settings
+    from axiom.main import create_app
+
+    client = TestClient(create_app(Settings.for_test(tmp_path)))
+    created = client.post(
+        "/api/blueprints",
+        json={"title": "HTTP", "mode": "business", "graph": {"schema_version": 1, "nodes": [], "edges": []}},
+    ).json()
+    blueprint_id = created["blueprint"]["id"]
+    staged_row = client.post(
+        f"/api/blueprints/{blueprint_id}/imports/stage", content=CP1252,
+        headers={"content-type": "text/csv"},
+    )
+    assert staged_row.status_code in (200, 201), staged_row.text
+    staging_id = staged_row.json()["id"]
+    mapping = {
+        "case_key": "case", "currency": "CAD", "quantity": "qty",
+        "unit_price": "price", "activity": "activity",
+    }
+    preview = client.post(
+        f"/api/blueprints/{blueprint_id}/imports/staged/{staging_id}/preview",
+        json={"mapping": mapping},
+    )
+    assert preview.status_code == 422, preview.text
+    assert preview.json()["code"] == "invalid_import"
+    commit_response = client.post(
+        f"/api/blueprints/{blueprint_id}/imports/staged/{staging_id}/commit",
+        json={"mapping": mapping, "preview_fingerprint": "0" * 64},
+    )
+    assert commit_response.status_code == 422, commit_response.text

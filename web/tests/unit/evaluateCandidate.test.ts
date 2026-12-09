@@ -463,3 +463,44 @@ describe("F04 oracle: named pool and mandatory condition, one change at a time",
     expect(text).toContain("at least 60 min");
   });
 });
+
+describe("R1-11: money is compared exactly", () => {
+  // 3 units at 2^53 - 1 cents each is above 2^53, where a Number cannot tell two
+  // contributions one cent apart. The candidate here saves exactly one cent of
+  // fixed weekly cost.
+  const priced = (fixedWeeklyCents: number) =>
+    seedNodes.map((node) => {
+      if (node.id === "demand") {
+        return { ...node, data: { ...node.data, requestedUnits: 3, unitPriceCents: 9_007_199_254_740_991 } };
+      }
+      if (node.data.family === "economics") {
+        return { ...node, data: { ...node.data, fixedWeeklyCents } };
+      }
+      return node;
+    });
+
+  it("sees a one-cent improvement above 2^53 instead of a tie", () => {
+    const baseline = side("Baseline", priced(1), 3);
+    const candidate = side("Candidate", priced(0), 3);
+    // The premise: the two contributions really are one cent apart as exact
+    // integers, and equal once squeezed through a double.
+    const left = BigInt(baseline.contributionCents as string);
+    const right = BigInt(candidate.contributionCents as string);
+    expect(right - left).toBe(1n);
+    expect(left).toBeGreaterThan(2n ** 53n);
+    expect(Number(left)).toBe(Number(right));
+
+    const verdict = evaluate({ baseline, candidate, cases: [3] });
+    expect(verdict.rows[0].delta).toBe(1);
+    expect(verdict.verdict).not.toBe("parked");
+    expect(verdict.reasons.join(" ")).not.toContain("No upside");
+  });
+
+  it("sees a one-cent loss above 2^53 instead of a tie", () => {
+    const baseline = side("Baseline", priced(0), 3);
+    const candidate = side("Candidate", priced(1), 3);
+    const verdict = evaluate({ baseline, candidate, cases: [3] });
+    expect(verdict.rows[0].delta).toBe(-1);
+    expect(verdict.verdict).toBe("parked");
+  });
+});

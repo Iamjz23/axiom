@@ -72,6 +72,9 @@ def run_body(baseline_id: str, child_id: str, **overrides) -> dict:
         "engine_version": "serial-week/1",
         "output": {"rows": [], "currency": "CAD", "requested_units": 6},
         "case_set": [6],
+        # These tests are about the engine, the runner and the policy, not the stale
+        # check; the fingerprint's own tests are in test_decision_runs.py (D-02).
+        "legacy_unchecked": True,
     }
     body.update(overrides)
     return body
@@ -115,7 +118,7 @@ def test_an_unsupported_engine_unit_or_policy_is_a_422_naming_the_field(
 def test_the_preview_applies_the_same_engine_allowlist(tmp_path):
     client, blueprint_id, baseline_id, child_id = make_client(tmp_path)
     body = run_body(baseline_id, child_id, engine_version="serial-week/2")
-    for key in ("output",):
+    for key in ("output", "legacy_unchecked"):
         body.pop(key)
     response = client.post(f"/api/blueprints/{blueprint_id}/decision-runs/preview", json=body)
     assert response.status_code == 422
@@ -331,6 +334,7 @@ def test_an_earlier_policy_keeps_its_own_algorithm_and_old_runs_stay_verifiable(
         engine_version="serial-week/1",
         output={},
         request_key="old-policy-run",
+        legacy_unchecked=True,
     )
     # Rewrite the row as a run frozen before the change: /2 policy, /2 digest.
     with database.connection() as connection:

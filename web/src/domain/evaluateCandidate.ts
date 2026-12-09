@@ -152,7 +152,37 @@ function metricLabel(metric: CandidateMetric): string {
   return "operator minutes (lower is better)";
 }
 
-function deltaOf(metric: CandidateMetric, baseline: number | null, candidate: number | null) {
+/**
+ * Contribution cents are decimal strings that can exceed 2^53, where `Number()`
+ * rounds: two amounts one cent apart read as equal and the candidate "ties" its
+ * baseline (R1-11). The difference is taken as BigInt, as `sweep.ts` does, and
+ * only that difference (small whenever the sign matters) becomes a number.
+ */
+function exactContributionDelta(
+  baseline: CompareSide,
+  candidate: CompareSide,
+): number | null | undefined {
+  const left = baseline.contributionCents;
+  const right = candidate.contributionCents;
+  if (left === null || right === null) return null;
+  try {
+    return Number(BigInt(right) - BigInt(left));
+  } catch {
+    // Not an integer string: leave it to the inexact path rather than invent one.
+    return undefined;
+  }
+}
+
+function deltaOf(
+  metric: CandidateMetric,
+  baseline: number | null,
+  candidate: number | null,
+  sides?: { baseline: CompareSide; candidate: CompareSide },
+) {
+  if (metric === "weekly_contribution_delta" && sides) {
+    const exact = exactContributionDelta(sides.baseline, sides.candidate);
+    if (exact !== undefined) return exact;
+  }
   if (baseline === null || candidate === null) return null;
   // Only the minutes metric is reversed: less is better. Money and throughput
   // both read as "the candidate's value minus the baseline's".
@@ -280,7 +310,12 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
     if (contract.metric !== "review_minutes_released") {
       const a = metricValue(left, contract.metric, contract.pool);
       const b = metricValue(right, contract.metric, contract.pool);
-      return { units, baseline: a, candidate: b, delta: deltaOf(contract.metric, a, b) };
+      return {
+        units,
+        baseline: a,
+        candidate: b,
+        delta: deltaOf(contract.metric, a, b, { baseline: left, candidate: right }),
+      };
     }
     // Review minutes are compared for a *common number of completions*: at the
     // larger route's own output, doing less work per case would look like using

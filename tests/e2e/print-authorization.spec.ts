@@ -164,3 +164,155 @@ test("a prepared print is refused at the printer when expired or from an older g
   await expect.poll(() => messages.join(" ")).toContain("print_generation_mismatch");
   expect(await printed()).toBe(1);
 });
+
+/**
+ * R1-13 / R1-3: the three-link chain, end to end. A shareable source feeds a
+ * field, the field feeds a calculation, and the calculation feeds the claim card
+ * on the board (source -> field -> calculation -> claim). The first print carries
+ * the claim. After the ROOT source is withdrawn, no link was edited, yet the next
+ * print and the export preview carry neither the claim nor its numbers. Every call
+ * goes through the real envelope and release endpoints: nothing is stubbed.
+ *
+ * Written, not yet run (the gate owns the API port while it is running).
+ */
+test("a claim three links below a withdrawn source never prints or previews", async ({ page }) => {
+  await page.addInitScript(() => {
+    (window as unknown as { __printed: number }).__printed = 0;
+    window.print = () => {
+      (window as unknown as { __printed: number }).__printed += 1;
+    };
+  });
+  await openSeed(page);
+  const printed = () =>
+    page.evaluate(() => (window as unknown as { __printed: number }).__printed);
+  const state = await (await page.request.get("/api/state")).json();
+  const blueprintId = state.blueprint.id as string;
+
+  const source = await page.request.post(`/api/blueprints/${blueprintId}/sources`, {
+    data: { title: "Chain root", text: "A shareable root note.", share_scope: "shareable" },
+  });
+  expect(source.ok()).toBeTruthy();
+  const rootId = ((await source.json()) as { id: string }).id;
+  const link = (child: [string, string], parent: [string, string]) =>
+    page.request.post(`/api/blueprints/${blueprintId}/claim-dependencies`, {
+      data: {
+        child_kind: child[0],
+        child_id: child[1],
+        parent_kind: parent[0],
+        parent_id: parent[1],
+        permission: "shareable",
+      },
+    });
+  // The claim card on the seed board is `proof-evidence` ("Proof approval").
+  for (const response of [
+    await link(["field", "release"], ["source", rootId]),
+    await link(["calculation", "mid"], ["field", "release"]),
+    await link(["field", "proof-evidence"], ["calculation", "mid"]),
+  ]) {
+    expect(response.ok()).toBeTruthy();
+  }
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+
+  // Before the withdrawal: the claim prints, through the real release endpoint.
+  const released = page.waitForResponse(
+    (response) =>
+      response.url().includes("/print-artifacts/release") && response.request().method() === "POST",
+  );
+  await page.locator("#print-card").click();
+  expect((await released).status()).toBe(200);
+  await expect.poll(printed).toBe(1);
+  await expect(page.locator("#print-sheet")).toContainText("Proof approval");
+  await expect(page.locator("body")).toHaveAttribute("data-print-ready", "true");
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+
+  // Withdraw ONLY the root. No dependency row changes.
+  const revoked = await page.request.patch(`/api/sources/${rootId}/share`, {
+    data: { share_scope: "private" },
+  });
+  expect(revoked.ok()).toBeTruthy();
+
+  const releasedAgain = page.waitForResponse(
+    (response) =>
+      response.url().includes("/print-artifacts/release") && response.request().method() === "POST",
+  );
+  await page.locator("#print-card").click();
+  expect((await releasedAgain).status()).toBe(200);
+  await expect.poll(printed).toBe(2);
+  const sheet = page.locator("#print-sheet");
+  await expect(sheet).not.toContainText("Proof approval");
+  await expect(sheet).not.toContainText("CAD 72");
+  await expect(sheet).toContainText("withheld");
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+
+  // The drawer's preview is built from the same envelope: no claim, no number.
+  await page.locator("#open-export").click();
+  const preview = page.locator("#export-preview");
+  await expect(preview).not.toHaveAttribute("data-held", "true");
+  await expect(preview).not.toContainText("Proof approval");
+  await expect(preview).not.toContainText("CAD 72");
+});
+
+/**
+ * R1-3: until the drawer's envelope arrives the preview is held (no document
+ * text); a failed read keeps it held and names nothing.
+ */
+test("the export preview is held until the sharing state is read", async ({ page }) => {
+  await openSeed(page);
+  let release: (() => void) | null = null;
+  await page.route("**/api/blueprints/*/outward-envelope*destination=markdown*", async (route) => {
+    await new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await route.continue();
+  });
+  await page.locator("#open-export").click();
+  const preview = page.locator("#export-preview");
+  await expect(preview).toHaveAttribute("data-held", "true");
+  await expect(preview).not.toContainText("CAD 72");
+  await expect(preview).not.toContainText("Proof approval");
+  await expect.poll(() => release !== null).toBe(true);
+  (release as unknown as () => void)();
+  await expect(preview).not.toHaveAttribute("data-held", "true");
+  await expect(preview).toContainText("CAD 72");
+
+  // A failed read: still held, still no text.
+  await page.unroute("**/api/blueprints/*/outward-envelope*destination=markdown*");
+  await page.route("**/api/blueprints/*/outward-envelope*destination=markdown*", (route) =>
+    route.fulfill({ status: 500, contentType: "application/json", body: '{"code":"unavailable"}' }),
+  );
+  await page.getByRole("dialog", { name: "Export" }).getByRole("button", { name: "Close" }).click();
+  await page.locator("#open-export").click();
+  await expect(preview).toHaveAttribute("data-held", "true");
+  await expect(preview).toContainText("Preview withheld");
+  await expect(preview).not.toContainText("CAD 72");
+});
+
+/**
+ * R1-4: a release that never answers is `print_unverified` after the bound, the
+ * sheet is never marked ready, and nothing reaches the printer.
+ */
+test("a print release that never answers does not go out", async ({ page }) => {
+  const messages: string[] = [];
+  page.on("dialog", async (dialog) => {
+    messages.push(dialog.message());
+    await dialog.accept();
+  });
+  await page.addInitScript(() => {
+    (window as unknown as { __printed: number }).__printed = 0;
+    window.print = () => {
+      (window as unknown as { __printed: number }).__printed += 1;
+    };
+  });
+  await openSeed(page);
+  await page.route("**/print-artifacts/release", () => {
+    // Never answered: the client's own bound must end the wait.
+  });
+  await page.locator("#print-card").click();
+  await expect(page.locator("body")).not.toHaveAttribute("data-print-ready", "true");
+  await expect.poll(() => messages.join(" "), { timeout: 20_000 }).toContain("print_unverified");
+  expect(
+    await page.evaluate(() => (window as unknown as { __printed: number }).__printed),
+  ).toBe(0);
+  await expect(page.locator("body")).not.toHaveAttribute("data-print-ready", "true");
+});

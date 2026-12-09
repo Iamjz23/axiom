@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Board } from "../canvas/Board";
 import { edgeLabel } from "../domain/connections";
-import { buildDocument, comparisonFacts, factsFrom, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
+import { heldDocument, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
 import { fetchOutwardEnvelope, PrintRefused, releasePrintArtifact } from "../api/envelope";
 import {
   checkPrepared,
@@ -22,7 +22,6 @@ import { summariseRouted } from "../domain/routedSummary";
 import { simulateRouted } from "../engine/routed.mjs";
 import { RoutedStatus } from "../panels/RoutedStatus";
 import { FAMILIES, capacityInputs, makeItem, masteryOf } from "../domain/mastery";
-import { permissionsFor } from "../domain/permittedFacts";
 import { predictionChoices, predictionVerdict } from "../domain/predict";
 import { capacityKey, decisionDriver, projectGraph, type Projection } from "../domain/project";
 import { resolveVariableCost } from "../domain/variableCost";
@@ -242,9 +241,12 @@ export function BlueprintScreen() {
   const [importOpen, setImportOpen] = useState(false);
   const [trialOpen, setTrialOpen] = useState(false);
   const [protocolOpen, setProtocolOpen] = useState(false);
-  // Handbook 4/5: dependent facts a private or unknown parent blocks. Read from
-  // the server, because the record lives in claim_dependencies, not the graph.
-  const [blockedFacts, setBlockedFacts] = useState<string[]>([]);
+  // R1-3: the export drawer's preview is rendered from the same authorization
+  // envelope the download and the print are composed from, never from the
+  // client's own copy of the sharing state (which cannot see the dependency graph).
+  // `null` is the held state: not yet read, or the read failed.
+  const [previewEnvelope, setPreviewEnvelope] = useState<OutwardEnvelope | null>(null);
+  const [previewFailed, setPreviewFailed] = useState(false);
   const [docKind, setDocKind] = useState<DocumentKind>("interview");
   const [printBusy, setPrintBusy] = useState(false);
   /** The envelope-checked artifact the next print will render (M1.4). */
@@ -313,10 +315,38 @@ export function BlueprintScreen() {
     };
   }, [exportOpen, rootBranchId, branchId, rev]);
 
-  // The dependency graph is read at print time, not on hydrate: the export and
-  // print path must render with no network (handbook 9, "both render offline"),
-  // and the handbook asks for the permission recheck at send and print time.
-
+  // The preview's authorization. Read when the drawer opens and again whenever the
+  // saved revision or the sharing state (sources, observations) moves while it is
+  // open, and when the envelope it holds expires. The `markdown` destination is
+  // read-only on the server (only a print envelope is remembered for release), so a
+  // preview never prepares a print.
+  const [previewTick, setPreviewTick] = useState(0);
+  useEffect(() => {
+    if (!exportOpen || !blueprintId || !branchId) {
+      setPreviewEnvelope(null);
+      setPreviewFailed(false);
+      return;
+    }
+    let live = true;
+    let expiry: number | undefined;
+    // Held until the new answer arrives: the last envelope belongs to the last state.
+    setPreviewEnvelope(null);
+    setPreviewFailed(false);
+    fetchOutwardEnvelope(blueprintId, branchId, "markdown")
+      .then((envelope) => {
+        if (!live) return;
+        setPreviewEnvelope(envelope);
+        const wait = Date.parse(envelope.expires_at) - Date.now();
+        expiry = window.setTimeout(() => setPreviewTick((tick) => tick + 1), Math.max(wait, 1000));
+      })
+      .catch(() => {
+        if (live) setPreviewFailed(true);
+      });
+    return () => {
+      live = false;
+      if (expiry !== undefined) window.clearTimeout(expiry);
+    };
+  }, [exportOpen, blueprintId, branchId, rev, sources, logs, privateLogCount, previewTick]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -482,46 +512,36 @@ export function BlueprintScreen() {
     "All amounts synthetic; contribution before unmodeled overhead.",
   ];
   const pilotOffer = economicsNode?.data.pilotOffer ?? null;
-  const evidenceCutoff = sources.reduce(
-    (latest, source) => (source.captured_at > latest ? source.captured_at : latest),
-    "",
-  );
   const selected = nodes.find((node) => node.id === selectedId) ?? null;
   const masked = predictOpen && prediction === null;
-  const documentComparison = useMemo(
-    () =>
-      comparisonFacts({
-        baseline: comparedBaseline.side,
-        unavailable: comparedBaseline.unavailable,
-        candidate: { name: branchName, nodes, edges, requestedUnits },
-      }),
-    [comparedBaseline, branchName, nodes, edges, requestedUnits],
-  );
-  const documentFacts = factsFrom({
-    title,
-    route,
-    requestedUnits,
-    nodes,
-    projection,
-    routed: routedSummary,
-    comparison: documentComparison,
-    feeCents: pilotOffer?.feeCents ?? null,
-    // One permission decision, taken before either document is built. It reads
-    // both the branch's own sharing state and the server's dependency graph.
-    permissions: permissionsFor(nodes, {
-      sources,
-      logs,
-      privateLogs: privateLogCount,
-      blocked: blockedFacts,
-    }),
-    revision: rev,
-    draft: saveState !== "saved",
-    selection: documentSelection ?? localSelection(nodes),
-    branch: branchName,
-    timeBasis: demand?.data.period?.trim() || "one week",
-    evidenceCutoff: evidenceCutoff ? evidenceCutoff.slice(0, 10) : "no source yet",
-  });
-  const documentView = buildDocument(docKind, documentFacts);
+  // The drawer's preview is composed by the same function the download and the
+  // print use, from the returned envelope and nothing else. It is held (no title,
+  // no claim, no number) until an envelope for THIS revision has arrived, when the
+  // read failed, and when the envelope has expired or belongs to another revision.
+  const documentView: DocumentView = (() => {
+    if (!exportOpen || !previewEnvelope) return heldDocument(docKind, previewFailed);
+    const composition = composeOutward({
+      envelope: previewEnvelope,
+      kind: docKind,
+      destination: "markdown",
+      now: Date.now(),
+      board: {
+        title,
+        route,
+        requestedUnits,
+        nodes,
+        edges,
+        revision: rev,
+        saved: saveState === "saved",
+        branchName,
+        blueprintId,
+        branchId,
+        selection: documentSelection,
+        baseline: comparedBaseline,
+      },
+    });
+    return composition.ok ? composition.artifact.view : heldDocument(docKind, previewFailed);
+  })();
 
   const addStep = () => {
     const id = addProcess();
@@ -561,13 +581,11 @@ export function BlueprintScreen() {
       ]);
     } catch {
       // A failure to read the sharing state must not open the document; withhold.
-      setBlockedFacts(["sharing state unavailable"]);
       window.alert(
         "The sharing state could not be read, so nothing left the app. Check the connection, then try again.",
       );
       return null;
     }
-    setBlockedFacts(envelope.blocked);
     const latest = useBlueprint.getState();
     const composition = composeOutward({
       envelope,
@@ -607,18 +625,37 @@ export function BlueprintScreen() {
    * prepared artifact the print stylesheet shows a neutral page, and a prepared
    * one is withdrawn the moment it expires.
    */
+  /**
+   * `printEpoch` changes whenever a prepared sheet is withdrawn; `printReleased`
+   * names the one artifact the server has released. The sheet is shown to the
+   * printer (`data-print-ready`) only for an artifact that is both released and
+   * still current, so nothing that was not confirmed can be printed (R1-4).
+   */
+  const printEpoch = useRef(0);
+  const printReleased = useRef<string | null>(null);
+  const withdrawPrint = () => {
+    printEpoch.current += 1;
+    printReleased.current = null;
+    delete document.body.dataset.printReady;
+    setPrintArtifact(null);
+  };
+
   const printWithCurrentPermissions = async () => {
     setPrintBusy(true);
     try {
       const artifact = await prepareOutward("print");
       if (!artifact) return;
+      withdrawPrint();
+      const epoch = printEpoch.current;
+      // Mounted but not yet ready: the print stylesheet keeps showing the neutral
+      // page until the server has released this artifact.
       setPrintArtifact(artifact);
-      document.body.dataset.printReady = "true";
       // Two frames: one commits the artifact, the next guarantees it painted.
       await new Promise((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))),
       );
       try {
+        // Bounded: a release that never answers is `print_unverified`.
         await releasePrintArtifact(artifact.blueprintId, artifact);
         const stale = checkPrepared(artifact, {
           blueprintId: useBlueprint.getState().blueprintId,
@@ -627,9 +664,12 @@ export function BlueprintScreen() {
           now: Date.now(),
         });
         if (stale) throw new PrintRefused(`print_${stale.code}`, stale.message);
+        if (printEpoch.current !== epoch) {
+          // Withdrawn while the check was in flight (expiry, or a keyboard print).
+          throw new PrintRefused("print_unverified", "The prepared print was withdrawn, so it did not go out.");
+        }
       } catch (problem) {
-        delete document.body.dataset.printReady;
-        setPrintArtifact(null);
+        if (printEpoch.current === epoch) withdrawPrint();
         window.alert(
           problem instanceof PrintRefused
             ? `${problem.message} (${problem.code})`
@@ -637,6 +677,8 @@ export function BlueprintScreen() {
         );
         return;
       }
+      printReleased.current = artifact.envelopeId;
+      document.body.dataset.printReady = "true";
       window.print();
     } finally {
       setPrintBusy(false);
@@ -644,22 +686,24 @@ export function BlueprintScreen() {
   };
 
   // A prepared sheet is a statement about one moment. Withdraw it when it expires,
-  // and again synchronously in `beforeprint`, so a later keyboard print shows the
-  // neutral page instead of a stale one. Nothing here waits on the network.
+  // and again synchronously in `beforeprint` when it is expired or was never
+  // released, so a later keyboard print shows the neutral page instead of a stale
+  // or unconfirmed one. Nothing here waits on the network.
   useEffect(() => {
     if (!printArtifact) return undefined;
-    const withdraw = () => {
-      delete document.body.dataset.printReady;
-      setPrintArtifact(null);
-    };
     const remaining = printArtifact.expiresAt - Date.now();
     if (remaining <= 0) {
-      withdraw();
+      withdrawPrint();
       return undefined;
     }
-    const timer = window.setTimeout(withdraw, remaining);
+    const timer = window.setTimeout(withdrawPrint, remaining);
     const guard = () => {
-      if (Date.now() >= printArtifact.expiresAt) withdraw();
+      if (
+        printReleased.current !== printArtifact.envelopeId ||
+        Date.now() >= printArtifact.expiresAt
+      ) {
+        withdrawPrint();
+      }
     };
     window.addEventListener("beforeprint", guard);
     return () => {
@@ -671,6 +715,8 @@ export function BlueprintScreen() {
   useEffect(() => {
     const cleanup = () => {
       delete document.body.dataset.printReady;
+      // One release covers one print: a later keyboard print is not confirmed.
+      printReleased.current = null;
     };
     window.addEventListener("afterprint", cleanup);
     return () => window.removeEventListener("afterprint", cleanup);

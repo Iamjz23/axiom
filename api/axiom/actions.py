@@ -24,7 +24,7 @@ from . import fixtures, prompts, retrieval, store
 from .config import Settings
 from .errors import ApiProblem
 from .grounding import bind_quote
-from .llm import FixtureProvider, provider_for, unpack_response
+from .llm import FixtureProvider, ProviderCallError, provider_for, unpack_response
 from .schemas import StrictModel
 
 router = APIRouter(prefix="/api")
@@ -930,6 +930,15 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
                 "The provider output did not satisfy the contract; a labeled local template is shown. "
                 f"({type(error).__name__}: {detail[:240]})"
             )
+            # A response the gateway answered but the contract refused (truncated,
+            # empty, an error body) may still have been billed, and it carries
+            # that call's own usage. Settle at what it reports (R1-10); with no
+            # report the full reservation is held, which is the conservative side.
+            failed_usage = error.usage if isinstance(error, ProviderCallError) else None
+            reported_failure = _reported_microusd(failed_usage)
+            if reported_failure is not None and not isinstance(provider, FixtureProvider):
+                call_usage = failed_usage
+                charged = reported_failure
         # Validate the fallback AFTER the charge is known, so a refusal settles
         # the reservation it actually owes before the caller is told no draft
         # could be made from this branch.
