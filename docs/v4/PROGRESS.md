@@ -51,7 +51,14 @@ quarantined amount keeps a `trace_only` observation whose amount stays out of
 the economics. Schema 15. Evidence:
 [`2026-12-09_M2-EVIDENCE.md`](2026-12-09_M2-EVIDENCE.md).
 
-Open: M2 DATA-2/DATA-3, M1.5's per-stage diagnostics, F09 with M7.
+**M2 DATA-2 is delivered** (`5d506de`): a stage keeps a durable receipt link and
+answers a retry after its bytes are deleted; a compare-and-swap claim keeps cancel
+and commit from both winning and resumes after a crash; temporary bytes are
+swept on start; whole-file clearance requires every header column; the upload
+cap applies while receiving. A shareable projection of reviewed columns remains
+open.
+
+Open: M2 DATA-3, M1.5's per-stage diagnostics, F09 with M7.
 
 ## 7 December round — against the 6 December handbook
 

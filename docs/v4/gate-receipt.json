@@ -1,6 +1,6 @@
 {
   "receipt_version": 2,
-  "generated_at": "2026-12-09T08:02:47.297Z",
+  "generated_at": "2026-12-09T08:12:24.864Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "reasons": [],
@@ -16,14 +16,14 @@
       "web/package.json": "4.0.0",
       "api/pyproject.toml": "4.0.0"
     },
-    "schema": 15,
+    "schema": 16,
     "engine": "serial-week/1",
     "consistent": true,
     "reasons": []
   },
   "code": {
     "branch": "v3",
-    "commit": "1223c9a473ff7d811d0640c937d54fe7048d623d",
+    "commit": "5d506de55b80660d8da003074f73247cfc920ce3",
     "dirty": false,
     "changed_files": 0,
     "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
@@ -53,9 +53,9 @@
     "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
   },
   "inputs": {
-    "digest_sha256": "98f2aeace267929a36ab8f0e6de711b42258c3c332d84baf46cfae351b0bd201",
+    "digest_sha256": "81dbc0ccb84882ea9500cfe9ea1d198543aa20832d7bfdbdd23d85a9ad525e37",
     "missing": [],
-    "file_count": 235,
+    "file_count": 237,
     "scope": [
       "web/src",
       "web/tests",
@@ -80,7 +80,7 @@
   },
   "tests": {
     "engine": 18,
-    "python": 193,
+    "python": 201,
     "python_subtests": 21,
     "web_unit": 251,
     "browser_journeys": 102,
@@ -101,30 +101,30 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 16.7,
-      "p95_ms": 18
+      "p50_ms": 16.6,
+      "p95_ms": 17.8
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 10.5,
-        "p95_ms": 14.3,
-        "max_ms": 16.8
+        "p50_ms": 10.1,
+        "p95_ms": 13.1,
+        "max_ms": 15.3
       },
       "first_painted_frame": {
-        "p50_ms": 13.4,
-        "p95_ms": 17.4,
-        "max_ms": 22.1,
+        "p50_ms": 13.7,
+        "p95_ms": 18.7,
+        "max_ms": 22.2,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 5.4,
-        "p95_ms": 6.7,
-        "max_ms": 7
+        "p50_ms": 5.3,
+        "p95_ms": 6.9,
+        "max_ms": 7.4
       },
-      "worst_frame_gap_ms": 23.6
+      "worst_frame_gap_ms": 25.3
     }
   },
   "omissions": [
