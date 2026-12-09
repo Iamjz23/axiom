@@ -143,8 +143,17 @@ erase, a newer source version marks the figure stale, and the recorder cannot
 verify their own figure. Evidence:
 [`2026-12-09_M6-EVIDENCE.md`](2026-12-09_M6-EVIDENCE.md).
 
+**M6.3 is delivered** (`16609e6`): outcome patterns are indexed by mechanism,
+sector, cohort, unit, scale, constraint, proof level and outcome (failed,
+inconclusive, favourable); only a reviewed abstraction can seed a hypothesis in
+another notebook, and what travels is the pattern and its local applicability
+questions — never amounts, names, identities, ids or a savings claim. A
+non-transferable case is findable and explains why it does not travel. Evidence:
+[`2026-12-09_M6-EVIDENCE.md`](2026-12-09_M6-EVIDENCE.md).
+
 Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
-diagnostics; F09 with M7; four remaining operator presets; M6.3.
+diagnostics; F09 with M7; four remaining operator presets; M7.1 (buildable) and
+the human studies of M7.2/M7.3.
 
 ## 7 December round — against the 6 December handbook
 
