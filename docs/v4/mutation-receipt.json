@@ -1,0 +1,256 @@
+{
+  "generated_at": "2026-12-09T07:50:46.509Z",
+  "commit": "188a128c965742cbc76ebc01e2225cd7ad55ee6f",
+  "caught": 27,
+  "real": 27,
+  "controls": [
+    {
+      "id": "CONTROL-no-op",
+      "status": "NOT CAUGHT"
+    },
+    {
+      "id": "CONTROL-no-op-receipt",
+      "status": "NOT CAUGHT"
+    },
+    {
+      "id": "CONTROL-no-op-web",
+      "status": "NOT CAUGHT"
+    }
+  ],
+  "cases": [
+    {
+      "id": "CONTROL-no-op",
+      "why": "a mutation that changes nothing must NOT be reported as caught",
+      "status": "NOT CAUGHT",
+      "detail": "the target still passes with the fix undone"
+    },
+    {
+      "id": "CONTROL-no-op-receipt",
+      "why": "the receipt suite must pass in the prepared copy before a receipt mutation means anything",
+      "status": "NOT CAUGHT",
+      "detail": "the target still passes with the fix undone"
+    },
+    {
+      "id": "CONTROL-no-op-web",
+      "why": "the web suite must pass in the prepared copy through the node_modules junction",
+      "status": "NOT CAUGHT",
+      "detail": "the target still passes with the fix undone"
+    },
+    {
+      "id": "R48-digest-canonical",
+      "why": "the digest must not fold raw bytes (that made it machine-dependent)",
+      "status": "caught",
+      "detail": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.1849ms)",
+      "clean": "26 passed",
+      "restored": "26 passed"
+    },
+    {
+      "id": "R49-live-trial-controls",
+      "why": "shrinking the constant must fail the test that names the five controls",
+      "status": "caught",
+      "detail": "E           AssertionError: assert ['exception_h...k', 'stopper'] == ['approver', ...k', 'stopper']",
+      "clean": "6 passed",
+      "restored": "6 passed"
+    },
+    {
+      "id": "R49-route-import",
+      "why": "a route that bypasses the named module must fail",
+      "status": "caught",
+      "detail": "api\\tests\\test_named_modules.py:177: AssertionError",
+      "clean": "6 passed",
+      "restored": "6 passed"
+    },
+    {
+      "id": "R49-policy-version",
+      "why": "the fingerprint algorithm and its version must move together",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 'axiom-run-policy/1' == 'axiom-run-policy/2'",
+      "clean": "20 passed",
+      "restored": "20 passed"
+    },
+    {
+      "id": "R46-fingerprint-inputs",
+      "why": "the fingerprint must cover the contract, evidence and case set",
+      "status": "caught",
+      "detail": "E       AssertionError: assert '007513de3c91237e30567cee44761da16a5e7081b7d31519e78c48e6478426c1' != '007513de3c91237e30567cee44761da16a5e7081b7d31519e78c48e6478426c1'",
+      "clean": "20 passed",
+      "restored": "20 passed"
+    },
+    {
+      "id": "R18-delivery-window",
+      "why": "a recorded 'fail' must not be softened to unknown when a number is missing",
+      "status": "caught",
+      "detail": "Tests  1 failed | 17 passed (18)",
+      "clean": "18 passed",
+      "restored": "18 passed"
+    },
+    {
+      "id": "R27-utilisation-tie",
+      "why": "an exact utilisation tie must not fall back to draw order",
+      "status": "caught",
+      "detail": "Tests  1 failed | 18 passed (19)",
+      "clean": "19 passed",
+      "restored": "19 passed"
+    },
+    {
+      "id": "R56-citation-packet-keys",
+      "why": "a citation of a sent source must survive, read from the packet's real keys",
+      "status": "caught",
+      "detail": "api\\tests\\test_evaluation.py:379: AssertionError",
+      "clean": "12 passed",
+      "restored": "12 passed"
+    },
+    {
+      "id": "R53-measures-in-response",
+      "why": "every action response reports the measures a release decision reads",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 'measures' in {'_measures_removed': {'action': 'deconstruct', 'actionable_questions': 1, 'attempted_citations': 0, 'charge_microusd': 1000, ...}, 'base_rev': 0, 'branch_",
+      "clean": "8 passed",
+      "restored": "8 passed"
+    },
+    {
+      "id": "R53-unsupported-claims",
+      "why": "a citation the packet never sent must not count as surviving",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 0 == 1",
+      "clean": "8 passed",
+      "restored": "8 passed"
+    },
+    {
+      "id": "R52-rework-annotation",
+      "why": "a second pass at the same activity is kept and marked, never dropped",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 2 == 1",
+      "clean": "15 passed",
+      "restored": "15 passed"
+    },
+    {
+      "id": "R51-role-column",
+      "why": "a named actor must reach the event, and an empty cell must stay empty",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 'AC' in [None, None]",
+      "clean": "15 passed",
+      "restored": "15 passed"
+    },
+    {
+      "id": "M1.1-named-pool-integrity",
+      "why": "an absent named pool must be reported as unknown, not replaced by another pool's minutes",
+      "status": "caught",
+      "detail": "Tests  1 failed | 15 passed (16)",
+      "clean": "16 passed",
+      "restored": "16 passed"
+    },
+    {
+      "id": "M1.1-absent-gate",
+      "why": "a mandatory condition that is not recorded must not count as a pass",
+      "status": "caught",
+      "detail": "Tests  1 failed | 15 passed (16)",
+      "clean": "16 passed",
+      "restored": "16 passed"
+    },
+    {
+      "id": "M1.3-retry-after-save",
+      "why": "a retry must be answered before the revision check, even after a later save",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_decision_runs.py::test_a_retry_after_a_later_save_returns_the_recorded_run",
+      "clean": "20 passed",
+      "restored": "20 passed"
+    },
+    {
+      "id": "M1.3-idempotency-output",
+      "why": "a retry key must not return a run whose recorded output differs from the request",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_decision_runs.py::test_a_retry_with_a_different_output_is_a_conflict",
+      "clean": "20 passed",
+      "restored": "20 passed"
+    },
+    {
+      "id": "M1.4-dependency-cycle",
+      "why": "cyclic ancestry must block outward release even when every link is shareable",
+      "status": "caught",
+      "detail": "api\\tests\\test_claim_dependencies.py:425: AssertionError",
+      "clean": "12 passed",
+      "restored": "12 passed"
+    },
+    {
+      "id": "M1.5-condition-key",
+      "why": "the scorer must read the packet's real camelCase field, not a stale key",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 0 == 1",
+      "clean": "6 passed",
+      "restored": "6 passed"
+    },
+    {
+      "id": "M1.5-attempted-not-counted",
+      "why": "a rejected reference must count against the attempt even when delivery is clean",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 0 == 1",
+      "clean": "6 passed",
+      "restored": "6 passed"
+    },
+    {
+      "id": "M1.5-fallback-unvalidated",
+      "why": "a local template must pass the same reference validation as a provider draft",
+      "status": "caught",
+      "detail": "api\\tests\\test_evaluation_repair.py:280: AssertionError",
+      "clean": "6 passed",
+      "restored": "6 passed"
+    },
+    {
+      "id": "M1.4-paste-scope",
+      "why": "a pasted company record must reach the store with the scope the author chose",
+      "status": "caught",
+      "detail": "Tests  1 failed | 4 passed (5)",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "M1.4-chain-traversal",
+      "why": "a blocked parent must block every fact above it, not only its direct child",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_claim_dependencies.py::test_a_private_parent_blocks_the_fact_it_produced",
+      "clean": "12 passed",
+      "restored": "12 passed"
+    },
+    {
+      "id": "M1.3-caller-can-verify",
+      "why": "only a digest match may carry the verified label; the caller cannot claim it",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 'verified' == 'mismatch'",
+      "clean": "20 passed",
+      "restored": "20 passed"
+    },
+    {
+      "id": "M1.3-stale-fingerprint",
+      "why": "a comparison that no longer matches the displayed fingerprint must be refused",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_decision_runs.py::test_a_freeze_rejects_a_fingerprint_the_screen_did_not_show",
+      "clean": "20 passed",
+      "restored": "20 passed"
+    },
+    {
+      "id": "M1.2-id-only-pool",
+      "why": "the sweep must mutate the pool that validation resolved (resourceId ?? node.id)",
+      "status": "caught",
+      "detail": "Tests  1 failed | 19 passed (20)",
+      "clean": "20 passed",
+      "restored": "20 passed"
+    },
+    {
+      "id": "M1.1-unknown-cost",
+      "why": "an explicitly unknown per-unit cost must not become a no-charge projection",
+      "status": "caught",
+      "detail": "Tests  2 failed | 12 passed (14)",
+      "clean": "14 passed",
+      "restored": "14 passed"
+    },
+    {
+      "id": "R43-stamp-canonical",
+      "why": "the fixture check must not depend on line endings",
+      "status": "caught",
+      "detail": "✖ a manifest written with CRLF still matches its stamp (61.5391ms)",
+      "clean": "7 passed",
+      "restored": "7 passed"
+    }
+  ]
+}

@@ -22,7 +22,7 @@ hosted provider must beat are the ones the suite actually produced.
 | fallbacks | 0 |
 | origins | {'fixture': 6} |
 | charge_states | {'settled': 6} |
-| by_action | {'battle-card': {'cases': 1, 'usable': 1, 'fallbacks': 0, 'attempted_citations': 0, 'rejected_citations': 0}, 'challenge': {'cases': 1, 'usable': 0, 'fallbacks': 0, 'attempted_citations': 0, 'rejected_citations': 0}, 'deconstruct': {'cases': 2, 'usable': 2, 'fallbacks': 0, 'attempted_citations': 0, 'rejected_citations': 0}, 'rewire': {'cases': 2, 'usable': 2, 'fallbacks': 0, 'attempted_citations': 0, 'rejected_citations': 0}} |
+| by_action | {'battle-card': {'cases': 1, 'usable': 1, 'fallbacks': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}, 'challenge': {'cases': 1, 'usable': 0, 'fallbacks': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}, 'deconstruct': {'cases': 2, 'usable': 2, 'fallbacks': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}, 'rewire': {'cases': 2, 'usable': 2, 'fallbacks': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}} |
 | charge_microusd_total | 6000 |
 
 Latency is measured on the machine running the suite and printed in the run output rather than here, so this file is byte-identical across runs.
