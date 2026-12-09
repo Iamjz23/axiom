@@ -87,3 +87,26 @@ then the evidence model, then the visual redesign, then mechanisms/AI, then rele
 - W7c (D-18): the mutation harness credits a case when the intended test *name* appears in the output; require the named test to be reported failing. Web mutants need `NO_COLOR=1 FORCE_COLOR=0` in this shell.
 - `formatMoney` converts exact money strings through `Number`; display above 2^53 is inexact.
 - W4a.3: decide where the strip's period comes from (demand card period vs pack).
+
+## Session stop (2026-12-09, usage limit)
+
+- **Committed on `v4-completion`:**
+  - Wave 1: W1a, W1b, W1c and W1d.
+  - The UX domain modules P1–P6.
+  - W2c.
+  - Gate fixes: line-ending-aware mutant anchors and the toolchain probe.
+- **Gate (clean worktree `../axiom-gate` at `c11faf0`):** every stage passed except the
+  browser journeys, where 2 of 118 failed. Both are in `tests/e2e/opportunity.spec.ts`:
+  - Line 80 expected `ready` and got `check_first`, shown as "saved comparison is stale".
+  - Line 166 expected `parked` and got `check_first`.
+  - Probable cause is W2c's stricter `evaluateCandidate` or sweep (it now uses exact
+    `usedTicks`, or treats the candidate as stale). This is not yet diagnosed. Fix it before
+    the Wave 1–2 review loop.
+- **Stopped mid-work, with unreviewed and uncommitted edits in the working tree:**
+  - W6a: presets (mechanisms, presets, operators, designs, authority and mechanismBindings,
+    plus packs).
+  - W3a: PROOF-1. It had barely started.
+  - W2b: authorization envelope.
+  - Review each diff against its brief, or discard it (`git status`), before continuing.
+- **Next:** fix the two opportunity journeys, then gate, mutation sweep and EGM review loop
+  for Waves 1–2. Then W2a, W2b and Waves 3–7.
