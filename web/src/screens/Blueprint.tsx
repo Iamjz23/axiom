@@ -7,9 +7,19 @@ import { FAMILIES, capacityInputs, makeItem, masteryOf } from "../domain/mastery
 import { permissionsFor } from "../domain/permittedFacts";
 import { predictionChoices, predictionVerdict } from "../domain/predict";
 import { capacityKey, decisionDriver, projectGraph, type Projection } from "../domain/project";
+import { resolveVariableCost } from "../domain/variableCost";
 import { firstBreakEven } from "../engine/simulate.mjs";
 import type { SeedKind } from "../domain/seeds";
-import type { BoardEdge, BoardNode, CardData, ContextLabel, GateState, Provenance, Relation } from "../domain/types";
+import type {
+  BoardEdge,
+  BoardNode,
+  CardData,
+  ContextLabel,
+  GateState,
+  Provenance,
+  Relation,
+  VariableBasis,
+} from "../domain/types";
 import { FieldLogDrawer } from "../panels/FieldLogDrawer";
 import { SourcesDrawer } from "../panels/SourcesDrawer";
 import { ComparePanel } from "../panels/ComparePanel";
@@ -1355,6 +1365,7 @@ function Inspector({
   onOpenClaimSource: (focus: { id: string; start: number; end: number }) => void;
 }) {
   const data = node.data;
+  const variableCost = resolveVariableCost(data);
   const unitLabel = unitNoun(
     nodes.find((candidate) => candidate.data.family === "demand")?.data.unitLabel,
   );
@@ -1866,6 +1877,47 @@ function Inspector({
             </select>
           </label>
           {provenanceField("fixedWeeklyCents", "Fixed cost")}
+          <label className="mini-field" htmlFor="field-variable-basis">
+            <span>Per-unit cost</span>
+            <select
+              id="field-variable-basis"
+              value={variableCost.basis}
+              onChange={(event) => {
+                const basis = event.target.value as VariableBasis;
+                // "Known" needs an amount to be meaningful; 0 is a legitimate
+                // starting value because zero is a decision, not a blank.
+                update(node.id, {
+                  variableBasis: basis,
+                  variableCentsPerUnit: basis === "known" ? (variableCost.cents ?? 0) : null,
+                });
+              }}
+            >
+              <option value="excluded">Not modeled</option>
+              <option value="known">Known amount</option>
+              <option value="unknown">Unknown</option>
+              {variableCost.basis === "legacy_unspecified" && (
+                <option value="legacy_unspecified">Legacy record — choose above</option>
+              )}
+            </select>
+          </label>
+          {variableCost.basis === "known" && (
+            <NumberField
+              id="field-variable-cents"
+              label="Per unit"
+              value={variableCost.cents}
+              scale={100}
+              suffix={`${currency} / ${unitLabel}`}
+              step={0.5}
+              onChange={(value) =>
+                update(node.id, { variableCentsPerUnit: value, variableBasis: "known" })
+              }
+            />
+          )}
+          {variableCost.diagnostic && (
+            <p id="variable-cost-note" className="inspector__detail">
+              {variableCost.diagnostic}
+            </p>
+          )}
           <NumberField
             id="field-actual-cash"
             label="Actual cash received"
@@ -1913,9 +1965,9 @@ function Inspector({
                   : "unknown"}
           </p>
           <p className="hint">
-            Contribution = price × served − materials × served − labour minutes × rate − batch
-            setup fee − fixed weekly. The batch setup fee is on the process card; this card owns
-            the fixed weekly cost.
+            Contribution = price × served − materials × served − per-unit cost × served −
+            labour minutes × rate − batch setup fee − fixed weekly. The batch setup fee is on the
+            process card; this card owns the fixed weekly cost and the per-unit charge.
           </p>
         </>
       )}

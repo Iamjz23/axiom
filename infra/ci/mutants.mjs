@@ -39,6 +39,29 @@ export const CASES = [
     test: "node --test infra/ci/packs.test.mjs",
   },
   {
+    // The handbook's complaint: one global control exercised only the pack
+    // suite. This one runs the receipt suite, whose cases need a real Git repo,
+    // so a Git-free copy or a broken interpreter shows up as a control failure.
+    id: "CONTROL-no-op-receipt",
+    why: "the receipt suite must pass in the prepared copy before a receipt mutation means anything",
+    control: true,
+    file: "infra/ci/receipt.mjs",
+    find: "#!/usr/bin/env node",
+    replace: "#!/usr/bin/env node",
+    test: "node --test infra/ci/receipt.test.mjs",
+  },
+  {
+    // And one runs vitest through the junction, so a broken web package link is
+    // an infrastructure failure rather than a caught mutation.
+    id: "CONTROL-no-op-web",
+    why: "the web suite must pass in the prepared copy through the node_modules junction",
+    control: true,
+    file: "web/src/domain/compare.ts",
+    find: "export function compareEligibility",
+    replace: "export function compareEligibility",
+    test: "WEB tests/unit/compare.test.ts",
+  },
+  {
     id: "R48-digest-canonical",
     why: "the digest must not fold raw bytes (that made it machine-dependent)",
     file: "infra/ci/receipt.mjs",
@@ -136,6 +159,15 @@ export const CASES = [
     test: "PY api/tests/test_import_reopen.py",
   },
   {
+    id: "M1.1-unknown-cost",
+    why: "an explicitly unknown per-unit cost must not become a no-charge projection",
+    file: "web/src/domain/project.ts",
+    find: "    variableCentsPerUnit: variableCharge.engineValue,",
+    replace:
+      '    variableCentsPerUnit: typeof economics.data.variableCentsPerUnit === "number" ? economics.data.variableCentsPerUnit : undefined,',
+    test: "WEB tests/unit/variableCost.test.ts",
+  },
+  {
     id: "R43-stamp-canonical",
     why: "the fixture check must not depend on line endings",
     file: "infra/ci/packs.mjs",
@@ -145,6 +177,34 @@ export const CASES = [
   },
 ];
 
+
+/**
+ * The assertion each mutation must break (handbook F11: "require the intended
+ * assertion to change"). A failing count alone is not enough: a load error, a
+ * fixture crash or the wrong test also prints one failing test. A case with no
+ * entry here cannot be credited, and the harness self-test enforces that every
+ * real case has one.
+ */
+export const INTENDED_FAILURE = {
+  "R48-digest-canonical": "the shipped digest is the same for a CRLF tree and an LF tree",
+  "R49-live-trial-controls": "test_live_trial_controls_match_what_the_store_enforces",
+  "R49-route-import": "test_the_freeze_route_goes_through_the_named_module",
+  "R49-policy-version": "test_the_policy_version_names_the_fingerprint_algorithm",
+  "R46-fingerprint-inputs": "test_the_fingerprint_covers_contract_evidence_and_cases",
+  "R18-delivery-window": "never softens a recorded delivery fail",
+  "R27-utilisation-tie": "does not let array order decide an exact utilisation tie",
+  "R56-citation-packet-keys": "test_a_case_with_a_source_produces_a_surviving_claim",
+  "R53-measures-in-response": "test_a_real_action_reports_the_measures",
+  "R53-unsupported-claims": "test_a_claim_the_packet_never_sent_does_not_survive",
+  "R52-rework-annotation": "test_a_second_pass_at_the_same_activity_is_kept_and_marked_rework",
+  "R51-role-column": "test_a_row_names_its_actor_and_an_empty_cell_stays_empty",
+  "M1.1-unknown-cost": "withholds contribution and break-even when the cost is unknown",
+  "R43-stamp-canonical": "a manifest written with CRLF still matches its stamp",
+};
+
+for (const caseSpec of CASES) {
+  if (!caseSpec.control) caseSpec.expect = INTENDED_FAILURE[caseSpec.id];
+}
 
 /**
  * One disposable copy per case, and it is a real Git repository.
@@ -236,6 +296,10 @@ const SETUP_SIGNATURES = [
   /No test files found/i,
   /Unknown option/i,
   /Missing script/i,
+  /SyntaxError/,
+  /ERR_MODULE_NOT_FOUND/,
+  /ERR_UNSUPPORTED_DIR_IMPORT/,
+  /failed to load/i,
 ];
 
 export function looksLikeSetupError(output) {
@@ -293,11 +357,19 @@ export function judgeClean(kind, run) {
  * non-zero exit without a failing test, or any setup signature, is an
  * infrastructure/coverage failure (handbook M0.2, F11).
  */
-export function judgeMutated(kind, run) {
+export function judgeMutated(kind, run, expect = null) {
   if (run.timedOut) return { caught: false, reason: "the mutated target timed out" };
   if (looksLikeSetupError(run.output)) return { caught: false, reason: "setup error, not a failing test" };
   const counts = countsIn(kind, run.output);
-  if (counts.failed > 0) return { caught: true, detail: failingLine(run.output) };
+  if (counts.failed > 0) {
+    if (expect && !run.output.includes(expect)) {
+      return {
+        caught: false,
+        reason: 'a different test failed; the output never names "' + expect + '"',
+      };
+    }
+    return { caught: true, detail: failingLine(run.output) };
+  }
   if ((counts.errors ?? 0) > 0) return { caught: false, reason: "the suite errored before a test failed" };
   if (run.status === 0) return { caught: false, reason: "the target still passes with the fix undone" };
   return { caught: false, reason: "non-zero exit with no failing test (not evidence)" };
@@ -335,6 +407,7 @@ function runCase(caseSpec) {
 
     const clean = execute(command, tree);
     const cleanVerdict = judgeClean(kind, clean);
+    const cleanEvidence = countsIn(kind, clean.output).passed + " passed";
     if (!cleanVerdict.ok) {
       return {
         id: caseSpec.id,
@@ -346,7 +419,7 @@ function runCase(caseSpec) {
 
     writeFileSync(target, original.replace(caseSpec.find, caseSpec.replace), "utf8");
     const mutated = execute(command, tree);
-    const mutatedVerdict = judgeMutated(kind, mutated);
+    const mutatedVerdict = judgeMutated(kind, mutated, caseSpec.expect ?? null);
     if (!mutatedVerdict.caught) {
       return { id: caseSpec.id, why: caseSpec.why, status: "NOT CAUGHT", detail: mutatedVerdict.reason };
     }
@@ -354,10 +427,18 @@ function runCase(caseSpec) {
     writeFileSync(target, original, "utf8");
     const restored = execute(command, tree);
     const restoredVerdict = judgeClean(kind, restored);
+    const restoredEvidence = countsIn(kind, restored.output).passed + " passed";
     if (!restoredVerdict.ok) {
       return { id: caseSpec.id, why: caseSpec.why, status: "RESTORE-FAILED", detail: restoredVerdict.reason };
     }
-    return { id: caseSpec.id, why: caseSpec.why, status: "caught", detail: mutatedVerdict.detail };
+    return {
+      id: caseSpec.id,
+      why: caseSpec.why,
+      status: "caught",
+      detail: mutatedVerdict.detail,
+      clean: cleanEvidence,
+      restored: restoredEvidence,
+    };
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -389,19 +470,31 @@ function main() {
   for (const result of results) {
     console.log(result.status.padEnd(15) + " " + result.id);
     if (result.why) console.log("                " + result.why);
+    if (result.clean) {
+      console.log("                baseline: " + result.clean + " · restored: " + result.restored);
+    }
     if (result.detail) console.log("                " + result.detail.trim().slice(0, 200));
   }
-  const control = results.find((result) => result.id === "CONTROL-no-op");
-  const real = results.filter((result) => result.id !== "CONTROL-no-op");
+  const controls = results.filter((result) => result.id.startsWith("CONTROL-"));
+  const real = results.filter((result) => !result.id.startsWith("CONTROL-"));
   const caught = real.filter((result) => result.status === "caught").length;
   console.log(
     "\n" + caught + "/" + real.length + " mutations caught" +
-      (control
-        ? " (control: " + (control.status === "NOT CAUGHT" ? "correctly not caught" : "WRONGLY caught") + ")"
-        : " (control: not run)"),
+      (controls.length > 0
+        ? " (controls: " +
+          controls
+            .map(
+              (control) =>
+                control.id.replace("CONTROL-no-op", "no-op") +
+                " " +
+                (control.status === "NOT CAUGHT" ? "not caught" : "WRONGLY caught"),
+            )
+            .join(", ") +
+          ")"
+        : " (controls: not run)"),
   );
   const failures = results.filter((result) =>
-    result.id === "CONTROL-no-op" ? result.status !== "NOT CAUGHT" : result.status !== "caught",
+    result.id.startsWith("CONTROL-") ? result.status !== "NOT CAUGHT" : result.status !== "caught",
   );
   process.exit(failures.length === 0 ? 0 : 1);
 }

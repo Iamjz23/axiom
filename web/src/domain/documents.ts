@@ -3,7 +3,8 @@ import { formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from ".
 import { permissionsFor, type FactId, type Permissions } from "./permittedFacts";
 import type { Projection } from "./project";
 import { registerSummary, type RegisterSummary } from "./register";
-import type { BoardNode, PilotOffer } from "./types";
+import type { BoardNode, PilotOffer, VariableBasis } from "./types";
+import { resolveVariableCost } from "./variableCost";
 
 export type DocumentKind = "interview" | "pilot" | "disposition";
 
@@ -55,6 +56,8 @@ export type DocumentFacts = {
   actualCashCents: number | null;
   assumedBenefitCents: number | null;
   measuredResultCents: number | null;
+  /** The per-unit cost intent, so an export cannot omit it silently (M1.1). */
+  variableCost: { basis: VariableBasis; cents: number | null } | null;
   /** The AP exception register, summarized for the disposition memo. */
   register: RegisterSummary | null;
   today: string;
@@ -126,6 +129,7 @@ export function factsFrom(input: {
   const processes = input.nodes.filter((node) => node.data.family === "process");
   const pool = input.nodes.find((node) => node.data.family === "constraint");
   const economics = input.nodes.find((node) => node.data.family === "economics");
+  const variableCost = economics ? resolveVariableCost(economics.data) : null;
   const currency = economics?.data.currency === "USD" ? "USD" : "CAD";
   const permissions =
     input.permissions ??
@@ -143,6 +147,8 @@ export function factsFrom(input: {
   }));
   const assumptions: string[] = [];
   if (typeof demand?.data.unitPriceCents !== "number") assumptions.push("selling price unknown");
+  if (variableCost?.basis === "unknown") assumptions.push("per-unit cost unknown");
+  if (variableCost?.basis === "legacy_unspecified") assumptions.push("per-unit cost never stated");
   for (const node of input.nodes) {
     for (const [field, tag] of Object.entries(node.data.provenance ?? {})) {
       if (tag === "unknown" || tag === "disputed") {
@@ -240,6 +246,7 @@ export function factsFrom(input: {
     actualCashCents: economics?.data.actualCashCents ?? null,
     assumedBenefitCents: economics?.data.assumedBenefitCents ?? null,
     measuredResultCents: economics?.data.measuredResultCents ?? null,
+    variableCost: variableCost ? { basis: variableCost.basis, cents: variableCost.cents } : null,
     register:
       economics?.data.exceptionRegister && economics.data.exceptionRegister.length > 0
         ? registerSummary(economics.data.exceptionRegister, isoToday)
@@ -272,6 +279,10 @@ function gaps(facts: DocumentFacts): string {
     );
   }
   if (facts.unitPrice === "unknown") notes.push("the selling price is unknown");
+  if (facts.variableCost?.basis === "unknown") notes.push("the per-unit cost is unknown");
+  if (facts.variableCost?.basis === "legacy_unspecified") {
+    notes.push("the per-unit cost was never stated on this record, so its money is withheld");
+  }
   if (facts.evidenceSupported === 0) {
     // Counting the cards would still describe the restricted record's shape.
     notes.push(
@@ -513,6 +524,13 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
               "the same restricted record. Only a permission decision that clears that record can " +
               "release them, and only the actual cash is ever money received."
             : `Modeled result: ${contributionText}. ` +
+              (facts.variableCost?.basis === "known"
+                ? `The per-unit charge is ${formatMoney(facts.variableCost.cents, facts.currency)} per served ${facts.unitLabel}; `
+                : facts.variableCost?.basis === "unknown"
+                  ? "The per-unit charge is unknown, so no contribution is claimed; "
+                  : facts.variableCost?.basis === "legacy_unspecified"
+                    ? "This record never stated a per-unit charge, so no contribution is claimed; "
+                    : "") +
               `Assumed benefit: ${formatMoney(facts.assumedBenefitCents, facts.currency)}. ` +
               `Fee: ${pilotFee}. ` +
               `Measured result: ${formatMoney(facts.measuredResultCents, facts.currency)}. ` +

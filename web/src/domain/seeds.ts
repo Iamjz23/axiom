@@ -124,6 +124,7 @@ const accountingNodes: BoardNode[] = [
       currency: "CAD",
       perspective: "firm",
       fixedWeeklyCents: null,
+      variableBasis: "excluded",
     },
   },
   {
@@ -271,6 +272,7 @@ const blankNodes: BoardNode[] = [
       currency: "CAD",
       perspective: "operator",
       fixedWeeklyCents: null,
+      variableBasis: "excluded",
     },
   },
 ];

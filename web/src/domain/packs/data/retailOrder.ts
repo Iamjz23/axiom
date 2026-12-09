@@ -133,6 +133,7 @@ export const retailOrderPack: ScenarioPack = {
           // Supplier charge, carrier fee, refund allowance and acquisition spend,
           // charged once per paid order.
           variableCentsPerUnit: 2900,
+          variableBasis: "known",
         },
       },
       {

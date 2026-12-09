@@ -1,5 +1,5 @@
 import type { GraphPayload } from "../../snapshot";
-import type { CardData } from "../../types";
+import type { CardData, VariableBasis } from "../../types";
 
 /**
  * Compose the one supported graph shape: demand → each step in order →
@@ -54,6 +54,9 @@ export type EconomicsInput = {
   currency: "CAD" | "USD";
   perspective: string;
   fixedWeeklyCents: number | null;
+  variableCentsPerUnit?: number | null;
+  /** Defaults to "known" with an amount and "excluded" without one. */
+  variableBasis?: VariableBasis;
 };
 
 export type EvidenceInput = {
@@ -157,6 +160,10 @@ export function composePackGraph(input: {
       currency: input.economics.currency,
       perspective: input.economics.perspective,
       fixedWeeklyCents: input.economics.fixedWeeklyCents,
+      variableCentsPerUnit: input.economics.variableCentsPerUnit ?? null,
+      variableBasis:
+        input.economics.variableBasis ??
+        (typeof input.economics.variableCentsPerUnit === "number" ? "known" : "excluded"),
     },
   });
   if (input.evidence) {

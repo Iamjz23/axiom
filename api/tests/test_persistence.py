@@ -182,6 +182,49 @@ def test_a_malformed_graph_is_rejected_before_storage(tmp_path: Path) -> None:
     assert response.status_code == 422
 
 
+def test_a_per_unit_cost_round_trips_with_its_intent(tmp_path: Path) -> None:
+    """M1.1: the amount and its basis survive save and reload, and a
+    contradiction is refused before storage."""
+    client = make_client(tmp_path)
+    created = create(client)
+    branch = created["branch_id"]
+
+    known = graph()
+    known["nodes"][3]["data"].update({"variableBasis": "known", "variableCentsPerUnit": 25})
+    response = client.put(f"/api/branches/{branch}", json={"base_rev": 0, "graph": known})
+    assert response.status_code in (200, 201), response.text
+    saved = client.get(f"/api/branches/{branch}").json()["graph"]
+    assert saved["nodes"][3]["data"]["variableBasis"] == "known"
+    assert saved["nodes"][3]["data"]["variableCentsPerUnit"] == 25
+
+    # A known cost without an amount, and an excluded cost with one, are both
+    # contradictions: the record must say exactly one thing.
+    for basis, cents in (("known", None), ("excluded", 25), ("unknown", 25)):
+        contradictory = graph()
+        contradictory["nodes"][3]["data"].update(
+            {"variableBasis": basis, "variableCentsPerUnit": cents}
+        )
+        refused = client.put(
+            f"/api/branches/{branch}", json={"base_rev": 1, "graph": contradictory}
+        )
+        assert refused.status_code == 422, f"{basis}/{cents} was accepted"
+    assert client.get(f"/api/branches/{branch}").json()["rev"] == 1
+
+    # Explicit zero is a known amount, not an absence.
+    zero = graph()
+    zero["nodes"][3]["data"].update({"variableBasis": "known", "variableCentsPerUnit": 0})
+    accepted = client.put(f"/api/branches/{branch}", json={"base_rev": 1, "graph": zero})
+    assert accepted.status_code in (200, 201), accepted.text
+    stored = client.get(f"/api/branches/{branch}").json()["graph"]
+    assert stored["nodes"][3]["data"]["variableCentsPerUnit"] == 0
+
+    # A pre-M1.1 record has no basis and still loads: legacy is readable.
+    legacy = graph()
+    legacy["nodes"][3]["data"].pop("variableBasis", None)
+    accepted = client.put(f"/api/branches/{branch}", json={"base_rev": 2, "graph": legacy})
+    assert accepted.status_code in (200, 201), accepted.text
+
+
 def test_sources_are_immutable_and_quote_anchors_are_exact(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     created = create(client)

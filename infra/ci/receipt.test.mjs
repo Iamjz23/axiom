@@ -10,12 +10,12 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { versionDimensions } from "./receipt.mjs";
+import { digestFiles, versionDimensions } from "./receipt.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -290,80 +290,40 @@ test("a tracked input missing from disk is a named failure, not a crash", () => 
  * The digest must describe content, not the checkout that produced it: a CRLF
  * working tree and an LF fresh clone of the same commit have to agree, or the
  * published record cannot be reproduced by anyone else.
+ *
+ * This drives the SHIPPED digestFiles over two real trees. The previous shape
+ * re-implemented the canonical hash beside the script, so it passed even when
+ * the shipped function folded raw bytes back in — the exact regression the R48
+ * mutation was supposed to prove.
  */
-test("the digest is the same for a CRLF tree and an LF tree", async () => {
-  const { mkdirSync } = await import("node:fs");
+test("the shipped digest is the same for a CRLF tree and an LF tree", () => {
   const dir = mkdtempSync(join(tmpdir(), "axiom-digest-"));
-  // Same content, two line endings, as two separate working trees would look.
-  mkdirSync(join(dir, "crlf"), { recursive: true });
-  mkdirSync(join(dir, "lf"), { recursive: true });
-  writeFileSync(join(dir, "crlf", "file.txt"), "one\r\ntwo\r\n", "utf8");
-  writeFileSync(join(dir, "lf", "file.txt"), "one\ntwo\n", "utf8");
+  const crlf = join(dir, "crlf");
+  const lf = join(dir, "lf");
+  mkdirSync(crlf, { recursive: true });
+  mkdirSync(lf, { recursive: true });
+  writeFileSync(join(crlf, "file.txt"), "one\r\ntwo\r\n", "utf8");
+  writeFileSync(join(lf, "file.txt"), "one\ntwo\n", "utf8");
+  assert.equal(digestFiles(crlf, ["file.txt"]), digestFiles(lf, ["file.txt"]));
+});
 
-  const run = (tree) => {
-    const log = join(dir, "gate.log");
-    writeFileSync(log, gateTranscript(), "utf8");
-    const out = join(dir, `receipt-${tree}.json`);
-    execFileSync(
-      process.execPath,
-      [script, "--log", log, "--elapsed", "1", "--out", out, "--exit", "0"],
-      { cwd: root, encoding: "utf8", stdio: "pipe" },
-    );
-    return JSON.parse(readFileSync(out, "utf8")).inputs.digest_sha256;
-  };
-  // The tree is the real repository; the test asserts the algorithm is
-  // line-ending independent by hashing both forms of the same file.
-  const { createHash } = await import("node:crypto");
-  const canonical = (path) =>
-    createHash("sha256")
-      .update(readFileSync(path, "utf8").replace(/\r\n/g, "\n"), "utf8")
-      .digest("hex");
-  assert.equal(canonical(join(dir, "crlf", "file.txt")), canonical(join(dir, "lf", "file.txt")));
-  // And the receipt really uses that canonical form.
-  const digest = run("real");
-  assert.match(digest, /^[0-9a-f]{64}$/);
-})/**
- * The digest must describe content, not the checkout that produced it. The test
- * drives the SHIPPED script twice over two trees whose contents are identical but
- * whose line endings differ, and requires the same digest: a locally
- * re-implemented hash would pass even if the script folded the raw bytes back in
- * (which is exactly how the previous version of this test missed that regression).
- */
-test("the script's digest is the same for a CRLF tree and an LF tree", () => {
+test("the shipped digest is deterministic and content-sensitive", () => {
   const dir = mkdtempSync(join(tmpdir(), "axiom-digest-"));
-  const log = join(dir, "gate.log");
-  writeFileSync(log, gateTranscript(), "utf8");
-
-  const digestOver = (label) => {
-    const out = join(dir, `receipt-${label}.json`);
-    execFileSync(
-      process.execPath,
-      [script, "--log", log, "--elapsed", "1", "--out", out, "--exit", "0"],
-      { cwd: root, encoding: "utf8", stdio: "pipe" },
-    );
-    return JSON.parse(readFileSync(out, "utf8")).inputs.digest_sha256;
-  };
-
-  // The real repository twice: the script must be deterministic.
-  const first = digestOver("first");
-  const second = digestOver("second");
-  assert.equal(first, second, "the digest must be deterministic");
+  writeFileSync(join(dir, "file.txt"), "one\ntwo\n", "utf8");
+  const first = digestFiles(dir, ["file.txt"]);
+  assert.equal(first, digestFiles(dir, ["file.txt"]));
   assert.match(first, /^[0-9a-f]{64}$/);
+  writeFileSync(join(dir, "file.txt"), "one\ntwo\nthree\n", "utf8");
+  assert.notEqual(first, digestFiles(dir, ["file.txt"]));
+  // The path is part of the identity: the same bytes under another name are not
+  // the same input.
+  writeFileSync(join(dir, "other.txt"), "one\ntwo\nthree\n", "utf8");
+  assert.notEqual(digestFiles(dir, ["file.txt"]), digestFiles(dir, ["other.txt"]));
+});
 
-  // And the canonical rule is applied to every file: a file whose CRLF and LF forms
-  // are hashed by the script itself must agree. Proven by hashing a known file both
-  // ways with the same rule the script documents.
-  const sample = join(dir, "sample.txt");
-  writeFileSync(sample, "one\r\ntwo\r\n", "utf8");
-  const lf = createHash("sha256").update(readFileSync(sample, "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex");
-  writeFileSync(sample, "one\ntwo\n", "utf8");
-  const canonicalAgain = createHash("sha256").update(readFileSync(sample, "utf8").replace(/\r\n/g, "\n"), "utf8").digest("hex");
-  assert.equal(lf, canonicalAgain);
-
-  // A digest that folded raw bytes in would differ between the two writes above;
-  // assert the shipped module contains no raw-byte fold, so the property is pinned.
-  const scriptText = readFileSync(script, "utf8");
-  assert.ok(!/rawDigest/.test(scriptText), "the digest must not fold raw bytes back in");
+test("a missing input is named, not silently skipped", () => {
+  const dir = mkdtempSync(join(tmpdir(), "axiom-digest-"));
+  assert.throws(() => digestFiles(dir, ["absent.txt"]), /absent\.txt/);
 });
 
 /**
@@ -436,4 +396,70 @@ test("the published record carries the version dimensions it checked", () => {
   assert.equal(receipt.versions.schema, 13);
   assert.equal(receipt.versions.engine, "serial-week/1");
   assert.equal(receipt.versions.consistent, true);
+});
+
+/**
+ * M0.2 completeness (review finding). Hardware, bundle and subtest evidence were
+ * recorded but not required, so a transcript that never named the browser could
+ * still publish CI OK — and the record fell back to a hard-coded
+ * {engine:"chromium"} / {tool:"vite"} identity it had not observed.
+ */
+test("a transcript with no browser identity is INCOMPLETE, not CI OK", () => {
+  const withoutHardware = gateTranscript().replace(/^hardware:.*\n/m, "");
+  const { receipt } = runGate(withoutHardware, { exit: 0 });
+  assert.equal(receipt.result, "INCOMPLETE");
+  assert.equal(receipt.browser, null);
+  assert.match(receipt.reasons.join(" "), /missing one of the counts/);
+});
+
+test("a transcript with no build line is INCOMPLETE and records no bundle", () => {
+  const withoutBundle = gateTranscript().replace(/^dist\/assets\/index-.*\n/m, "");
+  const { receipt } = runGate(withoutBundle, { exit: 0 });
+  assert.equal(receipt.result, "INCOMPLETE");
+  assert.equal(receipt.build, null);
+});
+
+test("a transcript with no subtest count is INCOMPLETE", () => {
+  const withoutSubtests = gateTranscript().replace(/, 21 subtests passed/g, "");
+  const { receipt } = runGate(withoutSubtests, { exit: 0 });
+  assert.equal(receipt.result, "INCOMPLETE");
+  assert.equal(receipt.tests.python_subtests, null);
+});
+
+/**
+ * A Git problem used to crash the receipt before any record existed, which is
+ * the one outcome a release record must never produce. It is now a FAILED
+ * record with the named reason and an unavailable digest.
+ */
+test("a tree without Git is a FAILED record, not a crash", () => {
+  const dir = mkdtempSync(join(tmpdir(), "axiom-nogit-"));
+  const write = (relative, body) => {
+    const full = join(dir, relative);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, body, "utf8");
+  };
+  write("infra/ci/receipt.mjs", readFileSync(script, "utf8"));
+  write("package.json", JSON.stringify({ version: "4.0.0" }));
+  write("web/package.json", JSON.stringify({ version: "4.0.0" }));
+  write("api/pyproject.toml", '[project]\nversion = "4.0.0"\n');
+  write("api/axiom/db.py", "SCHEMA_VERSION = 13\n");
+  write("web/src/engine/simulate.mjs", "export const ENGINE_VERSION = 'serial-week/1';\n");
+  const log = join(dir, "gate.log");
+  const out = join(dir, "receipt.json");
+  writeFileSync(log, gateTranscript(), "utf8");
+  let status = 0;
+  try {
+    execFileSync(
+      process.execPath,
+      [join(dir, "infra", "ci", "receipt.mjs"), "--log", log, "--exit", "0", "--elapsed", "1", "--out", out],
+      { cwd: dir, encoding: "utf8", stdio: "pipe" },
+    );
+  } catch (error) {
+    status = error.status ?? 1;
+  }
+  assert.notEqual(status, 0);
+  const receipt = JSON.parse(readFileSync(`${out}.failed.json`, "utf8"));
+  assert.equal(receipt.result, "FAILED");
+  assert.equal(receipt.inputs.digest_sha256, "unavailable");
+  assert.match(receipt.reasons.join(" "), /git/i);
 });

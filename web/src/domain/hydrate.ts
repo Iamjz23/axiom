@@ -153,6 +153,9 @@ export function hydrateDraft(
       title: payload.outcome?.trim() || economics.data.title,
       fixedWeeklyCents: null,
       variableCentsPerUnit: null,
+      // The previous workflow's charge does not carry over, and this record
+      // knows that: "unknown" is a decision, unlike a legacy null.
+      variableBasis: "unknown",
       gates: [],
     };
     if (keptFixed !== null && keptFixed !== undefined) {

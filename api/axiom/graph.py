@@ -257,6 +257,23 @@ class EconomicsCard(CommonCard):
     # A supplier charge, carrier fee, refund allowance or acquisition spend is
     # charged per served unit rather than as labour seconds.
     variableCentsPerUnit: int | None = Field(default=None, ge=0, le=10**12)
+    # Handbook M1.1: the amount alone cannot say whether an absent charge is
+    # excluded, unknown, or was never stated. A new client always writes the
+    # basis; a pre-M1.1 record has none and is read as a legacy record.
+    variableBasis: Literal["excluded", "known", "unknown", "legacy_unspecified"] | None = None
+
+    @model_validator(mode="after")
+    def variable_cost_states_one_intent(self) -> "EconomicsCard":
+        if self.variableBasis == "known" and self.variableCentsPerUnit is None:
+            raise ValueError("a known per-unit cost needs an amount")
+        if (
+            self.variableBasis in {"excluded", "unknown", "legacy_unspecified"}
+            and self.variableCentsPerUnit is not None
+        ):
+            raise ValueError(
+                f"{self.variableBasis} means no per-unit amount is in force; remove the amount"
+            )
+        return self
     actualCashCents: int | None = Field(default=None, ge=0, le=10**12)
     assumedBenefitCents: int | None = Field(default=None, ge=0, le=10**12)
     measuredResultCents: int | None = Field(default=None, ge=0, le=10**12)

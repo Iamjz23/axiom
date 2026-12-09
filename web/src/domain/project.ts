@@ -1,6 +1,7 @@
 import { compileSerialPath, simulate } from "../engine/simulate.mjs";
 import type { Scenario } from "../engine/simulate.mjs";
 import type { BoardEdge, BoardNode, CardData, GateState } from "./types";
+import { resolveVariableCost } from "./variableCost";
 
 export type Diagnostic = {
   severity: "error" | "note";
@@ -241,17 +242,25 @@ export function projectGraph(
   }
 
   const currency = economics.data.currency === "USD" ? "USD" : "CAD";
+  // Cost intent, not just a number (M1.1): excluded passes no charge, unknown
+  // withholds money, a legacy record is withheld and named rather than guessed.
+  const variableCharge = resolveVariableCost(economics.data);
+  if (variableCharge.diagnostic) {
+    diagnostics.push({
+      severity: "note",
+      code:
+        variableCharge.basis === "legacy_unspecified"
+          ? "variable_cost_legacy"
+          : "variable_cost_inconsistent",
+      message: variableCharge.diagnostic,
+    });
+  }
   const scenario: Scenario = {
     currency,
     requestedUnits,
     unitPriceCents: numberOrNull(demand.data.unitPriceCents),
     fixedWeeklyCents: numberOrNull(economics.data.fixedWeeklyCents),
-    // Absent means "not modeled" (no charge), not "unknown": only a number the
-    // operator typed becomes a charge, so every pack without one is unchanged.
-    variableCentsPerUnit:
-      typeof economics.data.variableCentsPerUnit === "number"
-        ? economics.data.variableCentsPerUnit
-        : undefined,
+    variableCentsPerUnit: variableCharge.engineValue,
     resources,
     gates,
     steps,

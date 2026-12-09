@@ -72,6 +72,9 @@ export const seedNodes: BoardNode[] = [
       currency: "CAD",
       perspective: "shop",
       fixedWeeklyCents: 0,
+      // The reference case models labour and materials only, and says so: an
+      // absent per-unit charge here is a decision, not an unanswered question.
+      variableBasis: "excluded",
     },
   },
   {

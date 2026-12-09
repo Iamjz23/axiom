@@ -12,6 +12,12 @@ export type Relation =
   | "context";
 export type ContextLabel = "money" | "information" | "material" | "decision";
 export type Provenance = "observed" | "assumed" | "unknown" | "disputed";
+/**
+ * Why a per-unit cost is present, absent or withheld (handbook M1.1). A number
+ * alone cannot distinguish "no charge applies" from "nobody knows it"; a record
+ * with no basis at all is a legacy record whose intent was never stated.
+ */
+export type VariableBasis = "excluded" | "known" | "unknown" | "legacy_unspecified";
 export type FieldMeta = { unit?: string; claimId?: string };
 
 export type Gate = {
@@ -151,6 +157,8 @@ export interface CardData extends Record<string, unknown> {
   lossCondition?: string;
   /** Per-unit variable cost: supplier, carrier, refund allowance, acquisition. */
   variableCentsPerUnit?: number | null;
+  /** The operator's declared intent for that amount. Absent on pre-M1.1 records. */
+  variableBasis?: VariableBasis | null;
   actualCashCents?: number | null;
   assumedBenefitCents?: number | null;
   /** The AP exception register, when this branch is an invoice-exception case. */

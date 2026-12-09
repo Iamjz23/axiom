@@ -125,6 +125,16 @@ function git(args) {
   return execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
 }
 
+/** A git problem is a failure with a record, not a crash with none. */
+function tryGit(args, fallback) {
+  try {
+    return { value: git(args), problem: null };
+  } catch (error) {
+    const detail = error instanceof Error ? (error.stderr?.toString().trim() || error.message) : String(error);
+    return { value: fallback, problem: `git ${args.join(" ")} failed: ${detail.split("\n")[0]}` };
+  }
+}
+
 function trackedInputs() {
   const listed = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], {
     cwd: root,
@@ -139,12 +149,18 @@ function trackedInputs() {
   return [...new Set(listed)].sort();
 }
 
-/** Every input file must be readable, or the digest would not describe the tree. */
-function digestOf(paths) {
+/**
+ * Every input file must be readable, or the digest would not describe the tree.
+ *
+ * Exported over an explicit root so the contract test runs THIS function over
+ * two real trees. The previous test re-implemented the canonical hash beside the
+ * script, which passed even when the shipped function folded raw bytes back in.
+ */
+export function digestFiles(rootDir, paths) {
   const digest = createHash("sha256");
   const missing = [];
   for (const path of paths) {
-    const absolute = join(root, path);
+    const absolute = join(rootDir, path);
     let content;
     try {
       content = readFileSync(absolute);
@@ -174,6 +190,10 @@ function digestOf(paths) {
     );
   }
   return digest.digest("hex");
+}
+
+function digestOf(paths) {
+  return digestFiles(root, paths);
 }
 
 class DigestProblem extends Error {
@@ -259,9 +279,22 @@ function failuresIn(log) {
 function main() {
   const log = readFileSync(logPath, "utf8");
   const exitCode = exitArgument === null ? null : Number(exitArgument);
-  const status = git(["status", "--porcelain"]);
-  const changed = (status ? status.split("\n").filter(Boolean) : []).filter((line) => !line.includes(SELF));
-  const inputs = trackedInputs();
+  const gitProblems = [];
+  const statusResult = tryGit(["status", "--porcelain"], "");
+  if (statusResult.problem) gitProblems.push(statusResult.problem);
+  const changed = (statusResult.value ? statusResult.value.split("\n").filter(Boolean) : []).filter(
+    (line) => !line.includes(SELF),
+  );
+  let inputs = [];
+  try {
+    inputs = trackedInputs();
+  } catch (error) {
+    // Without the file list the digest describes nothing, so it cannot certify
+    // the tree. The record still names why.
+    gitProblems.push(
+      `git ls-files failed: ${error instanceof Error ? String(error.stderr ?? error.message).split("\n")[0] : String(error)}`,
+    );
+  }
   // A test hook: a path that certainly is not there, so the failure path has a
   // contract test instead of only being reachable by accident.
   const probeMissing = argument("--probe-missing", null);
@@ -270,7 +303,7 @@ function main() {
   let digestProblem = null;
   let missingInputs = [];
   try {
-    digest = digestOf(inputs);
+    digest = gitProblems.length > 0 ? "unavailable" : digestOf(inputs);
   } catch (error) {
     if (!(error instanceof DigestProblem)) throw error;
     // Still write a record, so a broken tree leaves evidence instead of a crash.
@@ -330,16 +363,21 @@ function main() {
   const bundle = firstMatch(log, /dist\/assets\/index-[\w-]+\.js\s+([\d.]+) kB │ gzip:\s+([\d.]+) kB/);
   const failures = failuresIn(log);
 
-  // Every count and latency line the receipt promises must be in the transcript.
+  // Every count, identity line and latency line the receipt promises must be in
+  // the transcript. Hardware and bundle were optional, so a record could publish
+  // CI OK while naming neither the browser nor the build it measured.
   const complete =
     Boolean(engine) &&
     Boolean(python) &&
+    Boolean(subtests) &&
     Boolean(unit) &&
     Boolean(journeys) &&
     Boolean(visible) &&
     Boolean(dom) &&
     Boolean(paint) &&
-    Boolean(drag);
+    Boolean(drag) &&
+    Boolean(hardware) &&
+    Boolean(bundle);
 
   // The result is decided by evidence, never by the presence of counts alone.
   let result;
@@ -359,6 +397,11 @@ function main() {
     // The tree cannot be identified, so the record cannot certify it.
     result = "FAILED";
     reasons.push(digestProblem);
+  }
+  if (gitProblems.length > 0) {
+    // A repository the script cannot read cannot identify a commit or a tree.
+    result = "FAILED";
+    reasons.push(...gitProblems);
   }
   if (!versions.consistent) {
     // A record that names three different releases does not identify a build.
@@ -380,8 +423,8 @@ function main() {
     elapsed_seconds: elapsed,
     versions,
     code: {
-      branch: git(["rev-parse", "--abbrev-ref", "HEAD"]),
-      commit: git(["rev-parse", "HEAD"]),
+      branch: tryGit(["rev-parse", "--abbrev-ref", "HEAD"], "unavailable").value,
+      commit: tryGit(["rev-parse", "HEAD"], "unavailable").value,
       dirty: changed.length > 0,
       changed_files: changed.length,
       dirty_basis: "git status --porcelain, excluding the receipt this script writes",
@@ -408,9 +451,11 @@ function main() {
       browser_journeys: journeys ? Number(journeys[0]) : null,
       failed: failures.reduce((total, failure) => total + failure.count, 0),
     },
+    // Never fabricate an identity: an absent line records null and the run is
+    // INCOMPLETE, so a record cannot claim a build or browser it did not see.
     build: bundle
       ? { tool: "vite", bundle_kb: Number(bundle[0]), bundle_gzip_kb: Number(bundle[1]) }
-      : { tool: "vite" },
+      : null,
     browser: hardware
       ? {
           engine: "chromium",
@@ -419,7 +464,7 @@ function main() {
           viewport: hardware[2],
           device_pixel_ratio: Number(hardware[3]),
         }
-      : { engine: "chromium" },
+      : null,
     latency: {
       marked_edits: visible ? { n: visible[2], p50_ms: visible[0], p95_ms: visible[1] } : null,
       traced_edits_compare_open: dom

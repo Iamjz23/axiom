@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { CASES, countsIn, judgeClean, judgeMutated, looksLikeSetupError } from "./mutants.mjs";
+import { CASES, INTENDED_FAILURE, countsIn, judgeClean, judgeMutated, looksLikeSetupError } from "./mutants.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -22,11 +22,17 @@ test("the harness has a real case list", () => {
   assert.ok(CASES.length >= 6, `only ${CASES.length} cases`);
   const real = CASES.filter((caseSpec) => !caseSpec.control);
   const controls = CASES.filter((caseSpec) => caseSpec.control);
-  // Exactly one control: a mutation that changes nothing and must NOT be caught.
-  // Without it a broken interpreter or a stale build would make every case look
-  // like a proven regression.
-  assert.equal(controls.length, 1, "exactly one control case");
-  assert.equal(controls[0].find, controls[0].replace, "the control must be a no-op");
+  // A no-op control per runner family: a broken interpreter, a stale build, a
+  // Git-free copy or a broken node_modules junction must show up as a control
+  // failure instead of making a real case look caught. The previous single
+  // control exercised only the pack suite (handbook F11).
+  assert.ok(controls.length >= 3, `only ${controls.length} control case(s)`);
+  for (const control of controls) {
+    assert.equal(control.find, control.replace, `${control.id} must be a no-op`);
+    assert.ok(!control.expect, `${control.id} must not name an intended failure`);
+  }
+  const controlRunners = new Set(controls.map((control) => control.test.split(" ")[0]));
+  assert.ok(controlRunners.size >= 2, "controls must not all exercise one runner");
   assert.ok(real.length >= 6, `only ${real.length} real cases`);
   for (const caseSpec of real) {
     assert.ok(caseSpec.id && caseSpec.file && caseSpec.find && caseSpec.replace && caseSpec.test);
@@ -150,4 +156,44 @@ test("an unknown mutation id is rejected instead of running nothing", () => {
   }
   assert.equal(status, 2);
   assert.match(stderr, /no case named NO-SUCH-CASE/);
+});
+
+/**
+ * F11: "require the intended assertion to change". A count of failed tests is
+ * satisfied by a load error or by a different test; the case must name the
+ * assertion its regression owns.
+ */
+test("every real case names the assertion it must break", () => {
+  for (const caseSpec of CASES.filter((entry) => !entry.control)) {
+    assert.ok(caseSpec.expect, `${caseSpec.id} names no intended failure`);
+    assert.equal(
+      INTENDED_FAILURE[caseSpec.id],
+      caseSpec.expect,
+      `${caseSpec.id} is missing from INTENDED_FAILURE`,
+    );
+  }
+  const ids = new Set(CASES.map((entry) => entry.id));
+  for (const id of Object.keys(INTENDED_FAILURE)) {
+    assert.ok(ids.has(id), `INTENDED_FAILURE names an unknown case ${id}`);
+  }
+});
+
+test("a different failing test is not a caught mutation", () => {
+  const run = {
+    status: 1,
+    timedOut: false,
+    output: "✖ a different test entirely (2ms)\nℹ pass 4\nℹ fail 1",
+  };
+  const verdict = judgeMutated("node", run, "the digest is the same");
+  assert.equal(verdict.caught, false);
+  assert.match(verdict.reason, /different test failed/);
+});
+
+test("a syntax error reports a failing test but is not a caught mutation", () => {
+  const run = {
+    status: 1,
+    timedOut: false,
+    output: "SyntaxError: Unexpected token\nℹ pass 0\nℹ fail 1",
+  };
+  assert.equal(judgeMutated("node", run, "anything").caught, false);
 });

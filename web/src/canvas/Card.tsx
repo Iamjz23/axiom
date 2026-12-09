@@ -1,6 +1,7 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { BoardNode, CardData, Family, Lens } from "../domain/types";
 import { branchCurrency, formatMoney, formatMinutes, pluralUnit, unitNoun } from "../domain/format";
+import { resolveVariableCost } from "../domain/variableCost";
 import { useBlueprint } from "../state/blueprint";
 
 const FAMILY_LABEL: Record<Family, string> = {
@@ -41,12 +42,21 @@ function metrics(data: CardData, currency: "CAD" | "USD"): string[] {
           ? `${formatMinutes(data.availableSeconds * 10_000)} min available`
           : "capacity unknown",
       ];
-    case "economics":
+    case "economics": {
+      const charge = resolveVariableCost(data);
       return [
         data.fixedWeeklyCents === null || data.fixedWeeklyCents === undefined
           ? "fixed cost unknown"
           : `fixed ${formatMoney(data.fixedWeeklyCents, currency)} / week`,
-      ];
+        charge.basis === "known"
+          ? `${formatMoney(charge.cents, currency)} / ${unitNoun(data.unitLabel)} variable`
+          : charge.basis === "unknown"
+            ? "per-unit cost unknown"
+            : charge.basis === "legacy_unspecified"
+              ? "per-unit cost not stated"
+              : "",
+      ].filter(Boolean);
+    }
     case "evidence":
       return [data.quote ? `“${data.quote}”` : "No quote attached"];
     case "action":
