@@ -1,5 +1,11 @@
 import { useMemo, useState } from "react";
-import { api, type ImportMapping, type ImportPreview, type ImportReceipt } from "../api/client";
+import {
+  api,
+  type ImportMapping,
+  type ImportPreview,
+  type ImportReceipt,
+  type ObservedSequences,
+} from "../api/client";
 import { formatMoney } from "../domain/format";
 import { useBlueprint } from "../state/blueprint";
 
@@ -42,6 +48,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
   const [mapping, setMapping] = useState<ImportMapping>(EMPTY);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
+  // DATA-3: observed order from the stored trace, never a causal claim.
+  const [sequences, setSequences] = useState<ObservedSequences | null>(null);
   // Handbook 5 step 7: "A reviewer can reopen a source or row behind a claim."
   const [reopened, setReopened] = useState<{
     caseKey: string;
@@ -148,6 +156,11 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
             preview_fingerprint: preview.preview_fingerprint,
           });
       setReceipt(result);
+      // DATA-3: the stored trace now has order evidence for this notebook.
+      await api
+        .readSequences(blueprintId)
+        .then((evidence) => setSequences(evidence))
+        .catch(() => setSequences(null));
       // A committed import consumes its staging file, so the receipt goes too.
       if (staged) {
         setStaged(null);
@@ -435,6 +448,33 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
             {receipt.totals.imported} row(s) as one immutable source version ({receipt.source_id}).
             The branch was not changed.
           </p>
+        )}
+        {sequences && (
+          <section id="import-sequences" aria-label="Observed order">
+            <h3>Observed order</h3>
+            <p className="small muted" id="import-sequences-statement">
+              {sequences.statement}
+            </p>
+            <p className="small" id="import-sequences-coverage">
+              {sequences.known_order_cases} of {sequences.cases} cases have known ordering;{" "}
+              {sequences.missing_order_cases} missing
+              {sequences.missing_order_case_keys.length > 0
+                ? " (" + sequences.missing_order_case_keys.join(", ") + ")"
+                : ""}
+              .
+            </p>
+            <ul className="log-list" id="import-sequences-edges">
+              {sequences.edges.map((edge) => (
+                <li key={edge.from + ">" + edge.to} data-edge={edge.from + ">" + edge.to}>
+                  {edge.from} → {edge.to}: {edge.count} case(s)
+                  {edge.cases.length > 0 ? " (" + edge.cases.join(", ") + ")" : ""}
+                </li>
+              ))}
+              {sequences.edges.length === 0 && (
+                <li className="hint">No edge yet: no case has a known order.</li>
+              )}
+            </ul>
+          </section>
         )}
         {error && (
           <p id="import-error" role="alert" className="error-text">

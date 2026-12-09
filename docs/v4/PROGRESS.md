@@ -178,6 +178,11 @@ rehearsed rollback, the malformed stress, the paired charge identity and the
 single control owner are fixed. The remaining limits are stated there rather than
 smoothed.
 
+**DATA-3's panel is delivered** (2026-12-09): the Import panel states the
+observed order after a commit — the non-causal statement, the known/missing case
+coverage with missing keys, and each edge with its count and cases
+(`sequences.spec.ts`).
+
 **F09 and M1.5 are delivered.** The field protocol is a persisted session
 (`protocol_sessions`, schema 23) restored after a reload, and every action now
 reports parse, schema and reference failures as separate stages. Regressions:

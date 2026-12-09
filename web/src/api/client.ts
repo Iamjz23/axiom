@@ -138,6 +138,16 @@ export type ImportPreview = {
   warnings: string[];
 };
 
+export type ObservedSequences = {
+  cases: number;
+  known_order_cases: number;
+  missing_order_cases: number;
+  missing_order_case_keys: string[];
+  edges: Array<{ from: string; to: string; count: number; cases: string[] }>;
+  statement: string;
+  basis: string;
+};
+
 /** The observed trace for one imported case, as the server stored it. */
 export type ImportTrace = {
   case_key: string;
@@ -524,7 +534,9 @@ export const api = {
       reasons: Record<string, string[]>;
     }>(`/api/blueprints/${blueprintId}/outward-blockers`),
 
-  /** The observed trace for one case: activity, recorded time and row locator. */
+  readSequences: (blueprintId: string) =>
+    request<ObservedSequences>(`/api/blueprints/${blueprintId}/imports/sequences`),
+
   readImportTrace: (blueprintId: string, caseKey: string) =>
     request<ImportTrace>(
       `/api/blueprints/${blueprintId}/imports/trace/${encodeURIComponent(caseKey)}`,
