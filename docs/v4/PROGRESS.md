@@ -129,8 +129,15 @@ action. The offline path answered every action from the template. Evidence:
 [`2026-12-09_M5-EVIDENCE.md`](2026-12-09_M5-EVIDENCE.md) and
 [`paired-evaluation.json`](paired-evaluation.json).
 
+**M6.1 is delivered** (`1dbbf1a`): a live trial freezes the compared run,
+threshold, baseline, comparison method, schedule, data custodian, review date and
+shifted-burden measurement, plus the five controls; a missing field is refused by
+name, while a rehearsal may leave them open and reports the gap. The Field trials
+drawer carries the fields and the live-trial journey declares one end to end.
+Evidence: [`2026-12-09_M6-EVIDENCE.md`](2026-12-09_M6-EVIDENCE.md).
+
 Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
-diagnostics; F09 with M7; four remaining operator presets; M6.
+diagnostics; F09 with M7; four remaining operator presets; M6.2/M6.3.
 
 ## 7 December round — against the 6 December handbook
 
