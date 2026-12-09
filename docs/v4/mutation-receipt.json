@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-09T21:23:04.254Z",
-  "commit": "48e50ceefb8b68e029362979c594e893feb95a43",
-  "caught": 92,
-  "real": 92,
+  "generated_at": "2026-12-09T21:51:24.217Z",
+  "commit": "8f78eb733e9c74aff7fffcf4dfddce90ffb33c3e",
+  "caught": 108,
+  "real": 108,
   "controls": [
     {
       "id": "CONTROL-no-op",
@@ -40,7 +40,7 @@
       "id": "R48-digest-canonical",
       "why": "the digest must not fold raw bytes (that made it machine-dependent)",
       "status": "caught",
-      "detail": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.3828ms)",
+      "detail": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.0275ms)",
       "clean": "27 passed",
       "restored": "27 passed"
     },
@@ -72,7 +72,7 @@
       "id": "R46-fingerprint-inputs",
       "why": "the fingerprint must cover the contract, evidence and case set",
       "status": "caught",
-      "detail": "E       AssertionError: assert 'a34a64084661ed81ad18422065598a3ee67300e256d8624008c4b4819bc8e70a' != 'a34a64084661ed81ad18422065598a3ee67300e256d8624008c4b4819bc8e70a'",
+      "detail": "E       AssertionError: assert 'dd2ab0a1dcbaa00d58953b6e224af70cf80eab7282697e70de75e0731c48b786' != 'dd2ab0a1dcbaa00d58953b6e224af70cf80eab7282697e70de75e0731c48b786'",
       "clean": "20 passed",
       "restored": "20 passed"
     },
@@ -200,7 +200,7 @@
       "id": "M7.1-case-attribution",
       "why": "an assessment belongs to its own case; the lookup cannot merge cases",
       "status": "caught",
-      "detail": "E       AssertionError: assert ['asm_29e72df...296fd0edc81a'] == ['asm_29e72dfead97']",
+      "detail": "E       AssertionError: assert ['asm_b4e1f10...e89c456434b7'] == ['asm_b4e1f1021370']",
       "clean": "5 passed",
       "restored": "5 passed"
     },
@@ -248,7 +248,7 @@
       "id": "M6.2-supersedes",
       "why": "a correction links to the entry it replaced rather than overwriting it",
       "status": "caught",
-      "detail": "E       AssertionError: assert None == 'obs_3302f32f9485'",
+      "detail": "E       AssertionError: assert None == 'obs_302cc0cadb2b'",
       "clean": "22 passed",
       "restored": "22 passed"
     },
@@ -448,7 +448,7 @@
       "id": "M3.2-hold-placement",
       "why": "a hold must stop the exception arm before any review is charged",
       "status": "caught",
-      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.7634ms)",
+      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.7824ms)",
       "clean": "18 passed",
       "restored": "18 passed"
     },
@@ -456,7 +456,7 @@
       "id": "M3.2-held-intake",
       "why": "a held case keeps the intake cost it consumed before it stopped",
       "status": "caught",
-      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.7546ms)",
+      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.7782ms)",
       "clean": "18 passed",
       "restored": "18 passed"
     },
@@ -464,7 +464,7 @@
       "id": "M3.2-null-rate",
       "why": "an absent labour rate is an unknown cost, never a free pool",
       "status": "caught",
-      "detail": "✖ an absent labour rate is unknown, never zero (0.7215ms)",
+      "detail": "✖ an absent labour rate is unknown, never zero (0.7005ms)",
       "clean": "18 passed",
       "restored": "18 passed"
     },
@@ -472,7 +472,7 @@
       "id": "M3.2-capacity",
       "why": "a step must not consume more pool time than the pool has",
       "status": "caught",
-      "detail": "✖ the requested-load overlay shows demand even when capacity defers work (0.7553ms)",
+      "detail": "✖ the requested-load overlay shows demand even when capacity defers work (0.7336ms)",
       "clean": "18 passed",
       "restored": "18 passed"
     },
@@ -608,7 +608,7 @@
       "id": "R43-stamp-canonical",
       "why": "the fixture check must not depend on line endings",
       "status": "caught",
-      "detail": "✖ a manifest written with CRLF still matches its stamp (53.0229ms)",
+      "detail": "✖ a manifest written with CRLF still matches its stamp (50.7289ms)",
       "clean": "7 passed",
       "restored": "7 passed"
     },
@@ -664,7 +664,7 @@
       "id": "W1c-engine-allowlist",
       "why": "a run may name only an engine, currency, unit and policy the runner supports (D-10)",
       "status": "caught",
-      "detail": "E       AssertionError: {\"id\":\"run_0a5d6edb2816\",\"blueprint_id\":\"bp_0817bbd01da5\",\"baseline_branch_id\":\"br_112b4a18ba33\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_child\",\"candidate_rev\":0,\"metric\":\"t",
+      "detail": "E       AssertionError: {\"id\":\"run_47f10ce3606e\",\"blueprint_id\":\"bp_ae1dda2c8845\",\"baseline_branch_id\":\"br_04b3616e2271\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_child\",\"candidate_rev\":0,\"metric\":\"t",
       "clean": "24 passed",
       "restored": "24 passed"
     },
@@ -672,7 +672,7 @@
       "id": "W1c-runner-failure-is-historical",
       "why": "a runner timeout or crash must be a 503 that writes nothing, not a recorded status (D-11)",
       "status": "caught",
-      "detail": "api\\tests\\test_run_integrity.py:183: AssertionError",
+      "detail": "api\\tests\\test_run_integrity.py:182: AssertionError",
       "clean": "24 passed",
       "restored": "24 passed"
     },
@@ -771,6 +771,134 @@
       "detail": "Tests  1 failed | 4 passed (5)",
       "clean": "5 passed",
       "restored": "5 passed"
+    },
+    {
+      "id": "W2a-routed-evidence-in-digest",
+      "why": "the verified digest of a routed run must cover its ledgers, eligibility and diagnostics (D-08)",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 'verified' == 'mismatch'",
+      "clean": "25 passed",
+      "restored": "25 passed"
+    },
+    {
+      "id": "W2a-policy-recheck-at-commit",
+      "why": "a run must not be stored under a policy other than the one its digest was computed with (D-09)",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_routed_runs.py::test_a_policy_that_changes_while_the_run_is_verified_is_not_committed",
+      "clean": "25 passed",
+      "restored": "25 passed"
+    },
+    {
+      "id": "W2a-server-resolves-contract",
+      "why": "the contract is resolved from the saved board; a caller's disagreeing value is refused (D-09)",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_routed_runs.py::test_a_contract_that_disagrees_with_the_board_is_refused",
+      "clean": "25 passed",
+      "restored": "25 passed"
+    },
+    {
+      "id": "W2a-replay-dispatch",
+      "why": "a routed run must be replayed by the routed evaluator, not the serial comparison (D-01)",
+      "status": "caught",
+      "detail": "Tests  3 failed | 10 passed (13)",
+      "clean": "13 passed",
+      "restored": "13 passed"
+    },
+    {
+      "id": "W2b-print-expiry",
+      "why": "a prepared print past its expiry must be refused at the printer (D-05)",
+      "status": "caught",
+      "detail": "api\\tests\\test_envelope.py:443: AssertionError",
+      "clean": "24 passed",
+      "restored": "24 passed"
+    },
+    {
+      "id": "W2b-print-generation-current",
+      "why": "a print prepared before a permission or branch change must not be released (D-05)",
+      "status": "caught",
+      "detail": "api\\tests\\test_envelope.py:466: AssertionError",
+      "clean": "24 passed",
+      "restored": "24 passed"
+    },
+    {
+      "id": "W2b-print-generation-named",
+      "why": "naming a generation other than the prepared one must be refused (D-05)",
+      "status": "caught",
+      "detail": "api\\tests\\test_envelope.py:454: AssertionError",
+      "clean": "24 passed",
+      "restored": "24 passed"
+    },
+    {
+      "id": "W2b-print-project-bound",
+      "why": "one project's prepared print cannot be released through another project (D-05)",
+      "status": "caught",
+      "detail": "E       AssertionError: assert (404, 'not_found') == (404, 'print_unknown')",
+      "clean": "24 passed",
+      "restored": "24 passed"
+    },
+    {
+      "id": "W2b-claim-chain-blocks",
+      "why": "a claim card whose dependency chain is blocked must not be in the permitted claim list (D-05)",
+      "status": "caught",
+      "detail": "E       AssertionError: assert ['claim-blocked', 'claim-ok'] == ['claim-ok']",
+      "clean": "24 passed",
+      "restored": "24 passed"
+    },
+    {
+      "id": "W2b-generation-covers-policy",
+      "why": "the generation ID must change when the sharing state changes (D-05)",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 'gen_e88316276770c25c' != 'gen_e88316276770c25c'",
+      "clean": "24 passed",
+      "restored": "24 passed"
+    },
+    {
+      "id": "W2b-envelope-expiry-client",
+      "why": "the client must refuse an expired envelope instead of composing from it (D-05)",
+      "status": "caught",
+      "detail": "Tests  2 failed | 11 passed (13)",
+      "clean": "13 passed",
+      "restored": "13 passed"
+    },
+    {
+      "id": "W2b-envelope-destination",
+      "why": "an envelope issued for one destination must not authorize another (D-05)",
+      "status": "caught",
+      "detail": "Tests  1 failed | 12 passed (13)",
+      "clean": "13 passed",
+      "restored": "13 passed"
+    },
+    {
+      "id": "W2b-permitted-list-authoritative",
+      "why": "a fact missing from the envelope's permitted list is withheld; absence is not permission (D-05)",
+      "status": "caught",
+      "detail": "Tests  1 failed | 12 passed (13)",
+      "clean": "13 passed",
+      "restored": "13 passed"
+    },
+    {
+      "id": "W2b-claim-list-authoritative",
+      "why": "a claim card the envelope does not list is not named in the printed claims (D-05)",
+      "status": "caught",
+      "detail": "Tests  2 failed | 11 passed (13)",
+      "clean": "13 passed",
+      "restored": "13 passed"
+    },
+    {
+      "id": "W2b-selection-filter",
+      "why": "a withheld claim must not come back through the selected-evidence list (D-05)",
+      "status": "caught",
+      "detail": "Tests  1 failed | 12 passed (13)",
+      "clean": "13 passed",
+      "restored": "13 passed"
+    },
+    {
+      "id": "W2b-print-release-gate",
+      "why": "the client must treat a server refusal of a prepared print as a refusal (D-05)",
+      "status": "caught",
+      "detail": "Tests  2 failed | 2 passed (4)",
+      "clean": "4 passed",
+      "restored": "4 passed"
     }
   ]
 }
