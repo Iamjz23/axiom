@@ -32,10 +32,10 @@ receipt contract tests).
   pool and absent gate), F05/F06 (`print-authorization.spec.ts`,
   `pasteScope.test.ts`, `paste-scope.spec.ts`), F08
   (`test_evaluation_repair.py`), F11 (mutation harness).
-- **Drift:** F07 (import row dispositions: preview versus event extraction) and
-  F09 (protocol session persistence) have no named regression example yet. The
-  handbook's M0.3 asks for F01–F09; the work was scheduled with M2 (imports) and
-  M7 (protocol), which is a sequencing choice, not a completed M0.3.
+- **Drift:** F07's reproducer now lands with DATA-1
+  (`test_import_dispositions.py`: fractional quantity quarantined, bad amount
+  still `trace_only`); F09 (protocol session persistence) still has no named
+  regression and remains scheduled with M7. M0.3 is therefore partial until then.
 
 ## M1 · Repair the boundaries
 

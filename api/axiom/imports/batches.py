@@ -16,8 +16,9 @@ from uuid import uuid4
 
 from ..errors import ApiProblem
 from .csv_reader import CsvProblem, read_csv
-from .events import events_for
+from .events import events_from
 from .mapping import Mapping, MappingProblem, preview as normalise
+from .rows import parse_rows
 
 
 def _now() -> str:
@@ -33,15 +34,28 @@ def _require_blueprint(db, blueprint_id: str) -> None:
         raise ApiProblem(404, "not_found", "That blueprint does not exist.")
 
 
-def preview_import(db, blueprint_id: str, text: str, mapping: Mapping) -> dict:
+def _read_preview(db, blueprint_id: str, text: str, mapping: Mapping):
+    """Parse once. The preview and the event trace read this same result."""
     _require_blueprint(db, blueprint_id)
     try:
         header, rows = read_csv(text, mapping.delimiter)
-        result = normalise(header, rows, mapping, hashlib.sha256(text.encode("utf-8")).hexdigest())
+        parsed = parse_rows(header, rows, mapping)
+        result = normalise(
+            header,
+            rows,
+            mapping,
+            hashlib.sha256(text.encode("utf-8")).hexdigest(),
+            parsed=parsed,
+        )
     except (CsvProblem, MappingProblem) as error:
         raise ApiProblem(422, "invalid_import", str(error)) from error
     except ValueError as error:
         raise ApiProblem(422, "invalid_import", f"The mapping cannot read this file: {error}") from error
+    return result, parsed
+
+
+def preview_import(db, blueprint_id: str, text: str, mapping: Mapping) -> dict:
+    result, _ = _read_preview(db, blueprint_id, text, mapping)
     payload = result.to_dict()
     payload["preview_fingerprint"] = result.fingerprint
     return payload
@@ -82,7 +96,9 @@ def commit_import(
     mapping: Mapping,
     preview_fingerprint: str,
 ) -> dict:
-    preview = preview_import(db, blueprint_id, text, mapping)
+    normalised, parsed = _read_preview(db, blueprint_id, text, mapping)
+    preview = normalised.to_dict()
+    preview["preview_fingerprint"] = normalised.fingerprint
     if preview["preview_fingerprint"] != preview_fingerprint:
         raise ApiProblem(
             409,
@@ -148,12 +164,13 @@ def commit_import(
         # The observed trace is written in the same transaction as the receipt:
         # handbook 5 step 7 needs the row locator behind a claim, and a commit
         # that records a cohort but no events cannot answer it.
-        for event in events_for(text, mapping):
+        for event in events_from(parsed, mapping):
             connection.execute(
                 """INSERT OR IGNORE INTO case_events(id,blueprint_id,import_id,case_key,
                                                    event_identity,activity,recorded_at,lifecycle,
-                                                   role,row_locator,ordering,parent_key,object_type)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                                   role,row_locator,ordering,parent_key,object_type,
+                                                   disposition,purpose,amounts_usable)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     # Scoped to the import: two projects can import the same file,
                     # and an id hashed from the row alone collided across them, so
@@ -171,6 +188,9 @@ def commit_import(
                     event.ordering,
                     event.parent_key,
                     event.object_type,
+                    event.disposition,
+                    event.purpose,
+                    1 if event.amounts_usable else 0,
                 ),
             )
         row = connection.execute("SELECT * FROM imports WHERE id=?", (import_id,)).fetchone()

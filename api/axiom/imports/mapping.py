@@ -219,69 +219,76 @@ def preview(
     rows: list[tuple[int, dict[str, str]]],
     mapping: Mapping,
     file_digest: str,
+    parsed: list | None = None,
 ) -> Preview:
-    """Normalize deliberately: preserve the raw row locator and name every omission."""
+    """Normalize deliberately from ONE parsed-row list; name every omission.
+
+    The row dispositions (eligible / cancellation / quarantined / excluded) are
+    counted exactly once each, and the flags beside them are independent.
+    """
     check_mapping(header, mapping)
+    from .rows import CANCELLATION, EXCLUDED, QUARANTINED, parse_rows
+
+    if parsed is None:
+        parsed = parse_rows(header, rows, mapping)
+    messages = {
+        "bad_quantity": "quantity is not a whole number",
+        "fractional_quantity": "quantity is fractional; whole units only",
+        "bad_price": "unit price is not a decimal amount",
+        "fractional_price": "unit price has more than two decimal places",
+        "bad_timestamp": "timestamp does not match the stated format",
+    }
     cases: dict[str, CaseRollup] = {}
     problems: list[Problem] = []
-    counts = {"rows": len(rows), "imported": 0, "excluded": 0, "cancellations": 0, "quarantined": 0}
+    counts = {
+        "records": len(parsed),
+        "rows": len(rows),
+        "imported": 0,
+        "excluded": 0,
+        "cancellations": 0,
+        "quarantined": 0,
+    }
     currency = mapping.currency
     total_units = 0
     total_value = 0
-    for line, row in rows:
-        key = (row.get(mapping.case_key) or "").strip()
-        if not key:
+    missing_timestamps = 0
+    for item in parsed:
+        if "missing_timestamp" in item.reasons:
+            missing_timestamps += 1
+        if item.disposition == EXCLUDED:
             counts["excluded"] += 1
             if len(problems) < MAX_PROBLEMS:
-                problems.append(Problem(line, "missing case key", "missing_case_key"))
+                problems.append(Problem(item.line, "missing case key", "missing_case_key"))
             continue
-        quantity: int | None = None
-        if mapping.quantity:
-            raw_quantity = (row.get(mapping.quantity) or "").strip()
-            try:
-                quantity = int(Decimal(raw_quantity))
-            except (InvalidOperation, ValueError):
-                counts["quarantined"] += 1
-                if len(problems) < MAX_PROBLEMS:
-                    problems.append(Problem(line, "quantity is not a whole number", "bad_quantity"))
-                continue
-        price: int | None = None
-        if mapping.unit_price:
-            price = _cents(row.get(mapping.unit_price) or "")
-            if price is None:
-                counts["quarantined"] += 1
-                if len(problems) < MAX_PROBLEMS:
-                    problems.append(Problem(line, "unit price is not a decimal amount", "bad_price"))
-                continue
-        if mapping.timestamp:
-            try:
-                _parse_time(row.get(mapping.timestamp) or "", mapping)
-            except (MappingProblem, ValueError):
-                counts["quarantined"] += 1
-                if len(problems) < MAX_PROBLEMS:
-                    problems.append(
-                        Problem(line, "timestamp does not match the stated format", "bad_timestamp")
-                    )
-                continue
-        case = cases.setdefault(key, CaseRollup(key=key, first_row=line))
+        if item.disposition == QUARANTINED:
+            counts["quarantined"] += 1
+            for reason in item.reasons:
+                if reason in messages and len(problems) < MAX_PROBLEMS:
+                    problems.append(Problem(item.line, messages[reason], reason))
+            continue
+        case = cases.setdefault(item.key, CaseRollup(key=item.key, first_row=item.line))
         case.lines += 1
-        case.last_row = line
-        if quantity is not None and quantity < 0:
+        case.last_row = item.line
+        if item.disposition == CANCELLATION:
             # A cancellation is a distinct event, not a negative sale.
             case.has_cancellation = True
             counts["cancellations"] += 1
             continue
-        if quantity is not None:
-            case.units += quantity
-            total_units += quantity
-        if quantity is not None and price is not None:
-            case.value_minor += quantity * price
-            total_value += quantity * price
-        if mapping.activity:
-            activity = (row.get(mapping.activity) or "").strip()
-            if activity and activity not in case.activities:
-                case.activities.append(activity[:80])
+        if item.quantity is not None:
+            case.units += item.quantity
+            total_units += item.quantity
+        if item.quantity is not None and item.price_minor is not None:
+            case.value_minor += item.quantity * item.price_minor
+            total_value += item.quantity * item.price_minor
+        if item.activity and item.activity[:80] not in case.activities:
+            case.activities.append(item.activity[:80])
         counts["imported"] += 1
+    # One disposition per physical record: a total that does not add up is a
+    # defect in this parser, never a rounding display.
+    counted = (
+        counts["imported"] + counts["excluded"] + counts["quarantined"] + counts["cancellations"]
+    )
+    assert counted == counts["records"], (counted, counts)
 
     if counts["imported"] == 0:
         raise MappingProblem("No row survived normalization; check the case-key column.")
@@ -297,6 +304,10 @@ def preview(
     if counts["cancellations"]:
         warnings.append(
             f"{counts['cancellations']} negative row(s) are cancellations, counted separately."
+        )
+    if missing_timestamps:
+        warnings.append(
+            f"{missing_timestamps} row(s) have no timestamp; their event ordering is unknown."
         )
     if counts["excluded"] or counts["quarantined"]:
         warnings.append(

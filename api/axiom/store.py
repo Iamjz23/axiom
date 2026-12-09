@@ -1523,6 +1523,9 @@ def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
             "ordering": row["ordering"],
             "parent_key": row["parent_key"],
             "object_type": row["object_type"],
+            "disposition": row["disposition"],
+            "purpose": row["purpose"],
+            "amounts_usable": bool(row["amounts_usable"]),
         }
         for row in rows
     ]

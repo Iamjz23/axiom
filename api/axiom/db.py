@@ -14,7 +14,7 @@ from typing import Iterator
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 MIGRATIONS_DIR = Path(__file__).with_name("migrations")
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 
 def connect(path: str | Path) -> sqlite3.Connection:

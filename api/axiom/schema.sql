@@ -207,6 +207,12 @@ CREATE TABLE case_events (
   -- with several offers, needs the parent relationship stored beside the child.
   parent_key TEXT,
   object_type TEXT NOT NULL DEFAULT 'case',
+  -- DATA-1: the disposition of the row this event came from, and whether its
+  -- amounts may enter economics. A quarantined amount still has a trace.
+  disposition TEXT NOT NULL DEFAULT 'eligible'
+    CHECK (disposition IN ('eligible', 'cancellation', 'quarantined', 'excluded')),
+  purpose TEXT NOT NULL DEFAULT 'trace' CHECK (purpose IN ('trace', 'trace_only')),
+  amounts_usable INTEGER NOT NULL DEFAULT 1 CHECK (amounts_usable IN (0, 1)),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 
@@ -320,5 +326,5 @@ CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, par
 CREATE UNIQUE INDEX claim_dependencies_unique
   ON claim_dependencies(blueprint_id, child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 14;
+PRAGMA user_version = 15;
 COMMIT;

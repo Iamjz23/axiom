@@ -1,10 +1,12 @@
-"""The observed trace: one event per imported row, ordered per case.
+"""The observed trace: one event per keyed row, ordered per case.
 
-Handbook section 4 names the record: batch, case key, event identity, activity,
-recorded timestamp, lifecycle, role, original row locator and ordering certainty.
-The reader keeps the source line number, so a trace can always be reopened in the
-file it came from. Ordering certainty is stated, never assumed: equal timestamps
-are a tie and a missing timestamp is unknown.
+Handbook DATA-1: the trace consumes the SAME parsed rows as the preview. A row
+that was quarantined for its amount can still be an admissible observation; its
+event says `trace_only` and `amounts_usable=False`, so the economics exclude it
+while the chronology keeps it. An excluded row (no case key) produces no event.
+
+Ordering certainty is stated, never assumed: equal timestamps are a tie and a
+missing timestamp is unknown for the whole case.
 """
 
 from __future__ import annotations
@@ -13,7 +15,8 @@ import hashlib
 from dataclasses import dataclass
 
 from .csv_reader import read_csv
-from .mapping import Mapping, MappingProblem, _parse_time
+from .mapping import Mapping, MappingProblem
+from .rows import EXCLUDED, ParsedRow, parse_rows
 
 
 @dataclass(frozen=True)
@@ -26,11 +29,12 @@ class CaseEvent:
     row_locator: str
     ordering: str
     # Handbook 4 line 191 / 5 line 266: two object types linked by parent id.
-    # A purchase order with several items, or an application with several offers,
-    # is a child event under one parent; the parent may arrive in another file,
-    # so it is a key rather than a foreign reference.
     parent_key: str | None = None
     object_type: str = "case"
+    # DATA-1: where the row came from and what its amounts may be used for.
+    disposition: str = "eligible"
+    purpose: str = "trace"
+    amounts_usable: bool = True
 
     @property
     def event_identity(self) -> str:
@@ -50,51 +54,31 @@ def _lifecycle(activity: str) -> str:
     return "observed"
 
 
-def events_for(text: str, mapping: Mapping) -> list[CaseEvent]:
-    """Every importable row becomes one event, with its original line number."""
-    header, rows = read_csv(text, mapping.delimiter)
-    if mapping.case_key not in header:
-        raise MappingProblem(f"The case key column “{mapping.case_key}” is not in the file.")
-    index = {name: position for position, name in enumerate(header)}
-    key_at = index[mapping.case_key]
-    activity_at = index.get(mapping.activity or "", None)
-    time_at = index.get(mapping.timestamp or "", None)
-    # A second object type is optional: a file with an order column links each
-    # item (the case) to its order (the parent).
-    parent_at = index.get(mapping.parent_key or "", None)
-    # Handbook 4 names "role" as part of the event record, and section 5's BPI
-    # exercise is explicit: "never assigns a named human owner from an empty actor
-    # field". The role is read from the mapped column and stays None when the cell
-    # is empty rather than becoming a placeholder person.
-    role_at = index.get(mapping.role or "", None)
-
+def events_from(parsed: list[ParsedRow], mapping: Mapping) -> list[CaseEvent]:
+    """One event per keyed row, carrying the disposition the preview assigned."""
     collected: list[tuple[CaseEvent, float | None]] = []
-    for line, row in rows:
-        values = [row.get(name, "") for name in header]
-        case_key = values[key_at].strip() if key_at < len(values) else ""
-        if not case_key:
+    for item in parsed:
+        if item.disposition == EXCLUDED or not item.key:
             continue
-        activity = values[activity_at].strip() if activity_at is not None and activity_at < len(values) else ""
-        raw_time = values[time_at].strip() if time_at is not None and time_at < len(values) else ""
-        parsed = None
-        if raw_time:
-            try:
-                parsed = _parse_time(raw_time, mapping).timestamp()
-            except (ValueError, KeyError):
-                parsed = None
+        raw_time = (
+            (item.raw.get(mapping.timestamp) or "").strip() if mapping.timestamp else ""
+        )
         collected.append(
             (
                 CaseEvent(
-                    case_key=case_key,
-                    activity=activity or "row",
+                    case_key=item.key,
+                    activity=item.activity or "row",
                     recorded_at=raw_time or None,
-                    lifecycle=_lifecycle(activity),
-                    role=(values[role_at].strip() or None) if role_at is not None and role_at < len(values) else None,
-                    row_locator=f"line {line}",
+                    lifecycle=_lifecycle(item.activity or ""),
+                    role=item.role,
+                    row_locator=f"line {item.line}",
                     ordering="unknown",
-                    parent_key=(values[parent_at].strip() or None) if parent_at is not None and parent_at < len(values) else None,
+                    parent_key=item.parent_key,
+                    disposition=item.disposition,
+                    purpose=item.purpose,
+                    amounts_usable=item.amounts_usable,
                 ),
-                parsed,
+                item.timestamp.timestamp() if item.timestamp else None,
             )
         )
 
@@ -118,7 +102,9 @@ def events_for(text: str, mapping: Mapping) -> list[CaseEvent]:
             resolved.append(
                 CaseEvent(
                     case_key=event.case_key,
-                    activity=("rework: " + event.activity) if event.activity in seen_activities else event.activity,
+                    activity=("rework: " + event.activity)
+                    if event.activity in seen_activities
+                    else event.activity,
                     recorded_at=event.recorded_at,
                     lifecycle=event.lifecycle,
                     role=event.role,
@@ -126,7 +112,22 @@ def events_for(text: str, mapping: Mapping) -> list[CaseEvent]:
                     ordering=ordering,
                     parent_key=event.parent_key,
                     object_type=event.object_type,
+                    disposition=event.disposition,
+                    purpose=event.purpose,
+                    amounts_usable=event.amounts_usable,
                 )
             )
             seen_activities.add(event.activity)
     return resolved
+
+
+def events_for(
+    text: str, mapping: Mapping, parsed: list[ParsedRow] | None = None
+) -> list[CaseEvent]:
+    """Parse once when no parsed list is supplied; otherwise reuse the caller's."""
+    if parsed is None:
+        header, rows = read_csv(text, mapping.delimiter)
+        if mapping.case_key not in header:
+            raise MappingProblem(f"The case key column “{mapping.case_key}” is not in the file.")
+        parsed = parse_rows(header, rows, mapping)
+    return events_from(parsed, mapping)
