@@ -122,6 +122,8 @@ export type CandidateEvaluationRecord = {
   /** Handbook 9 item 5: confidence of the inputs, separate from the verdict. */
   inputConfidence?: "measured" | "mixed" | "assumed";
   confidenceBasis?: { supported: number; assumed: number; gaps: string[] };
+  /** Handbook M1.1: an incomplete load's floor, kept apart from the exact rows. */
+  lowerBounds?: Array<{ units: number; side: "baseline" | "candidate"; pool: string; minutes: number }>;
 };
 
 /**

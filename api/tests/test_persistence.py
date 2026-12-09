@@ -641,6 +641,16 @@ def test_a_candidate_evaluation_round_trips_with_its_input_digest(tmp_path: Path
                                 "candidateRev": 2,
                                 "fingerprint": "abc123",
                                 "units": 6,
+                                # Handbook M1.1: the client writes the floor of an
+                                # incomplete load on every recompute.
+                                "lowerBounds": [
+                                    {
+                                        "units": 6,
+                                        "side": "candidate",
+                                        "pool": "reviewer",
+                                        "minutes": 12.5,
+                                    }
+                                ],
                             },
                         }
                     ],
@@ -657,6 +667,9 @@ def test_a_candidate_evaluation_round_trips_with_its_input_digest(tmp_path: Path
     stored = branch["graph"]["nodes"][1]["data"]["candidates"][0]["evaluation"]
     assert stored["fingerprint"] == "abc123"
     assert stored["units"] == 6
+    assert stored["lowerBounds"] == [
+        {"units": 6, "side": "candidate", "pool": "reviewer", "minutes": 12.5}
+    ]
 
 def test_a_retried_fork_returns_the_child_it_created(tmp_path: Path) -> None:
     """Handbook 9: a successful retry can return the original outcome."""

@@ -116,6 +116,15 @@ class ConfidenceBasis(StrictModel):
     gaps: list[str] = Field(default_factory=list, max_length=12)
 
 
+class EvaluationLowerBound(StrictModel):
+    """An incomplete load's floor, kept apart from the exact rows (handbook M1.1)."""
+
+    units: int = Field(ge=0, le=10_000)
+    side: Literal["baseline", "candidate"]
+    pool: str = Field(max_length=120)
+    minutes: float = Field(ge=0)
+
+
 class CandidateEvaluation(StrictModel):
     """The stored result of one recomputation, with the revisions it used."""
 
@@ -137,6 +146,10 @@ class CandidateEvaluation(StrictModel):
     # rejecting an unknown key is what caught the client sending them unmodelled.
     inputConfidence: Literal["measured", "mixed", "assumed"] | None = None
     confidenceBasis: ConfidenceBasis | None = None
+    # Handbook M1.1: an incomplete pool load keeps its known minimum, separately
+    # from the exact rows. The client writes this on every recompute, so the
+    # strict model must name it or the whole branch save is refused with a 422.
+    lowerBounds: list[EvaluationLowerBound] = Field(default_factory=list, max_length=32)
 
 
 class CandidateIn(StrictModel):
