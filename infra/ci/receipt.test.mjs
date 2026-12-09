@@ -20,6 +20,11 @@ import { digestFiles, versionDimensions } from "./receipt.mjs";
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
 const script = join(root, "infra", "ci", "receipt.mjs");
+// Read the schema version from its one source, so a migration does not turn
+// this contract test into a stale hard-coded number.
+const SCHEMA_VERSION = Number(
+  readFileSync(join(root, "api", "axiom", "db.py"), "utf8").match(/^SCHEMA_VERSION = (\d+)$/m)[1],
+);
 
 const LINES = [
   "== engine (Node, reference kit) ==",
@@ -393,7 +398,7 @@ test("the published record carries the version dimensions it checked", () => {
   const { receipt } = runGate(transcript(), { exit: 0 });
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
   assert.equal(receipt.versions.release, manifest.version);
-  assert.equal(receipt.versions.schema, 13);
+  assert.equal(receipt.versions.schema, SCHEMA_VERSION);
   assert.equal(receipt.versions.engine, "serial-week/1");
   assert.equal(receipt.versions.consistent, true);
 });
