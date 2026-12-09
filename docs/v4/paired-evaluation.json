@@ -1,0 +1,271 @@
+{
+  "primary": "fixture",
+  "secondary": "offline",
+  "rows": [
+    {
+      "action": "deconstruct",
+      "primary": {
+        "calls": 1,
+        "valid_drafts": 1,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 0,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 1,
+        "latency_ms_total": 6,
+        "latency_ms_max": 6,
+        "charge_microusd": 1000,
+        "charge_known": true,
+        "charge_states": {
+          "settled": 1
+        },
+        "origins": {
+          "fixture": 1
+        }
+      },
+      "secondary": {
+        "calls": 1,
+        "valid_drafts": 1,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 1,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 1,
+        "latency_ms_total": 6,
+        "latency_ms_max": 6,
+        "charge_microusd": 1000,
+        "charge_known": true,
+        "charge_states": {
+          "uncertain": 1
+        },
+        "origins": {
+          "template": 1
+        }
+      },
+      "delta": {
+        "useful": 0,
+        "fallbacks": 1,
+        "abstentions": 0,
+        "latency_ms_total": 0,
+        "charge_microusd": 0
+      }
+    },
+    {
+      "action": "challenge",
+      "primary": {
+        "calls": 1,
+        "valid_drafts": 1,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 0,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 0,
+        "latency_ms_total": 6,
+        "latency_ms_max": 6,
+        "charge_microusd": 1000,
+        "charge_known": true,
+        "charge_states": {
+          "settled": 1
+        },
+        "origins": {
+          "fixture": 1
+        }
+      },
+      "secondary": {
+        "calls": 1,
+        "valid_drafts": 1,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 1,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 0,
+        "latency_ms_total": 5,
+        "latency_ms_max": 5,
+        "charge_microusd": 1000,
+        "charge_known": true,
+        "charge_states": {
+          "uncertain": 1
+        },
+        "origins": {
+          "template": 1
+        }
+      },
+      "delta": {
+        "useful": 0,
+        "fallbacks": 1,
+        "abstentions": 0,
+        "latency_ms_total": -1,
+        "charge_microusd": 0
+      }
+    },
+    {
+      "action": "rewire",
+      "primary": {
+        "calls": 1,
+        "valid_drafts": 1,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 0,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 1,
+        "latency_ms_total": 7,
+        "latency_ms_max": 7,
+        "charge_microusd": 1000,
+        "charge_known": true,
+        "charge_states": {
+          "settled": 1
+        },
+        "origins": {
+          "fixture": 1
+        }
+      },
+      "secondary": {
+        "calls": 1,
+        "valid_drafts": 1,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 1,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 1,
+        "latency_ms_total": 6,
+        "latency_ms_max": 6,
+        "charge_microusd": 1000,
+        "charge_known": true,
+        "charge_states": {
+          "uncertain": 1
+        },
+        "origins": {
+          "template": 1
+        }
+      },
+      "delta": {
+        "useful": 0,
+        "fallbacks": 1,
+        "abstentions": 0,
+        "latency_ms_total": -1,
+        "charge_microusd": 0
+      }
+    },
+    {
+      "action": "drill",
+      "primary": {
+        "calls": 1,
+        "valid_drafts": 1,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 0,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 1,
+        "latency_ms_total": 5,
+        "latency_ms_max": 5,
+        "charge_microusd": 1000,
+        "charge_known": true,
+        "charge_states": {
+          "settled": 1
+        },
+        "origins": {
+          "fixture": 1
+        }
+      },
+      "secondary": {
+        "calls": 1,
+        "valid_drafts": 1,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 1,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 1,
+        "latency_ms_total": 10,
+        "latency_ms_max": 10,
+        "charge_microusd": 1000,
+        "charge_known": true,
+        "charge_states": {
+          "uncertain": 1
+        },
+        "origins": {
+          "template": 1
+        }
+      },
+      "delta": {
+        "useful": 0,
+        "fallbacks": 1,
+        "abstentions": 0,
+        "latency_ms_total": 5,
+        "charge_microusd": 0
+      }
+    },
+    {
+      "action": "battle-card",
+      "primary": {
+        "calls": 1,
+        "valid_drafts": 1,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 0,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 1,
+        "latency_ms_total": 5,
+        "latency_ms_max": 5,
+        "charge_microusd": 1000,
+        "charge_known": true,
+        "charge_states": {
+          "settled": 1
+        },
+        "origins": {
+          "fixture": 1
+        }
+      },
+      "secondary": {
+        "calls": 1,
+        "valid_drafts": 1,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 1,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 1,
+        "latency_ms_total": 6,
+        "latency_ms_max": 6,
+        "charge_microusd": 1000,
+        "charge_known": true,
+        "charge_states": {
+          "uncertain": 1
+        },
+        "origins": {
+          "template": 1
+        }
+      },
+      "delta": {
+        "useful": 0,
+        "fallbacks": 1,
+        "abstentions": 0,
+        "latency_ms_total": 1,
+        "charge_microusd": 0
+      }
+    }
+  ],
+  "guard": {
+    "complete": true,
+    "missing_actions": [],
+    "note": "Both runs cover the same five actions; the change may be considered."
+  }
+}

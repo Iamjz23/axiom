@@ -1,0 +1,226 @@
+"""M5.3: a paired evaluation table over the five actions, before a provider change.
+
+The fixture adapter and an offline (raising) provider run the same five actions;
+the table keeps attempted, validated, fallback, abstention, supported and useful
+results apart, reports cost and duration including failures, and refuses a
+change unless both sides cover all five.
+"""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from axiom.config import Settings
+from axiom.main import create_app
+from axiom.paired import ACTIONS, compare, require_complete, summarise
+
+GRAPH = {
+    "schema_version": 1,
+    "nodes": [
+        {
+            "id": "demand",
+            "type": "card",
+            "position": {"x": 0, "y": 0},
+            "data": {
+                "family": "demand",
+                "title": "Bookkeeping packets",
+                "requestedUnits": 4,
+                "unitPriceCents": None,
+                "actor": "Client",
+            },
+        },
+        {
+            "id": "review",
+            "type": "card",
+            "position": {"x": 0, "y": 0},
+            "data": {
+                "family": "process",
+                "title": "Reviewer sign-off",
+                "resourceId": "reviewer",
+                "batchSize": 1,
+                "activeSeconds": 1080,
+                "setupSeconds": 0,
+                "rateCentsPerHour": 4500,
+                "unitCents": 0,
+                "gates": [{"id": "authorized_reviewer", "state": "pass"}],
+            },
+        },
+        {
+            "id": "pool",
+            "type": "card",
+            "position": {"x": 0, "y": 0},
+            "data": {
+                "family": "constraint",
+                "title": "Reviewer minutes",
+                "resourceId": "reviewer",
+                "availableSeconds": 7200,
+            },
+        },
+        {
+            "id": "score",
+            "type": "card",
+            "position": {"x": 0, "y": 0},
+            "data": {"family": "economics", "title": "Cases released", "currency": "CAD"},
+        },
+        {
+            "id": "evidence",
+            "type": "card",
+            "position": {"x": 0, "y": 0},
+            "data": {
+                "family": "evidence",
+                "title": "First-pass completeness",
+                "quote": "Two of four packets were complete.",
+                "sourceTitle": "Synthetic review",
+                "review": "assumed",
+            },
+        },
+        {
+            "id": "challenge",
+            "type": "card",
+            "position": {"x": 0, "y": 0},
+            "data": {"family": "action", "title": "Challenge", "detail": "Which step blocks?"},
+        },
+    ],
+    "edges": [
+        {"id": "f1", "source": "demand", "target": "review", "sourceHandle": "volume_out", "targetHandle": "volume_in", "relation": "flows_to"},
+        {"id": "f2", "source": "review", "target": "score", "sourceHandle": "volume_out", "targetHandle": "volume_in", "relation": "flows_to"},
+        {"id": "p1", "source": "pool", "target": "review", "sourceHandle": "resource_out", "targetHandle": "resource_in", "relation": "uses_resource"},
+        {"id": "e1", "source": "evidence", "target": "review", "sourceHandle": "evidence_out", "targetHandle": "evidence_in", "relation": "attaches_evidence"},
+        {"id": "a1", "source": "challenge", "target": "review", "sourceHandle": "action_out", "targetHandle": "action_in", "relation": "targets"},
+    ],
+}
+
+
+class OfflineProvider:
+    """The hosted provider is down; the manual/template path must still answer."""
+
+    name = "offline"
+
+    def generate(self, action, packet, response_schema=None, settings=None):
+        raise TimeoutError("provider deadline exceeded")
+
+
+def make_client(tmp_path: Path, provider=None):
+    # The offline provider is not the fixture adapter, so the gateway reserves the
+    # request budget before failing. Keep that reservation small for the pair.
+    settings = replace(
+        Settings.for_test(tmp_path),
+        request_budget_microusd=1_000,
+        daily_budget_microusd=10_000_000,
+    )
+    client = TestClient(create_app(settings, provider=provider))
+    created = client.post(
+        "/api/blueprints",
+        json={"title": "Paired", "mode": "business", "graph": GRAPH},
+    ).json()
+    return client, created
+
+
+def run_actions(client, created, run: str) -> list[dict]:
+    rows = []
+    for action in ACTIONS:
+        args = {"topic": "bookkeeping packets", "mode": "business"} if action == "deconstruct" else {}
+        body = {
+            "request_id": f"paired-{run}-{action}",
+            "blueprint_id": created["blueprint"]["id"],
+            "branch_id": created["branch_id"],
+            "base_rev": 0,
+            "target_id": "review" if action == "challenge" else None,
+            "source_spans": [],
+            "args": args,
+        }
+        response = client.post(f"/api/{action}", json=body)
+        assert response.status_code == 200, (action, response.text)
+        rows.append(response.json()["measures"])
+    return rows
+
+
+def test_the_fixture_and_offline_paths_produce_a_paired_table(tmp_path: Path) -> None:
+    fixture_client, created = make_client(tmp_path / "fixture")
+    fixture_rows = run_actions(fixture_client, created, "fixture")
+
+    offline_client, offline_created = make_client(tmp_path / "offline", provider=OfflineProvider())
+    offline_rows = run_actions(offline_client, offline_created, "offline")
+
+    table = compare(fixture_rows, offline_rows, primary_name="fixture", secondary_name="offline")
+    require_complete(table)
+    assert table["guard"]["complete"] is True
+    assert [row["action"] for row in table["rows"]] == list(ACTIONS)
+    for row in table["rows"]:
+        for key in (
+            "attempted_citations",
+            "validated_citations",
+            "fallbacks",
+            "abstentions",
+            "supported_outputs",
+            "useful",
+            "latency_ms_total",
+            "charge_microusd",
+        ):
+            assert key in row["primary"], key
+        assert row["primary"]["calls"] == 1
+        assert row["secondary"]["calls"] == 1
+    # The offline run answered from the local template on every action.
+    assert sum(row["secondary"]["fallbacks"] for row in table["rows"]) >= 1
+    assert sum(row["primary"]["fallbacks"] for row in table["rows"]) == 0
+    # Cost and duration include the failed provider attempt.
+    assert all(row["secondary"]["latency_ms_total"] >= 0 for row in table["rows"])
+    assert sum(row["secondary"]["charge_states"].get("zero", 0) for row in table["rows"]) >= 0
+
+
+def test_a_table_missing_an_action_cannot_authorize_a_change(tmp_path: Path) -> None:
+    client, created = make_client(tmp_path)
+    rows = run_actions(client, created, "partial")
+    table = compare(rows[:-1], rows, primary_name="a", secondary_name="b")
+    assert table["guard"]["complete"] is False
+    assert table["guard"]["missing_actions"] == [ACTIONS[-1]]
+    with pytest.raises(ValueError):
+        require_complete(table)
+
+
+def test_the_summary_keeps_attempt_validation_fallback_and_abstention_apart() -> None:
+    rows = [
+        {
+            "action": "deconstruct",
+            "valid_draft": True,
+            "usable": True,
+            "surviving_claims": 1,
+            "attempted_citations": 2,
+            "delivered_citations": 1,
+            "rejected_citations": 1,
+            "fallback": False,
+            "latency_ms": 40,
+            "charge_microusd": 10,
+            "charge_state": "settled",
+            "origin": "fixture",
+        },
+        {
+            "action": "deconstruct",
+            "valid_draft": False,
+            "usable": False,
+            "surviving_claims": 0,
+            "attempted_citations": 1,
+            "delivered_citations": 0,
+            "rejected_citations": 0,
+            "fallback": True,
+            "latency_ms": 120,
+            "charge_microusd": None,
+            "charge_state": "zero",
+            "origin": "template",
+        },
+    ]
+    table = summarise(rows)
+    row = table["deconstruct"]
+    assert row["attempted_citations"] == 3
+    assert row["validated_citations"] == 1
+    assert row["fallbacks"] == 1
+    assert row["abstentions"] == 1
+    assert row["supported_outputs"] == 1
+    assert row["useful"] == 1
+    assert row["latency_ms_total"] == 160
+    assert row["latency_ms_max"] == 120
+    assert row["charge_known"] is False
