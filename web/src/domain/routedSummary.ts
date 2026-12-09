@@ -14,7 +14,13 @@ export type RoutedSummary = {
   requestedStatus: "pass" | "blocked" | "unknown";
   completed: number;
   held: number;
+  /** Refused by a failed gate: distinct from held (evidence missing). */
+  rejected: number;
   deferred: number;
+  /** Cases that reached a pool with no recorded capacity: unresolved, not zero. */
+  capacityUnknown: number;
+  /** False when capacityUnknown > 0: `completed` is then a lower bound. */
+  completedKnown: boolean;
   contributionText: string;
   note: string;
   bottleneck: string;
@@ -76,16 +82,29 @@ export function summariseRouted(result: RoutedResult, spec: RoutedSpec): RoutedS
         left.demandMinutes / Math.max(left.availableMinutes ?? Infinity, 1),
     )[0];
 
+  const refusedReasons = Object.entries(result.ledger.rejectedByReason)
+    .map(([gate, count]) => gate + " " + count)
+    .join(", ");
+  const unknownPools = Object.entries(result.ledger.capacityUnknownByPool)
+    .map(([pool, count]) => count + " at " + pool)
+    .join(", ");
   const outcome =
+    (result.ledger.completedKnown ? "" : "at least ") +
     result.ledger.completed +
     " released, " +
     result.ledger.held +
     " held" +
     (heldReasons ? " (" + heldReasons + ")" : "") +
+    (result.ledger.rejected > 0
+      ? ", " + result.ledger.rejected + " rejected" + (refusedReasons ? " (" + refusedReasons + ")" : "")
+      : "") +
     ", " +
     result.ledger.deferred +
     " deferred" +
-    (deferred ? " (" + deferred + ")" : "");
+    (deferred ? " (" + deferred + ")" : "") +
+    (result.ledger.capacityUnknown > 0
+      ? ", " + result.ledger.capacityUnknown + " capacity unknown (" + unknownPools + ")"
+      : "");
   const note =
     result.requested.status === "blocked"
       ? "At " +
@@ -102,7 +121,7 @@ export function summariseRouted(result: RoutedResult, spec: RoutedSpec): RoutedS
         outcome +
         "."
       : result.requested.status === "unknown"
-        ? "A capacity or gate input is unknown; no release is guessed."
+        ? "A capacity or gate input is unknown; no release is guessed. " + outcome + "."
         : outcome + ". Pools: " + poolLine(pools) + ".";
 
   return {
@@ -111,7 +130,10 @@ export function summariseRouted(result: RoutedResult, spec: RoutedSpec): RoutedS
     requestedStatus: result.requested.status,
     completed: result.ledger.completed,
     held: result.ledger.held,
+    rejected: result.ledger.rejected,
     deferred: result.ledger.deferred,
+    capacityUnknown: result.ledger.capacityUnknown,
+    completedKnown: result.ledger.completedKnown,
     contributionText: result.ledger.contributionKnown
       ? formatMoney(result.ledger.contributionCents, result.currency)
       : "unknown",

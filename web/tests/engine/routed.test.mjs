@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ROUTED_ENGINE_VERSION, compileRouted, simulateRouted } from "../../src/engine/routed.mjs";
+import { dealClasses, referenceEvaluate } from "./routedReference.mjs";
 
 /**
  * Handbook M3.2: ten eligible cases, one clerk minute of intake each, 20 clerk
@@ -53,6 +54,7 @@ test("the mix table: candidate reviewer minutes are 10 + 5e and all ten complete
     assert.equal(result.ledger.revenueCents, null);
     assert.equal(result.ledger.contributionCents, null);
     assert.equal(result.ledger.billedUnits, 10);
+    assert.equal(result.ledger.completedKnown, true);
   }
 });
 
@@ -125,8 +127,8 @@ test("a missing authority holds the exceptions, and its placement changes the wo
 
 test("a known price earns once per completed case; an unknown price stays unknown", () => {
   const paid = simulateRouted(spec({ unitPriceCents: 100 }));
-  assert.equal(paid.ledger.revenueCents, 1000);
-  assert.equal(paid.ledger.contributionCents, 1000);
+  assert.equal(paid.ledger.revenueCents, "1000");
+  assert.equal(paid.ledger.contributionCents, "1000");
   assert.equal(paid.ledger.revenueKnown, true);
 
   const unpriced = simulateRouted(spec({ unitPriceCents: null }));
@@ -142,7 +144,7 @@ test("an unknown cost input withholds contribution but keeps the counts", () => 
     }),
   );
   assert.equal(result.ledger.completed, 10);
-  assert.equal(result.ledger.revenueCents, 1000);
+  assert.equal(result.ledger.revenueCents, "1000");
   assert.equal(result.ledger.contributionCents, null);
   assert.equal(result.ledger.costKnown, false);
 });
@@ -159,7 +161,11 @@ test("conservation holds: every arrival has exactly one terminal disposition", (
   );
   assert.equal(
     result.ledger.arrived,
-    result.ledger.completed + result.ledger.held + result.ledger.deferred,
+    result.ledger.completed +
+      result.ledger.held +
+      result.ledger.rejected +
+      result.ledger.deferred +
+      result.ledger.capacityUnknown,
   );
   assert.equal(result.ledger.routeVisits.standard + result.ledger.routeVisits.exception, 10);
   assert.equal(
@@ -229,4 +235,437 @@ test("the compiler refuses an unsupported or contradictory plan by name", () => 
     /not recorded/,
   );
   assert.throws(() => compileRouted(spec({ cases: [{ id: "A1" }] })), /not supported/);
+});
+
+// ---------------------------------------------------------------------------
+// W1a: unknown versus zero, refused versus missing, exact money, and the
+// independent reference evaluator.
+// ---------------------------------------------------------------------------
+
+function poolsOf(overrides = {}) {
+  return [
+    { id: "clerk", availableSeconds: 20 * 60, rateCentsPerHour: 0 },
+    { id: "reviewer", availableSeconds: 60 * 60, rateCentsPerHour: 0 },
+  ].map((entry) => ({ ...entry, ...(overrides[entry.id] ?? {}) }));
+}
+
+test("an absent labour rate is unknown, never zero", () => {
+  // Neither pool records a rate. Ten standard cases use 600 reviewer seconds and
+  // 600 clerk seconds; the cost of that work cannot be stated.
+  const unrecorded = simulateRouted(
+    spec({
+      unitPriceCents: 100,
+      pools: [
+        { id: "clerk", availableSeconds: 1200 },
+        { id: "reviewer", availableSeconds: 3600 },
+      ],
+    }),
+  );
+  assert.equal(unrecorded.ledger.completed, 10);
+  assert.equal(unrecorded.ledger.revenueCents, "1000");
+  assert.equal(unrecorded.ledger.labourKnown, false);
+  assert.equal(unrecorded.ledger.costKnown, false);
+  assert.equal(unrecorded.ledger.contributionKnown, false);
+  assert.equal(unrecorded.ledger.contributionCents, null);
+  assert.equal(pool(unrecorded, "reviewer").rateCentsPerHour, null);
+
+  // An explicit zero is a known zero: the same plan now has a known contribution.
+  const free = simulateRouted(spec({ unitPriceCents: 100 }));
+  assert.equal(free.ledger.contributionKnown, true);
+  assert.equal(free.ledger.contributionCents, "1000");
+  assert.equal(pool(free, "reviewer").rateCentsPerHour, 0);
+
+  // A pool that does no work does not need a rate.
+  const spare = simulateRouted(
+    spec({
+      unitPriceCents: 100,
+      pools: [...poolsOf(), { id: "spare", availableSeconds: 600 }],
+    }),
+  );
+  assert.equal(spare.ledger.contributionCents, "1000");
+
+  // 3600 cents an hour is one cent a second: 600 reviewer seconds cost 600 cents.
+  const paid = simulateRouted(
+    spec({ unitPriceCents: 100, pools: poolsOf({ reviewer: { rateCentsPerHour: 3600 } }) }),
+  );
+  assert.equal(paid.ledger.labourCents, "600");
+  assert.equal(paid.ledger.contributionCents, "400");
+});
+
+test("a held case still pays for the intake it consumed", () => {
+  const result = simulateRouted(
+    spec({
+      cases: { standard: 8, exception: 2 },
+      gates: [{ id: "authorized_release", state: "unknown" }],
+      hold: { gateId: "authorized_release", placement: "before_exception" },
+    }),
+  );
+  const held = result.trace.filter((entry) => entry.disposition === "held");
+  assert.deepEqual(held.map((entry) => entry.id), ["case-9", "case-10"]);
+  for (const entry of held) assert.deepEqual(entry.charged, { clerk: 60 });
+  // The clerk pool carries all ten intake minutes, and what it shows is exactly
+  // what the traces charged.
+  assert.equal(pool(result, "clerk").usedSeconds, 600);
+  const charged = result.trace.reduce((total, entry) => total + (entry.charged.clerk ?? 0), 0);
+  assert.equal(charged, 600);
+});
+
+test("a gate that failed rejects; a gate that is unknown holds", () => {
+  const eight = { standard: 8, exception: 2 };
+  const refused = simulateRouted(
+    spec({
+      cases: eight,
+      gates: [{ id: "authorized_release", state: "fail" }],
+      hold: { gateId: "authorized_release", placement: "before_exception" },
+    }),
+  );
+  assert.equal(refused.ledger.completed, 8);
+  assert.equal(refused.ledger.rejected, 2);
+  assert.equal(refused.ledger.held, 0);
+  assert.deepEqual(refused.ledger.rejectedByReason, { authorized_release: 2 });
+  assert.deepEqual(refused.ledger.heldByReason, {});
+  assert.equal(reviewerMinutes(refused), 8);
+  const refusedCase = refused.trace.at(-1);
+  assert.equal(refusedCase.disposition, "rejected");
+  assert.equal(refusedCase.rejectedAt, "authorized_release");
+  assert.equal(refusedCase.reason, "refused");
+
+  const unknown = simulateRouted(
+    spec({
+      cases: eight,
+      gates: [{ id: "authorized_release", state: "unknown" }],
+      hold: { gateId: "authorized_release", placement: "before_exception" },
+    }),
+  );
+  assert.equal(unknown.ledger.held, 2);
+  assert.equal(unknown.ledger.rejected, 0);
+
+  // The placement still decides the work consumed: refused after review costs 20.
+  const refusedAfter = simulateRouted(
+    spec({
+      cases: eight,
+      gates: [{ id: "authorized_release", state: "fail" }],
+      hold: { gateId: "authorized_release", placement: "after_exception" },
+    }),
+  );
+  assert.equal(refusedAfter.ledger.rejected, 2);
+  assert.equal(reviewerMinutes(refusedAfter), 20);
+
+  // A release gate every completion needs: all ten are reviewed (8 + 12 minutes)
+  // and then refused or held. A refusal outranks an unknown among several gates.
+  const release = (states) =>
+    simulateRouted(
+      spec({
+        cases: eight,
+        gates: states.map(([id, state]) => ({ id, state })),
+        requiredGates: states.map(([id]) => id),
+      }),
+    );
+  const noRelease = release([["release_ok", "fail"]]);
+  assert.equal(noRelease.ledger.rejected, 10);
+  assert.equal(noRelease.ledger.completed, 0);
+  assert.equal(reviewerMinutes(noRelease), 20);
+  const waiting = release([["release_ok", "unknown"]]);
+  assert.equal(waiting.ledger.held, 10);
+  assert.equal(waiting.ledger.rejected, 0);
+  const both = release([
+    ["a_unknown", "unknown"],
+    ["b_failed", "fail"],
+  ]);
+  assert.deepEqual(both.ledger.rejectedByReason, { b_failed: 10 });
+  assert.equal(both.ledger.held, 0);
+});
+
+test("a missing classification consumes intake and stops at the named hold", () => {
+  // 6 standard + 2 exception + 2 missing. The missing cases arrive last (cases 9
+  // and 10), take their clerk minute, and go no further.
+  const missing = { disposition: "hold" };
+  const result = simulateRouted(
+    spec({ cases: { standard: 6, exception: 2, missing: 2 }, missing }),
+  );
+  assert.equal(result.ledger.arrived, 10);
+  assert.equal(result.ledger.completed, 8);
+  assert.equal(result.ledger.held, 2);
+  assert.deepEqual(result.ledger.heldByReason, { missing_classification: 2 });
+  assert.deepEqual(result.ledger.routeVisits, { standard: 6, exception: 2, hold: 2 });
+  assert.equal(pool(result, "clerk").usedSeconds, 600);
+  assert.equal(pool(result, "reviewer").usedSeconds, 6 * 60 + 2 * 360);
+  for (const id of ["case-9", "case-10"]) {
+    const entry = result.trace.find((candidate) => candidate.id === id);
+    assert.equal(entry.disposition, "held");
+    assert.equal(entry.route, "hold");
+    assert.equal(entry.classification, "missing");
+    assert.equal(entry.heldAt, "missing_classification");
+    assert.deepEqual(entry.charged, { clerk: 60 });
+  }
+
+  // Declared as exceptions instead, they take the exception arm and its review.
+  const asException = simulateRouted(
+    spec({ cases: { standard: 6, exception: 2, missing: 2 }, missing: { disposition: "exception" } }),
+  );
+  assert.equal(asException.ledger.completed, 10);
+  assert.equal(asException.ledger.released.exception, 4);
+  assert.equal(pool(asException, "reviewer").usedSeconds, 6 * 60 + 4 * 360);
+  assert.equal(asException.trace.at(-1).classification, "missing");
+  assert.equal(asException.trace.at(-1).route, "exception");
+
+  // With nine clerk minutes the last arrival (a missing case) cannot even enter.
+  const tight = simulateRouted(
+    spec({
+      pools: poolsOf({ clerk: { availableSeconds: 9 * 60 } }),
+      cases: { standard: 6, exception: 2, missing: 2 },
+      missing,
+    }),
+  );
+  assert.equal(tight.ledger.held, 1);
+  assert.equal(tight.ledger.deferred, 1);
+  assert.equal(tight.ledger.deferredByStep.intake, 1);
+  assert.equal(tight.trace.at(-1).deferredAt, "intake");
+});
+
+test("an unknown pool capacity is its own outcome, not a deferral and not a zero", () => {
+  const unknown = simulateRouted(
+    spec({
+      unitPriceCents: 100,
+      pools: poolsOf({ reviewer: { availableSeconds: null } }),
+      cases: { standard: 8, exception: 2 },
+    }),
+  );
+  assert.equal(unknown.ledger.arrived, 10);
+  assert.equal(unknown.ledger.capacityUnknown, 10);
+  assert.equal(unknown.ledger.deferred, 0);
+  assert.equal(unknown.ledger.completed, 0);
+  assert.equal(unknown.ledger.completedKnown, false);
+  assert.deepEqual(unknown.ledger.completedBounds, { min: 0, max: 10 });
+  assert.deepEqual(unknown.ledger.capacityUnknownByPool, { reviewer: 10 });
+  assert.ok(unknown.trace.every((entry) => entry.disposition === "capacity_unknown"));
+  assert.equal(pool(unknown, "clerk").usedSeconds, 600);
+  assert.equal(pool(unknown, "reviewer").usedSeconds, 0);
+  // Completions are unknown, so revenue and contribution are unknown too.
+  assert.equal(unknown.ledger.revenueCents, null);
+  assert.equal(unknown.ledger.contributionCents, null);
+  assert.equal(unknown.requested.status, "unknown");
+
+  // A recorded zero is different: ten cases defer and the completed count is known.
+  const none = simulateRouted(
+    spec({
+      unitPriceCents: 100,
+      pools: poolsOf({ reviewer: { availableSeconds: 0 } }),
+      cases: { standard: 8, exception: 2 },
+    }),
+  );
+  assert.equal(none.ledger.deferred, 10);
+  assert.equal(none.ledger.capacityUnknown, 0);
+  assert.equal(none.ledger.completedKnown, true);
+  assert.equal(none.ledger.revenueCents, "0");
+
+  // Only the exception arm draws on the pool with no recorded capacity.
+  const partial = simulateRouted(
+    spec({
+      pools: [...poolsOf(), { id: "specialist", availableSeconds: null, rateCentsPerHour: 0 }],
+      arms: {
+        standard: [{ id: "std-review", poolId: "reviewer", seconds: 60 }],
+        exception: [{ id: "exc-review", poolId: "specialist", seconds: 360 }],
+      },
+      cases: { standard: 8, exception: 2 },
+    }),
+  );
+  assert.equal(partial.ledger.completed, 8);
+  assert.equal(partial.ledger.capacityUnknown, 2);
+  assert.deepEqual(partial.ledger.completedBounds, { min: 8, max: 10 });
+});
+
+test("an empty cohort is flagged apart from zero completions", () => {
+  const empty = simulateRouted(spec({ requestedUnits: 0, cases: { standard: 0, exception: 0 } }));
+  assert.equal(empty.ledger.emptyCohort, true);
+  const none = simulateRouted(spec({ pools: poolsOf({ reviewer: { availableSeconds: 0 } }) }));
+  assert.equal(none.ledger.emptyCohort, false);
+});
+
+test("money is exact above 2^53 and rounded once, not per pool", () => {
+  // 9,999 cases at 999,999,999,999 cents. The product is 9998999999990001, which
+  // a JavaScript number cannot hold (it lands on ...0000 or ...0002).
+  assert.notEqual(String(999999999999 * 9999), "9998999999990001");
+  const big = simulateRouted({
+    currency: "CAD",
+    requestedUnits: 9999,
+    unitPriceCents: 999999999999,
+    fixedWeeklyCents: 0,
+    variableCentsPerUnit: 0,
+    pools: [{ id: "ops", availableSeconds: 9999 * 3600, rateCentsPerHour: 999999999 }],
+    arms: { standard: [{ id: "work", poolId: "ops", seconds: 3600 }], exception: [] },
+    cases: { standard: 9999, exception: 0 },
+  });
+  assert.equal(big.ledger.completed, 9999);
+  assert.equal(big.ledger.revenueCents, "9998999999990001");
+  // Labour: 9,999 hours at 999,999,999 cents an hour.
+  assert.equal(big.ledger.labourCents, "9998999990001");
+  // 9,998,999,999,990,001 - 9,998,999,990,001
+  assert.equal(big.ledger.contributionCents, "9989001000000000");
+
+  // Two pools each cost half a cent. Rounding each pool gives 1 + 1 = 2 cents;
+  // the exact total is one cent, rounded once.
+  const halves = simulateRouted({
+    currency: "CAD",
+    requestedUnits: 1,
+    unitPriceCents: 100,
+    fixedWeeklyCents: 0,
+    variableCentsPerUnit: 0,
+    pools: [
+      { id: "a", availableSeconds: 1800, rateCentsPerHour: 1 },
+      { id: "b", availableSeconds: 1800, rateCentsPerHour: 1 },
+    ],
+    arms: {
+      standard: [
+        { id: "step-a", poolId: "a", seconds: 1800 },
+        { id: "step-b", poolId: "b", seconds: 1800 },
+      ],
+      exception: [],
+    },
+    cases: { standard: 1, exception: 0 },
+  });
+  assert.equal(halves.ledger.labourCents, "1");
+  assert.equal(halves.ledger.contributionCents, "99");
+});
+
+// --- The independent reference evaluator -----------------------------------
+
+const GATE_STATES = ["pass", "unknown", "fail"];
+const ARRIVAL_ORDERS = ["standard_first", "exception_first", "interleaved"];
+
+function enumerate(visit) {
+  for (let arrivals = 0; arrivals <= 6; arrivals += 1) {
+    for (let standard = 0; standard <= arrivals; standard += 1) {
+      for (let exception = 0; exception <= arrivals - standard; exception += 1) {
+        const missing = arrivals - standard - exception;
+        for (const order of ARRIVAL_ORDERS) {
+          for (const missingMode of missing > 0 ? ["hold", "exception"] : ["hold"]) {
+            visit({ arrivals, standard, exception, missing, order, missingMode });
+          }
+        }
+      }
+    }
+  }
+}
+
+function pair(mix, reviewerCap, clerkCap, authority, placement, release) {
+  const exceptionLike = mix.exception + (mix.missingMode === "exception" ? mix.missing : 0);
+  const reviewerDemand = 60 * mix.standard + 360 * exceptionLike;
+  const clerkDemand = 60 * mix.arrivals;
+  const capacity = {
+    clerk: clerkCap === "below" ? Math.max(clerkDemand - 1, 0) : clerkDemand,
+    reviewer:
+      reviewerCap === "unknown" ? null : reviewerCap === "below" ? Math.max(reviewerDemand - 1, 0) : reviewerDemand,
+  };
+  const rates = { clerk: 333, reviewer: 777 };
+  const engineSpec = {
+    currency: "CAD",
+    requestedUnits: mix.arrivals,
+    unitPriceCents: 1001,
+    fixedWeeklyCents: 5,
+    variableCentsPerUnit: 3,
+    pools: [
+      { id: "clerk", availableSeconds: capacity.clerk, rateCentsPerHour: rates.clerk },
+      { id: "reviewer", availableSeconds: capacity.reviewer, rateCentsPerHour: rates.reviewer },
+    ],
+    intake: { poolId: "clerk", seconds: 60 },
+    arms: {
+      standard: [{ id: "std-review", poolId: "reviewer", seconds: 60 }],
+      exception: [{ id: "exc-review", poolId: "reviewer", seconds: 360 }],
+    },
+    cases: { standard: mix.standard, exception: mix.exception, missing: mix.missing },
+    missing: mix.missing > 0 ? { disposition: mix.missingMode } : null,
+    order: mix.order,
+    gates: [
+      { id: "authorized_release", state: authority },
+      { id: "release_ok", state: release },
+    ],
+    hold: { gateId: "authorized_release", placement: placement + "_exception" },
+    requiredGates: ["release_ok"],
+  };
+  const reference = referenceEvaluate({
+    classes: dealClasses(mix, mix.order),
+    intake: { pool: "clerk", seconds: 60 },
+    standard: [{ pool: "reviewer", seconds: 60 }],
+    exception: [{ pool: "reviewer", seconds: 360 }],
+    capacity,
+    rateCentsPerHour: rates,
+    authority: { state: authority, placement },
+    release,
+    missing: mix.missing > 0 ? mix.missingMode : null,
+    priceCents: 1001,
+    fixedCents: 5,
+    variableCents: 3,
+  });
+  return { engineSpec, reference, capacity };
+}
+
+const idsOf = (result, disposition) =>
+  result.trace.filter((entry) => entry.disposition === disposition).map((entry) => entry.id);
+
+test("the engine agrees with the independent reference over 0-6 arrivals, mixes, capacities and gates", () => {
+  let scenarios = 0;
+  enumerate((mix) => {
+    for (const reviewerCap of ["exact", "below", "unknown"]) {
+      for (const clerkCap of ["exact", "below"]) {
+        for (const authority of GATE_STATES) {
+          for (const placement of ["before", "after"]) {
+            for (const release of GATE_STATES) {
+              const { engineSpec, reference, capacity } = pair(
+                mix, reviewerCap, clerkCap, authority, placement, release,
+              );
+              const label = JSON.stringify({ mix, reviewerCap, clerkCap, authority, placement, release });
+              const result = simulateRouted(engineSpec);
+              scenarios += 1;
+
+              // Terminal case ids, by disposition.
+              assert.deepEqual(idsOf(result, "completed"), reference.completed, label);
+              assert.deepEqual(idsOf(result, "held"), reference.held, label);
+              assert.deepEqual(idsOf(result, "rejected"), reference.rejected, label);
+              assert.deepEqual(idsOf(result, "deferred"), reference.deferred, label);
+              assert.deepEqual(idsOf(result, "capacity_unknown"), reference.unresolved, label);
+              // Counts and reasons.
+              assert.equal(result.ledger.completed, reference.completed.length, label);
+              assert.equal(result.ledger.held, reference.held.length, label);
+              assert.equal(result.ledger.rejected, reference.rejected.length, label);
+              assert.equal(result.ledger.deferred, reference.deferred.length, label);
+              assert.equal(result.ledger.capacityUnknown, reference.unresolved.length, label);
+              assert.equal(result.ledger.completedKnown, reference.unresolved.length === 0, label);
+              const named = { authority: "authorized_release", release: "release_ok" };
+              const rename = (counts) =>
+                Object.fromEntries(Object.entries(counts).map(([key, count]) => [named[key] ?? key, count]));
+              assert.deepEqual(result.ledger.heldByReason, rename(reference.heldBecause), label);
+              assert.deepEqual(result.ledger.rejectedByReason, rename(reference.rejectedBecause), label);
+              // Occupied seconds per pool, and never past a recorded capacity.
+              for (const id of ["clerk", "reviewer"]) {
+                assert.equal(pool(result, id).usedSeconds, reference.spent[id], label + id);
+                if (capacity[id] !== null) assert.ok(pool(result, id).usedSeconds <= capacity[id], label + id);
+              }
+              // Money, exactly.
+              assert.equal(result.ledger.revenueCents, reference.revenue, label);
+              assert.equal(result.ledger.contributionCents, reference.contribution, label);
+
+              // Conservation: every arrival has exactly one terminal disposition.
+              assert.equal(result.trace.length, mix.arrivals, label);
+              assert.equal(new Set(result.trace.map((entry) => entry.id)).size, mix.arrivals, label);
+              assert.equal(
+                result.ledger.completed + result.ledger.held + result.ledger.rejected +
+                  result.ledger.deferred + result.ledger.capacityUnknown,
+                result.ledger.arrived,
+                label,
+              );
+              // No double billing: what the traces charged is what the pools show.
+              for (const id of ["clerk", "reviewer"]) {
+                const charged = result.trace.reduce((sum, entry) => sum + (entry.charged[id] ?? 0), 0);
+                assert.equal(charged, pool(result, id).usedSeconds, label + id);
+              }
+            }
+          }
+        }
+      }
+    }
+  });
+  // 84 count triples x 3 orders, a second missing rule where cases are missing,
+  // x 6 capacity pairs x 3 authority states x 2 placements x 3 release states.
+  assert.ok(scenarios > 40_000, "enumerated " + scenarios);
 });

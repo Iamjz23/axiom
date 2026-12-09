@@ -179,6 +179,8 @@ export interface CardData extends Record<string, unknown> {
   holdPlacement?: "before_exception" | "after_exception";
   standardCases?: number | null;
   exceptionCases?: number | null;
+  /** Cases whose triage attribute is missing; they follow the `missing` disposition. */
+  missingCases?: number | null;
   /** The old unsplit route's per-case time, for the comparison. */
   baselineSeconds?: number | null;
 

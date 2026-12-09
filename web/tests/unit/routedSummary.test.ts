@@ -71,5 +71,19 @@ describe("the routed summary", () => {
     const summary = summariseRouted(simulateRouted(plan), plan);
     expect(summary.requestedStatus).toBe("unknown");
     expect(summary.note).toContain("unknown");
+    // Ten cases reach the pool with no recorded capacity: unresolved, not zero.
+    expect(summary.capacityUnknown).toBe(10);
+    expect(summary.deferred).toBe(0);
+    expect(summary.completedKnown).toBe(false);
+    expect(summary.note).toContain("at least 0 released");
+    expect(summary.note).toContain("10 capacity unknown (10 at reviewer)");
+  });
+
+  it("states a refused gate as rejected, apart from the held cases", () => {
+    const plan = spec({ gates: [{ id: "authorized_release", state: "fail" }] }) as never;
+    const summary = summariseRouted(simulateRouted(plan), plan);
+    expect(summary.rejected).toBe(2);
+    expect(summary.held).toBe(0);
+    expect(summary.note).toContain("2 rejected (authorized_release 2)");
   });
 });

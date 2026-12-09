@@ -51,7 +51,19 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
       "The split needs whole counts for both arms: how many cases take the standard arm and how many take the exception arm.",
     );
   }
-  const total = standardCases + exceptionCases;
+  const missingCases = decision.data.missingCases ?? 0;
+  if (typeof missingCases !== "number" || !Number.isInteger(missingCases) || missingCases < 0) {
+    return fail("missing_counts", "The number of cases with a missing attribute must be a whole count.");
+  }
+  if (missingCases > 0 && !decision.data.missing) {
+    return fail(
+      "missing_disposition",
+      missingCases +
+        " case(s) have no triage attribute. Choose what the split does with them (hold, or the exception arm); " +
+        "a missing case is never silently standard.",
+    );
+  }
+  const total = standardCases + exceptionCases + missingCases;
   if (typeof demand.data.requestedUnits === "number" && demand.data.requestedUnits !== total) {
     return fail(
       "count_mismatch",
@@ -59,6 +71,7 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
         standardCases +
         " + " +
         exceptionCases +
+        (missingCases > 0 ? " + " + missingCases + " missing" : "") +
         " cases do not add up to the " +
         demand.data.requestedUnits +
         " requested.",
@@ -168,9 +181,12 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
       id,
       availableSeconds:
         typeof node.data.availableSeconds === "number" ? node.data.availableSeconds : null,
-      rateCentsPerHour: 0,
+      // Unknown until a step on the pool records a rate; never defaulted to free.
+      rateCentsPerHour: null,
     });
   }
+  // Sorted by id so the result depends on the graph, never on card or wire order.
+  pools.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
   const armProcesses = [
     ...standard.steps.map((step) => nodes.find((node) => node.id === step.id)!),
     ...exception.steps.map((step) => nodes.find((node) => node.id === step.id)!),
@@ -179,19 +195,35 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
     ...armProcesses,
     ...(intake && entry ? [entry] : []),
   ];
+  // A pool's rate is known only when every step on it records the same rate. An
+  // unrecorded rate stays unknown (null), so the engine withholds the cost instead
+  // of reporting the pool as free; an explicit 0 is a known zero.
   const rates = new Map<string, number | null>();
+  const unrecorded = new Set<string>();
+  const conflicting = new Set<string>();
   for (const process of allProcesses) {
     const poolId = process.data.resourceId ?? "";
-    const rate = typeof process.data.rateCentsPerHour === "number" ? process.data.rateCentsPerHour : 0;
+    const rate = typeof process.data.rateCentsPerHour === "number" ? process.data.rateCentsPerHour : null;
+    if (rate === null) unrecorded.add(poolId);
     const known = rates.get(poolId);
     if (known === undefined) rates.set(poolId, rate);
-    else if (known !== rate) rates.set(poolId, null);
+    else if (known !== rate) {
+      if (known !== null && rate !== null) conflicting.add(poolId);
+      rates.set(poolId, null);
+    }
   }
   for (const pool of pools) {
-    const rate = rates.get(pool.id);
-    pool.rateCentsPerHour = rate === undefined ? 0 : rate;
-    if (rate === null) {
-      note("rate_conflict", "Two steps charge different rates for one pool; its cost is unknown.");
+    pool.rateCentsPerHour = rates.get(pool.id) ?? null;
+    if (conflicting.has(pool.id)) {
+      note(
+        "rate_conflict",
+        "Two steps charge different rates for pool " + pool.id + "; its cost is unknown.",
+      );
+    } else if (unrecorded.has(pool.id)) {
+      note(
+        "rate_missing",
+        "A step on pool " + pool.id + " records no labour rate; its cost is unknown, not zero.",
+      );
     }
   }
   const poolIds = new Set(pools.map((pool) => pool.id));
@@ -227,7 +259,7 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
     hold = {
       gateId: decision.data.holdGate,
       placement: decision.data.holdPlacement ?? "before_exception",
-      reason: decision.data.missing === "hold" ? "evidence missing" : "authority missing",
+      reason: "authority not confirmed",
     };
   }
 
@@ -250,9 +282,18 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
     pools,
     intake,
     arms: { standard: standard.steps, exception: exception.steps },
-    cases: { standard: standardCases, exception: exceptionCases },
+    cases: { standard: standardCases, exception: exceptionCases, missing: missingCases },
+    missing:
+      decision.data.missing && missingCases > 0
+        ? {
+            disposition: decision.data.missing,
+            reason: "triage attribute missing",
+          }
+        : null,
     order: "standard_first",
-    gates: [...gateStates.entries()].map(([id, state]) => ({ id, state })),
+    gates: [...gateStates.entries()]
+      .map(([id, state]) => ({ id, state }))
+      .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)),
     hold,
   };
   return { spec, diagnostics, baselineSeconds: decision.data.baselineSeconds ?? null };

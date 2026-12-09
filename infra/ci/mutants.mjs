@@ -435,8 +435,8 @@ export const CASES = [
     id: "M3.4-reversal-threshold",
     why: "the reversal names the true exception share where the routed week stops winning",
     file: "web/src/domain/routedComparison.ts",
-    find: "    while (maxExceptions < units && candidateAt(maxExceptions + 1) <= oldTotal) {",
-    replace: "    while (false) {",
+    find: '  return now.seconds < old.seconds ? "ahead" : "behind";',
+    replace: '  return "ahead";',
     test: "WEB tests/unit/routedComparison.test.ts",
   },
   {
@@ -475,8 +475,25 @@ export const CASES = [
     id: "M3.2-hold-placement",
     why: "a hold must stop the exception arm before any review is charged",
     file: "web/src/engine/routed.mjs",
-    find: '      route === "exception" && plan.hold && plan.gateStates.get(plan.hold.gateId) !== "pass"',
-    replace: "      false",
+    find: '    if (holdStop && plan.hold.placement === "before_exception") {',
+    replace: "    if (false) {",
+    test: "node --test web/tests/engine/routed.test.mjs",
+  },
+  {
+    id: "M3.2-held-intake",
+    why: "a held case keeps the intake cost it consumed before it stopped",
+    file: "web/src/engine/routed.mjs",
+    find: "        caseTrace.heldAt = stop.gateId;",
+    replace:
+      "        caseTrace.heldAt = stop.gateId;\n        if (plan.intake) pools.get(plan.intake.poolId).usedSeconds -= plan.intake.seconds;",
+    test: "node --test web/tests/engine/routed.test.mjs",
+  },
+  {
+    id: "M3.2-null-rate",
+    why: "an absent labour rate is an unknown cost, never a free pool",
+    file: "web/src/engine/routed.mjs",
+    find: "    const rate = pool.rateCentsPerHour === undefined ? null : pool.rateCentsPerHour;",
+    replace: "    const rate = pool.rateCentsPerHour ?? 0;",
     test: "node --test web/tests/engine/routed.test.mjs",
   },
   {
@@ -626,6 +643,55 @@ export const CASES = [
     replace: 'createHash("sha256").update(body, "utf8")',
     test: "node --test infra/ci/packs.test.mjs",
   },
+  {
+    id: "W1b-non-finite-decimal",
+    why: "Infinity/NaN/sNaN must quarantine with a named non-finite reason, not fall through",
+    file: "api/axiom/imports/rows.py",
+    find: '    if value.lstrip("+-").lower() in _NON_FINITE:',
+    replace: "    if False:",
+    test: "PY api/tests/test_import_integrity.py",
+  },
+  {
+    id: "W1b-quantity-bound",
+    why: "a quantity past the declared bound must quarantine rather than enter the cohort",
+    file: "api/axiom/imports/rows.py",
+    find: "    if abs(whole) > MAX_QUANTITY:",
+    replace: "    if False:",
+    test: "PY api/tests/test_import_integrity.py",
+  },
+  {
+    id: "W1b-role-field",
+    why: "the actor mapping the panel sends must be accepted by the import mapping model",
+    file: "api/axiom/routes.py",
+    find: "    role: str | None = Field(default=None, max_length=80)",
+    replace: "    # role field removed on purpose",
+    test: "PY api/tests/test_import_integrity.py",
+  },
+  {
+    id: "W1b-stage-link-transaction",
+    why: "the stage-to-receipt link must be written inside the import transaction",
+    file: "api/axiom/imports/batches.py",
+    find: "            _link_stage(connection, stage_id, import_id, mapping_digest(mapping))",
+    replace: "            pass",
+    test: "PY api/tests/test_import_integrity.py",
+  },
+  {
+    id: "W1b-mapping-digest-compare",
+    why: "a retry with a different mapping must not be answered with the first receipt",
+    file: "api/axiom/store.py",
+    find: '                    if row["mapping_digest"] != digest:',
+    replace: "                    if False:",
+    test: "PY api/tests/test_import_integrity.py",
+  },
+  {
+    id: "W1b-migration-atomic",
+    why: "a migration that fails mid-file must roll back its earlier statements",
+    file: "api/axiom/db.py",
+    find: "            connection.execute(statement)",
+    replace:
+      '            connection.execute(statement); connection.execute("COMMIT"); connection.execute("BEGIN IMMEDIATE")',
+    test: "PY api/tests/test_migration_atomicity.py",
+  },
 ];
 
 
@@ -691,6 +757,8 @@ export const INTENDED_FAILURE = {
   "M3.3-arm-assignment": "assigns the two arms in order and refuses a third",
   "M3.3-hold-gate": "names a hold that names a gate no card records",
   "M3.2-hold-placement": "a missing authority holds the exceptions, and its placement changes the work",
+  "M3.2-held-intake": "a held case still pays for the intake it consumed",
+  "M3.2-null-rate": "an absent labour rate is unknown, never zero",
   "M3.2-capacity": "capacity of 19 completes eight standard and one exception, in arrival order",
   "M2.3-sequence-known-only": "test_sequence_edges_come_only_from_known_order_and_name_their_coverage",
   "M2.3-event-object-link": "test_one_event_can_name_several_objects_without_duplicating_it",
@@ -707,6 +775,12 @@ export const INTENDED_FAILURE = {
   "M1.3-caller-can-verify": "test_a_replayed_run_is_verified_and_a_disagreement_is_a_mismatch",
   "M1.3-stale-fingerprint": "test_a_freeze_rejects_a_fingerprint_the_screen_did_not_show",
   "R43-stamp-canonical": "a manifest written with CRLF still matches its stamp",
+  "W1b-non-finite-decimal": "test_non_finite_and_giant_quantities_quarantine_instead_of_failing",
+  "W1b-quantity-bound": "test_quantity_bound_precision_and_value_cap",
+  "W1b-role-field": "test_an_actor_mapping_is_accepted_and_reaches_the_committed_events",
+  "W1b-stage-link-transaction": "test_the_link_is_written_by_the_import_transaction_itself",
+  "W1b-mapping-digest-compare": "test_a_retry_with_a_different_mapping_is_a_409_that_names_the_difference",
+  "W1b-migration-atomic": "test_a_failing_statement_leaves_the_prior_schema_untouched",
 };
 
 for (const caseSpec of CASES) {

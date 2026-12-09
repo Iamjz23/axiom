@@ -713,6 +713,7 @@ def routed_graph(schema_version: int = 2) -> dict:
                 holdPlacement="before_exception",
                 standardCases=8,
                 exceptionCases=2,
+                missingCases=1,
             ),
             card("standard", "process", 300, activeSeconds=60, resourceId="reviewer"),
             card("exception", "process", 400, activeSeconds=360, resourceId="reviewer"),
@@ -746,6 +747,8 @@ def test_a_routed_graph_round_trips_as_schema_two(tmp_path: Path) -> None:
     assert saved["schema_version"] == 2
     split = next(node for node in saved["nodes"] if node["data"]["family"] == "decision")
     assert split["data"]["standardCases"] == 8
+    # W1a: cases with an unknown classification survive save and reload.
+    assert split["data"]["missingCases"] == 1
     assert split["data"]["holdGate"] == "authorized_release"
 
 

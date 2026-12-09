@@ -37,7 +37,11 @@ export function RoutedStatus({
       </div>
       <div className="scorebar__cell">
         <span className="scorebar__label">Released at this mix</span>
-        <strong id="feasible-units">{masked ? "•••" : summary.completed + " released"}</strong>
+        <strong id="feasible-units">
+          {masked
+            ? "•••"
+            : (summary.completedKnown ? "" : "at least ") + summary.completed + " released"}
+        </strong>
         <span id="contribution">{masked ? "•••" : summary.contributionText}</span>
       </div>
       <div className="scorebar__cell scorebar__cell--note">
@@ -54,14 +58,18 @@ export function RoutedStatus({
         <div className="scorebar__cell scorebar__cell--note" id="routed-comparison">
           <span className="scorebar__label">Old route versus routed week</span>
           <span id="comparison-old">
-            Old route: {comparison.oldUnits} cases · {comparison.oldMinutes} minutes
+            Old route: {comparison.oldUnits} completed · {comparison.oldMinutes} min on {comparison.pool}
           </span>
           <span id="comparison-new">
-            Routed: {comparison.newUnits} released · {comparison.newMinutes} minutes
+            Routed: {comparison.newUnits} released · {comparison.newMinutes} min on {comparison.pool}
+          </span>
+          <span id="comparison-basis" className="small">
+            {comparison.basisText}
           </span>
           <span id="comparison-stopper" className="small">
             {comparison.stopper
-              ? "Stopped by " + comparison.stopper.gate + " on " + comparison.stopper.count + " case(s)."
+              ? (comparison.stopper.kind === "rejected" ? "Refused by " : "Stopped by ") +
+                comparison.stopper.gate + " on " + comparison.stopper.count + " case(s)."
               : "No gate stops release at this mix."}
           </span>
           <span id="comparison-reversal" className="small muted">
