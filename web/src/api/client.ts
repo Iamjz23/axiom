@@ -259,6 +259,38 @@ export type Trial = {
     id: string;
     observed: string | null;
     operator_verdict: "pending" | "retain" | "revise" | "retire";
+    /** M6.2: failure, inconclusive, stopped, corrected, verified or disputed. */
+    status?:
+      | "pending"
+      | "failure"
+      | "inconclusive"
+      | "stopped"
+      | "corrected"
+      | "verified"
+      | "disputed";
+    measurements?: Array<{
+      name: string;
+      value: number | string | null;
+      unit: string | null;
+      denominator: string | null;
+    }>;
+    provenance?: Array<{
+      source_id?: string;
+      title?: string;
+      version?: number;
+      share_scope?: string;
+      stale?: boolean;
+      newer_version?: number;
+      source_available?: boolean;
+      kind?: string;
+      label?: string;
+    }>;
+    recorded_by?: string | null;
+    reviewer?: string | null;
+    reviewed_at?: string | null;
+    review_note?: string | null;
+    supersedes?: string | null;
+    version?: number;
     recorded_at: string;
   }>;
 };
@@ -591,10 +623,55 @@ export const api = {
 
   updateTrial: (
     trialId: string,
-    input: { observed?: string | null; operator_verdict?: Trial["operator_verdict"]; next_review?: string | null },
+    input: {
+      observed?: string | null;
+      operator_verdict?: Trial["operator_verdict"];
+      next_review?: string | null;
+      status?:
+        | "pending"
+        | "failure"
+        | "inconclusive"
+        | "stopped"
+        | "corrected"
+        | "verified"
+        | "disputed";
+      measurements?: Array<{
+        name: string;
+        value: number | string | null;
+        unit?: string | null;
+        denominator?: string | null;
+      }>;
+      provenance?: Array<{
+        source_id?: string | null;
+        sha256?: string | null;
+        label?: string | null;
+        kind?: "source" | "log" | "import" | "manual";
+      }>;
+      recorded_by?: string | null;
+      reviewer?: string | null;
+      review_note?: string | null;
+      supersedes?: string | null;
+    },
   ) =>
     request<Trial>(`/api/trials/${trialId}`, {
       method: "PATCH",
+      body: JSON.stringify(input),
+    }),
+
+  reviewTrialObservation: (
+    trialId: string,
+    observationId: string,
+    input: {
+      reviewer: string;
+      decision: "verified" | "disputed";
+      reproduced?: number | null;
+      unit?: string | null;
+      denominator?: string | null;
+      note?: string | null;
+    },
+  ) =>
+    request<Trial>(`/api/trials/${trialId}/observations/${observationId}/review`, {
+      method: "POST",
       body: JSON.stringify(input),
     }),
 

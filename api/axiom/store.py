@@ -1223,21 +1223,69 @@ TRIAL_FIELDS = (
 )
 
 
+def _observation(connection, row) -> dict:
+    provenance = []
+    for entry in json.loads(row["provenance_json"] or "[]"):
+        item = dict(entry) if isinstance(entry, dict) else {"label": str(entry)}
+        source_id = item.get("source_id")
+        if source_id:
+            source = connection.execute(
+                "SELECT id,blueprint_id,source_key,title,version,sha256,share_scope "
+                "FROM sources WHERE id=?",
+                (source_id,),
+            ).fetchone()
+            if source is None:
+                item.update(
+                    source_available=False,
+                    stale=True,
+                    reason="the source is not in this notebook",
+                )
+            else:
+                item.update(
+                    title=source["title"],
+                    version=source["version"],
+                    share_scope=source["share_scope"],
+                    source_available=True,
+                )
+                expected = item.get("sha256")
+                newer = connection.execute(
+                    """SELECT version,sha256 FROM sources
+                       WHERE blueprint_id=? AND source_key=? AND version>?
+                       ORDER BY version DESC LIMIT 1""",
+                    (source["blueprint_id"], source["source_key"], source["version"]),
+                ).fetchone()
+                # A newer version of the same source is a changed evidence record,
+                # even though the old row is immutable.
+                item["stale"] = bool(
+                    (expected and expected != source["sha256"]) or newer is not None
+                )
+                if newer is not None:
+                    item["newer_version"] = newer["version"]
+        provenance.append(item)
+    return {
+        "id": row["id"],
+        "observed": row["observed"],
+        "operator_verdict": row["operator_verdict"],
+        "status": row["status"],
+        "measurements": json.loads(row["measurements_json"] or "[]"),
+        "provenance": provenance,
+        "recorded_by": row["recorded_by"],
+        "reviewer": row["reviewer"],
+        "reviewed_at": row["reviewed_at"],
+        "review_note": row["review_note"],
+        "supersedes": row["supersedes"],
+        "version": row["version"],
+        "recorded_at": row["recorded_at"],
+    }
+
+
 def trial_observations(db: Database, trial_id: str) -> list[dict]:
     with db.connection() as connection:
         rows = connection.execute(
             "SELECT * FROM trial_observations WHERE trial_id=? ORDER BY recorded_at, rowid",
             (trial_id,),
         ).fetchall()
-    return [
-        {
-            "id": row["id"],
-            "observed": row["observed"],
-            "operator_verdict": row["operator_verdict"],
-            "recorded_at": row["recorded_at"],
-        }
-        for row in rows
-    ]
+        return [_observation(connection, row) for row in rows]
 
 
 def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
@@ -1340,7 +1388,12 @@ def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
 
 
 def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
-    """Amend a trial: an observation, a verdict, a next review date. Never a rewrite."""
+    """Amend a trial: an observation, a verdict, a review date. Never a rewrite.
+
+    M6.2: an observation may carry typed measurements, their denominator,
+    provenance and a status (failure, inconclusive, stopped, corrected, verified,
+    disputed). A correction links to the entry it supersedes; the original stays.
+    """
     fields: list[str] = []
     values: list[object] = []
     if "observed" in payload:
@@ -1365,26 +1418,133 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
         if key in payload:
             fields.append(f"{key}=?")
             values.append(payload[key])
-    if not fields:
+    observation_keys = {
+        "status",
+        "measurements",
+        "provenance",
+        "recorded_by",
+        "reviewer",
+        "review_note",
+        "supersedes",
+    }
+    if not fields and not (observation_keys & payload.keys()):
         raise ApiProblem(422, "invalid_trial", "Nothing to amend.")
+    status = payload.get("status") or ("corrected" if payload.get("supersedes") else "pending")
     with db.write() as connection:
         row = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
         if row is None:
             raise ApiProblem(404, "not_found", "That trial does not exist.")
-        connection.execute(
-            f"UPDATE trials SET {', '.join(fields)}, updated_at=? WHERE id=?",
-            (*values, _now(), trial_id),
-        )
+        if fields:
+            connection.execute(
+                f"UPDATE trials SET {', '.join(fields)}, updated_at=? WHERE id=?",
+                (*values, _now(), trial_id),
+            )
         # Every amendment is also a dated record: a correction never erases the
         # observation it replaced.
         verdict = payload.get("operator_verdict", row["operator_verdict"])
+        version = connection.execute(
+            "SELECT COALESCE(MAX(version),0)+1 FROM trial_observations WHERE trial_id=?",
+            (trial_id,),
+        ).fetchone()[0]
         connection.execute(
-            """INSERT INTO trial_observations(id,trial_id,observed,operator_verdict,recorded_at)
-               VALUES(?,?,?,?,?)""",
-            (_new("obs"), trial_id, payload.get("observed", row["observed"]), verdict, _now()),
+            """INSERT INTO trial_observations(
+                 id,trial_id,observed,operator_verdict,status,measurements_json,
+                 provenance_json,recorded_by,reviewer,reviewed_at,review_note,
+                 supersedes,version,recorded_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                _new("obs"),
+                trial_id,
+                payload.get("observed", row["observed"]),
+                verdict,
+                status,
+                _encoded(payload.get("measurements") or []),
+                _encoded(payload.get("provenance") or []),
+                payload.get("recorded_by"),
+                payload.get("reviewer"),
+                _now() if payload.get("reviewer") else None,
+                payload.get("review_note"),
+                payload.get("supersedes"),
+                version,
+                _now(),
+            ),
         )
         updated = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
     return _trial(updated, trial_observations(db, trial_id))
+
+
+def review_observation(
+    db: Database, trial_id: str, observation_id: str, payload: dict
+) -> dict:
+    """Append an independent, dated review decision (M6.2).
+
+    The reviewer must not be the person who recorded the observation, and the
+    review is a new row linked to its subject: a disputed figure keeps the entry
+    it disputes.
+    """
+    decision = payload.get("decision")
+    if decision not in {"verified", "disputed"}:
+        raise ApiProblem(422, "invalid_review", "A review is verified or disputed.")
+    reviewer = str(payload.get("reviewer") or "").strip()
+    if not reviewer:
+        raise ApiProblem(422, "invalid_review", "Name the independent reviewer.")
+    with db.write() as connection:
+        original = connection.execute(
+            "SELECT * FROM trial_observations WHERE id=? AND trial_id=?",
+            (observation_id, trial_id),
+        ).fetchone()
+        if original is None:
+            raise ApiProblem(404, "not_found", "That observation is not on this trial.")
+        if str(original["recorded_by"] or "").strip() == reviewer:
+            raise ApiProblem(
+                422,
+                "review_not_independent",
+                "The reviewer must not be the person who recorded the observation.",
+            )
+        measurements = payload.get("measurements")
+        if measurements is None:
+            measurements = json.loads(original["measurements_json"] or "[]")
+            if payload.get("reproduced") is not None:
+                measurements = list(measurements) + [
+                    {
+                        "name": "reproduced",
+                        "value": payload.get("reproduced"),
+                        "unit": payload.get("unit"),
+                        "denominator": payload.get("denominator"),
+                    }
+                ]
+        version = connection.execute(
+            "SELECT COALESCE(MAX(version),0)+1 FROM trial_observations WHERE trial_id=?",
+            (trial_id,),
+        ).fetchone()[0]
+        connection.execute(
+            """INSERT INTO trial_observations(
+                 id,trial_id,observed,operator_verdict,status,measurements_json,
+                 provenance_json,recorded_by,reviewer,reviewed_at,review_note,
+                 supersedes,version,recorded_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                _new("obs"),
+                trial_id,
+                original["observed"],
+                original["operator_verdict"],
+                decision,
+                _encoded(measurements),
+                original["provenance_json"],
+                original["recorded_by"],
+                reviewer,
+                _now(),
+                payload.get("note"),
+                observation_id,
+                version,
+                _now(),
+            ),
+        )
+    with db.connection() as connection:
+        trial = connection.execute(
+            "SELECT * FROM trials WHERE id=?", (trial_id,)
+        ).fetchone()
+    return _trial(trial, trial_observations(db, trial_id))
 
 
 def list_trials(db: Database, blueprint_id: str) -> dict:

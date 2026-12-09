@@ -3,6 +3,14 @@ import { api, type Trial } from "../api/client";
 import { useBlueprint } from "../state/blueprint";
 
 type RunOption = { id: string; created_at: string; metric: string };
+type TrialObservationStatus =
+  | "pending"
+  | "failure"
+  | "inconclusive"
+  | "stopped"
+  | "corrected"
+  | "verified"
+  | "disputed";
 
 /**
  * Handbook section 8: a bounded field trial is declared before its outcome is
@@ -61,6 +69,9 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
       ] as string[]
     ).some((value) => !value.trim());
   const [observation, setObservation] = useState<Record<string, string>>({});
+  // M6.2: a typed status, and an independent reviewer who can reproduce a figure.
+  const [statuses, setStatuses] = useState<Record<string, TrialObservationStatus>>({});
+  const [reviewers, setReviewers] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -125,6 +136,29 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
     }
   };
 
+  const review = async (trial: Trial, decision: "verified" | "disputed") => {
+    const latest = trial.observations?.at(-1);
+    const reviewer = (reviewers[trial.id] ?? "").trim();
+    if (!latest) {
+      setError("Record an observation before reviewing it.");
+      return;
+    }
+    if (!reviewer) {
+      setError("Name the independent reviewer.");
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.reviewTrialObservation(trial.id, latest.id, { reviewer, decision });
+      await refresh();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The review was not recorded.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const amend = async (trial: Trial, verdict: Trial["operator_verdict"]) => {
     setBusy(true);
     setError(null);
@@ -133,6 +167,8 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
       await api.updateTrial(trial.id, {
         observed: text.trim() ? text.trim() : trial.observed,
         operator_verdict: verdict,
+        status: statuses[trial.id] ?? undefined,
+        recorded_by: trial.owner_role,
       });
       await refresh();
     } catch (problem) {
@@ -351,6 +387,48 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
                     <li key={entry.id} className="small muted" data-observation={entry.id}>
                       {index + 1}. {entry.recorded_at.slice(0, 10)} · {entry.operator_verdict} ·{" "}
                       {entry.observed ?? "no text recorded"}
+                      {entry.status && entry.status !== "pending" && (
+                        <span className="badge" data-status={entry.status}>
+                          {" "}
+                          {entry.status}
+                        </span>
+                      )}
+                      {(entry.measurements ?? []).length > 0 && (
+                        <span>
+                          {" "}
+                          ·{" "}
+                          {entry.measurements
+                            ?.map(
+                              (measure) =>
+                                measure.name +
+                                " " +
+                                String(measure.value ?? "?") +
+                                (measure.unit ? " " + measure.unit : "") +
+                                (measure.denominator ? " of " + measure.denominator : ""),
+                            )
+                            .join("; ")}
+                        </span>
+                      )}
+                      {(entry.provenance ?? []).length > 0 && (
+                        <span>
+                          {" "}
+                          · source:{" "}
+                          {entry.provenance
+                            ?.map(
+                              (item) =>
+                                (item.title ?? item.label ?? item.source_id ?? "unrecorded") +
+                                (item.stale ? " (stale)" : ""),
+                            )
+                            .join(", ")}
+                        </span>
+                      )}
+                      {entry.reviewer && (
+                        <span>
+                          {" "}
+                          · reviewed by {entry.reviewer}
+                          {entry.reviewed_at ? " on " + entry.reviewed_at.slice(0, 10) : ""}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ul>
@@ -358,6 +436,35 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
               {trial.decision_run_id && (
                 <p className="small muted">Frozen run: {trial.decision_run_id}</p>
               )}
+              <label className="mini-field" htmlFor={`trial-status-${trial.id}`}>
+                <span>Observation status</span>
+                <select
+                  id={`trial-status-${trial.id}`}
+                  value={statuses[trial.id] ?? "pending"}
+                  onChange={(event) =>
+                    setStatuses((current) => ({
+                      ...current,
+                      [trial.id]: event.target.value as TrialObservationStatus,
+                    }))
+                  }
+                >
+                  {(
+                    [
+                      "pending",
+                      "failure",
+                      "inconclusive",
+                      "stopped",
+                      "corrected",
+                      "verified",
+                      "disputed",
+                    ] as const
+                  ).map((status) => (
+                    <option key={status} value={status}>
+                      {status}
+                    </option>
+                  ))}
+                </select>
+              </label>
               <textarea
                 id={`trial-observation-${trial.id}`}
                 rows={2}
@@ -380,6 +487,37 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
                     {verdict}
                   </button>
                 ))}
+              </div>
+              <div className="row">
+                <label className="mini-field" htmlFor={`trial-reviewer-${trial.id}`}>
+                  <span>Independent reviewer</span>
+                  <input
+                    id={`trial-reviewer-${trial.id}`}
+                    type="text"
+                    value={reviewers[trial.id] ?? ""}
+                    onChange={(event) =>
+                      setReviewers((current) => ({ ...current, [trial.id]: event.target.value }))
+                    }
+                  />
+                </label>
+                <button
+                  id={`trial-verify-${trial.id}`}
+                  type="button"
+                  className="button button--quiet"
+                  disabled={busy || (trial.observations?.length ?? 0) === 0}
+                  onClick={() => void review(trial, "verified")}
+                >
+                  Verify
+                </button>
+                <button
+                  id={`trial-dispute-${trial.id}`}
+                  type="button"
+                  className="button button--quiet"
+                  disabled={busy || (trial.observations?.length ?? 0) === 0}
+                  onClick={() => void review(trial, "disputed")}
+                >
+                  Dispute
+                </button>
               </div>
             </li>
           ))}

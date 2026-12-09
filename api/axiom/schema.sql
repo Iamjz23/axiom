@@ -292,6 +292,17 @@ CREATE TABLE trial_observations (
   observed TEXT,
   operator_verdict TEXT NOT NULL DEFAULT 'pending'
     CHECK (operator_verdict IN ('pending','retain','revise','retire')),
+  -- M6.2: typed measurements, provenance, status and an independent review.
+  status TEXT NOT NULL DEFAULT 'pending'
+    CHECK (status IN ('pending','failure','inconclusive','stopped','corrected','verified','disputed')),
+  measurements_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(measurements_json)),
+  provenance_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(provenance_json)),
+  recorded_by TEXT,
+  reviewer TEXT,
+  reviewed_at TEXT,
+  review_note TEXT,
+  supersedes TEXT,
+  version INTEGER NOT NULL DEFAULT 1,
   recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 
@@ -365,5 +376,5 @@ CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, par
 CREATE UNIQUE INDEX claim_dependencies_unique
   ON claim_dependencies(blueprint_id, child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 18;
+PRAGMA user_version = 19;
 COMMIT;

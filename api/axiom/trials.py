@@ -16,6 +16,7 @@ from __future__ import annotations
 from .store import (
     create_trial,
     list_trials,
+    review_observation,
     trial_observations,
     update_trial,
 )
@@ -42,6 +43,7 @@ LIVE_TRIAL_RUN = "decision_run_id"
 __all__ = [
     "create_trial",
     "list_trials",
+    "review_observation",
     "trial_observations",
     "update_trial",
     "LIVE_TRIAL_CONTROLS",

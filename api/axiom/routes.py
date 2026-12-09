@@ -500,10 +500,44 @@ class ClaimDependencyIn(StrictModel):
     note: str = Field(default="", max_length=1000)
 
 
+class TrialMeasurement(StrictModel):
+    name: str = Field(min_length=1, max_length=80)
+    value: float | int | str | None = None
+    unit: str | None = Field(default=None, max_length=40)
+    denominator: str | None = Field(default=None, max_length=80)
+
+
+class TrialProvenance(StrictModel):
+    source_id: str | None = Field(default=None, max_length=64)
+    sha256: str | None = Field(default=None, max_length=64)
+    label: str | None = Field(default=None, max_length=200)
+    kind: Literal["source", "log", "import", "manual"] = "manual"
+
+
 class TrialPatch(StrictModel):
     observed: str | None = Field(default=None, max_length=2000)
     operator_verdict: Literal["pending", "retain", "revise", "retire"] | None = None
     next_review: str | None = Field(default=None, max_length=40)
+    # M6.2: typed observation, its denominator and provenance.
+    status: Literal[
+        "pending", "failure", "inconclusive", "stopped", "corrected", "verified", "disputed"
+    ] | None = None
+    measurements: list[TrialMeasurement] | None = Field(default=None, max_length=40)
+    provenance: list[TrialProvenance] | None = Field(default=None, max_length=40)
+    recorded_by: str | None = Field(default=None, max_length=120)
+    reviewer: str | None = Field(default=None, max_length=120)
+    review_note: str | None = Field(default=None, max_length=1000)
+    supersedes: str | None = Field(default=None, max_length=64)
+
+
+class TrialReviewIn(StrictModel):
+    reviewer: str = Field(min_length=1, max_length=120)
+    decision: Literal["verified", "disputed"]
+    reproduced: float | int | None = None
+    unit: str | None = Field(default=None, max_length=40)
+    denominator: str | None = Field(default=None, max_length=80)
+    measurements: list[TrialMeasurement] | None = Field(default=None, max_length=40)
+    note: str | None = Field(default=None, max_length=1000)
 
 
 @router.post("/blueprints/{blueprint_id}/trials", status_code=201)
@@ -520,6 +554,15 @@ def list_trials(blueprint_id: str, request: Request) -> dict:
 def update_trial(trial_id: str, payload: TrialPatch, request: Request) -> dict:
     body = payload.model_dump(exclude_unset=True)
     return trials.update_trial(_db(request), trial_id, body)
+
+
+@router.post("/trials/{trial_id}/observations/{observation_id}/review", status_code=201)
+def review_trial_observation(
+    trial_id: str, observation_id: str, payload: TrialReviewIn, request: Request
+) -> dict:
+    return store.review_observation(
+        _db(request), trial_id, observation_id, payload.model_dump()
+    )
 
 
 @router.get("/branches/{branch_id}/logs")

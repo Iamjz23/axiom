@@ -198,3 +198,147 @@ def test_a_v1_notebook_gains_the_trial_controls_without_losing_a_trial(tmp_path)
             for row in connection.execute("PRAGMA table_info(trials)").fetchall()
         }
     assert {"approver", "stopper", "period", "exception_handling", "rollback"} <= columns
+
+def test_a_typed_observation_keeps_its_denominator_and_provenance(tmp_path):
+    """M6.2: a measurement is typed, denominated and traceable to a source."""
+    database, blueprint_id, branch_id, run_id = make_db(tmp_path)
+    trial = store.create_trial(database, blueprint_id, payload(run_id))
+    source = store.add_source(
+        database,
+        blueprint_id,
+        title="Weekly exception export",
+        text="Twelve eligible exceptions; nine released, three held.",
+        share_scope="private",
+    )
+    updated = store.update_trial(
+        database,
+        trial["id"],
+        {
+            "observed": "9 of 12 released; 3 held for a missing receipt.",
+            "operator_verdict": "revise",
+            "status": "failure",
+            "recorded_by": "AP clerk",
+            "measurements": [
+                {"name": "released", "value": 9, "unit": "cases", "denominator": "12 eligible"},
+                {"name": "held", "value": 3, "unit": "cases", "denominator": "12 eligible"},
+            ],
+            "provenance": [
+                {"source_id": source["id"], "sha256": source["sha256"], "kind": "source"}
+            ],
+        },
+    )
+    entry = updated["observations"][0]
+    assert entry["status"] == "failure"
+    assert entry["version"] == 1
+    assert entry["measurements"][0] == {
+        "name": "released",
+        "value": 9,
+        "unit": "cases",
+        "denominator": "12 eligible",
+    }
+    assert entry["provenance"][0]["title"] == "Weekly exception export"
+    assert entry["provenance"][0]["share_scope"] == "private"
+    assert entry["provenance"][0]["stale"] is False
+    assert entry["recorded_by"] == "AP clerk"
+    # The private source still reopens for its owner through the source path.
+    assert "Twelve eligible exceptions" in store.get_source(database, source["id"])["text"]
+
+
+def test_a_correction_supersedes_but_never_erases(tmp_path):
+    """M6.2: a corrected observation keeps the entry it replaced."""
+    database, blueprint_id, branch_id, run_id = make_db(tmp_path)
+    trial = store.create_trial(database, blueprint_id, payload(run_id))
+    first = store.update_trial(
+        database,
+        trial["id"],
+        {
+            "observed": "8 of 12 released.",
+            "measurements": [{"name": "released", "value": 8, "unit": "cases", "denominator": "12"}],
+        },
+    )["observations"][0]
+    corrected = store.update_trial(
+        database,
+        trial["id"],
+        {
+            "observed": "9 of 12 released after the duplicate was cleared.",
+            "status": "corrected",
+            "supersedes": first["id"],
+            "measurements": [{"name": "released", "value": 9, "unit": "cases", "denominator": "12"}],
+        },
+    )
+    assert [entry["status"] for entry in corrected["observations"]] == ["pending", "corrected"]
+    assert corrected["observations"][0]["observed"].startswith("8 of 12")
+    assert corrected["observations"][1]["supersedes"] == first["id"]
+    assert corrected["observations"][1]["version"] == 2
+
+
+def test_an_independent_review_is_dated_and_linked(tmp_path):
+    """M6.2: a reviewer who did not record the figure can reproduce and decide."""
+    database, blueprint_id, branch_id, run_id = make_db(tmp_path)
+    trial = store.create_trial(database, blueprint_id, payload(run_id))
+    recorded = store.update_trial(
+        database,
+        trial["id"],
+        {
+            "observed": "9 of 12 released.",
+            "recorded_by": "AP clerk",
+            "measurements": [{"name": "released", "value": 9, "unit": "cases", "denominator": "12"}],
+        },
+    )["observations"][0]
+
+    with pytest.raises(ApiProblem) as same:
+        store.review_observation(
+            database,
+            trial["id"],
+            recorded["id"],
+            {"reviewer": "AP clerk", "decision": "verified"},
+        )
+    assert same.value.code == "review_not_independent"
+
+    reviewed = store.review_observation(
+        database,
+        trial["id"],
+        recorded["id"],
+        {
+            "reviewer": "AP lead",
+            "decision": "verified",
+            "reproduced": 9,
+            "unit": "cases",
+            "denominator": "12 eligible",
+            "note": "Recounted the export; the duplicate was excluded correctly.",
+        },
+    )
+    decision = reviewed["observations"][-1]
+    assert decision["status"] == "verified"
+    assert decision["reviewer"] == "AP lead"
+    assert decision["reviewed_at"]
+    assert decision["supersedes"] == recorded["id"]
+    assert decision["measurements"][-1]["name"] == "reproduced"
+
+
+def test_changed_evidence_marks_the_observation_stale(tmp_path):
+    """M6.2: changing the evidence creates a new version; the old figure is stale."""
+    database, blueprint_id, branch_id, run_id = make_db(tmp_path)
+    trial = store.create_trial(database, blueprint_id, payload(run_id))
+    first = store.add_source(
+        database, blueprint_id, title="Export", text="Twelve eligible; nine released.", source_key="export"
+    )
+    updated = store.update_trial(
+        database,
+        trial["id"],
+        {
+            "observed": "9 of 12.",
+            "provenance": [{"source_id": first["id"], "sha256": first["sha256"], "kind": "source"}],
+        },
+    )
+    assert updated["observations"][0]["provenance"][0]["stale"] is False
+    second = store.add_source(
+        database,
+        blueprint_id,
+        title="Export",
+        text="Twelve eligible; eight released, four held.",
+        source_key="export",
+    )
+    assert second["version"] == 2
+    refreshed = store.trial_observations(database, trial["id"])
+    assert refreshed[0]["provenance"][0]["stale"] is True
