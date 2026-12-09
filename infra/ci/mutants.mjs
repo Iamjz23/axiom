@@ -908,7 +908,7 @@ export const CASES = [
     why: "a fact missing from the envelope's permitted list is withheld; absence is not permission (D-05)",
     file: "web/src/domain/outwardEnvelope.ts",
     find: "  for (const fact of FACT_IDS) if (!permitted.has(fact)) withheld.add(fact);",
-    replace: "",
+    replace: "  // mutant: the permitted list is not consulted",
     test: "WEB tests/unit/outwardEnvelope.test.ts",
   },
   {
@@ -924,7 +924,7 @@ export const CASES = [
     why: "a withheld claim must not come back through the selected-evidence list (D-05)",
     file: "web/src/domain/outwardEnvelope.ts",
     find: "claims: chosen.claims.filter((title) => !hidden.has(title))",
-    replace: "claims: chosen.claims",
+    replace: "claims: [...chosen.claims]",
     test: "WEB tests/unit/outwardEnvelope.test.ts",
   },
   {
