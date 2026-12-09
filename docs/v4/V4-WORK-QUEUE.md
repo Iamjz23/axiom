@@ -79,3 +79,11 @@ then the evidence model, then the visual redesign, then mechanisms/AI, then rele
 |---|---|
 | 1 | in progress |
 | 2–7 | queued |
+
+## Follow-ups recorded during Wave 1
+
+- W5a: `validateConnection` must refuse an explicit `standard_out`/`exception_out` handle that is already taken; `connect` must forward `sourceHandle` and use `planConnect`/`planInsert` (P3).
+- W5/W2: no UI field yet sets `missingCases` on a split (engine, projection and API accept it).
+- W7c (D-18): the mutation harness credits a case when the intended test *name* appears in the output; require the named test to be reported failing. Web mutants need `NO_COLOR=1 FORCE_COLOR=0` in this shell.
+- `formatMoney` converts exact money strings through `Number`; display above 2^53 is inexact.
+- W4a.3: decide where the strip's period comes from (demand card period vs pack).
