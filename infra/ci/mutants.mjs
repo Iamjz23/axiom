@@ -163,7 +163,9 @@ export const CASES = [
     why: "a pasted company record must reach the store with the scope the author chose",
     file: "web/src/state/blueprint.ts",
     find: "            share_scope: shareScope,",
-    replace: '            share_scope: "shareable",',
+    // Two spaces so the mutated form is not already present at the synthetic
+    // note's own (legitimately shareable) write; the semantics are the old bug.
+    replace: '            share_scope:  "shareable",',
     test: "WEB tests/unit/pasteScope.test.ts",
   },
   {
