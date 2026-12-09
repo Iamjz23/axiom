@@ -53,6 +53,12 @@ remains.
 - **Human gates** (M7.2/M7.3, M8.1/M8.2) remain not run, as the qualification page
   says.
 
+## Gate
+
+| Run | Commit | Inputs | Engine | Python | Web unit | Journeys | Result |
+|---|---|---:|---:|---:|---:|---:|---|
+| Review fixes | `1cc141e` | 290 | 28 | 232 | 300 | 114 | CI OK |
+
 ## Release note
 
 The fix commit is `692aea0`. The full mutation sweep on it caught **67/67**
