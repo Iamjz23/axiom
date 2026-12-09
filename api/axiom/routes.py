@@ -8,7 +8,7 @@ from typing import Any, Literal
 from fastapi import APIRouter, Request
 from pydantic import Field
 
-from . import __version__, decisions, store, trials
+from . import ENGINE_VERSION, RELEASE_VERSION, __version__, decisions, store, trials
 from .db import SCHEMA_VERSION
 from .errors import ApiProblem
 from .graph import GraphIn
@@ -158,9 +158,13 @@ def health(request: Request) -> dict[str, Any]:
     settings = request.app.state.settings
     return {
         "ok": True,
+        # "version" is kept for clients written against the old payload; it is
+        # the release dimension, named explicitly on the line below so a reader
+        # cannot mistake the schema number for the product version.
         "version": __version__,
+        "release_version": RELEASE_VERSION,
         "schema_version": SCHEMA_VERSION,
-        "engine_version": "serial-week/1",
+        "engine_version": ENGINE_VERSION,
         "mode": settings.mode,
         # "fixture" or "<provider>:<model>"; never the credential.
         "provider": settings.provider_label,

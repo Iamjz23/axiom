@@ -13,7 +13,7 @@
  * Usage: node infra/ci/mutants.mjs [--only <id>]
  *   Exit 0 when every case was caught (the test went red), 1 otherwise.
  */
-import { execSync } from "node:child_process";
+import { execFileSync, execSync, spawnSync } from "node:child_process";
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -145,97 +145,263 @@ export const CASES = [
   },
 ];
 
+
 /**
- * The copy excludes .venv, so the interpreter lives in the ORIGINAL tree and is
- * pointed at the copy with -c. An earlier version looked for the venv inside the
- * copy, never found it, and fell back to a "python" without pytest - so every
- * Python case reported "caught" because the interpreter was broken, not because
- * the mutation was detected. That is a harness lying about its own evidence.
+ * One disposable copy per case, and it is a real Git repository.
+ *
+ * The review found the receipt suite failing 14 of 15 tests in the harness's
+ * Git-free copy, while the same suite passed in a checkout: every "caught"
+ * verdict for those cases was the environment, not the mutation. A copy with a
+ * baseline commit makes the receipt's own git reads answer as they do in a
+ * checkout.
+ */
+const COPY_EXCLUDES = /[\\/](node_modules|\.venv|\.git|dist|build|test-results|\.e2e-data|__pycache__|\.pytest_cache)([\\/]|$)/;
+
+const MAX_MS = 300000;
+
+function prepareCopy(caseSpec) {
+  const dir = mkdtempSync(join(tmpdir(), "axiom-mutant-"));
+  const tree = join(dir, "tree");
+  cpSync(root, tree, {
+    recursive: true,
+    filter: (source) => !COPY_EXCLUDES.test(source),
+  });
+  // A web case needs vitest from the real node_modules. A junction gives the
+  // copy the same packages without copying symlinks (which EPERMs on Windows).
+  if (caseSpec.test.startsWith("WEB ")) {
+    const link = join(tree, "web", "node_modules");
+    execSync('cmd /c mklink /J "' + link + '" "' + join(root, "web", "node_modules") + '"', {
+      stdio: "pipe",
+    });
+  }
+  execFileSync("git", ["init", "-q"], { cwd: tree, stdio: "pipe" });
+  execFileSync("git", ["add", "-A"], { cwd: tree, stdio: "pipe" });
+  execFileSync(
+    "git",
+    ["-c", "user.email=mutant@axiom.invalid", "-c", "user.name=mutant", "commit", "-qm", "baseline"],
+    { cwd: tree, stdio: "pipe" },
+  );
+  return { dir, tree };
+}
+
+/**
+ * The original tree's interpreter runs the copy's tests, with the copy on the
+ * module path. An earlier version looked for the venv inside the copy, never
+ * found it, and fell back to a python without pytest - so every Python case
+ * reported "caught" because the interpreter was broken.
  */
 function pythonFor(tree, target) {
   const venv = join(root, "api", ".venv", "Scripts", "python.exe");
   try {
     readFileSync(venv);
-    // -c so the module search path starts in the copy, not in the original.
-    return `"${venv}" -m pytest "${join(tree, target)}" -q`;
+    // No extra -q: pyproject already sets addopts = "-q", and a second one
+    // suppresses the "N passed" line the harness must read.
+    return '"' + venv + '" -m pytest "' + join(tree, target) + '"';
   } catch {
-    return `python -m pytest "${join(tree, target)}" -q`;
+    return 'python -m pytest "' + join(tree, target) + '"';
   }
 }
 
-function run(caseSpec, only) {
-  // A separate copy of the tree per case, so mutations cannot collide.
-  const dir = mkdtempSync(join(tmpdir(), "axiom-mutant-"));
-  const tree = join(dir, "tree");
-  cpSync(root, tree, {
-    recursive: true,
-    filter: (source) =>
-      !/[\\/](node_modules|\.venv|\.git|dist|test-results|\.e2e-data)([\\/]|$)/.test(source),
+/** A run's kind is read from the command the case names, never guessed. */
+function kindOf(caseSpec) {
+  if (caseSpec.test.startsWith("PY ")) return "pytest";
+  if (caseSpec.test.startsWith("WEB ")) return "vitest";
+  return "node";
+}
+
+function commandFor(caseSpec, tree) {
+  const kind = kindOf(caseSpec);
+  if (kind === "pytest") return pythonFor(tree, caseSpec.test.slice(3));
+  if (kind === "vitest") return "node web/node_modules/vitest/vitest.mjs run " + caseSpec.test.slice(4);
+  return caseSpec.test;
+}
+
+/**
+ * A failing command is not a caught mutation. These signatures mean the target
+ * never ran: they are the exact shapes the review found being counted as proof
+ * (a missing Git repository, a broken interpreter, a skipped suite).
+ */
+const SETUP_SIGNATURES = [
+  /ModuleNotFoundError/i,
+  /ImportError: No module named/i,
+  /command not found/i,
+  /is not recognized as an internal or external command/i,
+  /fatal: not a git repository/i,
+  /error: pathspec/i,
+  /ENOENT/i,
+  /EPERM/i,
+  /Cannot find module/i,
+  /no tests ran/i,
+  /collected 0 items/i,
+  /No test files found/i,
+  /Unknown option/i,
+  /Missing script/i,
+];
+
+export function looksLikeSetupError(output) {
+  return SETUP_SIGNATURES.some((pattern) => pattern.test(output));
+}
+
+/** Test counts from the runner that actually printed them. */
+export function countsIn(kind, output) {
+  if (kind === "pytest") {
+    return {
+      passed: Number((output.match(/(\d+) passed/) ?? [])[1] ?? 0),
+      failed: Number((output.match(/(\d+) failed/) ?? [])[1] ?? 0),
+      errors: Number((output.match(/(\d+) errors? in /) ?? [])[1] ?? 0),
+    };
+  }
+  if (kind === "vitest") {
+    const both = output.match(/Tests\s+(?:(\d+) failed \| )?(\d+) passed \((\d+)\)/);
+    if (both) {
+      return { failed: Number(both[1] ?? 0), passed: Number(both[2]), total: Number(both[3]) };
+    }
+    const failedOnly = output.match(/Tests\s+(\d+) failed/);
+    return { failed: Number(failedOnly?.[1] ?? 0), passed: 0 };
+  }
+  return {
+    passed: Number((output.match(/^\u2139 pass (\d+)$/m) ?? [])[1] ?? 0),
+    failed: Number((output.match(/^\u2139 fail (\d+)$/m) ?? [])[1] ?? 0),
+  };
+}
+
+/** The first line that names the regression, for the record. */
+function failingLine(output) {
+  const line = output
+    .split(/\r?\n/)
+    .find((entry) => /FAILED|AssertionError|\u2716|^\s+E\s+|Tests\s+\d+ failed/.test(entry));
+  return (line ?? "").trim().slice(0, 200);
+}
+
+/**
+ * The unchanged target must pass before a mutation means anything. Returns
+ * {ok, reason}; "could not run" and "ran but failed" are different failures.
+ */
+export function judgeClean(kind, run) {
+  if (run.timedOut) return { ok: false, reason: "the unchanged target timed out" };
+  if (looksLikeSetupError(run.output)) return { ok: false, reason: "the target could not run (setup error)" };
+  const counts = countsIn(kind, run.output);
+  if (counts.failed > 0) return { ok: false, reason: counts.failed + " test(s) fail on unchanged code" };
+  if ((counts.errors ?? 0) > 0) return { ok: false, reason: "the suite errored before reporting a test" };
+  if (run.status !== 0) return { ok: false, reason: "the unchanged target exited " + run.status };
+  if (counts.passed <= 0) return { ok: false, reason: "no test reported a pass" };
+  return { ok: true };
+}
+
+/**
+ * Only a target that ran and reported a failing test counts as caught. A
+ * non-zero exit without a failing test, or any setup signature, is an
+ * infrastructure/coverage failure (handbook M0.2, F11).
+ */
+export function judgeMutated(kind, run) {
+  if (run.timedOut) return { caught: false, reason: "the mutated target timed out" };
+  if (looksLikeSetupError(run.output)) return { caught: false, reason: "setup error, not a failing test" };
+  const counts = countsIn(kind, run.output);
+  if (counts.failed > 0) return { caught: true, detail: failingLine(run.output) };
+  if ((counts.errors ?? 0) > 0) return { caught: false, reason: "the suite errored before a test failed" };
+  if (run.status === 0) return { caught: false, reason: "the target still passes with the fix undone" };
+  return { caught: false, reason: "non-zero exit with no failing test (not evidence)" };
+}
+
+function execute(command, cwd) {
+  const result = spawnSync(command, {
+    cwd,
+    shell: true,
+    encoding: "utf8",
+    timeout: MAX_MS,
+    maxBuffer: 64 * 1024 * 1024,
   });
-  // A web case needs vitest from the real node_modules. A junction gives the copy
-  // the same packages without copying symlinks (which EPERMs on Windows).
-  if (caseSpec.test.startsWith("WEB ")) {
-    execSync(`cmd /c mklink /J "${join(tree, "web", "node_modules")}" "${join(root, "web", "node_modules")}"`, {
-      stdio: "pipe",
-    });
-  }
-  const target = join(tree, caseSpec.file);
-  const original = readFileSync(target, "utf8");
-  if (!original.includes(caseSpec.find)) {
-    rmSync(dir, { recursive: true, force: true });
-    return { id: caseSpec.id, status: "ANCHOR-MISSING", why: caseSpec.why };
-  }
-  writeFileSync(target, original.replace(caseSpec.find, caseSpec.replace), "utf8");
-  const command = caseSpec.test.startsWith("PY ")
-    ? pythonFor(tree, caseSpec.test.slice(3))
-    : caseSpec.test.startsWith("WEB ")
-      ? `node web/node_modules/vitest/vitest.mjs run ${caseSpec.test.slice(4)}`
-      : caseSpec.test;
-  let caught = false;
-  let detail = "";
+  return {
+    status: result.status,
+    timedOut: Boolean(result.error && result.error.code === "ETIMEDOUT"),
+    output: (result.stdout ?? "") + (result.stderr ?? ""),
+  };
+}
+
+/**
+ * baseline pass -> mutate -> named failure -> restore -> baseline pass again,
+ * all in the same prepared copy with the same interpreter.
+ */
+function runCase(caseSpec) {
+  const { dir, tree } = prepareCopy(caseSpec);
   try {
-    execSync(command, { cwd: tree, stdio: "pipe", timeout: 300_000 });
-  } catch (error) {
-    caught = true;
-    const out = String(error.stdout ?? "") + String(error.stderr ?? "");
-    detail = out.split(/\r?\n/).find((line) => /FAIL|failed|AssertionError|✖/.test(line)) ?? "";
+    const target = join(tree, caseSpec.file);
+    const original = readFileSync(target, "utf8");
+    if (!original.includes(caseSpec.find)) {
+      return { id: caseSpec.id, why: caseSpec.why, status: "ANCHOR-MISSING" };
+    }
+    const kind = kindOf(caseSpec);
+    const command = commandFor(caseSpec, tree);
+
+    const clean = execute(command, tree);
+    const cleanVerdict = judgeClean(kind, clean);
+    if (!cleanVerdict.ok) {
+      return {
+        id: caseSpec.id,
+        why: caseSpec.why,
+        status: looksLikeSetupError(clean.output) ? "SETUP-ERROR" : "BASELINE-FAILED",
+        detail: cleanVerdict.reason,
+      };
+    }
+
+    writeFileSync(target, original.replace(caseSpec.find, caseSpec.replace), "utf8");
+    const mutated = execute(command, tree);
+    const mutatedVerdict = judgeMutated(kind, mutated);
+    if (!mutatedVerdict.caught) {
+      return { id: caseSpec.id, why: caseSpec.why, status: "NOT CAUGHT", detail: mutatedVerdict.reason };
+    }
+
+    writeFileSync(target, original, "utf8");
+    const restored = execute(command, tree);
+    const restoredVerdict = judgeClean(kind, restored);
+    if (!restoredVerdict.ok) {
+      return { id: caseSpec.id, why: caseSpec.why, status: "RESTORE-FAILED", detail: restoredVerdict.reason };
+    }
+    return { id: caseSpec.id, why: caseSpec.why, status: "caught", detail: mutatedVerdict.detail };
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
   }
-  rmSync(dir, { recursive: true, force: true });
-  return { id: caseSpec.id, status: caught ? "caught" : "NOT CAUGHT", why: caseSpec.why, detail };
 }
 
 if (process.argv[1] && process.argv[1].endsWith("mutants.mjs")) main();
 
 function main() {
-const only = process.argv.includes("--only")
-  ? process.argv[process.argv.indexOf("--only") + 1]
-  : null;
-const results = [];
-for (const caseSpec of CASES) {
-  if (only && caseSpec.id !== only) continue;
-  process.stderr.write(`mutant ${caseSpec.id} … `);
-  const result = run(caseSpec, only);
-  process.stderr.write(result.status + "\n");
-  results.push(result);
-}
+  const onlyIndex = process.argv.indexOf("--only");
+  const only = onlyIndex >= 0 ? process.argv[onlyIndex + 1] : null;
+  if (onlyIndex >= 0 && !only) {
+    console.error("mutants: --only needs a case id");
+    process.exit(2);
+  }
+  const selected = only ? CASES.filter((caseSpec) => caseSpec.id === only) : CASES;
+  if (selected.length === 0) {
+    // An unknown id used to run nothing and exit 0, which reads as "all caught".
+    console.error("mutants: no case named " + (only ?? "(none)"));
+    process.exit(2);
+  }
+  const results = [];
+  for (const caseSpec of selected) {
+    process.stderr.write("mutant " + caseSpec.id + " \u2026 ");
+    const result = runCase(caseSpec);
+    process.stderr.write(result.status + "\n");
+    results.push(result);
+  }
 
-// The control must NOT be caught: if a no-op "fails" a test, the harness is
-// measuring its own environment (a missing interpreter, a stale build) rather
-// than the mutation it claims to prove.
-const failed = results.filter((result) =>
-  result.id === "CONTROL-no-op"
-    ? result.status !== "NOT CAUGHT"
-    : result.status === "NOT CAUGHT" || result.status === "ANCHOR-MISSING",
-);
-for (const result of results) {
-  console.log(`${result.status.padEnd(14)} ${result.id}`);
-  if (result.why) console.log(`               ${result.why}`);
-  if (result.detail) console.log(`               ${result.detail.trim().slice(0, 140)}`);
-}
-const real = results.filter((result) => result.id !== "CONTROL-no-op");
-console.log(
-  `\n${real.filter((r) => r.status === "caught").length}/${real.length} mutations caught` +
-    ` (control: ${results.some((r) => r.id === "CONTROL-no-op") ? (results.find((r) => r.id === "CONTROL-no-op").status === "NOT CAUGHT" ? "correctly not caught" : "WRONGLY caught") : "not run"})`,
-);
-process.exit(failed.length === 0 ? 0 : 1);
+  for (const result of results) {
+    console.log(result.status.padEnd(15) + " " + result.id);
+    if (result.why) console.log("                " + result.why);
+    if (result.detail) console.log("                " + result.detail.trim().slice(0, 200));
+  }
+  const control = results.find((result) => result.id === "CONTROL-no-op");
+  const real = results.filter((result) => result.id !== "CONTROL-no-op");
+  const caught = real.filter((result) => result.status === "caught").length;
+  console.log(
+    "\n" + caught + "/" + real.length + " mutations caught" +
+      (control
+        ? " (control: " + (control.status === "NOT CAUGHT" ? "correctly not caught" : "WRONGLY caught") + ")"
+        : " (control: not run)"),
+  );
+  const failures = results.filter((result) =>
+    result.id === "CONTROL-no-op" ? result.status !== "NOT CAUGHT" : result.status !== "caught",
+  );
+  process.exit(failures.length === 0 ? 0 : 1);
 }

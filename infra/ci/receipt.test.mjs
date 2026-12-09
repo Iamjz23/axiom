@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
+import { versionDimensions } from "./receipt.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -363,4 +364,76 @@ test("the script's digest is the same for a CRLF tree and an LF tree", () => {
   // assert the shipped module contains no raw-byte fold, so the property is pinned.
   const scriptText = readFileSync(script, "utf8");
   assert.ok(!/rawDigest/.test(scriptText), "the digest must not fold raw bytes back in");
+});
+
+/**
+ * Release identity (handbook M0.1). The review found one build described three
+ * ways at once — manifests at 3.0.0, API at 4.0.0 and a stale schema at 1 while
+ * the database was at 13. These tests pin the record's naming and the drift
+ * check; the manifest equality itself is asserted in api/tests/test_version_identity.py.
+ */
+function versionTree(overrides = {}) {
+  const files = {
+    "package.json": JSON.stringify({ version: "4.0.0" }),
+    "web/package.json": JSON.stringify({ version: "4.0.0" }),
+    "api/pyproject.toml": '[project]\nversion = "4.0.0"\n',
+    "api/axiom/db.py": "SCHEMA_VERSION = 13\n",
+    "web/src/engine/simulate.mjs": "export const ENGINE_VERSION = 'serial-week/1';\n",
+  };
+  return (relative) => {
+    if (relative in overrides) return overrides[relative];
+    if (relative in files) return files[relative];
+    throw new Error(`unexpected read of ${relative}`);
+  };
+}
+
+test("the receipt names release, schema and engine as separate dimensions", () => {
+  const dimensions = versionDimensions(versionTree());
+  assert.equal(dimensions.release, "4.0.0");
+  assert.equal(dimensions.schema, 13);
+  assert.equal(dimensions.engine, "serial-week/1");
+  assert.equal(dimensions.consistent, true);
+  assert.deepEqual(Object.keys(dimensions.manifests).sort(), [
+    "api/pyproject.toml",
+    "package.json",
+    "web/package.json",
+  ]);
+});
+
+test("a manifest that disagrees with the release is a named failure", () => {
+  const dimensions = versionDimensions(
+    versionTree({ "web/package.json": JSON.stringify({ version: "3.0.0" }) }),
+  );
+  assert.equal(dimensions.consistent, false);
+  assert.match(dimensions.reasons.join(" "), /web\/package\.json/);
+  assert.match(dimensions.reasons.join(" "), /3\.0\.0|4\.0\.0/);
+});
+
+test("a missing schema declaration is a failure, not a zero", () => {
+  const dimensions = versionDimensions(versionTree({ "api/axiom/db.py": "" }));
+  assert.equal(dimensions.schema, null);
+  assert.equal(dimensions.consistent, false);
+  assert.match(dimensions.reasons.join(" "), /SCHEMA_VERSION/);
+});
+
+test("a missing engine declaration is a failure, not an empty string", () => {
+  const dimensions = versionDimensions(versionTree({ "web/src/engine/simulate.mjs": "" }));
+  assert.equal(dimensions.engine, null);
+  assert.equal(dimensions.consistent, false);
+  assert.match(dimensions.reasons.join(" "), /ENGINE_VERSION/);
+});
+
+test("the input scope includes the lockfile and the client entry point", () => {
+  const { receipt } = runGate(transcript(), { exit: 0 });
+  assert.ok(receipt.inputs.scope.includes("api/uv.lock"), "api/uv.lock must enter the digest");
+  assert.ok(receipt.inputs.scope.includes("web/index.html"), "web/index.html must enter the digest");
+});
+
+test("the published record carries the version dimensions it checked", () => {
+  const { receipt } = runGate(transcript(), { exit: 0 });
+  const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+  assert.equal(receipt.versions.release, manifest.version);
+  assert.equal(receipt.versions.schema, 13);
+  assert.equal(receipt.versions.engine, "serial-week/1");
+  assert.equal(receipt.versions.consistent, true);
 });

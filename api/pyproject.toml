@@ -1,6 +1,6 @@
 [project]
 name = "axiom-api"
-version = "3.0.0"
+version = "4.0.0"
 description = "AXIOM v3 local API: snapshots, exact evidence, five bounded actions"
 requires-python = ">=3.12,<3.13"
 dependencies = [

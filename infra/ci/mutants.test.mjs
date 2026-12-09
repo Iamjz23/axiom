@@ -12,7 +12,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { CASES } from "./mutants.mjs";
+import { CASES, countsIn, judgeClean, judgeMutated, looksLikeSetupError } from "./mutants.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -58,4 +58,96 @@ test("every case names a test that exists", () => {
       `${caseSpec.id}: ${path} does not exist`,
     );
   }
+});
+
+/**
+ * F11: a failing command is not a caught mutation. The review found the harness
+ * counting setup errors (a Git-free copy, a broken interpreter) as proof and a
+ * no-op control that only exercised one suite. These tests pin the judgement
+ * functions and the CLI's refusal to run nothing.
+ */
+import { execFileSync } from "node:child_process";
+
+test("a passing target is not a caught mutation", () => {
+  const run = { status: 0, timedOut: false, output: "5 passed in 0.21s" };
+  assert.equal(judgeClean("pytest", run).ok, true);
+  assert.equal(judgeMutated("pytest", { ...run, status: 1, output: "1 failed, 4 passed" }).caught, true);
+});
+
+test("the node runner's own summary is read, not any passing word", () => {
+  const clean = { status: 0, timedOut: false, output: "\u2139 tests 18\n\u2139 pass 18\n\u2139 fail 0" };
+  assert.equal(judgeClean("node", clean).ok, true);
+  const caught = judgeMutated("node", {
+    status: 1,
+    timedOut: false,
+    output: [
+      "\u2139 tests 18",
+      "\u2139 pass 17",
+      "\u2139 fail 1",
+      "\u2716 the digest is the same (2ms)",
+      "AssertionError [ERR_ASSERTION]: the digest must be deterministic",
+    ].join("\n"),
+  });
+  assert.equal(caught.caught, true);
+  // The record names the failing test even when the assertion line follows it.
+  assert.match(caught.detail, /\u2716 the digest is the same|AssertionError/);
+});
+
+test("a vitest failure is counted from its summary line", () => {
+  const clean = { status: 0, timedOut: false, output: " Tests  6 passed (6)" };
+  assert.equal(judgeClean("vitest", clean).ok, true);
+  const caught = judgeMutated("vitest", {
+    status: 1,
+    timedOut: false,
+    output: " Tests  1 failed | 5 passed (6)\n FAIL  tests/unit/x.test.ts > names the rule",
+  });
+  assert.equal(caught.caught, true);
+  assert.equal(countsIn("vitest", caught.detail).failed, 1);
+});
+
+test("a git-free copy is a setup error, never a caught mutation", () => {
+  // The exact shape the review found being credited as R48's proof.
+  const run = {
+    status: 1,
+    timedOut: false,
+    output: "fatal: not a git repository (or any of the parent directories): .git\n2 failed, 12 passed",
+  };
+  assert.equal(looksLikeSetupError(run.output), true);
+  assert.equal(judgeMutated("pytest", run).caught, false);
+  assert.match(judgeMutated("pytest", run).reason, /setup error/);
+});
+
+test("a non-zero exit with no failing test is not evidence", () => {
+  const run = { status: 1, timedOut: false, output: "Something went wrong\n" };
+  assert.equal(judgeMutated("node", run).caught, false);
+  assert.match(judgeMutated("node", run).reason, /no failing test/);
+});
+
+test("a target that never ran cannot be a clean control", () => {
+  const run = { status: 5, timedOut: false, output: "no tests ran in 0.01s" };
+  assert.equal(judgeClean("pytest", run).ok, false);
+  assert.match(judgeClean("pytest", run).reason, /could not run/);
+});
+
+test("a timeout is an infrastructure failure in both directions", () => {
+  const run = { status: null, timedOut: true, output: "" };
+  assert.equal(judgeClean("node", run).ok, false);
+  assert.equal(judgeMutated("node", run).caught, false);
+});
+
+test("an unknown mutation id is rejected instead of running nothing", () => {
+  let status = 0;
+  let stderr = "";
+  try {
+    execFileSync(process.execPath, [join(root, "infra", "ci", "mutants.mjs"), "--only", "NO-SUCH-CASE"], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+  } catch (error) {
+    status = error.status ?? 1;
+    stderr = String(error.stderr ?? "");
+  }
+  assert.equal(status, 2);
+  assert.match(stderr, /no case named NO-SUCH-CASE/);
 });

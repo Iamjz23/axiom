@@ -59,6 +59,41 @@ const CREDENTIALS = [
 const SELF = "docs/v4/gate-receipt.json";
 
 /**
+ * The version dimensions a release record must name separately (handbook M0.1).
+ *
+ * The review found the same build described three ways at once: manifests at
+ * 3.0.0, the API at 4.0.0 and the schema at 13 while `__init__.py` still said 1.
+ * The receipt now records the release, schema and engine values and their
+ * sources, and fails the run when the manifests disagree. Reading is injected so
+ * the contract test can prove drift detection without touching the real files.
+ */
+export function versionDimensions(read) {
+  const manifests = {
+    "package.json": JSON.parse(read("package.json")).version ?? null,
+    "web/package.json": JSON.parse(read("web/package.json")).version ?? null,
+    "api/pyproject.toml":
+      read("api/pyproject.toml").match(/^version = "([^"]+)"/m)?.[1] ?? null,
+  };
+  const release = manifests["package.json"];
+  const schemaMatch = read("api/axiom/db.py").match(/^SCHEMA_VERSION = (\d+)$/m);
+  const engineMatch = read("web/src/engine/simulate.mjs").match(/ENGINE_VERSION = '([^']+)'/);
+  const schema = schemaMatch ? Number(schemaMatch[1]) : null;
+  const engine = engineMatch ? engineMatch[1] : null;
+  const reasons = [];
+  const drifted = Object.entries(manifests)
+    .filter(([, value]) => value !== release)
+    .map(([path]) => path);
+  if (drifted.length > 0) {
+    reasons.push(
+      `release identity drift: ${drifted.join(", ")} disagree with package.json (${release})`,
+    );
+  }
+  if (schema === null) reasons.push("api/axiom/db.py does not declare SCHEMA_VERSION");
+  if (engine === null) reasons.push("web/src/engine/simulate.mjs does not declare ENGINE_VERSION");
+  return { release, manifests, schema, engine, consistent: reasons.length === 0, reasons };
+}
+
+/**
  * Paths that are the working input: everything the gate actually runs against.
  * Documentation is deliberately excluded, so writing up a result cannot change
  * the digest of the tree that produced it. Anything generated or vendored is
@@ -68,11 +103,13 @@ const INPUT_ROOTS = [
   "web/src",
   "web/tests",
   "web/package.json",
+  "web/index.html",
   "web/tsconfig.json",
   "web/vite.config.ts",
   "api/axiom",
   "api/tests",
   "api/pyproject.toml",
+  "api/uv.lock",
   "tests/e2e",
   "fixtures",
   "infra",
@@ -242,6 +279,22 @@ function main() {
     digest = "unavailable";
   }
 
+  let versions;
+  try {
+    versions = versionDimensions((relative) => readFileSync(join(root, relative), "utf8"));
+  } catch (error) {
+    versions = {
+      release: null,
+      manifests: {},
+      schema: null,
+      engine: null,
+      consistent: false,
+      reasons: [
+        `the version dimensions could not be read: ${error instanceof Error ? error.message : String(error)}`,
+      ],
+    };
+  }
+
   // Each count is read from the stage that prints it, never from the log at
   // large: the receipt self-test runs first and would otherwise answer for the
   // engine, and its own "fail 0" masked a later engine failure.
@@ -307,6 +360,11 @@ function main() {
     result = "FAILED";
     reasons.push(digestProblem);
   }
+  if (!versions.consistent) {
+    // A record that names three different releases does not identify a build.
+    result = "FAILED";
+    reasons.push(...versions.reasons);
+  }
   if (result === undefined) {
     result = complete ? "CI OK" : "INCOMPLETE";
     if (!complete) reasons.push("the transcript is missing one of the counts the receipt records");
@@ -320,6 +378,7 @@ function main() {
     reasons,
     gate: { exit_code: exitCode, log: relative(root, logPath).split(sep).join("/") },
     elapsed_seconds: elapsed,
+    versions,
     code: {
       branch: git(["rev-parse", "--abbrev-ref", "HEAD"]),
       commit: git(["rev-parse", "HEAD"]),
@@ -382,9 +441,9 @@ function main() {
     omissions: [
       "The public UCI workbook is not in this repository; fixtures/imports reproduces the 536365 basket shape and its export is checked elsewhere.",
       "No hosted model is exercised in the gate. A live OpenCode Go smoke (deepseek-v4.1-flash, reasoning_effort=max) was measured separately on 2026-12-07 for all five actions; the ledger settles the gateway's reported list_cost when present and keeps the reservation otherwise, so no hosted spending guarantee is published.",
-      "M9 and T20-T21 need a real posting and a human answer; they are not measurable by this gate.",
-      "Field trials keep one current observation and a verdict; an observation history is not modeled.",
-      "The barely-reachable L4 requirements in handbook section 8 (delayed return, 4/5 explanation rubric, downstream commercial outcomes) remain human-gated.",
+      "M7 and M8 need real participants, a real posting and a buyer; they are not measurable by this gate.",
+      "Field trials append observation history (schema 8); an independent reviewer's signed correction that supersedes an earlier observation is not modeled.",
+      "A live trial's recorded outcome is an operator self-report until a separate receipt and review exist (handbook PROOF-2).",
     ],
   };
 
@@ -406,4 +465,4 @@ function main() {
   );
 }
 
-main();
+if (process.argv[1] && process.argv[1].endsWith("receipt.mjs")) main();
