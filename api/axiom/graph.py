@@ -15,7 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from .schemas import Gate, StrictModel
 
-Family = Literal["demand", "process", "constraint", "economics", "evidence", "action"]
+Family = Literal["demand", "process", "constraint", "decision", "economics", "evidence", "action"]
 Relation = Literal[
     "flows_to",
     "uses_resource",
@@ -34,7 +34,7 @@ RELATION_HANDLES: dict[str, tuple[str, str]] = {
 }
 
 _ALLOWED: dict[str, tuple[set[str], set[str]]] = {
-    "flows_to": ({"demand", "process"}, {"process", "economics"}),
+    "flows_to": ({"demand", "process", "decision"}, {"process", "decision", "economics"}),
     "uses_resource": ({"constraint"}, {"process"}),
     "attaches_evidence": ({"evidence"}, {"demand", "process", "economics"}),
     "targets": ({"action"}, {"demand", "process", "constraint", "economics", "evidence"}),
@@ -249,6 +249,24 @@ class ExceptionRowIn(StrictModel):
     note: str = Field(default="", max_length=300)
 
 
+class DecisionCard(CommonCard):
+    """The routed split (handbook M3.3, graph schema 2).
+
+    One typed predicate decides which of the two volume ports a case leaves by.
+    A missing attribute needs an explicit disposition; it is never silently
+    treated as the standard arm.
+    """
+
+    family: Literal["decision"]
+    attribute: str | None = Field(default=None, max_length=60)
+    standardWhen: str | None = Field(default=None, max_length=80)
+    missing: Literal["hold", "exception"] | None = None
+    holdGate: str | None = Field(default=None, max_length=64)
+    holdPlacement: Literal["before_exception", "after_exception"] | None = None
+    standardCases: int | None = Field(default=None, ge=0, le=10_000)
+    exceptionCases: int | None = Field(default=None, ge=0, le=10_000)
+
+
 class EconomicsCard(CommonCard):
     family: Literal["economics"]
     fixedWeeklyCents: int | None = Field(default=None, ge=0, le=10**12)
@@ -314,6 +332,7 @@ CardDataIn = Annotated[
         DemandCard,
         ProcessCard,
         ConstraintCard,
+        DecisionCard,
         EconomicsCard,
         EvidenceCard,
         ActionCard,
@@ -348,7 +367,7 @@ class EdgeIn(StrictModel):
 
 
 class GraphIn(StrictModel):
-    schema_version: Literal[1] = 1
+    schema_version: Literal[1, 2] = 1
     nodes: list[NodeIn] = Field(default_factory=list, max_length=200)
     edges: list[EdgeIn] = Field(default_factory=list, max_length=400)
 
@@ -358,8 +377,18 @@ class GraphIn(StrictModel):
         if len(nodes) != len(self.nodes):
             raise ValueError("duplicate node id")
         edge_ids = set()
-        flows_out: dict[str, str] = {}
-        flows_in: dict[str, str] = {}
+        # flows_out is keyed by (source, port): a decision has two ports, an
+        # ordinary step has one. flows_in keeps every source so a reunion of the
+        # two arms can be recognised and a third volume wire refused.
+        flows_out: dict[tuple[str, str], str] = {}
+        flows_in: dict[str, list[str]] = {}
+        for node in self.nodes:
+            if node.data.family == "decision":
+                if self.schema_version != 2:
+                    raise ValueError(
+                        f"decision card {node.id} needs graph schema version 2; upgrade the graph "
+                        "before adding a split"
+                    )
         for edge in self.edges:
             if edge.id in edge_ids:
                 raise ValueError(f"duplicate edge id {edge.id}")
@@ -376,17 +405,61 @@ class GraphIn(StrictModel):
                     f"edge {edge.id}: {edge.relation} cannot join {source_family} to {target_family}"
                 )
             source_handle, target_handle = RELATION_HANDLES[edge.relation]
+            if edge.relation == "flows_to":
+                if source_family == "decision":
+                    if (edge.sourceHandle or "") not in {"standard_out", "exception_out"}:
+                        raise ValueError(
+                            f"edge {edge.id}: a decision leaves by standard_out or exception_out"
+                        )
+                elif (edge.sourceHandle or source_handle) != source_handle:
+                    raise ValueError(f"edge {edge.id}: wrong ports for {edge.relation}")
+                if (edge.targetHandle or target_handle) != target_handle:
+                    raise ValueError(f"edge {edge.id}: wrong ports for {edge.relation}")
+                port = edge.sourceHandle or "volume_out"
+                if (edge.source, port) in flows_out:
+                    raise ValueError(
+                        f"node {edge.source} already uses its {port} wire"
+                    )
+                flows_out[(edge.source, port)] = edge.target
+                flows_in.setdefault(edge.target, []).append(edge.source)
+                continue
             if (edge.sourceHandle or source_handle) != source_handle or (
                 edge.targetHandle or target_handle
             ) != target_handle:
                 raise ValueError(f"edge {edge.id}: wrong ports for {edge.relation}")
-            if edge.relation == "flows_to":
-                if edge.source in flows_out:
-                    raise ValueError(f"node {edge.source} has more than one volume-out wire")
-                if edge.target in flows_in:
-                    raise ValueError(f"node {edge.target} has more than one volume-in wire")
-                flows_out[edge.source] = edge.target
-                flows_in[edge.target] = edge.source
+        # Which arm of which decision each node belongs to. A reunion receives
+        # one source from each arm of the SAME decision; anything else is a merge
+        # the routed contract does not support.
+        arm_of: dict[str, tuple[str, str]] = {}
+        for (source_id, port), target in flows_out.items():
+            if port not in {"standard_out", "exception_out"}:
+                continue
+            route = "standard" if port == "standard_out" else "exception"
+            cursor = target
+            visited: set[str] = set()
+            while cursor not in arm_of and cursor not in visited:
+                arm_of[cursor] = (source_id, route)
+                visited.add(cursor)
+                nxt = flows_out.get((cursor, "volume_out"))
+                if nxt is None:
+                    break
+                cursor = nxt
+        for target, sources in flows_in.items():
+            if len(sources) == 1:
+                continue
+            routes = [arm_of.get(source) for source in sources]
+            if (
+                len(sources) == 2
+                and all(routes)
+                and len({route[0] for route in routes}) == 1
+                and {route[1] for route in routes} == {"standard", "exception"}
+            ):
+                # A reunion: one standard and one exception arm of one decision.
+                continue
+            raise ValueError(
+                f"node {target} has more than one volume-in wire; only the two arms of one "
+                "decision may reunite there"
+            )
         return self
 
 

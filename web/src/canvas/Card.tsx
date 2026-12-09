@@ -8,6 +8,7 @@ const FAMILY_LABEL: Record<Family, string> = {
   demand: "Demand",
   process: "Process",
   constraint: "Constraint",
+  decision: "Split",
   economics: "Economics",
   evidence: "Evidence",
   action: "Action",
@@ -36,6 +37,11 @@ function metrics(data: CardData, currency: "CAD" | "USD"): string[] {
           ? `${formatMoney(data.setupCents, currency)} / batch setup`
           : "",
       ].filter(Boolean);
+    case "decision":
+      return [
+        `${data.standardCases ?? "?"} standard · ${data.exceptionCases ?? "?"} exception`,
+        `on ${data.attribute || "an unnamed attribute"} = ${data.standardWhen || "?"}`,
+      ];
     case "constraint":
       return [
         typeof data.availableSeconds === "number"
@@ -128,6 +134,32 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
           <Handle type="source" position={Position.Right} id="volume_out" className="port port--flow" />
           <Handle type="target" position={Position.Left} id="context_in" className="port port--context" style={{ top: "78%" }} />
           <Handle type="source" position={Position.Bottom} id="context_out" className="port port--context" />
+        </>
+      )}
+      {family === "decision" && (
+        <>
+          <Handle
+            type="target"
+            position={Position.Left}
+            id="volume_in"
+            className="port port--flow"
+            style={{ top: "45%" }}
+          />
+          <Handle
+            type="source"
+            position={Position.Right}
+            id="standard_out"
+            className="port port--flow"
+            style={{ top: "28%" }}
+          />
+          <Handle
+            type="source"
+            position={Position.Right}
+            id="exception_out"
+            className="port port--flow"
+            style={{ top: "72%" }}
+          />
+          <Handle type="target" position={Position.Bottom} id="context_in" className="port port--context" />
         </>
       )}
       {family === "process" && (

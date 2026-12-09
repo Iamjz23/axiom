@@ -1,7 +1,14 @@
 import type { Edge, Node } from "@xyflow/react";
 import type { ExceptionRow } from "./register";
 
-export type Family = "demand" | "process" | "constraint" | "economics" | "evidence" | "action";
+export type Family =
+  | "demand"
+  | "process"
+  | "constraint"
+  | "decision"
+  | "economics"
+  | "evidence"
+  | "action";
 export type Lens = "business" | "role" | "workflow";
 export type GateState = "pass" | "fail" | "unknown";
 export type Relation =
@@ -145,6 +152,18 @@ export interface CardData extends Record<string, unknown> {
   repeatCents?: number | null;
   setupCents?: number | null;
   resourceId?: string;
+
+  // decision (graph schema 2, handbook M3.3)
+  /** The case attribute the split reads, e.g. "receipt_match". */
+  attribute?: string;
+  /** The value that takes the standard arm. */
+  standardWhen?: string;
+  /** What happens to a case whose attribute is missing: never silently standard. */
+  missing?: "hold" | "exception";
+  holdGate?: string;
+  holdPlacement?: "before_exception" | "after_exception";
+  standardCases?: number | null;
+  exceptionCases?: number | null;
 
   // constraint
   resourceLabel?: string;

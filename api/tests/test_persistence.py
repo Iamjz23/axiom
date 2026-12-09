@@ -688,3 +688,110 @@ def test_a_retried_fork_returns_the_child_it_created(tmp_path: Path) -> None:
         json={"child_id": "br_retry", "name": "Retry", "base_rev": 0},
     )
     assert conflict.status_code == 409
+
+def routed_graph(schema_version: int = 2) -> dict:
+    """A minimal routed week: demand → intake → decision → two arms → outcome."""
+    card = lambda node_id, family, x, **data: {
+        "id": node_id,
+        "type": "card",
+        "position": {"x": x, "y": 0},
+        "data": {"family": family, "title": node_id, **data},
+    }
+    return {
+        "schema_version": schema_version,
+        "nodes": [
+            card("demand", "demand", 0, requestedUnits=10),
+            card("intake", "process", 100, activeSeconds=60, resourceId="clerk"),
+            card(
+                "split",
+                "decision",
+                200,
+                attribute="receipt_match",
+                standardWhen="verified",
+                missing="hold",
+                holdGate="authorized_release",
+                holdPlacement="before_exception",
+                standardCases=8,
+                exceptionCases=2,
+            ),
+            card("standard", "process", 300, activeSeconds=60, resourceId="reviewer"),
+            card("exception", "process", 400, activeSeconds=360, resourceId="reviewer"),
+            card("clerk", "constraint", 500, resourceId="clerk", availableSeconds=1200),
+            card("reviewer", "constraint", 600, resourceId="reviewer", availableSeconds=1140),
+            card("score", "economics", 700, currency="CAD", fixedWeeklyCents=0),
+        ],
+        "edges": [
+            {"id": "e1", "source": "demand", "target": "intake", "sourceHandle": "volume_out", "targetHandle": "volume_in", "relation": "flows_to"},
+            {"id": "e2", "source": "intake", "target": "split", "sourceHandle": "volume_out", "targetHandle": "volume_in", "relation": "flows_to"},
+            {"id": "e3", "source": "split", "target": "standard", "sourceHandle": "standard_out", "targetHandle": "volume_in", "relation": "flows_to"},
+            {"id": "e4", "source": "split", "target": "exception", "sourceHandle": "exception_out", "targetHandle": "volume_in", "relation": "flows_to"},
+            {"id": "e5", "source": "standard", "target": "score", "sourceHandle": "volume_out", "targetHandle": "volume_in", "relation": "flows_to"},
+            {"id": "e6", "source": "exception", "target": "score", "sourceHandle": "volume_out", "targetHandle": "volume_in", "relation": "flows_to"},
+            {"id": "r1", "source": "clerk", "target": "intake", "sourceHandle": "resource_out", "targetHandle": "resource_in", "relation": "uses_resource"},
+            {"id": "r2", "source": "reviewer", "target": "standard", "sourceHandle": "resource_out", "targetHandle": "resource_in", "relation": "uses_resource"},
+            {"id": "r3", "source": "reviewer", "target": "exception", "sourceHandle": "resource_out", "targetHandle": "resource_in", "relation": "uses_resource"},
+        ],
+    }
+
+
+def test_a_routed_graph_round_trips_as_schema_two(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+    graph = routed_graph()
+    response = client.put(
+        f"/api/branches/{created['branch_id']}", json={"base_rev": 0, "graph": graph}
+    )
+    assert response.status_code in (200, 201), response.text
+    saved = client.get(f"/api/branches/{created['branch_id']}").json()["graph"]
+    assert saved["schema_version"] == 2
+    split = next(node for node in saved["nodes"] if node["data"]["family"] == "decision")
+    assert split["data"]["standardCases"] == 8
+    assert split["data"]["holdGate"] == "authorized_release"
+
+
+def test_a_decision_needs_schema_two_and_its_own_ports(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    created = create(client)
+
+    # A decision card in a schema-1 graph is refused before storage.
+    legacy = routed_graph(schema_version=1)
+    legacy["schema_version"] = 1
+    response = client.put(
+        f"/api/branches/{created['branch_id']}", json={"base_rev": 0, "graph": legacy}
+    )
+    assert response.status_code == 422
+    assert "schema version 2" in response.text
+
+    # A process may not use a decision port.
+    wrong = routed_graph()
+    wrong["edges"][4]["sourceHandle"] = "standard_out"
+    response = client.put(
+        f"/api/branches/{created['branch_id']}", json={"base_rev": 0, "graph": wrong}
+    )
+    assert response.status_code == 422
+
+    # A third volume wire into the reunion is refused.
+    crowded = routed_graph()
+    crowded["nodes"].append(
+        {
+            "id": "third",
+            "type": "card",
+            "position": {"x": 800, "y": 0},
+            "data": {"family": "process", "title": "third", "activeSeconds": 60, "resourceId": "reviewer"},
+        }
+    )
+    crowded["edges"].append(
+        {"id": "e7", "source": "third", "target": "score", "sourceHandle": "volume_out", "targetHandle": "volume_in", "relation": "flows_to"}
+    )
+    response = client.put(
+        f"/api/branches/{created['branch_id']}", json={"base_rev": 0, "graph": crowded}
+    )
+    assert response.status_code == 422
+
+    # One decision port cannot send two wires.
+    doubled = routed_graph()
+    doubled["edges"][2]["target"] = "exception"
+    response = client.put(
+        f"/api/branches/{created['branch_id']}", json={"base_rev": 0, "graph": doubled}
+    )
+    assert response.status_code == 422

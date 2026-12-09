@@ -90,6 +90,7 @@ export function BlueprintScreen() {
   const rev = useBlueprint((state) => state.rev);
   const hydrate = useBlueprint((state) => state.hydrate);
   const startSeed = useBlueprint((state) => state.startSeed);
+  const addDecision = useBlueprint((state) => state.addDecision);
   const switchBranch = useBlueprint((state) => state.switchBranch);
   const forkCurrent = useBlueprint((state) => state.forkCurrent);
   const retrySave = useBlueprint((state) => state.retrySave);
@@ -1084,6 +1085,17 @@ export function BlueprintScreen() {
               <button id="add-process" type="button" className="button button--quiet" onClick={addStep}>
                 + Process step
               </button>
+              <button
+                id="add-decision"
+                type="button"
+                className="button button--quiet"
+                onClick={() => {
+                  const id = addDecision();
+                  if (id) useBlueprint.getState().select(id);
+                }}
+              >
+                + Split
+              </button>
               <span className="hint">Drag between ports, or use Connect. Volume is the only wire with a quantity.</span>
             </div>
             {connectError && (
@@ -1397,6 +1409,8 @@ function howItWorks(data: CardData): string {
       return "An evidence card holds a claim, its literal source quote and a reviewer decision. The decision can change while the arithmetic stays identical.";
     case "action":
       return "An action chip is a local verb on a card. It can never be wired as a quantity or counted as a sale; the preview is not a saved change.";
+    case "decision":
+      return "A split sends every case down exactly one arm: the standard arm when the named attribute matches, otherwise the exception arm. A missing attribute is held or treated as an exception — never silently standard.";
   }
 }
 
@@ -1875,6 +1889,77 @@ function Inspector({
           </p>
           <p className="inspector__detail">
             Evidence: {linkedEvidence.length ? linkedEvidence.map((item) => item.data.title).join(", ") : "none attached"}.
+          </p>
+        </>
+      )}
+
+      {data.family === "decision" && (
+        <>
+          <TextField
+            id="field-split-attribute"
+            label="Case attribute"
+            value={data.attribute ?? ""}
+            onChange={(value) => update(node.id, { attribute: value })}
+          />
+          <TextField
+            id="field-split-value"
+            label="Takes the standard arm when it equals"
+            value={data.standardWhen ?? ""}
+            onChange={(value) => update(node.id, { standardWhen: value })}
+          />
+          <label className="mini-field" htmlFor="field-split-missing">
+            <span>If the attribute is missing</span>
+            <select
+              id="field-split-missing"
+              value={data.missing ?? "hold"}
+              onChange={(event) =>
+                update(node.id, { missing: event.target.value as "hold" | "exception" })
+              }
+            >
+              <option value="hold">Hold with a named reason</option>
+              <option value="exception">Take the exception arm</option>
+            </select>
+          </label>
+          <TextField
+            id="field-split-gate"
+            label="Hold gate id"
+            value={data.holdGate ?? ""}
+            onChange={(value) => update(node.id, { holdGate: value })}
+          />
+          <label className="mini-field" htmlFor="field-split-placement">
+            <span>Authority check</span>
+            <select
+              id="field-split-placement"
+              value={data.holdPlacement ?? "before_exception"}
+              onChange={(event) =>
+                update(node.id, {
+                  holdPlacement: event.target.value as "before_exception" | "after_exception",
+                })
+              }
+            >
+              <option value="before_exception">Before exception review</option>
+              <option value="after_exception">After exception review</option>
+            </select>
+          </label>
+          <NumberField
+            id="field-split-standard"
+            label="Standard cases"
+            value={data.standardCases ?? null}
+            scale={1}
+            step={1}
+            onChange={(value) => update(node.id, { standardCases: value })}
+          />
+          <NumberField
+            id="field-split-exception"
+            label="Exception cases"
+            value={data.exceptionCases ?? null}
+            scale={1}
+            step={1}
+            onChange={(value) => update(node.id, { exceptionCases: value })}
+          />
+          <p className="hint">
+            Every case takes exactly one arm. The two counts must add up to the demand&apos;s
+            requested units; a step on both arms is outside this version&apos;s contract.
           </p>
         </>
       )}

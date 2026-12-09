@@ -82,3 +82,52 @@ describe("blueprint input state", () => {
     expect(demand?.data.requestedUnits).toBe(8);
   });
 });
+
+describe("inserting a split", () => {
+  beforeEach(() => {
+    useBlueprint.setState({
+      nodes: seedNodes,
+      edges: seedEdges,
+      history: [],
+      future: [],
+      selectedId: "print",
+      nextNodeNumber: 5,
+      connectError: null,
+    });
+  });
+
+  it("completes both arms and undoes them in one command", () => {
+    const splitId = useBlueprint.getState().addDecision();
+    expect(splitId).toBeTruthy();
+    const after = useBlueprint.getState();
+    const split = after.nodes.find((node) => node.id === splitId);
+    expect(split?.data.family).toBe("decision");
+    const ports = after.edges
+      .filter((edge) => edge.source === splitId && edge.relation === "flows_to")
+      .map((edge) => edge.sourceHandle)
+      .sort();
+    expect(ports).toEqual(["exception_out", "standard_out"]);
+    expect(after.history).toHaveLength(1);
+    // Both arms end at the same outcome.
+    const armSteps = after.nodes.filter((node) => node.id.startsWith("step-"));
+    expect(armSteps).toHaveLength(2);
+    for (const step of armSteps) {
+      expect(
+        after.edges.some(
+          (edge) => edge.source === step.id && edge.target === "score" && edge.relation === "flows_to",
+        ),
+      ).toBe(true);
+    }
+    useBlueprint.getState().undo();
+    const undone = useBlueprint.getState();
+    expect(undone.nodes.some((node) => node.data.family === "decision")).toBe(false);
+    expect(undone.edges).toHaveLength(seedEdges.length);
+  });
+
+  it("refuses a second split in the same week", () => {
+    useBlueprint.getState().addDecision();
+    const again = useBlueprint.getState().addDecision();
+    expect(again).toBeNull();
+    expect(useBlueprint.getState().connectError).toContain("one split per week");
+  });
+});

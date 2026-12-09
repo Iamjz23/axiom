@@ -2,7 +2,7 @@ import type { BoardEdge, BoardNode, CardData, ContextLabel, Relation } from "../
 
 /** The wire shape shared with `api/axiom/graph.py`. */
 export type GraphPayload = {
-  schema_version: 1;
+  schema_version: 1 | 2;
   nodes: Array<{
     id: string;
     type: "card";
@@ -22,7 +22,9 @@ export type GraphPayload = {
 
 export function toGraphPayload(nodes: BoardNode[], edges: BoardEdge[]): GraphPayload {
   return {
-    schema_version: 1,
+    // A split needs schema 2; a graph without one keeps the serial version so an
+    // existing project never changes shape just by being saved.
+    schema_version: nodes.some((node) => node.data.family === "decision") ? 2 : 1,
     nodes: nodes.map((node) => ({
       id: node.id,
       type: "card",

@@ -14,6 +14,8 @@ const HANDLES: Record<Relation, { sourceHandle: string; targetHandle: string }> 
 
 const FROM_HANDLES: Record<string, Relation> = {
   "volume_out->volume_in": "flows_to",
+  "standard_out->volume_in": "flows_to",
+  "exception_out->volume_in": "flows_to",
   "resource_out->resource_in": "uses_resource",
   "evidence_out->evidence_in": "attaches_evidence",
   "action_out->action_in": "targets",
@@ -43,7 +45,14 @@ function familyOf(node: BoardNode): Family {
 export function validateConnection(
   nodes: BoardNode[],
   edges: BoardEdge[],
-  attempt: { sourceId: string; targetId: string; relation: Relation; contextLabel?: ContextLabel },
+  attempt: {
+    sourceId: string;
+    targetId: string;
+    relation: Relation;
+    contextLabel?: ContextLabel;
+    /** A decision must name its arm; ordinary cards use their one volume port. */
+    sourceHandle?: string;
+  },
 ): ConnectionCheck {
   const source = nodes.find((node) => node.id === attempt.sourceId);
   const target = nodes.find((node) => node.id === attempt.targetId);
@@ -58,6 +67,49 @@ export function validateConnection(
   const targetFamily = familyOf(target);
 
   if (attempt.relation === "flows_to") {
+    if (sourceFamily === "decision") {
+      if (targetFamily !== "process" && targetFamily !== "economics") {
+        return {
+          ok: false,
+          message: "A split sends cases to a process step or the outcome boundary, not to a card kind.",
+        };
+      }
+      const port =
+        attempt.sourceHandle === "standard_out" || attempt.sourceHandle === "exception_out"
+          ? attempt.sourceHandle
+          : (["standard_out", "exception_out"] as const).find(
+              (candidate) => !edges.some((edge) => edge.relation === "flows_to" && edge.source === source.id && edge.sourceHandle === candidate),
+            );
+      if (!port) {
+        return {
+          ok: false,
+          message: "Both arms of this split already carry a wire. Remove one before adding another.",
+        };
+      }
+      const incoming = edges.find((edge) => edge.relation === "flows_to" && edge.target === target.id);
+      if (incoming) {
+        return {
+          ok: false,
+          message: `${label(target)} already receives volume from ${label(nodes.find((node) => node.id === incoming.source) ?? target)}. An arm takes a card with no volume-in wire.`,
+        };
+      }
+      return { ok: true, sourceHandle: port, targetHandle: "volume_in" };
+    }
+    if (attempt.sourceHandle && attempt.sourceHandle !== "volume_out") {
+      return {
+        ok: false,
+        message: "Only a split has standard_out or exception_out; an ordinary step has one volume port.",
+      };
+    }
+    if (targetFamily === "decision") {
+      const incoming = edges.find((edge) => edge.relation === "flows_to" && edge.target === target.id);
+      if (incoming) {
+        return {
+          ok: false,
+          message: "A split has one incoming path. Remove the existing wire first.",
+        };
+      }
+    }
     if (sourceFamily === "evidence") {
       return { ok: false, message: "Evidence carries a claim, not volume. Attach it with an evidence wire." };
     }
@@ -80,7 +132,7 @@ export function validateConnection(
       return { ok: false, message: "Volume ends at the economics card, not at an evidence or action card." };
     }
     const outgoing = edges.find((edge) => edge.relation === "flows_to" && edge.source === source.id);
-    if (outgoing) {
+    if (outgoing && !(targetFamily === "economics" && sourceFamily === "process")) {
       const other = nodes.find((node) => node.id === outgoing.target);
       return {
         ok: false,

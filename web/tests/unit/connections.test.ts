@@ -94,3 +94,72 @@ describe("typed connection rules", () => {
     expect(check("operator-pool", "print", "uses_resource")).toMatchObject({ ok: false });
   });
 });
+
+describe("split ports (schema 2)", () => {
+  function fixture() {
+    const nodes = [
+      { id: "demand", type: "card", position: { x: 0, y: 0 }, data: { family: "demand", title: "Load" } },
+      {
+        id: "split",
+        type: "card",
+        position: { x: 0, y: 0 },
+        data: {
+          family: "decision",
+          title: "Route",
+          standardCases: 6,
+          exceptionCases: 0,
+        },
+      },
+      { id: "std", type: "card", position: { x: 0, y: 0 }, data: { family: "process", title: "Std", resourceId: "p", activeSeconds: 60 } },
+      { id: "exc", type: "card", position: { x: 0, y: 0 }, data: { family: "process", title: "Exc", resourceId: "p", activeSeconds: 360 } },
+      { id: "score", type: "card", position: { x: 0, y: 0 }, data: { family: "economics", title: "Score" } },
+    ] as never[];
+    const edges = [
+      { id: "e1", source: "demand", target: "split", sourceHandle: "volume_out", targetHandle: "volume_in", relation: "flows_to" },
+    ] as never[];
+    return { nodes, edges };
+  }
+
+  it("assigns the two arms in order and refuses a third", () => {
+    const { nodes, edges } = fixture();
+    const first = validateConnection(nodes, edges, {
+      sourceId: "split",
+      targetId: "std",
+      relation: "flows_to",
+    });
+    expect(first).toEqual({ ok: true, sourceHandle: "standard_out", targetHandle: "volume_in" });
+    const withStandard = [
+      ...edges,
+      { id: "e2", source: "split", target: "std", sourceHandle: "standard_out", targetHandle: "volume_in", relation: "flows_to" },
+    ] as never[];
+    const second = validateConnection(nodes, withStandard, {
+      sourceId: "split",
+      targetId: "exc",
+      relation: "flows_to",
+    });
+    expect(second).toMatchObject({ ok: true, sourceHandle: "exception_out" });
+    const both = [
+      ...withStandard,
+      { id: "e3", source: "split", target: "exc", sourceHandle: "exception_out", targetHandle: "volume_in", relation: "flows_to" },
+    ] as never[];
+    const third = validateConnection(nodes, both, {
+      sourceId: "split",
+      targetId: "score",
+      relation: "flows_to",
+    });
+    expect(third.ok).toBe(false);
+    expect(relationForHandles("standard_out", "volume_in")).toBe("flows_to");
+    expect(relationForHandles("exception_out", "volume_in")).toBe("flows_to");
+  });
+
+  it("refuses an ordinary step using a split port", () => {
+    const { nodes, edges } = fixture();
+    const result = validateConnection(nodes, edges, {
+      sourceId: "std",
+      targetId: "score",
+      relation: "flows_to",
+      sourceHandle: "standard_out",
+    });
+    expect(result.ok).toBe(false);
+  });
+});

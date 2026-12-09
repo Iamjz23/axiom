@@ -312,6 +312,8 @@ type BlueprintState = {
     attachTo: string | null;
   }) => string;
   addProcess: () => string;
+  /** Insert one split with a completed standard and exception arm (M3.3). */
+  addDecision: () => string | null;
   addQuestionCard: (targetId: string, text: string) => string | null;
   deleteNode: (id: string) => void;
   deleteEdge: (id: string) => void;
@@ -1450,6 +1452,134 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     });
     get().touch();
     return id;
+  },
+
+  addDecision: () => {
+    const state = get();
+    if (state.nodes.some((node) => node.data.family === "decision")) {
+      set({ connectError: "This version models one split per week; edit the existing split instead." });
+      return null;
+    }
+    const selected = state.nodes.find((node) => node.id === state.selectedId);
+    const anchor =
+      selected?.data.family === "process"
+        ? selected
+        : [...state.nodes].reverse().find((node) => node.data.family === "process");
+    if (!anchor) {
+      set({ connectError: "Select a process step first; the split is inserted after it." });
+      return null;
+    }
+    const outgoing = state.edges.find(
+      (edge) => edge.relation === "flows_to" && edge.source === anchor.id,
+    );
+    const economics = state.nodes.find((node) => node.data.family === "economics");
+    const after = outgoing?.target ?? economics?.id;
+    if (!after) {
+      set({ connectError: "Add the outcome card first, so both arms have somewhere to end." });
+      return null;
+    }
+    get().record();
+    const number = state.nextNodeNumber;
+    const standardId = `step-${number}`;
+    const exceptionId = `step-${number + 1}`;
+    const splitId = `split-${number}`;
+    const pool =
+      state.nodes.find(
+        (node) =>
+          node.data.family === "constraint" &&
+          (node.data.resourceId ?? node.id) === anchor.data.resourceId,
+      ) ?? state.nodes.find((node) => node.data.family === "constraint");
+    const demand = state.nodes.find((node) => node.data.family === "demand");
+    const total =
+      typeof demand?.data.requestedUnits === "number" ? demand.data.requestedUnits : 0;
+    const armSteps: BoardNode[] = [
+      {
+        ...anchor,
+        id: standardId,
+        position: { x: anchor.position.x + 140, y: anchor.position.y + 170 },
+        data: {
+          ...anchor.data,
+          title: "Standard path",
+          batchSize: 1,
+          setupSeconds: 0,
+          reworkBps: 0,
+        },
+      },
+      {
+        ...anchor,
+        id: exceptionId,
+        position: { x: anchor.position.x + 340, y: anchor.position.y + 170 },
+        data: {
+          ...anchor.data,
+          title: "Exception path",
+          activeSeconds: (anchor.data.activeSeconds ?? 300) * 3,
+          batchSize: 1,
+          setupSeconds: 0,
+          reworkBps: 0,
+        },
+      },
+    ];
+    const split: BoardNode = {
+      id: splitId,
+      type: "card",
+      position: { x: anchor.position.x + 40, y: anchor.position.y + 300 },
+      data: {
+        family: "decision",
+        title: "Route by receipt match",
+        attribute: "receipt_match",
+        standardWhen: "verified",
+        missing: "hold",
+        holdGate: "",
+        holdPlacement: "before_exception",
+        standardCases: total,
+        exceptionCases: 0,
+      },
+    };
+    set((current) => {
+      const edges = current.edges.filter((edge) => edge.id !== outgoing?.id);
+      const flow = (
+        id: string,
+        source: string,
+        target: string,
+        sourceHandle: string,
+      ): BoardEdge =>
+        ({
+          id,
+          source,
+          target,
+          sourceHandle,
+          targetHandle: "volume_in",
+          relation: "flows_to",
+        }) as BoardEdge;
+      edges.push(
+        flow(`flow-${splitId}`, anchor.id, splitId, "volume_out"),
+        flow(`flow-${standardId}`, splitId, standardId, "standard_out"),
+        flow(`flow-${exceptionId}`, splitId, exceptionId, "exception_out"),
+        flow(`flow-out-${standardId}`, standardId, after, "volume_out"),
+        flow(`flow-out-${exceptionId}`, exceptionId, after, "volume_out"),
+      );
+      if (pool) {
+        for (const step of [standardId, exceptionId]) {
+          edges.push({
+            id: `pool-${step}`,
+            source: pool.id,
+            target: step,
+            sourceHandle: "resource_out",
+            targetHandle: "resource_in",
+            relation: "uses_resource",
+          } as BoardEdge);
+        }
+      }
+      return {
+        nodes: [...current.nodes, ...armSteps, split],
+        edges,
+        selectedId: splitId,
+        nextNodeNumber: number + 2,
+        connectError: null,
+      };
+    });
+    get().touch();
+    return splitId;
   },
 
   addQuestionCard: (targetId, text) => {

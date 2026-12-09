@@ -64,8 +64,14 @@ from cases with known ordering and say "preceded in this sample" with their
 coverage; one event can link several business objects without duplication.
 Evidence: [`2026-12-09_M2-EVIDENCE.md`](2026-12-09_M2-EVIDENCE.md).
 
+**M3.1/M3.2 are delivered** (`37ad56d`): the routed contract and `routed-week/1`,
+hand-checked against the ten-case mix table, capacity 19, the hold both ways and
+unknown price/cost. **M3.3 is delivered** (pending gate): graph schema 2 with a
+split card, two exclusive arms, a reunion rule, one insertion gesture with one
+undo, and a board-to-plan compiler that names what it cannot compile.
+
 Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
-diagnostics; F09 with M7. M3 is next.
+diagnostics; F09 with M7; M3.4 (the routed comparison screen).
 
 ## 7 December round — against the 6 December handbook
 
