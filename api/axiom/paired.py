@@ -32,6 +32,9 @@ def _blank() -> dict:
         "charge_known": True,
         "charge_states": {},
         "origins": {},
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0,
     }
 
 
@@ -53,6 +56,9 @@ def summarise(measures: list[EvaluationMeasures | dict]) -> dict:
         entry["abstentions"] += 0 if row.get("valid_draft") else 1
         entry["supported_outputs"] += 1 if int(row.get("surviving_claims") or 0) > 0 else 0
         entry["useful"] += 1 if row.get("usable") else 0
+        entry["parse_failures"] += int(row.get("parse_failures") or 0)
+        entry["schema_failures"] += int(row.get("schema_failures") or 0)
+        entry["reference_failures"] += int(row.get("reference_failures") or 0)
         latency = int(row.get("latency_ms") or 0)
         entry["latency_ms_total"] += latency
         entry["latency_ms_max"] = max(entry["latency_ms_max"], latency)

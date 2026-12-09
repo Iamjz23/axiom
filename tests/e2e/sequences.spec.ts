@@ -31,7 +31,10 @@ test("an import shows the observed order and its missing-order coverage", async 
   const section = page.locator("#import-sequences");
   await expect(section).toBeVisible();
   await expect(section).toContainText("Preceded in this sample");
+  await expect(page.locator("#import-sequences-statement")).toContainText("not a causal claim");
+  await expect(page.locator("#import-sequences-statement")).toContainText("Import imp_");
   await expect(page.locator("#import-sequences-coverage")).toContainText("2 of 3 cases");
+  await expect(page.locator("#import-sequences-coverage")).toContainText("1 missing");
   await expect(page.locator("#import-sequences-coverage")).toContainText("B1");
   await expect(page.locator("#import-sequences-edges")).toContainText("start → complete: 2 case(s)");
   await expect(page.locator("#import-sequences-edges")).toContainText("A1, A2");

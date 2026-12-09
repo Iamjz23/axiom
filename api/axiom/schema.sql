@@ -362,6 +362,11 @@ CREATE TABLE protocol_sessions (
   next_evidence TEXT NOT NULL DEFAULT '',
   outcome TEXT NOT NULL DEFAULT 'not yet observed',
   record_json TEXT CHECK (record_json IS NULL OR json_valid(record_json)),
+  -- F09 follow-up: the version a save read, the digest the record was scored
+  -- against, and the rubric that produced it.
+  version INTEGER NOT NULL DEFAULT 1,
+  record_digest TEXT,
+  rubric_version TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE (blueprint_id, session_id)
@@ -470,5 +475,5 @@ CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, par
 CREATE UNIQUE INDEX claim_dependencies_unique
   ON claim_dependencies(blueprint_id, child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 23;
+PRAGMA user_version = 24;
 COMMIT;

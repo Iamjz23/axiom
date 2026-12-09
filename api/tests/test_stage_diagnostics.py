@@ -53,13 +53,30 @@ class BadReference:
                 ],
                 "open_question": "Which packet is this?",
                 "citations": [
-                    {"source_id": "src-does-not-exist", "quote": "A quote long enough to bind."}
+                    {"source_id": "src-does-not-exist", "quote": "A quote long enough to bind."},
+                    {"source_id": "src-gone", "quote": "Another quote long enough to bind."},
+                    {"source_id": "src-missing", "quote": "A third quote long enough to bind."},
                 ],
             }
         )
 
 
-def run(provider, tmp_path: Path) -> dict:
+class BadTarget:
+    name = "bad-target"
+
+    def generate(self, action, packet, response_schema=None, settings=None):
+        return json.dumps(
+            {
+                "target_id": "ghost-step",
+                "rival": "The constraint is elsewhere.",
+                "prediction": "The pool binds before the gate.",
+                "question": "Which pool binds?",
+                "failure_if_ignored": "The release slips.",
+            }
+        )
+
+
+def run(provider, tmp_path: Path, action: str = "deconstruct") -> dict:
     client = TestClient(create_app(Settings.for_test(tmp_path), provider=provider))
     created = client.post(
         "/api/blueprints",
@@ -70,7 +87,7 @@ def run(provider, tmp_path: Path) -> dict:
         },
     ).json()
     response = client.post(
-        "/api/deconstruct",
+        f"/api/{action}",
         json={
             "request_id": "req-stage",
             "blueprint_id": created["blueprint"]["id"],
@@ -78,7 +95,9 @@ def run(provider, tmp_path: Path) -> dict:
             "base_rev": 0,
             "target_id": None,
             "source_spans": [],
-            "args": {"topic": "bookkeeping packets", "mode": "business"},
+            "args": {"topic": "bookkeeping packets", "mode": "business"}
+            if action == "deconstruct"
+            else {},
         },
     )
     assert response.status_code == 200, response.text
@@ -101,11 +120,44 @@ def test_contract_violation_counts_a_schema_failure(tmp_path):
 
 def test_unresolved_citation_counts_a_reference_failure(tmp_path):
     body = run(BadReference(), tmp_path / "reference")
+    # Three unbound citations are one reference stage failing, three rejections.
     assert body["measures"]["reference_failures"] == 1
-    assert body["measures"]["rejected_citations"] == 1
+    assert body["measures"]["rejected_citations"] == 3
     assert body["measures"]["parse_failures"] == 0
     assert body["measures"]["schema_failures"] == 0
     assert any("dropped" in warning for warning in body["warnings"])
+
+
+def test_an_off_packet_target_counts_a_reference_failure_even_when_the_fallback_fails(tmp_path):
+    # The template cannot satisfy an off-packet target either, so the caller gets
+    # an unavailable state that still carries the stage counters.
+    client = TestClient(
+        create_app(Settings.for_test(tmp_path / "target"), provider=BadTarget())
+    )
+    created = client.post(
+        "/api/blueprints",
+        json={
+            "title": "Stage check",
+            "mode": "business",
+            "graph": {"schema_version": 1, "nodes": [], "edges": []},
+        },
+    ).json()
+    response = client.post(
+        "/api/challenge",
+        json={
+            "request_id": "req-target",
+            "blueprint_id": created["blueprint"]["id"],
+            "branch_id": created["branch_id"],
+            "base_rev": 0,
+            "target_id": None,
+            "source_spans": [],
+            "args": {},
+        },
+    )
+    assert response.status_code == 503
+    body = response.json()
+    assert body["code"] == "fallback_unavailable"
+    assert body["details"]["reference_failures"] == 1
 
 
 def test_the_summary_keeps_the_three_stages_apart():

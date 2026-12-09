@@ -11,15 +11,26 @@ from __future__ import annotations
 from collections import Counter
 
 
-def observed_sequences(rows) -> dict:
+def observed_sequences(rows, import_id: str | None = None) -> dict:
+    """Order evidence from ONE import's trace.
+
+    Merging every import would let a weekly re-export of the same cases sort one
+    snapshot's completion before the older snapshot's start, manufacturing an edge
+    no case observed. The caller scopes the rows to one import; the response names
+    it so the panel can say which sample it describes.
+    """
     by_case: dict[str, list] = {}
     for row in rows:
         by_case.setdefault(row["case_key"], []).append(row)
 
     known_cases: list[str] = []
     missing_cases: list[str] = []
+    single_event_cases: list[str] = []
     for case_key, events in by_case.items():
-        if all(event["ordering"] == "known" for event in events):
+        if len(events) < 2:
+            # One event can never carry an edge; it is not a known-order case.
+            single_event_cases.append(case_key)
+        elif all(event["ordering"] == "known" for event in events):
             known_cases.append(case_key)
         else:
             missing_cases.append(case_key)
@@ -36,10 +47,13 @@ def observed_sequences(rows) -> dict:
             edge_cases.setdefault(key, set()).add(case_key)
 
     return {
+        "import_id": import_id,
         "cases": len(by_case),
         "known_order_cases": len(known_cases),
         "missing_order_cases": len(missing_cases),
         "missing_order_case_keys": sorted(missing_cases),
+        "single_event_cases": len(single_event_cases),
+        "single_event_case_keys": sorted(single_event_cases),
         "edges": [
             {
                 "from": first,
@@ -50,8 +64,9 @@ def observed_sequences(rows) -> dict:
             for (first, second), count in sorted(edges.items())
         ],
         "statement": (
-            "Preceded in this sample. Counts describe observed order only; "
-            "they are not a causal claim and do not include cases whose order is unknown."
+            "Preceded in this sample (one import). Counts describe observed order only; "
+            "they are not a causal claim and do not include cases whose order is unknown "
+            "or cases with a single event."
         ),
         "basis": "Case events with known ordering, from the same stored trace the case panel reads.",
     }

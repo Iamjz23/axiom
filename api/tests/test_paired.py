@@ -238,3 +238,30 @@ def test_the_summary_keeps_attempt_validation_fallback_and_abstention_apart() ->
     assert row["latency_ms_total"] == 160
     assert row["latency_ms_max"] == 120
     assert row["charge_known"] is False
+
+def test_the_paired_table_keeps_the_failure_stages():
+    from axiom.paired import compare
+
+    rows = [
+        {
+            "action": "deconstruct",
+            "valid_draft": False,
+            "usable": False,
+            "surviving_claims": 0,
+            "attempted_citations": 2,
+            "delivered_citations": 0,
+            "rejected_citations": 2,
+            "fallback": True,
+            "latency_ms": 10,
+            "charge_microusd": None,
+            "charge_state": "zero",
+            "origin": "template",
+            "parse_failures": 0,
+            "schema_failures": 1,
+            "reference_failures": 0,
+        }
+    ]
+    table = compare(rows, rows, primary_name="a", secondary_name="b")
+    assert table["rows"][0]["primary"]["parse_failures"] == 0
+    assert table["rows"][0]["primary"]["schema_failures"] == 1
+    assert table["rows"][0]["primary"]["reference_failures"] == 0

@@ -50,6 +50,7 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
   const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
   // DATA-3: observed order from the stored trace, never a causal claim.
   const [sequences, setSequences] = useState<ObservedSequences | null>(null);
+  const [sequencesError, setSequencesError] = useState<string | null>(null);
   // Handbook 5 step 7: "A reviewer can reopen a source or row behind a claim."
   const [reopened, setReopened] = useState<{
     caseKey: string;
@@ -120,6 +121,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
     setMapping((current) => ({ ...current, ...next }));
     setPreview(null);
     setReceipt(null);
+    setSequences(null);
+    setSequencesError(null);
   };
 
   const runPreview = async () => {
@@ -158,9 +161,19 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
       setReceipt(result);
       // DATA-3: the stored trace now has order evidence for this notebook.
       await api
-        .readSequences(blueprintId)
-        .then((evidence) => setSequences(evidence))
-        .catch(() => setSequences(null));
+        .readSequences(blueprintId, result.id)
+        .then((evidence) => {
+          setSequences(evidence);
+          setSequencesError(null);
+        })
+        .catch((problem: unknown) => {
+          setSequences(null);
+          setSequencesError(
+            problem instanceof Error
+              ? "Order evidence unavailable: " + problem.message
+              : "Order evidence unavailable.",
+          );
+        });
       // A committed import consumes its staging file, so the receipt goes too.
       if (staged) {
         setStaged(null);
@@ -449,17 +462,28 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
             The branch was not changed.
           </p>
         )}
+        {sequencesError && (
+          <p id="import-sequences-error" role="status" className="error-text">
+            {sequencesError}
+          </p>
+        )}
         {sequences && (
           <section id="import-sequences" aria-label="Observed order">
             <h3>Observed order</h3>
             <p className="small muted" id="import-sequences-statement">
               {sequences.statement}
+              {sequences.import_id ? " Import " + sequences.import_id + "." : ""}
             </p>
             <p className="small" id="import-sequences-coverage">
               {sequences.known_order_cases} of {sequences.cases} cases have known ordering;{" "}
               {sequences.missing_order_cases} missing
               {sequences.missing_order_case_keys.length > 0
                 ? " (" + sequences.missing_order_case_keys.join(", ") + ")"
+                : ""}
+              ;{" "}
+              {sequences.single_event_cases} with a single event
+              {sequences.single_event_case_keys.length > 0
+                ? " (" + sequences.single_event_case_keys.join(", ") + ")"
                 : ""}
               .
             </p>

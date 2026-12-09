@@ -139,10 +139,13 @@ export type ImportPreview = {
 };
 
 export type ObservedSequences = {
+  import_id: string | null;
   cases: number;
   known_order_cases: number;
   missing_order_cases: number;
   missing_order_case_keys: string[];
+  single_event_cases: number;
+  single_event_case_keys: string[];
   edges: Array<{ from: string; to: string; count: number; cases: string[] }>;
   statement: string;
   basis: string;
@@ -310,6 +313,7 @@ export type ProtocolSession = {
   blueprint_id: string;
   branch_id: string | null;
   session_id: string;
+  version: number;
   answers: Record<string, string>;
   marks: Record<string, boolean>;
   notes: Record<string, string>;
@@ -317,6 +321,9 @@ export type ProtocolSession = {
   next_evidence: string;
   outcome: string;
   record: Record<string, unknown> | null;
+  record_stale: boolean;
+  record_digest: string | null;
+  rubric_version: string;
   created_at: string;
   updated_at: string;
 };
@@ -534,8 +541,11 @@ export const api = {
       reasons: Record<string, string[]>;
     }>(`/api/blueprints/${blueprintId}/outward-blockers`),
 
-  readSequences: (blueprintId: string) =>
-    request<ObservedSequences>(`/api/blueprints/${blueprintId}/imports/sequences`),
+  readSequences: (blueprintId: string, importId?: string) =>
+    request<ObservedSequences>(
+      `/api/blueprints/${blueprintId}/imports/sequences` +
+        (importId ? `?import_id=${encodeURIComponent(importId)}` : ""),
+    ),
 
   readImportTrace: (blueprintId: string, caseKey: string) =>
     request<ImportTrace>(
@@ -758,6 +768,8 @@ export const api = {
       next_evidence: string;
       outcome: string;
       record?: Record<string, unknown> | null;
+      expected_version?: number;
+      rubric_version?: string;
     },
   ) =>
     request<ProtocolSession>(`/api/blueprints/${blueprintId}/protocol-session`, {

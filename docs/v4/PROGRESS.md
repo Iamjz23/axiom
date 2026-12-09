@@ -184,13 +184,19 @@ coverage with missing keys, and each edge with its count and cases
 (`sequences.spec.ts`).
 
 **F09 and M1.5 are delivered.** The field protocol is a persisted session
-(`protocol_sessions`, schema 23) restored after a reload, and every action now
-reports parse, schema and reference failures as separate stages. Regressions:
-`test_protocol.py`, the protocol journey and `test_stage_diagnostics.py`;
-mutants F09-update, F09-restore and M1.5-parse-stage.
+(`protocol_sessions`, schema 24) restored after a close or reload; a save names
+the version it read (409 on a stale one), a scored record is bound to the digest
+of the answers it scored and is cleared by an edit, and the save is disabled
+until the session loads. Every action reports parse, schema and reference
+failures as separate stages; the reference stage fails once per attempt and the
+unavailable fallback carries the counters. Regressions: `test_protocol.py`, the
+protocol journey and `test_stage_diagnostics.py`; mutants F09-update,
+F09-restore and M1.5-parse-stage.
 
-Open: M2's human-operated evidence and the DATA-3 panel; four remaining operator
-presets; the human studies M7.2/M7.3 and M8.1/M8.2.
+Open: M2's human-operated evidence; four remaining operator presets; the human
+studies M7.2/M7.3 and M8.1/M8.2; the engineering lines named in the release
+dossier (single authorization envelope, historical-run display, Markdown sweep
+text, shareable projection).
 
 ## 7 December round — against the 6 December handbook
 

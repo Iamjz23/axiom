@@ -86,36 +86,60 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
   const branchId = useBlueprint((state) => state.branchId);
   const [saving, setSaving] = useState(false);
   const [saveState, setSaveState] = useState<"idle" | "saved" | "error">("idle");
+  // F09 follow-up: no save until the stored session has loaded, and the save
+  // names the version it read so a second tab cannot overwrite a newer record.
+  const [loaded, setLoaded] = useState(false);
+  const [version, setVersion] = useState<number | null>(null);
+  const [recordStale, setRecordStale] = useState(false);
+
+  const load = async () => {
+    if (!blueprintId) return;
+    setLoaded(false);
+    setError(null);
+    try {
+      const response = await api.getProtocolSession(blueprintId, sessionId());
+      const session = response.session;
+      if (!session) {
+        setVersion(null);
+        setLoaded(true);
+        return;
+      }
+      setAnswers(session.answers ?? {});
+      setMarks(session.marks ?? {});
+      setNotes(session.notes ?? {});
+      setUnanswered(session.unanswered ?? "");
+      setNextEvidence(session.next_evidence ?? "");
+      setOutcome(session.outcome ?? "not yet observed");
+      setVersion(session.version);
+      setRecordStale(session.record_stale);
+      setRecord((session.record as RubricRecord | null) ?? null);
+      setLoaded(true);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Could not load the session.");
+      setLoaded(false);
+    }
+  };
 
   useEffect(() => {
-    if (!blueprintId) return;
-    let cancelled = false;
-    api
-      .getProtocolSession(blueprintId, sessionId())
-      .then((response) => {
-        if (cancelled || !response.session) return;
-        setAnswers(response.session.answers ?? {});
-        setMarks(response.session.marks ?? {});
-        setNotes(response.session.notes ?? {});
-        setUnanswered(response.session.unanswered ?? "");
-        setNextEvidence(response.session.next_evidence ?? "");
-        setOutcome(response.session.outcome ?? "not yet observed");
-        setRecord((response.session.record as RubricRecord | null) ?? null);
-      })
-      .catch((problem: unknown) =>
-        setError(problem instanceof Error ? problem.message : "Could not load the session."),
-      );
-    return () => {
-      cancelled = true;
-    };
+    void load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blueprintId]);
 
+  // Any edit invalidates a scored record: it no longer describes these answers.
+  const touch = <T,>(setter: (value: T) => void) => (value: T) => {
+    setter(value);
+    setRecord(null);
+    setRecordStale(false);
+    setSaveState("idle");
+  };
+
   const save = async () => {
-    if (!blueprintId) return;
+    if (!blueprintId || !loaded) return;
     setSaving(true);
     setSaveState("idle");
+    setError(null);
     try {
-      await api.saveProtocolSession(blueprintId, {
+      const saved = await api.saveProtocolSession(blueprintId, {
         session_id: sessionId(),
         branch_id: branchId,
         answers,
@@ -125,11 +149,17 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
         next_evidence: nextEvidence,
         outcome,
         record: (record as unknown as Record<string, unknown> | null) ?? null,
+        expected_version: version ?? undefined,
       });
+      setVersion(saved.version);
       setSaveState("saved");
+      setLoaded(true);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Could not save the session.");
       setSaveState("error");
+      if (problem instanceof Error && problem.message.includes("changed elsewhere")) {
+        setLoaded(false);
+      }
     } finally {
       setSaving(false);
     }
@@ -187,7 +217,9 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
             id={`protocol-${step.id}`}
             rows={2}
             value={answers[step.id] ?? ""}
-            onChange={(event) => setAnswers({ ...answers, [step.id]: event.target.value })}
+            onChange={(event) =>
+              touch(setAnswers)({ ...answers, [step.id]: event.target.value })
+            }
           />
           <span className="small muted">{step.asks}</span>
         </label>
@@ -202,7 +234,9 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
                 id={`rubric-${element.id}`}
                 type="checkbox"
                 checked={Boolean(marks[element.id])}
-                onChange={(event) => setMarks({ ...marks, [element.id]: event.target.checked })}
+                onChange={(event) =>
+                  touch(setMarks)({ ...marks, [element.id]: event.target.checked })
+                }
               />{" "}
               {element.label}
             </label>
@@ -211,7 +245,9 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
               type="text"
               placeholder={element.asks}
               value={notes[element.id] ?? ""}
-              onChange={(event) => setNotes({ ...notes, [element.id]: event.target.value })}
+              onChange={(event) =>
+                touch(setNotes)({ ...notes, [element.id]: event.target.value })
+              }
             />
           </div>
         ))}
@@ -223,7 +259,7 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
           id="protocol-unanswered"
           type="text"
           value={unanswered}
-          onChange={(event) => setUnanswered(event.target.value)}
+          onChange={(event) => touch(setUnanswered)(event.target.value)}
         />
       </label>
       <label className="mini-field" htmlFor="protocol-next-evidence">
@@ -232,12 +268,16 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
           id="protocol-next-evidence"
           type="text"
           value={nextEvidence}
-          onChange={(event) => setNextEvidence(event.target.value)}
+          onChange={(event) => touch(setNextEvidence)(event.target.value)}
         />
       </label>
       <label className="mini-field" htmlFor="protocol-outcome">
         <span>7 · Commercial outcome (kept separate from practice credit)</span>
-        <select id="protocol-outcome" value={outcome} onChange={(event) => setOutcome(event.target.value)}>
+        <select
+          id="protocol-outcome"
+          value={outcome}
+          onChange={(event) => touch(setOutcome)(event.target.value)}
+        >
           {COMMERCIAL.map((value) => (
             <option key={value} value={value}>
               {value}
@@ -263,11 +303,16 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
           id="save-protocol"
           type="button"
           className="button button--quiet"
-          disabled={saving}
+          disabled={saving || !loaded}
           onClick={() => void save()}
         >
           Save session
         </button>
+        {!loaded && (
+          <button id="reload-protocol" type="button" className="button button--quiet" onClick={() => void load()}>
+            Reload session
+          </button>
+        )}
         {saveState !== "idle" && (
           <span id="protocol-save-state" role="status" className="small muted">
             {saveState}
@@ -275,6 +320,12 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
         )}
       </div>
 
+      {recordStale && !record && (
+        <p className="banner" role="status" id="protocol-stale">
+          The saved record was scored against different answers. Score the session again before
+          saving.
+        </p>
+      )}
       {record && (
         <section id="protocol-record" aria-label="Session record">
           <h3>Session record</h3>

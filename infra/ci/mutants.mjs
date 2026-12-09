@@ -491,8 +491,8 @@ export const CASES = [
     id: "M2.3-sequence-known-only",
     why: "an edge may only come from a case whose ordering is known",
     file: "api/axiom/imports/sequences.py",
-    find: '        if all(event["ordering"] == "known" for event in events):',
-    replace: "        if True:",
+    find: '        elif all(event["ordering"] == "known" for event in events):',
+    replace: "        elif True:",
     test: "PY api/tests/test_source_context.py",
   },
   {

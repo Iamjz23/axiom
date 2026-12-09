@@ -98,10 +98,10 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
 
     @app.exception_handler(ApiProblem)
     async def problem_handler(_request: Request, problem: ApiProblem) -> JSONResponse:
-        return JSONResponse(
-            status_code=problem.status,
-            content={"code": problem.code, "message": problem.message},
-        )
+        content: dict[str, object] = {"code": problem.code, "message": problem.message}
+        if problem.details:
+            content["details"] = problem.details
+        return JSONResponse(status_code=problem.status, content=content)
 
     app.include_router(api_router)
     app.include_router(actions_router)

@@ -1939,18 +1939,32 @@ def link_event_object(
     }
 
 
-def sequence_evidence(db: Database, blueprint_id: str) -> dict:
-    """Observed order from the stored trace, not a causal graph (DATA-3)."""
+def sequence_evidence(
+    db: Database, blueprint_id: str, import_id: str | None = None
+) -> dict:
+    """Observed order from one import's trace, not a causal graph (DATA-3).
+
+    Scoping to one import is what makes "this sample" true: merging weekly
+    re-exports of the same cases would order one snapshot against another.
+    """
     from .imports import sequences
 
     with db.connection() as connection:
+        if import_id is None:
+            latest = connection.execute(
+                "SELECT id FROM imports WHERE blueprint_id=? ORDER BY rowid DESC LIMIT 1",
+                (blueprint_id,),
+            ).fetchone()
+            import_id = latest["id"] if latest else None
+        if import_id is None:
+            return sequences.observed_sequences([], None)
         rows = connection.execute(
             """SELECT case_key, activity, recorded_at, row_locator, ordering
-               FROM case_events WHERE blueprint_id=?
+               FROM case_events WHERE blueprint_id=? AND import_id=?
                ORDER BY case_key, COALESCE(recorded_at,''), rowid""",
-            (blueprint_id,),
+            (blueprint_id, import_id),
         ).fetchall()
-    return sequences.observed_sequences(rows)
+    return sequences.observed_sequences(rows, import_id)
 
 
 def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:

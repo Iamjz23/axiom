@@ -552,6 +552,8 @@ class ProtocolSessionIn(StrictModel):
     next_evidence: str = Field(default="", max_length=1000)
     outcome: str = Field(default="not yet observed", max_length=120)
     record: dict | None = None
+    expected_version: int | None = Field(default=None, ge=1)
+    rubric_version: str | None = Field(default=None, max_length=40)
 
 
 class AssessmentIn(StrictModel):
@@ -848,7 +850,9 @@ def read_case_trace(blueprint_id: str, case_key: str, request: Request) -> dict:
 @router.get("/blueprints/{blueprint_id}/imports/sequences")
 def read_sequences(blueprint_id: str, request: Request) -> dict:
     """Observed "preceded in this sample" edges, with their coverage (DATA-3)."""
-    return store.sequence_evidence(_db(request), blueprint_id)
+    return store.sequence_evidence(
+        _db(request), blueprint_id, request.query_params.get("import_id")
+    )
 
 
 @router.get("/blueprints/{blueprint_id}/imports/{import_id}")

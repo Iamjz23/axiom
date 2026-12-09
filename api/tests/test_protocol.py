@@ -24,7 +24,7 @@ def make_db(tmp_path: Path, title: str = "Protocol") -> tuple[Database, str, str
 def session(**overrides):
     return {
         "session_id": "session-1",
-        "branch_id": "branch-1",
+        "branch_id": None,
         "answers": {"decision": "One real decision", "cases": "An ordinary case and a hold"},
         "marks": {"unit": True, "constraint": True},
         "notes": {"constraint": "Named the reviewer pool."},
@@ -37,8 +37,8 @@ def session(**overrides):
 
 
 def test_a_protocol_session_round_trips_and_updates_in_place(tmp_path):
-    database, blueprint_id, _ = make_db(tmp_path)
-    saved = protocol.save_session(database, blueprint_id, session())
+    database, blueprint_id, branch_id = make_db(tmp_path)
+    saved = protocol.save_session(database, blueprint_id, session(branch_id=branch_id))
     assert saved["answers"]["decision"] == "One real decision"
     assert saved["marks"]["constraint"] is True
     assert saved["notes"]["constraint"].startswith("Named")
@@ -52,12 +52,17 @@ def test_a_protocol_session_round_trips_and_updates_in_place(tmp_path):
             marks={"unit": True},
             outcome="declined",
             record=None,
+            branch_id=None,
+            expected_version=saved["version"],
         ),
     )
     assert updated["id"] == saved["id"]
+    assert updated["version"] == 2
     assert updated["answers"] == {"decision": "A different decision"}
     assert updated["outcome"] == "declined"
     assert updated["record"] is None
+    # An omitted branch keeps the stored one rather than erasing it.
+    assert updated["branch_id"] == branch_id
 
     loaded = protocol.get_session(database, blueprint_id, "session-1")["session"]
     assert loaded["id"] == saved["id"]
@@ -79,3 +84,57 @@ def test_a_protocol_session_needs_an_id(tmp_path):
     with pytest.raises(ApiProblem) as missing:
         protocol.save_session(database, blueprint_id, session(session_id="  "))
     assert missing.value.code == "invalid_session"
+
+def test_a_save_must_name_the_version_it_read(tmp_path):
+    """F09 follow-up: two tabs cannot silently overwrite each other."""
+    database, blueprint_id, _ = make_db(tmp_path)
+    saved = protocol.save_session(database, blueprint_id, session())
+    protocol.save_session(
+        database,
+        blueprint_id,
+        session(answers={"decision": "First tab"}, expected_version=saved["version"]),
+    )
+    with pytest.raises(ApiProblem) as stale:
+        protocol.save_session(
+            database,
+            blueprint_id,
+            session(answers={"decision": "Second tab"}, expected_version=saved["version"]),
+        )
+    assert stale.value.code == "conflict"
+    with pytest.raises(ApiProblem) as unnamed:
+        protocol.save_session(database, blueprint_id, session(answers={"decision": "No version"}))
+    assert unnamed.value.code == "invalid_version"
+
+
+def test_the_record_is_bound_to_the_answers_it_scored(tmp_path):
+    """A scored record cannot sit beside rewritten answers."""
+    database, blueprint_id, _ = make_db(tmp_path)
+    saved = protocol.save_session(database, blueprint_id, session())
+    assert saved["record"] is not None
+    assert saved["record_stale"] is False
+
+    # Simulate an edit that bypassed the panel's invalidation.
+    with database.write() as connection:
+        connection.execute(
+            "UPDATE protocol_sessions SET answers_json=? WHERE id=?",
+            ('{"decision": "rewritten"}', saved["id"]),
+        )
+    stale = protocol.get_session(database, blueprint_id, "session-1")["session"]
+    assert stale["record"] is None
+    assert stale["record_stale"] is True
+
+
+def test_the_record_outcome_and_session_id_are_validated(tmp_path):
+    database, blueprint_id, _ = make_db(tmp_path)
+    with pytest.raises(ApiProblem) as bad_record:
+        protocol.save_session(database, blueprint_id, session(record={}))
+    assert bad_record.value.code == "invalid_record"
+    with pytest.raises(ApiProblem) as bad_outcome:
+        protocol.save_session(database, blueprint_id, session(outcome="industry mastered"))
+    assert bad_outcome.value.code == "invalid_outcome"
+    with pytest.raises(ApiProblem) as empty:
+        protocol.get_session(database, blueprint_id, "")
+    assert empty.value.code == "invalid_session"
+    with pytest.raises(ApiProblem) as missing_notebook:
+        protocol.get_session(database, "bp-missing", "session-1")
+    assert missing_notebook.value.code == "not_found"

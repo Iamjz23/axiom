@@ -144,3 +144,27 @@ F07/F09 reproducers (M2/M7), the single authorization envelope, the historical
 run display, and per-stage diagnostic counts. None of them blocks the M1
 acceptance oracles (unsupported profit, withdrawn print, mismatched freeze,
 named-pool substitution), which now have regressions and mutants.
+
+## Final state (2026-12-09, after M2–M8)
+
+This section supersedes the M1-exit count above where it disagrees; the release
+dossier is the single map.
+
+| Earlier remainder | Disposition |
+|---|---|
+| F07 reproducer (import row dispositions) | **closed** with M2 DATA-1 (\`test_import_dispositions.py\`, M2.1 mutants) |
+| F09 reproducer (protocol session persistence) | **closed**: \`protocol_sessions\` (schema 23), restored after a reload (\`test_protocol.py\`, F09 mutants) |
+| M1.5 per-stage diagnostics | **closed**: parse/schema/reference counters in every action response and the summary (\`test_stage_diagnostics.py\`, M1.5 mutant) |
+| DATA-3 panel | **closed**: observed order and coverage in the Import panel (\`sequences.spec.ts\`) |
+| Single authorization envelope | **open** — export/print still compose from parallel reads (M1.4 seam) |
+| Historical-run display | **open** — a saved run lists its status, rows and sweep limits; the full comparison is not rebuilt (M1.3) |
+| Markdown sweep text | **open** — the frozen run records the sweep; the document text does not carry it (M1.2) |
+| Shareable projection of reviewed columns | **open** — a mixed-scope file is stored privately and whole (M2 DATA-2) |
+| Remaining operator presets | **open** — two of six (M4.1 requires the first two) |
+| Human gates M7.2/M7.3, M8.1/M8.2, M2.1/M2.4 | **not run** — no claim; qualification page names them |
+
+Two review rounds since this report: the M5–M8 two-axis review
+(\`2026-12-09_REVIEW-RESPONSE.md\`) closed the review bypass, the transfer leak and
+the missing mutation receipt; the targeted F09/M1.5/DATA-3 review is recorded
+there too. The release dossier (\`2026-12-09_RELEASE.md\`) states the final
+ticket-by-ticket disposition.

@@ -656,6 +656,7 @@ def _fallback_payload(
     charged: int,
     status: str,
     pools: set[str] | None = None,
+    details: dict | None = None,
 ):
     """The local template, validated exactly like a provider response.
 
@@ -675,6 +676,7 @@ def _fallback_payload(
             "The provider failed and the local template could not satisfy this branch's "
             "references, so no draft was returned. Nothing was changed; the manual path "
             "is still available.",
+            details=details,
         ) from invalid
     attempted = list(getattr(fallback, "citations", []) or [])
     dropped = _bind_citations(action, fallback, packet)
@@ -865,13 +867,15 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         attempted_citations = list(getattr(payload, "citations", []) or [])
         try:
             _validate_refs(action, payload, packet, pools)
-        except Exception:
+        except (ValueError, ApiProblem):
+            # A referential contract failure (an off-packet target or citation)
+            # is the reference stage; a programming error is not.
             reference_failures = 1
             raise
         dropped_citations = _bind_citations(action, payload, packet)
-        # A citation that cannot be bound is the reference stage failing, whether
-        # the payload was otherwise valid.
-        reference_failures = len(dropped_citations)
+        # The stage fails once if any citation cannot be bound; the number of
+        # dropped citations stays on `rejected_citations`.
+        reference_failures = 1 if dropped_citations else 0
     except (httpx.TimeoutException, TimeoutError) as error:
         # An ambiguous timeout keeps the reserved maximum, never refunds it.
         status, charged = "uncertain", amount
@@ -884,8 +888,14 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             charged=charged,
             status=status,
             pools=pools,
+            details={
+                "parse_failures": parse_failures,
+                "schema_failures": schema_failures,
+                "reference_failures": reference_failures,
+            },
         )
         origin = "template"
+        reference_failures = 1 if dropped_citations else reference_failures
         warnings.append(
             "The provider timed out; the reserved budget is held as uncertain. "
             f"A labeled local template is shown. ({type(error).__name__})"
@@ -925,7 +935,13 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             charged=charged,
             status=status,
             pools=pools,
+            details={
+                "parse_failures": parse_failures,
+                "schema_failures": schema_failures,
+                "reference_failures": reference_failures,
+            },
         )
+        reference_failures = 1 if dropped_citations else reference_failures
     # The gateway reports the actual charge for the request; when it does, that
     # is what the ledger settles. A flat reservation cannot be an invoice.
     if dropped_citations:

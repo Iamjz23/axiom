@@ -41,6 +41,45 @@ remains.
   violation and an unbound citation (`test_stage_diagnostics.py`, mutant
   **M1.5-parse-stage**).
 
+## Delta review (F09, M1.5, DATA-3)
+
+A second pair of fresh-context reviews covered `b1aa4c4..8e2e9e4`. No P1 on the
+standards axis; the spec axis found one P1 and both found the same protocol
+races.
+
+**Fixed.**
+- **P1 sequence scope.** `sequence_evidence` merged every import, so a weekly
+  re-export could order one snapshot against another and manufacture an edge.
+  It now reads **one import** (the latest by default, the receipt's import when
+  the panel passes it), names the import, and counts one-event cases separately
+  instead of calling them known-order. Test: two imports of the same case in
+  opposite order; each scope returns only its own edge.
+- **Protocol races and attribution.** Saves are versioned (`expected_version`, 409
+  on conflict; the panel disables Save until the load resolves and offers
+  Reload), a scored record stores the digest of the answers it scored and is
+  dropped when they change (`record_stale`), the record shape and the commercial
+  outcome are validated (an empty record no longer white-screens), an omitted
+  branch keeps the stored one, and empty ids/unknown notebooks are refused.
+  Schema 24; tests cover the conflict, the digest, the invalid record/outcome and
+  the branch preservation.
+- **Stage semantics.** The reference stage fails once per attempt (three unbound
+  citations = one stage failure and three rejections), only referential-contract
+  errors count (not programming errors), the fallback path recounts dropped
+  references, and the unavailable 503 carries the three counters. Tests cover
+  the multi-citation case and an off-packet target whose fallback also fails.
+- **Paired table** now carries the three stages, so a fallback's reason is not
+  hidden in the release-facing comparison.
+- **DATA-3 panel** clears stale evidence when the mapping changes and says
+  "Order evidence unavailable" instead of vanishing; the journey asserts the
+  non-causal sentence, the missing count and the import id.
+
+**Still open from this delta.** No normalized `sqlite_master` parity test between
+`schema.sql` and the migration chain; the record's rubric-element ids are checked
+by shape, not against one shared list; the outcome vocabulary lives in SQL
+(default), Python (validation) and TypeScript (select) rather than one source;
+and the stage summary is still a function used by the tests, with the counters
+reported per response rather than through a summary route.
+
 ## Still open, stated rather than smoothed
 
 - **M5.3 “before a prompt or provider change”**: there is no automated provider

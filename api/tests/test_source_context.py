@@ -114,3 +114,48 @@ def test_one_event_can_name_several_objects_without_duplicating_it(tmp_path):
     assert ("order", "ORD-2") in keys
     assert ("parent", "ORD-1") in keys
     assert len(refreshed["objects"]) == 3
+
+def test_sequence_evidence_is_scoped_to_one_import(tmp_path):
+    """DATA-3: a second import must not order one snapshot against another."""
+    database, blueprint_id = make_db(tmp_path, "Imports")
+    first_text = "\n".join(
+        [
+            "case,activity,time,parent",
+            "A1,start,2026-01-01T00:00:00Z,ORD-1",
+            "A1,complete,2026-01-01T00:10:00Z,ORD-1",
+            "B1,observe,2026-01-01T00:20:00Z,ORD-2",
+        ]
+    )
+    second_text = "\n".join(
+        [
+            "case,activity,time,parent",
+            "A1,complete,2026-01-02T01:00:00Z,ORD-1",
+            "A1,start,2026-01-02T01:10:00Z,ORD-1",
+        ]
+    )
+    first_preview = batches.preview_import(database, blueprint_id, first_text, MAPPING)
+    first = batches.commit_import(
+        database, blueprint_id, first_text, MAPPING, first_preview["preview_fingerprint"]
+    )
+    second_preview = batches.preview_import(database, blueprint_id, second_text, MAPPING)
+    second = batches.commit_import(
+        database, blueprint_id, second_text, MAPPING, second_preview["preview_fingerprint"]
+    )
+
+    latest = store.sequence_evidence(database, blueprint_id)
+    assert latest["import_id"] == second["id"]
+    # Only the second import's order: complete then start, once.
+    assert [(edge["from"], edge["to"], edge["count"]) for edge in latest["edges"]] == [
+        ("complete", "start", 1)
+    ]
+    # A one-event case is named, not counted as a known-order case.
+    assert latest["single_event_cases"] == 0
+    first_scope = store.sequence_evidence(database, blueprint_id, first["id"])
+    assert first_scope["import_id"] == first["id"]
+    assert [(edge["from"], edge["to"], edge["count"]) for edge in first_scope["edges"]] == [
+        ("start", "complete", 1)
+    ]
+    assert first_scope["single_event_cases"] == 1
+    assert first_scope["single_event_case_keys"] == ["B1"]
+    assert first_scope["known_order_cases"] == 1
+    assert first_scope["cases"] == 2
