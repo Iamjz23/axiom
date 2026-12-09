@@ -58,7 +58,7 @@ swept on start; whole-file clearance requires every header column; the upload
 cap applies while receiving. A shareable projection of reviewed columns remains
 open.
 
-**M2 DATA-3 is delivered** (`pending gate`): sources state purpose, region,
+**M2 DATA-3 is delivered** (`fb77fcd`): sources state purpose, region,
 applicable period, owner role and refresh policy; sequence edges are derived only
 from cases with known ordering and say "preceded in this sample" with their
 coverage; one event can link several business objects without duplication.
