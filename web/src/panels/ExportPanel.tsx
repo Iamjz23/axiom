@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "../api/client";
-import { documentMarkdown, type DocumentKind, type DocumentView } from "../domain/documents";
+import type { DocumentKind, DocumentView } from "../domain/documents";
+import type { PreparedArtifact } from "../domain/outwardEnvelope";
 import { branchCurrency } from "../domain/format";
 import { branchOfferContext, compareOffers, OFFER_SHAPES, seedOfferOptions } from "../domain/offers";
 import type { OfferShape, PilotOffer } from "../domain/types";
@@ -55,10 +56,10 @@ export function ExportPanel({
    */
   onPrint: () => void;
   /**
-   * Recheck the sharing state and return the freshly composed document, or null
-   * when the recheck failed and nothing may leave.
+   * Fetch the destination's authorization envelope and return the artifact
+   * composed from it, or null when that failed and nothing may leave.
    */
-  onRecheck: () => Promise<DocumentView | null>;
+  onRecheck: () => Promise<PreparedArtifact | null>;
   onClose: () => void;
 }) {
   const nodes = useBlueprint((state) => state.nodes);
@@ -153,9 +154,9 @@ export function ExportPanel({
    * composed document, and only then is a file written.
    */
   const download = async () => {
-    const latest = await onRecheck();
-    if (!latest) return;
-    const blob = new Blob([documentMarkdown(latest)], { type: "text/markdown;charset=utf-8" });
+    const prepared = await onRecheck();
+    if (!prepared) return;
+    const blob = new Blob([prepared.markdown], { type: "text/markdown;charset=utf-8" });
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement("a");
     anchor.href = url;

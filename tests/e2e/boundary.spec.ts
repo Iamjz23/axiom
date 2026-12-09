@@ -280,7 +280,7 @@ test("a dependent fact blocked by a private parent is withheld from the page", a
   expect(blockers.blocked).toContain("calculation:contribution");
 
   const recheck = page.waitForResponse(
-    (response) => response.url().includes("outward-blockers") && response.request().method() === "GET",
+    (response) => response.url().includes("outward-envelope") && response.request().method() === "GET",
   );
   await page.locator("#print-card").click();
   await recheck;

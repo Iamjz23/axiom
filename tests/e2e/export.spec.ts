@@ -64,12 +64,14 @@ test("the interview card and the pilot proposal both render offline", async ({ p
     (url) => url.includes("/actions") || url.includes("/deconstruct") || url.includes("/usage"),
   );
   expect(providerCall).toHaveLength(0);
-  // The recheck itself is allowed and expected: it now reads sources, logs, the
-  // blueprint's private-log count and the dependency blockers, and flushes a
-  // pending draft before composing.
+  // The recheck itself is allowed and expected: one envelope read (sources, logs
+  // and the dependency blockers come back in it), the release check on the
+  // prepared print, and a flush of any pending draft before composing.
   expect(
-    apiRequests.every((url) => /sources|logs|outward-blockers|blueprints|branches/.test(url)),
+    apiRequests.every((url) => /sources|logs|outward-envelope|print-artifacts|blueprints|branches/.test(url)),
   ).toBe(true);
+  expect(apiRequests.filter((url) => url.includes("outward-envelope"))).toHaveLength(1);
+  expect(apiRequests.filter((url) => url.includes("outward-blockers"))).toHaveLength(0);
 
   await page.getByRole("button", { name: "Close" }).click();
   await page.emulateMedia({ media: "print" });

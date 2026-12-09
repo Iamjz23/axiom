@@ -1,0 +1,393 @@
+import { simulateRouted } from "../engine/routed.mjs";
+import { buildDocument, comparisonFacts, documentMarkdown, factsFrom, localSelection } from "./documents";
+import type { DocumentKind, DocumentView } from "./documents";
+import { permissionsFor, FACT_IDS, type FactId, type Permissions } from "./permittedFacts";
+import { projectGraph } from "./project";
+import { hasDecisionCard, projectRouted } from "./routedProjection";
+import { summariseRouted, type RoutedSummary } from "./routedSummary";
+import type { SweepSide } from "./sweep";
+import type { BoardEdge, BoardNode } from "./types";
+
+/**
+ * The one authorization snapshot an outward artifact is built from
+ * (handbook F05, M1.4, UX-06: "pass the returned source, log and dependency
+ * restrictions to a pure builder, with no fallback to a previous render").
+ *
+ * Nothing in this module reads the network, the store or a clock. The caller
+ * fetches the envelope once, passes the current time, and gets either a prepared
+ * artifact or a named refusal. There is deliberately no parameter through which
+ * an earlier render's sources, logs or blockers could be supplied instead.
+ */
+
+export type OutwardDestination = "markdown" | "print" | "provider" | "clipboard";
+
+export type OutwardEnvelope = {
+  envelope_id: string;
+  /** Names the exact branch revision and sharing state this was decided for. */
+  generation_id: string;
+  blueprint_id: string;
+  branch_id: string;
+  branch_revision: number;
+  destination: OutwardDestination;
+  policy_revision: string;
+  issued_at: string;
+  expires_at: string;
+  sources: Array<{
+    id: string;
+    source_key: string;
+    version: number;
+    scope: "private" | "shareable";
+    captured_at: string;
+  }>;
+  logs: Array<{
+    id: string;
+    branch_id: string;
+    node_id: string;
+    input_key: string | null;
+    source_id: string | null;
+    scope: "private" | "shareable";
+  }>;
+  blocked: string[];
+  reasons: Record<string, string[]>;
+  restricted: boolean;
+  permitted_fact_ids: FactId[];
+  withheld_fact_ids: FactId[];
+  permitted_claim_ids: string[];
+  permitted_fingerprint: string;
+};
+
+export type RefusalCode =
+  | "unavailable"
+  | "malformed"
+  | "destination_mismatch"
+  | "wrong_blueprint"
+  | "wrong_branch"
+  | "revision_mismatch"
+  | "expired";
+
+export type Refusal = { code: RefusalCode; message: string };
+
+const DESTINATIONS: readonly OutwardDestination[] = ["markdown", "print", "provider", "clipboard"];
+const SCOPES = new Set(["private", "shareable"]);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+const isString = (value: unknown): value is string => typeof value === "string";
+const isStringList = (value: unknown): value is string[] =>
+  Array.isArray(value) && value.every(isString);
+
+/**
+ * Accept a response only when every field the policy depends on is present and
+ * well typed. A truncated or hand-edited payload is a refusal, never a
+ * best-effort envelope: absence of a restriction must not read as permission.
+ */
+export function parseEnvelope(raw: unknown): OutwardEnvelope | null {
+  if (!isRecord(raw)) return null;
+  const facts = raw.permitted_fact_ids;
+  const withheld = raw.withheld_fact_ids;
+  const known = new Set<string>(FACT_IDS);
+  if (
+    !isString(raw.envelope_id) ||
+    !isString(raw.generation_id) ||
+    !isString(raw.blueprint_id) ||
+    !isString(raw.branch_id) ||
+    !Number.isInteger(raw.branch_revision) ||
+    !isString(raw.destination) ||
+    !DESTINATIONS.includes(raw.destination as OutwardDestination) ||
+    !isString(raw.policy_revision) ||
+    !isString(raw.issued_at) ||
+    !isString(raw.expires_at) ||
+    Number.isNaN(Date.parse(raw.expires_at)) ||
+    !Array.isArray(raw.sources) ||
+    !Array.isArray(raw.logs) ||
+    !isStringList(raw.blocked) ||
+    !isRecord(raw.reasons) ||
+    typeof raw.restricted !== "boolean" ||
+    !isStringList(facts) ||
+    !isStringList(withheld) ||
+    !facts.every((fact) => known.has(fact)) ||
+    !withheld.every((fact) => known.has(fact)) ||
+    !isStringList(raw.permitted_claim_ids) ||
+    !isString(raw.permitted_fingerprint)
+  ) {
+    return null;
+  }
+  const sources = raw.sources;
+  const logs = raw.logs;
+  const wellFormed =
+    sources.every(
+      (entry) =>
+        isRecord(entry) &&
+        isString(entry.id) &&
+        isString(entry.captured_at) &&
+        isString(entry.scope) &&
+        SCOPES.has(entry.scope),
+    ) &&
+    logs.every(
+      (entry) =>
+        isRecord(entry) &&
+        isString(entry.id) &&
+        isString(entry.branch_id) &&
+        isString(entry.scope) &&
+        SCOPES.has(entry.scope),
+    );
+  return wellFormed ? (raw as unknown as OutwardEnvelope) : null;
+}
+
+/** What the caller currently believes, to be compared with what the envelope decided. */
+export type EnvelopeExpectation = {
+  destination: OutwardDestination;
+  blueprintId: string | null;
+  branchId: string | null;
+  /** The branch revision the artifact would be composed from. */
+  revision: number;
+  /** Epoch milliseconds, passed in so this stays pure. */
+  now: number;
+};
+
+/** Null when the envelope may still be used for this moment, otherwise why not. */
+export function checkEnvelope(
+  envelope: Pick<
+    OutwardEnvelope,
+    "destination" | "blueprint_id" | "branch_id" | "branch_revision" | "expires_at"
+  >,
+  expected: EnvelopeExpectation,
+): Refusal | null {
+  if (envelope.destination !== expected.destination) {
+    return {
+      code: "destination_mismatch",
+      message: `This authorization was issued for ${envelope.destination}, not ${expected.destination}. Prepare it again.`,
+    };
+  }
+  if (envelope.blueprint_id !== expected.blueprintId) {
+    return {
+      code: "wrong_blueprint",
+      message: "This authorization belongs to a different project. Prepare it again.",
+    };
+  }
+  if (envelope.branch_id !== expected.branchId) {
+    return {
+      code: "wrong_branch",
+      message: "This authorization belongs to a different branch. Prepare it again.",
+    };
+  }
+  if (envelope.branch_revision !== expected.revision) {
+    return {
+      code: "revision_mismatch",
+      message:
+        `The branch is at revision ${expected.revision} but the sharing check was made for ` +
+        `revision ${envelope.branch_revision}. Prepare it again.`,
+    };
+  }
+  if (!(expected.now < Date.parse(envelope.expires_at))) {
+    return {
+      code: "expired",
+      message: "The sharing check has expired. Prepare it again before this leaves the app.",
+    };
+  }
+  return null;
+}
+
+/**
+ * The permission decision for a document, from the envelope alone.
+ *
+ * The client rule (`permissionsFor`) is re-run over the returned scopes and
+ * blockers, and the server's own permitted list is then applied on top. The two
+ * are combined by withholding whatever either one withholds, so a disagreement
+ * can only remove content.
+ */
+export function permissionsFromEnvelope(nodes: BoardNode[], envelope: OutwardEnvelope): Permissions {
+  const here = envelope.logs.filter((log) => log.branch_id === envelope.branch_id);
+  const elsewherePrivate = envelope.logs.filter(
+    (log) => log.branch_id !== envelope.branch_id && log.scope === "private",
+  ).length;
+  const base = permissionsFor(nodes, {
+    sources: envelope.sources.map((source) => ({ id: source.id, share_scope: source.scope })),
+    logs: here.map((log) => ({
+      id: log.id,
+      share_scope: log.scope,
+      node_id: log.node_id,
+      input_key: log.input_key,
+    })),
+    // Observations on other branches still make the project restricted.
+    privateLogs: elsewherePrivate,
+    blocked: envelope.blocked,
+  });
+  const withheld = new Set<FactId>(base.withheld);
+  const permitted = new Set<string>(envelope.permitted_fact_ids);
+  for (const fact of FACT_IDS) if (!permitted.has(fact)) withheld.add(fact);
+  for (const fact of envelope.withheld_fact_ids) withheld.add(fact);
+  const claims = new Set(envelope.permitted_claim_ids);
+  const reasons = [...base.reasons];
+  for (const [key, why] of Object.entries(envelope.reasons)) {
+    // The path stays for the operator; it is never written into an artifact.
+    reasons.push(`${key}: ${why[0] ?? "blocked"}`);
+  }
+  return {
+    ...base,
+    restricted: base.restricted || envelope.restricted,
+    withheld,
+    claimVisible: (node) => base.claimVisible(node) && claims.has(node.id),
+    reasons,
+  };
+}
+
+/** The board state an artifact describes. Everything here is content, not permission. */
+export type OutwardBoard = {
+  title: string;
+  route: string;
+  requestedUnits: number;
+  nodes: BoardNode[];
+  edges: BoardEdge[];
+  /** The branch revision this state was saved at. */
+  revision: number;
+  saved: boolean;
+  branchName: string;
+  blueprintId: string | null;
+  branchId: string | null;
+  selection: { claims: string[]; questions: string[] } | null;
+  /** The compared baseline's sweep side, when one could be read. */
+  baseline: { side: SweepSide | null; unavailable: string | null };
+};
+
+export type PreparedArtifact = {
+  envelopeId: string;
+  generationId: string;
+  blueprintId: string;
+  branchId: string;
+  branchRevision: number;
+  policyRevision: string;
+  permittedFingerprint: string;
+  destination: OutwardDestination;
+  issuedAt: string;
+  /** Epoch milliseconds. */
+  expiresAt: number;
+  kind: DocumentKind;
+  view: DocumentView;
+  markdown: string;
+};
+
+export type Composition =
+  | { ok: true; artifact: PreparedArtifact }
+  | { ok: false; refusal: Refusal };
+
+function routedSummaryFor(nodes: BoardNode[], edges: BoardEdge[]): RoutedSummary | null {
+  if (!hasDecisionCard(nodes)) return null;
+  const compiled = projectRouted(nodes, edges);
+  if (!compiled.spec) return null;
+  try {
+    return summariseRouted(simulateRouted(compiled.spec), compiled.spec);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Build one outward document from a returned envelope.
+ *
+ * Refuses, rather than falling back, when the envelope is for another
+ * destination, project, branch or revision, or has expired. The projection, the
+ * routed summary and the evidence cutoff are derived here from the board and the
+ * envelope, so no earlier render's value can reach the page.
+ */
+export function composeOutward(input: {
+  envelope: OutwardEnvelope;
+  kind: DocumentKind;
+  destination: OutwardDestination;
+  board: OutwardBoard;
+  now: number;
+}): Composition {
+  const { envelope, board } = input;
+  const refusal = checkEnvelope(envelope, {
+    destination: input.destination,
+    blueprintId: board.blueprintId,
+    branchId: board.branchId,
+    revision: board.revision,
+    now: input.now,
+  });
+  if (refusal) return { ok: false, refusal };
+
+  const nodes = board.nodes;
+  const demand = nodes.find((node) => node.data.family === "demand");
+  const economics = nodes.find((node) => node.data.family === "economics");
+  const cutoff = envelope.sources.reduce(
+    (latest, source) => (source.captured_at > latest ? source.captured_at : latest),
+    "",
+  );
+  const permissions = permissionsFromEnvelope(nodes, envelope);
+  // The selection names claim cards by title. A card the envelope does not permit
+  // must not come back in through that list.
+  const hidden = new Set(
+    nodes
+      .filter((node) => node.data.family === "evidence" && !permissions.claimVisible(node))
+      .map((node) => node.data.title),
+  );
+  const chosen = board.selection ?? localSelection(nodes);
+  const selection = { ...chosen, claims: chosen.claims.filter((title) => !hidden.has(title)) };
+  const facts = factsFrom({
+    title: board.title,
+    route: board.route,
+    requestedUnits: board.requestedUnits,
+    nodes,
+    projection: projectGraph(nodes, board.edges, board.requestedUnits),
+    routed: routedSummaryFor(nodes, board.edges),
+    comparison: comparisonFacts({
+      baseline: board.baseline.side,
+      unavailable: board.baseline.unavailable,
+      candidate: {
+        name: board.branchName,
+        nodes,
+        edges: board.edges,
+        requestedUnits: board.requestedUnits,
+      },
+    }),
+    feeCents: economics?.data.pilotOffer?.feeCents ?? null,
+    permissions,
+    revision: board.revision,
+    draft: !board.saved,
+    selection,
+    branch: board.branchName,
+    timeBasis: demand?.data.period?.trim() || "one week",
+    evidenceCutoff: cutoff ? cutoff.slice(0, 10) : "no source yet",
+  });
+  const view = buildDocument(input.kind, facts);
+  return {
+    ok: true,
+    artifact: {
+      envelopeId: envelope.envelope_id,
+      generationId: envelope.generation_id,
+      blueprintId: envelope.blueprint_id,
+      branchId: envelope.branch_id,
+      branchRevision: envelope.branch_revision,
+      policyRevision: envelope.policy_revision,
+      permittedFingerprint: envelope.permitted_fingerprint,
+      destination: input.destination,
+      issuedAt: envelope.issued_at,
+      expiresAt: Date.parse(envelope.expires_at),
+      kind: input.kind,
+      view,
+      markdown: documentMarkdown(view),
+    },
+  };
+}
+
+/**
+ * Whether a prepared artifact may still be printed or sent. Evaluated again at
+ * the moment of use, because preparing and printing are separate steps and the
+ * branch or the clock may have moved in between.
+ */
+export function checkPrepared(
+  artifact: PreparedArtifact,
+  current: { blueprintId: string | null; branchId: string | null; revision: number; now: number },
+): Refusal | null {
+  return checkEnvelope(
+    {
+      destination: artifact.destination,
+      blueprint_id: artifact.blueprintId,
+      branch_id: artifact.branchId,
+      branch_revision: artifact.branchRevision,
+      expires_at: new Date(artifact.expiresAt).toISOString(),
+    },
+    { ...current, destination: artifact.destination },
+  );
+}

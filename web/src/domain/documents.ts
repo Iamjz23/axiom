@@ -190,7 +190,7 @@ export function factsFrom(input: {
   const claims = evidence.map((node) => ({
     title: node.data.title,
     review: node.data.review ?? "assumed",
-    visible: !permissions.restricted || permissions.claimScope(node) === "shareable",
+    visible: permissions.claimVisible(node),
   }));
   const assumptions: string[] = [];
   if (typeof demand?.data.unitPriceCents !== "number") assumptions.push("selling price unknown");

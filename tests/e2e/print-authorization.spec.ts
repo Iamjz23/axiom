@@ -87,7 +87,7 @@ test("a permission read failure closes print and download instead of reusing a p
     await dialog.accept();
   });
   await openSeed(page);
-  await page.route("**/api/blueprints/*/outward-blockers", (route) =>
+  await page.route("**/api/blueprints/*/outward-envelope*", (route) =>
     route.fulfill({
       status: 500,
       contentType: "application/json",
@@ -106,4 +106,61 @@ test("a permission read failure closes print and download instead of reusing a p
   await page.locator("#download-markdown").click();
   await expect.poll(() => messages.length).toBeGreaterThanOrEqual(2);
   expect(downloads).toHaveLength(0);
+});
+
+/**
+ * W2b / D-05: the print is prepared once with an expiry and a generation ID, and
+ * the server confirms both just before the printer is called. A refused release
+ * (here an expired artifact, then a changed generation) must not reach the
+ * printer and must name why.
+ */
+test("a prepared print is refused at the printer when expired or from an older generation", async ({
+  page,
+}) => {
+  const messages: string[] = [];
+  page.on("dialog", async (dialog) => {
+    messages.push(dialog.message());
+    await dialog.accept();
+  });
+  await page.addInitScript(() => {
+    (window as unknown as { __printed: number }).__printed = 0;
+    window.print = () => {
+      (window as unknown as { __printed: number }).__printed += 1;
+    };
+  });
+  await openSeed(page);
+  const printed = () =>
+    page.evaluate(() => (window as unknown as { __printed: number }).__printed);
+
+  // The sheet carries the generation it was prepared under.
+  await page.locator("#print-card").click();
+  await expect.poll(printed).toBe(1);
+  await expect(page.locator("#print-stamp")).toHaveAttribute("data-generation", /^gen_[0-9a-f]{16}$/);
+  await page.evaluate(() => window.dispatchEvent(new Event("afterprint")));
+
+  // The server says the prepared print expired: nothing prints, the reason is named.
+  await page.route("**/print-artifacts/release", (route) =>
+    route.fulfill({
+      status: 410,
+      contentType: "application/json",
+      body: JSON.stringify({ code: "print_expired", message: "The prepared print has expired." }),
+    }),
+  );
+  await page.locator("#print-card").click();
+  await expect.poll(() => messages.join(" ")).toContain("print_expired");
+  expect(await printed()).toBe(1);
+  await expect(page.locator("body")).not.toHaveAttribute("data-print-ready", "true");
+
+  // A later generation: the sharing state moved on after preparing.
+  await page.unroute("**/print-artifacts/release");
+  await page.route("**/print-artifacts/release", (route) =>
+    route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ code: "print_generation_mismatch", message: "The sharing state changed." }),
+    }),
+  );
+  await page.locator("#print-card").click();
+  await expect.poll(() => messages.join(" ")).toContain("print_generation_mismatch");
+  expect(await printed()).toBe(1);
 });

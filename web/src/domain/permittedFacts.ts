@@ -34,6 +34,23 @@ export type FactId =
   | "assumptions"
   | "bottlenecks";
 
+/** Every fact id, in one place, so an envelope's permitted list can be inverted. */
+export const FACT_IDS: readonly FactId[] = [
+  "requested_units",
+  "served",
+  "contribution",
+  "minutes",
+  "price",
+  "capacity",
+  "rate",
+  "fee",
+  "money_summary",
+  "claims",
+  "selection",
+  "assumptions",
+  "bottlenecks",
+];
+
 export type ClaimScope = "shareable" | "private" | "unattributed";
 
 export type PermissionInput = {
@@ -66,6 +83,12 @@ export type Permissions = {
   withheld: Set<FactId>;
   lineage: FieldLineage[];
   claimScope: (node: BoardNode) => ClaimScope;
+  /**
+   * Whether this claim card may be named in an outward artifact. Narrower than
+   * `claimScope`: a claim whose own dependency chain is blocked is withheld even
+   * when its source is shareable (M1.4 / PROOF-2).
+   */
+  claimVisible: (node: BoardNode) => boolean;
   reasons: string[];
 };
 
@@ -188,6 +211,14 @@ export function permissionsFor(nodes: BoardNode[], input: PermissionInput = {}):
     if (evidenceNodes.length > 0 && !anyShareable) withheld.add("claims");
   }
 
+  const blockedSet = new Set(blocked);
+  const claimBlocked = (node: BoardNode) =>
+    ["field", "calculation", "document", "selection"].some((kind) =>
+      blockedSet.has(`${kind}:${node.id}`),
+    );
+  const claimVisible = (node: BoardNode) =>
+    !claimBlocked(node) && (!restricted || claimScope(node) === "shareable");
+
   return {
     restricted,
     privateSources,
@@ -195,6 +226,7 @@ export function permissionsFor(nodes: BoardNode[], input: PermissionInput = {}):
     withheld,
     lineage,
     claimScope,
+    claimVisible,
     reasons,
   };
 }

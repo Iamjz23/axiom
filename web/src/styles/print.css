@@ -1,6 +1,7 @@
 /* The printable card is the product's second output: one page, Letter or A4. */
 
 .print-sheet { display: none; }
+.print-stamp { display: none; }
 #print-sheet-neutral { display: none; }
 
 /*
@@ -20,7 +21,8 @@
   .app-shell { display: none !important; }
   .drawer { display: none !important; }
 
-  body:not([data-print-ready="true"]) #print-sheet { display: none !important; }
+  body:not([data-print-ready="true"]) #print-sheet,
+  body:not([data-print-ready="true"]) #print-stamp { display: none !important; }
   body:not([data-print-ready="true"]) #print-sheet-neutral { display: block; }
   body[data-print-ready="true"] #print-sheet-neutral { display: none !important; }
 
@@ -52,6 +54,14 @@
     font-size: 19pt;
     line-height: 1.15;
     margin: 0 0 3pt;
+  }
+
+  body[data-print-ready="true"] .print-stamp {
+    display: block;
+    max-width: 7.3in;
+    margin: 6pt auto 0;
+    font-size: 7.5pt;
+    color: #555;
   }
 
   .print-sheet .print-meta {

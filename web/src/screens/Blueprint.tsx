@@ -2,6 +2,13 @@ import { useEffect, useMemo, useState } from "react";
 import { Board } from "../canvas/Board";
 import { edgeLabel } from "../domain/connections";
 import { buildDocument, comparisonFacts, factsFrom, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
+import { fetchOutwardEnvelope, PrintRefused, releasePrintArtifact } from "../api/envelope";
+import {
+  checkPrepared,
+  composeOutward,
+  type OutwardEnvelope,
+  type PreparedArtifact,
+} from "../domain/outwardEnvelope";
 import { fromGraphPayload } from "../domain/snapshot";
 import type { SweepSide } from "../domain/sweep";
 import { branchCurrency, formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "../domain/format";
@@ -240,8 +247,8 @@ export function BlueprintScreen() {
   const [blockedFacts, setBlockedFacts] = useState<string[]>([]);
   const [docKind, setDocKind] = useState<DocumentKind>("interview");
   const [printBusy, setPrintBusy] = useState(false);
-  /** The permission-checked document the next print will render (M1.4). */
-  const [printView, setPrintView] = useState<DocumentView | null>(null);
+  /** The envelope-checked artifact the next print will render (M1.4). */
+  const [printArtifact, setPrintArtifact] = useState<PreparedArtifact | null>(null);
   const [documentSelection, setDocumentSelection] = useState<{
     claims: string[];
     questions: string[];
@@ -524,124 +531,142 @@ export function BlueprintScreen() {
   };
 
   /**
-   * Handbook 5 step 8: "Recheck permissions at send time and at print time."
-   * The permission set is derived from the sources the drawer last loaded, so a
-   * scope withdrawn in another tab would otherwise print as public. Printing is
-   * an outward artifact, so it resolves the sharing state again before the page
-   * is sent to the printer.
+   * Handbook 5 step 8 and M1.4: "Recheck permissions at send time and at print
+   * time", from ONE returned authorization. The server reads the sources, the
+   * observations and the transitive blockers in one transaction and answers with
+   * the destination's envelope; the document is composed from that answer, so no
+   * earlier render's sharing state can reach it. Returns the prepared artifact,
+   * or null (after saying why) when nothing may leave.
    */
-  const refreshBlocked = async () => {
+  const prepareOutward = async (
+    destination: "markdown" | "print",
+  ): Promise<PreparedArtifact | null> => {
     const state = useBlueprint.getState();
-    if (!state.blueprintId) {
-      setBlockedFacts([]);
-      return { blocked: [], ok: true };
+    if (!state.hydrated || !state.blueprintId || !state.branchId) {
+      window.alert("Save this case before it leaves the app, then try again.");
+      return null;
     }
-    try {
-      const blockers = await api.readOutwardBlockers(state.blueprintId);
-      setBlockedFacts(blockers.blocked);
-      return { blocked: blockers.blocked, ok: true };
-    } catch {
-      // A failure to read the graph must not open the document; withhold.
-      setBlockedFacts(["dependency graph unavailable"]);
-      return { blocked: ["dependency graph unavailable"], ok: false };
-    }
-  };
-
-  /**
-   * Handbook 5 step 8: "Recheck permissions at send time and at print time."
-   * Returns the document composed from the refreshed state, or null when the
-   * recheck failed — a caller must not send a page it could not verify.
-   */
-  const recheckForOutwardSend = async (): Promise<DocumentView | null> => {
-    const state = useBlueprint.getState();
-    if (!state.hydrated) return documentView;
-    let sources;
-    let logs;
-    let blockers: { blocked: string[]; ok: boolean };
+    let envelope: OutwardEnvelope;
     let baseline: ComparedBaseline = NO_BASELINE;
     try {
       await state.flushSave();
-      // One read of every input the permission decision needs. The artifact is
-      // built from THESE values, never from a render that predates the read.
-      const rootNow = useBlueprint.getState().branches.find((branch) => branch.parent_id === null)?.id ?? null;
-      [sources, logs, blockers, baseline] = await Promise.all([
-        state.refreshSources(),
-        state.refreshLogs(),
-        refreshBlocked(),
-        rootNow && rootNow !== useBlueprint.getState().branchId
+      const settled = useBlueprint.getState();
+      if (!settled.blueprintId || !settled.branchId) return null;
+      const rootNow = settled.branches.find((branch) => branch.parent_id === null)?.id ?? null;
+      [envelope, baseline] = await Promise.all([
+        fetchOutwardEnvelope(settled.blueprintId, settled.branchId, destination),
+        rootNow && rootNow !== settled.branchId
           ? readComparedBaseline(rootNow)
           : Promise.resolve(NO_BASELINE),
       ]);
     } catch {
-      window.alert("The sharing state could not be rechecked. Reopen the sources, then try again.");
-      return null;
-    }
-    if (!blockers.ok) {
+      // A failure to read the sharing state must not open the document; withhold.
+      setBlockedFacts(["sharing state unavailable"]);
       window.alert(
-        "The dependency graph could not be read, so the document stays closed. Reopen the sources, then try again.",
+        "The sharing state could not be read, so nothing left the app. Check the connection, then try again.",
       );
       return null;
     }
+    setBlockedFacts(envelope.blocked);
     const latest = useBlueprint.getState();
-    return buildDocument(
-      docKind,
-      factsFrom({
+    const composition = composeOutward({
+      envelope,
+      kind: docKind,
+      destination,
+      now: Date.now(),
+      board: {
         title,
         route,
         requestedUnits: latest.requestedUnits,
         nodes: latest.nodes,
-        projection,
-        routed: routedSummary,
-        comparison: comparisonFacts({
-          baseline: baseline.side,
-          unavailable: baseline.unavailable,
-          candidate: {
-            name: branchName,
-            nodes: latest.nodes,
-            edges: latest.edges,
-            requestedUnits: latest.requestedUnits,
-          },
-        }),
-        feeCents: pilotOffer?.feeCents ?? null,
-        permissions: permissionsFor(latest.nodes, {
-          sources,
-          logs,
-          privateLogs: logs.filter((log) => log.share_scope === "private").length,
-          blocked: blockers.blocked,
-        }),
+        edges: latest.edges,
         revision: latest.rev,
-        draft: latest.saveState !== "saved",
-        selection: documentSelection ?? localSelection(latest.nodes),
-        branch: branchName,
-        timeBasis: demand?.data.period?.trim() || "one week",
-        evidenceCutoff: evidenceCutoff ? evidenceCutoff.slice(0, 10) : "no source yet",
-      }),
-    );
+        saved: latest.saveState === "saved",
+        branchName,
+        blueprintId: latest.blueprintId,
+        branchId: latest.branchId,
+        selection: documentSelection,
+        baseline,
+      },
+    });
+    if (!composition.ok) {
+      window.alert(composition.refusal.message);
+      return null;
+    }
+    // Keep the on-screen drawers honest too; the artifact above never reads these.
+    void state.refreshSources();
+    void state.refreshLogs();
+    return composition.artifact;
   };
 
   /**
-   * Handbook M1.4: one prepared artifact, then print it. The permission check
-   * happens BEFORE the print call and the page is built from the values that
-   * check returned. `beforeprint` starts no async work, so a keyboard print can
-   * never race a refresh; without a prepared artifact the print stylesheet shows
-   * a neutral page instead of the workspace.
+   * Handbook M1.4: one prepared artifact, then print it. The page is built from
+   * the envelope; just before the printer is called the server confirms the
+   * artifact is unexpired and still the generation it prepared. `beforeprint`
+   * starts no async work, so a keyboard print can never race a refresh; without a
+   * prepared artifact the print stylesheet shows a neutral page, and a prepared
+   * one is withdrawn the moment it expires.
    */
   const printWithCurrentPermissions = async () => {
     setPrintBusy(true);
     try {
-      const view = await recheckForOutwardSend();
-      if (!view) return;
-      setPrintView(view);
+      const artifact = await prepareOutward("print");
+      if (!artifact) return;
+      setPrintArtifact(artifact);
       document.body.dataset.printReady = "true";
       // Two frames: one commits the artifact, the next guarantees it painted.
       await new Promise((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))),
       );
+      try {
+        await releasePrintArtifact(artifact.blueprintId, artifact);
+        const stale = checkPrepared(artifact, {
+          blueprintId: useBlueprint.getState().blueprintId,
+          branchId: useBlueprint.getState().branchId,
+          revision: useBlueprint.getState().rev,
+          now: Date.now(),
+        });
+        if (stale) throw new PrintRefused(`print_${stale.code}`, stale.message);
+      } catch (problem) {
+        delete document.body.dataset.printReady;
+        setPrintArtifact(null);
+        window.alert(
+          problem instanceof PrintRefused
+            ? `${problem.message} (${problem.code})`
+            : "The print could not be checked, so it did not go out.",
+        );
+        return;
+      }
       window.print();
     } finally {
       setPrintBusy(false);
     }
   };
+
+  // A prepared sheet is a statement about one moment. Withdraw it when it expires,
+  // and again synchronously in `beforeprint`, so a later keyboard print shows the
+  // neutral page instead of a stale one. Nothing here waits on the network.
+  useEffect(() => {
+    if (!printArtifact) return undefined;
+    const withdraw = () => {
+      delete document.body.dataset.printReady;
+      setPrintArtifact(null);
+    };
+    const remaining = printArtifact.expiresAt - Date.now();
+    if (remaining <= 0) {
+      withdraw();
+      return undefined;
+    }
+    const timer = window.setTimeout(withdraw, remaining);
+    const guard = () => {
+      if (Date.now() >= printArtifact.expiresAt) withdraw();
+    };
+    window.addEventListener("beforeprint", guard);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("beforeprint", guard);
+    };
+  }, [printArtifact]);
 
   useEffect(() => {
     const cleanup = () => {
@@ -1464,7 +1489,7 @@ export function BlueprintScreen() {
           kind={docKind}
           onKind={setDocKind}
           onPrint={() => void printWithCurrentPermissions()}
-          onRecheck={recheckForOutwardSend}
+          onRecheck={() => prepareOutward("markdown")}
           pilot={pilotOffer}
           onPilot={(next) => {
             if (!economicsNode) return;
@@ -1495,8 +1520,8 @@ export function BlueprintScreen() {
       {trialOpen && <FieldTrialPanel onClose={() => setTrialOpen(false)} />}
       {protocolOpen && <FieldProtocolPanel onClose={() => setProtocolOpen(false)} />}
 
-      {printView ? (
-        <PrintSheet doc={printView} />
+      {printArtifact ? (
+        <PrintSheet artifact={printArtifact} />
       ) : (
         <article className="print-sheet" id="print-sheet-neutral" aria-label="Print not prepared">
           <header>
@@ -3015,7 +3040,22 @@ function PilotSheet({ doc }: { doc: DocumentView }) {
   );
 }
 
-function PrintSheet({ doc }: { doc: DocumentView }) {
-  return doc.kind === "pilot" ? <PilotSheet doc={doc} /> : <InterviewSheet doc={doc} />;
+function PrintSheet({ artifact }: { artifact: PreparedArtifact }) {
+  const doc = artifact.view;
+  return (
+    <>
+      {doc.kind === "pilot" ? <PilotSheet doc={doc} /> : <InterviewSheet doc={doc} />}
+      <p
+        className="print-stamp"
+        id="print-stamp"
+        data-generation={artifact.generationId}
+        data-envelope={artifact.envelopeId}
+        data-expires={new Date(artifact.expiresAt).toISOString()}
+      >
+        Sharing check {artifact.generationId} · branch revision {artifact.branchRevision} · valid until{" "}
+        {new Date(artifact.expiresAt).toISOString().slice(0, 16).replace("T", " ")} UTC
+      </p>
+    </>
+  );
 }
 
