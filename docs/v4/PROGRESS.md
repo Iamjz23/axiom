@@ -8,8 +8,19 @@ baseline gate reproduced (215 inputs, digest `550fdcb…`, 18/163+21/222/97), on
 release identity across manifests and API, the receipt extended to 218 inputs
 and failing on manifest drift, and F11's mutation harness rebuilt (13/13 caught,
 each with a clean baseline, a named failing assertion and a restore pass, plus a
-correct no-op control). M0.3's F01–F09 reproducers land with their repairs; the
-M1 items are next.
+correct no-op control).
+
+**M1.1 is closed** (`b30d7ef`, gate `221` inputs / 18 · 168+21 · 236 · 98):
+one resolver carries `excluded / known / unknown / legacy_unspecified` through
+the editor, the API validator, the projection and the export. The six-order
+fixture holds: 7200 cents baseline, 7050 at a known 25-cent charge, zero stays
+7200, unknown withholds money and break-even while serving six, and a legacy
+null is withheld and named rather than guessed. Regressions:
+`variableCost.test.ts` (14), the persistence round-trip test,
+`variable-cost.spec.ts`, and mutant `M1.1-unknown-cost`.
+
+Open: M0.3's F01–F09 reproducers land with their repairs (F02 is now pinned;
+F01, F03–F09 continue); M1.2–M1.5 are next.
 
 ## 7 December round — against the 6 December handbook
 
