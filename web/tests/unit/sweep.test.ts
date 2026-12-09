@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { sideOf } from "../../src/domain/compare";
-import { crossingsIn, sweepOf, sweepSummary, type SweepResult } from "../../src/domain/sweep";
+import {
+  comparisonSweep,
+  crossingsIn,
+  sweepCoverage,
+  sweepCoverageLine,
+  sweepOf,
+  sweepRecord,
+  sweepSummary,
+  type SweepResult,
+} from "../../src/domain/sweep";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 import type { BoardNode } from "../../src/domain/types";
 
@@ -447,5 +456,129 @@ describe("M1.2 sensitivity contract", () => {
     });
     expect(wrong.points).toEqual([]);
     expect(wrong.limits.join(" ")).toContain("process card");
+  });
+});
+
+/**
+ * Drift D-22: the sweep ranked two sides without asking whether they could be
+ * ranked, and compared cents through `Number()`, which cannot tell two amounts
+ * apart once they pass 2^53.
+ */
+describe("sweep eligibility and exact comparison", () => {
+  function withEconomics(patch: Record<string, unknown>): BoardNode[] {
+    return seedNodes.map((node) =>
+      node.id === "score" ? { ...node, data: { ...node.data, ...patch } } : node,
+    ) as BoardNode[];
+  }
+
+  it("gives an ineligible pair no preference at all", () => {
+    const result = sweepOf({
+      left: { name: "CAD", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 },
+      right: { name: "USD", nodes: withEconomics({ currency: "USD" }), edges: seedEdges, requestedUnits: 6 },
+      sweep: { kind: "requestedUnits" },
+      from: 4,
+      to: 8,
+      metric: "contribution",
+    });
+    expect(result.points.map((point) => point.preference)).toEqual(Array(5).fill("ineligible"));
+    expect(result.points[0].reason).toContain("The currencies differ.");
+    expect(result.usable).toBe(0);
+    expect(result.ineligible).toBe(5);
+    expect(result.crossings).toEqual([]);
+    expect(result.limits.join(" ")).toContain("not comparable");
+    expect(sweepSummary(result)).toMatch(/not comparable between 4 and 8, so no preference is reported/);
+    expect(sweepSummary(result)).toContain("The currencies differ.");
+  });
+
+  it("does not rank two routes that count different things", () => {
+    const named = (unit: string) =>
+      seedNodes.map((node) =>
+        node.id === "demand" ? { ...node, data: { ...node.data, unitOfWork: unit } } : node,
+      ) as BoardNode[];
+    const result = sweepOf({
+      left: { name: "Per order", nodes: named("order"), edges: seedEdges, requestedUnits: 6 },
+      right: { name: "Per pallet", nodes: named("pallet"), edges: seedEdges, requestedUnits: 6 },
+      sweep: { kind: "requestedUnits" },
+      from: 4,
+      to: 6,
+      metric: "served",
+    });
+    expect(result.points.every((point) => point.preference === "ineligible")).toBe(true);
+    expect(result.points[0].reason).toContain("units of work differ");
+  });
+
+  it("separates two amounts above 2^53 that differ by one cent", () => {
+    // Revenue 3 x 9,000,000,000,000,000 is above 2^54, where a double steps by 4.
+    // One more cent of weekly cost on the right is therefore invisible to
+    // Number() and decisive to the exact comparison.
+    const priced = (fixedWeeklyCents: number) =>
+      seedNodes.map((node) =>
+        node.id === "demand"
+          ? { ...node, data: { ...node.data, unitPriceCents: 9_000_000_000_000_000 } }
+          : node.id === "score"
+            ? { ...node, data: { ...node.data, fixedWeeklyCents } }
+            : node,
+      ) as BoardNode[];
+    const left = { name: "Cheaper", nodes: priced(0), edges: seedEdges, requestedUnits: 3 };
+    const right = { name: "One cent dearer", nodes: priced(1), edges: seedEdges, requestedUnits: 3 };
+    const leftProfit = sideOf(left).contributionCents as string;
+    const rightProfit = sideOf(right).contributionCents as string;
+    // The premise: the two exact amounts differ by exactly one cent, and the
+    // doubles that Number() would have compared are the same number.
+    expect(BigInt(leftProfit) - BigInt(rightProfit)).toBe(1n);
+    expect(BigInt(leftProfit)).toBeGreaterThan(2n ** 53n);
+    expect(Number(leftProfit)).toBe(Number(rightProfit));
+
+    const result = sweepOf({
+      left,
+      right,
+      sweep: { kind: "requestedUnits" },
+      from: 3,
+      to: 3,
+      metric: "contribution",
+    });
+    expect(result.points).toHaveLength(1);
+    expect(result.points[0].preference).toBe("left");
+    expect(result.points[0].leftExact).toBe(leftProfit);
+    expect(result.points[0].rightExact).toBe(rightProfit);
+    expect(result.points[0].leftExact).not.toBe(result.points[0].rightExact);
+  });
+
+  it("reads occupied time from the exact load, not the floor of an incomplete one", () => {
+    const incomplete = seedNodes.map((node) =>
+      node.id === "print"
+        ? { ...node, data: { ...node.data, activeSeconds: null, setupSeconds: 600 } }
+        : node,
+    ) as BoardNode[];
+    const result = sweepOf({
+      left: { name: "Known", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 },
+      right: { name: "Incomplete", nodes: incomplete, edges: seedEdges, requestedUnits: 6 },
+      sweep: { kind: "requestedUnits" },
+      from: 4,
+      to: 5,
+      metric: "minutes",
+    });
+    expect(result.points.every((point) => point.right === null)).toBe(true);
+    expect(result.points.every((point) => point.preference === "unknown")).toBe(true);
+  });
+});
+
+describe("the one comparison sweep and its coverage line", () => {
+  it("covers ten units either side and omits nothing inside the domain", () => {
+    const side = { name: "Case", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 };
+    const result = comparisonSweep(side, { ...side, name: "Copy" }, 6);
+    expect([result.requestedFrom, result.requestedTo]).toEqual([0, 16]);
+    expect(sweepCoverage(result)).toEqual({ tested: 17, requested: 17, omitted: 0 });
+    expect(sweepCoverageLine(result)).toBe(
+      "Tested 0\u201316 of 0\u201316 requested units; 17 comparable, 0 unknown; 0 requested value(s) omitted.",
+    );
+  });
+
+  it("counts the values a cap left out", () => {
+    const side = { name: "Case", nodes: seedNodes, edges: seedEdges, requestedUnits: 9995 };
+    const result = comparisonSweep(side, { ...side, name: "Copy" }, 9995);
+    expect(sweepCoverage(result).omitted).toBe(5);
+    expect(sweepCoverageLine(result)).toContain("5 requested value(s) omitted");
+    expect(sweepRecord(result)).toMatchObject({ omitted: 5, from: 9985, to: 10000, requestedTo: 10005 });
   });
 });

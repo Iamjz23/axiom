@@ -1,4 +1,4 @@
-import { sideOf, type CompareSide } from "./compare";
+import { compareEligibility, sideOf, type CompareSide } from "./compare";
 import type { BoardEdge, BoardNode } from "./types";
 
 /**
@@ -30,9 +30,16 @@ export type Preference = "left" | "right" | "equal" | "unknown" | "ineligible";
 
 export type SweepPoint = {
   value: number;
-  /** The metric as each side reports it; null means the side cannot answer. */
+  /**
+   * The metric as each side reports it; null means the side cannot answer.
+   * These are display conveniences: above 2^53 a Number cannot tell one cent
+   * from the next, so ranking and exact display read `leftExact`/`rightExact`.
+   */
   left: number | null;
   right: number | null;
+  /** The exact integer, as a decimal string (cents, ticks or a count). */
+  leftExact?: string | null;
+  rightExact?: string | null;
   preference: Preference;
   /** Why this point is not `left`/`right`, when it is not. */
   reason: string | null;
@@ -58,7 +65,15 @@ export type SweepResult = {
    * Values where a side's own number jumped by more than one step, which is what
    * a batch boundary looks like from outside.
    */
-  jumps: Array<{ value: number; side: "left" | "right"; from: number; to: number }>;
+  jumps: Array<{
+    value: number;
+    side: "left" | "right";
+    from: number;
+    to: number;
+    /** Exact decimal strings for the same two numbers. */
+    fromExact?: string;
+    toExact?: string;
+  }>;
   /** Points where both sides reported a number (left, right or equal). */
   usable: number;
   /** Points where one side's metric is unknown. */
@@ -115,12 +130,31 @@ function applyValue(
   return { nodes: next, requestedUnits };
 }
 
-function metricOf(side: CompareSide, metric: "served" | "contribution" | "minutes"): number | null {
-  if (metric === "served") return side.served;
-  if (metric === "contribution") {
-    return side.contributionCents === null ? null : Number(side.contributionCents);
-  }
-  return side.minutesTicks === null ? null : Number(side.minutesTicks);
+/**
+ * The metric as an exact integer. Cents and ticks arrive as decimal strings and
+ * are compared as BigInt: `Number()` on a string above 2^53 rounds, so two
+ * amounts one cent apart could read as a tie (or as the wrong winner).
+ */
+function exactOf(side: CompareSide, metric: "served" | "contribution" | "minutes"): bigint | null {
+  const asBig = (value: string | number | null | undefined): bigint | null => {
+    if (value === null || value === undefined) return null;
+    try {
+      return BigInt(value);
+    } catch {
+      return null;
+    }
+  };
+  if (metric === "served") return side.served === null ? null : asBig(side.served);
+  if (metric === "contribution") return asBig(side.contributionCents);
+  // Occupied time is read from the binding pool's EXACT load. `minutesTicks`
+  // falls back to the floor of an incomplete load, which is not a measurement.
+  const result = side.projection.result;
+  const pools = (result?.feasible?.pools ?? result?.requested.pools ?? []) as Array<{
+    id: string;
+    usedTicks?: string | null;
+  }>;
+  const binding = pools.find((pool) => pool.id === side.bindingPool);
+  return asBig(binding?.usedTicks ?? null);
 }
 
 const domainMax = (input: SweepInput): number =>
@@ -210,8 +244,8 @@ export function sweepOf(input: {
   // A jump is a change in the STEP SIZE, not any change of value: linear growth
   // changes the value at every point, and reporting that as a "batch jump" made
   // the field useless.
-  let previous: { left: number | null; right: number | null } | null = null;
-  let previousStep: { left: number | null; right: number | null } | null = null;
+  let previous: { left: bigint | null; right: bigint | null } | null = null;
+  let previousStep: { left: bigint | null; right: bigint | null } | null = null;
 
   for (let value = lowest; value <= stop; value += 1) {
     const leftApplied = applyValue(input.left.nodes, input.sweep, value, input.left.requestedUnits);
@@ -228,13 +262,16 @@ export function sweepOf(input: {
       edges: input.right.edges,
       requestedUnits: rightApplied.requestedUnits,
     });
-    const left = metricOf(leftSide, metric);
-    const right = metricOf(rightSide, metric);
+    const left = exactOf(leftSide, metric);
+    const right = exactOf(rightSide, metric);
     let preference: Preference;
     let reason: string | null = null;
-    if (!leftSide.projection.result || !rightSide.projection.result) {
+    // The same eligibility test the comparison itself uses (handbook 6.5): an
+    // ineligible pair has no preference at all, not a ranking with a footnote.
+    const eligibility = compareEligibility(leftSide, rightSide);
+    if (!eligibility.comparable) {
       preference = "ineligible";
-      reason = "one side has no computed result at this value";
+      reason = eligibility.reasons.join(" ");
     } else if (left === null || right === null) {
       preference = "unknown";
       reason =
@@ -257,11 +294,15 @@ export function sweepOf(input: {
           const beforeStep = previousStep[side];
           const nowStep = step[side];
           if (beforeStep !== null && nowStep !== null && beforeStep !== nowStep) {
+            const was = previous[side] as bigint;
+            const now = (side === "left" ? left : right) as bigint;
             jumps.push({
               value,
               side,
-              from: previous[side] as number,
-              to: side === "left" ? (left as number) : (right as number),
+              from: Number(was),
+              to: Number(now),
+              fromExact: was.toString(),
+              toExact: now.toString(),
             });
           }
         }
@@ -269,7 +310,15 @@ export function sweepOf(input: {
       previousStep = step;
     }
     previous = { left, right };
-    points.push({ value, left, right, preference, reason });
+    points.push({
+      value,
+      left: left === null ? null : Number(left),
+      right: right === null ? null : Number(right),
+      leftExact: left === null ? null : left.toString(),
+      rightExact: right === null ? null : right.toString(),
+      preference,
+      reason,
+    });
   }
 
   const usable = points.filter((point) => point.preference === "left" || point.preference === "right" || point.preference === "equal").length;
@@ -281,8 +330,9 @@ export function sweepOf(input: {
     );
   }
   if (ineligible > 0) {
+    const why = [...new Set(points.filter((point) => point.reason && point.preference === "ineligible").map((point) => point.reason as string))];
     limits.push(
-      `${ineligible} tested value(s) are not comparable because one side has no computed result.`,
+      `${ineligible} tested value(s) are not comparable, so no preference is reported for them: ${why.join(" ")}`,
     );
   }
   if (usable === 1) {
@@ -362,6 +412,10 @@ export function sweepSummary(result: SweepResult): string {
   const decided = result.points.filter(
     (point) => point.preference === "left" || point.preference === "right",
   );
+  if (result.usable === 0 && result.ineligible === result.points.length) {
+    const why = result.points.find((point) => point.preference === "ineligible")?.reason;
+    return `The two sides are not comparable between ${result.from} and ${result.to}, so no preference is reported${why ? `: ${why}` : "."}`;
+  }
   if (result.usable === 0) {
     return `No comparable values between ${result.from} and ${result.to}: every tested value is ${
       result.ineligible > 0 ? "ineligible or unknown" : "unknown"
@@ -399,4 +453,61 @@ export function sweepSummary(result: SweepResult): string {
     return bracket + missing;
   });
   return `The preferred option changes ${parts.join("; ")}.`;
+}
+
+export type SweepSide = { name: string; nodes: BoardNode[]; edges: BoardEdge[]; requestedUnits: number };
+
+/**
+ * The one volume sweep the comparison shows, freezes and exports: ten units
+ * either side of the request, on completed units. The panel, the frozen run and
+ * the Markdown all call this, so none of them can report a different range.
+ */
+export function comparisonSweep(left: SweepSide, right: SweepSide, requestedUnits: number): SweepResult {
+  return sweepOf({
+    left: { ...left, requestedUnits },
+    right: { ...right, requestedUnits },
+    sweep: { kind: "requestedUnits" },
+    from: Math.max(0, requestedUnits - 10),
+    to: requestedUnits + 10,
+    metric: "served",
+  });
+}
+
+/** How much of the requested range was actually tested, in whole values. */
+export function sweepCoverage(result: SweepResult): { tested: number; requested: number | null; omitted: number | null } {
+  const tested = result.points.length;
+  const low = Math.min(result.requestedFrom, result.requestedTo);
+  const high = Math.max(result.requestedFrom, result.requestedTo);
+  if (!Number.isFinite(low) || !Number.isFinite(high)) return { tested, requested: null, omitted: null };
+  const requested = Math.floor(high) - Math.ceil(low) + 1;
+  if (requested < 0) return { tested, requested: null, omitted: null };
+  return { tested, requested, omitted: Math.max(0, requested - tested) };
+}
+
+/** The coverage sentence shown on screen and carried into the export. */
+export function sweepCoverageLine(result: SweepResult): string {
+  const { omitted } = sweepCoverage(result);
+  return (
+    `Tested ${result.from}–${result.to} of ${result.requestedFrom}–${result.requestedTo} ${result.unit}; ` +
+    `${result.usable} comparable, ${result.unknown} unknown` +
+    `${result.ineligible > 0 ? `, ${result.ineligible} ineligible` : ""}` +
+    `${omitted === null ? "" : `; ${omitted} requested value(s) omitted`}.`
+  );
+}
+
+/** What a frozen run records beside its rows. */
+export function sweepRecord(result: SweepResult) {
+  return {
+    summary: sweepSummary(result),
+    limits: result.limits,
+    from: result.from,
+    to: result.to,
+    requestedFrom: result.requestedFrom,
+    requestedTo: result.requestedTo,
+    unit: result.unit,
+    usable: result.usable,
+    unknown: result.unknown,
+    ineligible: result.ineligible,
+    omitted: sweepCoverage(result).omitted,
+  };
 }

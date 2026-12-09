@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { buildDocument, documentMarkdown, factsFrom, localSelection } from "../../src/domain/documents";
+import {
+  buildDocument,
+  comparisonFacts,
+  documentMarkdown,
+  factsFrom,
+  localSelection,
+} from "../../src/domain/documents";
 import { permissionsFor } from "../../src/domain/permittedFacts";
 import { projectGraph } from "../../src/domain/project";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
@@ -502,5 +508,106 @@ describe("the disposition memo", () => {
     expect(body).toContain("receipt GRN-1180");
     expect(body).toContain("verified by AP clerk");
     expect(body).toContain("CAD 420");
+  });
+});
+
+/**
+ * Drift D-22 / handbook M1.2: "Screen reader and export report the same limits."
+ * The Markdown a reader downloads carries the sweep's coverage interval, the
+ * count of requested values it left out, and every limit the screen lists.
+ */
+describe("the comparison's sweep travels into the Markdown", () => {
+  const faster = seedNodes.map((node) =>
+    node.id === "print" ? { ...node, data: { ...node.data, activeSeconds: 360 } } : node,
+  );
+  const baselineSide = (requestedUnits: number) => ({
+    name: "Baseline",
+    nodes: seedNodes,
+    edges: seedEdges,
+    requestedUnits,
+  });
+  const candidateSide = (requestedUnits: number, nodes = faster) => ({
+    name: "Faster print",
+    nodes,
+    edges: seedEdges,
+    requestedUnits,
+  });
+  const factsWith = (comparison: ReturnType<typeof comparisonFacts>) =>
+    factsFrom({
+      title: "Shelf labels",
+      route: "individual",
+      requestedUnits: 6,
+      nodes: seedNodes,
+      projection: projectGraph(seedNodes, seedEdges, 6),
+      feeCents: 6000,
+      date: "December 5, 2026",
+      comparison,
+    });
+
+  it("states the coverage interval, the omitted count and the limits", () => {
+    // 9,995 + 10 exceeds the model's 10,000-unit domain: five requested values
+    // are not tested, and the sweep says so rather than implying full coverage.
+    const comparison = comparisonFacts({
+      baseline: baselineSide(9995),
+      candidate: candidateSide(9995),
+    });
+    const text = documentMarkdown(buildDocument("pilot", factsWith(comparison)));
+    expect(text).toContain("## Sensitivity of the comparison");
+    expect(text).toContain("Coverage: tested 9985–10000 of the requested 9985–10005 requested units.");
+    expect(text).toContain("Omitted: 5 requested value(s) were not tested.");
+    expect(text).toMatch(/Limits: .*Values above 10000 requested units are outside what this model accepts/);
+    expect(text).toContain("Baseline against Faster print.");
+  });
+
+  it("reports a fully covered range as zero omitted and no limit", () => {
+    const comparison = comparisonFacts({ baseline: baselineSide(6), candidate: candidateSide(6) });
+    const interview = documentMarkdown(buildDocument("interview", factsWith(comparison)));
+    expect(interview).toContain("Coverage: tested 0–16 of the requested 0–16 requested units.");
+    expect(interview).toContain("Omitted: 0 requested value(s) were not tested.");
+    expect(interview).toMatch(/Limits: /);
+    // The same section sits before the open conditions in both document kinds.
+    const doc = buildDocument("interview", factsWith(comparison));
+    const headings = doc.sections.map((section) => section.heading);
+    expect(headings.indexOf("Sensitivity of the comparison")).toBe(
+      headings.indexOf("Open conditions") - 1,
+    );
+  });
+
+  it("reports no preference for a pair that is not comparable", () => {
+    const usd = seedNodes.map((node) =>
+      node.id === "score" ? { ...node, data: { ...node.data, currency: "USD" as const } } : node,
+    );
+    const comparison = comparisonFacts({
+      baseline: baselineSide(6),
+      candidate: candidateSide(6, usd as typeof faster),
+    });
+    const text = documentMarkdown(buildDocument("disposition", factsWith(comparison)));
+    expect(text).toContain("Eligibility: the pair is not comparable, so no preference is reported.");
+    expect(text).toContain("The currencies differ.");
+    expect(text).toMatch(/The two sides are not comparable between 0 and 16/);
+  });
+
+  it("is withheld with the other modeled quantities, never printed beside them", () => {
+    const comparison = comparisonFacts({ baseline: baselineSide(6), candidate: candidateSide(6) });
+    const withheld = buildDocument("pilot", { ...factsWith(comparison), withheld: ["served"] });
+    const section = withheld.sections.find(
+      (entry) => entry.heading === "Sensitivity of the comparison",
+    );
+    expect(section?.body).toContain("Withheld with the other modeled quantities");
+    expect(documentMarkdown(withheld)).not.toContain("Coverage: tested");
+  });
+
+  it("says when the baseline could not be read, and adds nothing without a pair", () => {
+    const unavailable = comparisonFacts({
+      baseline: null,
+      candidate: candidateSide(6),
+      unavailable: "the baseline branch could not be read.",
+    });
+    const text = documentMarkdown(buildDocument("pilot", factsWith(unavailable)));
+    expect(text).toContain("No sensitivity is reported: the baseline branch could not be read.");
+
+    expect(comparisonFacts({ baseline: null, candidate: candidateSide(6) })).toBeNull();
+    const plain = documentMarkdown(buildDocument("pilot", facts));
+    expect(plain).not.toContain("Sensitivity of the comparison");
   });
 });

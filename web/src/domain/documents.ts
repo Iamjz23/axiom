@@ -1,14 +1,40 @@
 import { ROUTED_ENGINE_VERSION } from "../engine/routed.mjs";
 import { ENGINE_VERSION } from "../engine/simulate.mjs";
+import { compareEligibility, sideOf } from "./compare";
 import { formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "./format";
 import type { RoutedSummary } from "./routedSummary";
+import { comparisonSweep, sweepCoverage, sweepCoverageLine, sweepSummary, type SweepSide } from "./sweep";
 import { permissionsFor, type FactId, type Permissions } from "./permittedFacts";
 import type { Projection } from "./project";
 import { registerSummary, type RegisterSummary } from "./register";
-import type { BoardNode, PilotOffer, VariableBasis } from "./types";
+import type { BoardEdge, BoardNode, PilotOffer, VariableBasis } from "./types";
 import { resolveVariableCost } from "./variableCost";
 
 export type DocumentKind = "interview" | "pilot" | "disposition";
+
+/**
+ * The compared pair a decision document reports its sensitivity from
+ * (handbook M1.2: "Screen reader and export report the same limits"). It is
+ * computed by the same `comparisonSweep` the panel and the frozen run use.
+ */
+export type ComparisonFacts = {
+  baseline: string;
+  candidate: string;
+  /** Why no sweep is reported at all (the baseline could not be read). */
+  unavailable: string | null;
+  comparable: boolean;
+  /** Eligibility reasons when the pair is not comparable. */
+  reasons: string[];
+  summary: string;
+  coverage: string;
+  testedFrom: number;
+  testedTo: number;
+  requestedFrom: number;
+  requestedTo: number;
+  unit: string;
+  omitted: number | null;
+  limits: string[];
+};
 
 export type DocumentFacts = {
   title: string;
@@ -65,6 +91,8 @@ export type DocumentFacts = {
   variableCost: { basis: VariableBasis; cents: number | null } | null;
   /** The AP exception register, summarized for the disposition memo. */
   register: RegisterSummary | null;
+  /** The compared pair's sweep, when a baseline is available (D-22). */
+  comparison: ComparisonFacts | null;
   today: string;
 };
 
@@ -124,6 +152,7 @@ export function factsFrom(input: {
   evidenceCutoff?: string;
   /** A routed week states released/held/deferred instead of a serial served count. */
   routed?: RoutedSummary | null;
+  comparison?: ComparisonFacts | null;
 }): DocumentFacts {
   // The display date is localized; the register needs an ISO day to age a case.
   const isoToday = /^\d{4}-\d{2}-\d{2}$/.test(input.date ?? "")
@@ -279,6 +308,7 @@ export function factsFrom(input: {
       economics?.data.exceptionRegister && economics.data.exceptionRegister.length > 0
         ? registerSummary(economics.data.exceptionRegister, isoToday)
         : null,
+    comparison: input.comparison ?? null,
     today: isoToday,
     date:
       input.date ??
@@ -288,6 +318,90 @@ export function factsFrom(input: {
         day: "numeric",
       }),
   };
+}
+
+/**
+ * The sweep the comparison panel shows, as facts a document can carry. A pair
+ * that is not comparable keeps its reasons and reports no preference; a missing
+ * baseline says so instead of dropping the section.
+ */
+export function comparisonFacts(input: {
+  baseline: SweepSide | null;
+  candidate: { name: string; nodes: BoardNode[]; edges: BoardEdge[]; requestedUnits: number };
+  unavailable?: string | null;
+}): ComparisonFacts | null {
+  const candidate = input.candidate;
+  if (!input.baseline) {
+    if (!input.unavailable) return null;
+    return {
+      baseline: "baseline",
+      candidate: candidate.name,
+      unavailable: input.unavailable,
+      comparable: false,
+      reasons: [],
+      summary: input.unavailable,
+      coverage: "",
+      testedFrom: 0,
+      testedTo: 0,
+      requestedFrom: 0,
+      requestedTo: 0,
+      unit: "requested units",
+      omitted: null,
+      limits: [],
+    };
+  }
+  const baseline = input.baseline;
+  const eligibility = compareEligibility(
+    sideOf({ ...baseline, requestedUnits: candidate.requestedUnits }),
+    sideOf(candidate),
+  );
+  const sweep = comparisonSweep(baseline, candidate, candidate.requestedUnits);
+  return {
+    baseline: baseline.name,
+    candidate: candidate.name,
+    unavailable: null,
+    comparable: eligibility.comparable,
+    reasons: eligibility.reasons,
+    summary: sweepSummary(sweep),
+    coverage: sweepCoverageLine(sweep),
+    testedFrom: sweep.from,
+    testedTo: sweep.to,
+    requestedFrom: sweep.requestedFrom,
+    requestedTo: sweep.requestedTo,
+    unit: sweep.unit,
+    omitted: sweepCoverage(sweep).omitted,
+    limits: sweep.limits,
+  };
+}
+
+function comparisonSection(facts: DocumentFacts, hidden: boolean): DocumentSection | null {
+  const comparison = facts.comparison;
+  if (!comparison) return null;
+  const heading = "Sensitivity of the comparison";
+  if (hidden) {
+    return {
+      heading,
+      body:
+        "Withheld with the other modeled quantities: the sweep reports served counts that depend " +
+        "on a private or unproven record.",
+    };
+  }
+  if (comparison.unavailable) {
+    return { heading, body: `No sensitivity is reported: ${comparison.unavailable}` };
+  }
+  const lines = [
+    `${comparison.baseline} against ${comparison.candidate}. ${comparison.summary}`,
+    `Coverage: tested ${comparison.testedFrom}–${comparison.testedTo} of the requested ` +
+      `${comparison.requestedFrom}–${comparison.requestedTo} ${comparison.unit}.`,
+    `Omitted: ${comparison.omitted === null ? "unknown" : comparison.omitted} requested value(s) were not tested.`,
+    comparison.comparable
+      ? "Eligibility: the two revisions share one contract."
+      : `Eligibility: the pair is not comparable, so no preference is reported. ${comparison.reasons.join(" ")}`,
+    comparison.limits.length > 0
+      ? `Limits: ${comparison.limits.join(" ")}`
+      : "Limits: none recorded for this sweep.",
+  ];
+  return { heading, body: lines.join("\n") };
 }
 
 function gaps(facts: DocumentFacts): string {
@@ -656,6 +770,14 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
       { heading: "Open conditions", body: gaps(facts) },
       ...selectionSection,
     ];
+  }
+
+  const sensitivity = comparisonSection(facts, numbersHidden);
+  if (sensitivity) {
+    // Next to the open conditions when the document has them, else at the end.
+    const at = sections.findIndex((section) => section.heading === "Open conditions");
+    if (at >= 0) sections.splice(at, 0, sensitivity);
+    else sections.push(sensitivity);
   }
 
   const wordCount = [title, stamp, ...sections.map((section) => `${section.heading} ${section.body}`)]

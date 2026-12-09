@@ -61,6 +61,22 @@ export type CandidateEvaluation = {
   /** How well the inputs themselves are supported — never the sign of the result. */
   inputConfidence: InputConfidence;
   confidenceBasis: ConfidenceBasis;
+  /**
+   * Handbook M1.1: "Preserve incomplete-load bounds separately from exact
+   * minutes." A pool whose load is incomplete (a step time is unknown) still has
+   * a known minimum. It is reported here, never in `rows`, so a floor cannot be
+   * read as the measured figure.
+   */
+  lowerBounds: LowerBound[];
+};
+
+export type LowerBound = {
+  /** The requested volume the bound was computed at. */
+  units: number;
+  side: "baseline" | "candidate";
+  pool: string;
+  /** At least this many occupied minutes; the true load is unknown. */
+  minutes: number;
 };
 
 export type EvaluationInput = {
@@ -80,6 +96,24 @@ export type EvaluationInput = {
   inputFields?: Array<{ label: string; supported: boolean }>;
 };
 
+type PoolEntry = { id: string; usedTicks?: string | null; minimumTicks?: string | null };
+
+/**
+ * The pool a minutes measure reads: the one the contract names, or the side's
+ * binding pool when none is named. An absent named pool is `undefined`, never
+ * another pool's figures.
+ */
+function poolOf(side: CompareSide, pool?: string | null, source: "answer" | "requested" = "answer") {
+  const result = side.projection.result;
+  if (!result) return undefined;
+  const wanted = pool || side.bindingPool;
+  if (!wanted) return undefined;
+  const feasible = (result.feasible?.pools ?? []) as PoolEntry[];
+  const requested = (result.requested.pools ?? []) as PoolEntry[];
+  if (source === "requested") return requested.find((candidate) => candidate.id === wanted);
+  return feasible.find((candidate) => candidate.id === wanted) ?? requested.find((candidate) => candidate.id === wanted);
+}
+
 function metricValue(side: CompareSide, metric: CandidateMetric, pool?: string | null): number | null {
   const result = side.projection.result;
   if (!result) return null;
@@ -93,17 +127,23 @@ function metricValue(side: CompareSide, metric: CandidateMetric, pool?: string |
   }
   // Review minutes belong to a named pool. Reading "the first pool", or falling
   // back to a side's overall minutes, would let a different constraint answer
-  // for the reviewer. An absent named pool is unknown, never substituted.
-  if (!pool) {
-    return side.minutesTicks === null ? null : Number(side.minutesTicks) / 600_000;
-  }
-  const named =
-    result.feasible?.pools.find((candidate) => candidate.id === pool) ??
-    result.requested.pools.find((candidate) => candidate.id === pool);
+  // for the reviewer. An absent named pool is unknown, never substituted. Only
+  // an EXACT load counts: `minimumTicks` is a floor for an incomplete load and
+  // is reported separately as a lower bound.
+  const named = poolOf(side, pool);
   if (!named) return null;
   const ticks = named.usedTicks;
   if (ticks === null || ticks === undefined) return null;
   return Number(ticks) / 600_000;
+}
+
+/** The floor of an incomplete load at the side's own requested volume, or null. */
+function lowerBoundOf(side: CompareSide, pool?: string | null): { pool: string; minutes: number } | null {
+  const named = poolOf(side, pool, "requested");
+  if (!named) return null;
+  if (named.usedTicks !== null && named.usedTicks !== undefined) return null;
+  if (named.minimumTicks === null || named.minimumTicks === undefined) return null;
+  return { pool: named.id, minutes: Number(named.minimumTicks) / 600_000 };
 }
 
 function metricLabel(metric: CandidateMetric): string {
@@ -164,6 +204,7 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
     rows: [],
     question: null,
     metric: contract.metric,
+    lowerBounds: [],
     ...confidence,
   };
   if (!baseline || !candidate) {
@@ -220,23 +261,16 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
     };
   }
   const namedPool = contract.pool ?? null;
-  if (contract.metric === "review_minutes_released" && namedPool) {
-    const missingOn = [baseline, candidate].filter(
-      (which) =>
-        !(which.projection.result?.requested.pools ?? []).some((entry) => entry.id === namedPool),
-    );
-    if (missingOn.length > 0) {
-      return {
-        ...base,
-        reasons: [
-          `The named pool “${namedPool}” does not exist on ${missingOn
-            .map((which) => which.name)
-            .join(" and ")}. Minutes from another pool are not substituted for it.`,
-        ],
-        question: "Which pool holds this work on both revisions, or who can record its capacity?",
-      };
-    }
-  }
+  // A requested named pool must resolve on BOTH sides. When it does not, the
+  // metric row still exists, with an unknown value and a reason that names the
+  // pool; no other pool's minutes stand in for it.
+  const poolMissingOn =
+    contract.metric === "review_minutes_released" && namedPool
+      ? [baseline, candidate].filter(
+          (which) =>
+            !(which.projection.result?.requested.pools ?? []).some((entry) => entry.id === namedPool),
+        )
+      : [];
   const cases = input.cases.length > 0 ? input.cases : [baseline.requestedUnits];
   const sideAt = (which: CompareSide, units: number) =>
     sideOf({ name: which.name, nodes: which.nodes, edges: which.edges, requestedUnits: units });
@@ -261,20 +295,54 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
   });
   const missing = rows.filter((row) => row.delta === null);
   if (missing.length > 0) {
+    const reasons = [
+      `${metricLabel(contract.metric)} is unknown on at least one revision at ${missing
+        .map((row) => row.units)
+        .join(", ")} unit(s), so no delta can be claimed.`,
+    ];
+    if (poolMissingOn.length > 0) {
+      reasons.unshift(
+        `The named pool “${namedPool}” does not exist on ${poolMissingOn
+          .map((which) => which.name)
+          .join(" and ")}, so its minutes are unknown. Minutes from another pool are not substituted for it.`,
+      );
+    }
+    // Incomplete loads keep their floor, apart from the exact rows above.
+    const lowerBounds: LowerBound[] = [];
+    if (contract.metric === "review_minutes_released") {
+      for (const row of missing) {
+        for (const [label, which] of [
+          ["baseline", baseline],
+          ["candidate", candidate],
+        ] as const) {
+          const bound = lowerBoundOf(sideAt(which, row.units), namedPool);
+          if (bound) lowerBounds.push({ units: row.units, side: label, ...bound });
+        }
+      }
+      if (lowerBounds.length > 0) {
+        reasons.push(
+          `Lower bound only, not an exact figure: ${lowerBounds
+            .map(
+              (bound) =>
+                `${bound.side} at least ${Math.round(bound.minutes * 10) / 10} min on ${bound.pool} at ${bound.units} unit(s)`,
+            )
+            .join("; ")}. The load is incomplete, so the true minutes are unknown.`,
+        );
+      }
+    }
     return {
       ...base,
       rows,
-      reasons: [
-        `${metricLabel(contract.metric)} is unknown on at least one revision at ${missing
-          .map((row) => row.units)
-          .join(", ")} unit(s), so no delta can be claimed.`,
-      ],
+      lowerBounds,
+      reasons,
       question:
         contract.metric === "weekly_contribution_delta"
           ? "What price and unit cost make the contribution comparable on both revisions?"
           : contract.metric === "throughput"
             ? "Which required condition or time input is still unknown on one revision, and who can settle it?"
-            : "Which saved branch records the operator minutes on both revisions?",
+            : poolMissingOn.length > 0
+              ? "Which pool holds this work on both revisions, or who can record its capacity?"
+              : "Which saved branch records the operator minutes on both revisions?",
     };
   }
   const deltas = rows.map((row) => row.delta as number);
@@ -333,6 +401,7 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
     rows,
     question: null,
     metric: contract.metric,
+    lowerBounds: [],
     ...confidence,
   };
 }

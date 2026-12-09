@@ -162,7 +162,8 @@ describe("candidate evaluation", () => {
       cases: [10],
     });
     expect(missing.verdict).toBe("check_first");
-    expect(missing.rows).toEqual([]);
+    // The metric row exists and its value is unknown; no other pool answers.
+    expect(missing.rows).toEqual([{ units: 10, baseline: null, candidate: null, delta: null }]);
     expect(missing.reasons.join(" ")).toContain("specialist");
     expect(missing.reasons.join(" ")).toContain("not substituted");
   });
@@ -357,5 +358,108 @@ describe("the selector on a throughput contract", () => {
     expect(verdict.inputConfidence).toBe("assumed");
     expect(verdict.confidenceBasis.gaps.length).toBeGreaterThan(0);
   });
+  });
+});
+
+/**
+ * Handbook decision-repair table, row 2 (D-04): the print step shortened from
+ * 720 to 360 seconds for six items. Vary ONE thing at a time. Every number is
+ * the handbook's own hand calculation: 6 x 720 s = 72 min, 6 x 360 s = 36 min.
+ */
+describe("F04 oracle: named pool and mandatory condition, one change at a time", () => {
+  const halved = seedNodes.map((node) =>
+    node.id === "print" ? { ...node, data: { ...node.data, activeSeconds: 360 } } : node,
+  );
+  const minutesContract = (overrides: Record<string, unknown> = {}) => ({
+    ...contract,
+    metric: "review_minutes_released" as const,
+    pool: "operator",
+    ...overrides,
+  });
+  const run = (overrides: Partial<Parameters<typeof evaluateCandidate>[0]> = {}) =>
+    evaluateCandidate({
+      contract: minutesContract(),
+      baseline: side("Baseline", seedNodes, 6),
+      candidate: side("Halved", halved, 6),
+      cases: [6],
+      claims: reviewed,
+      baselineRev: 3,
+      candidateRev: 0,
+      ...overrides,
+    });
+  const withGate = (state: "pass" | "fail" | "unknown" | null, id = "proof_approved") =>
+    halved.map((node) =>
+      node.id === "print"
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              gates: state === null ? [] : [{ id, state }],
+            },
+          }
+        : node,
+    );
+
+  it("a valid operator pool and a passing gate read 72 against 36 minutes", () => {
+    const verdict = run();
+    expect(verdict.rows).toEqual([{ units: 6, baseline: 72, candidate: 36, delta: 36 }]);
+    expect(verdict.verdict).toBe("ready");
+    expect(verdict.lowerBounds).toEqual([]);
+  });
+
+  it("a missing specialist pool gives unknown minutes, never the operator's 36", () => {
+    const verdict = run({ contract: minutesContract({ pool: "specialist" }) });
+    expect(verdict.verdict).toBe("check_first");
+    // The row is there and its value is unknown on both sides.
+    expect(verdict.rows).toEqual([{ units: 6, baseline: null, candidate: null, delta: null }]);
+    const text = verdict.reasons.join(" ");
+    expect(text).toContain("“specialist”");
+    expect(text).toContain("unknown");
+    expect(text).toContain("not substituted");
+    // No sentence describes savings for a substitute pool.
+    expect(text).not.toMatch(/\b36\b|\b72\b|released|saves?\b/i);
+    expect(verdict.question).toContain("Which pool holds this work");
+  });
+
+  it("a valid pool with an absent mandatory gate is Check first", () => {
+    const verdict = run({
+      contract: minutesContract({ requiredConditions: ["additional_approval"] }),
+    });
+    expect(verdict.verdict).toBe("check_first");
+    expect(verdict.reasons.join(" ")).toContain("additional_approval");
+    expect(verdict.rows).toEqual([]);
+  });
+
+  it("a valid pool with an unknown mandatory gate is Check first with no delta", () => {
+    const verdict = run({ candidate: side("Halved", withGate("unknown"), 6) });
+    expect(verdict.verdict).toBe("check_first");
+    expect(verdict.rows.every((row) => row.delta === null)).toBe(true);
+    expect(verdict.reasons.join(" ")).toContain("unknown");
+  });
+
+  it("a failed mandatory gate parks the candidate", () => {
+    const verdict = run({ candidate: side("Halved", withGate("fail"), 6) });
+    expect(verdict.verdict).toBe("parked");
+    expect(verdict.reasons.join(" ")).toContain("proof_approved");
+  });
+
+  it("an incomplete load keeps its lower bound apart from the exact minutes", () => {
+    // Six setups of 10 minutes are known; the active time is not. The pool's
+    // true load is unknown, but it cannot be less than 60 minutes.
+    const incomplete = halved.map((node) =>
+      node.id === "print"
+        ? { ...node, data: { ...node.data, activeSeconds: null, setupSeconds: 600 } }
+        : node,
+    );
+    const verdict = run({ candidate: side("Incomplete", incomplete, 6) });
+    expect(verdict.verdict).toBe("check_first");
+    // No exact figure is claimed on either side of the row.
+    expect(verdict.rows[0]).toMatchObject({ units: 6, candidate: null, delta: null });
+    expect(verdict.lowerBounds).toEqual([
+      { units: 6, side: "candidate", pool: "operator", minutes: 60 },
+    ]);
+    const text = verdict.reasons.join(" ");
+    expect(text).toContain("Lower bound only, not an exact figure");
+    expect(text).toContain("at least 60 min");
   });
 });

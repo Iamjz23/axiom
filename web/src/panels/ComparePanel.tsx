@@ -8,7 +8,8 @@ import {
   sideOf,
   type CompareSide,
 } from "../domain/compare";
-import { sweepOf, sweepSummary } from "../domain/sweep";
+import { historicalRunView, verificationLabel } from "../domain/historicalRun";
+import { comparisonSweep, sweepCoverageLine, sweepRecord, sweepSummary } from "../domain/sweep";
 import { fromGraphPayload } from "../domain/snapshot";
 import { useBlueprint } from "../state/blueprint";
 
@@ -47,6 +48,9 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const [reloadToken, setReloadToken] = useState(0);
   const [runs, setRuns] = useState<DecisionRun[]>([]);
   const [replayError, setReplayError] = useState<string | null>(null);
+  // D-23: a recorded run opened read-only. It is rebuilt from the stored record
+  // alone, so no edit made since can change what it shows.
+  const [openRunId, setOpenRunId] = useState<string | null>(null);
   // One retry key per displayed comparison: a timeout after the server committed
   // must return that run on retry, not freeze a second one.
   const requestKey = useRef<{ fingerprint: string; key: string } | null>(null);
@@ -129,30 +133,21 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     };
   }, [leftId, branchId, branches, nodes, edges, requestedUnits, reloadToken]);
 
+  const historical = (() => {
+    const run = openRunId ? runs.find((entry) => entry.id === openRunId) : undefined;
+    return run ? historicalRunView(run) : null;
+  })();
   const current = sideOf({ name: branchName, nodes, edges, requestedUnits });
   const comparison = left ? compareSides(left, current) : null;
   const verdict = left ? dominance(left, current) : null;
   // One sweep, shown on screen and recorded with the run, so the readable limits
   // and the frozen evidence cannot disagree.
   const sweep = left
-    ? sweepOf({
-        left: {
-          name: left.name,
-          nodes: left.nodes,
-          edges: left.edges,
-          requestedUnits,
-        },
-        right: {
-          name: current.name,
-          nodes: current.nodes,
-          edges: current.edges,
-          requestedUnits,
-        },
-        sweep: { kind: "requestedUnits" },
-        from: Math.max(0, requestedUnits - 10),
-        to: requestedUnits + 10,
-        metric: "served",
-      })
+    ? comparisonSweep(
+        { name: left.name, nodes: left.nodes, edges: left.edges, requestedUnits },
+        { name: current.name, nodes: current.nodes, edges: current.edges, requestedUnits },
+        requestedUnits,
+      )
     : null;
 
   /**
@@ -285,17 +280,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
           input_fingerprint: preview.input_fingerprint,
           // The readable limits travel with the frozen comparison, so the screen
           // and the recorded evidence cannot report different coverage.
-          sweep: sweep
-            ? {
-                summary: sweepSummary(sweep),
-                limits: sweep.limits,
-                from: sweep.from,
-                to: sweep.to,
-                requestedFrom: sweep.requestedFrom,
-                requestedTo: sweep.requestedTo,
-                unit: sweep.unit,
-              }
-            : null,
+          sweep: sweep ? sweepRecord(sweep) : null,
         },
       });
       setFrozen(run.id);
@@ -442,6 +427,95 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
             )}
             <section id="frozen-runs" aria-label="Frozen runs">
               <h3>Frozen runs</h3>
+              {historical && (
+                <article
+                  id="historical-run"
+                  aria-label="Historical run"
+                  data-run-view={historical.runId}
+                  className="banner"
+                >
+                  <h4>
+                    {historical.heading} · {historical.revisionPair}
+                  </h4>
+                  <p className="small" id="historical-status">
+                    <strong>{historical.verification.label}</strong>
+                    {historical.verification.reason ? ` (${historical.verification.reason})` : ""}
+                    {historical.verification.digestsAgree === null
+                      ? ""
+                      : historical.verification.digestsAgree
+                        ? " · output and replay digests agree"
+                        : " · output and replay digests differ"}
+                  </p>
+                  <p className="small muted" id="historical-notice">
+                    {historical.notice}
+                    {historical.recordedAt ? ` Recorded ${historical.recordedAt}.` : ""}
+                  </p>
+                  <p className="small muted" id="historical-versions">
+                    Engine {historical.engineVersion} · policy {historical.policyVersion ?? "not recorded"} ·
+                    metric {historical.metric}
+                  </p>
+                  {historical.verdictReason && (
+                    <p className="small" id="historical-verdict">
+                      {historical.verdictReason}
+                    </p>
+                  )}
+                  {!historical.comparable && (
+                    <p className="small" id="historical-incomparable">
+                      <strong>No headline delta.</strong> {historical.reasons.join(" ")}
+                    </p>
+                  )}
+                  <table className="compare-table" id="historical-rows">
+                    <thead>
+                      <tr>
+                        <th scope="col">Measure</th>
+                        <th scope="col">{historical.baselineName} (rev {historical.baselineRev})</th>
+                        <th scope="col">{historical.candidateName} (rev {historical.candidateRev})</th>
+                        <th scope="col">Delta</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {historical.rows.map((row) => (
+                        <tr key={row.label} data-historical-row={row.label}>
+                          <th scope="row">{row.label}</th>
+                          <td>{row.left}</td>
+                          <td>{row.right}</td>
+                          <td>{historical.comparable && row.delta !== null ? row.delta : "—"}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                  {historical.sweep && (
+                    <div id="historical-sweep">
+                      {historical.sweep.summary && <p className="small">{historical.sweep.summary}</p>}
+                      {historical.sweep.coverage && (
+                        <p className="small muted" id="historical-coverage">
+                          {historical.sweep.coverage}
+                        </p>
+                      )}
+                      {historical.sweep.limits.length > 0 && (
+                        <ul className="small muted" aria-label="Recorded sweep limits">
+                          {historical.sweep.limits.map((limit) => (
+                            <li key={limit}>{limit}</li>
+                          ))}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                  {historical.missing.map((note) => (
+                    <p key={note} className="small muted">
+                      {note}
+                    </p>
+                  ))}
+                  <button
+                    id="close-historical-run"
+                    type="button"
+                    className="quiet small"
+                    onClick={() => setOpenRunId(null)}
+                  >
+                    Close recorded run
+                  </button>
+                </article>
+              )}
               {runs.length === 0 ? (
                 <p className="small muted">No run is frozen on this notebook yet.</p>
               ) : (
@@ -456,13 +530,18 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                       <li key={run.id} data-run={run.id}>
                         <span>
                           {run.baseline_rev} → {run.candidate_rev} ·{" "}
-                          {status === "verified"
-                            ? "verified by local replay"
-                            : status === "mismatch"
-                              ? "MISMATCH: replay disagreed"
-                              : "historical: not replayed"}
+                          {verificationLabel(status)}
                           {served ? ` · ${served.left} vs ${served.right} served` : ""}
                         </span>{" "}
+                        <button
+                          id={`open-${run.id}`}
+                          type="button"
+                          className="quiet small"
+                          aria-pressed={openRunId === run.id}
+                          onClick={() => setOpenRunId(openRunId === run.id ? null : run.id)}
+                        >
+                          {openRunId === run.id ? "Hide" : "Open"}
+                        </button>{" "}
                         <button
                           id={`replay-${run.id}`}
                           type="button"
@@ -520,9 +599,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                     {sweepSummary(sweep)}
                   </p>
                   <p className="small muted" id="sweep-coverage">
-                    Tested {sweep.from}–{sweep.to} of {sweep.requestedFrom}–{sweep.requestedTo}{" "}
-                    {sweep.unit}; {sweep.usable} comparable, {sweep.unknown} unknown
-                    {sweep.ineligible > 0 ? `, ${sweep.ineligible} ineligible` : ""}.
+                    {sweepCoverageLine(sweep)}
                   </p>
                   {sweep.jumps.length > 0 && (
                     <p className="small muted" id="sweep-jumps">
@@ -531,7 +608,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                         .slice(0, 4)
                         .map(
                           (jump) =>
-                            `${jump.side} jumps at ${jump.value} (${jump.from} to ${jump.to})`,
+                            `${jump.side} jumps at ${jump.value} (${jump.fromExact ?? jump.from} to ${jump.toExact ?? jump.to})`,
                         )
                         .join("; ")}
                     </p>
@@ -563,8 +640,8 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                         .map((point) => (
                           <tr key={point.value} data-at={point.value}>
                             <th scope="row">{point.value}</th>
-                            <td>{point.left ?? "unknown"}</td>
-                            <td>{point.right ?? "unknown"}</td>
+                            <td>{point.leftExact ?? point.left ?? "unknown"}</td>
+                            <td>{point.rightExact ?? point.right ?? "unknown"}</td>
                             <td>
                               {point.preference === "equal"
                                 ? "tie"

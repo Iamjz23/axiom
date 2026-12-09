@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Board } from "../canvas/Board";
 import { edgeLabel } from "../domain/connections";
-import { buildDocument, factsFrom, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
+import { buildDocument, comparisonFacts, factsFrom, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
+import { fromGraphPayload } from "../domain/snapshot";
+import type { SweepSide } from "../domain/sweep";
 import { branchCurrency, formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "../domain/format";
 import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
 import { buildDesignSet, type DesignSet } from "../domain/designs";
@@ -70,6 +72,28 @@ const SAVE_LABEL: Record<string, string> = {
   conflict: "Conflict",
   error: "Save failed",
 };
+
+type ComparedBaseline = { side: SweepSide | null; unavailable: string | null };
+const NO_BASELINE: ComparedBaseline = { side: null, unavailable: null };
+
+/** Read the baseline branch the export's sensitivity section is compared against. */
+async function readComparedBaseline(branchId: string): Promise<ComparedBaseline> {
+  try {
+    const branch = await api.readBranch(branchId);
+    const graph = fromGraphPayload(branch.graph);
+    return {
+      side: {
+        name: branch.name,
+        nodes: graph.nodes,
+        edges: graph.edges,
+        requestedUnits: graph.requestedUnits,
+      },
+      unavailable: null,
+    };
+  } catch {
+    return { side: null, unavailable: "the baseline branch could not be read." };
+  }
+}
 
 export function BlueprintScreen() {
   const title = useBlueprint((state) => state.title);
@@ -263,6 +287,25 @@ export function BlueprintScreen() {
     setDocumentSelection(null);
   }, [branchId]);
 
+  // D-22: the pair the export's sensitivity section reports on. Read only while
+  // the export is open; the print/download path reads it again with the other
+  // permission inputs, so the composed page never rests on this render's copy.
+  const rootBranchId = branches.find((branch) => branch.parent_id === null)?.id ?? null;
+  const [comparedBaseline, setComparedBaseline] = useState<ComparedBaseline>(NO_BASELINE);
+  useEffect(() => {
+    if (!exportOpen || !rootBranchId || rootBranchId === branchId) {
+      setComparedBaseline(NO_BASELINE);
+      return;
+    }
+    let live = true;
+    void readComparedBaseline(rootBranchId).then((read) => {
+      if (live) setComparedBaseline(read);
+    });
+    return () => {
+      live = false;
+    };
+  }, [exportOpen, rootBranchId, branchId, rev]);
+
   // The dependency graph is read at print time, not on hydrate: the export and
   // print path must render with no network (handbook 9, "both render offline"),
   // and the handbook asks for the permission recheck at send and print time.
@@ -438,6 +481,15 @@ export function BlueprintScreen() {
   );
   const selected = nodes.find((node) => node.id === selectedId) ?? null;
   const masked = predictOpen && prediction === null;
+  const documentComparison = useMemo(
+    () =>
+      comparisonFacts({
+        baseline: comparedBaseline.side,
+        unavailable: comparedBaseline.unavailable,
+        candidate: { name: branchName, nodes, edges, requestedUnits },
+      }),
+    [comparedBaseline, branchName, nodes, edges, requestedUnits],
+  );
   const documentFacts = factsFrom({
     title,
     route,
@@ -445,6 +497,7 @@ export function BlueprintScreen() {
     nodes,
     projection,
     routed: routedSummary,
+    comparison: documentComparison,
     feeCents: pilotOffer?.feeCents ?? null,
     // One permission decision, taken before either document is built. It reads
     // both the branch's own sharing state and the server's dependency graph.
@@ -505,14 +558,19 @@ export function BlueprintScreen() {
     let sources;
     let logs;
     let blockers: { blocked: string[]; ok: boolean };
+    let baseline: ComparedBaseline = NO_BASELINE;
     try {
       await state.flushSave();
       // One read of every input the permission decision needs. The artifact is
       // built from THESE values, never from a render that predates the read.
-      [sources, logs, blockers] = await Promise.all([
+      const rootNow = useBlueprint.getState().branches.find((branch) => branch.parent_id === null)?.id ?? null;
+      [sources, logs, blockers, baseline] = await Promise.all([
         state.refreshSources(),
         state.refreshLogs(),
         refreshBlocked(),
+        rootNow && rootNow !== useBlueprint.getState().branchId
+          ? readComparedBaseline(rootNow)
+          : Promise.resolve(NO_BASELINE),
       ]);
     } catch {
       window.alert("The sharing state could not be rechecked. Reopen the sources, then try again.");
@@ -534,6 +592,16 @@ export function BlueprintScreen() {
         nodes: latest.nodes,
         projection,
         routed: routedSummary,
+        comparison: comparisonFacts({
+          baseline: baseline.side,
+          unavailable: baseline.unavailable,
+          candidate: {
+            name: branchName,
+            nodes: latest.nodes,
+            edges: latest.edges,
+            requestedUnits: latest.requestedUnits,
+          },
+        }),
         feeCents: pilotOffer?.feeCents ?? null,
         permissions: permissionsFor(latest.nodes, {
           sources,
