@@ -29,14 +29,16 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
   const [word, setWord] = useState("");
   const [sourceTitle, setSourceTitle] = useState("");
   const [sourceText, setSourceText] = useState("");
+  // Company material starts private; sharing is an explicit choice.
+  const [sourceScope, setSourceScope] = useState<"private" | "shareable">("private");
 
   const spec = routeSpec(route);
   const sourceForm = (
     <div id="source-route">
       <h3>Use my source</h3>
       <p className="hint">
-        A named hypothesis and one pasted source are enough to start. The source is stored as its
-        own shareable version; every claim you bind to it keeps its offsets.
+        A named hypothesis and one pasted source are enough to start. The source becomes its own
+        versioned record; every claim you bind to it keeps its offsets.
       </p>
       <label className="mini-field" htmlFor="custom-word">
         <span>One word for the decision</span>
@@ -51,6 +53,22 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
           onChange={(event) => setSourceTitle(event.target.value)}
         />
       </label>
+      <label className="mini-field" htmlFor="custom-source-scope">
+        <span>Who can read this source?</span>
+        <select
+          id="custom-source-scope"
+          value={sourceScope}
+          onChange={(event) => setSourceScope(event.target.value as "private" | "shareable")}
+        >
+          <option value="private">Private — stays on this machine</option>
+          <option value="shareable">Shareable — may appear in an exported document</option>
+        </select>
+      </label>
+      <p className="hint" id="source-scope-hint">
+        {sourceScope === "private"
+          ? "Private is the default for company material. Its excerpts never leave this machine and the numbers it supports are withheld from outward documents until a reviewer clears them."
+          : "Shareable lets reviewed excerpts appear in a document you export or print. Choose it only for public or cleared material."}
+      </p>
       <label className="mini-field" htmlFor="custom-source-text">
         <span>Paste a posting, note or record</span>
         <textarea
@@ -60,13 +78,21 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
           onChange={(event) => setSourceText(event.target.value)}
         />
       </label>
+      <p className="hint" id="source-limit-hint">
+        Up to 200,000 characters are stored; if the text is longer the app says so after saving.
+      </p>
       <button
         id="start-custom"
         type="button"
         className="button"
         disabled={!word.trim()}
         onClick={() => {
-          void startCustomCase({ word, sourceTitle, text: sourceText });
+          void startCustomCase({
+            word,
+            sourceTitle,
+            text: sourceText,
+            shareScope: sourceScope,
+          });
           onClose?.();
         }}
       >

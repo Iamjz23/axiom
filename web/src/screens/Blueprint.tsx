@@ -80,6 +80,10 @@ export function BlueprintScreen() {
   const branchName = useBlueprint((state) => state.branchName);
   const saveState = useBlueprint((state) => state.saveState);
   const saveError = useBlueprint((state) => state.saveError);
+  const pendingSource = useBlueprint((state) => state.pendingSource);
+  const sourceNotice = useBlueprint((state) => state.sourceNotice);
+  const retryPendingSource = useBlueprint((state) => state.retryPendingSource);
+  const dismissSourceNotice = useBlueprint((state) => state.dismissSourceNotice);
   const sources = useBlueprint((state) => state.sources);
   const logs = useBlueprint((state) => state.logs);
   const privateLogCount = useBlueprint((state) => state.privateLogCount);
@@ -132,6 +136,8 @@ export function BlueprintScreen() {
   const [blockedFacts, setBlockedFacts] = useState<string[]>([]);
   const [docKind, setDocKind] = useState<DocumentKind>("interview");
   const [printBusy, setPrintBusy] = useState(false);
+  /** The permission-checked document the next print will render (M1.4). */
+  const [printView, setPrintView] = useState<DocumentView | null>(null);
   const [documentSelection, setDocumentSelection] = useState<{
     claims: string[];
     questions: string[];
@@ -373,14 +379,16 @@ export function BlueprintScreen() {
     const state = useBlueprint.getState();
     if (!state.blueprintId) {
       setBlockedFacts([]);
-      return;
+      return { blocked: [], ok: true };
     }
     try {
       const blockers = await api.readOutwardBlockers(state.blueprintId);
       setBlockedFacts(blockers.blocked);
+      return { blocked: blockers.blocked, ok: true };
     } catch {
       // A failure to read the graph must not open the document; withhold.
       setBlockedFacts(["dependency graph unavailable"]);
+      return { blocked: ["dependency graph unavailable"], ok: false };
     }
   };
 
@@ -392,13 +400,26 @@ export function BlueprintScreen() {
   const recheckForOutwardSend = async (): Promise<DocumentView | null> => {
     const state = useBlueprint.getState();
     if (!state.hydrated) return documentView;
+    let sources;
+    let logs;
+    let blockers: { blocked: string[]; ok: boolean };
     try {
       await state.flushSave();
-      await state.refreshSources();
-      await state.refreshLogs();
-      await refreshBlocked();
+      // One read of every input the permission decision needs. The artifact is
+      // built from THESE values, never from a render that predates the read.
+      [sources, logs, blockers] = await Promise.all([
+        state.refreshSources(),
+        state.refreshLogs(),
+        refreshBlocked(),
+      ]);
     } catch {
       window.alert("The sharing state could not be rechecked. Reopen the sources, then try again.");
+      return null;
+    }
+    if (!blockers.ok) {
+      window.alert(
+        "The dependency graph could not be read, so the document stays closed. Reopen the sources, then try again.",
+      );
       return null;
     }
     const latest = useBlueprint.getState();
@@ -412,10 +433,10 @@ export function BlueprintScreen() {
         projection,
         feeCents: pilotOffer?.feeCents ?? null,
         permissions: permissionsFor(latest.nodes, {
-          sources: latest.sources,
-          logs: latest.logs,
-          privateLogs: latest.privateLogCount,
-          blocked: blockedFacts,
+          sources,
+          logs,
+          privateLogs: logs.filter((log) => log.share_scope === "private").length,
+          blocked: blockers.blocked,
         }),
         revision: latest.rev,
         draft: latest.saveState !== "saved",
@@ -427,43 +448,36 @@ export function BlueprintScreen() {
     );
   };
 
+  /**
+   * Handbook M1.4: one prepared artifact, then print it. The permission check
+   * happens BEFORE the print call and the page is built from the values that
+   * check returned. `beforeprint` starts no async work, so a keyboard print can
+   * never race a refresh; without a prepared artifact the print stylesheet shows
+   * a neutral page instead of the workspace.
+   */
   const printWithCurrentPermissions = async () => {
-    const state = useBlueprint.getState();
-    if (state.hydrated) {
-      setPrintBusy(true);
-      try {
-        await state.flushSave();
-        await state.refreshSources();
-        await refreshBlocked();
-      } catch {
-        // A failed refresh must not print stale permissions. The document is
-        // built from whatever this client last loaded, so the honest fallback
-        // is to refuse the print rather than send a possibly-public page.
-        window.alert("The sharing state could not be rechecked. Reopen the sources, then print again.");
-        return;
-      } finally {
-        // The permission set is derived during render, so the page must be
-        // painted at least once with the refreshed sources before it is sent.
-        await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
-        setPrintBusy(false);
-      }
+    setPrintBusy(true);
+    try {
+      const view = await recheckForOutwardSend();
+      if (!view) return;
+      setPrintView(view);
+      document.body.dataset.printReady = "true";
+      // Two frames: one commits the artifact, the next guarantees it painted.
+      await new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(null))),
+      );
+      window.print();
+    } finally {
+      setPrintBusy(false);
     }
-    window.print();
   };
 
-  // A keyboard or browser print (Ctrl+P) takes the same path, so a shortcut
-  // cannot bypass the permission recheck.
   useEffect(() => {
-    const recheck = () => {
-      const state = useBlueprint.getState();
-      if (!state.hydrated) return;
-      // A page composes from sources AND observations; refreshing only the first
-      // left a withdrawn private log printing as public.
-      void state.refreshSources();
-      void state.refreshLogs();
+    const cleanup = () => {
+      delete document.body.dataset.printReady;
     };
-    window.addEventListener("beforeprint", recheck);
-    return () => window.removeEventListener("beforeprint", recheck);
+    window.addEventListener("afterprint", cleanup);
+    return () => window.removeEventListener("afterprint", cleanup);
   }, []);
 
   const runLocalBattleCard = async () => {
@@ -633,6 +647,30 @@ export function BlueprintScreen() {
             </button>
           </div>
         </header>
+
+        {sourceNotice && (
+          <div className="save-banner" role="status" id="source-notice">
+            <span>{sourceNotice}</span>
+            {pendingSource && (
+              <button
+                id="retry-source"
+                type="button"
+                className="button button--quiet"
+                onClick={() => void retryPendingSource()}
+              >
+                Retry saving the source
+              </button>
+            )}
+            <button
+              id="dismiss-source-notice"
+              type="button"
+              className="button button--quiet"
+              onClick={dismissSourceNotice}
+            >
+              Dismiss
+            </button>
+          </div>
+        )}
 
         {(saveState === "conflict" || saveState === "error") && (
           <div className="save-banner" role="alert">
@@ -1177,7 +1215,24 @@ export function BlueprintScreen() {
       {trialOpen && <FieldTrialPanel onClose={() => setTrialOpen(false)} />}
       {protocolOpen && <FieldProtocolPanel onClose={() => setProtocolOpen(false)} />}
 
-      <PrintSheet doc={documentView} />
+      {printView ? (
+        <PrintSheet doc={printView} />
+      ) : (
+        <article className="print-sheet" id="print-sheet-neutral" aria-label="Print not prepared">
+          <header>
+            <p className="print-kicker">AXIOM · print withheld</p>
+            <h1>Nothing is ready to print</h1>
+            <p className="print-meta">The workspace itself is never printed.</p>
+          </header>
+          <section>
+            <h2>What to do</h2>
+            <p>
+              Open Export and choose “Print document”. The sharing state is checked first, and only
+              that prepared copy prints.
+            </p>
+          </section>
+        </article>
+      )}
     </>
   );
 }

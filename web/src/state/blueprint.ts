@@ -169,6 +169,15 @@ type BlueprintState = {
   rev: number;
   saveState: SaveState;
   saveError: string | null;
+  /** A pasted source that failed to save after its project was created (M1.4). */
+  pendingSource: {
+    blueprintId: string;
+    title: string;
+    text: string;
+    shareScope: "private" | "shareable";
+    truncated: boolean;
+  } | null;
+  sourceNotice: string | null;
   sources: SourceSummary[];
   logs: FieldLog[];
   drills: DrillAttempt[];
@@ -183,14 +192,21 @@ type BlueprintState = {
   hydrate: () => Promise<void>;
   startSeed: (kind?: SeedKind, word?: string) => Promise<void>;
   startPack: (packId: string) => Promise<void>;
-  startCustomCase: (input: { word: string; sourceTitle: string; text: string }) => Promise<void>;
+  startCustomCase: (input: {
+    word: string;
+    sourceTitle: string;
+    text: string;
+    shareScope: "private" | "shareable";
+  }) => Promise<void>;
   createProject: (input: {
     seed: Seed;
     word: string;
     title: string;
     synthetic: string[];
-    source?: { title: string; text: string };
+    source?: { title: string; text: string; shareScope: "private" | "shareable" };
   }) => Promise<void>;
+  retryPendingSource: () => Promise<boolean>;
+  dismissSourceNotice: () => void;
   refreshProjects: () => Promise<void>;
   renameProject: (id: string, title: string) => Promise<boolean>;
   deleteProject: (id: string) => Promise<boolean>;
@@ -210,8 +226,10 @@ type BlueprintState = {
   flushSave: () => Promise<void>;
   retrySave: () => Promise<void>;
   reloadSaved: () => Promise<void>;
-  refreshSources: () => Promise<void>;
-  refreshLogs: () => Promise<void>;
+  /** Both return the snapshot they just read, so a caller can build an
+   * outward artifact from the SAME read instead of from a later render. */
+  refreshSources: () => Promise<SourceSummary[]>;
+  refreshLogs: () => Promise<FieldLog[]>;
   refreshDrills: () => Promise<void>;
   addDrill: (input: {
     node_id: string;
@@ -334,6 +352,8 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   rev: 0,
   saveState: "idle",
   saveError: null,
+  pendingSource: null,
+  sourceNotice: null,
   sources: [],
   logs: [],
   drills: [],
@@ -443,14 +463,19 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     await get().createProject({ seed, word: "", title: seed.title, synthetic: [] });
   },
 
-  startCustomCase: async ({ word, sourceTitle, text }) => {
+  startCustomCase: async ({ word, sourceTitle, text, shareScope }) => {
     const trimmed = word.trim();
     await get().createProject({
       seed: seedFor("blank"),
       word: trimmed,
       title: trimmed ? `${trimmed} — one week` : "One-word start",
       synthetic: [],
-      source: { title: sourceTitle.trim() || "My source", text: text.trim() },
+      // Company material defaults to private; the caller has to choose to share.
+      source: {
+        title: sourceTitle.trim() || "My source",
+        text: text.trim(),
+        shareScope,
+      },
     });
   },
 
@@ -530,15 +555,37 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         }
       }
       if (source) {
+        // Handbook M1.4: a pasted company record is private unless its author
+        // chooses otherwise, the limit is disclosed rather than silent, and a
+        // failed write keeps the text here so the project is recoverable.
+        const limit = 200_000;
+        const text = source.text.slice(0, limit);
+        const truncated = source.text.length > limit;
+        const shareScope = source.shareScope ?? "private";
         try {
           await api.addSource(created.blueprint.id, {
             title: source.title.slice(0, 200),
-            text: source.text.slice(0, 200_000),
+            text,
             source_type: "pasted",
-            share_scope: "shareable",
+            share_scope: shareScope,
           });
+          if (truncated) {
+            set({
+              sourceNotice:
+                "The source was longer than 200,000 characters; the stored version keeps the first 200,000 and says so here.",
+            });
+          }
         } catch {
-          // The case is still usable; the reader shows no source yet.
+          set({
+            pendingSource: {
+              blueprintId: created.blueprint.id,
+              title: source.title.slice(0, 200),
+              text,
+              shareScope,
+              truncated,
+            },
+            sourceNotice: "Project saved. Retry saving the source.",
+          });
         }
       }
       if (synthetic.length > 0 || source) await get().refreshSources();
@@ -945,14 +992,15 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
 
   refreshSources: async () => {
     const blueprintId = get().blueprintId;
-    if (!blueprintId) return;
+    if (!blueprintId) return [];
     const response = await api.listSources(blueprintId);
     set({ sources: response.items });
+    return response.items;
   },
 
   refreshLogs: async () => {
     const state = get();
-    if (!state.branchId) return;
+    if (!state.branchId) return [];
     const response = await api.listLogs(state.branchId);
     let privateLogCount = state.privateLogCount;
     if (state.blueprintId) {
@@ -964,6 +1012,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       }
     }
     set({ logs: response.items, privateLogCount });
+    return response.items;
   },
 
   refreshDrills: async () => {
@@ -981,6 +1030,35 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     await get().refreshDrills();
     return attempt;
   },
+
+  retryPendingSource: async () => {
+    const pending = get().pendingSource;
+    if (!pending) return false;
+    try {
+      await api.addSource(pending.blueprintId, {
+        title: pending.title,
+        text: pending.text,
+        source_type: "pasted",
+        share_scope: pending.shareScope,
+      });
+      await get().refreshSources();
+      set({
+        pendingSource: null,
+        sourceNotice: pending.truncated
+          ? "Source saved (truncated to 200,000 characters)."
+          : "Source saved.",
+      });
+      return true;
+    } catch {
+      set({
+        sourceNotice:
+          "The source still could not be saved. The project is safe and your text is kept here for another retry.",
+      });
+      return false;
+    }
+  },
+
+  dismissSourceNotice: () => set({ sourceNotice: null }),
 
   addSource: async (input) => {
     const blueprintId = get().blueprintId;

@@ -360,3 +360,36 @@ def test_a_later_widening_does_not_release_a_withheld_link(tmp_path):
     assert "calculation:contribution" in blocked
     reasons = store.outward_blockers(database, blueprint_id)["reasons"]["calculation:contribution"]
     assert "not a review" in reasons[0]
+
+def test_a_blocked_fact_propagates_through_an_intermediary(tmp_path):
+    """M1.4: a chain is blocked from its root, not only at the direct link."""
+    database, blueprint_id, source_id, _log_id = make_db(tmp_path)
+    store.set_source_share(database, source_id, "private")
+    store.add_claim_dependency(
+        database,
+        blueprint_id,
+        {
+            "child_kind": "field",
+            "child_id": "invoice-total",
+            "parent_kind": "source",
+            "parent_id": source_id,
+            "permission": "private",
+        },
+    )
+    store.add_claim_dependency(
+        database,
+        blueprint_id,
+        {
+            "child_kind": "calculation",
+            "child_id": "weekly-contribution",
+            "parent_kind": "field",
+            "parent_id": "invoice-total",
+            "permission": "shareable",
+        },
+    )
+    blockers = store.outward_blockers(database, blueprint_id)
+    assert "field:invoice-total" in blockers["blocked"]
+    assert "calculation:weekly-contribution" in blockers["blocked"]
+    chain = blockers["reasons"]["calculation:weekly-contribution"]
+    assert any("itself blocked" in reason for reason in chain)
+    assert any("source " + source_id in reason for reason in chain)

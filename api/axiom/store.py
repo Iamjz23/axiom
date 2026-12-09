@@ -1656,6 +1656,34 @@ def outward_blockers(db: Database, blueprint_id: str) -> dict:
             f"{row['parent_kind']} {row['parent_id']}, which is {live}"
         )
         blocked.setdefault(key, []).append(reason)
+
+    # Handbook M1.4 / PROOF-2: "Traverse parents transitively, track visited
+    # references, block missing or cyclic ancestry, and retain the reason path."
+    # The direct pass above only saw one link, so a private source behind a
+    # private-dependent intermediate still released the fact above it.
+    def key_of(kind: str, identifier: str) -> str:
+        return f"{kind}:{identifier}"
+
+    changed = True
+    rounds = 0
+    while changed and rounds <= len(rows):
+        changed = False
+        rounds += 1
+        for row in rows:
+            child = key_of(row["child_kind"], row["child_id"])
+            parent = key_of(row["parent_kind"], row["parent_id"])
+            if parent not in blocked:
+                continue
+            reason = (
+                f"{row['child_kind']} {row['child_id']} depends on "
+                f"{row['parent_kind']} {row['parent_id']}, which is itself blocked: "
+                f"{blocked[parent][0]}"
+            )
+            if child not in blocked:
+                blocked[child] = [reason]
+                changed = True
+            elif reason not in blocked[child]:
+                blocked[child].append(reason)
     return {
         "blocked": sorted(blocked),
         "reasons": {key: reasons for key, reasons in sorted(blocked.items())},

@@ -1,7 +1,13 @@
 /* The printable card is the product's second output: one page, Letter or A4. */
 
 .print-sheet { display: none; }
+#print-sheet-neutral { display: none; }
 
+/*
+ * M1.4: the workspace never prints itself. A prepared sheet prints only while
+ * `data-print-ready` is set by the one action that ran the permission check;
+ * a keyboard or browser print with no preparation gets the neutral page.
+ */
 @media print {
   @page { margin: 14mm; }
 
@@ -13,6 +19,10 @@
 
   .app-shell { display: none !important; }
   .drawer { display: none !important; }
+
+  body:not([data-print-ready="true"]) #print-sheet { display: none !important; }
+  body:not([data-print-ready="true"]) #print-sheet-neutral { display: block; }
+  body[data-print-ready="true"] #print-sheet-neutral { display: none !important; }
 
   .print-sheet {
     display: block;
