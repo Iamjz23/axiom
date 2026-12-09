@@ -46,8 +46,23 @@ export type ScenarioCard = {
   evidenceRefs: string;
 };
 
+export type OfferShape = "diagnostic" | "workflow_fix" | "recurring";
+
 /** The pilot offer is branch state, not a form field: it survives reload. */
 export type PilotOffer = {
+  /** Diagnostic engagement, paid workflow fix or recurring product (M4.3). */
+  shape?: OfferShape;
+  /** Who pays, what they would otherwise do, and what switching costs them. */
+  buyer?: string;
+  buyerAlternative?: string;
+  switchingCost?: string;
+  purchaseAuthority?: string;
+  quotedScope?: string;
+  /** The question whose answer would kill this offer. */
+  killQuestion?: string;
+  payer?: string;
+  paidOutcome?: string;
+  priceBasis?: string;
   feeCents: number | null;
   deliverable: string;
   duration: string;
@@ -210,6 +225,8 @@ export interface CardData extends Record<string, unknown> {
   gates?: Gate[];
   candidates?: Candidate[];
   pilotOffer?: PilotOffer;
+  /** The three offer shapes compared under one payer and paid outcome (M4.3). */
+  offerOptions?: PilotOffer[];
   analogy?: string;
   scenarios?: ScenarioCard[];
   provenance?: Record<string, Provenance>;

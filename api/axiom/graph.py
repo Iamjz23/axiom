@@ -81,6 +81,17 @@ class PilotOffer(StrictModel):
     """The editable pilot record lives with the branch, not the open drawer."""
 
     feeCents: int | None = Field(default=None, ge=0, le=10**12)
+    # M4.3: the buyer and the offer's terms travel with the branch.
+    shape: Literal["diagnostic", "workflow_fix", "recurring"] | None = None
+    buyer: str = Field(default="", max_length=200)
+    buyerAlternative: str = Field(default="", max_length=300)
+    switchingCost: str = Field(default="", max_length=300)
+    purchaseAuthority: str = Field(default="", max_length=200)
+    quotedScope: str = Field(default="", max_length=400)
+    killQuestion: str = Field(default="", max_length=400)
+    payer: str = Field(default="", max_length=200)
+    paidOutcome: str = Field(default="", max_length=300)
+    priceBasis: str = Field(default="", max_length=300)
     deliverable: str = Field(default="", max_length=300)
     duration: str = Field(default="", max_length=120)
     ownerInputs: str = Field(default="", max_length=300)
@@ -300,6 +311,8 @@ class EconomicsCard(CommonCard):
     candidates: list[CandidateIn] = Field(default_factory=list, max_length=20)
     exceptionRegister: list[ExceptionRowIn] = Field(default_factory=list, max_length=50)
     pilotOffer: PilotOffer | None = None
+    # M4.3: the three shapes compared under one payer and paid outcome.
+    offerOptions: list[PilotOffer] | None = Field(default=None, max_length=3)
     analogy: str | None = Field(default=None, max_length=1000)
     scenarios: list[ScenarioCard] = Field(default_factory=list, max_length=2)
 

@@ -795,3 +795,50 @@ def test_a_decision_needs_schema_two_and_its_own_ports(tmp_path: Path) -> None:
         f"/api/branches/{created['branch_id']}", json={"base_rev": 0, "graph": doubled}
     )
     assert response.status_code == 422
+
+def test_a_pilot_offer_round_trips_with_its_buyer_terms(tmp_path: Path) -> None:
+    """M4.3: the buyer, alternative, authority, scope and kill question persist."""
+    client = make_client(tmp_path)
+    created = create(client)
+    branch = client.get(f"/api/branches/{created['branch_id']}").json()
+    graph = branch["graph"]
+    economics = next(node for node in graph["nodes"] if node["data"]["family"] == "economics")
+    offer = {
+        "shape": "diagnostic",
+        "feeCents": 250_000,
+        "buyer": "Finance function",
+        "buyerAlternative": "a spreadsheet review",
+        "switchingCost": "two days of staff time",
+        "purchaseAuthority": "Finance director",
+        "quotedScope": "one release queue",
+        "killQuestion": "Would the release owner change one gate?",
+        "payer": "",
+        "paidOutcome": "",
+        "deliverable": "A dated diagnosis.",
+        "duration": "two weeks",
+        "ownerInputs": "one interview",
+        "paymentTrigger": "on delivery",
+        "successRule": "the constraint is named",
+        "stopRule": "the evidence stops",
+        "rollback": "return the fee",
+    }
+    economics["data"]["pilotOffer"] = offer
+    economics["data"]["offerOptions"] = [
+        {**offer, "shape": "diagnostic"},
+        {**offer, "shape": "workflow_fix", "feeCents": 600_000},
+        {**offer, "shape": "recurring", "feeCents": 90_000},
+    ]
+    response = client.put(
+        f"/api/branches/{created['branch_id']}",
+        json={"base_rev": branch["rev"], "graph": graph},
+    )
+    assert response.status_code in (200, 201), response.text
+    saved = client.get(f"/api/branches/{created['branch_id']}").json()["graph"]
+    saved_economics = next(node for node in saved["nodes"] if node["data"]["family"] == "economics")
+    assert saved_economics["data"]["pilotOffer"]["buyer"] == "Finance function"
+    assert saved_economics["data"]["pilotOffer"]["killQuestion"].startswith("Would the release")
+    assert [entry["shape"] for entry in saved_economics["data"]["offerOptions"]] == [
+        "diagnostic",
+        "workflow_fix",
+        "recurring",
+    ]

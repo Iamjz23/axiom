@@ -522,9 +522,15 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
           `Deliverable: ${pilot?.deliverable || "one two-hour remote replay on the owner's own redacted records"}. ` +
           `Duration: ${pilot?.duration || "one session, one week of replay"}. ` +
           `Owner inputs: ${pilot?.ownerInputs || "redacted records, decision rules and the current promise"}. ` +
+          `Buyer: ${pilot?.buyer || "not named"} (alternative: ${pilot?.buyerAlternative || "not stated"}; ` +
+          `switching cost: ${pilot?.switchingCost || "not stated"}). ` +
+          `Purchase authority: ${pilot?.purchaseAuthority || "not named"}. ` +
+          `Quoted scope: ${pilot?.quotedScope || "not stated"}. ` +
+          `Question that would kill it: ${pilot?.killQuestion || "not stated"}. ` +
           `Fee: ${withheld.has("fee") || withheld.has("money_summary") ? "withheld" : pilotFee}. ` +
           `Payment trigger: ${pilot?.paymentTrigger || "not agreed"}. ` +
-          "The fee is a proposed price for time; buyer acceptance is unknown.",
+          "The fee is a proposed price for time; buyer acceptance is unknown. " +
+          "The fee adds zero to recorded collections; only the actual cash is money received.",
       },
       {
         heading: "Baseline and candidate",

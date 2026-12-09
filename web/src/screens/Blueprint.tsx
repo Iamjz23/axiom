@@ -1245,6 +1245,11 @@ export function BlueprintScreen() {
             if (!economicsNode) return;
             updateNodeData(economicsNode.id, { pilotOffer: next });
           }}
+          offers={economicsNode?.data.offerOptions ?? []}
+          onOffers={(next) => {
+            if (!economicsNode) return;
+            updateNodeData(economicsNode.id, { offerOptions: next });
+          }}
           doc={documentView}
           onSelection={setDocumentSelection}
           onClose={() => setExportOpen(false)}

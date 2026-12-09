@@ -2,10 +2,21 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { documentMarkdown, type DocumentKind, type DocumentView } from "../domain/documents";
 import { branchCurrency } from "../domain/format";
-import type { PilotOffer } from "../domain/types";
+import { branchOfferContext, compareOffers, OFFER_SHAPES, seedOfferOptions } from "../domain/offers";
+import type { OfferShape, PilotOffer } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
 
 const EMPTY_OFFER: PilotOffer = {
+  shape: "diagnostic",
+  buyer: "",
+  buyerAlternative: "",
+  switchingCost: "",
+  purchaseAuthority: "",
+  quotedScope: "",
+  killQuestion: "",
+  payer: "",
+  paidOutcome: "",
+  priceBasis: "",
   feeCents: null,
   deliverable: "",
   duration: "",
@@ -21,6 +32,8 @@ export function ExportPanel({
   onKind,
   pilot,
   onPilot,
+  offers,
+  onOffers,
   doc,
   onSelection,
   onPrint,
@@ -31,6 +44,8 @@ export function ExportPanel({
   onKind: (kind: DocumentKind) => void;
   pilot: PilotOffer | null;
   onPilot: (next: PilotOffer) => void;
+  offers: PilotOffer[];
+  onOffers: (next: PilotOffer[]) => void;
   doc: DocumentView;
   onSelection: (selection: { claims: string[]; questions: string[] } | null) => void;
   /**
@@ -50,6 +65,10 @@ export function ExportPanel({
   const currency = branchCurrency(nodes);
   const offer = pilot ?? EMPTY_OFFER;
   const setOffer = (patch: Partial<PilotOffer>) => onPilot({ ...offer, ...patch });
+  const options = offers.length > 0 ? offers : seedOfferOptions(offer);
+  const [comparison, setComparison] = useState<ReturnType<typeof compareOffers> | null>(null);
+  const updateOption = (shape: OfferShape, patch: Partial<PilotOffer>) =>
+    onOffers(options.map((entry) => (entry.shape === shape ? { ...entry, ...patch } : entry)));
   const [suggestion, setSuggestion] = useState<{
     origin: string;
     claims: string[];
@@ -262,6 +281,196 @@ export function ExportPanel({
                 onChange={(event) => setOffer({ rollback: event.target.value })}
               />
             </label>
+            <label className="mini-field" htmlFor="pilot-shape">
+              <span>Offer shape</span>
+              <select
+                id="pilot-shape"
+                value={offer.shape ?? "diagnostic"}
+                onChange={(event) => setOffer({ shape: event.target.value as OfferShape })}
+              >
+                {OFFER_SHAPES.map((shape) => (
+                  <option key={shape.id} value={shape.id}>
+                    {shape.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="mini-field" htmlFor="pilot-buyer">
+              <span>Buyer</span>
+              <input
+                id="pilot-buyer"
+                type="text"
+                value={offer.buyer ?? ""}
+                onChange={(event) => setOffer({ buyer: event.target.value })}
+              />
+            </label>
+            <label className="mini-field" htmlFor="pilot-alternative">
+              <span>Buyer&apos;s alternative</span>
+              <input
+                id="pilot-alternative"
+                type="text"
+                value={offer.buyerAlternative ?? ""}
+                onChange={(event) => setOffer({ buyerAlternative: event.target.value })}
+              />
+            </label>
+            <div className="two-up">
+              <label className="mini-field" htmlFor="pilot-switching">
+                <span>Switching cost</span>
+                <input
+                  id="pilot-switching"
+                  type="text"
+                  value={offer.switchingCost ?? ""}
+                  onChange={(event) => setOffer({ switchingCost: event.target.value })}
+                />
+              </label>
+              <label className="mini-field" htmlFor="pilot-authority">
+                <span>Purchase authority</span>
+                <input
+                  id="pilot-authority"
+                  type="text"
+                  value={offer.purchaseAuthority ?? ""}
+                  onChange={(event) => setOffer({ purchaseAuthority: event.target.value })}
+                />
+              </label>
+            </div>
+            <label className="mini-field" htmlFor="pilot-scope">
+              <span>Quoted scope</span>
+              <input
+                id="pilot-scope"
+                type="text"
+                value={offer.quotedScope ?? ""}
+                onChange={(event) => setOffer({ quotedScope: event.target.value })}
+              />
+            </label>
+            <label className="mini-field" htmlFor="pilot-kill">
+              <span>Question that would kill the offer</span>
+              <input
+                id="pilot-kill"
+                type="text"
+                value={offer.killQuestion ?? ""}
+                onChange={(event) => setOffer({ killQuestion: event.target.value })}
+              />
+            </label>
+            <div className="two-up">
+              <label className="mini-field" htmlFor="pilot-payer">
+                <span>Payer (blank: same as the branch)</span>
+                <input
+                  id="pilot-payer"
+                  type="text"
+                  value={offer.payer ?? ""}
+                  onChange={(event) => setOffer({ payer: event.target.value })}
+                />
+              </label>
+              <label className="mini-field" htmlFor="pilot-paid-outcome">
+                <span>Paid outcome (blank: same)</span>
+                <input
+                  id="pilot-paid-outcome"
+                  type="text"
+                  value={offer.paidOutcome ?? ""}
+                  onChange={(event) => setOffer({ paidOutcome: event.target.value })}
+                />
+              </label>
+            </div>
+
+            <section id="offer-options">
+              <p className="small muted">
+                Three shapes, compared only under one payer and one paid outcome. A proposed fee adds
+                zero to recorded collections.
+              </p>
+              <table className="pool-table" aria-label="Offer shapes">
+                <thead>
+                  <tr>
+                    <th scope="col">Shape</th>
+                    <th scope="col">Fee</th>
+                    <th scope="col">Payer</th>
+                    <th scope="col">Use</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {options.map((entry) => (
+                    <tr key={entry.shape} id={`offer-${entry.shape}`}>
+                      <td>
+                        {OFFER_SHAPES.find((shape) => shape.id === entry.shape)?.label ?? entry.shape}
+                      </td>
+                      <td>
+                        <input
+                          id={`offer-fee-${entry.shape}`}
+                          type="number"
+                          min={0}
+                          step={5}
+                          value={entry.feeCents === null ? "" : entry.feeCents / 100}
+                          onChange={(event) => {
+                            const raw = event.target.value;
+                            updateOption(entry.shape as OfferShape, {
+                              feeCents: raw === "" ? null : Math.round(Number(raw) * 100),
+                            });
+                          }}
+                        />
+                      </td>
+                      <td>
+                        <input
+                          id={`offer-payer-${entry.shape}`}
+                          type="text"
+                          value={entry.payer ?? ""}
+                          placeholder="same as the branch"
+                          onChange={(event) =>
+                            updateOption(entry.shape as OfferShape, { payer: event.target.value })
+                          }
+                        />
+                      </td>
+                      <td>
+                        <button
+                          id={`use-offer-${entry.shape}`}
+                          type="button"
+                          className="button button--quiet"
+                          onClick={() => onPilot({ ...entry })}
+                        >
+                          Use
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+              <button
+                id="compare-offers"
+                type="button"
+                className="button button--quiet"
+                onClick={() =>
+                  setComparison(compareOffers(branchOfferContext(nodes), options))
+                }
+              >
+                Compare offers
+              </button>
+              {comparison && (
+                <div id="offer-comparison">
+                  <p className="small">
+                    {comparison.comparable.length} comparable shape(s),{" "}
+                    {comparison.separate.length} separate experiment(s).
+                  </p>
+                  <ul>
+                    {comparison.comparable.map((entry) => (
+                      <li key={entry.shape}>
+                        {OFFER_SHAPES.find((shape) => shape.id === entry.shape)?.label}:{" "}
+                        {entry.offer.feeCents === null
+                          ? "fee to agree"
+                          : (entry.offer.feeCents / 100).toFixed(0) + " " + currency}
+                      </li>
+                    ))}
+                    {comparison.separate.map((entry) => (
+                      <li key={entry.shape} className="error-text">
+                        {entry.shape}: {entry.reason}
+                      </li>
+                    ))}
+                  </ul>
+                  {comparison.problems.map((entry) => (
+                    <p key={entry.shape} className="error-text small">
+                      {entry.shape}: {entry.problems.join(" ")}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </section>
           </>
         )}
 
