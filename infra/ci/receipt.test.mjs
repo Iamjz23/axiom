@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { digestFiles, versionDimensions } from "./receipt.mjs";
+import { digestFiles, versionDimensions, withoutAnsi } from "./receipt.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -472,4 +472,11 @@ test("a tree without Git is a FAILED record, not a crash", () => {
   assert.equal(receipt.result, "FAILED");
   assert.equal(receipt.inputs.digest_sha256, "unavailable");
   assert.match(receipt.reasons.join(" "), /git/i);
+});
+
+test("colour codes in a passing transcript do not hide its counts", () => {
+  const coloured = "\u001b[2m      Tests \u001b[22m \u001b[1m\u001b[32m487 passed\u001b[39m\u001b[22m\u001b[90m (487)\u001b[39m";
+  assert.match(withoutAnsi(coloured), /Tests\s+(\d+) passed \(\d+\)/);
+  const bundle = "\u001b[2mdist/\u001b[22m\u001b[36massets/index-CHBcqm2G.js   \u001b[39m\u001b[1m\u001b[33m877.98 kB\u001b[39m\u001b[22m\u001b[2m │ gzip: 260.17 kB\u001b[22m";
+  assert.match(withoutAnsi(bundle), /dist\/assets\/index-[\w-]+\.js\s+([\d.]+) kB │ gzip:\s+([\d.]+) kB/);
 });

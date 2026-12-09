@@ -288,8 +288,17 @@ function failuresIn(log) {
   return failures;
 }
 
+/**
+ * Terminal colour codes split the summary lines the counts are read from
+ * ("Tests  487 passed" arrives with SGR codes between the words), so a gate that
+ * passed in a colour-capable shell published no receipt. They are removed first.
+ */
+export function withoutAnsi(text) {
+  return text.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, "");
+}
+
 function main() {
-  const log = readFileSync(logPath, "utf8");
+  const log = withoutAnsi(readFileSync(logPath, "utf8"));
   const exitCode = exitArgument === null ? null : Number(exitArgument);
   const gitProblems = [];
   const statusResult = tryGit(["status", "--porcelain"], "");
