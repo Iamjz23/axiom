@@ -1,6 +1,6 @@
 {
   "receipt_version": 2,
-  "generated_at": "2026-12-09T07:45:44.842Z",
+  "generated_at": "2026-12-09T07:54:23.590Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "reasons": [],
@@ -8,7 +8,7 @@
     "exit_code": 0,
     "log": "docs/v4/gate-latest.log"
   },
-  "elapsed_seconds": 191,
+  "elapsed_seconds": 195,
   "versions": {
     "release": "4.0.0",
     "manifests": {
@@ -23,7 +23,7 @@
   },
   "code": {
     "branch": "v3",
-    "commit": "6694e99cb7665c4a75e6ff73991cb1c4076e39c7",
+    "commit": "630b4f5e33cc45c2bf882d93cd0a63a90a37aac3",
     "dirty": false,
     "changed_files": 0,
     "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
@@ -53,7 +53,7 @@
     "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
   },
   "inputs": {
-    "digest_sha256": "99cf8fdb8b183536ad793a430b353f4cc96a6c9a08407bafbdf1fe1b370cad69",
+    "digest_sha256": "af9cb726b1c6302b482eeb4b063d696afa39ee0408a5e47344973d0434507a8b",
     "missing": [],
     "file_count": 232,
     "scope": [
@@ -101,30 +101,30 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 16.6,
-      "p95_ms": 17.8
+      "p50_ms": 16.8,
+      "p95_ms": 18
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 10.8,
-        "p95_ms": 14.9,
-        "max_ms": 18.4
+        "p50_ms": 10.6,
+        "p95_ms": 13.7,
+        "max_ms": 17.3
       },
       "first_painted_frame": {
-        "p50_ms": 13.7,
-        "p95_ms": 18.5,
-        "max_ms": 23.2,
+        "p50_ms": 13.6,
+        "p95_ms": 18.4,
+        "max_ms": 23.5,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 5.8,
-        "p95_ms": 7,
-        "max_ms": 9.4
+        "p50_ms": 5.6,
+        "p95_ms": 6.7,
+        "max_ms": 8.1
       },
-      "worst_frame_gap_ms": 28.2
+      "worst_frame_gap_ms": 25.1
     }
   },
   "omissions": [
