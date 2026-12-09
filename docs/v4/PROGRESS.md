@@ -105,8 +105,17 @@ permitted only with evidence naming the role's authority; the comparison is
 allowed to keep current practice and names a design that is not yet comparable.
 Evidence: [`2026-12-09_M4-EVIDENCE.md`](2026-12-09_M4-EVIDENCE.md).
 
+**M5.1 is delivered** (`88292c7`): a versioned stress library (bad capacity,
+coupled mix, reviewer absence, delayed approval, budget refusal, incumbent
+response, plus normal and success controls) with typed applicability, maximum
+breadth, deterministic order, affected case ids and reasons for failed, skipped
+and inapplicable rows. Two runs on the same frozen baseline are byte-identical;
+a design that ignores a stress it should feel is reported failed, and the
+inspector runs the suite on the routed board.
+Evidence: [`2026-12-09_M5-EVIDENCE.md`](2026-12-09_M5-EVIDENCE.md).
+
 Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
-diagnostics; F09 with M7; four remaining operator presets; M4.3.
+diagnostics; F09 with M7; four remaining operator presets; M5.2/M5.3.
 
 ## 7 December round — against the 6 December handbook
 
