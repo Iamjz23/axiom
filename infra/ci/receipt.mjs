@@ -136,6 +136,17 @@ function tryGit(args, fallback) {
   }
 }
 
+/** A toolchain probe records "unavailable" instead of failing the receipt. */
+function toolVersion(command, args) {
+  try {
+    return execFileSync(command, args, { cwd: root, encoding: "utf8", shell: process.platform === "win32" })
+      .trim()
+      .split(/\r?\n/)[0];
+  } catch {
+    return "unavailable";
+  }
+}
+
 function trackedInputs() {
   const listed = execFileSync("git", ["ls-files", "--cached", "--others", "--exclude-standard", "-z"], {
     cwd: root,
@@ -423,6 +434,12 @@ function main() {
     gate: { exit_code: exitCode, log: relative(root, logPath).split(sep).join("/") },
     elapsed_seconds: elapsed,
     versions,
+    // Handbook M0.1: the toolchain is recorded alongside the input digest.
+    toolchain: {
+      node: process.version,
+      pnpm: toolVersion("corepack", ["pnpm", "--version"]),
+      python: toolVersion(process.platform === "win32" ? "api/.venv/Scripts/python" : "api/.venv/bin/python", ["--version"]),
+    },
     code: {
       branch: tryGit(["rev-parse", "--abbrev-ref", "HEAD"], "unavailable").value,
       commit: tryGit(["rev-parse", "HEAD"], "unavailable").value,
@@ -486,7 +503,7 @@ function main() {
     },
     omissions: [
       "The public UCI workbook is not in this repository; fixtures/imports reproduces the 536365 basket shape and its export is checked elsewhere.",
-      "No hosted model is exercised in the gate. A live OpenCode Go smoke (deepseek-v4.1-flash, reasoning_effort=max) was measured separately on 2026-12-07 for all five actions; the ledger settles the gateway's reported list_cost when present and keeps the reservation otherwise, so no hosted spending guarantee is published.",
+      "No hosted model is exercised in the gate; the fixture adapter and the offline provider are what it measures. Earlier operator-reported live smokes are dated records in docs/v4/LIVE-PROVIDER.md, not gate evidence.",
       "M7.1 assessments (schema 21) and the M8.3 restore/rollback drill are exercised by this gate. The field studies (M7.2/M7.3) and operator/buyer evidence (M8.1/M8.2) need real participants and are not measurable by this gate.",
       "Field trials append typed observations (schema 19); an independent review and a superseding corrected version are modeled and tested. A live trial's outcome remains an operator self-report until a separate receipt exists.",
       "A live trial's recorded outcome is an operator self-report until a separate receipt and review exist (handbook PROOF-2).",

@@ -121,6 +121,11 @@ test("a complete transcript and a zero exit is CI OK", () => {
   assert.equal(receipt.tests.python, 114);
   assert.equal(receipt.tests.web_unit, 154);
   assert.equal(receipt.tests.browser_journeys, 80);
+  // Handbook M0.1: toolchain recorded beside the digest, never omitted.
+  assert.match(receipt.toolchain.node, /^v\d+\./);
+  assert.equal(typeof receipt.toolchain.pnpm, "string");
+  assert.equal(typeof receipt.toolchain.python, "string");
+  assert.ok(!receipt.omissions.some((line) => line.includes("2026-12-07")), "dated claims live in dated records");
 });
 
 test("an incomplete transcript is INCOMPLETE, not CI OK", () => {
