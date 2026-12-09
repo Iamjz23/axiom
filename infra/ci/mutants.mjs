@@ -163,7 +163,7 @@ export const CASES = [
     why: "only a digest match may carry the verified label; the caller cannot claim it",
     file: "api/axiom/replay.py",
     find: '    status = "verified" if submitted_digest == replay_digest else "mismatch"',
-    replace: '    status = "verified"',
+    replace: '    status = "verified" if True else "mismatch"',
     test: "PY api/tests/test_decision_runs.py",
   },
   {
