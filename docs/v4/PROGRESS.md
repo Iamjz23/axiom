@@ -136,8 +136,15 @@ name, while a rehearsal may leave them open and reports the gap. The Field trial
 drawer carries the fields and the live-trial journey declares one end to end.
 Evidence: [`2026-12-09_M6-EVIDENCE.md`](2026-12-09_M6-EVIDENCE.md).
 
+**M6.2 is delivered** (`1e55e55`): observations carry a typed status, measurements
+with denominators, provenance with source digests, a recorder, an independent
+reviewer and date, a supersedes link and a version; corrections append and never
+erase, a newer source version marks the figure stale, and the recorder cannot
+verify their own figure. Evidence:
+[`2026-12-09_M6-EVIDENCE.md`](2026-12-09_M6-EVIDENCE.md).
+
 Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
-diagnostics; F09 with M7; four remaining operator presets; M6.2/M6.3.
+diagnostics; F09 with M7; four remaining operator presets; M6.3.
 
 ## 7 December round — against the 6 December handbook
 
