@@ -348,6 +348,46 @@ CREATE TABLE trials (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 
+-- M6.3: a reviewed, redacted abstraction of an outcome that another company can
+-- find and apply locally. No price, buyer name, worker identity or savings claim.
+CREATE TABLE outcome_patterns (
+  id TEXT PRIMARY KEY,
+  blueprint_id TEXT NOT NULL REFERENCES blueprints(id) ON DELETE CASCADE,
+  trial_id TEXT REFERENCES trials(id) ON DELETE SET NULL,
+  title TEXT NOT NULL,
+  mechanism TEXT NOT NULL,
+  sector TEXT NOT NULL,
+  cohort TEXT NOT NULL,
+  unit TEXT NOT NULL,
+  scale TEXT NOT NULL,
+  -- "constraint" is a reserved word in SQLite, so the column carries the label.
+  constraint_label TEXT NOT NULL,
+  proof_level TEXT NOT NULL
+    CHECK (proof_level IN ('reviewed', 'observed', 'assumed', 'inferred')),
+  outcome TEXT NOT NULL CHECK (outcome IN ('failed', 'inconclusive', 'favorable')),
+  pattern TEXT NOT NULL,
+  applicability_questions_json TEXT NOT NULL
+    CHECK (json_valid(applicability_questions_json)),
+  transferable INTEGER NOT NULL DEFAULT 0 CHECK (transferable IN (0, 1)),
+  limitations TEXT NOT NULL,
+  review_status TEXT NOT NULL DEFAULT 'draft' CHECK (review_status IN ('draft', 'reviewed')),
+  reviewer TEXT,
+  reviewed_at TEXT,
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
+CREATE INDEX outcome_patterns_by_index ON outcome_patterns(mechanism, sector, unit);
+
+CREATE TABLE outcome_hypotheses (
+  id TEXT PRIMARY KEY,
+  blueprint_id TEXT NOT NULL REFERENCES blueprints(id) ON DELETE CASCADE,
+  pattern_id TEXT NOT NULL REFERENCES outcome_patterns(id) ON DELETE RESTRICT,
+  title TEXT NOT NULL,
+  question TEXT NOT NULL,
+  status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'parked', 'tested')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+) STRICT;
+
 -- Claim dependencies (handbook section 4 and 5): the reviewed parent behind a
 -- dependent field, calculation, document or selection. A private or unknown
 -- parent blocks outward release of the child; an unknown parent is recorded as
@@ -376,5 +416,5 @@ CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, par
 CREATE UNIQUE INDEX claim_dependencies_unique
   ON claim_dependencies(blueprint_id, child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 19;
+PRAGMA user_version = 20;
 COMMIT;

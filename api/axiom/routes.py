@@ -8,7 +8,15 @@ from typing import Any, Literal
 from fastapi import APIRouter, Request
 from pydantic import Field
 
-from . import ENGINE_VERSION, RELEASE_VERSION, __version__, decisions, store, trials
+from . import (
+    ENGINE_VERSION,
+    RELEASE_VERSION,
+    __version__,
+    decisions,
+    outcomes,
+    store,
+    trials,
+)
 from .db import SCHEMA_VERSION
 from .errors import ApiProblem
 from .graph import GraphIn
@@ -530,6 +538,29 @@ class TrialPatch(StrictModel):
     supersedes: str | None = Field(default=None, max_length=64)
 
 
+class OutcomePatternIn(StrictModel):
+    """M6.3: a reviewed abstraction that can travel; no amounts or names."""
+
+    trial_id: str | None = Field(default=None, max_length=64)
+    title: str = Field(min_length=1, max_length=200)
+    mechanism: str = Field(min_length=1, max_length=120)
+    sector: str = Field(min_length=1, max_length=120)
+    cohort: str = Field(min_length=1, max_length=300)
+    unit: str = Field(min_length=1, max_length=80)
+    scale: str = Field(min_length=1, max_length=120)
+    constraint: str = Field(min_length=1, max_length=200)
+    proof_level: Literal["reviewed", "observed", "assumed", "inferred"] = "observed"
+    outcome: Literal["failed", "inconclusive", "favorable"]
+    pattern: str = Field(min_length=1, max_length=2000)
+    applicability_questions: list[str] = Field(default_factory=list, max_length=8)
+    transferable: bool = False
+    limitations: str = Field(default="", max_length=1000)
+
+
+class OutcomeReviewIn(StrictModel):
+    reviewer: str = Field(min_length=1, max_length=120)
+
+
 class TrialReviewIn(StrictModel):
     reviewer: str = Field(min_length=1, max_length=120)
     decision: Literal["verified", "disputed"]
@@ -563,6 +594,46 @@ def review_trial_observation(
     return store.review_observation(
         _db(request), trial_id, observation_id, payload.model_dump()
     )
+
+
+@router.post("/blueprints/{blueprint_id}/outcomes", status_code=201)
+def create_outcome_pattern(
+    blueprint_id: str, payload: OutcomePatternIn, request: Request
+) -> dict:
+    return outcomes.create_pattern(_db(request), blueprint_id, payload.model_dump())
+
+
+@router.get("/blueprints/{blueprint_id}/outcomes")
+def list_outcome_patterns(blueprint_id: str, request: Request) -> dict:
+    filters = {
+        key: request.query_params.get(key)
+        for key in ("mechanism", "sector", "unit", "constraint", "proof_level", "outcome")
+    }
+    return outcomes.list_patterns(_db(request), blueprint_id, filters)
+
+
+@router.post("/outcomes/{pattern_id}/review", status_code=201)
+def review_outcome_pattern(
+    pattern_id: str, payload: OutcomeReviewIn, request: Request
+) -> dict:
+    return outcomes.review_pattern(_db(request), pattern_id, payload.reviewer)
+
+
+@router.get("/outcomes/{pattern_id}/transfer")
+def transfer_outcome_pattern(pattern_id: str, request: Request) -> dict:
+    return outcomes.transfer_view(_db(request), pattern_id)
+
+
+@router.post("/blueprints/{blueprint_id}/outcomes/{pattern_id}/hypotheses", status_code=201)
+def create_outcome_hypothesis(
+    blueprint_id: str, pattern_id: str, request: Request
+) -> dict:
+    return outcomes.create_hypothesis(_db(request), blueprint_id, pattern_id)
+
+
+@router.get("/blueprints/{blueprint_id}/hypotheses")
+def list_outcome_hypotheses(blueprint_id: str, request: Request) -> dict:
+    return outcomes.list_hypotheses(_db(request), blueprint_id)
 
 
 @router.get("/branches/{branch_id}/logs")

@@ -23,6 +23,9 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const [trials, setTrials] = useState<Trial[]>([]);
   const [runs, setRuns] = useState<RunOption[]>([]);
+  const [patterns, setPatterns] = useState<
+    Awaited<ReturnType<typeof api.listOutcomePatterns>>["items"]
+  >([]);
   const [runId, setRunId] = useState("");
   const [basis, setBasis] = useState<Trial["basis"]>("operator_replay");
   const [owner, setOwner] = useState("");
@@ -77,12 +80,14 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
 
   const refresh = async () => {
     if (!blueprintId) return;
-    const [trialRows, runRows] = await Promise.all([
+    const [trialRows, runRows, patternRows] = await Promise.all([
       api.listTrials(blueprintId),
       api.listDecisionRuns(blueprintId),
+      api.listOutcomePatterns(blueprintId),
     ]);
     setTrials(trialRows.items);
     setRuns(runRows.items);
+    setPatterns(patternRows.items);
   };
 
   useEffect(() => {
@@ -527,6 +532,32 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
           <p id="trial-error" role="alert" className="error-text">
             {error}
           </p>
+        )}
+        {patterns.length > 0 && (
+          <section id="outcome-patterns">
+            <h3>Reviewed outcome patterns</h3>
+            <p className="small muted">
+              A different company sees the pattern and its local questions, never an amount, a name
+              or a claim of achieved savings.
+            </p>
+            <ul className="log-list">
+              {patterns.map((pattern) => (
+                <li key={pattern.id} data-pattern={pattern.id}>
+                  <span>{pattern.title}</span>{" "}
+                  <span className="badge" data-outcome={pattern.outcome}>
+                    {pattern.outcome}
+                  </span>{" "}
+                  <span className="small muted">
+                    {pattern.mechanism} · {pattern.constraint} · {pattern.review_status}
+                    {pattern.transferable ? " · transferable" : " · not transferable"}
+                  </span>
+                  {!pattern.transferable && (
+                    <p className="small muted">Why not: {pattern.limitations}</p>
+                  )}
+                </li>
+              ))}
+            </ul>
+          </section>
         )}
         <p className="hint">
           An agreement, an invoice and actual cash are recorded elsewhere: a completed payment is a

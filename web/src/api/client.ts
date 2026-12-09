@@ -621,6 +621,29 @@ export const api = {
   listTrials: (blueprintId: string) =>
     request<{ items: Trial[] }>(`/api/blueprints/${blueprintId}/trials`),
 
+  listOutcomePatterns: (blueprintId: string) =>
+    request<{
+      items: Array<{
+        id: string;
+        title: string;
+        mechanism: string;
+        sector: string;
+        constraint: string;
+        unit: string;
+        proof_level: string;
+        outcome: "failed" | "inconclusive" | "favorable";
+        transferable: boolean;
+        limitations: string;
+        review_status: "draft" | "reviewed";
+      }>;
+      counts: {
+        failed: number;
+        inconclusive: number;
+        favorable: number;
+        transferable: number;
+      };
+    }>(`/api/blueprints/${blueprintId}/outcomes`),
+
   updateTrial: (
     trialId: string,
     input: {
