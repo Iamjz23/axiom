@@ -80,6 +80,9 @@ run "pack fixture check" node --test infra/ci/packs.test.mjs
 run "pack fixtures" node infra/ci/packs.mjs --check
 run "mutation harness self-test" node --test infra/ci/mutants.test.mjs
 run "engine (Node, reference kit)" node --test web/tests/engine/simulate.test.mjs web/tests/engine/quote-desk.test.mjs web/tests/engine/routed.test.mjs
+# The Python replay tests execute web/replay-dist; build it from this tree first,
+# or they verify against whatever an earlier run left behind.
+run "replay artifact" $PNPM --filter web build:replay
 run "python (storage, grounding, routes)" $PYTHON -m pytest api/tests
 run "restore drill (v3 -> current, backup -> restore)" $PYTHON scripts/restore_drill.py
 run "web typecheck" $PNPM --filter web typecheck
