@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-09T07:50:46.509Z",
-  "commit": "188a128c965742cbc76ebc01e2225cd7ad55ee6f",
-  "caught": 27,
-  "real": 27,
+  "generated_at": "2026-12-09T11:45:44.299Z",
+  "commit": "692aea0213a565135c1e859d0532c884a7d9e8d4",
+  "caught": 67,
+  "real": 67,
   "controls": [
     {
       "id": "CONTROL-no-op",
@@ -40,15 +40,15 @@
       "id": "R48-digest-canonical",
       "why": "the digest must not fold raw bytes (that made it machine-dependent)",
       "status": "caught",
-      "detail": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.1849ms)",
+      "detail": "✖ the shipped digest is the same for a CRLF tree and an LF tree (8.4583ms)",
       "clean": "26 passed",
       "restored": "26 passed"
     },
     {
       "id": "R49-live-trial-controls",
-      "why": "shrinking the constant must fail the test that names the five controls",
+      "why": "shrinking the constant must fail the test that names the controls",
       "status": "caught",
-      "detail": "E           AssertionError: assert ['exception_h...k', 'stopper'] == ['approver', ...k', 'stopper']",
+      "detail": "E           AssertionError: assert ['approver', ...removed', ...] == ['approver', ..._review', ...]",
       "clean": "6 passed",
       "restored": "6 passed"
     },
@@ -56,7 +56,7 @@
       "id": "R49-route-import",
       "why": "a route that bypasses the named module must fail",
       "status": "caught",
-      "detail": "api\\tests\\test_named_modules.py:177: AssertionError",
+      "detail": "api\\tests\\test_named_modules.py:197: AssertionError",
       "clean": "6 passed",
       "restored": "6 passed"
     },
@@ -72,7 +72,7 @@
       "id": "R46-fingerprint-inputs",
       "why": "the fingerprint must cover the contract, evidence and case set",
       "status": "caught",
-      "detail": "E       AssertionError: assert '007513de3c91237e30567cee44761da16a5e7081b7d31519e78c48e6478426c1' != '007513de3c91237e30567cee44761da16a5e7081b7d31519e78c48e6478426c1'",
+      "detail": "E       AssertionError: assert 'a1e56486d737a6f9ca505f703f64488a05279cb9ef6a6084aab679fe0c6af0ce' != 'a1e56486d737a6f9ca505f703f64488a05279cb9ef6a6084aab679fe0c6af0ce'",
       "clean": "20 passed",
       "restored": "20 passed"
     },
@@ -173,6 +173,326 @@
       "restored": "12 passed"
     },
     {
+      "id": "M7.1-case-attribution",
+      "why": "an assessment belongs to its own case; the lookup cannot merge cases",
+      "status": "caught",
+      "detail": "E       AssertionError: assert ['asm_29da9e8...baaf8ae6bcdb'] == ['asm_29da9e81ea13']",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "M7.1-assessor",
+      "why": "an assessor decision needs a named assessor and never replaces the answer",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_assessments.py::test_an_assessor_decision_never_rewrites_the_learner_record",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "M6.3-redaction",
+      "why": "an amount or a recorded name cannot enter a transferable pattern",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 'CAD' in 'Remove the amount: the pattern travels without prices or currency.'",
+      "clean": "7 passed",
+      "restored": "7 passed"
+    },
+    {
+      "id": "M6.3-reviewed-only",
+      "why": "only a reviewed abstraction can seed a hypothesis in another notebook",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_outcomes.py::test_only_a_reviewed_pattern_can_seed_a_hypothesis",
+      "clean": "7 passed",
+      "restored": "7 passed"
+    },
+    {
+      "id": "M6.2-status-bypass",
+      "why": "a verified or disputed observation is born only through the review endpoint",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_trials.py::test_a_verified_observation_cannot_be_born_through_the_amend_path",
+      "clean": "12 passed",
+      "restored": "12 passed"
+    },
+    {
+      "id": "M6.2-independence",
+      "why": "the reviewer must not be the person who recorded the observation",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_trials.py::test_an_independent_review_is_dated_and_linked",
+      "clean": "12 passed",
+      "restored": "12 passed"
+    },
+    {
+      "id": "M6.2-supersedes",
+      "why": "a correction links to the entry it replaced rather than overwriting it",
+      "status": "caught",
+      "detail": "E       AssertionError: assert None == 'obs_202aa28062d3'",
+      "clean": "12 passed",
+      "restored": "12 passed"
+    },
+    {
+      "id": "M6.2-stale",
+      "why": "a newer version of the same evidence marks the observation stale",
+      "status": "caught",
+      "detail": "api\\tests\\test_trials.py:381: AssertionError",
+      "clean": "12 passed",
+      "restored": "12 passed"
+    },
+    {
+      "id": "M6.1-live-gate",
+      "why": "a live trial cannot start without its preregistered controls",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_trials.py::test_a_live_trial_must_agree_its_controls_before_it_starts",
+      "clean": "12 passed",
+      "restored": "12 passed"
+    },
+    {
+      "id": "M6.1-name-missing",
+      "why": "the refusal names the specific missing preregistration field",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 'stopper' in 'A live trial must name its controls before it starts.'",
+      "clean": "12 passed",
+      "restored": "12 passed"
+    },
+    {
+      "id": "M5.3-guard",
+      "why": "a table missing one of the five actions cannot authorize a change",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_paired.py::test_a_table_missing_an_action_cannot_authorize_a_change",
+      "clean": "3 passed",
+      "restored": "3 passed"
+    },
+    {
+      "id": "M5.3-attempts",
+      "why": "attempted citations are counted before binding, separately from delivered ones",
+      "status": "caught",
+      "detail": "api\\tests\\test_paired.py:232: AssertionError",
+      "clean": "3 passed",
+      "restored": "3 passed"
+    },
+    {
+      "id": "M5.2-budget",
+      "why": "the loop terminates on its declared replay budget instead of overspending",
+      "status": "caught",
+      "detail": "Tests  1 failed | 10 passed (11)",
+      "clean": "11 passed",
+      "restored": "11 passed"
+    },
+    {
+      "id": "M5.2-evidence",
+      "why": "unknown decisive evidence pauses the loop before any replay",
+      "status": "caught",
+      "detail": "Tests  1 failed | 10 passed (11)",
+      "clean": "11 passed",
+      "restored": "11 passed"
+    },
+    {
+      "id": "M5.2-domination",
+      "why": "a candidate dominated by an accepted one is eliminated, not accepted",
+      "status": "caught",
+      "detail": "Tests  2 failed | 9 passed (11)",
+      "clean": "11 passed",
+      "restored": "11 passed"
+    },
+    {
+      "id": "M5.1-order",
+      "why": "the suite runs its patches in a deterministic, documented order",
+      "status": "caught",
+      "detail": "Tests  1 failed | 5 passed (6)",
+      "clean": "6 passed",
+      "restored": "6 passed"
+    },
+    {
+      "id": "M5.1-breadth",
+      "why": "a patch over the run's maximum breadth is skipped with its reason, not run",
+      "status": "caught",
+      "detail": "Tests  1 failed | 5 passed (6)",
+      "clean": "6 passed",
+      "restored": "6 passed"
+    },
+    {
+      "id": "M5.1-applicability",
+      "why": "a patch that does not apply is counted as inapplicable with its reason",
+      "status": "caught",
+      "detail": "Tests  1 failed | 5 passed (6)",
+      "clean": "6 passed",
+      "restored": "6 passed"
+    },
+    {
+      "id": "M4.3-compatibility",
+      "why": "a different payer or paid outcome is a separate buyer experiment, not a comparable row",
+      "status": "caught",
+      "detail": "Tests  1 failed | 3 passed (4)",
+      "clean": "4 passed",
+      "restored": "4 passed"
+    },
+    {
+      "id": "M4.3-required-fields",
+      "why": "an offer must name its buyer, alternative, switching cost, authority, scope and kill question",
+      "status": "caught",
+      "detail": "Tests  1 failed | 3 passed (4)",
+      "clean": "4 passed",
+      "restored": "4 passed"
+    },
+    {
+      "id": "M4.2-authority",
+      "why": "an ownership change is permitted only when the evidence grants the role authority",
+      "status": "caught",
+      "detail": "Tests  1 failed | 4 passed (5)",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "M4.2-retention",
+      "why": "the comparison may keep current practice instead of crowning the newer design",
+      "status": "caught",
+      "detail": "Tests  2 failed | 3 passed (5)",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "M4.1-local-ratios",
+      "why": "a preset's target is derived from the local step, never from another project's minutes",
+      "status": "caught",
+      "detail": "Tests  1 failed | 4 passed (5)",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "M4.1-reuse-preview",
+      "why": "an applied graph reports its named preview instead of a second proposal",
+      "status": "caught",
+      "detail": "Tests  1 failed | 4 passed (5)",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "M4.1-applicability",
+      "why": "a mechanism that cannot move work between pools is refused by rule",
+      "status": "caught",
+      "detail": "Tests  1 failed | 4 passed (5)",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "M3.4-memo-engine",
+      "why": "a routed memo names routed-week/1, never the serial engine",
+      "status": "caught",
+      "detail": "Tests  1 failed (1)",
+      "clean": "1 passed",
+      "restored": "1 passed"
+    },
+    {
+      "id": "M3.4-reversal-threshold",
+      "why": "the reversal names the true exception share where the routed week stops winning",
+      "status": "caught",
+      "detail": "Tests  1 failed | 4 passed (5)",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "M3.4-stopper",
+      "why": "a held case must name the gate that stopped it",
+      "status": "caught",
+      "detail": "Tests  1 failed | 4 passed (5)",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "M3.4-served-verb",
+      "why": "a routed memo says released, never served",
+      "status": "caught",
+      "detail": "Tests  1 failed (1)",
+      "clean": "1 passed",
+      "restored": "1 passed"
+    },
+    {
+      "id": "M3.3-arm-assignment",
+      "why": "the two split wires must belong to different arms",
+      "status": "caught",
+      "detail": "Tests  1 failed | 9 passed (10)",
+      "clean": "10 passed",
+      "restored": "10 passed"
+    },
+    {
+      "id": "M3.3-hold-gate",
+      "why": "a hold that names a gate no card records must be refused, not invented",
+      "status": "caught",
+      "detail": "Tests  1 failed | 4 passed (5)",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "M3.2-hold-placement",
+      "why": "a hold must stop the exception arm before any review is charged",
+      "status": "caught",
+      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.7139ms)",
+      "clean": "10 passed",
+      "restored": "10 passed"
+    },
+    {
+      "id": "M3.2-capacity",
+      "why": "a step must not consume more pool time than the pool has",
+      "status": "caught",
+      "detail": "✖ the requested-load overlay shows demand even when capacity defers work (0.774ms)",
+      "clean": "10 passed",
+      "restored": "10 passed"
+    },
+    {
+      "id": "M2.3-sequence-known-only",
+      "why": "an edge may only come from a case whose ordering is known",
+      "status": "caught",
+      "detail": "api\\tests\\test_source_context.py:79: AssertionError",
+      "clean": "4 passed",
+      "restored": "4 passed"
+    },
+    {
+      "id": "M2.3-event-object-link",
+      "why": "an imported event must link its case and parent objects",
+      "status": "caught",
+      "detail": "E       AssertionError: assert ('case', 'A1') in {('parent', 'ORD-1')}",
+      "clean": "4 passed",
+      "restored": "4 passed"
+    },
+    {
+      "id": "M2.2-stage-retry-link",
+      "why": "a committed stage must answer a retry from its receipt link, not its deleted bytes",
+      "status": "caught",
+      "detail": "FAILED api\\tests\\test_staged_durability.py::test_a_retry_after_the_bytes_are_gone_returns_the_receipt",
+      "clean": "6 passed",
+      "restored": "6 passed"
+    },
+    {
+      "id": "M2.2-stage-cleanup",
+      "why": "temporary bytes left by a crash must be deleted on the next start",
+      "status": "caught",
+      "detail": "E       AssertionError: assert not True",
+      "clean": "6 passed",
+      "restored": "6 passed"
+    },
+    {
+      "id": "M2.2-header-coverage",
+      "why": "whole-file clearance requires every header column, not only the mapped ones",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 'shareable' == 'private'",
+      "clean": "17 passed",
+      "restored": "17 passed"
+    },
+    {
+      "id": "M2.1-fractional-quantity",
+      "why": "a fractional whole-unit quantity must be quarantined, never truncated",
+      "status": "caught",
+      "detail": "api\\tests\\test_import_dispositions.py:55: AssertionError",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "M2.1-event-purpose",
+      "why": "an event from a quarantined row must carry trace_only and exclude its amount",
+      "status": "caught",
+      "detail": "E       AssertionError: assert 'trace' == 'trace_only'",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
       "id": "M1.5-condition-key",
       "why": "the scorer must read the packet's real camelCase field, not a stale key",
       "status": "caught",
@@ -248,7 +568,7 @@
       "id": "R43-stamp-canonical",
       "why": "the fixture check must not depend on line endings",
       "status": "caught",
-      "detail": "✖ a manifest written with CRLF still matches its stamp (61.5391ms)",
+      "detail": "✖ a manifest written with CRLF still matches its stamp (57.5179ms)",
       "clean": "7 passed",
       "restored": "7 passed"
     }
