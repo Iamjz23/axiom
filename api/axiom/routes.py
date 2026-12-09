@@ -474,6 +474,13 @@ class TrialIn(StrictModel):
     period: str | None = Field(default=None, max_length=120)
     exception_handling: str | None = Field(default=None, max_length=1000)
     rollback: str | None = Field(default=None, max_length=1000)
+    # M6.1: preregistration, required before a live trial starts.
+    threshold: str | None = Field(default=None, max_length=300)
+    baseline: str | None = Field(default=None, max_length=500)
+    comparison_method: str | None = Field(default=None, max_length=500)
+    schedule: str | None = Field(default=None, max_length=300)
+    data_custodian: str | None = Field(default=None, max_length=120)
+    shifted_burden: str | None = Field(default=None, max_length=500)
 
 
 class ClaimDependencyIn(StrictModel):

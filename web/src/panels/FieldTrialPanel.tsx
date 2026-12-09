@@ -34,9 +34,32 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
   const [period, setPeriod] = useState("");
   const [exceptionHandling, setExceptionHandling] = useState("");
   const [rollback, setRollback] = useState("");
+  // M6.1: a live trial freezes what it compares before it starts.
+  const [threshold, setThreshold] = useState("");
+  const [baseline, setBaseline] = useState("");
+  const [comparisonMethod, setComparisonMethod] = useState("");
+  const [schedule, setSchedule] = useState("");
+  const [dataCustodian, setDataCustodian] = useState("");
+  const [shiftedBurden, setShiftedBurden] = useState("");
   const liveControlsMissing =
     basis === "live_trial" &&
-    [approver, stopper, period, exceptionHandling, rollback].some((value) => !value.trim());
+    (
+      [
+        runId,
+        nextReview,
+        threshold,
+        baseline,
+        comparisonMethod,
+        schedule,
+        dataCustodian,
+        shiftedBurden,
+        approver,
+        stopper,
+        period,
+        exceptionHandling,
+        rollback,
+      ] as string[]
+    ).some((value) => !value.trim());
   const [observation, setObservation] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -84,6 +107,12 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
         period: period.trim() || null,
         exception_handling: exceptionHandling.trim() || null,
         rollback: rollback.trim() || null,
+        threshold: threshold.trim() || null,
+        baseline: baseline.trim() || null,
+        comparison_method: comparisonMethod.trim() || null,
+        schedule: schedule.trim() || null,
+        data_custodian: dataCustodian.trim() || null,
+        shifted_burden: shiftedBurden.trim() || null,
       });
       setPrediction("");
       setRival("");
@@ -228,11 +257,37 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
             <span>Rollback</span>
             <input id="trial-rollback" type="text" value={rollback} onChange={(event) => setRollback(event.target.value)} />
           </label>
+          <label htmlFor="trial-threshold">
+            <span>Threshold</span>
+            <input id="trial-threshold" type="text" value={threshold} onChange={(event) => setThreshold(event.target.value)} />
+          </label>
+          <label htmlFor="trial-baseline">
+            <span>Baseline</span>
+            <input id="trial-baseline" type="text" value={baseline} onChange={(event) => setBaseline(event.target.value)} />
+          </label>
+          <label htmlFor="trial-method">
+            <span>Comparison method</span>
+            <input id="trial-method" type="text" value={comparisonMethod} onChange={(event) => setComparisonMethod(event.target.value)} />
+          </label>
+          <label htmlFor="trial-schedule">
+            <span>Intended schedule</span>
+            <input id="trial-schedule" type="text" value={schedule} onChange={(event) => setSchedule(event.target.value)} />
+          </label>
+          <label htmlFor="trial-custodian">
+            <span>Data custodian</span>
+            <input id="trial-custodian" type="text" value={dataCustodian} onChange={(event) => setDataCustodian(event.target.value)} />
+          </label>
+          <label htmlFor="trial-shifted">
+            <span>How shifted burden is measured</span>
+            <input id="trial-shifted" type="text" value={shiftedBurden} onChange={(event) => setShiftedBurden(event.target.value)} />
+          </label>
         </fieldset>
         {liveControlsMissing && (
           <p className="banner" role="status" id="trial-controls-gap">
-            A live trial must name who can approve it, who can stop it, the period, exception
-            handling and rollback. A synthetic example or a replay may leave them open.
+            A live trial must freeze the compared run (and its threshold, baseline and comparison
+            method), the schedule, the data custodian, the review date, the shifted-burden
+            measurement, and who can approve, stop, handle exceptions and roll back. A synthetic
+            example or a replay may leave them open.
           </p>
         )}
         <button
@@ -272,8 +327,15 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
         <p className="small" id={`trial-controls-${trial.id}`}>
           {trial.controls_complete
             ? `Controls: approved by ${trial.approver}, stopped by ${trial.stopper}, ${trial.period}; rollback: ${trial.rollback}.`
-            : "Controls not agreed: a live trial needs an approver, a stopper, a period, exception handling and a rollback."}
+            : "Controls not agreed: a live trial needs an approver, a stopper, a period, exception handling, a rollback, the frozen run, threshold, baseline, comparison method, schedule, data custodian, review date and shifted-burden measurement."}
         </p>
+        {trial.preregistered && (
+          <p className="small" id={`trial-prereg-${trial.id}`}>
+            Preregistered: threshold {trial.threshold}; baseline {trial.baseline}; method{" "}
+            {trial.comparison_method}; schedule {trial.schedule}; custodian{" "}
+            {trial.data_custodian}; shifted burden {trial.shifted_burden}.
+          </p>
+        )}
               <p className="small" id={`trial-observed-${trial.id}`}>
                 Observed: {trial.observed ?? "not yet observed"}
               </p>

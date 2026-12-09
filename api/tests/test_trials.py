@@ -111,8 +111,11 @@ def test_a_live_trial_must_agree_its_controls_before_it_starts(tmp_path):
     assert raised.value.code == "trial_controls_missing"
     assert "stopper" in raised.value.message
     assert "rollback" in raised.value.message
+    assert "threshold" in raised.value.message
+    assert "data_custodian" in raised.value.message
 
-    # Naming all five controls is enough, and they come back on the record.
+    # Naming every control and the preregistration is enough, and they come back
+    # on the record.
     complete = {
         **live,
         "approver": "AP lead",
@@ -120,16 +123,61 @@ def test_a_live_trial_must_agree_its_controls_before_it_starts(tmp_path):
         "period": "two weeks from 2026-12-08",
         "exception_handling": "Escalate an unresolved match to the controller the same day.",
         "rollback": "Stop the trial and restore the previous matching rule.",
+        "threshold": "at least 12 of 20 released without a second signature",
+        "baseline": "the frozen run at 15 released of 20",
+        "comparison_method": "released exceptions per reviewer minute, same cohort",
+        "schedule": "two weeks, Monday to Friday, same arrival pattern",
+        "data_custodian": "AP systems owner",
+        "shifted_burden": "minutes the clerk spends checking prefilled evidence",
+        "next_review": "2026-12-22",
     }
     trial = store.create_trial(database, blueprint_id, complete)
     assert trial["controls_complete"] is True
+    assert trial["preregistered"] is True
     assert trial["stopper"] == "Finance controller"
     assert trial["rollback"].startswith("Stop the trial")
+    assert trial["threshold"].startswith("at least 12")
+    assert trial["shifted_burden"].startswith("minutes the clerk")
 
     # A synthetic example is allowed to leave them open, and says so.
     synthetic = store.create_trial(database, blueprint_id, {**base, "id": "trial_synthetic"})
     assert synthetic["controls_complete"] is False
     assert synthetic["approver"] is None
+
+
+def test_each_preregistration_field_is_named_when_missing(tmp_path):
+    """M6.1: a live trial freezes what it compares and what would stop it. The
+    refusal names the specific field, one at a time."""
+    database, blueprint_id, branch_id, run_id = make_db(tmp_path)
+    fields = {
+        "decision_run_id": run_id,
+        "threshold": "at least 12 of 20",
+        "baseline": "the frozen run",
+        "comparison_method": "released per reviewer minute",
+        "schedule": "two weeks",
+        "data_custodian": "AP systems owner",
+        "shifted_burden": "clerk checking minutes",
+        "next_review": "2026-12-22",
+        "approver": "AP lead",
+        "stopper": "Finance controller",
+        "period": "two weeks",
+        "exception_handling": "escalate same day",
+        "rollback": "restore the previous rule",
+    }
+    base_payload = {
+        key: value for key, value in payload(run_id).items() if key not in fields
+    }
+    for missing, value in fields.items():
+        live = {
+            **base_payload,
+            "id": f"trial_no_{missing}",
+            "basis": "live_trial",
+            **{key: entry for key, entry in fields.items() if key != missing},
+        }
+        with pytest.raises(ApiProblem) as raised:
+            store.create_trial(database, blueprint_id, live)
+        assert raised.value.code == "trial_controls_missing"
+        assert missing in raised.value.message, missing
 
 
 def test_a_v1_notebook_gains_the_trial_controls_without_losing_a_trial(tmp_path):

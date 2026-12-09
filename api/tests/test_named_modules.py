@@ -94,23 +94,44 @@ def test_live_trial_controls_match_what_the_store_enforces():
             "rival": "The supplier reply arrives after the cutoff.",
             "measures": ["correctly released exceptions per week"],
             "stop_if": "Any unapproved release",
+            "threshold": "at least 12 of 20 released",
+            "baseline": "the frozen run at 15 released",
+            "comparison_method": "released per reviewer minute",
+            "schedule": "two weeks, same arrival pattern",
+            "data_custodian": "AP systems owner",
+            "shifted_burden": "clerk minutes checking evidence",
+            "next_review": "2026-12-22",
             "approver": "AP lead",
             "stopper": "Finance controller",
             "period": "two weeks",
             "exception_handling": "Escalate an unresolved match the same day.",
             "rollback": "Restore the previous matching rule.",
         }
-        # The complete record is accepted.
-        stored = store.create_trial(database, blueprint_id, {**complete, "id": "trial_ok"})
-        assert stored["controls_complete"] is True
+        # Without a frozen run the store still refuses, and names it.
+        with pytest.raises(ApiProblem) as no_run:
+            store.create_trial(database, blueprint_id, {**complete, "id": "trial_no_run"})
+        assert "decision_run_id" in no_run.value.message
 
-        # The five controls are named HERE, not read from the constant: a constant
-        # used as its own loop bound cannot notice its own shrinkage. The check at
-        # the end then confirms the constant agrees with this list.
+        # The controls are named HERE, not read from the constant: a constant used
+        # as its own loop bound cannot notice its own shrinkage. The check at the
+        # end then confirms the constant agrees with this list.
         assert sorted(trials.LIVE_TRIAL_CONTROLS) == sorted(
-            ["approver", "stopper", "period", "exception_handling", "rollback"]
+            [
+                "threshold",
+                "baseline",
+                "comparison_method",
+                "schedule",
+                "data_custodian",
+                "shifted_burden",
+                "next_review",
+                "approver",
+                "stopper",
+                "period",
+                "exception_handling",
+                "rollback",
+            ]
         )
-        for control in ("approver", "stopper", "period", "exception_handling", "rollback"):
+        for control in trials.LIVE_TRIAL_CONTROLS:
             payload = {**complete, "id": f"trial_{control}", control: ""}
             with pytest.raises(ApiProblem) as raised:
                 store.create_trial(database, blueprint_id, payload)

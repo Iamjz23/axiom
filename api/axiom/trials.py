@@ -20,8 +20,24 @@ from .store import (
     update_trial,
 )
 
-#: The controls a live trial must name before it starts (handbook section 8).
-LIVE_TRIAL_CONTROLS = ("approver", "stopper", "period", "exception_handling", "rollback")
+#: The controls a live trial must name before it starts (handbook section 8 and
+#: M6.1). The frozen compared run is required alongside them and is checked
+#: against the decision-run table, so it is a reference rather than a text control.
+LIVE_TRIAL_CONTROLS = (
+    "threshold",
+    "baseline",
+    "comparison_method",
+    "schedule",
+    "data_custodian",
+    "shifted_burden",
+    "next_review",
+    "approver",
+    "stopper",
+    "period",
+    "exception_handling",
+    "rollback",
+)
+LIVE_TRIAL_RUN = "decision_run_id"
 
 __all__ = [
     "create_trial",
@@ -29,4 +45,5 @@ __all__ = [
     "trial_observations",
     "update_trial",
     "LIVE_TRIAL_CONTROLS",
+    "LIVE_TRIAL_RUN",
 ]

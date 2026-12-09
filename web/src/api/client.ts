@@ -243,7 +243,15 @@ export type Trial = {
   period: string | null;
   exception_handling: string | null;
   rollback: string | null;
+  /** M6.1 preregistration; null on a rehearsal that has not frozen them. */
+  threshold?: string | null;
+  baseline?: string | null;
+  comparison_method?: string | null;
+  schedule?: string | null;
+  data_custodian?: string | null;
+  shifted_burden?: string | null;
   controls_complete: boolean;
+  preregistered?: boolean;
   created_at: string;
   updated_at: string;
   /** Every amendment, oldest first: a correction never erases its predecessor. */
@@ -565,6 +573,12 @@ export const api = {
       period?: string | null;
       exception_handling?: string | null;
       rollback?: string | null;
+      threshold?: string | null;
+      baseline?: string | null;
+      comparison_method?: string | null;
+      schedule?: string | null;
+      data_custodian?: string | null;
+      shifted_burden?: string | null;
     },
   ) =>
     request<Trial>(`/api/blueprints/${blueprintId}/trials`, {

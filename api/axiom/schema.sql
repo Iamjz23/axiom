@@ -324,6 +324,15 @@ CREATE TABLE trials (
   period TEXT,
   exception_handling TEXT,
   rollback TEXT,
+  -- M6.1: preregistration. What is compared, against which baseline, by which
+  -- threshold and method, on what schedule, who holds the data and the review
+  -- date, and how the shifted burden is measured.
+  threshold TEXT,
+  baseline TEXT,
+  comparison_method TEXT,
+  schedule TEXT,
+  data_custodian TEXT,
+  shifted_burden TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
@@ -356,5 +365,5 @@ CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, par
 CREATE UNIQUE INDEX claim_dependencies_unique
   ON claim_dependencies(blueprint_id, child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 17;
+PRAGMA user_version = 18;
 COMMIT;

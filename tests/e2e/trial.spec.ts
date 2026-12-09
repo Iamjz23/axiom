@@ -141,7 +141,9 @@ test("a live trial cannot be declared without its controls", async ({ page }) =>
   await page.locator("#open-trials").click();
   await expect(page.locator("#trial-panel, .drawer").first()).toBeVisible();
   await page.locator("#trial-basis").selectOption("live_trial");
-  await expect(page.locator("#trial-controls-gap")).toContainText("who can stop it");
+  // M6.1: the gap names the preregistration as well as the five controls.
+  await expect(page.locator("#trial-controls-gap")).toContainText("threshold");
+  await expect(page.locator("#trial-controls-gap")).toContainText("who can approve");
 
   await page.locator("#trial-owner").fill("AP lead");
   await page.locator("#trial-question").fill("Does earlier matching release more exceptions?");
@@ -157,6 +159,8 @@ test("a live trial cannot be declared without its controls", async ({ page }) =>
   await page.locator("#trial-exception").fill("Escalate an unresolved match the same day.");
   await page.locator("#trial-rollback").fill("Restore the previous matching rule.");
   await page.locator("#trial-measures").fill("correctly released exceptions per week");
-  await expect(page.locator("#trial-controls-gap")).toHaveCount(0);
-  await expect(page.locator("#declare-trial")).toBeEnabled();
+  // The five controls alone are no longer enough: the preregistration and the
+  // frozen run are still missing, so the declaration stays shut and says why.
+  await expect(page.locator("#trial-controls-gap")).toBeVisible();
+  await expect(page.locator("#declare-trial")).toBeDisabled();
 });

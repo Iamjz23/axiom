@@ -1168,9 +1168,41 @@ def _trial(row, observations: list[dict] | None = None) -> dict:
         "period": row["period"],
         "exception_handling": row["exception_handling"],
         "rollback": row["rollback"],
+        # M6.1 preregistration.
+        "threshold": row["threshold"],
+        "baseline": row["baseline"],
+        "comparison_method": row["comparison_method"],
+        "schedule": row["schedule"],
+        "data_custodian": row["data_custodian"],
+        "shifted_burden": row["shifted_burden"],
         "controls_complete": all(
             str(row[key] or "").strip()
-            for key in ("approver", "stopper", "period", "exception_handling", "rollback")
+            for key in (
+                "approver",
+                "stopper",
+                "period",
+                "exception_handling",
+                "rollback",
+                "threshold",
+                "baseline",
+                "comparison_method",
+                "schedule",
+                "data_custodian",
+                "shifted_burden",
+                "next_review",
+            )
+        ),
+        "preregistered": bool(row["decision_run_id"]) and all(
+            str(row[key] or "").strip()
+            for key in (
+                "threshold",
+                "baseline",
+                "comparison_method",
+                "schedule",
+                "data_custodian",
+                "next_review",
+                "shifted_burden",
+            )
         ),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
@@ -1223,6 +1255,15 @@ def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
     # live trial with nobody able to stop it is not a bounded trial.
     if payload.get("basis") == "live_trial":
         controls = {
+            # M6.1 preregistration is part of the live control set.
+            "decision_run_id": "the frozen compared run",
+            "threshold": "the threshold",
+            "baseline": "the baseline",
+            "comparison_method": "the comparison method",
+            "schedule": "the intended schedule",
+            "data_custodian": "the data custodian",
+            "next_review": "the review date",
+            "shifted_burden": "how shifted burden is measured",
             "approver": "who can approve it",
             "stopper": "who can stop it",
             "period": "the period",
@@ -1259,8 +1300,9 @@ def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
                 """INSERT INTO trials(id,blueprint_id,decision_run_id,basis,owner_role,question,
                                       eligible,excluded,sample_rule,prediction,rival,measures_json,
                                       stop_if,next_review,approver,stopper,period,
-                                      exception_handling,rollback)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                      exception_handling,rollback,threshold,baseline,
+                                      comparison_method,schedule,data_custodian,shifted_burden)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     trial_id,
                     blueprint_id,
@@ -1281,6 +1323,12 @@ def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
                     payload.get("period"),
                     payload.get("exception_handling"),
                     payload.get("rollback"),
+                    payload.get("threshold"),
+                    payload.get("baseline"),
+                    payload.get("comparison_method"),
+                    payload.get("schedule"),
+                    payload.get("data_custodian"),
+                    payload.get("shifted_burden"),
                 ),
             )
         except Exception as error:
@@ -1304,6 +1352,19 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
     if "next_review" in payload:
         fields.append("next_review=?")
         values.append(payload["next_review"])
+    # M6.1: preregistration may be corrected before the trial starts; each
+    # correction is still appended to the observation history below.
+    for key in (
+        "threshold",
+        "baseline",
+        "comparison_method",
+        "schedule",
+        "data_custodian",
+        "shifted_burden",
+    ):
+        if key in payload:
+            fields.append(f"{key}=?")
+            values.append(payload[key])
     if not fields:
         raise ApiProblem(422, "invalid_trial", "Nothing to amend.")
     with db.write() as connection:
