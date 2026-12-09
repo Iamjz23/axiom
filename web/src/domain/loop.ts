@@ -1,0 +1,344 @@
+import { projectGraph } from "./project";
+import { previewMechanism, type MechanismPreview } from "./mechanisms";
+import { runStressSuite } from "./stress";
+import { projectRouted } from "./routedProjection";
+import type { BoardEdge, BoardNode } from "./types";
+
+/**
+ * The failure-seeking loop (handbook M5.2).
+ *
+ * propose → validate → replay → challenge → decide, against one frozen baseline
+ * and identical cases. A candidate is eliminated only for a predeclared hard
+ * failure or for domination by an accepted design under the applicable
+ * assumptions. The loop keeps the counterexamples, the newly introduced costs,
+ * the unresolved evidence questions and the reason it stopped. It can pause and
+ * resume without applying an edit or charging a settled replay twice.
+ */
+export type LoopCandidate =
+  | { kind: "preset"; presetId: string }
+  | { kind: "preview"; preview: MechanismPreview };
+
+export type LoopRequest = {
+  baselineId: string;
+  nodes: BoardNode[];
+  edges: BoardEdge[];
+  requestedUnits: number;
+  candidates: LoopCandidate[];
+  budget: { maxReplays: number; maxMinutes: number };
+  /** Minutes charged for one candidate replay. */
+  minutesPerReplay?: number;
+  /** Gate ids that must be decided before a design is acceptable. */
+  hardGates?: string[];
+  /** Stress scenarios whose failure is a hard failure. */
+  hardScenarios?: string[];
+  /** Evidence node ids that must be reviewed before any replay. */
+  decisiveEvidence?: string[];
+};
+
+export type LoopProposal = {
+  proposalId: string;
+  title: string;
+  source: "preset" | "preview";
+  status: "pending" | "accepted" | "rejected" | "dominated" | "unresolved";
+  reason: string;
+  previewId: string | null;
+  hardFailure: string | null;
+  counterexamples: string[];
+  newCosts: string[];
+  metrics: { units: number | null; minutes: number | null } | null;
+};
+
+export type LoopState = {
+  baselineId: string;
+  status: "running" | "paused" | "stopped" | "done";
+  stoppingReason: string | null;
+  budget: { maxReplays: number; maxMinutes: number };
+  spentMinutes: number;
+  replays: number;
+  duplicates: number;
+  proposals: LoopProposal[];
+  settled: string[];
+  accepted: string[];
+  visitedPreviews: string[];
+};
+
+function previewsOf(request: LoopRequest): { previews: MechanismPreview[]; duplicates: number } {
+  const seen = new Set<string>();
+  const previews: MechanismPreview[] = [];
+  let duplicates = 0;
+  for (const candidate of request.candidates) {
+    const preview =
+      candidate.kind === "preset"
+        ? previewMechanism(request.nodes, request.edges, candidate.presetId)
+        : candidate.preview;
+    if (!preview) continue;
+    if (seen.has(preview.previewId)) {
+      duplicates += 1;
+      continue;
+    }
+    seen.add(preview.previewId);
+    previews.push(preview);
+  }
+  return { previews, duplicates };
+}
+
+export function startLoop(request: LoopRequest): LoopState {
+  const { previews, duplicates } = previewsOf(request);
+  const state: LoopState = {
+    baselineId: request.baselineId,
+    status: previews.length === 0 ? "stopped" : "running",
+    stoppingReason: previews.length === 0 ? "duplicate proposals" : null,
+    budget: { ...request.budget },
+    spentMinutes: 0,
+    replays: 0,
+    duplicates,
+    proposals: previews.map((preview) => ({
+      proposalId: preview.previewId,
+      title: preview.title,
+      source: "preset",
+      status: "pending",
+      reason: "",
+      previewId: preview.previewId,
+      hardFailure: null,
+      counterexamples: [],
+      newCosts: [preview.addedBurden],
+      metrics: null,
+    })),
+    settled: [],
+    accepted: [],
+    visitedPreviews: previews.map((preview) => preview.previewId),
+  };
+  return state;
+}
+
+function minutesOf(ticks: unknown): number | null {
+  const value = typeof ticks === "number" ? ticks : typeof ticks === "string" ? Number(ticks) : NaN;
+  return Number.isFinite(value) ? Math.round((value / 10_000 / 60) * 10) / 10 : null;
+}
+
+function metricsOf(preview: MechanismPreview, request: LoopRequest) {
+  const applied = applyPreviewTo(request.nodes, request.edges, preview);
+  const projection = projectGraph(applied.nodes, applied.edges, request.requestedUnits);
+  if (!projection.result) return null;
+  return {
+    units: projection.result.feasible?.units ?? null,
+    minutes: minutesOf(projection.result.feasible?.pools?.[0]?.usedTicks),
+  };
+}
+
+// Kept local so the loop never mutates the frozen baseline.
+function applyPreviewTo(nodes: BoardNode[], edges: BoardEdge[], preview: MechanismPreview) {
+  const patched = nodes.map((node) => {
+    const patches = preview.patches.filter((patch) => patch.nodeId === node.id);
+    if (patches.length === 0) return node;
+    const data = { ...node.data } as Record<string, unknown>;
+    for (const patch of patches) data[patch.field] = patch.after;
+    return { ...node, data: data as BoardNode["data"] };
+  });
+  const remaining = edges.filter(
+    (edge) => !preview.removeEdges.includes(edge.id) && !preview.addEdges.some((added) => added.id === edge.id),
+  );
+  return {
+    nodes: [...patched.filter((node) => !preview.addNodes.some((added) => added.id === node.id)), ...preview.addNodes],
+    edges: [...remaining, ...preview.addEdges],
+  };
+}
+
+function unresolvedEvidence(request: LoopRequest): string[] {
+  const wanted = new Set(request.decisiveEvidence ?? []);
+  return request.nodes
+    .filter((node) => wanted.has(node.id) && node.data.review !== "supported")
+    .map((node) => node.data.title ?? node.id);
+}
+
+function hardFailure(
+  preview: MechanismPreview,
+  request: LoopRequest,
+): { reason: string; counterexamples: string[] } | null {
+  const applied = applyPreviewTo(request.nodes, request.edges, preview);
+  for (const gateId of request.hardGates ?? []) {
+    const gate = applied.nodes
+      .flatMap((node) => node.data.gates ?? [])
+      .find((entry) => entry.id === gateId);
+    if (!gate) {
+      return { reason: "hard failure: gate " + gateId + " is not on the design", counterexamples: [] };
+    }
+    if (gate.state !== "pass") {
+      return {
+        reason: "hard failure: " + gateId + " is " + gate.state,
+        counterexamples: [gateId + " is " + gate.state],
+      };
+    }
+  }
+  if ((request.hardScenarios ?? []).length > 0) {
+    const compiled = projectRouted(applied.nodes, applied.edges);
+    if (compiled.spec) {
+      const report = runStressSuite(
+        { baselineId: request.baselineId, spec: compiled.spec },
+        { patchIds: request.hardScenarios },
+      );
+      const failed = report.outcomes.find((outcome) => outcome.status === "failed");
+      if (failed) {
+        return {
+          reason: "hard failure: " + failed.title + " — " + failed.reason,
+          counterexamples: [failed.reason],
+        };
+      }
+    }
+  }
+  return null;
+}
+
+export function advanceLoop(state: LoopState, request: LoopRequest): LoopState {
+  if (state.status !== "running") return state;
+  const next = state.proposals.find((proposal) => proposal.status === "pending");
+  if (!next) {
+    return {
+      ...state,
+      status: "done",
+      stoppingReason:
+        state.accepted.length > 0
+          ? "accepted: " + state.accepted.length + " design(s)"
+          : "no acceptable redesign",
+    };
+  }
+  const unresolved = unresolvedEvidence(request);
+  if (unresolved.length > 0) {
+    return {
+      ...state,
+      status: "paused",
+      stoppingReason: "unknown decisive evidence: " + unresolved.join(", "),
+    };
+  }
+  // Re-resolve by proposal identity; nothing about the frozen baseline changes.
+  const resolved =
+    previewsOf(request).previews.find((entry) => entry.previewId === next.proposalId) ?? null;
+  if (!resolved) {
+    return {
+      ...state,
+      proposals: state.proposals.map((proposal) =>
+        proposal.proposalId === next.proposalId
+          ? { ...proposal, status: "unresolved", reason: "the preview could not be resolved" }
+          : proposal,
+      ),
+      settled: [...state.settled, next.proposalId],
+    };
+  }
+  if (!resolved.applicability.ok) {
+    return {
+      ...state,
+      proposals: state.proposals.map((proposal) =>
+        proposal.proposalId === next.proposalId
+          ? {
+              ...proposal,
+              status: "rejected",
+              reason: "not applicable: " + resolved.applicability.reasons.join(" "),
+            }
+          : proposal,
+      ),
+      settled: [...state.settled, next.proposalId],
+    };
+  }
+  const cost = request.minutesPerReplay ?? 1;
+  if (state.replays >= state.budget.maxReplays || state.spentMinutes + cost > state.budget.maxMinutes) {
+    return {
+      ...state,
+      status: "paused",
+      stoppingReason:
+        "budget: " + state.replays + "/" + state.budget.maxReplays + " replays, " +
+        state.spentMinutes + "/" + state.budget.maxMinutes + " minutes",
+    };
+  }
+  const failure = hardFailure(resolved, request);
+  if (failure) {
+    return {
+      ...state,
+      replays: state.replays + 1,
+      spentMinutes: state.spentMinutes + cost,
+      settled: [...state.settled, next.proposalId],
+      proposals: state.proposals.map((proposal) =>
+        proposal.proposalId === next.proposalId
+          ? {
+              ...proposal,
+              status: "rejected",
+              reason: failure.reason,
+              hardFailure: failure.reason,
+              counterexamples: failure.counterexamples,
+            }
+          : proposal,
+      ),
+    };
+  }
+  const metrics = metricsOf(resolved, request);
+  if (!metrics || metrics.units === null) {
+    return {
+      ...state,
+      replays: state.replays + 1,
+      spentMinutes: state.spentMinutes + cost,
+      settled: [...state.settled, next.proposalId],
+      proposals: state.proposals.map((proposal) =>
+        proposal.proposalId === next.proposalId
+          ? {
+              ...proposal,
+              status: "unresolved",
+              reason: "the design's release is unknown; decide its gate before accepting it",
+              counterexamples: ["release unknown"],
+            }
+          : proposal,
+      ),
+    };
+  }
+  const dominatedBy = state.proposals.find(
+    (proposal) =>
+      proposal.status === "accepted" &&
+      proposal.metrics !== null &&
+      (proposal.metrics.units ?? -1) >= (metrics.units ?? -1) &&
+      (proposal.metrics.minutes ?? Infinity) <= (metrics.minutes ?? Infinity),
+  );
+  if (dominatedBy) {
+    return {
+      ...state,
+      replays: state.replays + 1,
+      spentMinutes: state.spentMinutes + cost,
+      settled: [...state.settled, next.proposalId],
+      proposals: state.proposals.map((proposal) =>
+        proposal.proposalId === next.proposalId
+          ? {
+              ...proposal,
+              status: "dominated",
+              reason: "dominated by " + dominatedBy.title + " within the applicable assumptions",
+              metrics,
+            }
+          : proposal,
+      ),
+    };
+  }
+  return {
+    ...state,
+    replays: state.replays + 1,
+    spentMinutes: state.spentMinutes + cost,
+    settled: [...state.settled, next.proposalId],
+    accepted: [...state.accepted, next.proposalId],
+    proposals: state.proposals.map((proposal) =>
+      proposal.proposalId === next.proposalId
+        ? { ...proposal, status: "accepted", reason: "serves " + metrics.units + " at " + metrics.minutes + " minutes", metrics }
+        : proposal,
+    ),
+  };
+}
+
+export function runLoop(request: LoopRequest, maxSteps = 50): LoopState {
+  let state = startLoop(request);
+  for (let step = 0; step < maxSteps && state.status === "running"; step += 1) {
+    state = advanceLoop(state, request);
+  }
+  return state;
+}
+
+export function stopLoop(state: LoopState, reason: string): LoopState {
+  return { ...state, status: "stopped", stoppingReason: reason };
+}
+
+export function resumeLoop(state: LoopState, budget: { maxReplays: number; maxMinutes: number }): LoopState {
+  return { ...state, status: "running", stoppingReason: null, budget: { ...budget } };
+}

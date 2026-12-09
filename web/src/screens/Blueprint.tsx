@@ -6,6 +6,7 @@ import { branchCurrency, formatMinutes, formatMoney, pluralUnit, statusLabel, un
 import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
 import { buildDesignSet, type DesignSet } from "../domain/designs";
 import { runStressSuite, type StressReport } from "../domain/stress";
+import { advanceLoop, resumeLoop, runLoop, type LoopState } from "../domain/loop";
 import { PRESETS, previewMechanism, type MechanismPreview } from "../domain/mechanisms";
 import { compareRouted } from "../domain/routedComparison";
 import { summariseRouted } from "../domain/routedSummary";
@@ -1496,6 +1497,7 @@ function Inspector({
   const [mechanismStatus, setMechanismStatus] = useState<string | null>(null);
   const [designs, setDesigns] = useState<DesignSet | null>(null);
   const [stress, setStress] = useState<StressReport | null>(null);
+  const [loop, setLoop] = useState<LoopState | null>(null);
   const applyMechanism = useBlueprint((state) => state.applyMechanism);
   const branchName = useBlueprint((state) => state.branchName);
   const rev = useBlueprint((state) => state.rev);
@@ -2326,6 +2328,76 @@ function Inspector({
                     : "a design has no provenance"}
                   .
                 </p>
+              </div>
+            )}
+          </section>
+          <section id="loop">
+            <p className="inspector__detail">Failure-seeking loop</p>
+            <p className="hint">
+              Propose, validate, replay, challenge and decide — on this frozen baseline. A design
+              whose release is unknown stays unresolved; the loop can end with no acceptable
+              redesign.
+            </p>
+            <div className="row">
+              <button
+                id="run-loop"
+                type="button"
+                className="button button--quiet"
+                onClick={() => {
+                  const request = {
+                    baselineId: branchName + " · rev " + rev,
+                    nodes,
+                    edges,
+                    requestedUnits,
+                    candidates: [
+                      { kind: "preset" as const, presetId: "prefill_inputs" },
+                      { kind: "preset" as const, presetId: "assist_review" },
+                    ],
+                    budget: { maxReplays: 2, maxMinutes: 5 },
+                  };
+                  setLoop(runLoop(request));
+                }}
+              >
+                Run the loop
+              </button>
+              {loop?.status === "paused" && (
+                <button
+                  id="resume-loop"
+                  type="button"
+                  className="button"
+                  onClick={() => {
+                    const request = {
+                      baselineId: branchName + " · rev " + rev,
+                      nodes,
+                      edges,
+                      requestedUnits,
+                      candidates: [
+                        { kind: "preset" as const, presetId: "prefill_inputs" },
+                        { kind: "preset" as const, presetId: "assist_review" },
+                      ],
+                      budget: { maxReplays: 2, maxMinutes: 5 },
+                    };
+                    setLoop(advanceLoop(resumeLoop(loop, { maxReplays: 4, maxMinutes: 10 }), request));
+                  }}
+                >
+                  Resume with a larger budget
+                </button>
+              )}
+            </div>
+            {loop && (
+              <div id="loop-report">
+                <p id="loop-status" data-status={loop.status}>
+                  {loop.status}: {loop.stoppingReason ?? "running"} · {loop.replays} replay(s),{" "}
+                  {loop.spentMinutes} minute(s)
+                </p>
+                <ul>
+                  {loop.proposals.map((proposal) => (
+                    <li key={proposal.proposalId} id={"loop-" + proposal.proposalId} data-status={proposal.status}>
+                      <strong>{proposal.title}</strong> — {proposal.status}: {proposal.reason}
+                      {proposal.newCosts.length > 0 ? " New cost: " + proposal.newCosts.join("; ") : ""}
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
           </section>
