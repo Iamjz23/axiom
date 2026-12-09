@@ -194,6 +194,19 @@ def commit_import(
                     1 if event.amounts_usable else 0,
                 ),
             )
+            event_id = f"evt_{import_id}_{event.event_identity}"
+            # DATA-3: the case is one object; a parent id is a second. The event
+            # is counted once even when it names several objects.
+            objects = [("case", event.case_key, "involves")]
+            if event.parent_key:
+                objects.append(("parent", event.parent_key, "child_of"))
+            for object_type, object_key, relationship in objects:
+                connection.execute(
+                    """INSERT OR IGNORE INTO event_objects(
+                         event_id, import_id, object_type, object_key, relationship)
+                       VALUES(?,?,?,?,?)""",
+                    (event_id, import_id, object_type, object_key, relationship),
+                )
         row = connection.execute("SELECT * FROM imports WHERE id=?", (import_id,)).fetchone()
     return {
         **_receipt(row),

@@ -25,6 +25,12 @@ export function SourcesDrawer({
   const [text, setText] = useState("");
   const [author, setAuthor] = useState("");
   const [share, setShare] = useState<"private" | "shareable">("private");
+  // DATA-3: why the record exists, where and when it applies, and who owns it.
+  const [purpose, setPurpose] = useState("");
+  const [region, setRegion] = useState("");
+  const [period, setPeriod] = useState("");
+  const [ownerRole, setOwnerRole] = useState("");
+  const [refresh, setRefresh] = useState("");
   const [selected, setSelected] = useState<SourceSummary | null>(null);
   const [body, setBody] = useState("");
   const [result, setResult] = useState<LocateResult | null>(null);
@@ -52,10 +58,20 @@ export function SourcesDrawer({
         source_type: "pasted",
         share_scope: share,
         source_key: sourceKey,
+        purpose: purpose.trim() || null,
+        region: region.trim() || null,
+        applicable_period: period.trim() || null,
+        owner_role: ownerRole.trim() || null,
+        refresh_policy: refresh.trim() || null,
       });
       setTitle("");
       setText("");
       setAuthor("");
+      setPurpose("");
+      setRegion("");
+      setPeriod("");
+      setOwnerRole("");
+      setRefresh("");
       setSourceKey(null);
       setSelected(source as SourceSummary);
       setBody(text);
@@ -182,6 +198,55 @@ export function SourcesDrawer({
           <span>Text</span>
           <textarea id="source-text" rows={5} value={text} onChange={(event) => setText(event.target.value)} />
         </label>
+        <label className="mini-field" htmlFor="source-purpose">
+          <span>Why this record was collected</span>
+          <input
+            id="source-purpose"
+            type="text"
+            value={purpose}
+            onChange={(event) => setPurpose(event.target.value)}
+          />
+        </label>
+        <div className="row">
+          <label className="mini-field" htmlFor="source-region">
+            <span>Region</span>
+            <input
+              id="source-region"
+              type="text"
+              value={region}
+              onChange={(event) => setRegion(event.target.value)}
+            />
+          </label>
+          <label className="mini-field" htmlFor="source-period">
+            <span>Applicable period</span>
+            <input
+              id="source-period"
+              type="text"
+              value={period}
+              onChange={(event) => setPeriod(event.target.value)}
+            />
+          </label>
+        </div>
+        <div className="row">
+          <label className="mini-field" htmlFor="source-owner">
+            <span>Owner role</span>
+            <input
+              id="source-owner"
+              type="text"
+              value={ownerRole}
+              onChange={(event) => setOwnerRole(event.target.value)}
+            />
+          </label>
+          <label className="mini-field" htmlFor="source-refresh">
+            <span>Refresh policy</span>
+            <input
+              id="source-refresh"
+              type="text"
+              value={refresh}
+              onChange={(event) => setRefresh(event.target.value)}
+            />
+          </label>
+        </div>
         <label className="mini-field" htmlFor="source-share">
           <span>Share scope</span>
           <select
@@ -227,6 +292,12 @@ export function SourcesDrawer({
               )
                 ? " · this is the version the claim was anchored to, not the latest"
                 : ""}
+            </p>
+            <p className="small muted" id="source-context">
+              {selected.purpose ?? "purpose not stated"} · {selected.region ?? "region not stated"} ·{" "}
+              {selected.applicable_period ?? "period not stated"} · owner{" "}
+              {selected.owner_role ?? "not stated"} · refresh{" "}
+              {selected.refresh_policy ?? "not stated"}
             </p>
             <div className="row">
               <button

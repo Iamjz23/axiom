@@ -60,6 +60,12 @@ def _source_meta(row) -> dict:
         "sha256": row["sha256"],
         "share_scope": row["share_scope"],
         "version": row["version"],
+        # DATA-3 collection context. Absent means "not stated", never a default.
+        "purpose": row["purpose"],
+        "region": row["region"],
+        "applicable_period": row["applicable_period"],
+        "owner_role": row["owner_role"],
+        "refresh_policy": row["refresh_policy"],
     }
 
 
@@ -348,6 +354,11 @@ def add_source(
     share_scope: str = "private",
     source_key: str | None = None,
     source_id: str | None = None,
+    purpose: str | None = None,
+    region: str | None = None,
+    applicable_period: str | None = None,
+    owner_role: str | None = None,
+    refresh_policy: str | None = None,
 ) -> dict:
     if not text.strip():
         raise ApiProblem(422, "empty_source", "A source needs some text.")
@@ -371,8 +382,9 @@ def add_source(
         try:
             connection.execute(
                 """INSERT INTO sources(id,blueprint_id,source_key,version,title,author,source_type,
-                                       captured_at,as_of,url,source_text,sha256,share_scope)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                       captured_at,as_of,url,source_text,sha256,share_scope,
+                                       purpose,region,applicable_period,owner_role,refresh_policy)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     source_id,
                     blueprint_id,
@@ -387,6 +399,11 @@ def add_source(
                     text,
                     digest,
                     share_scope,
+                    purpose,
+                    region,
+                    applicable_period,
+                    owner_role,
+                    refresh_policy,
                 ),
             )
         except Exception as error:
@@ -1617,6 +1634,58 @@ def commit_staged(
     return {**receipt, "replayed": bool(receipt.get("replayed"))}
 
 
+def link_event_object(
+    db: Database,
+    event_id: str,
+    *,
+    object_type: str,
+    object_key: str,
+    relationship: str = "involves",
+) -> dict:
+    """Attach one business object to an existing event (DATA-3).
+
+    A shipment handling event can name two orders without duplicating the event
+    or its cost; the link table is the many-to-many grain.
+    """
+    with db.write() as connection:
+        event = connection.execute(
+            "SELECT id, import_id FROM case_events WHERE id=?", (event_id,)
+        ).fetchone()
+        if event is None:
+            raise ApiProblem(404, "not_found", "That case event does not exist.")
+        connection.execute(
+            """INSERT OR IGNORE INTO event_objects(
+                 event_id, import_id, object_type, object_key, relationship)
+               VALUES(?,?,?,?,?)""",
+            (event_id, event["import_id"], object_type, object_key, relationship),
+        )
+        row = connection.execute(
+            """SELECT * FROM event_objects
+               WHERE event_id=? AND object_type=? AND object_key=?""",
+            (event_id, object_type, object_key),
+        ).fetchone()
+    return {
+        "event_id": row["event_id"],
+        "object_type": row["object_type"],
+        "object_key": row["object_key"],
+        "relationship": row["relationship"],
+    }
+
+
+def sequence_evidence(db: Database, blueprint_id: str) -> dict:
+    """Observed order from the stored trace, not a causal graph (DATA-3)."""
+    from .imports import sequences
+
+    with db.connection() as connection:
+        rows = connection.execute(
+            """SELECT case_key, activity, recorded_at, row_locator, ordering
+               FROM case_events WHERE blueprint_id=?
+               ORDER BY case_key, COALESCE(recorded_at,''), rowid""",
+            (blueprint_id,),
+        ).fetchall()
+    return sequences.observed_sequences(rows)
+
+
 def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
     """The observed trace for one case: events in recorded order, with certainty."""
     with db.connection() as connection:
@@ -1625,6 +1694,23 @@ def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
                ORDER BY COALESCE(recorded_at,''), rowid""",
             (blueprint_id, case_key),
         ).fetchall()
+    object_links: dict[str, list[dict]] = {}
+    if rows:
+        placeholders = ",".join("?" for _ in rows)
+        with db.connection() as connection:
+            for link in connection.execute(
+                f"""SELECT event_id, object_type, object_key, relationship
+                    FROM event_objects WHERE event_id IN ({placeholders})
+                    ORDER BY object_type, object_key""",
+                tuple(row["id"] for row in rows),
+            ).fetchall():
+                object_links.setdefault(link["event_id"], []).append(
+                    {
+                        "object_type": link["object_type"],
+                        "object_key": link["object_key"],
+                        "relationship": link["relationship"],
+                    }
+                )
     events = [
         {
             "id": row["id"],
@@ -1642,6 +1728,7 @@ def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
             "disposition": row["disposition"],
             "purpose": row["purpose"],
             "amounts_usable": bool(row["amounts_usable"]),
+            "objects": object_links.get(row["id"], []),
         }
         for row in rows
     ]

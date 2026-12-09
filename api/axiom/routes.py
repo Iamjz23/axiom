@@ -59,6 +59,13 @@ class SourceIn(StrictModel):
     share_scope: Literal["private", "shareable"] = "private"
     source_key: str | None = Field(default=None, max_length=64)
     source_id: str | None = Field(default=None, max_length=64)
+    # DATA-3: collection context, so the source can be judged against a period
+    # and a place rather than only read.
+    purpose: str | None = Field(default=None, max_length=300)
+    region: str | None = Field(default=None, max_length=120)
+    applicable_period: str | None = Field(default=None, max_length=120)
+    owner_role: str | None = Field(default=None, max_length=120)
+    refresh_policy: str | None = Field(default=None, max_length=200)
 
 
 class LocateIn(StrictModel):
@@ -338,6 +345,11 @@ def add_source(blueprint_id: str, payload: SourceIn, request: Request) -> dict:
         share_scope=payload.share_scope,
         source_key=payload.source_key,
         source_id=payload.source_id,
+        purpose=payload.purpose,
+        region=payload.region,
+        applicable_period=payload.applicable_period,
+        owner_role=payload.owner_role,
+        refresh_policy=payload.refresh_policy,
     )
 
 
@@ -585,9 +597,34 @@ def commit_staged_import(
     )
 
 
+class EventObjectIn(StrictModel):
+    """One business object an existing event identifies (DATA-3)."""
+
+    object_type: str = Field(min_length=1, max_length=40)
+    object_key: str = Field(min_length=1, max_length=120)
+    relationship: str = Field(default="involves", max_length=40)
+
+
+@router.post("/case-events/{event_id}/objects", status_code=201)
+def link_event_object(event_id: str, payload: EventObjectIn, request: Request) -> dict:
+    return store.link_event_object(
+        _db(request),
+        event_id,
+        object_type=payload.object_type,
+        object_key=payload.object_key,
+        relationship=payload.relationship,
+    )
+
+
 @router.get("/blueprints/{blueprint_id}/imports/trace/{case_key}")
 def read_case_trace(blueprint_id: str, case_key: str, request: Request) -> dict:
     return store.trace_for_case(_db(request), blueprint_id, case_key)
+
+
+@router.get("/blueprints/{blueprint_id}/imports/sequences")
+def read_sequences(blueprint_id: str, request: Request) -> dict:
+    """Observed "preceded in this sample" edges, with their coverage (DATA-3)."""
+    return store.sequence_evidence(_db(request), blueprint_id)
 
 
 @router.get("/blueprints/{blueprint_id}/imports/{import_id}")

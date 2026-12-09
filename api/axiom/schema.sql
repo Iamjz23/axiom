@@ -52,6 +52,13 @@ CREATE TABLE sources (
   source_text TEXT NOT NULL,
   sha256 TEXT NOT NULL CHECK (length(sha256) = 64 AND sha256 NOT GLOB '*[^a-f0-9]*'),
   share_scope TEXT NOT NULL DEFAULT 'private' CHECK (share_scope IN ('private', 'shareable')),
+  -- DATA-3: why it was collected, where and when it applies, who owns it and
+  -- how often it must be refreshed.
+  purpose TEXT,
+  region TEXT,
+  applicable_period TEXT,
+  owner_role TEXT,
+  refresh_policy TEXT,
   UNIQUE (blueprint_id, id),
   UNIQUE (blueprint_id, source_key, version)
 ) STRICT;
@@ -227,6 +234,21 @@ CREATE TABLE case_events (
 CREATE INDEX case_events_by_case ON case_events(blueprint_id, case_key);
 CREATE INDEX case_events_by_parent ON case_events(blueprint_id, parent_key);
 
+-- DATA-3: many-to-many object links. One event can identify several objects (a
+-- shipment handling event covering two orders); one object can appear in many
+-- events. Counting the event once is what keeps the cost at the right grain.
+CREATE TABLE event_objects (
+  event_id TEXT NOT NULL REFERENCES case_events(id) ON DELETE CASCADE,
+  import_id TEXT NOT NULL,
+  object_type TEXT NOT NULL,
+  object_key TEXT NOT NULL,
+  relationship TEXT NOT NULL DEFAULT 'involves',
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (event_id, object_type, object_key)
+) STRICT;
+
+CREATE INDEX event_objects_by_object ON event_objects(object_type, object_key);
+
 -- A published comparison is a frozen run: both revisions, the metric, the
 -- engine version, the computed output and the canonical inputs it was evaluated
 -- on. Capturing branch_id + rev alone cannot reproduce a graph that a later save
@@ -334,5 +356,5 @@ CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, par
 CREATE UNIQUE INDEX claim_dependencies_unique
   ON claim_dependencies(blueprint_id, child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 16;
+PRAGMA user_version = 17;
 COMMIT;

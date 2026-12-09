@@ -13,6 +13,12 @@ export type SourceSummary = {
   sha256: string;
   share_scope: string;
   version: number;
+  /** DATA-3 collection context; null means the author did not state it. */
+  purpose?: string | null;
+  region?: string | null;
+  applicable_period?: string | null;
+  owner_role?: string | null;
+  refresh_policy?: string | null;
 };
 export type SourceDetail = SourceSummary & { text: string };
 export type Branch = {
@@ -379,6 +385,11 @@ export const api = {
       url?: string | null;
       share_scope?: "private" | "shareable";
       source_key?: string | null;
+      purpose?: string | null;
+      region?: string | null;
+      applicable_period?: string | null;
+      owner_role?: string | null;
+      refresh_policy?: string | null;
     },
   ) =>
     request<SourceSummary>(`/api/blueprints/${blueprintId}/sources`, {

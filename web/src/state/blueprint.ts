@@ -255,6 +255,11 @@ type BlueprintState = {
     url?: string | null;
     share_scope?: "private" | "shareable";
     source_key?: string | null;
+    purpose?: string | null;
+    region?: string | null;
+    applicable_period?: string | null;
+    owner_role?: string | null;
+    refresh_policy?: string | null;
   }) => Promise<SourceSummary>;
   addLog: (input: {
     node_id: string;

@@ -58,7 +58,14 @@ swept on start; whole-file clearance requires every header column; the upload
 cap applies while receiving. A shareable projection of reviewed columns remains
 open.
 
-Open: M2 DATA-3, M1.5's per-stage diagnostics, F09 with M7.
+**M2 DATA-3 is delivered** (`pending gate`): sources state purpose, region,
+applicable period, owner role and refresh policy; sequence edges are derived only
+from cases with known ordering and say "preceded in this sample" with their
+coverage; one event can link several business objects without duplication.
+Evidence: [`2026-12-09_M2-EVIDENCE.md`](2026-12-09_M2-EVIDENCE.md).
+
+Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
+diagnostics; F09 with M7. M3 is next.
 
 ## 7 December round — against the 6 December handbook
 
