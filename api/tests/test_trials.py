@@ -656,27 +656,36 @@ def test_a_notebook_at_schema_24_gains_amendments_and_keeps_its_trial(tmp_path):
     """Migration 025 on a file that already holds a trial and an observation."""
     from axiom import db as db_module
 
-    database, blueprint_id, _, run_id = make_db(tmp_path)
-    trial = live_trial(database, blueprint_id, run_id)
-    store.update_trial(database, trial["id"], {"observed": "week 1"})
-    # Step the file back to what schema 24 looked like: no amendments, no guards.
-    with sqlite3.connect(database.path) as connection:
-        for name in (
-            "trial_observations_no_update",
-            "trial_observations_no_delete",
-            "trial_amendments_no_update",
-            "trial_amendments_no_delete",
-        ):
-            connection.execute(f"DROP TRIGGER {name}")
-        connection.execute("DROP TABLE trial_amendments")
-        connection.execute("PRAGMA user_version = 24")
-    db_module.initialize(database.path)
+    path = tmp_path / "v24.db"
+    connection = sqlite3.connect(path)
+    connection.executescript(
+        (Path(__file__).parent / "fixtures" / "schema_v1.sql").read_text(encoding="utf-8")
+    )
+    connection.close()
+    connection = db_module.connect(path)
+    for step in range(2, 25):
+        db_module.apply_migration(
+            connection, step, db_module.migration_script(step).read_text(encoding="utf-8")
+        )
+    connection.execute("INSERT INTO blueprints(id,title,mode) VALUES('bp','Kept','business')")
+    connection.execute(
+        """INSERT INTO trials(id,blueprint_id,basis,owner_role,question,eligible,excluded,
+                              sample_rule,prediction,rival,measures_json,stop_if,threshold)
+           VALUES('trial_old','bp','live_trial','Owner','Q','E','','S','P','R','["m"]','Stop','80%')"""
+    )
+    connection.execute(
+        "INSERT INTO trial_observations(id,trial_id,observed) VALUES('obs_old','trial_old','week 1')"
+    )
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 24
+    connection.close()
+    db_module.initialize(path)
+    database = Database(path)
     with database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 25
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 26
         names = {
             row[0] for row in connection.execute("SELECT name FROM sqlite_master").fetchall()
         }
     assert {"trial_amendments", "trial_observations_no_update"} <= names
-    kept = store.list_trials(database, blueprint_id)["items"][0]
-    assert kept["threshold"] == LIVE_FIELDS["threshold"]
+    kept = store.list_trials(database, "bp")["items"][0]
+    assert kept["threshold"] == "80%"
     assert [item["observed"] for item in kept["observations"]] == ["week 1"]

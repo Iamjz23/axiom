@@ -130,7 +130,7 @@ table.
 
 ## W4b — Launch, intent and return
 
-- **W4b.1 API, schema 25.**
+- **W4b.1 API, next free schema (W3a took 26; the migration is 027 or later).**
   - Table `investigation_intents`, one row per blueprint, inherited by forks:
     - `blueprint_id` (primary key, cascading foreign key)
     - `path`: role, workflow or offer

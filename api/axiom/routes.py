@@ -585,6 +585,9 @@ class ProtocolSessionIn(StrictModel):
     record: dict | None = None
     expected_version: int | None = Field(default=None, ge=1)
     rubric_version: str | None = Field(default=None, max_length=40)
+    # UX-09: the practice context of the draft and whether this save is an autosave.
+    context: dict | None = None
+    autosave: bool = False
 
 
 class AssessmentIn(StrictModel):
@@ -604,6 +607,9 @@ class AssessmentIn(StrictModel):
     revision: int = Field(default=0, ge=0)
     help_used: list[str] = Field(default_factory=list, max_length=8)
     follow_up: Literal["pending", "returned", "expired", "absent"] = "pending"
+    # D-46: who answered, so an assessor can be checked against the learner.
+    learner: str | None = Field(default=None, max_length=120)
+    learner_ref: str | None = Field(default=None, max_length=120)
 
 
 class AssessmentPatch(StrictModel):
@@ -614,10 +620,16 @@ class AssessmentPatch(StrictModel):
     binding_correct: bool | None = None
     help_used: list[str] | None = Field(default=None, max_length=8)
     follow_up: Literal["pending", "returned", "expired", "absent"] | None = None
+    # An amendment appends a version; these name who made it and the version read.
+    amended_by: str | None = Field(default=None, max_length=120)
+    reason: str | None = Field(default=None, max_length=500)
+    expected_version: int | None = Field(default=None, ge=1)
 
 
 class AssessmentReviewIn(StrictModel):
     assessor: str = Field(min_length=1, max_length=120)
+    assessor_ref: str | None = Field(default=None, max_length=120)
+    assessment_version: int | None = Field(default=None, ge=1)
     decision: Literal["accepted", "revised", "rejected"]
     note: str | None = Field(default=None, max_length=1000)
 
@@ -647,7 +659,10 @@ class OutcomeReviewIn(StrictModel):
 
 class TrialReviewIn(StrictModel):
     reviewer: str = Field(min_length=1, max_length=120)
-    decision: Literal["verified", "disputed"]
+    reviewer_ref: str | None = Field(default=None, max_length=120)
+    decision: Literal["verified", "disputed", "inconclusive"]
+    # The scope the reviewer signs off; a review states what it covers.
+    scope: str | None = Field(default=None, max_length=500)
     reproduced: float | int | None = None
     unit: str | None = Field(default=None, max_length=40)
     denominator: str | None = Field(default=None, max_length=80)

@@ -1,9 +1,16 @@
-"""Persisted assessments and return visits (handbook M7.1).
+"""Persisted assessments and return visits (handbook M7.1, D-46).
 
 An assessment belongs to one case and one session. It keeps the learner's
 answer and selected outcome, the rubric version and graph revision it was graded
 against, the help used, the follow-up state (pending, returned, expired, absent)
 and an independent assessor decision that never rewrites the learner's record.
+
+Nothing here updates a stored row. The `assessments` row is the learner's first
+record (schema triggers refuse an UPDATE or DELETE); an amendment appends an
+`assessment_versions` row that carries every intermediate answer, and an assessor
+decision appends an `assessor_decisions` row that supersedes the earlier one. The
+assessor must not be the learner. The view below shows the latest of each and the
+whole history.
 """
 
 from __future__ import annotations
@@ -11,6 +18,7 @@ from __future__ import annotations
 import json
 
 from .errors import ApiProblem
+from .identity import same_person
 from .store import _encoded, _new, _now
 
 RUBRIC_VERSION = "axiom-predict/1"
@@ -25,7 +33,21 @@ FOLLOW_UP = ("pending", "returned", "expired", "absent")
 DECISIONS = ("accepted", "revised", "rejected")
 
 
-def _assessment(row) -> dict:
+def assessment_view(connection, row) -> dict:
+    """The current assessment: the latest version, the latest decision and both histories."""
+    versions = connection.execute(
+        "SELECT * FROM assessment_versions WHERE assessment_id=? ORDER BY version",
+        (row["id"],),
+    ).fetchall()
+    decisions = connection.execute(
+        "SELECT * FROM assessor_decisions WHERE assessment_id=? ORDER BY rowid", (row["id"],)
+    ).fetchall()
+    latest = versions[-1] if versions else None
+    current = latest if latest is not None else row
+    standing = decisions[-1] if decisions else None
+    stamps = [row["updated_at"]]
+    stamps += [latest["recorded_at"]] if latest is not None else []
+    stamps += [standing["recorded_at"]] if standing is not None else []
     return {
         "id": row["id"],
         "blueprint_id": row["blueprint_id"],
@@ -33,24 +55,63 @@ def _assessment(row) -> dict:
         "session_id": row["session_id"],
         "case_key": row["case_key"],
         "question": row["question"],
-        "answer": row["answer"],
+        "learner": row["learner"],
+        "version": latest["version"] if latest is not None else 1,
+        "answer": current["answer"],
         "first_answer": row["first_answer"],
         "first_score": row["first_score"],
-        "answer_label": row["answer_label"],
-        "outcome_selected": row["outcome_selected"],
-        "score": row["score"],
-        "binding_correct": bool(row["binding_correct"]),
-        "rubric_version": row["rubric_version"],
+        "answer_label": current["answer_label"],
+        "outcome_selected": current["outcome_selected"],
+        "score": current["score"],
+        "binding_correct": bool(current["binding_correct"]),
+        "rubric_version": current["rubric_version"],
         "rubric_criteria": list(CRITERIA),
-        "revision": row["revision"],
-        "help_used": json.loads(row["help_used_json"]),
-        "follow_up": row["follow_up"],
-        "assessor": row["assessor"],
-        "assessor_decision": row["assessor_decision"],
-        "assessor_note": row["assessor_note"],
-        "assessor_at": row["assessor_at"],
+        "revision": current["revision"],
+        "help_used": json.loads(current["help_used_json"]),
+        "follow_up": current["follow_up"],
+        "assessor": standing["assessor"] if standing is not None else None,
+        "assessor_decision": standing["decision"] if standing is not None else None,
+        "assessor_note": standing["note"] if standing is not None else None,
+        "assessor_at": standing["recorded_at"] if standing is not None else None,
         "created_at": row["created_at"],
-        "updated_at": row["updated_at"],
+        "updated_at": max(stamps),
+        "versions": [
+            {
+                "version": 1,
+                "answer": row["first_answer"] if row["first_answer"] is not None else row["answer"],
+                "score": row["first_score"] if row["first_answer"] is not None else row["score"],
+                "recorded_at": row["created_at"],
+                "amended_by": None,
+                "reason": None,
+            }
+        ]
+        + [
+            {
+                "version": item["version"],
+                "answer": item["answer"],
+                "score": item["score"],
+                "help_used": json.loads(item["help_used_json"]),
+                "follow_up": item["follow_up"],
+                "recorded_at": item["recorded_at"],
+                "amended_by": item["amended_by"],
+                "reason": item["reason"],
+            }
+            for item in versions
+        ],
+        "decisions": [
+            {
+                "id": item["id"],
+                "assessment_version": item["assessment_version"],
+                "assessor": item["assessor"],
+                "assessor_ref": item["assessor_ref"],
+                "decision": item["decision"],
+                "note": item["note"],
+                "independence": item["independence"],
+                "supersedes_decision_id": item["supersedes_decision_id"],
+                "recorded_at": item["recorded_at"],
+            }
+            for item in decisions
+        ],
     }
 
 
@@ -83,8 +144,8 @@ def create_assessment(db, blueprint_id: str, payload: dict) -> dict:
                 """INSERT INTO assessments(
                      id,blueprint_id,branch_id,session_id,case_key,question,answer,answer_label,
                      outcome_selected,score,binding_correct,rubric_version,revision,
-                     help_used_json,follow_up,first_answer,first_score)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     help_used_json,follow_up,first_answer,first_score,learner,learner_ref)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 assessment_id,
                 blueprint_id,
@@ -103,6 +164,8 @@ def create_assessment(db, blueprint_id: str, payload: dict) -> dict:
                 follow_up,
                 str(payload["answer"])[:80],
                 score,
+                (str(payload.get("learner") or "").strip()[:120] or None),
+                (str(payload.get("learner_ref") or "").strip()[:120] or None),
             ),
             )
         except Exception as error:
@@ -112,51 +175,96 @@ def create_assessment(db, blueprint_id: str, payload: dict) -> dict:
         row = connection.execute(
             "SELECT * FROM assessments WHERE id=?", (assessment_id,)
         ).fetchone()
-    return _assessment(row)
+        return assessment_view(connection, row)
 
 
 def update_assessment(db, assessment_id: str, payload: dict) -> dict:
-    fields: list[str] = []
-    values: list[object] = []
+    """Amend an assessment by appending the next version; every earlier answer stays."""
+    changes: dict[str, object] = {}
     for key in ("answer", "answer_label", "outcome_selected"):
         if key in payload:
-            fields.append(f"{key}=?")
-            values.append(payload[key])
+            changes[key] = payload[key]
     if "score" in payload:
-        fields.append("score=?")
-        values.append(_score(payload["score"]))
+        changes["score"] = _score(payload["score"])
     if "binding_correct" in payload:
-        fields.append("binding_correct=?")
-        values.append(1 if payload["binding_correct"] else 0)
+        changes["binding_correct"] = 1 if payload["binding_correct"] else 0
     if "help_used" in payload:
-        fields.append("help_used_json=?")
-        values.append(_encoded([str(item)[:120] for item in payload["help_used"] or []][:8]))
+        changes["help_used_json"] = _encoded(
+            [str(item)[:120] for item in payload["help_used"] or []][:8]
+        )
     if "follow_up" in payload:
         if payload["follow_up"] not in FOLLOW_UP:
             raise ApiProblem(
                 422, "invalid_follow_up", "A follow-up is pending, returned, expired or absent."
             )
-        fields.append("follow_up=?")
-        values.append(payload["follow_up"])
-    if not fields:
+        changes["follow_up"] = payload["follow_up"]
+    if not changes:
         raise ApiProblem(422, "invalid_assessment", "Nothing to amend.")
+    if "answer" in changes and not str(changes["answer"] or "").strip():
+        raise ApiProblem(422, "invalid_assessment", "An amended answer is not empty.")
     with db.write() as connection:
         row = connection.execute(
             "SELECT * FROM assessments WHERE id=?", (assessment_id,)
         ).fetchone()
         if row is None:
             raise ApiProblem(404, "not_found", "That assessment does not exist.")
-        connection.execute(
-            f"UPDATE assessments SET {', '.join(fields)}, updated_at=? WHERE id=?",
-            (*values, _now(), assessment_id),
-        )
-        updated = connection.execute(
-            "SELECT * FROM assessments WHERE id=?", (assessment_id,)
+        current = assessment_view(connection, row)
+        expected = payload.get("expected_version")
+        if expected is not None and expected != current["version"]:
+            raise ApiProblem(
+                409,
+                "assessment_changed",
+                f"This assessment is at version {current['version']}; reload it before amending.",
+                {"current_version": current["version"]},
+            )
+        latest = connection.execute(
+            "SELECT * FROM assessment_versions WHERE assessment_id=? ORDER BY version DESC LIMIT 1",
+            (assessment_id,),
         ).fetchone()
-    return _assessment(updated)
+        base = latest if latest is not None else row
+        merged = {
+            key: changes.get(key, base[key])
+            for key in (
+                "answer",
+                "answer_label",
+                "outcome_selected",
+                "score",
+                "binding_correct",
+                "help_used_json",
+                "follow_up",
+            )
+        }
+        connection.execute(
+            """INSERT INTO assessment_versions(
+                 id,blueprint_id,assessment_id,version,answer,answer_label,outcome_selected,score,
+                 binding_correct,rubric_version,revision,help_used_json,follow_up,amended_by,
+                 reason,recorded_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                _new("asv"),
+                row["blueprint_id"],
+                assessment_id,
+                current["version"] + 1,
+                str(merged["answer"])[:80],
+                merged["answer_label"],
+                merged["outcome_selected"],
+                merged["score"],
+                merged["binding_correct"],
+                base["rubric_version"],
+                base["revision"],
+                merged["help_used_json"],
+                merged["follow_up"],
+                (str(payload.get("amended_by") or "").strip()[:120] or None),
+                (str(payload.get("reason") or "").strip()[:500] or None),
+                _now(),
+            ),
+        )
+        return assessment_view(connection, row)
 
 
 def assess(db, assessment_id: str, payload: dict) -> dict:
+    """Append an assessor decision. The assessor is not the learner; a later
+    decision supersedes the earlier one without erasing it."""
     assessor = str(payload.get("assessor") or "").strip()
     if not assessor:
         raise ApiProblem(422, "invalid_assessor", "Name the independent assessor.")
@@ -169,23 +277,47 @@ def assess(db, assessment_id: str, payload: dict) -> dict:
         ).fetchone()
         if row is None:
             raise ApiProblem(404, "not_found", "That assessment does not exist.")
+        assessor_ref = str(payload.get("assessor_ref") or "").strip()[:120] or None
+        if row["learner"] and same_person(
+            assessor, row["learner"], assessor_ref, row["learner_ref"]
+        ):
+            raise ApiProblem(
+                422,
+                "assessor_not_independent",
+                "The assessor must not be the learner whose answer is being assessed.",
+            )
+        current = assessment_view(connection, row)
+        version = payload.get("assessment_version") or current["version"]
+        if version > current["version"]:
+            raise ApiProblem(
+                422,
+                "invalid_reference",
+                f"This assessment has no version {version}; its latest is {current['version']}.",
+            )
+        standing = connection.execute(
+            "SELECT id FROM assessor_decisions WHERE assessment_id=? ORDER BY rowid DESC LIMIT 1",
+            (assessment_id,),
+        ).fetchone()
         connection.execute(
-            """UPDATE assessments SET assessor=?, assessor_decision=?, assessor_note=?,
-                                      assessor_at=?, updated_at=?
-               WHERE id=?""",
+            """INSERT INTO assessor_decisions(
+                 id,blueprint_id,assessment_id,assessment_version,assessor,assessor_ref,decision,
+                 note,independence,supersedes_decision_id,recorded_at)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
             (
-                assessor,
+                _new("adec"),
+                row["blueprint_id"],
+                assessment_id,
+                version,
+                assessor[:120],
+                assessor_ref,
                 decision,
                 payload.get("note"),
+                "checked" if row["learner"] else "learner_unrecorded",
+                standing["id"] if standing else None,
                 _now(),
-                _now(),
-                assessment_id,
             ),
         )
-        updated = connection.execute(
-            "SELECT * FROM assessments WHERE id=?", (assessment_id,)
-        ).fetchone()
-    return _assessment(updated)
+        return assessment_view(connection, row)
 
 
 def list_assessments(db, blueprint_id: str, filters: dict) -> dict:
@@ -202,7 +334,7 @@ def list_assessments(db, blueprint_id: str, filters: dict) -> dict:
             f"SELECT * FROM assessments WHERE {' AND '.join(clauses)} ORDER BY created_at, rowid",
             tuple(values),
         ).fetchall()
-    items = [_assessment(row) for row in rows]
+        items = [assessment_view(connection, row) for row in rows]
     return {
         "items": items,
         "rubric_version": RUBRIC_VERSION,
@@ -221,6 +353,7 @@ def list_assessments(db, blueprint_id: str, filters: dict) -> dict:
 
 __all__ = [
     "CRITERIA",
+    "assessment_view",
     "DECISIONS",
     "FOLLOW_UP",
     "RUBRIC_VERSION",

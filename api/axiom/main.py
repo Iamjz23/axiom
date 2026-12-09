@@ -24,6 +24,7 @@ from .db import Database
 from .envelope import router as envelope_router
 from .errors import ApiProblem
 from .llm import provider_for
+from .proof_routes import router as proof_router
 from .routes import router as api_router
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
@@ -107,6 +108,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.include_router(api_router)
     app.include_router(actions_router)
     app.include_router(envelope_router)
+    app.include_router(proof_router)
 
     dist = Path(settings.web_dist)
     if dist.is_dir():

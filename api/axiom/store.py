@@ -2027,11 +2027,15 @@ def review_observation(
 
     The reviewer must not be the person who recorded the observation, and the
     review is a new row linked to its subject: a disputed figure keeps the entry
-    it disputes.
+    it disputes. A review may also be inconclusive. Each review is also appended to
+    `review_events` (W3a), where the independence check lives and where a later
+    review by the same reviewer supersedes this one without erasing it.
     """
+    from . import proof
+
     decision = payload.get("decision")
-    if decision not in {"verified", "disputed"}:
-        raise ApiProblem(422, "invalid_review", "A review is verified or disputed.")
+    if decision not in {"verified", "disputed", "inconclusive"}:
+        raise ApiProblem(422, "invalid_review", "A review is verified, disputed or inconclusive.")
     reviewer = str(payload.get("reviewer") or "").strip()
     if not reviewer:
         raise ApiProblem(422, "invalid_review", "Name the independent reviewer.")
@@ -2042,19 +2046,35 @@ def review_observation(
         ).fetchone()
         if original is None:
             raise ApiProblem(404, "not_found", "That observation is not on this trial.")
-        recorded_by = str(original["recorded_by"] or "").strip()
-        if not recorded_by:
+        if not str(original["recorded_by"] or "").strip():
             raise ApiProblem(
                 422,
                 "recorded_by_missing",
                 "The observation does not name who recorded it; record the recorder before reviewing.",
             )
-        if recorded_by.casefold() == reviewer.casefold():
-            raise ApiProblem(
-                422,
-                "review_not_independent",
-                "The reviewer must not be the person who recorded the observation.",
-            )
+        blueprint_id = connection.execute(
+            "SELECT blueprint_id FROM trials WHERE id=?", (trial_id,)
+        ).fetchone()["blueprint_id"]
+        # The independence check (a stable identity, not a casefold match) and the
+        # append-only review event live in one place.
+        proof.insert_review(
+            connection,
+            blueprint_id,
+            subject_type="trial_observation",
+            subject_id=observation_id,
+            subject_revision=original["version"],
+            proposed_verdict=f"observation {original['status']}",
+            reviewer_role="independent",
+            reviewer=reviewer,
+            reviewer_ref=payload.get("reviewer_ref"),
+            signed_off_scope=payload.get("scope")
+            or f"the figures recorded in observation version {original['version']}",
+            rationale=payload.get("note") or f"Independent review: {decision}.",
+            contrary_evidence=None,
+            decision={"verified": "accepted", "disputed": "rejected"}.get(decision, decision),
+            require_current_revision=False,
+            supersede_own_standing=True,
+        )
         measurements = payload.get("measurements")
         if measurements is None:
             measurements = json.loads(original["measurements_json"] or "[]")
