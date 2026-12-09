@@ -18,7 +18,7 @@ cannot close it.
 | Trials and observations | passed (store + journeys) | synthetic and operator-replay rows | not applicable | **live trial: not run** |
 | Outcomes lookup / transfer | passed (store) | synthetic patterns | not applicable | cross-company use: not run |
 | Assessments and return visits | passed (store + journey) | synthetic | not applicable | first-day study and retention: **not run** |
-| Release drills | passed: restore drill in the gate (v3 → current, backup → restore), replay contract, migration tests | — | — | a new worker can rerun the gate commands |
+| Release drills | passed: restore drill in the gate (v3 → current, backup → restore, pre-upgrade rollback), replay contract, migration tests | — | — | a new worker can rerun the gate commands |
 
 ## Open claims
 
@@ -38,9 +38,10 @@ cannot close it.
   integrity of both files. The gate runs it before the browser journeys.
 - **Replay:** `infra/replay/replay.test.mjs` proves the stored run replays to its
   recorded semantic output; a mismatch is reported, not smoothed.
-- **Rollback:** a release rollback is the same restore path applied to a
-  pre-upgrade backup; a graph edit is undone in the client and a branch revision
-  is the server-side history.
+- **Rollback:** the drill copies the v3 file before the upgrade, restores that
+  copy and checks schema 3, its rows and integrity — rehearsed, not asserted. A
+  graph edit is undone in the client and a branch revision is the server-side
+  history.
 - **Refuted results:** a trial that refutes the model keeps its failure and any
   disputed review in the record; there is no delete path
   (`test_a_refuted_trial_stays_in_the_release_record`).

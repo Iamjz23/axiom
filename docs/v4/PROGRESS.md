@@ -168,6 +168,16 @@ scope by capability and cohort, with the external-use gate explicitly closed.
 or a hiring reviewer; no simulated pass is claimed. Evidence:
 [`2026-12-09_M8-EVIDENCE.md`](2026-12-09_M8-EVIDENCE.md).
 
+**Adversarial review (M5–M8)** is recorded in
+[`2026-12-09_REVIEW-RESPONSE.md`](2026-12-09_REVIEW-RESPONSE.md). The two P1
+defects — a review bypass through the amend path and a transfer view that leaked
+the reviewer and checked only three fields — are closed with tests and mutants;
+the declared hard scenarios, total-minute domination, evidence revision,
+cohort/scale filters, session close/reopen, first-answer preservation, the
+rehearsed rollback, the malformed stress, the paired charge identity and the
+single control owner are fixed. The remaining limits are stated there rather than
+smoothed.
+
 Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
 diagnostics; F09 with M7 (protocol persistence); four remaining operator presets;
 the human studies M7.2/M7.3 and M8.1/M8.2.
