@@ -687,8 +687,11 @@ def list_drill_attempts(db: Database, branch_id: str) -> dict:
 #:       so re-ordering them is not a different decision. Lists INSIDE a card
 #:       (gates, candidates, exception register, offer options, scenarios, case
 #:       sets) are sequences with meaning and are left in recorded order.
-POLICY_VERSION = "axiom-run-policy/3"
-FINGERPRINT_POLICIES = ("axiom-run-policy/2", "axiom-run-policy/3")
+#:   /4  /3 canonicalization, and a serial run's verified digest also covers its
+#:       sweep (R2-1). Runs under /2 and /3 never digested a sweep and are still
+#:       re-derived under their own key set.
+POLICY_VERSION = "axiom-run-policy/4"
+FINGERPRINT_POLICIES = ("axiom-run-policy/2", "axiom-run-policy/3", "axiom-run-policy/4")
 
 
 def _canonical_graph(graph_json: str, policy: str = POLICY_VERSION) -> str:
@@ -1142,9 +1145,9 @@ def _same_request(
         or row["candidate_rev"] != candidate_rev
     ):
         return False
-    if replay.semantic_output(json.loads(row["output_json"]), engine_version) != replay.semantic_output(
-        output, engine_version
-    ):
+    if replay.semantic_output(
+        json.loads(row["output_json"]), engine_version, row["policy_version"]
+    ) != replay.semantic_output(output, engine_version, row["policy_version"]):
         return False
     if row["engine_version"] != engine_version or row["metric"] != metric:
         return False
@@ -1242,7 +1245,11 @@ def preview_decision_run(
 
 
 def _verify_or_refuse(
-    baseline_graph: str, candidate_graph: str, output: dict, engine_version: str
+    baseline_graph: str,
+    candidate_graph: str,
+    output: dict,
+    engine_version: str,
+    policy: str | None = None,
 ) -> tuple[str, dict]:
     """Verify, mapping runner failure to the right HTTP problem (D-11).
 
@@ -1257,6 +1264,7 @@ def _verify_or_refuse(
             candidate_graph=candidate_graph,
             output=output,
             engine_version=engine_version,
+            policy=policy,
         )
     except replay.ReplayUnsupported as problem:
         raise ApiProblem(
@@ -1412,7 +1420,11 @@ def create_decision_run(
     # The label is computed here, never accepted from the caller. A missing
     # runner is recorded as unavailable; a disagreement is kept as mismatch.
     verification_status, verification = _verify_or_refuse(
-        baseline_graph, candidate_graph, output, engine_version
+        baseline_graph,
+        candidate_graph,
+        output,
+        engine_version,
+        started_under["policy_version"],
     )
     verification = {
         **verification,
@@ -1566,6 +1578,7 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
         row["candidate_snapshot_json"],
         output,
         row["engine_version"],
+        row["policy_version"],
     )
     # Whether the digest recorded at freeze time still follows from the stored
     # snapshots under the policy the run recorded (None: cannot be checked).
@@ -1638,6 +1651,11 @@ def _trial(
     # The row keeps what was preregistered; the effective value is the latest
     # appended amendment for each field, so the original is never overwritten.
     effective = {item["field"]: item["new_value"] for item in amendments}
+    # R2-2 / D-43: every consumer reads the value now in force. The preregistered
+    # originals stay on the record under `original_values`, never in the top-level
+    # fields a screen or a gate reads.
+    originals = {key: row[key] for key in FROZEN_AFTER_START}
+    current = {key: effective.get(key, originals[key]) for key in FROZEN_AFTER_START}
     return {
         "id": row["id"],
         "blueprint_id": row["blueprint_id"],
@@ -1654,31 +1672,33 @@ def _trial(
         "stop_if": row["stop_if"],
         "observed": row["observed"],
         "operator_verdict": row["operator_verdict"],
-        "next_review": row["next_review"],
+        "next_review": current["next_review"],
         # Handbook 8: the agreed controls, absent when the operator has not set
         # them (the panel reports the gap rather than inventing an owner).
-        "approver": row["approver"],
-        "stopper": row["stopper"],
-        "period": row["period"],
-        "exception_handling": row["exception_handling"],
-        "rollback": row["rollback"],
+        "approver": current["approver"],
+        "stopper": current["stopper"],
+        "period": current["period"],
+        "exception_handling": current["exception_handling"],
+        "rollback": current["rollback"],
         # M6.1 preregistration.
-        "threshold": row["threshold"],
-        "baseline": row["baseline"],
-        "comparison_method": row["comparison_method"],
-        "schedule": row["schedule"],
-        "data_custodian": row["data_custodian"],
-        "shifted_burden": row["shifted_burden"],
+        "threshold": current["threshold"],
+        "baseline": current["baseline"],
+        "comparison_method": current["comparison_method"],
+        "schedule": current["schedule"],
+        "data_custodian": current["data_custodian"],
+        "shifted_burden": current["shifted_burden"],
         "controls_complete": all(
-            str(row[key] or "").strip() for key in LIVE_TRIAL_CONTROLS
+            str(current[key] or "").strip() for key in LIVE_TRIAL_CONTROLS
         ),
         "preregistered": bool(row["decision_run_id"])
-        and all(str(row[key] or "").strip() for key in PREREGISTRATION_FIELDS),
+        and all(str(current[key] or "").strip() for key in PREREGISTRATION_FIELDS),
         "created_at": row["created_at"],
         "updated_at": row["updated_at"],
         "observations": observations or [],
         "amendments": amendments,
         "effective_preregistration": effective,
+        "original_values": originals,
+        "amended_fields": sorted(effective),
         "preregistration_frozen": row["basis"] == "live_trial",
     }
 
@@ -2291,6 +2311,27 @@ def _cleanup_stage_file(row) -> None:
         pass
 
 
+#: R2-5: how long a commit claim is believed. The claim is a compare-and-swap, not a
+#: lock a process holds, so a crash after it commits leaves `claim='committing'`
+#: behind. `updated_at` is set when the claim is taken and nothing else writes it
+#: while the claim stands, so an old one is a dead one: cancel, preview and a
+#: commit with another mapping may take it over instead of waiting forever.
+CLAIM_TTL_SECONDS = 600
+
+
+def _claim_is_stale(row, now: datetime | None = None) -> bool:
+    """A `committing` claim older than the TTL (or with an unreadable stamp)."""
+    if row["claim"] != "committing":
+        return False
+    try:
+        taken = datetime.strptime(row["updated_at"], "%Y-%m-%dT%H:%M:%SZ").replace(
+            tzinfo=timezone.utc
+        )
+    except (TypeError, ValueError):
+        return True
+    return ((now or datetime.now(timezone.utc)) - taken).total_seconds() > CLAIM_TTL_SECONDS
+
+
 def sweep_staging(db: Database) -> int:
     """Retry temporary-byte deletion for terminal stages (called on app start)."""
     with db.connection() as connection:
@@ -2379,16 +2420,19 @@ def cancel_staged_import(db: Database, staging_id: str) -> dict:
             raise ApiProblem(404, "not_found", "That staged import does not exist.")
         if row["state"] == "committed":
             raise ApiProblem(409, "already_committed", "A committed import cannot be cancelled.")
-        if row["claim"] == "committing":
+        stale = _claim_is_stale(row)
+        if row["claim"] == "committing" and not stale:
             raise ApiProblem(
                 409,
                 "commit_in_progress",
                 "A commit has already claimed this stage; finish it or read its receipt.",
             )
+        # An expired claim is taken over only if it is still the one that was read.
         changed = connection.execute(
-            """UPDATE import_staging SET state='cancelled', updated_at=?
-               WHERE id=? AND state IN ('staged','previewed') AND claim IS NULL""",
-            (_now(), staging_id),
+            """UPDATE import_staging SET state='cancelled', claim=NULL, updated_at=?
+               WHERE id=? AND state IN ('staged','previewed')
+                 AND (claim IS NULL OR (claim='committing' AND updated_at=? AND ?=1))""",
+            (_now(), staging_id, row["updated_at"], 1 if stale else 0),
         ).rowcount
         if changed != 1:
             latest = connection.execute(
@@ -2425,7 +2469,7 @@ def preview_staged(db: Database, staging_id: str, mapping, blueprint_id: str) ->
             "already_committed",
             "That staged import is committed; read its receipt from the import list.",
         )
-    if row["claim"] == "committing":
+    if row["claim"] == "committing" and not _claim_is_stale(row):
         raise ApiProblem(409, "commit_in_progress", "That stage is being committed.")
     payload = batches.preview_import(
         db, row["blueprint_id"], read_staged_text(db, staging_id), mapping
@@ -2469,6 +2513,10 @@ def commit_staged(
     from .imports import batches
 
     digest = _mapping_digest(mapping)
+    # Whether THIS call took the claim. A call that merely resumed another's claim
+    # (a retry after a crash, or the second of two identical concurrent commits)
+    # must not release it when it fails, or it would free the other's work (R2-6).
+    owned = False
     with db.write() as connection:
         row = connection.execute(
             "SELECT * FROM import_staging WHERE id=?", (staging_id,)
@@ -2478,28 +2526,22 @@ def commit_staged(
         if row["state"] == "cancelled":
             raise ApiProblem(409, "cancelled", "That staged import was cancelled.")
         if row["state"] == "committed":
-            if row["receipt_import_id"]:
-                receipt = batches.import_receipt(db, row["receipt_import_id"])
-                if receipt is not None:
-                    if row["mapping_digest"] != digest:
-                        raise _mapping_conflict(
-                            receipt["mapping"],
-                            mapping,
-                            f"mapping digest {digest[:12]} differs from recorded "
-                            f"{(row['mapping_digest'] or 'none')[:12]}",
-                        )
-                    _cleanup_stage_file(row)
-                    return {**receipt, "replayed": True}
+            answered = _committed_receipt(db, row, mapping, digest)
+            if answered is not None:
+                return answered
             raise ApiProblem(
                 409,
                 "already_committed",
                 "That staged import was already committed; read its receipt from the import list.",
             )
-        if row["claim"] is None:
+        if row["claim"] is None or _claim_is_stale(row):
+            # A fresh claim and an expired one are taken the same way; the expired
+            # one only if it is still exactly the claim that was read (R2-5).
             claimed = connection.execute(
                 """UPDATE import_staging SET claim='committing', mapping_digest=?, updated_at=?
-                   WHERE id=? AND claim IS NULL AND state IN ('staged','previewed')""",
-                (digest, _now(), staging_id),
+                   WHERE id=? AND state IN ('staged','previewed')
+                     AND (claim IS NULL OR (claim='committing' AND updated_at=?))""",
+                (digest, _now(), staging_id, row["updated_at"]),
             ).rowcount
             if claimed != 1:
                 latest = connection.execute(
@@ -2510,6 +2552,7 @@ def commit_staged(
                 raise ApiProblem(
                     409, "commit_in_progress", "Another commit has claimed this stage."
                 )
+            owned = True
         elif row["mapping_digest"] and row["mapping_digest"] != digest:
             # A claim records the mapping it was taken with; a different mapping
             # may not finish another commit's work.
@@ -2530,10 +2573,23 @@ def commit_staged(
         receipt = batches.commit_import(
             db, row["blueprint_id"], text, mapping, preview_fingerprint, stage_id=staging_id
         )
-    except BaseException:
+    except BaseException as failure:
+        if isinstance(failure, ApiProblem) and failure.code == "already_committed":
+            # The other of two identical commits finished first and removed the
+            # bytes. Its receipt is the answer to this one too (R2-6).
+            with db.connection() as connection:
+                latest = connection.execute(
+                    "SELECT * FROM import_staging WHERE id=?", (staging_id,)
+                ).fetchone()
+            if latest is not None and latest["state"] == "committed":
+                answered = _committed_receipt(db, latest, mapping, digest)
+                if answered is not None:
+                    return answered
         # Nothing was committed (the import and the link roll back together), so
-        # release the claim: a refused or failed attempt must not wedge the stage.
-        _release_claim(db, staging_id, digest)
+        # release the claim THIS call took: a refused or failed attempt must not
+        # wedge the stage, and must not free a claim another commit still holds.
+        if owned:
+            _release_claim(db, staging_id, digest)
         raise
     with db.connection() as connection:
         final = connection.execute(
@@ -2541,6 +2597,30 @@ def commit_staged(
         ).fetchone()
     _cleanup_stage_file(final)
     return {**receipt, "replayed": bool(receipt.get("replayed"))}
+
+
+def _committed_receipt(db: Database, row, mapping, digest: str) -> dict | None:
+    """The receipt of an already committed stage, or None when none is linked.
+
+    A mapping that differs from the recorded one is a 409 that names the
+    difference, never the first receipt handed to a different request.
+    """
+    from .imports import batches
+
+    if not row["receipt_import_id"]:
+        return None
+    receipt = batches.import_receipt(db, row["receipt_import_id"])
+    if receipt is None:
+        return None
+    if row["mapping_digest"] != digest:
+        raise _mapping_conflict(
+            receipt["mapping"],
+            mapping,
+            f"mapping digest {digest[:12]} differs from recorded "
+            f"{(row['mapping_digest'] or 'none')[:12]}",
+        )
+    _cleanup_stage_file(row)
+    return {**receipt, "replayed": True}
 
 
 def _release_claim(db: Database, staging_id: str, digest: str) -> None:

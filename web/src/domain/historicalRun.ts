@@ -31,6 +31,8 @@ export type HistoricalRunView = {
     label: string;
     reason: string | null;
     digestsAgree: boolean | null;
+    /** "unchecked" when the freeze skipped the stale check; null when never recorded. */
+    staleCheck: "checked" | "unchecked" | null;
   };
   engineVersion: string;
   policyVersion: string | null;
@@ -45,15 +47,37 @@ export type HistoricalRunView = {
     coverage: string | null;
     omitted: number | null;
     limits: string[];
+    /**
+     * R2-1: whether the replay recomputed this sweep and the verified digest
+     * covers it ("replayed"), or it is only what the screen showed when the run
+     * was frozen ("recorded, not replayed").
+     */
+    provenance: "replayed" | "recorded_not_replayed";
+    provenanceLabel: string;
   } | null;
   /** Parts a record from an older version never stored, said rather than hidden. */
   missing: string[];
 };
 
-export function verificationLabel(status: string | undefined | null): string {
-  if (status === "verified") return "verified by local replay";
-  if (status === "mismatch") return "MISMATCH: replay disagreed";
-  return "historical: not replayed";
+/**
+ * R1-5: a run frozen without the displayed fingerprint (`stale_check:
+ * "unchecked"`) never had its inputs checked against what the screen showed, so
+ * every label that says "verified" also says that.
+ */
+export function verificationLabel(
+  status: string | undefined | null,
+  staleCheck?: string | null,
+): string {
+  const skipped = staleCheck === "unchecked" ? " · stale check skipped" : "";
+  if (status === "verified") return `verified by local replay${skipped}`;
+  if (status === "mismatch") return `MISMATCH: replay disagreed${skipped}`;
+  return `historical: not replayed${skipped}`;
+}
+
+/** Runs frozen under `axiom-run-policy/4` or later digest their sweep (R2-1). */
+export function policyDigestsSweep(policy: string | null | undefined): boolean {
+  const match = /\/(\d+)$/.exec(policy ?? "");
+  return match !== null && Number(match[1]) >= 4;
 }
 
 function text(value: unknown): string | null {
@@ -111,11 +135,19 @@ export function historicalRunView(run: DecisionRun): HistoricalRunView {
         `Tested ${from}–${to} of ${requestedFrom}–${requestedTo} ${unit}` +
         `${tail ? `; ${tail}` : ""}; ${omitted} requested value(s) omitted.`;
     }
+    const replayed =
+      status === "verified" &&
+      run.engine_version === "serial-week/1" &&
+      policyDigestsSweep(run.policy_version);
     sweep = {
       summary: text(record.summary),
       coverage,
       omitted,
       limits: Array.isArray(record.limits) ? record.limits.map(String) : [],
+      provenance: replayed ? "replayed" : "recorded_not_replayed",
+      provenanceLabel: replayed
+        ? "Sweep recomputed by the local replay from the stored snapshots."
+        : "Sweep recorded, not replayed: it is what the screen showed when the run was frozen.",
     };
     if (!coverage) missing.push("The recorded sweep did not store its tested interval.");
   } else {
@@ -127,6 +159,13 @@ export function historicalRunView(run: DecisionRun): HistoricalRunView {
     verification?.output_digest && verification?.replay_digest
       ? verification.output_digest === verification.replay_digest
       : null;
+
+  const staleCheck =
+    verification?.stale_check === "unchecked"
+      ? "unchecked"
+      : verification?.stale_check === "checked"
+        ? "checked"
+        : null;
 
   return {
     runId: run.id,
@@ -142,9 +181,10 @@ export function historicalRunView(run: DecisionRun): HistoricalRunView {
     revisionPair: `revision ${run.baseline_rev} → revision ${run.candidate_rev}`,
     verification: {
       status,
-      label: verificationLabel(status),
+      label: verificationLabel(status, staleCheck),
       reason: text(verification?.reason),
       digestsAgree,
+      staleCheck,
     },
     engineVersion: run.engine_version,
     policyVersion: run.policy_version ?? null,

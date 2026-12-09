@@ -509,8 +509,17 @@ def trial_gate(connection, trial_id: str) -> dict:
     from .store import PREREGISTRATION_FIELDS
 
     trial = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
+    # R2-2: the value in force is the latest appended amendment, else the
+    # preregistered original (an amendment can never blank a field).
+    amended = {
+        row["field"]: row["new_value"]
+        for row in connection.execute(
+            "SELECT field, new_value FROM trial_amendments WHERE trial_id=? ORDER BY rowid",
+            (trial_id,),
+        ).fetchall()
+    }
     preregistered = bool(trial["decision_run_id"]) and all(
-        str(trial[key] or "").strip() for key in PREREGISTRATION_FIELDS
+        str(amended.get(key, trial[key]) or "").strip() for key in PREREGISTRATION_FIELDS
     )
     measurements = connection.execute(
         """SELECT id FROM trial_measurements m WHERE trial_id=?

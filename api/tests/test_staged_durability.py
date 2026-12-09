@@ -229,3 +229,114 @@ def test_a_non_utf8_stage_is_a_422_over_http(tmp_path):
         json={"mapping": mapping, "preview_fingerprint": "0" * 64},
     )
     assert commit_response.status_code == 422, commit_response.text
+
+
+# --- R2-5: a crash after the claim must not wedge the stage forever -----------------
+
+LONG_AGO = "2000-01-01T00:00:00Z"
+
+
+def _claim(database, staging_id, *, digest=None, taken=None):
+    with database.write() as connection:
+        connection.execute(
+            "UPDATE import_staging SET claim='committing', mapping_digest=?, updated_at=COALESCE(?, updated_at) "
+            "WHERE id=?",
+            (digest, taken, staging_id),
+        )
+
+
+def test_an_expired_claim_no_longer_blocks_cancel_preview_or_another_mapping(tmp_path):
+    database, blueprint_id, staging_id = staged(tmp_path, title="Dead claim one")
+    store.preview_staged(database, staging_id, MAPPING, blueprint_id)
+    _claim(database, staging_id, digest="d" * 64, taken=LONG_AGO)
+    # Cancel takes the dead claim over.
+    assert store.cancel_staged_import(database, staging_id)["state"] == "cancelled"
+    with database.connection() as connection:
+        assert (
+            connection.execute("SELECT claim FROM import_staging WHERE id=?", (staging_id,)).fetchone()["claim"]
+            is None
+        )
+
+    # Preview is no longer "being committed".
+    database2, blueprint2, staging2 = staged(tmp_path, title="Dead claim two")
+    _claim(database2, staging2, digest="d" * 64, taken=LONG_AGO)
+    assert store.preview_staged(database2, staging2, MAPPING, blueprint2)["preview_fingerprint"]
+
+    # A commit with a DIFFERENT mapping takes the dead claim over and finishes.
+    database3, blueprint3, staging3 = staged(tmp_path, title="Dead claim three")
+    preview = store.preview_staged(database3, staging3, MAPPING, blueprint3)
+    _claim(database3, staging3, digest="d" * 64, taken=LONG_AGO)
+    receipt = commit(database3, blueprint3, staging3, preview["preview_fingerprint"])
+    assert receipt["status"] == "committed"
+    assert store.get_staged_import(database3, staging3)["state"] == "committed"
+
+
+def test_a_fresh_claim_still_blocks_cancel_and_a_different_mapping(tmp_path):
+    database, blueprint_id, staging_id = staged(tmp_path, title="Live claim")
+    preview = store.preview_staged(database, staging_id, MAPPING, blueprint_id)
+    _claim(database, staging_id, digest="d" * 64)
+    with pytest.raises(ApiProblem) as busy:
+        store.cancel_staged_import(database, staging_id)
+    assert busy.value.code == "commit_in_progress"
+    with pytest.raises(ApiProblem) as conflict:
+        commit(database, blueprint_id, staging_id, preview["preview_fingerprint"])
+    assert conflict.value.code == "mapping_conflict"
+    with pytest.raises(ApiProblem) as being:
+        store.preview_staged(database, staging_id, MAPPING, blueprint_id)
+    assert being.value.code == "commit_in_progress"
+
+
+# --- R2-6: two identical concurrent commits, and who owns the claim ------------------
+
+
+def test_the_loser_of_two_identical_commits_is_answered_from_the_receipt(tmp_path, monkeypatch):
+    from axiom.imports import batches
+
+    database, blueprint_id, staging_id = staged(tmp_path, title="Race")
+    preview = store.preview_staged(database, staging_id, MAPPING, blueprint_id)
+    digest = store._mapping_digest(MAPPING)  # noqa: SLF001
+    # The winner holds the claim and is mid-flight when the loser arrives.
+    _claim(database, staging_id, digest=digest)
+    real_read = store.read_staged_text
+    state = {"won": None}
+
+    def read_after_the_winner_finished(db, identifier):
+        monkeypatch.setattr(store, "read_staged_text", real_read)
+        state["won"] = batches.commit_import(
+            db, blueprint_id, TEXT, MAPPING, preview["preview_fingerprint"], stage_id=identifier
+        )
+        store._cleanup_stage_file(  # noqa: SLF001
+            _stage_row(db, identifier)
+        )
+        return real_read(db, identifier)  # the bytes are gone and the stage is committed
+
+    monkeypatch.setattr(store, "read_staged_text", read_after_the_winner_finished)
+    answer = commit(database, blueprint_id, staging_id, preview["preview_fingerprint"])
+    assert answer["id"] == state["won"]["id"]
+    assert answer["replayed"] is True
+    with database.connection() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM imports").fetchone()[0] == 1
+
+
+def _stage_row(db, identifier):
+    with db.connection() as connection:
+        return connection.execute("SELECT * FROM import_staging WHERE id=?", (identifier,)).fetchone()
+
+
+def test_a_commit_that_did_not_take_the_claim_never_releases_it(tmp_path):
+    database, blueprint_id, staging_id = staged(tmp_path, title="Not mine")
+    store.preview_staged(database, staging_id, MAPPING, blueprint_id)
+    digest = store._mapping_digest(MAPPING)  # noqa: SLF001
+    _claim(database, staging_id, digest=digest)  # someone else's, fresh, same mapping
+    # This caller resumes it, then fails (a stale preview fingerprint is a 409).
+    with pytest.raises(ApiProblem) as refused:
+        commit(database, blueprint_id, staging_id, "0" * 64)
+    assert refused.value.code == "preview_changed"
+    assert _stage_row(database, staging_id)["claim"] == "committing"
+
+    # A commit that DID take the claim still releases it when it fails.
+    database2, blueprint2, staging2 = staged(tmp_path, title="Mine")
+    store.preview_staged(database2, staging2, MAPPING, blueprint2)
+    with pytest.raises(ApiProblem):
+        commit(database2, blueprint2, staging2, "0" * 64)
+    assert _stage_row(database2, staging2)["claim"] is None

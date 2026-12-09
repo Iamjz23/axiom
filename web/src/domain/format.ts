@@ -17,6 +17,21 @@ export function formatMoney(
   return `${value < 0 ? "-" : ""}${currency} ${text}`;
 }
 
+/**
+ * The same text `formatMoney` writes for a whole number of cents, from an exact
+ * integer. `Number` stops separating cents above 2^53; a delta between two such
+ * amounts must not be rounded by the display (R2-9).
+ */
+export function formatCentsExact(cents: bigint, currency = "CAD"): string {
+  const negative = cents < 0n;
+  const magnitude = negative ? -cents : cents;
+  const whole = magnitude / 100n;
+  const remainder = magnitude % 100n;
+  const fraction = remainder === 0n ? "" : remainder.toString().padStart(2, "0").replace(/0$/, "");
+  const text = `${whole.toLocaleString("en-CA")}${fraction ? `.${fraction}` : ""}`;
+  return `${negative ? "-" : ""}${currency} ${text}`;
+}
+
 /** The engine reports load in 1/10,000-second ticks. */
 export function formatMinutes(
   ticks: string | number | null | undefined,

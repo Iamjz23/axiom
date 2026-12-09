@@ -10,7 +10,7 @@ import {
   type Dominance,
 } from "../domain/compare";
 import { branchCurrency } from "../domain/format";
-import { historicalRunView, verificationLabel } from "../domain/historicalRun";
+import { historicalRunView, policyDigestsSweep, verificationLabel } from "../domain/historicalRun";
 import { routedCaseCounts } from "../domain/routedProjection";
 import {
   ROUTED_ENGINE_VERSION,
@@ -51,6 +51,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [frozen, setFrozen] = useState<string | null>(null);
   const [frozenStatus, setFrozenStatus] = useState<string | null>(null);
+  const [frozenStale, setFrozenStale] = useState<string | null>(null);
   const [freezeError, setFreezeError] = useState<string | null>(null);
   const [freezing, setFreezing] = useState(false);
   const [recomputed, setRecomputed] = useState<string | null>(null);
@@ -307,10 +308,31 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         : null;
       const freshComparison = compareSides(freshLeft, freshRight);
       const freshVerdict = dominance(freshLeft, freshRight);
+      // R2-1: the sweep is recorded with the run and digested by the replay, so
+      // it is part of "what was displayed" and is compared like the rows.
+      const freshSweep = routedMode
+        ? null
+        : comparisonSweep(
+            {
+              name: freshLeft.name,
+              nodes: leftGraph.nodes,
+              edges: leftGraph.edges,
+              requestedUnits: rightGraph.requestedUnits,
+            },
+            {
+              name: freshRight.name,
+              nodes: rightGraph.nodes,
+              edges: rightGraph.edges,
+              requestedUnits: rightGraph.requestedUnits,
+            },
+            rightGraph.requestedUnits,
+          );
       const displayedDiffers = freshRouted
         ? JSON.stringify(routedRun) !== JSON.stringify(freshRouted)
         : JSON.stringify(comparison.rows) !== JSON.stringify(freshComparison.rows) ||
-          verdict.verdict !== freshVerdict.verdict;
+          verdict.verdict !== freshVerdict.verdict ||
+          JSON.stringify(sweep ? sweepRecord(sweep) : null) !==
+            JSON.stringify(freshSweep ? sweepRecord(freshSweep) : null);
       if (displayedDiffers) {
         setLeft(freshLeft);
         setRecomputed(
@@ -361,6 +383,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
       });
       setFrozen(run.id);
       setFrozenStatus(run.verification_status ?? "historical_unverified");
+      setFrozenStale(run.verification?.stale_check ?? null);
       void loadRuns();
     } catch (problem) {
       const message = problem instanceof Error ? problem.message : "The run did not freeze.";
@@ -483,11 +506,9 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
               {frozen && (
                 <span id="decision-run" className="good-text">
                   Frozen run {frozen} ·{" "}
-                  {frozenStatus === "verified"
-                    ? "verified by local replay"
-                    : frozenStatus === "mismatch"
-                      ? "MISMATCH: the replay disagreed, recompute"
-                      : "historical: not replayed"}. A later edit will show it as historical.
+                  {frozenStatus === "mismatch"
+                    ? `MISMATCH: the replay disagreed, recompute${frozenStale === "unchecked" ? " · stale check skipped" : ""}`
+                    : verificationLabel(frozenStatus, frozenStale)}. A later edit will show it as historical.
                 </span>
               )}
             </div>
@@ -561,7 +582,10 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                     </tbody>
                   </table>
                   {historical.sweep && (
-                    <div id="historical-sweep">
+                    <div id="historical-sweep" data-sweep-provenance={historical.sweep.provenance}>
+                      <p className="small muted" id="historical-sweep-provenance">
+                        {historical.sweep.provenanceLabel}
+                      </p>
                       {historical.sweep.summary && <p className="small">{historical.sweep.summary}</p>}
                       {historical.sweep.coverage && (
                         <p className="small muted" id="historical-coverage">
@@ -608,7 +632,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                       <li key={run.id} data-run={run.id}>
                         <span>
                           {run.baseline_rev} → {run.candidate_rev} ·{" "}
-                          {verificationLabel(status)}
+                          {verificationLabel(status, run.verification?.stale_check)}
                           {served
                             ? ` · ${served.left} vs ${served.right} ${served.label === "Released cases" ? "released" : "served"}`
                             : ""}
@@ -632,6 +656,15 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                         </button>
                         <details>
                           <summary>Recorded comparison</summary>
+                          {run.output?.sweep ? (
+                            <p className="small muted">
+                              {status === "verified" &&
+                              run.engine_version === "serial-week/1" &&
+                              policyDigestsSweep(run.policy_version)
+                                ? "Sweep recomputed by the local replay."
+                                : "Sweep recorded, not replayed."}
+                            </p>
+                          ) : null}
                           <ul>
                             {rows.map((row) => (
                               <li key={row.label}>

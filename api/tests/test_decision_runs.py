@@ -224,7 +224,7 @@ def test_the_policy_version_names_the_fingerprint_algorithm():
     change to the inputs must be a new version, and this pins the current one."""
     from axiom import store
 
-    assert store.POLICY_VERSION == "axiom-run-policy/3"
+    assert store.POLICY_VERSION == "axiom-run-policy/4"
     database, blueprint_id, baseline_id, child_id = make_db(Path(tempfile.mkdtemp()))
     frozen = store.create_decision_run(
         database,
@@ -715,6 +715,8 @@ def test_the_freeze_route_requires_the_fingerprint_unless_it_declares_a_legacy_c
     from axiom.config import Settings
     from axiom.main import create_app
 
+    # R1-5: the flag only works where the operator enabled it (the suite's
+    # conftest enables it for every test settings object).
     client = TestClient(create_app(Settings.for_test(tmp_path)))
     created = client.post(
         "/api/blueprints",
@@ -772,3 +774,154 @@ def test_a_blank_contract_term_is_read_the_way_the_screen_reads_it(tmp_path):
     assert "\x1c".strip() == "" and store._text_term("\x1c") is None
     assert store._text_term("﻿") is None
     assert store._text_term("​") == "​"
+
+
+def test_the_legacy_flag_is_refused_unless_the_server_allows_it(tmp_path):
+    """R1-5: `legacy_unchecked` is not a request-level escape hatch."""
+    from fastapi.testclient import TestClient
+
+    from axiom.config import Settings
+    from axiom.main import create_app
+
+    import dataclasses
+
+    settings = dataclasses.replace(Settings.for_test(tmp_path), allow_legacy_unchecked=False)
+    client = TestClient(create_app(settings))
+    created = client.post(
+        "/api/blueprints",
+        json={"title": "Route", "mode": "business", "graph": {"nodes": [], "edges": []}},
+    ).json()
+    blueprint_id, baseline = created["blueprint"]["id"], created["branch_id"]
+    assert (
+        client.post(
+            f"/api/branches/{baseline}/fork",
+            json={"child_id": "br_route", "name": "Fork", "base_rev": 0},
+        ).status_code
+        == 201
+    )
+    body = {
+        "baseline_branch_id": baseline,
+        "baseline_rev": 0,
+        "candidate_branch_id": "br_route",
+        "candidate_rev": 0,
+        "metric": "throughput",
+        "engine_version": "serial-week/1",
+        "output": {"rows": [], "currency": "CAD", "requested_units": 0},
+        "legacy_unchecked": True,
+    }
+    url = f"/api/blueprints/{blueprint_id}/decision-runs"
+    refused = client.post(url, json=body)
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "legacy_unchecked_disabled"
+    assert client.get(url).json()["items"] == []
+
+
+def test_the_legacy_setting_reads_the_environment(tmp_path):
+    from axiom.config import Settings
+
+    assert Settings.from_env({}, tmp_path).allow_legacy_unchecked is False
+    assert Settings.from_env({"AXIOM_ALLOW_LEGACY_UNCHECKED": "1"}, tmp_path).allow_legacy_unchecked is True
+
+
+def _real_serial_output(database, blueprint_id, baseline_id, child_id):
+    from axiom import replay
+
+    preview = store.preview_decision_run(
+        database,
+        blueprint_id,
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+    )
+    import json
+
+    replayed = replay.evaluate(
+        baseline_graph=json.dumps(preview["baseline"]["graph"]),
+        candidate_graph=json.dumps(preview["candidate"]["graph"]),
+        baseline_name="Baseline",
+        candidate_name="Fork",
+    )
+    output = {
+        **replayed,
+        "baseline": {"name": "Baseline", "rev": 0},
+        "candidate": {"name": "Fork", "rev": 0},
+    }
+    return preview, output
+
+
+def test_the_sweep_is_digested_so_an_edited_sweep_is_a_mismatch(tmp_path):
+    """R2-1: the sweep shown under "verified" is computed by the replay entry. A
+    run whose recorded sweep says something else than the snapshots do is a
+    mismatch, not a verified run."""
+    from axiom import replay
+
+    if not replay.available():
+        pytest.skip("the replay bundle is not built (npm run build:replay in web/)")
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    preview, output = _real_serial_output(database, blueprint_id, baseline_id, child_id)
+    assert output["sweep"]["summary"]
+    arguments = dict(
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        expected_input_fingerprint=preview["input_fingerprint"],
+    )
+    honest = store.create_decision_run(database, blueprint_id, output=output, **arguments)
+    assert honest["policy_version"] == "axiom-run-policy/4"
+    assert honest["verification_status"] == "verified"
+
+    edited = {**output, "sweep": {**output["sweep"], "summary": "The candidate always wins."}}
+    liar = store.create_decision_run(
+        database, blueprint_id, output=edited, request_key="sweep-edit-1", **arguments
+    )
+    assert liar["verification_status"] == "mismatch"
+    missing = {key: value for key, value in output.items() if key != "sweep"}
+    absent = store.create_decision_run(
+        database, blueprint_id, output=missing, request_key="sweep-absent-1", **arguments
+    )
+    assert absent["verification_status"] == "mismatch"
+
+
+def test_a_run_from_before_the_sweep_was_digested_still_re_derives(tmp_path):
+    """R2-1: a /3 run never digested its sweep. Replaying it covers the keys it was
+    verified under, so it neither turns into a mismatch nor is promoted."""
+    from axiom import replay
+
+    if not replay.available():
+        pytest.skip("the replay bundle is not built (npm run build:replay in web/)")
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    preview, output = _real_serial_output(database, blueprint_id, baseline_id, child_id)
+    older = {key: value for key, value in output.items() if key != "sweep"}
+    run = store.create_decision_run(
+        database,
+        blueprint_id,
+        baseline_branch_id=baseline_id,
+        baseline_rev=0,
+        candidate_branch_id=child_id,
+        candidate_rev=0,
+        metric="throughput",
+        engine_version="serial-week/1",
+        output={**older, "sweep": {"summary": "recorded from the render"}},
+        expected_input_fingerprint=preview["input_fingerprint"],
+    )
+    assert run["verification_status"] == "mismatch"  # under /4 the sweep is digested
+    with database.write() as connection:
+        connection.execute(
+            "UPDATE decision_runs SET policy_version=? WHERE id=?",
+            ("axiom-run-policy/3", run["id"]),
+        )
+    rechecked = store.replay_decision_run(database, run["id"])
+    assert rechecked["verification_status"] == "verified"
+    assert rechecked["output"]["sweep"] == {"summary": "recorded from the render"}
+    assert replay.digests_sweep("axiom-run-policy/3") is False
+    assert replay.digests_sweep("axiom-run-policy/4") is True
+    assert replay.digests_sweep(None) is False
+    assert "sweep" not in replay.semantic_output(output, "serial-week/1", "axiom-run-policy/3")
+    assert "sweep" in replay.semantic_output(output, "serial-week/1", "axiom-run-policy/4")
+    assert "sweep" not in replay.semantic_output(output, "routed-week/1", "axiom-run-policy/4")

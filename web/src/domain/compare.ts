@@ -1,4 +1,4 @@
-import { formatMinutes, formatMoney, statusLabel } from "./format";
+import { formatCentsExact, formatMinutes, formatMoney, statusLabel } from "./format";
 import { projectGraph, type Projection } from "./project";
 import { toGraphPayload } from "./snapshot";
 import type { BoardEdge, BoardNode } from "./types";
@@ -545,8 +545,20 @@ function deltaNumber(left: number | null, right: number | null): string | null {
   return `${value > 0 ? "+" : ""}${value}`;
 }
 
-function deltaCents(left: string | null, right: string | null, currency: string): string | null {
+const WHOLE_CENTS = /^-?\d+$/;
+
+/**
+ * Exact for the whole-cent strings the engine writes (R2-9): `Number` cannot tell
+ * 9007199254740993 from 9007199254740992, so a one-cent change above 2^53 came
+ * out as no change at all. Anything that is not a whole number of cents keeps the
+ * old approximate path.
+ */
+export function deltaCents(left: string | null, right: string | null, currency: string): string | null {
   if (left === null || right === null) return null;
+  if (WHOLE_CENTS.test(left) && WHOLE_CENTS.test(right)) {
+    const exact = BigInt(right) - BigInt(left);
+    return `${exact > 0n ? "+" : ""}${formatCentsExact(exact, currency)}`;
+  }
   const value = Number(right) - Number(left);
   if (!Number.isFinite(value)) return null;
   return `${value > 0 ? "+" : ""}${formatMoney(value, currency)}`;

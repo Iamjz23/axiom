@@ -531,3 +531,64 @@ def test_a_restricted_claim_never_reaches_the_printed_envelope(tmp_path):
     assert set(after["permitted_fact_ids"]) <= {"claims"}
     # The second prepare is itself releasable: the gate is about freshness, not about blocking.
     assert release(client, blueprint_id, after["envelope_id"], after["generation_id"]).status_code == 200
+
+
+def test_a_claim_card_is_permitted_only_when_every_parent_in_its_chain_is_a_graph_node(tmp_path):
+    """R1-13: the journey's first setup used parent ids that are not nodes of the
+    branch graph, so the server recorded them as unknown and blocked the claim at
+    the very first print. A chain whose field and calculation parents exist is
+    clear, and the claim card is in the permitted list until the root is withdrawn."""
+    client = TestClient(create_app(Settings.for_test(tmp_path)))
+    database = client.app.state.database  # type: ignore[attr-defined]
+    created = store.create_blueprint(
+        database,
+        title="Claim chain",
+        mode="business",
+        graph=GraphIn(
+            nodes=[
+                _node("demand", "demand"),
+                _node("score", "economics"),
+                _node("proof-evidence", "evidence", review="assumed"),
+            ],
+            edges=[],
+        ),
+    )
+    blueprint_id = created["blueprint"]["id"]
+
+    # Unknown parents block the claim from the first read.
+    bad_root = share_source(database, blueprint_id, title="Unlinked root")
+    link(database, blueprint_id, ("field", "ghost"), ("source", bad_root))
+    link(database, blueprint_id, ("calculation", "phantom"), ("field", "ghost"))
+    link(database, blueprint_id, ("field", "proof-evidence"), ("calculation", "phantom"))
+    first = fetch(client, blueprint_id, destination="print").json()
+    assert "field:proof-evidence" in first["blocked"]
+    assert "proof-evidence" not in first["permitted_claim_ids"]
+
+    clean_client = TestClient(create_app(Settings.for_test(tmp_path / "clean")))
+    clean_db = clean_client.app.state.database  # type: ignore[attr-defined]
+    made = store.create_blueprint(
+        clean_db,
+        title="Claim chain",
+        mode="business",
+        graph=GraphIn(
+            nodes=[
+                _node("demand", "demand"),
+                _node("score", "economics"),
+                _node("proof-evidence", "evidence", review="assumed"),
+            ],
+            edges=[],
+        ),
+    )
+    clean_id = made["blueprint"]["id"]
+    root = share_source(clean_db, clean_id)
+    link(clean_db, clean_id, ("field", "demand"), ("source", root))
+    link(clean_db, clean_id, ("calculation", "score"), ("field", "demand"))
+    link(clean_db, clean_id, ("field", "proof-evidence"), ("calculation", "score"))
+    body = fetch(clean_client, clean_id, destination="print").json()
+    assert body["blocked"] == []
+    assert "proof-evidence" in body["permitted_claim_ids"]
+
+    store.set_source_share(clean_db, root, "private")
+    after = fetch(clean_client, clean_id, destination="print").json()
+    assert "field:proof-evidence" in after["blocked"]
+    assert "proof-evidence" not in after["permitted_claim_ids"]

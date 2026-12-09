@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DecisionRun } from "../../src/api/client";
-import { historicalRunView, verificationLabel } from "../../src/domain/historicalRun";
+import { historicalRunView, policyDigestsSweep, verificationLabel } from "../../src/domain/historicalRun";
 
 /**
  * Drift D-23 / handbook M1.3: a recorded run is shown as the signed-off
@@ -111,6 +111,28 @@ describe("rebuilding a recorded run", () => {
     expect(verificationLabel(undefined)).toBe("historical: not replayed");
   });
 
+  it("a run frozen without the stale check never reads as plain verified (R1-5)", () => {
+    const skipped = historicalRunView(
+      recorded({
+        verification_status: "verified",
+        verification: { status: "verified", stale_check: "unchecked" },
+      }),
+    );
+    expect(skipped.verification.staleCheck).toBe("unchecked");
+    expect(skipped.verification.label).toBe("verified by local replay · stale check skipped");
+    expect(verificationLabel("verified", "unchecked")).toContain("stale check skipped");
+    expect(verificationLabel("historical_unverified", "unchecked")).toContain("stale check skipped");
+    expect(verificationLabel("verified", "checked")).toBe("verified by local replay");
+    expect(verificationLabel("verified")).toBe("verified by local replay");
+    const checked = historicalRunView(
+      recorded({
+        verification_status: "verified",
+        verification: { status: "verified", stale_check: "checked" },
+      }),
+    );
+    expect(checked.verification.label).toBe("verified by local replay");
+  });
+
   it("says what an older record never stored instead of inventing it", () => {
     const old = historicalRunView(
       recorded({
@@ -139,5 +161,38 @@ describe("rebuilding a recorded run", () => {
     expect(second).toEqual(first);
     // Opening a run never rewrites it.
     expect(JSON.stringify(run)).toBe(before);
+  });
+});
+
+describe("the recorded sweep says whether it was replayed (R2-1)", () => {
+  it("is replayed only for a verified serial run under a policy that digests it", () => {
+    const fresh = historicalRunView(recorded({ policy_version: "axiom-run-policy/4" }));
+    expect(fresh.sweep?.provenance).toBe("replayed");
+    expect(fresh.sweep?.provenanceLabel).toContain("recomputed");
+
+    const older = historicalRunView(recorded({ policy_version: "axiom-run-policy/3" }));
+    expect(older.sweep?.provenance).toBe("recorded_not_replayed");
+    expect(older.sweep?.provenanceLabel).toContain("recorded, not replayed");
+
+    const unrecorded = historicalRunView(recorded({ policy_version: null }));
+    expect(unrecorded.sweep?.provenance).toBe("recorded_not_replayed");
+
+    const mismatch = historicalRunView(
+      recorded({ policy_version: "axiom-run-policy/4", verification_status: "mismatch" }),
+    );
+    expect(mismatch.sweep?.provenance).toBe("recorded_not_replayed");
+
+    const unverified = historicalRunView(
+      recorded({ policy_version: "axiom-run-policy/4", verification_status: "historical_unverified" }),
+    );
+    expect(unverified.sweep?.provenance).toBe("recorded_not_replayed");
+  });
+
+  it("reads a policy number the way the server does", () => {
+    expect(policyDigestsSweep("axiom-run-policy/4")).toBe(true);
+    expect(policyDigestsSweep("axiom-run-policy/12")).toBe(true);
+    expect(policyDigestsSweep("axiom-run-policy/3")).toBe(false);
+    expect(policyDigestsSweep(null)).toBe(false);
+    expect(policyDigestsSweep("nonsense")).toBe(false);
   });
 });

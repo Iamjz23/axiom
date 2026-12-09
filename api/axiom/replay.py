@@ -42,6 +42,23 @@ SEMANTIC_KEYS = (
     "requested_units",
 )
 
+#: R2-1: the volume sweep a serial run shows under "verified" (its summary,
+#: limits and coverage) is computed by the replay entry from the two snapshots
+#: and digested from this policy on. A run from an earlier policy recorded the
+#: sweep from the displayed render and never digested it, so it is shown as
+#: "recorded, not replayed" and still re-derives under its own, shorter key set.
+SWEEP_DIGEST_FROM_POLICY = 4
+
+
+def digests_sweep(policy: str | None) -> bool:
+    """Whether a run frozen under `policy` covers its sweep with the digest."""
+    try:
+        number = int(str(policy).rsplit("/", 1)[1])
+    except (IndexError, ValueError):
+        return False
+    return number >= SWEEP_DIGEST_FROM_POLICY
+
+
 #: A routed week can be wrong while the headline table looks right (D-08): the
 #: case ledgers (completed, held, rejected, deferred, capacity-unknown and the
 #: money that follows from them), the eligibility decision and the compiler
@@ -101,13 +118,18 @@ def digest(value: Any) -> str:
     return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
 
 
-def semantic_output(output: dict, engine_version: str = SERIAL_ENGINE) -> dict:
+def semantic_output(
+    output: dict, engine_version: str = SERIAL_ENGINE, policy: str | None = None
+) -> dict:
     """The keys of `output` the engine's digest covers (D-08).
 
     An unknown engine falls back to the serial keys: such a run is never replayed,
-    so the choice only matters for the idempotency comparison.
+    so the choice only matters for the idempotency comparison. A serial run under
+    a policy that digests the sweep (R2-1) adds `sweep` to the keys.
     """
     keys = ENGINE_SEMANTIC_KEYS.get(engine_version, SEMANTIC_KEYS)
+    if engine_version == SERIAL_ENGINE and digests_sweep(policy):
+        keys = keys + ("sweep",)
     return {key: output.get(key) for key in keys}
 
 
@@ -185,6 +207,7 @@ def verify(
     candidate_graph: str,
     output: dict,
     engine_version: str = SERIAL_ENGINE,
+    policy: str | None = None,
 ) -> tuple[str, dict]:
     """The recorded status and the evidence behind it.
 
@@ -225,8 +248,8 @@ def verify(
     )
     # Both sides are reduced to the engine's semantic keys, so a key the runner
     # reports that the digest does not cover cannot make two equal answers differ.
-    submitted_digest = digest(semantic_output(output, engine_version))
-    replay_digest = digest(semantic_output(replayed, engine_version))
+    submitted_digest = digest(semantic_output(output, engine_version, policy))
+    replay_digest = digest(semantic_output(replayed, engine_version, policy))
     status = "verified" if submitted_digest == replay_digest else "mismatch"
     return status, {
         "status": status,

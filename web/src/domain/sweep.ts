@@ -434,10 +434,16 @@ export function sweepSummary(result: SweepResult): string {
     const ties = result.points.filter((point) => point.preference === "equal").length;
     const tieText =
       ties > 0 ? ` They tie at ${ties} comparable value(s).` : "";
+    // R2-8: an ineligible value is as absent from the preference as an unknown
+    // one, so the sentence counts both instead of only the unknowns.
+    const absent = [
+      result.unknown > 0 ? `${result.unknown} value(s) are unknown` : null,
+      result.ineligible > 0 ? `${result.ineligible} value(s) are ineligible` : null,
+    ].filter((part): part is string => part !== null);
     const gap =
-      result.unknown === 0
+      absent.length === 0
         ? ""
-        : ` (${result.unknown} value(s) are unknown, so this holds only where both sides report a number)`;
+        : ` (${absent.join(" and ")}, so this holds only where both sides report a number)`;
     return `${winner} is preferred wherever the two sides differ between ${result.from} and ${result.to}.${tieText}${gap}`;
   }
   const reversals = reversalsIn(result);

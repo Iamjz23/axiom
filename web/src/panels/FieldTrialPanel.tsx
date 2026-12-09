@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { api, type Trial } from "../api/client";
 import { useBlueprint } from "../state/blueprint";
+import {
+  AMENDABLE_FIELDS,
+  amendedFieldLabels,
+  amendmentLine,
+  amendmentProblem,
+} from "../domain/trialAmendments";
 
 type RunOption = { id: string; created_at: string; metric: string };
 type TrialObservationStatus =
@@ -75,6 +81,11 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
   // M6.2: a typed status, and an independent reviewer who can reproduce a figure.
   const [statuses, setStatuses] = useState<Record<string, TrialObservationStatus>>({});
   const [reviewers, setReviewers] = useState<Record<string, string>>({});
+  // R2-2: a dated, reasoned correction to a preregistered field.
+  const [amendField, setAmendField] = useState<Record<string, string>>({});
+  const [amendValue, setAmendValue] = useState<Record<string, string>>({});
+  const [amendReason, setAmendReason] = useState<Record<string, string>>({});
+  const [amendBy, setAmendBy] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -159,6 +170,34 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
       await refresh();
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "The review was not recorded.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const amendControl = async (trial: Trial) => {
+    const field = amendField[trial.id] ?? AMENDABLE_FIELDS[0].field;
+    const value = amendValue[trial.id] ?? "";
+    const reason = amendReason[trial.id] ?? "";
+    const problem = amendmentProblem({ field, value, reason });
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    try {
+      await api.amendTrial(trial.id, {
+        field,
+        value: value.trim(),
+        reason: reason.trim(),
+        amended_by: (amendBy[trial.id] ?? "").trim() || null,
+      });
+      setAmendValue((current) => ({ ...current, [trial.id]: "" }));
+      setAmendReason((current) => ({ ...current, [trial.id]: "" }));
+      await refresh();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The amendment was not recorded.");
     } finally {
       setBusy(false);
     }
@@ -377,6 +416,92 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
             {trial.data_custodian}; shifted burden {trial.shifted_burden}.
           </p>
         )}
+        {(trial.amendments?.length ?? 0) > 0 && (
+          <div id={`trial-amendments-${trial.id}`} data-amended={(trial.amended_fields ?? []).join(",")}>
+            <p className="small">
+              Amended since it was declared: {amendedFieldLabels(trial).join(", ")}. The values above
+              are the ones in force; the declared ones stay on the record.
+            </p>
+            <ul className="log-list">
+              {trial.amendments?.map((amendment) => (
+                <li key={amendment.id} className="small muted" data-amendment={amendment.id}>
+                  {amendmentLine(amendment)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+        <details id={`trial-amend-form-${trial.id}`}>
+          <summary>Amend a preregistered field</summary>
+          <p className="small muted">
+            The declared value is kept; the correction is dated and needs a reason.
+          </p>
+          <label className="mini-field" htmlFor={`trial-amend-field-${trial.id}`}>
+            <span>Field</span>
+            <select
+              id={`trial-amend-field-${trial.id}`}
+              value={amendField[trial.id] ?? AMENDABLE_FIELDS[0].field}
+              onChange={(event) =>
+                setAmendField((current) => ({ ...current, [trial.id]: event.target.value }))
+              }
+            >
+              {AMENDABLE_FIELDS.map((entry) => (
+                <option key={entry.field} value={entry.field}>
+                  {entry.label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label className="mini-field" htmlFor={`trial-amend-value-${trial.id}`}>
+            <span>New value</span>
+            <input
+              id={`trial-amend-value-${trial.id}`}
+              type="text"
+              value={amendValue[trial.id] ?? ""}
+              onChange={(event) =>
+                setAmendValue((current) => ({ ...current, [trial.id]: event.target.value }))
+              }
+            />
+          </label>
+          <label className="mini-field" htmlFor={`trial-amend-reason-${trial.id}`}>
+            <span>Reason (required)</span>
+            <input
+              id={`trial-amend-reason-${trial.id}`}
+              type="text"
+              value={amendReason[trial.id] ?? ""}
+              onChange={(event) =>
+                setAmendReason((current) => ({ ...current, [trial.id]: event.target.value }))
+              }
+            />
+          </label>
+          <label className="mini-field" htmlFor={`trial-amend-by-${trial.id}`}>
+            <span>Amended by</span>
+            <input
+              id={`trial-amend-by-${trial.id}`}
+              type="text"
+              value={amendBy[trial.id] ?? ""}
+              onChange={(event) =>
+                setAmendBy((current) => ({ ...current, [trial.id]: event.target.value }))
+              }
+            />
+          </label>
+          <button
+            id={`trial-amend-${trial.id}`}
+            type="button"
+            className="button button--quiet"
+            disabled={
+              busy ||
+              amendmentProblem({
+                field: amendField[trial.id] ?? AMENDABLE_FIELDS[0].field,
+                value: amendValue[trial.id] ?? "",
+                reason: amendReason[trial.id] ?? "",
+              }) !== null
+            }
+            onClick={() => void amendControl(trial)}
+          >
+            Record the amendment
+          </button>
+        </details>
               <p className="small" id={`trial-observed-${trial.id}`}>
                 Observed: {trial.observed ?? "not yet observed"}
               </p>

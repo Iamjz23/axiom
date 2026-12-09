@@ -1,7 +1,7 @@
 import { ROUTED_ENGINE_VERSION, simulateRouted } from "../engine/routed.mjs";
 import type { RoutedResult, RoutedSpec } from "../engine/routed.mjs";
 import { ENGINE_VERSION } from "../engine/simulate.mjs";
-import { compareEligibility, contractTermsOf } from "./compare";
+import { compareEligibility, contractTermsOf, sideOf } from "./compare";
 import { branchCurrency, formatMoney } from "./format";
 import type { Diagnostic } from "./project";
 import { compareRouted, type RoutedComparison } from "./routedComparison";
@@ -50,7 +50,7 @@ export type RoutedRunOutput = {
   comparable: boolean;
   reasons: string[];
   /** Same vocabulary as the serial dominance verdict: left, right, tie, tradeoff, undetermined. */
-  verdict: "left" | "right" | "tie" | "undetermined";
+  verdict: "left" | "right" | "tie" | "tradeoff" | "undetermined";
   verdict_reason: string;
   rows: RoutedRunRow[];
   currency: string;
@@ -109,6 +109,87 @@ function signed(value: number): string {
   return (value > 0 ? "+" : "") + value;
 }
 
+type Outcome = "better" | "worse" | "equal" | "unknown";
+
+/**
+ * R2-3: the routed week's verdict in the serial `dominance()` vocabulary. The
+ * candidate (right) dominates only when it is at least as good on every measure
+ * this comparison states and better on one; better on one and worse on another is
+ * a trade-off, not a winner; an unknown mandatory measure is "undetermined".
+ *
+ * The measures follow the M3.4 basis rule: released cases always; every pool's
+ * occupied minutes only when both sides complete the same number of cases (minutes
+ * at different completions are never compared, so the compared pool and the
+ * other pools are treated alike); the weekly contribution whenever either side
+ * states one, and one known contribution against an unknown one is undetermined.
+ * The throughput-first ordering of the sweep is unchanged: it decides the
+ * direction when only cases and the compared pool differ.
+ */
+export function routedDominance(input: {
+  comparison: Pick<RoutedComparison, "basis" | "reversal">;
+  old: RoutedResult["ledger"];
+  now: RoutedResult["ledger"];
+}): { verdict: RoutedRunOutput["verdict"]; reason: string } {
+  const { comparison, old, now } = input;
+  const measures: Array<{ name: string; outcome: Outcome }> = [];
+  const order = (candidate: number, baseline: number, higherIsBetter: boolean): Outcome => {
+    if (candidate === baseline) return "equal";
+    return candidate > baseline === higherIsBetter ? "better" : "worse";
+  };
+
+  if (comparison.basis === "unknown") {
+    measures.push({ name: "released cases", outcome: "unknown" });
+  } else {
+    measures.push({ name: "released cases", outcome: order(now.completed, old.completed, true) });
+  }
+  if (comparison.basis === "minutes_at_same_completions") {
+    const ids = [...new Set([...old.pools.map((pool) => pool.id), ...now.pools.map((pool) => pool.id)])].sort();
+    for (const id of ids) {
+      const before = old.pools.find((pool) => pool.id === id)?.usedSeconds ?? 0;
+      const after = now.pools.find((pool) => pool.id === id)?.usedSeconds ?? 0;
+      measures.push({ name: id + " minutes", outcome: order(after, before, false) });
+    }
+  }
+  if (old.contributionKnown || now.contributionKnown) {
+    if (old.contributionKnown && now.contributionKnown && old.contributionCents !== null && now.contributionCents !== null) {
+      const delta = BigInt(now.contributionCents) - BigInt(old.contributionCents);
+      measures.push({
+        name: "weekly contribution",
+        outcome: delta === 0n ? "equal" : delta > 0n ? "better" : "worse",
+      });
+    } else {
+      measures.push({ name: "weekly contribution", outcome: "unknown" });
+    }
+  }
+
+  const better = measures.filter((measure) => measure.outcome === "better").map((measure) => measure.name);
+  const worse = measures.filter((measure) => measure.outcome === "worse").map((measure) => measure.name);
+  const unknown = measures.filter((measure) => measure.outcome === "unknown").map((measure) => measure.name);
+  if (unknown.length > 0) {
+    // Capacity that is not recorded keeps the sentence the comparison always gave;
+    // an unknown money figure is named, because that is what is missing.
+    const onlyCapacity = unknown.length === 1 && unknown[0] === "released cases";
+    return {
+      verdict: "undetermined",
+      reason: onlyCapacity
+        ? comparison.reversal
+        : "No dominance claim: " + unknown.join(", ") + " " + (unknown.length === 1 ? "is" : "are") +
+          " unknown on at least one side, and a missing measure cannot count as at least as good. " +
+          comparison.reversal,
+    };
+  }
+  if (better.length > 0 && worse.length > 0) {
+    return {
+      verdict: "tradeoff",
+      reason:
+        "Trade-off, no winner: the routed week is better on " + better.join(", ") + " and worse on " +
+        worse.join(", ") + ". " + comparison.reversal,
+    };
+  }
+  if (better.length === 0 && worse.length === 0) return { verdict: "tie", reason: comparison.reversal };
+  return { verdict: better.length > 0 ? "right" : "left", reason: comparison.reversal };
+}
+
 function demandUnits(nodes: BoardNode[]): number | null {
   const demand = nodes.find((node) => node.data.family === "demand");
   return typeof demand?.data.requestedUnits === "number" ? demand.data.requestedUnits : null;
@@ -162,15 +243,27 @@ export function evaluateRoutedRun(input: {
 
   // R1-1: the SAME eligibility test the serial comparison uses (`compareEligibility`):
   // perspective, buyer deadline, cohort, unit of work, period, committed load,
-  // quality floor and outcome definition, as well as currency and volume. A serial
-  // baseline is not projected (the old route is run through the routed solver
-  // instead), so it counts as computable; a routed side counts only when it compiled.
+  // quality floor and outcome definition, as well as currency and volume.
+  // R2-11: each side answers for itself. A baseline with no demand card has no
+  // requested volume of its own (0, as the serial side reads it), so it cannot
+  // borrow the candidate's and slip past "volumes differ"; and a serial baseline
+  // counts as computable only when its own route projects, exactly as the serial
+  // comparison asks. A routed side counts only when it compiled and ran.
   const baselineCurrency = baselinePlan?.spec?.currency ?? branchCurrency(baseline.nodes);
+  const baselineRequested = baselineUnits ?? 0;
+  const baselineProjection = baselineRouted
+    ? { result: baselineResult }
+    : sideOf({
+        name: baselineName,
+        nodes: baseline.nodes,
+        edges: baseline.edges,
+        requestedUnits: baselineRequested,
+      }).projection;
   const eligibility = compareEligibility(
     {
       name: baselineName,
-      requestedUnits: baselineUnits ?? candidateUnits ?? 0,
-      projection: { result: baselineRouted ? baselineResult : true },
+      requestedUnits: baselineRequested,
+      projection: baselineProjection,
       ...contractTermsOf(baseline.nodes, baselineCurrency),
     },
     {
@@ -244,15 +337,13 @@ export function evaluateRoutedRun(input: {
       },
       { label: "Weekly contribution", left: money(old), right: money(now), delta: null },
     );
-    const here = comparison.sweep.find((row) => row.exceptions === candidatePlan.spec!.cases.exception);
-    const side = here?.verdict ?? "unknown";
     // A verdict is a claim that the two sides answer one question. With any reason
     // against that, the table still shows both columns but no delta and no winner,
     // exactly as the serial `dominance()` does.
     if (comparable) {
-      verdict =
-        side === "ahead" ? "right" : side === "behind" ? "left" : side === "tie" ? "tie" : "undetermined";
-      verdictReason = comparison.reversal;
+      const judged = routedDominance({ comparison, old, now });
+      verdict = judged.verdict;
+      verdictReason = judged.reason;
     } else {
       for (const row of rows) row.delta = null;
       verdictReason = "No verdict: " + reasons.join(" ");

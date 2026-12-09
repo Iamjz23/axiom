@@ -73,6 +73,14 @@ def _private_tokens(connection, trial_id: str | None) -> list[str]:
         trial["approver"],
         trial["stopper"],
     ]
+    # R2-2: a name amended into a control is as private as the one it replaced, and
+    # the replaced one is still on the record, so both are kept out of a pattern.
+    for amendment in connection.execute(
+        "SELECT new_value FROM trial_amendments WHERE trial_id=? "
+        "AND field IN ('data_custodian','approver','stopper')",
+        (trial_id,),
+    ).fetchall():
+        values.append(amendment["new_value"])
     return [value.strip() for value in values if value and value.strip()]
 
 

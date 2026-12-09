@@ -161,7 +161,6 @@ def commit_import(
             "The file or mapping changed since that preview. Preview again before accepting.",
         )
     fingerprint = preview["fingerprint"]
-    digest = preview["fingerprint"]
     with db.write() as connection:
         existing = connection.execute(
             "SELECT * FROM imports WHERE blueprint_id=? AND fingerprint=?",

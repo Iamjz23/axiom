@@ -77,8 +77,10 @@ def apply_migration(connection: sqlite3.Connection, target: int, script: str) ->
     try:
         # Re-read inside the write lock: a second process may have migrated first.
         current = connection.execute("PRAGMA user_version").fetchone()[0]
-        if current == target:
-            # Another process migrated while this one waited for the lock.
+        if current >= target:
+            # Another process migrated while this one waited for the lock, and it
+            # may have gone further than this migration (R2-4): the step is
+            # already applied, so converge instead of raising.
             connection.execute("ROLLBACK")
             return
         if current != target - 1:

@@ -160,6 +160,25 @@ are evaluated; a capped run reports the covered interval and how many counts wer
 left out. With ample capacity the enumeration reproduces the mix table above (ahead
 at 0–3, a tie at 4, first behind at 5).
 
+**The run's verdict (R2-3)** uses the serial `dominance()` vocabulary
+(`left | right | tie | tradeoff | undetermined`; the candidate is `right`). It is
+decided by `routedDominance` over the measures this comparison states: released
+cases always; every pool's occupied minutes (the compared pool and the others
+alike, lower is better) only when both sides complete the same number of cases,
+because minutes at different completions are never compared; and the weekly
+contribution whenever either side states one (higher is better, compared as exact
+cents). The candidate wins only when nothing is worse; better on one measure and
+worse on another is `tradeoff` and names both; an unrecorded capacity, or a
+contribution known on one side only, is `undetermined`. Deferred cases are not a
+separate feasibility test: they are already the difference in released cases. The
+worked capacity scenario (6 complete in 18 reviewer minutes against 9 in 14, the
+completions differing) is `right`: more cases, and no stated contribution or
+other pool contradicts it.
+
+Eligibility asks each side for its own volume and its own route (R2-11): a
+baseline with no demand card has a requested volume of 0 and cannot borrow the
+candidate's, and a serial baseline is comparable only when its own route projects.
+
 ## Freeze and replay (W2a; drift D-01, D-08, D-09)
 
 A board with a split freezes under **`routed-week/1`**; every other board keeps
@@ -196,12 +215,23 @@ the caller's values are stored and the run records
 engine_version, runner}`. The preview returns it; the freeze accepts
 `expected_policy_version` and, inside the write transaction that stores the row,
 compares the identity and the fingerprint it recomputes under the policy in force
-with the ones the freeze started under. `axiom-run-policy/2` runs stay
+with the ones the freeze started under. `axiom-run-policy/2` and `/3` runs stay
 re-derivable (`recompute_run_fingerprint`); a new policy is a new id.
+
+**Policy `/4` (R2-1).** A serial run's verified digest also covers `output.sweep`,
+which the replay entry now computes from the two snapshots with the same
+`comparisonSweep` the panel shows. A `/2` or `/3` run never digested a sweep; it
+re-derives under its own shorter key set and its sweep is shown as "recorded, not
+replayed". `legacy_unchecked` (a freeze without the displayed fingerprint) is
+refused with 422 `legacy_unchecked_disabled` unless the operator sets
+`AXIOM_ALLOW_LEGACY_UNCHECKED=1`; a run that used it records
+`verification.stale_check = "unchecked"` and every label says "stale check
+skipped".
 
 | Status | Code | When |
 |---|---|---|
 | 422 | `engine_board_mismatch` | `routed-week/1` on a candidate with no split, or `serial-week/1` with a split on either side (`details.field = engine_version`) |
+| 422 | `legacy_unchecked_disabled` | `legacy_unchecked` sent while the server does not allow it (`AXIOM_ALLOW_LEGACY_UNCHECKED` unset); send `expected_input_fingerprint` from the preview |
 | 422 | `contract_mismatch` | a caller's contract term disagrees with the saved board (`details.field = contract.<term>`, `details.resolved`) |
 | 422 | `case_set_mismatch` | the caller's case set disagrees with the board (`details.resolved`) |
 | 409 | `policy_mismatch` | `expected_policy_version` is not the server's policy, or the policy/engine/runner/fingerprint moved between the start of the freeze and its commit; nothing is written |

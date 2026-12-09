@@ -368,6 +368,39 @@ describe("M1.2 sensitivity contract", () => {
     expect(summary).toContain("precise flip is unknown");
   });
 
+  it("states the ineligible values beside the unknown ones in a one-sided preference (R2-8)", () => {
+    const point = (value: number, preference: "right" | "unknown" | "ineligible") => ({
+      value,
+      left: preference === "ineligible" ? null : 1,
+      right: preference === "ineligible" ? null : 2,
+      preference,
+      reason: preference === "right" ? null : "x",
+    });
+    const result: SweepResult = {
+      input: { kind: "requestedUnits" },
+      from: 4,
+      to: 8,
+      requestedFrom: 4,
+      requestedTo: 8,
+      unit: "requested units",
+      points: [point(4, "right"), point(5, "right"), point(6, "unknown"), point(7, "ineligible"), point(8, "ineligible")],
+      crossings: [],
+      jumps: [],
+      usable: 2,
+      unknown: 1,
+      ineligible: 2,
+      limits: [],
+    } as SweepResult;
+    const summary = sweepSummary(result);
+    expect(summary).toContain("The candidate is preferred wherever");
+    expect(summary).toContain("1 value(s) are unknown and 2 value(s) are ineligible");
+    const onlyIneligible = sweepSummary({ ...result, unknown: 0, ineligible: 2 });
+    expect(onlyIneligible).toContain("2 value(s) are ineligible");
+    expect(onlyIneligible).not.toContain("unknown");
+    const clean = sweepSummary({ ...result, unknown: 0, ineligible: 0 });
+    expect(clean).not.toContain("so this holds only where both sides report a number");
+  });
+
   it("says no comparable values when every point is unknown", () => {
     const unpriced = seedNodes.map((node) =>
       node.id === "demand" ? { ...node, data: { ...node.data, unitPriceCents: null } } : node,

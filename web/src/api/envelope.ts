@@ -102,8 +102,12 @@ export async function releasePrintArtifact(
         : "The print could not be checked, so it did not go out.",
     );
   }
-  clearTimeout(timer);
-  if (response.ok) return;
+  if (response.ok) {
+    clearTimeout(timer);
+    return;
+  }
+  // R2-10: the bound stays armed while the refusal body is read, so a server that
+  // sends the status line and then stalls cannot leave the print waiting forever.
   let code = "print_unverified";
   let message = "The print could not be checked, so it did not go out.";
   try {
@@ -111,7 +115,9 @@ export async function releasePrintArtifact(
     if (typeof body.code === "string") code = body.code;
     if (typeof body.message === "string") message = body.message;
   } catch {
-    // keep the fail-closed defaults
+    // keep the fail-closed defaults (an aborted or unreadable body included)
+  } finally {
+    clearTimeout(timer);
   }
   throw new PrintRefused(code, message);
 }

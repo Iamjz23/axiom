@@ -563,7 +563,7 @@ def test_a_policy_that_changes_while_the_run_is_verified_is_not_committed(tmp_pa
             legacy_unchecked=True,
         )
     assert (error.value.status, error.value.code) == (409, "policy_mismatch")
-    assert error.value.details["started_under"]["policy_version"] == "axiom-run-policy/3"
+    assert error.value.details["started_under"]["policy_version"] == "axiom-run-policy/4"
     assert error.value.details["current"]["policy_version"] == "axiom-run-policy/9"
     assert store.list_decision_runs(database, blueprint_id)["items"] == []
 
@@ -643,7 +643,7 @@ def test_the_routes_report_the_documented_codes(tmp_path, monkeypatch):
     cases = client.post(url, json={**body, "case_set": [10]})
     assert (cases.status_code, cases.json()["code"]) == (422, "case_set_mismatch")
 
-    ok = client.post(url, json={**body, "expected_policy_version": "axiom-run-policy/3"})
+    ok = client.post(url, json={**body, "expected_policy_version": store.POLICY_VERSION})
     assert ok.status_code == 201, ok.text
     assert ok.json()["verification_status"] == "verified"
     assert ok.json()["case_set"] == [8, 2, 0]

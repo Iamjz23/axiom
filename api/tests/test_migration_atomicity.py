@@ -164,6 +164,32 @@ def test_an_unterminated_script_is_refused(tmp_path):
     assert user_version(path) == 1
 
 
+def test_a_migration_another_process_already_went_past_converges(tmp_path):
+    """R2-4: process A waited for the write lock while process B migrated to a LATER
+    version. Seeing `current > target` is not a corrupt file; the step is applied."""
+    path = v1_database(tmp_path / "v1.db")
+    initialize(path)
+    assert user_version(path) == SCHEMA_VERSION
+    before = objects(path)
+    connection = dbmod.connect(path)
+    try:
+        # A script that would fail if it ran proves it did not run.
+        dbmod.apply_migration(connection, 2, "INSERT INTO no_such_table_r24 VALUES (1);")
+        dbmod.apply_migration(connection, SCHEMA_VERSION, "INSERT INTO no_such_table_r24 VALUES (1);")
+        assert not connection.in_transaction
+    finally:
+        connection.close()
+    assert user_version(path) == SCHEMA_VERSION
+    assert objects(path) == before
+    # A step that is genuinely out of order is still refused.
+    connection = dbmod.connect(path)
+    try:
+        with pytest.raises(RuntimeError, match="expected schema"):
+            dbmod.apply_migration(connection, SCHEMA_VERSION + 2, "CREATE TABLE z_r24 (a TEXT) STRICT;")
+    finally:
+        connection.close()
+
+
 # ---------------------------------------------------------------- fresh == upgraded
 
 

@@ -7,6 +7,7 @@ import {
   SERIAL_ENGINE_VERSION,
   engineForBoard,
   evaluateRoutedRun,
+  routedDominance,
 } from "../../src/domain/routedRun";
 import { toGraphPayload } from "../../src/domain/snapshot";
 import { compareEligibility, sideOf } from "../../src/domain/compare";
@@ -109,12 +110,23 @@ function routedBoard(options: Options = {}) {
   return { nodes, edges };
 }
 
+/**
+ * The old route as a serial board: one three-minute reviewer step. R2-11: a serial
+ * baseline is comparable only when its own route computes, so the fixture has one.
+ */
 function serialBoard(requestedUnits = 10, currency: "CAD" | "USD" = "CAD") {
   const nodes: BoardNode[] = [
     node("demand", { family: "demand", requestedUnits }),
+    node("old", { family: "process", activeSeconds: 180, batchSize: 1, resourceId: "reviewer" }, 50),
+    node("reviewer", { family: "constraint", resourceId: "reviewer", availableSeconds: 6000 }, 75),
     node("score", { family: "economics", currency, fixedWeeklyCents: 0 }, 100),
   ];
-  return { nodes, edges: [] as BoardEdge[] };
+  const edges: BoardEdge[] = [
+    edge("o1", "demand", "old"),
+    edge("o2", "old", "score"),
+    { id: "o3", source: "reviewer", target: "old", sourceHandle: "resource_out", targetHandle: "resource_in", relation: "uses_resource" } as BoardEdge,
+  ];
+  return { nodes, edges };
 }
 
 function request(candidate: ReturnType<typeof routedBoard>, baseline = serialBoard()): ReplayRequest {
@@ -503,5 +515,204 @@ describe("R1-16: an uncomputable routed board still names its class counts", () 
     );
     expect(routedCaseCounts(absent)).toBeNull();
     expect(routedCaseCounts(serialBoard().nodes)).toBeNull();
+  });
+});
+
+// --- R2-3: the routed verdict speaks the dominance vocabulary ------------------------
+
+
+/** The handbook's capacity scenario with no authority gate: eight standard, one exception. */
+function capacityNineBoard() {
+  const board = routedBoard();
+  return {
+    edges: board.edges,
+    nodes: board.nodes.map((entry) => {
+      if (entry.id === "split") {
+        return { ...entry, data: { ...entry.data, missing: "exception", holdGate: undefined, holdPlacement: undefined } } as BoardNode;
+      }
+      if (entry.id === "std" || entry.id === "exc") {
+        return { ...entry, data: { ...entry.data, gates: [] } } as BoardNode;
+      }
+      return entry;
+    }),
+  };
+}
+
+describe("R2-3: the handbook's worked numbers keep their verdict", () => {
+  it("6 complete in 18 reviewer minutes against 9 in 14 at capacity 19 is the routed week ahead", () => {
+    const output = evaluateRoutedRun({ baseline: serialBoard(), candidate: capacityNineBoard() });
+    expect(output.comparable).toBe(true);
+    expect(output.ledgers.old_route?.completed).toBe(6);
+    const old = output.ledgers.old_route?.pools.find((pool) => pool.id === "reviewer");
+    expect(old?.usedSeconds).toBe(18 * 60);
+    expect(output.ledgers.candidate?.ledger.completed).toBe(9);
+    const reviewer = output.ledgers.candidate?.ledger.pools.find((pool) => pool.id === "reviewer");
+    expect(reviewer?.usedSeconds).toBe(14 * 60);
+    expect(output.comparison?.basis).toBe("throughput");
+    expect(output.verdict).toBe("right");
+    expect(output.verdict_reason).toContain("ahead at 0–6, behind at 7–10");
+  });
+});
+
+describe("R2-3: trade-off and undetermined, as the serial dominance says them", () => {
+  const ledger = (over: Record<string, unknown>) =>
+    ({
+      completed: 10,
+      completedKnown: true,
+      contributionKnown: false,
+      contributionCents: null,
+      pools: [{ id: "reviewer", usedSeconds: 1800 }],
+      ...over,
+    }) as never;
+  const comparison = (basis: "minutes_at_same_completions" | "throughput" | "unknown") =>
+    ({ basis, reversal: "REVERSAL." }) as never;
+
+  it("is a winner only when nothing is worse", () => {
+    const better = routedDominance({
+      comparison: comparison("minutes_at_same_completions"),
+      old: ledger({}),
+      now: ledger({ pools: [{ id: "reviewer", usedSeconds: 1200 }] }),
+    });
+    expect(better.verdict).toBe("right");
+    const worse = routedDominance({
+      comparison: comparison("minutes_at_same_completions"),
+      old: ledger({}),
+      now: ledger({ pools: [{ id: "reviewer", usedSeconds: 2400 }] }),
+    });
+    expect(worse.verdict).toBe("left");
+    const same = routedDominance({
+      comparison: comparison("minutes_at_same_completions"),
+      old: ledger({}),
+      now: ledger({}),
+    });
+    expect(same).toEqual({ verdict: "tie", reason: "REVERSAL." });
+  });
+
+  it("is a trade-off when contribution disagrees with the minutes", () => {
+    const result = routedDominance({
+      comparison: comparison("minutes_at_same_completions"),
+      old: ledger({ contributionKnown: true, contributionCents: "9000" }),
+      now: ledger({
+        contributionKnown: true,
+        contributionCents: "8000",
+        pools: [{ id: "reviewer", usedSeconds: 1200 }],
+      }),
+    });
+    expect(result.verdict).toBe("tradeoff");
+    expect(result.reason).toContain("better on reviewer minutes and worse on weekly contribution");
+    expect(result.reason).toContain("REVERSAL.");
+  });
+
+  it("is a trade-off when another pool takes more minutes than the old route used", () => {
+    const result = routedDominance({
+      comparison: comparison("minutes_at_same_completions"),
+      old: ledger({}),
+      now: ledger({
+        pools: [
+          { id: "reviewer", usedSeconds: 600 },
+          { id: "specialist", usedSeconds: 720 },
+        ],
+      }),
+    });
+    expect(result.verdict).toBe("tradeoff");
+    expect(result.reason).toContain("worse on specialist minutes");
+  });
+
+  it("compares contribution exactly, above 2^53, and when completions differ", () => {
+    const result = routedDominance({
+      comparison: comparison("throughput"),
+      old: ledger({ completed: 6, contributionKnown: true, contributionCents: "9007199254740993" }),
+      now: ledger({ completed: 9, contributionKnown: true, contributionCents: "9007199254740992" }),
+    });
+    // More cases, one cent less money: no winner.
+    expect(result.verdict).toBe("tradeoff");
+    expect(result.reason).toContain("better on released cases and worse on weekly contribution");
+    // Other pools are not compared when the completions differ (M3.4 basis rule).
+    const quiet = routedDominance({
+      comparison: comparison("throughput"),
+      old: ledger({ completed: 6 }),
+      now: ledger({ completed: 9, pools: [{ id: "reviewer", usedSeconds: 9999 }] }),
+    });
+    expect(quiet.verdict).toBe("right");
+  });
+
+  it("is undetermined when one contribution is known and the other is not", () => {
+    const result = routedDominance({
+      comparison: comparison("minutes_at_same_completions"),
+      old: ledger({ contributionKnown: true, contributionCents: "9000" }),
+      now: ledger({ pools: [{ id: "reviewer", usedSeconds: 1200 }] }),
+    });
+    expect(result.verdict).toBe("undetermined");
+    expect(result.reason).toContain("weekly contribution is unknown");
+    // Neither side states one: money is not a measure at all.
+    const neither = routedDominance({
+      comparison: comparison("minutes_at_same_completions"),
+      old: ledger({}),
+      now: ledger({ pools: [{ id: "reviewer", usedSeconds: 1200 }] }),
+    });
+    expect(neither.verdict).toBe("right");
+  });
+
+  it("keeps the capacity-unknown sentence for an unrecorded pool capacity", () => {
+    const result = routedDominance({
+      comparison: comparison("unknown"),
+      old: ledger({}),
+      now: ledger({ completedKnown: false }),
+    });
+    expect(result).toEqual({ verdict: "undetermined", reason: "REVERSAL." });
+  });
+
+  it("reaches the run output through a real board with a second pool", () => {
+    const board = routedBoard({ reviewerSeconds: 6000 });
+    const nodes: BoardNode[] = [
+      ...board.nodes.map((entry) =>
+        entry.id === "exc"
+          ? ({ ...entry, data: { ...entry.data, resourceId: "specialist", gates: [] } } as BoardNode)
+          : entry.id === "std" || entry.id === "split"
+            ? ({
+                ...entry,
+                data: { ...entry.data, ...(entry.id === "std" ? { gates: [] } : { missing: "exception", holdGate: undefined, holdPlacement: undefined }) },
+              } as BoardNode)
+            : entry,
+      ),
+      node("specialist", { family: "constraint", resourceId: "specialist", availableSeconds: 6000 }, 800),
+    ];
+    const edges: BoardEdge[] = [
+      ...board.edges.filter((entry) => entry.id !== "r3"),
+      { id: "r4", source: "specialist", target: "exc", sourceHandle: "resource_out", targetHandle: "resource_in", relation: "uses_resource" } as BoardEdge,
+    ];
+    const output = evaluateRoutedRun({ baseline: serialBoard(), candidate: { nodes, edges } });
+    expect(output.comparable).toBe(true);
+    expect(output.comparison?.basis).toBe("minutes_at_same_completions");
+    // Reviewer minutes fall (8 against 30) while a pool the old route never used
+    // now carries the exceptions: better on one, worse on another.
+    expect(output.verdict).toBe("tradeoff");
+    expect(output.verdict_reason).toContain("worse on specialist minutes");
+  });
+});
+
+describe("R2-11: each side answers for its own volume and its own route", () => {
+  it("a baseline with no demand card does not borrow the candidate's volume", () => {
+    const base = serialBoard();
+    const noDemand = { nodes: base.nodes.filter((entry) => entry.data.family !== "demand"), edges: [] as BoardEdge[] };
+    const output = evaluateRoutedRun({ baseline: noDemand, candidate: routedBoard() });
+    expect(output.comparable).toBe(false);
+    expect(output.reasons.join(" ")).toMatch(/volumes differ \(0 vs 10\)/);
+    expect(output.verdict).toBe("undetermined");
+  });
+
+  it("a serial baseline whose own route does not compute is not comparable", () => {
+    const base = serialBoard();
+    // A step with no time recorded: the serial projection has no result.
+    const broken = {
+      nodes: base.nodes.map((entry) =>
+        entry.id === "old" ? ({ ...entry, data: { ...entry.data, batchSize: 0 } } as BoardNode) : entry,
+      ),
+      edges: base.edges,
+    };
+    const output = evaluateRoutedRun({ baseline: { name: "Old shop", ...broken }, candidate: routedBoard() });
+    expect(output.comparable).toBe(false);
+    expect(output.reasons).toContain("Old shop has no computable route.");
+    expect(output.verdict).toBe("undetermined");
   });
 });

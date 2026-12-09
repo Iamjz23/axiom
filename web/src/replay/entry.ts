@@ -7,6 +7,7 @@ import {
 } from "../domain/routedRun";
 import { hasDecisionCard } from "../domain/routedProjection";
 import { fromGraphPayload, type GraphPayload } from "../domain/snapshot";
+import { comparisonSweep, sweepRecord } from "../domain/sweep";
 
 /**
  * The local authoritative replay (handbook M1.3, "delivery boundary").
@@ -39,6 +40,13 @@ export type ReplayOutput = {
   rows: CompareResult["rows"];
   currency: string;
   requested_units: number;
+  /**
+   * R2-1: the volume sweep, computed here from the two snapshots with the same
+   * `comparisonSweep` the panel shows. Runs frozen under `axiom-run-policy/4` and
+   * later digest it, so "verified" covers the summary, limits and coverage shown
+   * under it. A run from an earlier policy never digested it.
+   */
+  sweep: ReturnType<typeof sweepRecord>;
 };
 
 /**
@@ -103,6 +111,11 @@ export function evaluateSerialRun(request: ReplayRequest): ReplayOutput {
   });
   const comparison = compareSides(left, right);
   const verdict = dominance(left, right);
+  const sweep = comparisonSweep(
+    { name: left.name, nodes: left.nodes, edges: left.edges, requestedUnits: rightGraph.requestedUnits },
+    { name: right.name, nodes: right.nodes, edges: right.edges, requestedUnits: rightGraph.requestedUnits },
+    rightGraph.requestedUnits,
+  );
   return {
     comparable: comparison.comparable,
     reasons: comparison.reasons,
@@ -111,5 +124,6 @@ export function evaluateSerialRun(request: ReplayRequest): ReplayOutput {
     rows: comparison.rows,
     currency: right.currency,
     requested_units: rightGraph.requestedUnits,
+    sweep: sweepRecord(sweep),
   };
 }

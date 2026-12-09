@@ -204,13 +204,24 @@ test("a claim three links below a withdrawn source never prints or previews", as
       },
     });
   // The claim card on the seed board is `proof-evidence` ("Proof approval").
+  // R1-13: a field or calculation PARENT must be a node of the branch's graph,
+  // else the server records it as unknown and blocks the whole chain from the
+  // first print. The seed's `demand` card is the field and `score` the
+  // calculation; the claim card is the child of the last link.
   for (const response of [
-    await link(["field", "release"], ["source", rootId]),
-    await link(["calculation", "mid"], ["field", "release"]),
-    await link(["field", "proof-evidence"], ["calculation", "mid"]),
+    await link(["field", "demand"], ["source", rootId]),
+    await link(["calculation", "score"], ["field", "demand"]),
+    await link(["field", "proof-evidence"], ["calculation", "score"]),
   ]) {
     expect(response.ok()).toBeTruthy();
   }
+  // Positive control at the API: the chain is intact, so nothing is blocked and
+  // the claim card is permitted. If this fails the setup, not the product, is wrong.
+  const control = await (
+    await page.request.get(`/api/blueprints/${blueprintId}/outward-envelope?destination=print`)
+  ).json();
+  expect(control.blocked).toEqual([]);
+  expect(control.permitted_claim_ids).toContain("proof-evidence");
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
 

@@ -1,5 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { compareSides, dominance, normalizeTerm, sensitivity, sideOf } from "../../src/domain/compare";
+import {
+  compareSides,
+  deltaCents,
+  dominance,
+  normalizeTerm,
+  sensitivity,
+  sideOf,
+} from "../../src/domain/compare";
+import { formatCentsExact } from "../../src/domain/format";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 import type { BoardEdge, BoardNode } from "../../src/domain/types";
 import { ROUTE_PRESETS } from "../../src/state/blueprint";
@@ -525,5 +533,26 @@ describe("R1-17: one definition of a blank contract term", () => {
       node.id === "demand" ? { ...node, data: { ...node.data, cohort: "Retail " } } : node,
     );
     expect(sideOf({ name: "a", nodes: board, edges: seedEdges, requestedUnits: 10 }).cohort).toBe("Retail");
+  });
+});
+
+
+describe("R2-9: a money delta is exact above 2^53", () => {
+  it("separates two amounts that differ by one cent", () => {
+    // 2^53 = 9007199254740992; the next integers are not all representable.
+    expect(deltaCents("9007199254740992", "9007199254740993", "CAD")).toBe("+CAD 0.01");
+    expect(deltaCents("9007199254740993", "9007199254740992", "CAD")).toBe("-CAD 0.01");
+    expect(deltaCents("9007199254740993", "9007199254740993", "CAD")).toBe("CAD 0");
+    // Number would call both of these the same amount.
+    expect(Number("9007199254740993")).toBe(Number("9007199254740992"));
+  });
+
+  it("keeps the ordinary small-amount text unchanged", () => {
+    expect(deltaCents("1200", "7200", "CAD")).toBe("+CAD 60");
+    expect(deltaCents("7200", "1200", "CAD")).toBe("-CAD 60");
+    expect(deltaCents("0", "1250", "USD")).toBe("+USD 12.5");
+    expect(deltaCents("0", "1205", "USD")).toBe("+USD 12.05");
+    expect(deltaCents(null, "5", "CAD")).toBeNull();
+    expect(formatCentsExact(123456789n, "CAD")).toBe("CAD 1,234,567.89");
   });
 });

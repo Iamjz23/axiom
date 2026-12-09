@@ -512,7 +512,10 @@ def test_an_amendment_is_appended_with_its_reason_and_the_original_survives(tmp_
         trial["id"],
         {"amendments": [{"field": "threshold", "value": "5 percent", "reason": "Agreed again"}]},
     )
-    assert second["threshold"] == LIVE_FIELDS["threshold"]
+    # R2-2: the top-level field is the value in force; the original is named apart.
+    assert second["threshold"] == "5 percent"
+    assert second["original_values"]["threshold"] == LIVE_FIELDS["threshold"]
+    assert second["amended_fields"] == ["threshold"]
     assert [item["new_value"] for item in second["amendments"]] == [
         "At least 6 percent fewer reopened cases",
         "5 percent",
@@ -611,7 +614,8 @@ def test_the_amend_route_returns_409_for_a_frozen_edit_and_accepts_an_amendment(
         },
     )
     assert amended.status_code == 200, amended.text
-    assert amended.json()["next_review"] == "2026-12-20"
+    assert amended.json()["next_review"] == "2027-02-01"
+    assert amended.json()["original_values"]["next_review"] == "2026-12-20"
     assert amended.json()["effective_preregistration"] == {"next_review": "2027-02-01"}
 
 
@@ -691,3 +695,92 @@ def test_a_notebook_at_schema_24_gains_amendments_and_keeps_its_trial(tmp_path):
     kept = store.list_trials(database, "bp")["items"][0]
     assert kept["threshold"] == "80%"
     assert [item["observed"] for item in kept["observations"]] == ["week 1"]
+
+
+def test_every_reader_of_a_trial_sees_the_amended_value(tmp_path):
+    """R2-2: the controls, the next review and the gate read the value in force;
+    the preregistered original stays on the record under its own name."""
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    amended = store.update_trial(
+        database,
+        trial["id"],
+        {
+            "amendments": [
+                {"field": "approver", "value": "Deputy controller", "reason": "The controller is away"},
+                {"field": "next_review", "value": "2027-01-15", "reason": "Holiday closure"},
+                {"field": "stopper", "value": "Plant manager", "reason": "Reorganised"},
+            ]
+        },
+    )
+    assert (amended["approver"], amended["stopper"], amended["next_review"]) == (
+        "Deputy controller",
+        "Plant manager",
+        "2027-01-15",
+    )
+    assert amended["original_values"]["approver"] == "Controller"
+    assert amended["original_values"]["next_review"] == "2026-12-20"
+    assert amended["controls_complete"] is True
+    assert amended["preregistered"] is True
+    assert amended["amended_fields"] == ["approver", "next_review", "stopper"]
+    # The list and a later read agree with the write.
+    listed = store.list_trials(database, blueprint_id)["items"][0]
+    assert (listed["approver"], listed["next_review"]) == ("Deputy controller", "2027-01-15")
+
+    # A pattern may not carry a name that was amended in, nor the one it replaced.
+    from axiom import outcomes
+
+    with database.connection() as connection:
+        tokens = outcomes._private_tokens(connection, trial["id"])  # noqa: SLF001
+    assert {"Deputy controller", "Plant manager", "Controller", "Operations lead"} <= set(tokens)
+
+
+def test_an_amendment_completes_a_rehearsal_that_never_named_its_controls(tmp_path):
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    rehearsal = store.create_trial(database, blueprint_id, payload(run_id))
+    assert rehearsal["controls_complete"] is False
+    assert rehearsal["approver"] is None
+    done = store.update_trial(
+        database,
+        rehearsal["id"],
+        {
+            "amendments": [
+                {"field": key, "value": value, "reason": "Agreed in the kickoff"}
+                for key, value in LIVE_FIELDS.items()
+            ]
+        },
+    )
+    assert done["controls_complete"] is True
+    assert done["approver"] == "Controller"
+    assert done["original_values"]["approver"] is None
+    # Every control was named by amendment, the preregistration fields included.
+    assert done["preregistered"] is True
+
+
+def test_the_evidence_gate_reads_the_amended_preregistration(tmp_path):
+    from axiom import proof
+
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    rehearsal = store.create_trial(database, blueprint_id, payload(run_id))
+    with database.connection() as connection:
+        before = proof.trial_gate(connection, rehearsal["id"])["state"]
+    assert before == "proposed"
+    store.update_trial(
+        database,
+        rehearsal["id"],
+        {
+            "amendments": [
+                {"field": key, "value": LIVE_FIELDS[key], "reason": "Agreed before the start"}
+                for key in (
+                    "threshold",
+                    "baseline",
+                    "comparison_method",
+                    "schedule",
+                    "data_custodian",
+                    "shifted_burden",
+                )
+            ]
+        },
+    )
+    with database.connection() as connection:
+        assert proof.trial_gate(connection, rehearsal["id"])["state"] == "preregistered"

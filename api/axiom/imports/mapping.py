@@ -187,14 +187,6 @@ def _column_type(rows: list[tuple[int, dict[str, str]]], column: str) -> str:
     return "text"
 
 
-def _cents(value: str) -> int | None:
-    try:
-        amount = Decimal(value.strip())
-    except (InvalidOperation, AttributeError):
-        return None
-    return int((amount * 100).quantize(Decimal("1")))
-
-
 def _parse_time(value: str, mapping: Mapping) -> datetime:
     """Parse with the stated format; attach the zone only when one was declared.
 

@@ -60,6 +60,10 @@ class Settings:
     provider_timeout_seconds: int = 900
     request_budget_microusd: int = 250_000
     daily_budget_microusd: int = 1_000_000
+    # R1-5: a freeze without the displayed fingerprint skips the stale check.
+    # Off by default; a caller may only say `legacy_unchecked` when the operator
+    # turned this on (AXIOM_ALLOW_LEGACY_UNCHECKED=1).
+    allow_legacy_unchecked: bool = False
 
     @property
     def provider_ready(self) -> bool:
@@ -128,6 +132,7 @@ class Settings:
             daily_budget_microusd=int(
                 env.get("AXIOM_DAILY_BUDGET_MICROUSD") or 1_000_000
             ),
+            allow_legacy_unchecked=_flag(env.get("AXIOM_ALLOW_LEGACY_UNCHECKED")),
         )
 
     @classmethod

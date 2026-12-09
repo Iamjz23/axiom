@@ -934,7 +934,9 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             # empty, an error body) may still have been billed, and it carries
             # that call's own usage. Settle at what it reports (R1-10); with no
             # report the full reservation is held, which is the conservative side.
-            failed_usage = error.usage if isinstance(error, ProviderCallError) else None
+            # The same holds when the provider answered (its usage rode back with
+            # the response) and the text then failed JSON or schema validation.
+            failed_usage = error.usage if isinstance(error, ProviderCallError) else call_usage
             reported_failure = _reported_microusd(failed_usage)
             if reported_failure is not None and not isinstance(provider, FixtureProvider):
                 call_usage = failed_usage

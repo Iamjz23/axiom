@@ -294,6 +294,14 @@ def preview_decision_run(blueprint_id: str, payload: DecisionRunPreviewIn, reque
 
 @router.post("/blueprints/{blueprint_id}/decision-runs", status_code=201)
 def create_decision_run(blueprint_id: str, payload: DecisionRunIn, request: Request) -> dict:
+    # R1-5: skipping the stale check is an operator decision, not a request flag.
+    if payload.legacy_unchecked and not request.app.state.settings.allow_legacy_unchecked:
+        raise ApiProblem(
+            422,
+            "legacy_unchecked_disabled",
+            "This server does not accept freezes without the displayed fingerprint. "
+            "Send expected_input_fingerprint from the preview.",
+        )
     return decisions.create_decision_run(
         _db(request),
         blueprint_id,

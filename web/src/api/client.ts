@@ -232,8 +232,21 @@ export type DecisionRun = {
     engine_version?: string;
     /** "server" when the contract and case set were resolved from the saved board. */
     contract_resolution?: "server" | "caller_supplied";
+    /** R1-5: "unchecked" when the freeze skipped the stale-fingerprint check. */
+    stale_check?: "checked" | "unchecked";
   } | null;
   created_at: string;
+};
+
+/** One appended, reasoned correction to a preregistered field (D-43). */
+export type TrialAmendment = {
+  id: string;
+  field: string;
+  previous_value: string | null;
+  new_value: string;
+  reason: string;
+  amended_by: string | null;
+  amended_at: string;
 };
 
 export type Trial = {
@@ -268,9 +281,21 @@ export type Trial = {
   shifted_burden?: string | null;
   controls_complete: boolean;
   preregistered?: boolean;
+  /**
+   * R2-2: the preregistered fields above (`approver`, `next_review`, `threshold`
+   * and the rest) are the values IN FORCE: the latest amendment, else the
+   * original. The values the trial was declared with stay here.
+   */
+  original_values?: Record<string, string | null>;
+  /** The fields that have at least one amendment. */
+  amended_fields?: string[];
+  /** Dated corrections, oldest first; the original and every earlier value stay. */
+  amendments?: TrialAmendment[];
+  effective_preregistration?: Record<string, string>;
+  preregistration_frozen?: boolean;
   created_at: string;
   updated_at: string;
-  /** Every amendment, oldest first: a correction never erases its predecessor. */
+  /** Every observation, oldest first: a correction never erases its predecessor. */
   observations?: Array<{
     id: string;
     observed: string | null;
@@ -608,6 +633,7 @@ export const api = {
       baseline_snapshot?: Record<string, unknown> | null;
       candidate_snapshot?: Record<string, unknown> | null;
       verification_status?: "verified" | "historical_unverified" | "mismatch";
+      verification?: { stale_check?: "checked" | "unchecked" } | null;
     }>(`/api/blueprints/${blueprintId}/decision-runs`, {
       method: "POST",
       body: JSON.stringify(input),
@@ -833,11 +859,25 @@ export const api = {
       reviewer?: string | null;
       review_note?: string | null;
       supersedes?: string | null;
+      amendments?: Array<{ field: string; value: string; reason: string; amended_by?: string | null }>;
     },
   ) =>
     request<Trial>(`/api/trials/${trialId}`, {
       method: "PATCH",
       body: JSON.stringify(input),
+    }),
+
+  /**
+   * R2-2: a dated correction to a preregistered field. The server appends it with
+   * its reason and keeps the original; there is no in-place edit of a live trial.
+   */
+  amendTrial: (
+    trialId: string,
+    amendment: { field: string; value: string; reason: string; amended_by?: string | null },
+  ) =>
+    request<Trial>(`/api/trials/${trialId}`, {
+      method: "PATCH",
+      body: JSON.stringify({ amendments: [amendment] }),
     }),
 
   reviewTrialObservation: (

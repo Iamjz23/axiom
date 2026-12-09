@@ -64,6 +64,29 @@ describe("R1-4: a release that never answers is unverified", () => {
     expect(signalSeen?.aborted).toBe(true);
   });
 
+  it("keeps the bound while a refusal body is still being read (R2-10)", async () => {
+    let signalSeen: AbortSignal | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        signalSeen = init.signal ?? undefined;
+        // The status line arrives, then the body stalls until the request is aborted.
+        const body = new ReadableStream({
+          start(controller) {
+            init.signal?.addEventListener("abort", () =>
+              controller.error(new DOMException("aborted", "AbortError")),
+            );
+          },
+        });
+        return new Response(body, { status: 409 });
+      }),
+    );
+    await expect(
+      releasePrintArtifact("bp_1", { envelopeId: "env_1", generationId: "gen_1" }, { timeoutMs: 30 }),
+    ).rejects.toMatchObject({ name: "PrintRefused", code: "print_unverified" });
+    expect(signalSeen?.aborted).toBe(true);
+  });
+
   it("does not abort a release that answers in time", async () => {
     vi.stubGlobal("fetch", reply(200, { released: true }));
     await expect(

@@ -931,3 +931,41 @@ def test_a_failed_call_with_no_report_still_holds_the_reservation(tmp_path: Path
         assert client.post("/api/deconstruct", json=body(created, "Truncated")).status_code == 200
         settled = client.get("/api/usage").json()["by_status"]["settled"]
         assert settled["charged_microusd"] == 250_000, usage
+
+
+class BadAnswerProvider(CaptureProvider):
+    """The gateway answered and reported usage; the text is not a valid draft."""
+
+    name = "bad-answer"
+
+    def __init__(self, text: str, usage):
+        super().__init__()
+        self.text = text
+        self.usage = usage
+
+    def generate(self, action, packet, response_schema=None, settings=None):
+        return ProviderResponse(self.text, self.usage)
+
+
+def test_an_answer_that_fails_json_or_schema_settles_at_its_reported_usage(tmp_path: Path) -> None:
+    """R1-10 (re-opened): the answer arrived with its own bill, then failed to parse
+    or validate. The reservation is not held when the call reported its cost."""
+    usage = {"opencode": {"list_cost": 0.003}}
+    for index, text in enumerate(("this is not json at all", json.dumps({"unexpected": True}))):
+        sub = tmp_path / f"bad-{index}"
+        sub.mkdir()
+        client, created = setup(sub, provider=BadAnswerProvider(text, usage))
+        response = client.post("/api/deconstruct", json=body(created, "Bad answer"))
+        assert response.status_code == 200, response.text
+        assert response.json()["origin"] == "template"
+        assert response.json()["measures"]["charge_microusd"] == 3_000, text
+        settled = client.get("/api/usage").json()["by_status"]["settled"]
+        assert settled["charged_microusd"] == 3_000, text
+        assert client.get("/api/usage").json()["spent_or_held_microusd"] == 3_000
+
+    # With no report, the reservation is held as before.
+    sub = tmp_path / "bad-unreported"
+    sub.mkdir()
+    client, created = setup(sub, provider=BadAnswerProvider("not json", None))
+    assert client.post("/api/deconstruct", json=body(created, "Bad answer")).status_code == 200
+    assert client.get("/api/usage").json()["by_status"]["settled"]["charged_microusd"] == 250_000
