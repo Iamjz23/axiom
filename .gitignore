@@ -32,3 +32,5 @@ data/*.db-*
 probe-*.mjs
 rehearsal-dry-run.mjs
 docs/v3/review-2026-12-06/
+# A failed gate run writes its evidence beside the receipt; it is never released.
+docs/v4/gate-receipt.json.failed.json
