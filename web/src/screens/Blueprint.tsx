@@ -3,6 +3,10 @@ import { Board } from "../canvas/Board";
 import { edgeLabel } from "../domain/connections";
 import { buildDocument, factsFrom, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
 import { branchCurrency, formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "../domain/format";
+import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
+import { summariseRouted } from "../domain/routedSummary";
+import { simulateRouted } from "../engine/routed.mjs";
+import { RoutedStatus } from "../panels/RoutedStatus";
 import { FAMILIES, capacityInputs, makeItem, masteryOf } from "../domain/mastery";
 import { permissionsFor } from "../domain/permittedFacts";
 import { predictionChoices, predictionVerdict } from "../domain/predict";
@@ -291,6 +295,21 @@ export function BlueprintScreen() {
     };
   }, []);
 
+  // A board with a split is a routed week: it compiles to routed-week/1 rather
+  // than the serial path. The strip below renders that result, not a serial
+  // approximation with the split erased.
+  const routed = useMemo(
+    () => (hasDecisionCard(nodes) ? projectRouted(nodes, edges) : null),
+    [nodes, edges],
+  );
+  const routedSummary = useMemo(() => {
+    if (!routed?.spec) return null;
+    try {
+      return summariseRouted(simulateRouted(routed.spec), routed.spec);
+    } catch {
+      return null;
+    }
+  }, [routed]);
   const projection = useMemo(
     () => projectGraph(nodes, edges, requestedUnits),
     [nodes, edges, requestedUnits],
@@ -344,6 +363,7 @@ export function BlueprintScreen() {
     requestedUnits,
     nodes,
     projection,
+    routed: routedSummary,
     feeCents: pilotOffer?.feeCents ?? null,
     // One permission decision, taken before either document is built. It reads
     // both the branch's own sharing state and the server's dependency graph.
@@ -432,6 +452,7 @@ export function BlueprintScreen() {
         requestedUnits: latest.requestedUnits,
         nodes: latest.nodes,
         projection,
+        routed: routedSummary,
         feeCents: pilotOffer?.feeCents ?? null,
         permissions: permissionsFor(latest.nodes, {
           sources,
@@ -1134,17 +1155,21 @@ export function BlueprintScreen() {
           </aside>
         </main>
 
-        <ScoreBar
-          projection={projection}
-          route={route}
-          requestedUnits={requestedUnits}
-          unitLabel={unitPlural}
-          masked={masked}
-          promisedDays={demand?.data.promisedDays ?? null}
-          buyerMaxDays={demand?.data.buyerMaxDays ?? null}
-          hasFixedCosts={(economicsNode?.data.fixedWeeklyCents ?? 0) > 0}
-          driver={decisionDriver(nodes, projection)}
-        />
+        {routedSummary ? (
+          <RoutedStatus summary={routedSummary} masked={masked} />
+        ) : (
+          <ScoreBar
+            projection={projection}
+            route={route}
+            requestedUnits={requestedUnits}
+            unitLabel={unitPlural}
+            masked={masked}
+            promisedDays={demand?.data.promisedDays ?? null}
+            buyerMaxDays={demand?.data.buyerMaxDays ?? null}
+            hasFixedCosts={(economicsNode?.data.fixedWeeklyCents ?? 0) > 0}
+            driver={decisionDriver(nodes, projection)}
+          />
+        )}
         <p id="result-announcement" role="status" aria-live="polite" className="sr-only">
           {announcement}
         </p>

@@ -1,5 +1,6 @@
 import { ENGINE_VERSION } from "../engine/simulate.mjs";
 import { formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "./format";
+import type { RoutedSummary } from "./routedSummary";
 import { permissionsFor, type FactId, type Permissions } from "./permittedFacts";
 import type { Projection } from "./project";
 import { registerSummary, type RegisterSummary } from "./register";
@@ -16,6 +17,9 @@ export type DocumentFacts = {
   unitPrice: string;
   status: string;
   served: number | null;
+  /** "released" when the week is routed; "served" for a serial route. */
+  servedVerb?: "served" | "released";
+  routedNote?: string | null;
   contribution: string;
   minutes: string;
   minutesLabel: string;
@@ -117,6 +121,8 @@ export function factsFrom(input: {
   branch?: string;
   timeBasis?: string;
   evidenceCutoff?: string;
+  /** A routed week states released/held/deferred instead of a serial served count. */
+  routed?: RoutedSummary | null;
 }): DocumentFacts {
   // The display date is localized; the register needs an ISO day to age a case.
   const isoToday = /^\d{4}-\d{2}-\d{2}$/.test(input.date ?? "")
@@ -124,6 +130,17 @@ export function factsFrom(input: {
     : new Date().toISOString().slice(0, 10);
   const result = input.projection.result;
   const feasible = result?.feasible ?? null;
+  const routed = input.routed ?? null;
+  const routedStatus = routed
+    ? routed.requestedStatus === "pass"
+      ? "Fits"
+      : routed.requestedStatus === "blocked"
+        ? "Blocked"
+        : "Unknown"
+    : null;
+  const routedBinding = routed
+    ? (routed.pools.find((pool) => pool.state !== "pass") ?? routed.pools[0] ?? null)
+    : null;
   const demand = input.nodes.find((node) => node.data.family === "demand");
   const evidence = input.nodes.filter((node) => node.data.family === "evidence");
   const processes = input.nodes.filter((node) => node.data.family === "process");
@@ -194,13 +211,21 @@ export function factsFrom(input: {
     requestedUnits: input.requestedUnits,
     unitLabel: unitNoun(demand?.data.unitLabel),
     unitPrice: formatMoney(demand?.data.unitPriceCents ?? null, currency),
-    status: result ? statusLabel(result.requested.status) : "not computed",
-    served: feasible?.units ?? null,
-    contribution: formatMoney(feasible?.profitCents ?? null, result?.currency ?? "CAD"),
-    minutes: formatMinutes(feasible?.pools[0]?.usedTicks),
-    minutesLabel: feasible?.pools[0]?.id
-      ? `${feasible.pools[0].id} minutes`
-      : "modeled minutes",
+    status: routedStatus ?? (result ? statusLabel(result.requested.status) : "not computed"),
+    served: routed ? routed.completed : (feasible?.units ?? null),
+    servedVerb: routed ? "released" : "served",
+    contribution: routed
+      ? routed.contributionText
+      : formatMoney(feasible?.profitCents ?? null, result?.currency ?? "CAD"),
+    minutes: routed
+      ? String(routedBinding?.usedMinutes ?? 0)
+      : formatMinutes(feasible?.pools[0]?.usedTicks),
+    minutesLabel: routed
+      ? `${routedBinding?.id ?? "pool"} minutes`
+      : feasible?.pools[0]?.id
+        ? `${feasible.pools[0].id} minutes`
+        : "modeled minutes",
+    routedNote: routed?.note ?? null,
     currency: result?.currency ?? "CAD",
     promisedDays:
       typeof demand?.data.promisedDays === "number" ? demand.data.promisedDays : null,
@@ -344,9 +369,10 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
     "exporting a public claim.";
   const lead = numbersHidden
     ? withheldSentence
-    : `${servedText} served of ${facts.requestedUnits} requested · ` +
+    : `${servedText} ${facts.servedVerb ?? "served"} of ${facts.requestedUnits} requested · ` +
       `${contributionText} modeled ${facts.currency} contribution · ` +
-      `${minutesText} ${facts.minutesLabel}.`;
+      `${minutesText} ${facts.minutesLabel}.` +
+      (facts.routedNote ? ` ${facts.routedNote}` : "");
   // A buyer deadline can sit in a private contract, so it belongs to the same
   // decision as the other modeled terms rather than escaping beside them.
   const promise = numbersHidden

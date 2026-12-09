@@ -70,8 +70,13 @@ unknown price/cost. **M3.3 is delivered** (pending gate): graph schema 2 with a
 split card, two exclusive arms, a reunion rule, one insertion gesture with one
 undo, and a board-to-plan compiler that names what it cannot compile.
 
+**M3.4 (first half) is delivered** (pending gate): a routed board shows released,
+held and deferred cases with its binding pool and memo, and the split gesture
+makes the selected step the standard arm so work is charged once. The full AP
+comparison (routed twin, side-by-side map, three seeded cases) remains.
+
 Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
-diagnostics; F09 with M7; M3.4 (the routed comparison screen).
+diagnostics; F09 with M7; the rest of M3.4.
 
 ## 7 December round — against the 6 December handbook
 

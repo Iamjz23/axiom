@@ -11,13 +11,13 @@ test("a split is inserted with both arms and survives a reload", async ({ page }
   await page.getByRole("article", { name: /Process: Print labels/ }).click();
   await page.locator("#add-decision").click();
   await expect(page.getByRole("article", { name: /Split: Route by receipt match/ })).toBeVisible();
-  await expect(page.getByRole("article", { name: /Process: Standard path/ })).toBeVisible();
+  await expect(page.getByRole("article", { name: /Process: Print labels/ })).toBeVisible();
   await expect(page.getByRole("article", { name: /Process: Exception path/ })).toBeVisible();
   await expect(page.locator("#save-state")).toHaveText("Saved");
 
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await expect(page.getByRole("article", { name: /Split: Route by receipt match/ })).toBeVisible();
-  await expect(page.getByRole("article", { name: /Process: Standard path/ })).toBeVisible();
+  await expect(page.getByRole("article", { name: /Process: Print labels/ })).toBeVisible();
   await expect(page.getByRole("article", { name: /Process: Exception path/ })).toBeVisible();
 });

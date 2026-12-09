@@ -200,6 +200,14 @@ export const CASES = [
     test: "PY api/tests/test_claim_dependencies.py",
   },
   {
+    id: "M3.4-served-verb",
+    why: "a routed memo says released, never served",
+    file: "web/src/domain/documents.ts",
+    find: '    servedVerb: routed ? "released" : "served",',
+    replace: '    servedVerb: "served",',
+    test: "WEB tests/unit/routedDocument.test.ts",
+  },
+  {
     id: "M3.3-arm-assignment",
     why: "the two split wires must belong to different arms",
     file: "web/src/domain/connections.ts",
@@ -400,6 +408,7 @@ export const INTENDED_FAILURE = {
   "M1.3-retry-after-save": "test_a_retry_after_a_later_save_returns_the_recorded_run",
   "M1.3-idempotency-output": "test_a_retry_with_a_different_output_is_a_conflict",
   "M1.4-dependency-cycle": "test_a_dependency_cycle_is_blocked_even_when_every_link_is_shareable",
+  "M3.4-served-verb": "states released and held from the same routed result",
   "M3.3-arm-assignment": "assigns the two arms in order and refuses a third",
   "M3.3-hold-gate": "names a hold that names a gate no card records",
   "M3.2-hold-placement": "a missing authority holds the exceptions, and its placement changes the work",

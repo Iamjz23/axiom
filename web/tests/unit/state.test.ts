@@ -102,22 +102,26 @@ describe("inserting a split", () => {
     const after = useBlueprint.getState();
     const split = after.nodes.find((node) => node.id === splitId);
     expect(split?.data.family).toBe("decision");
-    const ports = after.edges
+    expect(split?.data.standardCases).toBe(6);
+    expect(split?.data.exceptionCases).toBe(0);
+    const arms = after.edges
       .filter((edge) => edge.source === splitId && edge.relation === "flows_to")
-      .map((edge) => edge.sourceHandle)
+      .map((edge) => [edge.sourceHandle, edge.target] as const)
       .sort();
-    expect(ports).toEqual(["exception_out", "standard_out"]);
-    expect(after.history).toHaveLength(1);
-    // Both arms end at the same outcome.
-    const armSteps = after.nodes.filter((node) => node.id.startsWith("step-"));
-    expect(armSteps).toHaveLength(2);
-    for (const step of armSteps) {
+    expect(arms.map(([port]) => port)).toEqual(["exception_out", "standard_out"]);
+    // The selected step is the standard arm; only the exception arm is new, so
+    // the step's work is charged once per case.
+    expect(arms.find(([port]) => port === "standard_out")?.[1]).toBe("print");
+    const exceptionStep = after.nodes.find((node) => node.id.startsWith("step-"));
+    expect(exceptionStep).toBeTruthy();
+    for (const stepId of ["print", exceptionStep!.id]) {
       expect(
         after.edges.some(
-          (edge) => edge.source === step.id && edge.target === "score" && edge.relation === "flows_to",
+          (edge) => edge.source === stepId && edge.target === "score" && edge.relation === "flows_to",
         ),
       ).toBe(true);
     }
+    expect(after.history).toHaveLength(1);
     useBlueprint.getState().undo();
     const undone = useBlueprint.getState();
     expect(undone.nodes.some((node) => node.data.family === "decision")).toBe(false);
