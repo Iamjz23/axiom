@@ -246,8 +246,13 @@ def preview(
     messages = {
         "bad_quantity": "quantity is not a whole number",
         "fractional_quantity": "quantity is fractional; whole units only",
+        "non_finite_quantity": "quantity is not a finite number (Infinity or NaN)",
+        "quantity_out_of_range": "quantity is beyond the supported range (1,000,000,000 units)",
         "bad_price": "unit price is not a decimal amount",
         "fractional_price": "unit price has more than two decimal places",
+        "non_finite_price": "unit price is not a finite number (Infinity or NaN)",
+        "price_out_of_range": "unit price is beyond the supported range (10^13 minor units)",
+        "value_out_of_range": "quantity times unit price is beyond the supported range (10^13 minor units)",
         "bad_timestamp": "timestamp does not match the stated format",
     }
     cases: dict[str, CaseRollup] = {}

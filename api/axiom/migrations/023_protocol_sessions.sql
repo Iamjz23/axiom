@@ -1,6 +1,7 @@
+-- Run by db.initialize inside one transaction together with its user_version
+-- bump; this file carries no BEGIN, COMMIT or PRAGMA user_version of its own.
 -- F09: the field-experience protocol is a session record, not transient panel
 -- state. One session per notebook and browser session, saved explicitly.
-BEGIN;
 CREATE TABLE protocol_sessions (
   id TEXT PRIMARY KEY,
   blueprint_id TEXT NOT NULL REFERENCES blueprints(id) ON DELETE CASCADE,
@@ -17,6 +18,3 @@ CREATE TABLE protocol_sessions (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   UNIQUE (blueprint_id, session_id)
 ) STRICT;
-COMMIT;
-
-PRAGMA user_version = 23;

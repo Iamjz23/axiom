@@ -13,7 +13,7 @@ import shutil
 import sqlite3
 from pathlib import Path
 
-from .db import SCHEMA_VERSION, Database
+from .db import SCHEMA_VERSION, Database, apply_migration
 
 MIGRATIONS = Path(__file__).resolve().parent / "migrations"
 BASELINE = MIGRATIONS / "000_baseline.sql"
@@ -33,8 +33,11 @@ def build_v3_database(path: str | Path) -> dict:
     try:
         connection.execute("PRAGMA foreign_keys = ON")
         _apply(connection, BASELINE)
-        for migration in ("002_imports.sql", "003_decision_runs.sql"):
-            _apply(connection, MIGRATIONS / migration)
+        # The runner owns the transaction and the user_version bump.
+        for target, migration in ((2, "002_imports.sql"), (3, "003_decision_runs.sql")):
+            apply_migration(
+                connection, target, (MIGRATIONS / migration).read_text(encoding="utf-8")
+            )
         graph = json.dumps({"schema_version": 1, "nodes": [], "edges": []})
         connection.execute(
             "INSERT INTO blueprints(id,title,mode) VALUES(?,?,?)",

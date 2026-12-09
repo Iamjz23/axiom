@@ -1,7 +1,8 @@
+-- Run by db.initialize inside one transaction together with its user_version
+-- bump; this file carries no BEGIN, COMMIT or PRAGMA user_version of its own.
 -- Forward migration from schema 1 to schema 2: the import receipt table.
 -- A fresh database gets the same table from schema.sql; this file exists so an
 -- existing local notebook keeps its blueprints, sources and branches.
-BEGIN;
 
 CREATE TABLE imports (
   id TEXT PRIMARY KEY,
@@ -22,6 +23,3 @@ CREATE TABLE imports (
   UNIQUE (blueprint_id, fingerprint),
   FOREIGN KEY (blueprint_id, source_id) REFERENCES sources(blueprint_id, id)
 ) STRICT;
-
-PRAGMA user_version = 2;
-COMMIT;

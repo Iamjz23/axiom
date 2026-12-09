@@ -143,6 +143,9 @@ class ImportMappingIn(StrictModel):
     # field existed on the Mapping but no HTTP caller could set it - StrictModel
     # rejected it as an unknown key.
     parent_key: str | None = Field(default=None, max_length=80)
+    # Handbook 4: the actor a row names. The panel's "Actor / role" select sends
+    # `role`; without this field the whole mapping was refused as extra_forbidden.
+    role: str | None = Field(default=None, max_length=80)
     time_format: str | None = Field(default=None, max_length=40)
     time_zone: str | None = Field(default=None, max_length=60)
     locale: str = Field(default="en-CA", max_length=20)

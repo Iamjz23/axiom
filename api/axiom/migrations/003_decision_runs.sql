@@ -1,5 +1,6 @@
+-- Run by db.initialize inside one transaction together with its user_version
+-- bump; this file carries no BEGIN, COMMIT or PRAGMA user_version of its own.
 -- Forward migration from schema 2 to schema 3: the frozen comparison run.
-BEGIN;
 
 CREATE TABLE decision_runs (
   id TEXT PRIMARY KEY,
@@ -15,6 +16,3 @@ CREATE TABLE decision_runs (
   FOREIGN KEY (blueprint_id, baseline_branch_id) REFERENCES branches(blueprint_id, id),
   FOREIGN KEY (blueprint_id, candidate_branch_id) REFERENCES branches(blueprint_id, id)
 ) STRICT;
-
-PRAGMA user_version = 3;
-COMMIT;

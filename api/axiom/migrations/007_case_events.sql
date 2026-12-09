@@ -1,10 +1,11 @@
+-- Run by db.initialize inside one transaction together with its user_version
+-- bump; this file carries no BEGIN, COMMIT or PRAGMA user_version of its own.
 -- Forward migration from schema 6 to schema 7: the observed trace.
 --
 -- Handbook section 4, "case_events": "Batch, case key, event identity, activity,
 -- recorded timestamp, lifecycle, role, original row locator, ordering certainty."
 -- An event is written once, when an import is confirmed, and never edited: the
 -- trace is an observation of the file, not a re-interpretation of it.
-BEGIN;
 
 CREATE TABLE case_events (
   id TEXT PRIMARY KEY,
@@ -22,6 +23,3 @@ CREATE TABLE case_events (
 ) STRICT;
 
 CREATE INDEX case_events_by_case ON case_events(blueprint_id, case_key);
-
-PRAGMA user_version = 7;
-COMMIT;

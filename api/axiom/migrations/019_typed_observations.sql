@@ -1,3 +1,5 @@
+-- Run by db.initialize inside one transaction together with its user_version
+-- bump; this file carries no BEGIN, COMMIT or PRAGMA user_version of its own.
 -- M6.2: a trial observation carries typed measurements, their denominator and
 -- provenance, and a review decision. Corrections are appended with a supersedes
 -- link, so the original entry is never erased.
@@ -13,5 +15,3 @@ ALTER TABLE trial_observations ADD COLUMN reviewed_at TEXT;
 ALTER TABLE trial_observations ADD COLUMN review_note TEXT;
 ALTER TABLE trial_observations ADD COLUMN supersedes TEXT;
 ALTER TABLE trial_observations ADD COLUMN version INTEGER NOT NULL DEFAULT 1;
-
-PRAGMA user_version = 19;

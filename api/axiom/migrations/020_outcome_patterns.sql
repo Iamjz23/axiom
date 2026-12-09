@@ -1,3 +1,5 @@
+-- Run by db.initialize inside one transaction together with its user_version
+-- bump; this file carries no BEGIN, COMMIT or PRAGMA user_version of its own.
 -- M6.3: a reviewed abstraction of an outcome, indexed for reuse. It carries the
 -- local applicability questions and a redacted pattern, never a price, a buyer
 -- name, a worker identity or a claim of achieved savings.
@@ -37,5 +39,3 @@ CREATE TABLE outcome_hypotheses (
   status TEXT NOT NULL DEFAULT 'proposed' CHECK (status IN ('proposed', 'parked', 'tested')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
-
-PRAGMA user_version = 20;

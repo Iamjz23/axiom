@@ -1,3 +1,5 @@
+-- Run by db.initialize inside one transaction together with its user_version
+-- bump; this file carries no BEGIN, COMMIT or PRAGMA user_version of its own.
 -- DATA-2: a stage keeps a durable link to the receipt it produced, so an
 -- identical retry can be answered after the temporary bytes are gone.
 --
@@ -14,5 +16,3 @@ ALTER TABLE import_staging ADD COLUMN claim TEXT;
 -- is shareable only when every header column was explicitly cleared.
 ALTER TABLE imports ADD COLUMN share_scope TEXT NOT NULL DEFAULT 'private'
   CHECK (share_scope IN ('private', 'shareable'));
-
-PRAGMA user_version = 16;

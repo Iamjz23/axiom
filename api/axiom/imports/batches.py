@@ -89,12 +89,67 @@ def _receipt(row) -> dict:
     }
 
 
+def mapping_digest(mapping: Mapping) -> str:
+    """A stable digest of the mapping alone (the file is bound by the stage's sha256)."""
+    return hashlib.sha256(
+        json.dumps(asdict(mapping), sort_keys=True, default=str).encode("utf-8")
+    ).hexdigest()
+
+
+def mapping_differences(recorded: dict, mapping: Mapping) -> list[str]:
+    """Name the fields on which a recorded mapping and a new one disagree."""
+    new = asdict(mapping)
+    return sorted(
+        f"{name}: {recorded.get(name)!r} -> {new.get(name)!r}"
+        for name in set(recorded) | set(new)
+        if recorded.get(name) != new.get(name)
+    )
+
+
+def _link_stage(connection, stage_id: str, import_id: str, digest: str) -> None:
+    """Finalize the stage in the SAME transaction as the import it produced.
+
+    Called with the import's write connection, so the stage-to-receipt link and
+    the import commit or roll back together: no crash can leave a committed
+    import with an unlinked stage (handbook DATA-2). A competing commit that
+    already linked this stage to the same import is a convergence, not an error.
+    """
+    changed = connection.execute(
+        """UPDATE import_staging SET state='committed', receipt_import_id=?,
+                                    mapping_digest=?, claim=NULL, updated_at=?
+           WHERE id=? AND state IN ('staged','previewed')""",
+        (import_id, digest, _now(), stage_id),
+    ).rowcount
+    if changed == 1:
+        return
+    latest = connection.execute(
+        "SELECT state, receipt_import_id, mapping_digest FROM import_staging WHERE id=?",
+        (stage_id,),
+    ).fetchone()
+    if (
+        latest is not None
+        and latest["state"] == "committed"
+        and latest["receipt_import_id"] == import_id
+        and latest["mapping_digest"] == digest
+    ):
+        return
+    if latest is not None and latest["state"] == "cancelled":
+        raise ApiProblem(409, "cancelled", "That staged import was cancelled.")
+    raise ApiProblem(
+        409,
+        "stage_conflict",
+        "That stage was finalized by a different import; read its receipt from the import list.",
+    )
+
+
 def commit_import(
     db,
     blueprint_id: str,
     text: str,
     mapping: Mapping,
     preview_fingerprint: str,
+    *,
+    stage_id: str | None = None,
 ) -> dict:
     normalised, parsed, header = _read_preview(db, blueprint_id, text, mapping)
     preview = normalised.to_dict()
@@ -113,6 +168,8 @@ def commit_import(
             (blueprint_id, fingerprint),
         ).fetchone()
         if existing is not None:
+            if stage_id is not None:
+                _link_stage(connection, stage_id, existing["id"], mapping_digest(mapping))
             return {**_receipt(existing), "replayed": True}
         import_id = f"imp_{uuid4().hex[:12]}"
         source_id = f"src_{uuid4().hex[:12]}"
@@ -207,6 +264,8 @@ def commit_import(
                        VALUES(?,?,?,?,?)""",
                     (event_id, import_id, object_type, object_key, relationship),
                 )
+        if stage_id is not None:
+            _link_stage(connection, stage_id, import_id, mapping_digest(mapping))
         row = connection.execute("SELECT * FROM imports WHERE id=?", (import_id,)).fetchone()
     return {
         **_receipt(row),
@@ -270,6 +329,8 @@ __all__ = [
     "list_imports",
     "get_import_detail",
     "digest_of",
+    "mapping_digest",
+    "mapping_differences",
 ]
 
 

@@ -21,9 +21,10 @@ economics.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass, field
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 
 from .mapping import Mapping, MappingProblem, _parse_time, check_mapping
 
@@ -37,10 +38,35 @@ DISPOSITIONS = (ELIGIBLE, CANCELLATION, QUARANTINED, EXCLUDED)
 QUARANTINE_REASONS = {
     "bad_quantity",
     "fractional_quantity",
+    "non_finite_quantity",
+    "quantity_out_of_range",
     "bad_price",
     "fractional_price",
+    "non_finite_price",
+    "price_out_of_range",
+    "value_out_of_range",
     "bad_timestamp",
 }
+
+# Declared bounds (handbook DATA-1: "validate finite decimals, bounds, sign
+# policy, precision"). They are far above any real extract and far below the
+# 64-bit integers the receipt is stored in: 50,000 rows at the value cap sum to
+# 5e17, under SQLite's 9.2e18.
+#: Largest absolute whole quantity on one row.
+MAX_QUANTITY = 10**9
+#: Largest absolute unit price, and largest absolute line value (quantity x
+#: price), in minor units (10^13 minor units = 10^11 major units).
+MAX_MINOR_UNITS = 10**13
+#: Longest numeric cell read at all; longer text cannot be a quantity or price.
+MAX_NUMBER_CHARS = 64
+#: Price precision: exactly two decimal places, never rounded.
+PRICE_SCALE = 100
+
+_NUMBER = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$", re.ASCII)
+_NON_FINITE = {"inf", "infinity", "nan", "snan"}
+#: A decimal whose adjusted exponent exceeds this is out of range for either
+#: bound, so it is rejected before any arithmetic or int() on a giant value.
+_MAX_ADJUSTED = 20
 
 
 @dataclass(frozen=True)
@@ -71,27 +97,65 @@ class ParsedRow:
         return "trace" if self.disposition in {ELIGIBLE, CANCELLATION} else "trace_only"
 
 
-def _whole(value: str) -> tuple[int | None, str | None]:
-    """An exact whole number, or a named reason. Never truncates."""
+def _decimal(value: str, kind: str) -> tuple[Decimal | None, str | None]:
+    """A finite, in-bounds-to-compute decimal, or a named reason. Never raises.
+
+    ASCII digits only (Python's Decimal also accepts `1_0` and non-ASCII digits),
+    no Infinity/NaN/sNaN, and a magnitude check before any arithmetic so `1e400`
+    or `1e999999999` is a reason rather than a giant integer or an overflow.
+    """
+    if value.lstrip("+-").lower() in _NON_FINITE:
+        return None, f"non_finite_{kind}"
+    if len(value) > MAX_NUMBER_CHARS or not _NUMBER.match(value):
+        return None, f"bad_{kind}"
     try:
         amount = Decimal(value)
-    except (InvalidOperation, ValueError, AttributeError):
+    except (InvalidOperation, ValueError):  # pragma: no cover - the pattern guards this
+        return None, f"bad_{kind}"
+    if not amount.is_finite():  # pragma: no cover - the pattern guards this
+        return None, f"non_finite_{kind}"
+    if amount != 0 and amount.adjusted() > _MAX_ADJUSTED:
+        return None, f"{kind}_out_of_range"
+    return amount, None
+
+
+def _whole(value: str) -> tuple[int | None, str | None]:
+    """An exact whole number within +/-MAX_QUANTITY, or a named reason. Never truncates."""
+    amount, reason = _decimal(value, "quantity")
+    if reason:
+        return None, reason
+    try:
+        with localcontext() as context:
+            context.prec = 100
+            if amount != amount.to_integral_value():
+                return None, "fractional_quantity"
+            whole = int(amount)
+    except ArithmeticError:  # pragma: no cover - bounded above
         return None, "bad_quantity"
-    if amount != amount.to_integral_value():
-        return None, "fractional_quantity"
-    return int(amount), None
+    if abs(whole) > MAX_QUANTITY:
+        return None, "quantity_out_of_range"
+    return whole, None
 
 
 def _minor_units(value: str) -> tuple[int | None, str | None]:
-    """An exact two-decimal amount, or a named reason. Never rounds."""
+    """An exact two-decimal amount within +/-MAX_MINOR_UNITS, or a named reason. Never rounds."""
+    amount, reason = _decimal(value, "price")
+    if reason:
+        return None, reason
     try:
-        amount = Decimal(value)
-    except (InvalidOperation, ValueError, AttributeError):
+        # The ambient context rounds at 28 digits, which would let
+        # 10.00000000000000000000000000001 pass as exactly 10.00.
+        with localcontext() as context:
+            context.prec = 100
+            scaled = amount * PRICE_SCALE
+            if scaled != scaled.to_integral_value():
+                return None, "fractional_price"
+            minor = int(scaled)
+    except ArithmeticError:  # pragma: no cover - bounded above
         return None, "bad_price"
-    scaled = amount * 100
-    if scaled != scaled.to_integral_value():
-        return None, "fractional_price"
-    return int(scaled), None
+    if abs(minor) > MAX_MINOR_UNITS:
+        return None, "price_out_of_range"
+    return minor, None
 
 
 def parse_rows(
@@ -136,6 +200,13 @@ def parse_rows(
         activity = (row.get(mapping.activity) or "").strip() if mapping.activity else ""
         role = (row.get(mapping.role) or "").strip() if mapping.role else ""
         parent_key = (row.get(mapping.parent_key) or "").strip() if mapping.parent_key else ""
+
+        if (
+            quantity is not None
+            and price is not None
+            and abs(quantity * price) > MAX_MINOR_UNITS
+        ):
+            reasons.append("value_out_of_range")
 
         problems = [reason for reason in reasons if reason in QUARANTINE_REASONS]
         if not key:

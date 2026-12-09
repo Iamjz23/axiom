@@ -1,3 +1,5 @@
+-- Run by db.initialize inside one transaction together with its user_version
+-- bump; this file carries no BEGIN, COMMIT or PRAGMA user_version of its own.
 -- M7.1: an assessment is attributable to its own case and session. It keeps the
 -- learner's answer and outcome, the stable rubric version and revision it was
 -- graded against, the help used, the follow-up state, and an independent
@@ -29,5 +31,3 @@ CREATE TABLE assessments (
 
 CREATE INDEX assessments_by_case ON assessments(blueprint_id, case_key, created_at);
 CREATE INDEX assessments_by_session ON assessments(blueprint_id, session_id);
-
-PRAGMA user_version = 21;

@@ -1719,11 +1719,9 @@ def sweep_staging(db: Database) -> int:
 
 
 def _mapping_digest(mapping) -> str:
-    import json as _json
+    from .imports import batches
 
-    return hashlib.sha256(
-        _json.dumps(mapping.__dict__, sort_keys=True, default=str).encode("utf-8")
-    ).hexdigest()
+    return batches.mapping_digest(mapping)
 
 
 def get_staged_import(db: Database, staging_id: str) -> dict:
@@ -1827,18 +1825,37 @@ def preview_staged(db: Database, staging_id: str, mapping, blueprint_id: str) ->
     return payload
 
 
+def _mapping_conflict(recorded: dict | None, mapping, digest_note: str) -> ApiProblem:
+    from .imports import batches
+
+    if recorded is not None:
+        detail = "; ".join(batches.mapping_differences(recorded, mapping)) or digest_note
+    else:
+        detail = digest_note
+    return ApiProblem(
+        409,
+        "mapping_conflict",
+        "That staged import was already committed with a different mapping "
+        f"({detail}). Retry with the original mapping to read its receipt, or stage the "
+        "file again to import it with the new one.",
+    )
+
+
 def commit_staged(
     db: Database, staging_id: str, mapping, preview_fingerprint: str, blueprint_id: str
 ) -> dict:
     """Commit the staged file: one source version, one receipt, one event per row.
 
     The stage is claimed with a compare-and-swap before the import transaction.
-    An identical retry after the bytes were removed is answered from the durable
-    stage-to-receipt link; a retry after a crash between claim and finalize
-    resumes the same import (the import itself is idempotent by fingerprint).
+    The stage-to-receipt link is written INSIDE the import's own transaction
+    (`commit_import(stage_id=...)`), so the two cannot disagree after a crash.
+    An identical retry after the bytes were removed is answered from that link;
+    a retry whose mapping digest differs from the recorded one is a 409 that
+    names the difference rather than silently returning the first receipt.
     """
     from .imports import batches
 
+    digest = _mapping_digest(mapping)
     with db.write() as connection:
         row = connection.execute(
             "SELECT * FROM import_staging WHERE id=?", (staging_id,)
@@ -1851,6 +1868,13 @@ def commit_staged(
             if row["receipt_import_id"]:
                 receipt = batches.import_receipt(db, row["receipt_import_id"])
                 if receipt is not None:
+                    if row["mapping_digest"] != digest:
+                        raise _mapping_conflict(
+                            receipt["mapping"],
+                            mapping,
+                            f"mapping digest {digest[:12]} differs from recorded "
+                            f"{(row['mapping_digest'] or 'none')[:12]}",
+                        )
                     _cleanup_stage_file(row)
                     return {**receipt, "replayed": True}
             raise ApiProblem(
@@ -1862,7 +1886,7 @@ def commit_staged(
             claimed = connection.execute(
                 """UPDATE import_staging SET claim='committing', mapping_digest=?, updated_at=?
                    WHERE id=? AND claim IS NULL AND state IN ('staged','previewed')""",
-                (_mapping_digest(mapping), _now(), staging_id),
+                (digest, _now(), staging_id),
             ).rowcount
             if claimed != 1:
                 latest = connection.execute(
@@ -1873,32 +1897,50 @@ def commit_staged(
                 raise ApiProblem(
                     409, "commit_in_progress", "Another commit has claimed this stage."
                 )
+        elif row["mapping_digest"] and row["mapping_digest"] != digest:
+            # A claim records the mapping it was taken with; a different mapping
+            # may not finish another commit's work.
+            raise _mapping_conflict(
+                None,
+                mapping,
+                f"the claim holds mapping digest {row['mapping_digest'][:12]}, "
+                f"this request is {digest[:12]}",
+            )
         row = connection.execute(
             "SELECT * FROM import_staging WHERE id=?", (staging_id,)
         ).fetchone()
 
     try:
         text = read_staged_bytes(db, staging_id).decode("utf-8")
-    except ApiProblem:
-        # A crash before finalize removed nothing; if the bytes are gone anyway
-        # the stage cannot be replayed, and that is said rather than guessed.
-        raise
-
-    # commit_import writes the observed trace in its own transaction, so both
-    # the pasted and the streamed path produce the same rows.
-    receipt = batches.commit_import(db, row["blueprint_id"], text, mapping, preview_fingerprint)
-    with db.write() as connection:
-        connection.execute(
-            """UPDATE import_staging SET state='committed', receipt_import_id=?,
-                                        mapping_digest=?, claim=NULL, updated_at=?
-               WHERE id=? AND state IN ('staged','previewed')""",
-            (receipt["id"], _mapping_digest(mapping), _now(), staging_id),
+        # commit_import writes the source, receipt, trace AND the stage link in
+        # one transaction, so the pasted and streamed paths produce the same rows.
+        receipt = batches.commit_import(
+            db, row["blueprint_id"], text, mapping, preview_fingerprint, stage_id=staging_id
         )
+    except BaseException:
+        # Nothing was committed (the import and the link roll back together), so
+        # release the claim: a refused or failed attempt must not wedge the stage.
+        _release_claim(db, staging_id, digest)
+        raise
+    with db.connection() as connection:
         final = connection.execute(
             "SELECT * FROM import_staging WHERE id=?", (staging_id,)
         ).fetchone()
     _cleanup_stage_file(final)
     return {**receipt, "replayed": bool(receipt.get("replayed"))}
+
+
+def _release_claim(db: Database, staging_id: str, digest: str) -> None:
+    try:
+        with db.write() as connection:
+            connection.execute(
+                """UPDATE import_staging SET claim=NULL, updated_at=?
+                   WHERE id=? AND claim='committing' AND mapping_digest=?
+                     AND state IN ('staged','previewed')""",
+                (_now(), staging_id, digest),
+            )
+    except Exception:  # pragma: no cover - best effort; a stale claim resumes on retry
+        pass
 
 
 def link_event_object(

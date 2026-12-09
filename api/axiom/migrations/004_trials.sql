@@ -1,5 +1,6 @@
+-- Run by db.initialize inside one transaction together with its user_version
+-- bump; this file carries no BEGIN, COMMIT or PRAGMA user_version of its own.
 -- Forward migration from schema 3 to schema 4: the bounded field trial record.
-BEGIN;
 
 CREATE TABLE trials (
   id TEXT PRIMARY KEY,
@@ -22,6 +23,3 @@ CREATE TABLE trials (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
-
-PRAGMA user_version = 4;
-COMMIT;

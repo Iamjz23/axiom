@@ -1,3 +1,5 @@
+-- Run by db.initialize inside one transaction together with its user_version
+-- bump; this file carries no BEGIN, COMMIT or PRAGMA user_version of its own.
 -- M1.3: a run records how it was verified, and an identical retry can return
 -- the recorded run instead of writing a second one.
 --
@@ -18,5 +20,3 @@ ALTER TABLE decision_runs ADD COLUMN request_key TEXT;
 -- partial because older rows have no key.
 CREATE UNIQUE INDEX decision_runs_request_key
   ON decision_runs(blueprint_id, request_key) WHERE request_key IS NOT NULL;
-
-PRAGMA user_version = 14;

@@ -1,10 +1,11 @@
+-- Run by db.initialize inside one transaction together with its user_version
+-- bump; this file carries no BEGIN, COMMIT or PRAGMA user_version of its own.
 -- Forward migration from schema 7 to schema 8: the trial observation history.
 --
 -- Handbook section 4: "Preserve withdrawals/corrections as dated records" and
 -- "Preserve forecast, actuals, deviations and limits." A trial keeps one current
 -- observation for the receipt, and every amendment is appended here with its date
 -- and the verdict it carried at that moment.
-BEGIN;
 
 CREATE TABLE trial_observations (
   id TEXT PRIMARY KEY,
@@ -16,6 +17,3 @@ CREATE TABLE trial_observations (
 ) STRICT;
 
 CREATE INDEX trial_observations_by_trial ON trial_observations(trial_id, recorded_at);
-
-PRAGMA user_version = 8;
-COMMIT;

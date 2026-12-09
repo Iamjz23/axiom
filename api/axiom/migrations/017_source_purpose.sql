@@ -1,3 +1,5 @@
+-- Run by db.initialize inside one transaction together with its user_version
+-- bump; this file carries no BEGIN, COMMIT or PRAGMA user_version of its own.
 -- DATA-3: every source states why it was collected, where it applies, who
 -- owns it and when it must be refreshed. Text in a notebook without that
 -- context cannot support a claim about a period or a place.
@@ -21,5 +23,3 @@ CREATE TABLE event_objects (
 ) STRICT;
 
 CREATE INDEX event_objects_by_object ON event_objects(object_type, object_key);
-
-PRAGMA user_version = 17;
