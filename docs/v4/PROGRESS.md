@@ -160,9 +160,17 @@ The Predict panel records and amends them. M7.2/M7.3 are **not run**: they need
 human participants, and no claim is made. Evidence:
 [`2026-12-09_M7-EVIDENCE.md`](2026-12-09_M7-EVIDENCE.md).
 
+**M8.3 is delivered**: a restore drill (v3 → current, backup → restore) now runs
+in the gate and fails the release if any row or integrity check fails; a refuted
+trial stays in the record; and [`QUALIFICATION.md`](QUALIFICATION.md) publishes
+scope by capability and cohort, with the external-use gate explicitly closed.
+**M8.1/M8.2 are not run** — they need a real operator decision, a buyer receipt
+or a hiring reviewer; no simulated pass is claimed. Evidence:
+[`2026-12-09_M8-EVIDENCE.md`](2026-12-09_M8-EVIDENCE.md).
+
 Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
 diagnostics; F09 with M7 (protocol persistence); four remaining operator presets;
-the human studies M7.2/M7.3; M8.
+the human studies M7.2/M7.3 and M8.1/M8.2.
 
 ## 7 December round — against the 6 December handbook
 

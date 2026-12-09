@@ -81,6 +81,7 @@ run "pack fixtures" node infra/ci/packs.mjs --check
 run "mutation harness self-test" node --test infra/ci/mutants.test.mjs
 run "engine (Node, reference kit)" node --test web/tests/engine/simulate.test.mjs web/tests/engine/quote-desk.test.mjs web/tests/engine/routed.test.mjs
 run "python (storage, grounding, routes)" $PYTHON -m pytest api/tests
+run "restore drill (v3 -> current, backup -> restore)" $PYTHON scripts/restore_drill.py
 run "web typecheck" $PNPM --filter web typecheck
 run "web unit" $PNPM --filter web test
 run "web build" $PNPM --filter web build

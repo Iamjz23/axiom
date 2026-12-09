@@ -1,0 +1,58 @@
+# AXIOM v4 — qualification, scope and open claims (2026-12-09)
+
+This page separates four things the handbook insists on: an **offline gate pass**,
+a **public-dataset qualification**, a **live-model qualification** and **field
+validation**. A green gate is only the first. The external-use gate is **closed**
+until a real operator decision and its evidence exist (M8.1), and a simulated pass
+cannot close it.
+
+## By capability and cohort
+
+| Capability | Offline gate | Public dataset | Live model | Field / cohort |
+|---|---|---|---|---|
+| Serial arithmetic (contribution, capacity) | passed (engine + web unit) | synthetic packs only | not applicable | operator replay: not run |
+| Routed week (split, hold, ledger) | passed (engine suite) | synthetic | not applicable | live trial: **not run** |
+| Import, row dispositions, trace | passed (Python suite) | the published UCI file is not in this workspace; the fixture is synthetic | not applicable | operator import: not run |
+| Five AI actions | passed (fixture + offline template) | not run | **hosted smoke not run** (authorized-only) | operator use: not run |
+| Stress library and failure loop | passed (web unit) | synthetic | not applicable | not run |
+| Trials and observations | passed (store + journeys) | synthetic and operator-replay rows | not applicable | **live trial: not run** |
+| Outcomes lookup / transfer | passed (store) | synthetic patterns | not applicable | cross-company use: not run |
+| Assessments and return visits | passed (store + journey) | synthetic | not applicable | first-day study and retention: **not run** |
+| Release drills | passed: restore drill in the gate (v3 → current, backup → restore), replay contract, migration tests | — | — | a new worker can rerun the gate commands |
+
+## Open claims
+
+- **No claim of achieved savings**, throughput improvement, or industry mastery.
+- **No claim of learning, retention or transfer.** M7.2/M7.3 were not run.
+- **No paid pilot, buyer receipt or hiring outcome.** M8.1/M8.2 were not run, so
+  the external-use gate remains closed.
+- The AP comparison is a worked example on synthetic cases; its "old route" is a
+  recorded baseline, not field data.
+- The AI actions were exercised through the fixture adapter and the offline
+  template; the hosted smoke was not authorized or run.
+
+## What is rehearsed by the gate
+
+- **Restore:** `scripts/restore_drill.py` builds a v3 notebook, migrates it to the
+  current schema, backs it up, restores the backup and checks every row and the
+  integrity of both files. The gate runs it before the browser journeys.
+- **Replay:** `infra/replay/replay.test.mjs` proves the stored run replays to its
+  recorded semantic output; a mismatch is reported, not smoothed.
+- **Rollback:** a release rollback is the same restore path applied to a
+  pre-upgrade backup; a graph edit is undone in the client and a branch revision
+  is the server-side history.
+- **Refuted results:** a trial that refutes the model keeps its failure and any
+  disputed review in the record; there is no delete path
+  (`test_a_refuted_trial_stays_in_the_release_record`).
+
+## Human work still open
+
+| Ticket | What it needs |
+|---|---|
+| M8.1 field-use qualification | a dated operator decision on a real case, including a refusal |
+| M8.2 destination-specific proof | buyer receipt, operator measurement or hiring reviewer evidence |
+| M7.2 first-day study | a practitioner-prepared unseen exception and an unaided explanation |
+| M7.3 retention and transfer | a delayed revisit and a blind transfer case |
+
+Until those exist, this release is a **qualified engineering artifact**, not a
+validated commercial or learning result.

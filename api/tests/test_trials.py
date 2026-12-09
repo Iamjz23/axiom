@@ -272,6 +272,42 @@ def test_a_correction_supersedes_but_never_erases(tmp_path):
     assert corrected["observations"][1]["version"] == 2
 
 
+def test_a_refuted_trial_stays_in_the_release_record(tmp_path):
+    """M8.3: a trial that refutes the model is retained and exposed, not hidden."""
+    database, blueprint_id, branch_id, run_id = make_db(tmp_path)
+    trial = store.create_trial(database, blueprint_id, payload(run_id))
+    store.update_trial(
+        database,
+        trial["id"],
+        {
+            "observed": "4 of 12 released; the redesign lost to current practice.",
+            "status": "failure",
+            "recorded_by": "AP clerk",
+            "measurements": [{"name": "released", "value": 4, "unit": "cases", "denominator": "12"}],
+        },
+    )
+    recorded = store.trial_observations(database, trial["id"])[0]
+    store.review_observation(
+        database,
+        trial["id"],
+        recorded["id"],
+        {"reviewer": "AP lead", "decision": "disputed", "note": "Recount confirms four."},
+    )
+    listed = next(
+        item for item in store.list_trials(database, blueprint_id)["items"] if item["id"] == trial["id"]
+    )
+    assert listed["observations"][-1]["status"] == "disputed"
+    assert listed["observed"].startswith("4 of 12 released")
+
+    # There is no delete path; a further amendment keeps the whole history.
+    store.update_trial(database, trial["id"], {"observed": "4 of 12; still refuted."})
+    again = next(
+        item for item in store.list_trials(database, blueprint_id)["items"] if item["id"] == trial["id"]
+    )
+    assert len(again["observations"]) == 3
+    assert any(entry["status"] == "disputed" for entry in again["observations"])
+
+
 def test_an_independent_review_is_dated_and_linked(tmp_path):
     """M6.2: a reviewer who did not record the figure can reproduce and decide."""
     database, blueprint_id, branch_id, run_id = make_db(tmp_path)
