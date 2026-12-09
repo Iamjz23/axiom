@@ -18,7 +18,7 @@ from typing import Annotated, Any, Literal, Union
 
 import httpx
 from fastapi import APIRouter, Request
-from pydantic import Field
+from pydantic import Field, ValidationError
 
 from . import fixtures, prompts, retrieval, store
 from .config import Settings
@@ -844,13 +844,34 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     # attempt even when the delivered document carries no invalid quote.
     attempted_citations: list[Any] = []
     fallback_attempts = 0
+    # M1.5: a parse failure, a schema failure and a reference rejection are
+    # different stages; each is counted where it happened.
+    parse_failures = 0
+    schema_failures = 0
+    reference_failures = 0
     try:
         with _GENERATION_LOCK:
             raw = provider.generate(action, packet, prompts.schema_for(action))
-        payload = response_model.model_validate_json(raw)
+        try:
+            json.loads(raw)
+        except (TypeError, ValueError):
+            parse_failures = 1
+            raise
+        try:
+            payload = response_model.model_validate_json(raw)
+        except ValidationError:
+            schema_failures = 1
+            raise
         attempted_citations = list(getattr(payload, "citations", []) or [])
-        _validate_refs(action, payload, packet, pools)
+        try:
+            _validate_refs(action, payload, packet, pools)
+        except Exception:
+            reference_failures = 1
+            raise
         dropped_citations = _bind_citations(action, payload, packet)
+        # A citation that cannot be bound is the reference stage failing, whether
+        # the payload was otherwise valid.
+        reference_failures = len(dropped_citations)
     except (httpx.TimeoutException, TimeoutError) as error:
         # An ambiguous timeout keeps the reserved maximum, never refunds it.
         status, charged = "uncertain", amount
@@ -947,6 +968,9 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         ),
         rejected_citations=len(dropped_citations),
         delivered_citations=len(getattr(payload, "citations", []) or []),
+        parse_failures=parse_failures,
+        schema_failures=schema_failures,
+        reference_failures=reference_failures,
     )
     response = {
         "request_id": body.request_id,
@@ -976,6 +1000,9 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             "latency_ms": measures.latency_ms,
             "charge_microusd": measures.charge_microusd,
             "charge_state": measures.charge_state,
+            "parse_failures": measures.parse_failures,
+            "schema_failures": measures.schema_failures,
+            "reference_failures": measures.reference_failures,
         },
     }
     cache.put(body.request_id, request_hash, response)

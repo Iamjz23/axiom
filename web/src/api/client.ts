@@ -295,6 +295,22 @@ export type Trial = {
   }>;
 };
 
+export type ProtocolSession = {
+  id: string;
+  blueprint_id: string;
+  branch_id: string | null;
+  session_id: string;
+  answers: Record<string, string>;
+  marks: Record<string, boolean>;
+  notes: Record<string, string>;
+  unanswered: string;
+  next_evidence: string;
+  outcome: string;
+  record: Record<string, unknown> | null;
+  created_at: string;
+  updated_at: string;
+};
+
 export type Assessment = {
   id: string;
   blueprint_id: string;
@@ -710,6 +726,30 @@ export const api = {
   ) =>
     request<Assessment>(`/api/assessments/${assessmentId}/assessor`, {
       method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  getProtocolSession: (blueprintId: string, sessionId: string) =>
+    request<{ session: ProtocolSession | null }>(
+      `/api/blueprints/${blueprintId}/protocol-session?session_id=${encodeURIComponent(sessionId)}`,
+    ),
+
+  saveProtocolSession: (
+    blueprintId: string,
+    input: {
+      session_id: string;
+      branch_id?: string | null;
+      answers: Record<string, string>;
+      marks: Record<string, boolean>;
+      notes: Record<string, string>;
+      unanswered: string;
+      next_evidence: string;
+      outcome: string;
+      record?: Record<string, unknown> | null;
+    },
+  ) =>
+    request<ProtocolSession>(`/api/blueprints/${blueprintId}/protocol-session`, {
+      method: "PUT",
       body: JSON.stringify(input),
     }),
 

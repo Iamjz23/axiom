@@ -178,9 +178,14 @@ rehearsed rollback, the malformed stress, the paired charge identity and the
 single control owner are fixed. The remaining limits are stated there rather than
 smoothed.
 
-Open: M2's human-operated evidence and the DATA-3 panel; M1.5's per-stage
-diagnostics; F09 with M7 (protocol persistence); four remaining operator presets;
-the human studies M7.2/M7.3 and M8.1/M8.2.
+**F09 and M1.5 are delivered.** The field protocol is a persisted session
+(`protocol_sessions`, schema 23) restored after a reload, and every action now
+reports parse, schema and reference failures as separate stages. Regressions:
+`test_protocol.py`, the protocol journey and `test_stage_diagnostics.py`;
+mutants F09-update, F09-restore and M1.5-parse-stage.
+
+Open: M2's human-operated evidence and the DATA-3 panel; four remaining operator
+presets; the human studies M7.2/M7.3 and M8.1/M8.2.
 
 ## 7 December round — against the 6 December handbook
 

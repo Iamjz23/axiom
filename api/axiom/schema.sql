@@ -348,6 +348,25 @@ CREATE TABLE trials (
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
 ) STRICT;
 
+-- F09: the field-experience protocol is a persisted session record. One row per
+-- notebook and browser session, saved explicitly and restored on return.
+CREATE TABLE protocol_sessions (
+  id TEXT PRIMARY KEY,
+  blueprint_id TEXT NOT NULL REFERENCES blueprints(id) ON DELETE CASCADE,
+  branch_id TEXT,
+  session_id TEXT NOT NULL,
+  answers_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(answers_json)),
+  marks_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(marks_json)),
+  notes_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(notes_json)),
+  unanswered TEXT NOT NULL DEFAULT '',
+  next_evidence TEXT NOT NULL DEFAULT '',
+  outcome TEXT NOT NULL DEFAULT 'not yet observed',
+  record_json TEXT CHECK (record_json IS NULL OR json_valid(record_json)),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (blueprint_id, session_id)
+) STRICT;
+
 -- M7.1: an assessment is attributable to its case and session, keeps the rubric
 -- and revision it was graded against, the help used, the follow-up state, and an
 -- independent assessor decision that never overwrites the learner's record.
@@ -451,5 +470,5 @@ CREATE INDEX claim_dependencies_by_parent ON claim_dependencies(parent_kind, par
 CREATE UNIQUE INDEX claim_dependencies_unique
   ON claim_dependencies(blueprint_id, child_kind, child_id, child_path, parent_kind, parent_id);
 
-PRAGMA user_version = 22;
+PRAGMA user_version = 23;
 COMMIT;

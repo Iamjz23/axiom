@@ -72,6 +72,10 @@ class EvaluationMeasures:
     charge_microusd: int | None = None
     #: settled | zero | reserved | uncertain | unreported
     charge_state: str = "unreported"
+    #: M1.5: the three provider-output stages, counted apart.
+    parse_failures: int = 0
+    schema_failures: int = 0
+    reference_failures: int = 0
 
     @property
     def usable(self) -> bool:
@@ -185,6 +189,9 @@ def score_response(
     attempted_citations: int | None = None,
     rejected_citations: int = 0,
     delivered_citations: int | None = None,
+    parse_failures: int = 0,
+    schema_failures: int = 0,
+    reference_failures: int = 0,
 ) -> EvaluationMeasures:
     """Score one provider response against the packet it was given.
 
@@ -260,6 +267,9 @@ def score_response(
         latency_ms=latency_ms,
         charge_microusd=charge_microusd,
         charge_state=charge_state,
+        parse_failures=parse_failures,
+        schema_failures=schema_failures,
+        reference_failures=reference_failures,
     )
 
 
@@ -289,6 +299,9 @@ def summarise(measures: list[EvaluationMeasures]) -> dict:
         "excerpts_offered": sum(m.excerpts_offered for m in measures),
         # Origin and fallback are denominators, not quality claims.
         "fallbacks": sum(1 for m in measures if m.fallback),
+        "parse_failures": sum(m.parse_failures for m in measures),
+        "schema_failures": sum(m.schema_failures for m in measures),
+        "reference_failures": sum(m.reference_failures for m in measures),
         "origins": {
             origin: sum(1 for m in measures if m.origin == origin)
             for origin in sorted({m.origin for m in measures})
@@ -302,6 +315,9 @@ def summarise(measures: list[EvaluationMeasures]) -> dict:
                 "cases": len(rows),
                 "usable": sum(1 for m in rows if m.usable),
                 "fallbacks": sum(1 for m in rows if m.fallback),
+                "parse_failures": sum(m.parse_failures for m in rows),
+                "schema_failures": sum(m.schema_failures for m in rows),
+                "reference_failures": sum(m.reference_failures for m in rows),
                 "attempted_citations": sum(m.attempted_citations for m in rows),
                 "rejected_citations": sum(m.rejected_citations for m in rows),
                 "delivered_citations": sum(m.delivered_citations for m in rows),

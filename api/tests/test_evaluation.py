@@ -264,6 +264,9 @@ def test_the_held_out_set_reports_every_measure_the_handbook_names(tmp_path: Pat
             "latency_ms",
             "charge_microusd",
             "charge_state",
+            "parse_failures",
+            "schema_failures",
+            "reference_failures",
         }
         assert record["action"] == case["action"]
         measures.append(
@@ -288,6 +291,9 @@ def test_the_held_out_set_reports_every_measure_the_handbook_names(tmp_path: Pat
                 latency_ms=record["latency_ms"],
                 charge_microusd=record["charge_microusd"],
                 charge_state=record["charge_state"],
+                parse_failures=record["parse_failures"],
+                schema_failures=record["schema_failures"],
+                reference_failures=record["reference_failures"],
             )
         )
 

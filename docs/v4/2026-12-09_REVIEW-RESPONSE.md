@@ -30,6 +30,17 @@ remains.
 | **P3** outcomes list ordering lacked a tiebreaker | `created_at DESC, rowid DESC` | existing tests |
 | **P3** README/receipt drift | README points at the current schema/migrations and the receipt for counts; the receipt's M7/M8 and observation notes are current | this commit |
 
+## Follow-up remainders closed
+
+- **F09** the field protocol was panel state only; it is now a persisted session
+  (`protocol_sessions`, schema 23), restored after a reload, with the scored
+  record beside it (`test_protocol.py`, the protocol journey, mutants
+  **F09-update**/**F09-restore**).
+- **M1.5** parse, schema and reference failures are now three separate counters in
+  every action response and the summary, tested with malformed JSON, a contract
+  violation and an unbound citation (`test_stage_diagnostics.py`, mutant
+  **M1.5-parse-stage**).
+
 ## Still open, stated rather than smoothed
 
 - **M5.3 “before a prompt or provider change”**: there is no automated provider

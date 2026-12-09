@@ -15,6 +15,7 @@ from . import (
     __version__,
     decisions,
     outcomes,
+    protocol,
     store,
     trials,
 )
@@ -539,6 +540,20 @@ class TrialPatch(StrictModel):
     supersedes: str | None = Field(default=None, max_length=64)
 
 
+class ProtocolSessionIn(StrictModel):
+    """F09: the seven-step field protocol saved as a session record."""
+
+    session_id: str = Field(min_length=1, max_length=80)
+    branch_id: str | None = Field(default=None, max_length=64)
+    answers: dict[str, str] = Field(default_factory=dict)
+    marks: dict[str, bool] = Field(default_factory=dict)
+    notes: dict[str, str] = Field(default_factory=dict)
+    unanswered: str = Field(default="", max_length=1000)
+    next_evidence: str = Field(default="", max_length=1000)
+    outcome: str = Field(default="not yet observed", max_length=120)
+    record: dict | None = None
+
+
 class AssessmentIn(StrictModel):
     """M7.1: one case's answer, rubric and revision, attributable to its session."""
 
@@ -643,6 +658,19 @@ def review_trial_observation(
     return store.review_observation(
         _db(request), trial_id, observation_id, payload.model_dump()
     )
+
+
+@router.put("/blueprints/{blueprint_id}/protocol-session")
+def save_protocol_session(
+    blueprint_id: str, payload: ProtocolSessionIn, request: Request
+) -> dict:
+    return protocol.save_session(_db(request), blueprint_id, payload.model_dump())
+
+
+@router.get("/blueprints/{blueprint_id}/protocol-session")
+def get_protocol_session(blueprint_id: str, request: Request) -> dict:
+    session_id = request.query_params.get("session_id") or ""
+    return protocol.get_session(_db(request), blueprint_id, session_id)
 
 
 @router.post("/blueprints/{blueprint_id}/assessments", status_code=201)

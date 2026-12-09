@@ -1,4 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { api } from "../api/client";
+import { sessionId } from "../domain/session";
+import { useBlueprint } from "../state/blueprint";
 import {
   RUBRIC_ELEMENTS,
   rubricSummary,
@@ -78,6 +81,59 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
   const [outcome, setOutcome] = useState<string>("not yet observed");
   const [record, setRecord] = useState<RubricRecord | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // F09: the session is a notebook record, not panel state.
+  const blueprintId = useBlueprint((state) => state.blueprintId);
+  const branchId = useBlueprint((state) => state.branchId);
+  const [saving, setSaving] = useState(false);
+  const [saveState, setSaveState] = useState<"idle" | "saved" | "error">("idle");
+
+  useEffect(() => {
+    if (!blueprintId) return;
+    let cancelled = false;
+    api
+      .getProtocolSession(blueprintId, sessionId())
+      .then((response) => {
+        if (cancelled || !response.session) return;
+        setAnswers(response.session.answers ?? {});
+        setMarks(response.session.marks ?? {});
+        setNotes(response.session.notes ?? {});
+        setUnanswered(response.session.unanswered ?? "");
+        setNextEvidence(response.session.next_evidence ?? "");
+        setOutcome(response.session.outcome ?? "not yet observed");
+        setRecord((response.session.record as RubricRecord | null) ?? null);
+      })
+      .catch((problem: unknown) =>
+        setError(problem instanceof Error ? problem.message : "Could not load the session."),
+      );
+    return () => {
+      cancelled = true;
+    };
+  }, [blueprintId]);
+
+  const save = async () => {
+    if (!blueprintId) return;
+    setSaving(true);
+    setSaveState("idle");
+    try {
+      await api.saveProtocolSession(blueprintId, {
+        session_id: sessionId(),
+        branch_id: branchId,
+        answers,
+        marks,
+        notes,
+        unanswered,
+        next_evidence: nextEvidence,
+        outcome,
+        record: (record as unknown as Record<string, unknown> | null) ?? null,
+      });
+      setSaveState("saved");
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Could not save the session.");
+      setSaveState("error");
+    } finally {
+      setSaving(false);
+    }
+  };
 
   const missing = STEPS.filter((step) => step.required && !(answers[step.id] ?? "").trim());
 
@@ -199,9 +255,25 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
           {error}
         </p>
       )}
-      <button id="protocol-score" type="button" className="button" onClick={score}>
-        Score the session
-      </button>
+      <div className="row">
+        <button id="protocol-score" type="button" className="button" onClick={score}>
+          Score the session
+        </button>
+        <button
+          id="save-protocol"
+          type="button"
+          className="button button--quiet"
+          disabled={saving}
+          onClick={() => void save()}
+        >
+          Save session
+        </button>
+        {saveState !== "idle" && (
+          <span id="protocol-save-state" role="status" className="small muted">
+            {saveState}
+          </span>
+        )}
+      </div>
 
       {record && (
         <section id="protocol-record" aria-label="Session record">
