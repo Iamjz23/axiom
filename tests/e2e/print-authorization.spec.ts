@@ -72,3 +72,38 @@ test("the workspace never prints itself, and a private source withholds the numb
   expect(text).not.toContain("CAD 72");
   expect(text).not.toContain("Synthetic record: the reviewer held nine of ten invoices.");
 });
+/**
+ * Handbook M1.4 acceptance: a permission read failure suppresses the affected
+ * content. The code path fails closed, but until now no journey pinned it: a
+ * 500 from the dependency read must close print AND download, not fall back to
+ * the last render.
+ */
+test("a permission read failure closes print and download instead of reusing a page", async ({
+  page,
+}) => {
+  const messages: string[] = [];
+  page.on("dialog", async (dialog) => {
+    messages.push(dialog.message());
+    await dialog.accept();
+  });
+  await openSeed(page);
+  await page.route("**/api/blueprints/*/outward-blockers", (route) =>
+    route.fulfill({
+      status: 500,
+      contentType: "application/json",
+      body: JSON.stringify({ code: "unavailable", message: "dependency graph unavailable" }),
+    }),
+  );
+
+  await page.locator("#print-card").click();
+  await expect.poll(() => messages.join(" ")).toContain("could not be read");
+  await expect(page.locator("#print-sheet")).toHaveCount(0);
+
+  const downloads: string[] = [];
+  page.on("download", (download) => downloads.push(download.suggestedFilename()));
+  await page.locator("#open-export").click();
+  await page.locator("#doc-pilot").click();
+  await page.locator("#download-markdown").click();
+  await expect.poll(() => messages.length).toBeGreaterThanOrEqual(2);
+  expect(downloads).toHaveLength(0);
+});

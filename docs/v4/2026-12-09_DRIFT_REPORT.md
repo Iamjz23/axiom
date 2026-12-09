@@ -121,8 +121,10 @@ Three fresh-context reviewers read the M0/M1 change set. Findings and dispositio
   (concurrent saves could hit the 5 s busy timeout); a retry key did not compare
   the branch pair or output; the client minted a new key per attempt; the
   generated replay bundle was tracked while excluded from the digest; dependency
-  cycles were not blocked. All five are fixed with regressions and mutants; the
-  bundle is untracked and rebuilt by the gate.
+  cycles were not blocked. All five are fixed with regressions; mutants pin the
+  retry ordering, the idempotency body and cycle blocking, while the write-lock
+  fix is pinned by its concurrency test, the client key by the double-freeze
+  journey, and bundle tracking by the build step and an empty `git ls-files`.
 - **Spec.** The retry lookup had moved after the revision check, so a retry after
   a later save became a revision conflict; the step now runs first and is pinned
   by a mutant. The evidence manifest now carries source version and span, and
