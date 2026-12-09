@@ -91,6 +91,13 @@ locally on AP and the quote case, is refused on retail by rule, reuses its named
 preview, forks only when asked, and applies in one undoable command.
 Evidence: [`2026-12-09_M4-EVIDENCE.md`](2026-12-09_M4-EVIDENCE.md).
 
+**M4.3 is delivered** (`f3d0b14`): the offer names its shape, buyer, alternative,
+switching cost, purchase authority, quoted scope and kill question; the three
+shapes compare only under one payer and paid outcome, a changed payer becomes a
+separate experiment, and a proposed fee adds zero to recorded collections (tested
+at 0 and 500,000 cents). The API's strict offer model was extended after the gate
+caught a save failure. Evidence: [`2026-12-09_M4-EVIDENCE.md`](2026-12-09_M4-EVIDENCE.md).
+
 **M4.2 is delivered** (`f7090ac`): three competing designs (current practice,
 low-tech change, AI-assisted with review and failures), each with claimant,
 beneficiary, burden party, provenance and a result; an ownership change is
