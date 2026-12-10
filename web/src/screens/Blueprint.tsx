@@ -26,6 +26,7 @@ import { ExportPanel } from "../panels/ExportPanel";
 import { OpportunityPanel } from "../panels/OpportunityPanel";
 import { ProjectsPanel } from "../panels/ProjectsPanel";
 import { FieldTrialPanel } from "../panels/FieldTrialPanel";
+import { AssessorDecision } from "../panels/AssessorDecision";
 import { FieldProtocolPanel } from "../panels/FieldProtocolPanel";
 import { OutcomeSearchPanel } from "../panels/OutcomeSearchPanel";
 import { ReviewDrawer } from "../panels/ReviewDrawer";
@@ -159,6 +160,7 @@ export function BlueprintScreen() {
   const [assessmentScore, setAssessmentScore] = useState(4);
   const [assessmentBinding, setAssessmentBinding] = useState(false);
   const [assessmentHelp, setAssessmentHelp] = useState("");
+  const [assessmentLearner, setAssessmentLearner] = useState("");
   const [assessmentRows, setAssessmentRows] = useState<Assessment[]>([]);
   const [assessmentStatus, setAssessmentStatus] = useState<string | null>(null);
   // The case is the project plus its branch: two projects cannot collide on a
@@ -206,6 +208,8 @@ export function BlueprintScreen() {
           .split(",")
           .map((item) => item.trim())
           .filter(Boolean),
+        // D-46: naming the learner lets the server refuse a self-review.
+        learner: assessmentLearner.trim() || null,
       });
       setAssessmentStatus("recorded");
     } catch {
@@ -1827,6 +1831,16 @@ export function BlueprintScreen() {
                             onChange={(event) => setAssessmentHelp(event.target.value)}
                           />
                         </label>
+                        <label className="mini-field" htmlFor="assessment-learner">
+                          <span>Your name (so an independent reviewer can be checked)</span>
+                          <input
+                            id="assessment-learner"
+                            type="text"
+                            maxLength={120}
+                            value={assessmentLearner}
+                            onChange={(event) => setAssessmentLearner(event.target.value)}
+                          />
+                        </label>
                         <button
                           id="record-assessment"
                           type="button"
@@ -1848,16 +1862,15 @@ export function BlueprintScreen() {
                           <ul className="log-list">
                             {assessmentRows.map((row) => (
                               <li key={row.id} data-assessment={row.id}>
-                                score {row.score ?? "—"} · {row.answer_label ?? row.answer} ·{" "}
-                                {row.follow_up}
-                                {row.first_score !== null &&
-                                row.first_score !== undefined &&
-                                row.first_score !== row.score
-                                  ? " · first score " + row.first_score
-                                  : ""}
-                                {row.assessor_decision
-                                  ? " · assessor " + row.assessor_decision
-                                  : ""}
+                                <span className="self-report">
+                                  Self-report: score {row.score ?? "—"} ·{" "}
+                                  {row.answer_label ?? row.answer} · {row.follow_up}
+                                  {row.first_score !== null &&
+                                  row.first_score !== undefined &&
+                                  row.first_score !== row.score
+                                    ? " · first score " + row.first_score
+                                    : ""}
+                                </span>
                                 <label className="mini-field" htmlFor={"amend-score-" + row.id}>
                                   <span>Amend score</span>
                                   <select
@@ -1874,6 +1887,10 @@ export function BlueprintScreen() {
                                     ))}
                                   </select>
                                 </label>
+                                <AssessorDecision
+                                  assessment={row}
+                                  onRecorded={() => setAssessmentStatus("assessed")}
+                                />
                               </li>
                             ))}
                           </ul>

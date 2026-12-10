@@ -1,0 +1,48 @@
+/* UX-09: the field protocol panel. Layout only; colour comes from the tokens, and
+   the forced-colors block keeps every boundary visible without them. */
+.protocol-body { border: 0; margin: 0; padding: 0; min-width: 0; }
+.protocol-panel { padding-bottom: 2rem; }
+.protocol-panel .row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
+.protocol-panel .row input[type="text"],
+.protocol-panel .row select { flex: 1 1 10rem; min-width: 0; }
+.protocol-practice { border: 1px solid var(--line); border-radius: var(--radius); padding: 0.5rem 0.7rem; }
+.protocol-facts .row { display: grid; grid-template-columns: 11rem 1fr; gap: 0.5rem; }
+.protocol-panel h4 { font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; margin: 0.8rem 0 0.3rem; color: var(--graphite); }
+#protocol-finalized { border-top: 2px solid var(--line-strong); margin-top: 0.8rem; padding-top: 0.2rem; }
+#protocol-superseded details { border-left: 3px solid var(--line-strong); padding-left: 0.5rem; }
+
+/* Operator self-report and independent review are two records. The independent
+   one is boxed and labelled so the two are never read as one. */
+.self-report { display: block; color: var(--ink); }
+.independent-review {
+  margin-top: 0.4rem;
+  border: 1px solid var(--line-strong);
+  border-left-width: 4px;
+  border-radius: var(--radius);
+  padding: 0.4rem 0.6rem;
+}
+.independent-review[data-decision="accepted"] { border-left-style: solid; }
+.independent-review[data-decision="revised"] { border-left-style: double; }
+.independent-review[data-decision="rejected"] { border-left-style: dashed; }
+.independent-review__label { font-weight: 600; }
+
+@media (forced-colors: active) {
+  .protocol-panel { background: Canvas; color: CanvasText; border-left-color: CanvasText; }
+  .protocol-panel .muted,
+  .protocol-panel .mini-field > span,
+  .protocol-panel h4 { color: CanvasText; }
+  .protocol-panel .mini-field input,
+  .protocol-panel .mini-field select,
+  .protocol-panel .mini-field textarea,
+  .protocol-panel select,
+  .protocol-panel input { background: Canvas; color: CanvasText; border-color: CanvasText; }
+  .protocol-practice,
+  .independent-review,
+  #protocol-superseded details { border-color: CanvasText; }
+  #protocol-finalized { border-top-color: CanvasText; }
+  .protocol-panel .error-text { color: CanvasText; text-decoration: underline; }
+  .protocol-panel button:focus-visible,
+  .protocol-panel input:focus-visible,
+  .protocol-panel select:focus-visible,
+  .protocol-panel textarea:focus-visible { outline: 2px solid Highlight; outline-offset: 2px; }
+}

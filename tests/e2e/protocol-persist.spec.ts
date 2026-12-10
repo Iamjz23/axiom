@@ -25,7 +25,7 @@ test("a protocol session is saved and restored after a close and a reload", asyn
   await page.locator("#protocol-score").click();
   await expect(page.locator("#protocol-verdict")).toBeVisible();
   await page.locator("#save-protocol").click();
-  await expect(page.locator("#protocol-save-state")).toHaveText("saved");
+  await expect(page.locator("#protocol-save-state")).toContainText("Saved draft at");
 
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
@@ -44,7 +44,7 @@ test("a protocol session is saved and restored after a close and a reload", asyn
   await page.locator("#protocol-decision").fill("Release the duplicate invoice, updated");
   await expect(page.locator("#protocol-record")).toHaveCount(0);
   await page.locator("#save-protocol").click();
-  await expect(page.locator("#protocol-save-state")).toHaveText("saved");
+  await expect(page.locator("#protocol-save-state")).toContainText("Saved draft at");
 
   // A closed tab and a new one in the same browser still find the session.
   const reopened = await context.newPage();
