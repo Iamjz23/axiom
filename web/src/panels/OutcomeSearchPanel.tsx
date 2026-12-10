@@ -14,6 +14,13 @@ import {
   type OutcomeSearchResult,
   type PatternDraft,
 } from "../domain/outcomeSearch";
+import {
+  fetchValueLedger,
+  ledgerModel,
+  listBuyerEngagements,
+  type EngagementOption,
+  type ValueLedger,
+} from "../api/valueLedger";
 import { useBlueprint } from "../state/blueprint";
 
 type Card = Awaited<ReturnType<typeof api.outcomeCard>>;
@@ -55,6 +62,11 @@ export function OutcomeSearchPanel({ onClose }: { onClose: () => void }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  /** F-08: the read-only value ledger of this notebook's buyer engagements. */
+  const [engagements, setEngagements] = useState<EngagementOption[]>([]);
+  const [engagementId, setEngagementId] = useState("");
+  const [ledger, setLedger] = useState<ValueLedger | null>(null);
+  const [ledgerError, setLedgerError] = useState<string | null>(null);
 
   const fail = (problem: unknown) =>
     setError(
@@ -75,6 +87,48 @@ export function OutcomeSearchPanel({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     void run(EMPTY_FILTERS);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blueprintId]);
+
+  const loadLedger = async (id: string) => {
+    if (!id) return;
+    setLedgerError(null);
+    try {
+      setLedger(await fetchValueLedger(id));
+    } catch (problem) {
+      setLedger(null);
+      setLedgerError(
+        problem instanceof Error ? problem.message : "The value ledger could not be read.",
+      );
+    }
+  };
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      if (!blueprintId) return;
+      try {
+        const found = await listBuyerEngagements(blueprintId);
+        if (cancelled) return;
+        setEngagements(found);
+        const latest = found.length > 0 ? found[found.length - 1].id : "";
+        setEngagementId(latest);
+        if (latest) await loadLedger(latest);
+        else setLedger(null);
+      } catch (problem) {
+        if (!cancelled) {
+          setLedgerError(
+            problem instanceof Error
+              ? problem.message
+              : "The buyer engagements could not be read.",
+          );
+        }
+      }
+    };
+    void load();
+    return () => {
+      cancelled = true;
+    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blueprintId]);
 
@@ -138,6 +192,7 @@ export function OutcomeSearchPanel({ onClose }: { onClose: () => void }) {
   };
 
   const empty = result ? emptyMessage(result) : null;
+  const ledgerView = ledger ? ledgerModel(ledger) : null;
 
   return (
     <div className="drawer" role="dialog" aria-modal="true" aria-label="Field outcomes" id="outcome-panel">
@@ -242,6 +297,7 @@ export function OutcomeSearchPanel({ onClose }: { onClose: () => void }) {
             <p id="outcome-counts" className="small muted">
               {result.total} result(s): {result.counts.failed} failed, {result.counts.inconclusive}{" "}
               inconclusive, {result.counts.favorable} favorable
+              {result.truncated ? ` · showing the first ${result.items.length}` : ""}
               {result.withdrawn_excluded > 0 ? ` · ${result.withdrawn_excluded} withdrawn and left out` : ""}
             </p>
           )}
@@ -477,6 +533,79 @@ export function OutcomeSearchPanel({ onClose }: { onClose: () => void }) {
               Save as a draft pattern
             </button>
           </div>
+        </section>
+
+        <section id="value-ledger">
+          <h3>Value ledger</h3>
+          <p className="hint">
+            The cash bridge of one buyer engagement, read from its own records. An invoice is not
+            cash, an agreement is not cash, and imputed labour is an assumption. No total can be
+            typed here; a cost or an assumption is recorded through the API.
+          </p>
+          {ledgerError && (
+            <p id="value-ledger-error" role="alert" className="error-text">
+              {ledgerError}
+            </p>
+          )}
+          {engagements.length === 0 ? (
+            <p id="value-ledger-empty" className="hint">
+              No buyer engagement in this notebook yet.
+            </p>
+          ) : (
+            <>
+              <label className="mini-field" htmlFor="value-ledger-engagement">
+                <span>Buyer engagement</span>
+                <select
+                  id="value-ledger-engagement"
+                  value={engagementId}
+                  onChange={(event) => {
+                    setEngagementId(event.target.value);
+                    void loadLedger(event.target.value);
+                  }}
+                >
+                  {engagements.map((entry) => (
+                    <option key={entry.id} value={entry.id}>
+                      {entry.id} ({entry.state.replaceAll("_", " ")})
+                    </option>
+                  ))}
+                </select>
+              </label>
+              {ledger && ledgerView && (
+                <div id="value-ledger-bridge">
+                  <p
+                    className="small"
+                    id="value-ledger-synthetic"
+                    data-synthetic={ledger.synthetic ? "yes" : "no"}
+                  >
+                    {ledgerView.synthetic.line}
+                  </p>
+                  <ul className="log-list">
+                    {ledgerView.rows.map((row) => (
+                      <li key={row.metric_id} data-metric={row.metric_id} data-status={row.status}>
+                        {row.label}: <strong>{row.value}</strong>
+                        {row.note ? <span className="small muted"> · {row.note}</span> : null}
+                      </li>
+                    ))}
+                  </ul>
+                  <p className="small muted" id="value-ledger-display">
+                    {ledger.bridge.display}
+                  </p>
+                  <p
+                    className="small"
+                    id="value-ledger-metric-ids"
+                    data-metrics={ledgerView.metric_ids.join(",")}
+                  >
+                    Distinct metric IDs: {ledgerView.metric_ids.join(", ")}
+                  </p>
+                  {ledger.warnings.map((warning) => (
+                    <p key={warning} className="small muted" data-ledger-warning>
+                      {warning}
+                    </p>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </section>
       </section>
     </div>

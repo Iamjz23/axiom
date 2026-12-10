@@ -45,6 +45,12 @@ export function ReviewDrawer({ onClose }: { onClose: () => void }) {
   const [scope, setScope] = useState("");
   const [rationale, setRationale] = useState("");
   const [decision, setDecision] = useState<"accepted" | "rejected" | "inconclusive">("accepted");
+  /** PROOF-2 / F-06: an independent review is a different person, named as such. */
+  const [reviewerRole, setReviewerRole] = useState<"operator" | "independent">("operator");
+  const [reviewerRef, setReviewerRef] = useState("");
+  /** F-01: the figure the reviewer got, and evidence that cuts against it. */
+  const [reproduced, setReproduced] = useState("");
+  const [contrary, setContrary] = useState("");
   const [compare, setCompare] = useState<[number, number]>([0, 1]);
   const [showCompare, setShowCompare] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -390,6 +396,48 @@ export function ReviewDrawer({ onClose }: { onClose: () => void }) {
                     <option value="inconclusive">inconclusive</option>
                   </select>
                 </label>
+                <label className="mini-field" htmlFor="drawer-reviewer-role">
+                  <span>Reviewing as</span>
+                  <select
+                    id="drawer-reviewer-role"
+                    value={reviewerRole}
+                    onChange={(event) =>
+                      setReviewerRole(event.target.value as "operator" | "independent")
+                    }
+                  >
+                    <option value="operator">operator (not independent)</option>
+                    <option value="independent">independent (somebody else)</option>
+                  </select>
+                </label>
+                <label className="mini-field" htmlFor="drawer-reviewer-ref">
+                  <span>Reviewer reference (optional)</span>
+                  <input
+                    id="drawer-reviewer-ref"
+                    value={reviewerRef}
+                    onChange={(event) => setReviewerRef(event.target.value)}
+                  />
+                </label>
+                <label className="mini-field" htmlFor="drawer-reproduced">
+                  <span>Reproduced value (the figure you got)</span>
+                  <input
+                    id="drawer-reproduced"
+                    value={reproduced}
+                    onChange={(event) => setReproduced(event.target.value)}
+                  />
+                </label>
+                <label className="mini-field" htmlFor="drawer-contrary">
+                  <span>Contrary evidence</span>
+                  <textarea
+                    id="drawer-contrary"
+                    rows={2}
+                    value={contrary}
+                    onChange={(event) => setContrary(event.target.value)}
+                  />
+                </label>
+                <p className="small muted">
+                  A measured figure is accepted with the figure you reproduced: the server compares
+                  it with the original and keeps both. Nothing is filled in for you.
+                </p>
                 <button
                   id="drawer-accept-scope"
                   type="button"
@@ -402,10 +450,16 @@ export function ReviewDrawer({ onClose }: { onClose: () => void }) {
                           subject_type: kind as ReviewedKind,
                           subject_id: subjectId,
                           proposed_verdict: scope.trim(),
-                          reviewer_role: "operator",
+                          reviewer_role: reviewerRole,
                           reviewer: actor.trim(),
+                          // A blank reference or figure is left out, never defaulted.
+                          ...(reviewerRef.trim() ? { reviewer_ref: reviewerRef.trim() } : {}),
                           signed_off_scope: scope.trim(),
                           rationale: rationale.trim(),
+                          ...(reproduced.trim()
+                            ? { reproduced_quantity: reproduced.trim() }
+                            : {}),
+                          ...(contrary.trim() ? { contrary_evidence: contrary.trim() } : {}),
                           decision,
                         }),
                       "Review recorded for that scope.",

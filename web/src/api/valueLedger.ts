@@ -130,3 +130,93 @@ export async function postLedgerEntry(engagementId: string, entry: LedgerEntryIn
   if (!response.ok || !body.ledger) throw new Error(body.message ?? `The entry was refused (${response.status}).`);
   return body.ledger;
 }
+
+/** A buyer engagement of one notebook, as the Field outcomes panel lists it. */
+export type EngagementOption = {
+  id: string;
+  track: "buyer" | "career";
+  state: string;
+  synthetic: boolean;
+};
+
+/**
+ * F-08: the panel has to find the engagement before it can read its ledger. The
+ * list is the notebook's own artefacts; a career engagement has no value ledger.
+ */
+export async function listBuyerEngagements(blueprintId: string): Promise<EngagementOption[]> {
+  const response = await fetch(
+    `/api/blueprints/${encodeURIComponent(blueprintId)}/artifacts?track=buyer`,
+    { cache: "no-store", credentials: "same-origin" },
+  );
+  if (!response.ok) throw new Error(`The buyer engagements could not be read (${response.status}).`);
+  const body = (await response.json()) as { items: EngagementOption[] };
+  return body.items;
+}
+
+/** One line of the read-only cash bridge. */
+export type LedgerRow = {
+  metric_id: MetricId;
+  label: string;
+  value: string;
+  status: string;
+  note: string | null;
+};
+
+export type LedgerModel = {
+  currency: string | null;
+  rows: LedgerRow[];
+  metric_ids: MetricId[];
+  synthetic: { engagement: boolean; line: string };
+};
+
+/**
+ * The order the bridge reads: an agreement that is not cash, what was collected,
+ * refunded and paid out, the net before owner labour, the imputed labour
+ * assumption, and the estimate after it. Each figure is the server's `display`
+ * for its own metric id; nothing is added up or converted here.
+ */
+const BRIDGE_ROWS: Array<{ metric_id: MetricId; note: string | null }> = [
+  { metric_id: "accepted_offer", note: "agreement, not cash" },
+  { metric_id: "actual_cash", note: null },
+  { metric_id: "refunded_cash", note: "subtracted" },
+  { metric_id: "external_cost_paid", note: "subtracted" },
+  { metric_id: "net_retained_cash", note: "before owner labour" },
+  { metric_id: "imputed_labor_value", note: "assumption" },
+  { metric_id: "economic_estimate_after_labor", note: "after the assumption" },
+];
+
+function statusText(status: string): string {
+  return status.replaceAll("_", " ");
+}
+
+/** What the Field outcomes panel renders for the ledger, and nothing it computes. */
+export function ledgerModel(ledger: ValueLedger): LedgerModel {
+  const rows = BRIDGE_ROWS.map(({ metric_id, note }) => {
+    const metric = ledger.metrics[metric_id];
+    const status = metric?.status ?? "not recorded";
+    return {
+      metric_id,
+      label: metric?.label ?? statusText(metric_id),
+      value: metric?.display ?? statusText(status),
+      status,
+      note,
+    };
+  });
+  const metric_ids: MetricId[] = [];
+  const remember = (metric_id: MetricId) => {
+    if (!metric_ids.includes(metric_id)) metric_ids.push(metric_id);
+  };
+  for (const metric_id of Object.keys(ledger.metrics) as MetricId[]) remember(metric_id);
+  for (const entry of ledger.measured ?? []) remember(entry.metric_id);
+  return {
+    currency: ledger.currency,
+    rows,
+    metric_ids,
+    synthetic: {
+      engagement: ledger.synthetic,
+      line: ledger.synthetic
+        ? "Synthetic excluded: this engagement is a rehearsal, so its cash is not a real total."
+        : "Synthetic excluded: rehearsal records are left out of the notebook's real totals.",
+    },
+  };
+}

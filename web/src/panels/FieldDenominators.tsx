@@ -35,7 +35,7 @@ export function FieldDenominators({ overview }: { overview: FieldOverview }) {
           {report.pilots.offered} offered; {report.pilots.started} started ({rateLine(report.pilots.started_over_offered)}),{" "}
           {report.pilots.declined} declined, {report.pilots.no_response} no response, {report.pilots.offered_open} open.
           {report.pilots.synthetic_excluded
-            ? ` ${report.pilots.synthetic_excluded} synthetic pilot(s) listed apart, counted nowhere.`
+            ? ` ${report.pilots.synthetic_excluded} synthetic record(s) or pilot(s) listed apart, counted nowhere.`
             : ""}
         </p>
       </section>

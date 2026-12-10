@@ -58,8 +58,12 @@ export type PooledGroup = {
 };
 
 export type OutcomeSearchResult = {
+  /** The rendered page: at most 200 results. */
   items: OutcomeMatch[];
+  /** Every visible result, which is what counts and pooled groups cover. */
   total: number;
+  /** True when more results matched than the page shows. */
+  truncated: boolean;
   counts: Record<OutcomeName, number>;
   pooled: { groups: PooledGroup[]; not_pooled: Array<{ id: string; reason: string }> };
   empty: boolean;
