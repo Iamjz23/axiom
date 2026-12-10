@@ -42,7 +42,9 @@ def summarise(measures: list[EvaluationMeasures | dict]) -> dict:
     """One row per action, with the denominators kept apart."""
     table = {action: _blank() for action in ACTIONS}
     for measure in measures:
-        row = measure if isinstance(measure, dict) else measure.__dict__
+        # A dataclass does not expose its properties in __dict__: reading
+        # `usable` from __dict__ silently counted every evaluation as not useful.
+        row = measure if isinstance(measure, dict) else measure.as_record()
         action = row["action"]
         if action not in table:
             table[action] = _blank()

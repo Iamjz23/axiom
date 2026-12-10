@@ -5,6 +5,8 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from axiom import store
 from axiom.errors import ApiProblem
@@ -12,6 +14,7 @@ from axiom.db import Database
 from axiom.graph import GraphIn
 from axiom.imports import batches
 from axiom.imports.mapping import Mapping
+from axiom.routes import router
 
 TEXT = "\n".join(
     [
@@ -140,6 +143,36 @@ def test_an_event_object_link_cannot_cross_notebooks(tmp_path):
             relationship="involves",
         )
 
+    assert raised.value.status == 404
+    with database.connection() as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) FROM event_objects WHERE event_id=? AND object_key=?",
+            (event_id, "ORD-X"),
+        ).fetchone()[0]
+    assert count == 0
+
+
+def test_the_event_object_route_refuses_a_foreign_notebook(tmp_path):
+    """The scoped route is the entry point clients use; it must enforce ownership."""
+    database, blueprint_id = make_db(tmp_path)
+    preview = batches.preview_import(database, blueprint_id, TEXT, MAPPING)
+    batches.commit_import(database, blueprint_id, TEXT, MAPPING, preview["preview_fingerprint"])
+    event_id = store.trace_for_case(database, blueprint_id, "A1")["events"][0]["id"]
+    other = store.create_blueprint(
+        database, title="Another notebook", mode="business", graph=GraphIn()
+    )["blueprint"]["id"]
+
+    app = FastAPI()
+    app.state.database = database
+    app.include_router(router)
+    client = TestClient(app)
+    # The minimal app has no problem handler; TestClient surfaces the ApiProblem,
+    # which is the same 404 the production handler returns.
+    with pytest.raises(ApiProblem) as raised:
+        client.post(
+            f"/api/blueprints/{other}/case-events/{event_id}/objects",
+            json={"object_type": "order", "object_key": "ORD-X"},
+        )
     assert raised.value.status == 404
     with database.connection() as connection:
         count = connection.execute(

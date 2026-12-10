@@ -23,6 +23,7 @@ def test_a_populated_v1_and_v13_notebook_restore_into_the_current_schema(tmp_pat
         "upgraded_schema": True,
         "blueprint_survived": True,
         "branch_survived": True,
+        "pre_upgrade_rows_survived": True,
         "graph_hash_survived": True,
         "source_version_survived": True,
         "quote_survived": True,
@@ -77,3 +78,26 @@ def test_a_newer_file_is_refused_without_being_modified(tmp_path: Path) -> None:
     assert result["refused"] is True
     assert "newer build" in result["message"]
     assert result["version_after"] == SCHEMA_VERSION + 1
+
+def test_a_blanked_restored_copy_fails_the_restore_checks(tmp_path: Path, monkeypatch) -> None:
+    """The restored-side checks must read the restored copy, not the upgraded one."""
+    real = drills.backup_and_restore
+
+    def blanked(path, backup, restored):
+        report = real(path, backup, restored)
+        report["expected"] = {
+            **report["expected"],
+            "quote_present": False,
+            "field_observation": None,
+            "field_verdict": None,
+            "drill_score": None,
+            "drill_answers": None,
+        }
+        return report
+
+    monkeypatch.setattr(drills, "backup_and_restore", blanked)
+    report = drills.run_all(tmp_path)
+    assert report["passed"] is False
+    assert report["checks"]["quote_survived"] is False
+    assert report["checks"]["field_observation_survived"] is False
+    assert report["checks"]["drill_attempt_survived"] is False

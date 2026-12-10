@@ -399,3 +399,41 @@ def test_schema_35_has_the_friction_table_and_its_columns(tmp_path: Path) -> Non
                           'observed','r','   ')""",
                 (blueprint_id,),
             )
+
+def test_a_derived_question_fits_the_contract_at_maximum_inputs(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    blueprint_id = create_blueprint(client)
+    payload = record_payload(
+        task="t" * 500,
+        case_ref="c" * 500,
+        purchases=[
+            {
+                "answerer": "The reviewer",
+                "evidence_cost_minutes": 5,
+                "loaded_rate_cents_per_hour": 6_000,
+                "candidate_outcomes": [
+                    {"outcome": "yes", "probability_bps": 5_000, "decision_swing_cents": 100},
+                    {"outcome": "no", "probability_bps": 5_000, "decision_swing_cents": 0},
+                ],
+                "next_action": "Ask on the next case.",
+            }
+        ],
+    )
+    packet = create_record(client, blueprint_id, payload)
+    question = packet["information_purchases"][0]["question"]
+    assert len(question) <= 1_000
+    assert question.startswith("What would answer")
+
+
+def test_an_identical_purchase_is_stored_and_ranked_once(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    blueprint_id = create_blueprint(client)
+    same = purchase(
+        "Which field is missing most often?",
+        "The reviewer",
+        10,
+        [("missing", 6_000, 3_000), ("present", 4_000, 1_000)],
+    )
+    packet = create_record(client, blueprint_id, record_payload(purchases=[same, dict(same)]))
+    assert len(packet["information_purchases"]) == 1
+    assert len({entry["rank"] for entry in packet["information_purchases"]}) == 1

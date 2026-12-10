@@ -92,6 +92,8 @@ def main() -> int:
         ),
         "request_budget_microusd": settings.request_budget_microusd,
         "daily_budget_microusd": settings.daily_budget_microusd,
+        "max_output_tokens": settings.max_output_tokens,
+        "provider_timeout_seconds": settings.provider_timeout_seconds,
     }
     table = compare(
         baseline,

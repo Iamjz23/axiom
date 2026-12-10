@@ -494,6 +494,7 @@ describe("dominance and the pool that actually binds", () => {
     const minutes = pair.rows.find((row) => row.label === "Operator minutes");
     expect(minutes?.left).toBe("unknown");
     expect(minutes?.right).toBe("unknown");
+    expect(side.pools.every((pool) => pool.used === "unknown")).toBe(true);
     // The per-pool row agrees: unknown is the state, not zero and not a floor.
     expect(side.pools.every((pool) => pool.usedMinutes === null)).toBe(true);
   });

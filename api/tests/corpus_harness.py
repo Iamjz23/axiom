@@ -300,7 +300,10 @@ def run_case(
     if graph_name not in GRAPH_BUILDERS:
         raise KeyError(f"case {case.get('id')!r} names an unknown graph {graph_name!r}")
     is_stub = case.get("provider") == "stub"
-    capturing = None
+    # An explicit CapturingFixture must still hand its packets back; passing a
+    # provider used to skip capture entirely, leaving the paired receipt with an
+    # empty packet allowlist.
+    capturing = provider if isinstance(provider, CapturingFixture) else None
     if provider is None:
         if is_stub:
             provider = StubProvider(case["stub_payload"])

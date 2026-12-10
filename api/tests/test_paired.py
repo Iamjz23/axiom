@@ -239,6 +239,28 @@ def test_the_summary_keeps_attempt_validation_fallback_and_abstention_apart() ->
     assert row["latency_ms_max"] == 120
     assert row["charge_known"] is False
 
+def test_a_measure_object_counts_its_useful_property():
+    """A dataclass property is not in __dict__; reading it there made every
+    paired row report useful 0 even when the case was useful."""
+    from axiom.evaluation import EvaluationMeasures
+
+    measure = EvaluationMeasures(
+        action="deconstruct",
+        case_key="paired-object",
+        valid_draft=True,
+        validated=True,
+        surviving_claims=1,
+        attempted_citations=1,
+        delivered_citations=1,
+        criteria_met=["usable process"],
+    )
+    row = summarise([measure])["deconstruct"]
+    assert row["calls"] == 1
+    assert row["valid_drafts"] == 1
+    assert row["useful"] == 1
+    assert row["supported_outputs"] == 1
+
+
 def test_the_paired_table_keeps_the_failure_stages():
     from axiom.paired import compare
 

@@ -189,6 +189,16 @@ def _has_table(connection: sqlite3.Connection, name: str) -> bool:
     ).fetchone() is not None
 
 
+def expectations_of(path: str | Path) -> dict:
+    """The rows a pre-upgrade copy must still have after migration."""
+    connection = sqlite3.connect(path)
+    connection.row_factory = sqlite3.Row
+    try:
+        return _expectations(connection)
+    finally:
+        connection.close()
+
+
 def upgrade_and_verify(path: str | Path) -> dict:
     """Open a v1/v13 notebook the current way and prove its rows survived."""
     path = Path(path)
@@ -333,6 +343,8 @@ def run_all(root: str | Path) -> dict:
     shutil.copyfile(root / "v1.db", v1_pre)
     shutil.copyfile(root / "v13.db", v13_pre)
 
+    pre_v1 = expectations_of(v1_pre)
+    pre_v13 = expectations_of(v13_pre)
     upgraded_v1 = upgrade_and_verify(root / "v1.db")
     upgraded_v13 = upgrade_and_verify(root / "v13.db")
     restored = backup_and_restore(root / "v13.db", root / "backup.db", root / "restored.db")
@@ -349,15 +361,23 @@ def run_all(root: str | Path) -> dict:
         "blueprint_survived": upgraded_v1["blueprint_title"] == "Restore drill"
         and upgraded_v13["blueprint_title"] == "Restore drill",
         "branch_survived": upgraded_v13["branch_rev"] == 0,
+        "pre_upgrade_rows_survived": pre_v1["graph_sha"] == upgraded_v1["expected"]["graph_sha"]
+        and pre_v13["graph_sha"] == upgraded_v13["expected"]["graph_sha"]
+        and pre_v13["source_sha"] == upgraded_v13["expected"]["source_sha"]
+        and pre_v13["field_observation"] == upgraded_v13["expected"]["field_observation"]
+        and pre_v13["drill_score"] == upgraded_v13["expected"]["drill_score"],
         "graph_hash_survived": expected["graph_sha"] is not None
         and restored["expected"]["graph_sha"] == expected["graph_sha"],
         "source_version_survived": expected["source_sha"] is not None
         and restored["expected"]["source_sha"] == expected["source_sha"]
         and restored["expected"]["source_version"] == 1,
-        "quote_survived": expected["quote_present"] is True and QUOTE in SOURCE_TEXT,
-        "field_observation_survived": expected["field_observation"] == FIELD_OBSERVATION
+        "quote_survived": expected["quote_present"] is True
+        and restored["expected"]["quote_present"] is True
+        and restored["expected"]["source_sha"] == expected["source_sha"],
+        "field_observation_survived": restored["expected"]["field_observation"]
+        == FIELD_OBSERVATION
         and restored["expected"]["field_verdict"] == "supported",
-        "drill_attempt_survived": expected["drill_score"] == 2
+        "drill_attempt_survived": restored["expected"]["drill_score"] == 2
         and restored["expected"]["drill_answers"] == DRILL_ANSWER,
         "counts_survived": restored["rows"] == upgraded_v13["rows"],
         "integrity": upgraded_v1["integrity"] == "ok"

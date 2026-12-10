@@ -1896,6 +1896,38 @@ export const CASES = [
     test: "PY api/tests/test_label_sheet.py",
   },
   {
+    id: "M8.3-restored-read",
+    why: "the restore checks read the restored copy, not the upgraded one",
+    file: "api/axiom/drills.py",
+    find: "        and restored[\"expected\"][\"quote_present\"] is True",
+    replace: "        and True",
+    test: "PY api/tests/test_drills.py",
+  },
+  {
+    id: "W7c-friction-dedupe",
+    why: "an identical information purchase is stored and ranked once",
+    file: "api/axiom/store.py",
+    find: "        if key in seen:\n            continue",
+    replace: "        if False:\n            continue",
+    test: "PY api/tests/test_friction_records.py",
+  },
+  {
+    id: "W7c-conflict-two-sources",
+    why: "a conflict needs two sources, not two numbers in one source",
+    file: "api/axiom/fixtures.py",
+    find: "            if not first_source or not second_source or first_source == second_source:",
+    replace: "            if False:",
+    test: "PY api/tests/test_evaluation_corpus.py",
+  },
+  {
+    id: "M5.3-paired-useful",
+    why: "the paired table reads a measure\u2019s useful property, not its __dict__",
+    file: "api/axiom/paired.py",
+    find: "        row = measure if isinstance(measure, dict) else measure.as_record()",
+    replace: "        row = measure if isinstance(measure, dict) else measure.__dict__",
+    test: "PY api/tests/test_paired.py",
+  },
+  {
     id: "W7c-friction-permission",
     why: "a friction record cannot be written without naming who permitted it",
     file: "api/axiom/store.py",
@@ -2151,6 +2183,10 @@ export const INTENDED_FAILURE = {
   "M4.2-authority-denial": "moves ownership only with evidence and allocates a unique pool where none exists",
   "M5.3-fallback-useful": "test_a_fallback_template_is_not_a_useful_reviewed_result",
   "W7c-friction-permission": "test_a_record_without_permission_is_refused_with_a_reason",
+  "M5.3-paired-useful": "test_a_measure_object_counts_its_useful_property",
+  "M8.3-restored-read": "test_a_blanked_restored_copy_fails_the_restore_checks",
+  "W7c-friction-dedupe": "test_an_identical_purchase_is_stored_and_ranked_once",
+  "W7c-conflict-two-sources": "test_conflict_detection_needs_two_sources_not_only_two_numbers",
 };
 
 for (const caseSpec of CASES) {

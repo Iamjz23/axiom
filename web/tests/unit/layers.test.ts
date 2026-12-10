@@ -150,6 +150,27 @@ describe("W5b decision reading", () => {
   });
 });
 
+describe("W5b work layer", () => {
+  it("names unit, artifacts, pool, denominator and the ordinary/held cases", () => {
+    const edge = seedEdges.find((candidate) => candidate.id === "flow-demand-print")!;
+    const text = layerContract("work", edge, seedNodes, seedEdges, { summary });
+    expect(text).toContain("unit order");
+    expect(text).toContain("Approved artwork");
+    expect(text).toContain("Operator time");
+    expect(text).toContain("8 released, 2 held");
+    expect(text).toContain("ordinary case not named");
+    expect(text).toContain("held case not named");
+    // A process whose resourceId is absent still resolves its declared resource
+    // wire; an unrelated constraint is not its pool.
+    const loose = seedNodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, resourceId: undefined } } : node,
+    );
+    expect(layerContract("work", edge, loose, seedEdges, { summary })).toContain(
+      "Operator time",
+    );
+  });
+});
+
 describe("W5b money chain", () => {
   it("keeps projected contribution and observed cash in separate fields", () => {
     const nodes = seedNodes.map((node) =>

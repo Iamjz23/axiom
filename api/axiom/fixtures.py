@@ -120,12 +120,16 @@ def _conflicting_quotes(packet: dict[str, Any]) -> tuple[str, str] | None:
     (which version is in force, from what date) rather than a silent choice.
     """
     quotes = [
-        str(span.get("quote") or "")
+        (str(span.get("quote") or ""), str(span.get("source_id") or ""))
         for span in packet.get("spans", [])
         if len(str(span.get("quote") or "")) >= 8
     ]
-    for index, first in enumerate(quotes):
-        for second in quotes[index + 1 :]:
+    for index, (first, first_source) in enumerate(quotes):
+        for second, second_source in quotes[index + 1 :]:
+            # Two notes in one source can be complementary; a conflict needs two
+            # sources (or two versions) that make incompatible claims.
+            if not first_source or not second_source or first_source == second_source:
+                continue
             numbers = []
             for quote in (first, second):
                 found = {

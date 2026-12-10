@@ -509,7 +509,9 @@ export function sideOf(input: {
     pools: (result?.requested.pools ?? []).map((pool) => ({
       id: pool.id,
       state: pool.state,
-      used: formatMinutes(pool.usedTicks ?? pool.minimumTicks),
+      // A minimum is a lower bound, not the load; the label must agree with
+      // `usedMinutes` and the state, which already say unknown.
+      used: formatMinutes(pool.usedTicks ?? null),
       available:
         pool.availableSeconds === null ? "unknown" : formatMinutes(pool.availableSeconds * 10_000),
       // The numeric load is what makes a per-pool delta possible; the label

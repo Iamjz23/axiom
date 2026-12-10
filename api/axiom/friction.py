@@ -19,7 +19,7 @@ FastAPI so a test, a route and the web panel read the same rules.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Any, Iterable, Literal, Mapping, Sequence
 
@@ -239,6 +239,15 @@ def generate_alternatives(record: FrictionRecord) -> tuple[Alternative, Alternat
     Generated, deterministic and tied to the record: each trigger names this
     record's case or task, so a template cannot be pasted onto another friction.
     """
+    # The record fields allow 500 characters; a sentence that repeats both would
+    # exceed the 1,000-character alternative contract. Clip only the generated
+    # prose; the stored record keeps the full text.
+    record = replace(
+        record,
+        case=record.case[:350],
+        task=record.task[:350],
+        actor=record.actor[:200],
+    )
     upstream = Alternative(
         kind="upstream_artifact",
         title=f"Fix the artifact before {record.task}",

@@ -9,17 +9,31 @@
       "retries": 0,
       "fallback_policy": "A labelled local template answers when the provider fails; a template success is counted as fallback, never as a provider success.",
       "request_budget_microusd": 250000,
-      "daily_budget_microusd": 1000000
+      "daily_budget_microusd": 1000000,
+      "max_output_tokens": 65536,
+      "provider_timeout_seconds": 900
     },
     "secondary": {
       "provider": "fixture",
       "prompts_sha256": "5bbd2b2c2ca31c52061f478132c1d32af611d7733a5dfdcd8f327001b76de3a3",
-      "packet_fields": [],
+      "packet_fields": [
+        "args",
+        "base_rev",
+        "blueprint_id",
+        "branch_id",
+        "nodes",
+        "request_id",
+        "retrieval",
+        "spans",
+        "target"
+      ],
       "temperature": 0,
       "retries": 0,
       "fallback_policy": "A labelled local template answers when the provider fails; a template success is counted as fallback, never as a provider success.",
       "request_budget_microusd": 250000,
-      "daily_budget_microusd": 1000000
+      "daily_budget_microusd": 1000000,
+      "max_output_tokens": 65536,
+      "provider_timeout_seconds": 900
     }
   },
   "rows": [
@@ -35,8 +49,8 @@
         "abstentions": 0,
         "supported_outputs": 7,
         "useful": 0,
-        "latency_ms_total": 73,
-        "latency_ms_max": 11,
+        "latency_ms_total": 67,
+        "latency_ms_max": 10,
         "charge_microusd": 2000000,
         "charge_known": false,
         "charge_states": {
@@ -58,9 +72,9 @@
         "fallbacks": 0,
         "abstentions": 0,
         "supported_outputs": 7,
-        "useful": 0,
-        "latency_ms_total": 72,
-        "latency_ms_max": 10,
+        "useful": 8,
+        "latency_ms_total": 67,
+        "latency_ms_max": 9,
         "charge_microusd": 8000,
         "charge_known": true,
         "charge_states": {
@@ -74,10 +88,10 @@
         "reference_failures": 0
       },
       "delta": {
-        "useful": 0,
+        "useful": 8,
         "fallbacks": -8,
         "abstentions": 0,
-        "latency_ms_total": -1,
+        "latency_ms_total": 0,
         "charge_microusd": null
       }
     },
@@ -117,8 +131,8 @@
         "abstentions": 0,
         "supported_outputs": 0,
         "useful": 0,
-        "latency_ms_total": 9,
-        "latency_ms_max": 9,
+        "latency_ms_total": 8,
+        "latency_ms_max": 8,
         "charge_microusd": 1000,
         "charge_known": true,
         "charge_states": {
@@ -135,7 +149,7 @@
         "useful": 0,
         "fallbacks": -1,
         "abstentions": 0,
-        "latency_ms_total": 0,
+        "latency_ms_total": -1,
         "charge_microusd": null
       }
     },
@@ -174,7 +188,7 @@
         "fallbacks": 0,
         "abstentions": 0,
         "supported_outputs": 0,
-        "useful": 0,
+        "useful": 1,
         "latency_ms_total": 8,
         "latency_ms_max": 8,
         "charge_microusd": 1000,
@@ -190,7 +204,7 @@
         "reference_failures": 0
       },
       "delta": {
-        "useful": 0,
+        "useful": 1,
         "fallbacks": -1,
         "abstentions": 0,
         "latency_ms_total": 0,
@@ -209,8 +223,8 @@
         "abstentions": 0,
         "supported_outputs": 0,
         "useful": 0,
-        "latency_ms_total": 10,
-        "latency_ms_max": 10,
+        "latency_ms_total": 8,
+        "latency_ms_max": 8,
         "charge_microusd": 250000,
         "charge_known": false,
         "charge_states": {
@@ -232,9 +246,9 @@
         "fallbacks": 0,
         "abstentions": 0,
         "supported_outputs": 0,
-        "useful": 0,
-        "latency_ms_total": 9,
-        "latency_ms_max": 9,
+        "useful": 1,
+        "latency_ms_total": 8,
+        "latency_ms_max": 8,
         "charge_microusd": 1000,
         "charge_known": true,
         "charge_states": {
@@ -248,10 +262,10 @@
         "reference_failures": 0
       },
       "delta": {
-        "useful": 0,
+        "useful": 1,
         "fallbacks": -1,
         "abstentions": 0,
-        "latency_ms_total": -1,
+        "latency_ms_total": 0,
         "charge_microusd": null
       }
     },

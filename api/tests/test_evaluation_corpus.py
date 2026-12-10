@@ -157,8 +157,11 @@ def test_the_frozen_corpora_keep_their_declared_contract() -> None:
     sealed_periods = set(policy["sealed_periods"])
     # The exclusion covers every development-side corpus, not only validation.
     for case in [*VALIDATION["cases"], *HELD_OUT["cases"]]:
-        if "industry" in case:
-            assert case["industry"].lower() not in sealed_industries, case["id"]
+        surface = " ".join(
+            str(case.get(key) or "") for key in ("industry", "topic", "title")
+        ).lower()
+        for sealed in sealed_industries:
+            assert sealed not in surface, (case["id"], sealed, surface)
         if "period" in case:
             assert case["period"] not in sealed_periods, case["id"]
     assert any(
@@ -227,6 +230,29 @@ def test_a_conflicting_source_asks_which_version_is_in_force(tmp_path: Path) -> 
     assert question.startswith("which")
     assert "effective date" in question
     assert "in force" in question
+
+
+def test_conflict_detection_needs_two_sources_not_only_two_numbers():
+    """Two complementary numbers in one source are not a version conflict."""
+    from axiom import fixtures
+
+    same_source = {
+        "spans": [
+            {"source_id": "src-1", "quote": "four minutes on a clean packet"},
+            {"source_id": "src-1", "quote": "twelve minutes on a clean packet"},
+        ]
+    }
+    assert fixtures._conflicting_quotes(same_source) is None
+    two_sources = {
+        "spans": [
+            {"source_id": "src-1", "quote": "four minutes on a clean packet"},
+            {"source_id": "src-2", "quote": "twelve minutes on a clean packet"},
+        ]
+    }
+    assert fixtures._conflicting_quotes(two_sources) == (
+        "four minutes on a clean packet",
+        "twelve minutes on a clean packet",
+    )
 
 
 def test_a_receipt_carries_the_dataset_policy_settings_and_window(tmp_path: Path) -> None:

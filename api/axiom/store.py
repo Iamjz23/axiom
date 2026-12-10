@@ -4572,7 +4572,11 @@ def _friction_purchases_from(
             # The panel's one purchase names the answerer, cost, outcomes and next
             # action; the question is the task it would answer. A caller may state
             # a more specific one and that is what is stored.
-            question = f"What would answer {record.task} for {record.case}?"
+            # Both inputs may be 500 characters; clip each so the derived
+            # question stays inside the 1,000-character contract.
+            question = (
+                f"What would answer {record.task[:400]} for {record.case[:400]}?"
+            )
         outcomes: list[friction.CandidateOutcome] = []
         raw_outcomes = raw.get("candidate_outcomes") or []
         if not isinstance(raw_outcomes, list):
@@ -4606,7 +4610,16 @@ def _friction_purchases_from(
             )
         except friction.FrictionError as problem:
             raise _friction_refusal(problem) from problem
-    return purchases
+    # An identical purchase adds no question and would otherwise rank twice.
+    unique: list[friction.InformationPurchase] = []
+    seen: set[str] = set()
+    for item in purchases:
+        key = json.dumps(item.to_dict(), sort_keys=True, separators=(",", ":"))
+        if key in seen:
+            continue
+        seen.add(key)
+        unique.append(item)
+    return unique
 
 
 def _friction_packet_from_row(row) -> dict:

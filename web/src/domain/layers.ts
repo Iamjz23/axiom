@@ -275,12 +275,22 @@ export function layerContract(
   const target = nodes.find((node) => node.id === edge.target);
   const source = nodes.find((node) => node.id === edge.source);
   const process = [target, source].find((node) => node?.data.family === "process");
-  const pool = process
-    ? nodes.find(
-        (node) =>
-          node.data.family === "constraint" && node.data.resourceId === process.data.resourceId,
+  const usesResource = process
+    ? edges.find(
+        (edge) => edge.relation === "uses_resource" && edge.target === process.id,
       )
-    : null;
+    : undefined;
+  const resourceId = process?.data.resourceId;
+  const pool = usesResource
+    ? nodes.find(
+        (node) => node.data.family === "constraint" && node.id === usesResource.source,
+      )
+    : process && resourceId
+      ? nodes.find(
+          (node) =>
+            node.data.family === "constraint" && node.data.resourceId === resourceId,
+        )
+      : null;
   const register = nodes.find((node) => node.data.family === "economics")?.data
     .exceptionRegister ?? [];
   const ordinary = register.find((row) => row.outcome === "released");

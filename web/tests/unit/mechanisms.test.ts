@@ -373,6 +373,21 @@ describe("mechanism presets", () => {
     });
     const deniedPreview = previewMechanism(denied, grantedEdges, "change_ownership")!;
     expect(deniedPreview.applicability.ok).toBe(false);
+    for (const quote of [
+      "The AP clerk is denied release authority.",
+      "The AP clerk lacks release authority.",
+      "The AP clerk was not granted release authority.",
+      "The AP clerk had release authority revoked.",
+    ]) {
+      const claim = withClaim(ap.nodes, {
+        title: "Denied in another phrasing",
+        quote,
+        subject: "release authority",
+        direction: "denies release authority",
+      });
+      const preview = previewMechanism(claim, grantedEdges, "change_ownership")!;
+      expect(preview.applicability.ok).toBe(false);
+    }
     const preview = previewMechanism(granted, grantedEdges, "change_ownership")!;
     expect(preview.applicability.ok).toBe(true);
     expect(preview.protectedGate).toBe("new_owner_accepted");
