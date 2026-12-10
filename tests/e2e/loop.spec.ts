@@ -63,8 +63,7 @@ test("the ordinary loop retires a redesign with its exact counterexample, and a 
   await page.getByRole("article", { name: /Economics: Exceptions released/ }).click();
   await expect(page.locator("#run-loop")).toBeVisible();
 
-  // Record the week the way a reviewer would: every gate decided, a fee of 50.00 on
-  // the demand card, and the buyer's refusal of that fee recorded as a failed gate.
+  // Every release gate on the route is decided (a background fact for this journey).
   const saved = await page.evaluate(async () => {
     const state = await (await fetch("/api/state")).json();
     const branch = await (await fetch("/api/branches/" + state.branch.id)).json();
@@ -72,10 +71,6 @@ test("the ordinary loop retires a redesign with its exact counterexample, and a 
     for (const node of graph.nodes) {
       if (node.data.gates) {
         node.data.gates = node.data.gates.map((gate: { id: string }) => ({ ...gate, state: "pass" }));
-      }
-      if (node.data.family === "demand") {
-        node.data.unitPriceCents = 5000;
-        node.data.gates = [{ id: "buyer_accepts_fee", state: "fail" }];
       }
     }
     const response = await fetch("/api/branches/" + state.branch.id, {
@@ -88,6 +83,19 @@ test("the ordinary loop retires a redesign with its exact counterexample, and a 
   expect(saved).toBe(200);
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+
+  // The fee and the buyer's refusal of it are recorded in the inspector, the way a
+  // reviewer would: a price on the demand card and a failed buyer gate.
+  await page.getByRole("article", { name: /Demand:/ }).click();
+  await page.locator("#field-price").fill("50");
+  await page.locator("#gate-use-buyer_accepts_fee").click();
+  await page.locator("#gate-new-state").selectOption("fail");
+  await page.locator("#gate-add").click();
+  await expect(page.locator('#gates-editor li[data-gate="buyer_accepts_fee"]')).toHaveAttribute(
+    "data-state",
+    "fail",
+  );
+  await expect(page.locator("#save-state")).toHaveText("Saved");
   await page.getByRole("article", { name: /Economics: Exceptions released/ }).click();
 
   await page.locator("#run-loop").click();

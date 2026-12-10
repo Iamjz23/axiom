@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { branchCurrency, formatMoney, pluralUnit, unitNoun } from "../domain/format";
+import { GateEditor } from "./GateEditor";
 import { LoopPanel } from "../panels/LoopPanel";
 import { StressPanel } from "../panels/StressPanel";
 import { buildDesignSet, type DesignSet } from "../domain/designs";
@@ -1399,6 +1400,7 @@ export function NodeInspector({
       )}
 
       {data.family === "action" && <p className="inspector__detail">{data.detail ?? "—"}</p>}
+      {data.family !== "evidence" && data.family !== "action" && <GateEditor node={node} />}
         </>
       )}
 
