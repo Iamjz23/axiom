@@ -1,0 +1,142 @@
+{
+  "receipt_version": 2,
+  "generated_at": "2026-12-10T11:44:09.090Z",
+  "command": "bash infra/ci/verify.sh",
+  "result": "CI OK",
+  "reasons": [],
+  "gate": {
+    "exit_code": 0,
+    "log": "docs/v4/gate-latest.log"
+  },
+  "elapsed_seconds": 467,
+  "versions": {
+    "release": "4.0.0",
+    "manifests": {
+      "package.json": "4.0.0",
+      "web/package.json": "4.0.0",
+      "api/pyproject.toml": "4.0.0"
+    },
+    "schema": 34,
+    "engine": "serial-week/1",
+    "consistent": true,
+    "reasons": []
+  },
+  "toolchain": {
+    "node": "v24.15.0",
+    "pnpm": "12.15.0",
+    "python": "Python 3.12.14"
+  },
+  "code": {
+    "branch": "v4-completion",
+    "commit": "978daea0465a81ba196a1b2cd9372ed79165fa71",
+    "dirty": false,
+    "changed_files": 0,
+    "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
+    "self_excluded": [
+      "docs/v4/gate-receipt.json"
+    ]
+  },
+  "credentials": {
+    "present": {
+      "AXIOM_LIVE_MODEL": false,
+      "OPENCODE_API_KEY": false,
+      "GEMINI_API_KEY": false,
+      "AXIOM_PROVIDER": false,
+      "AXIOM_PROVIDER_KEY": false,
+      "AXIOM_PROVIDER_BASE_URL": false,
+      "AXIOM_PROVIDER_MODEL": false
+    },
+    "cleared": [
+      "AXIOM_LIVE_MODEL",
+      "OPENCODE_API_KEY",
+      "GEMINI_API_KEY",
+      "AXIOM_PROVIDER",
+      "AXIOM_PROVIDER_KEY",
+      "AXIOM_PROVIDER_BASE_URL",
+      "AXIOM_PROVIDER_MODEL"
+    ],
+    "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
+  },
+  "inputs": {
+    "digest_sha256": "697835c28219dd709b60aa24af13ddcdfd415d8878567d7d80fafa5b764e21b6",
+    "missing": [],
+    "file_count": 490,
+    "scope": [
+      "web/src",
+      "web/tests",
+      "web/package.json",
+      "web/index.html",
+      "web/tsconfig.json",
+      "web/vite.config.ts",
+      "web/vite.replay.config.ts",
+      "api/axiom",
+      "api/tests",
+      "api/pyproject.toml",
+      "api/uv.lock",
+      "tests/e2e",
+      "fixtures",
+      "infra",
+      "package.json",
+      "pnpm-lock.yaml",
+      "pnpm-workspace.yaml",
+      "playwright.config.ts"
+    ],
+    "note": "Sorted path + canonical-content digest (line endings normalised to LF) over the tracked and untracked working input, excluding generated and vendored files. Normalising is what lets a fresh clone recompute it."
+  },
+  "tests": {
+    "engine": 36,
+    "python": 685,
+    "python_subtests": 21,
+    "web_unit": 801,
+    "browser_journeys": 194,
+    "failed": 0
+  },
+  "build": {
+    "tool": "vite",
+    "bundle_kb": 1210.33,
+    "bundle_gzip_kb": 353.86
+  },
+  "browser": {
+    "engine": "chromium",
+    "user_agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36",
+    "cores": 20,
+    "viewport": "1440x900",
+    "device_pixel_ratio": 1
+  },
+  "latency": {
+    "marked_edits": {
+      "n": 100,
+      "p50_ms": 16.7,
+      "p95_ms": 18
+    },
+    "traced_edits_compare_open": {
+      "dom_commit": {
+        "p50_ms": 11.1,
+        "p95_ms": 15.1,
+        "max_ms": 24.3
+      },
+      "first_painted_frame": {
+        "p50_ms": 14.2,
+        "p95_ms": 18.5,
+        "max_ms": 31.4,
+        "overruns": 0
+      }
+    },
+    "continuous_drag": {
+      "input_events": 41,
+      "painted": {
+        "p50_ms": 8,
+        "p95_ms": 10,
+        "max_ms": 10.4
+      },
+      "worst_frame_gap_ms": 26.8
+    }
+  },
+  "omissions": [
+    "The public UCI workbook is not in this repository; fixtures/imports reproduces the 536365 basket shape and its export is checked elsewhere.",
+    "No hosted model is exercised in the gate; the fixture adapter and the offline provider are what it measures. Earlier operator-reported live smokes are dated records in docs/v4/LIVE-PROVIDER.md, not gate evidence.",
+    "M7.1 assessments (schema 21) and the M8.3 restore/rollback drill are exercised by this gate. The field studies (M7.2/M7.3) and operator/buyer evidence (M8.1/M8.2) need real participants and are not measurable by this gate.",
+    "Field trials append typed observations (schema 19); an independent review and a superseding corrected version are modeled and tested. A live trial's outcome remains an operator self-report until a separate receipt exists.",
+    "A live trial's recorded outcome is an operator self-report until a separate receipt and review exist (handbook PROOF-2)."
+  ]
+}

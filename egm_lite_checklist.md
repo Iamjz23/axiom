@@ -166,6 +166,11 @@ was recovered and each finding re-tested from the ordinary entry point.
       career role + synthetic fallback, interrupted import/migration tests, stable-id permutation,
       extended mutation receipt (policy/fixture/intended/expected/observed), reproducer catalog and
       ticket-receipt template; restore drill green.
-- [ ] Final: full gate + mutation sweep on the finished tree; fresh Goldfish round over Waves 4c–7;
-      loop-verifier; fix P0/P1; commit with the receipts and the release dossier.
+- [x] Final: full gate `CI OK` at `978daea` (dirty=false, 490 inputs, digest `697835c2…`):
+      36 engine · 685 Python + 21 subtests · 801 web unit · 194 journeys; bundle 1,210.33 kB
+      (353.86 gzip); 40-node visible p95 18.0 ms. Mutation sweep 225/225 real cases caught
+      (3 no-op controls not caught), sharded 4 ways and merged with an exact-coverage guard;
+      receipt committed beside the gate receipt. Fresh Goldfish round over Waves 4c–7 (5 P1 +
+      4 P2) triaged and fixed with regressions before the gate; the release dossier names the
+      failed AP case and its flipping constraint. Loop-verifier runs on this final tip.
 - [⏳ ACK] Screen-reader user and live hosted provider remain external (qualification page).
