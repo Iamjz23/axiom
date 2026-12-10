@@ -213,6 +213,53 @@ class CommonCard(StrictModel):
     fieldMeta: dict[str, FieldMeta] = Field(default_factory=dict)
 
 
+class PilotBrief(StrictModel):
+    """W7b: what the pilot page needs that the offer fields do not carry."""
+
+    exclusions: str = Field(default="", max_length=600)
+    ordinaryCase: str = Field(default="", max_length=600)
+    heldCase: str = Field(default="", max_length=600)
+    approver: str = Field(default="", max_length=200)
+    timeBound: str = Field(default="", max_length=400)
+    declineAsk: str = Field(default="", max_length=600)
+
+
+class ProductBrief(StrictModel):
+    """W7b: the reusable template's envelope, version and failure modes."""
+
+    version: str = Field(default="", max_length=80)
+    reviewedBy: str = Field(default="", max_length=120)
+    reviewedOn: str = Field(default="", max_length=40)
+    applicability: str = Field(default="", max_length=1200)
+    operatorRole: str = Field(default="", max_length=600)
+    localMeasurements: str = Field(default="", max_length=1200)
+    unsupportedCases: str = Field(default="", max_length=1200)
+    setupEffort: str = Field(default="", max_length=600)
+    failureModes: str = Field(default="", max_length=1200)
+    overrides: str = Field(default="", max_length=600)
+
+
+class InterviewBrief(StrictModel):
+    """W7b: the dated posting, the unaided explanation and the employer question."""
+
+    postingTitle: str = Field(default="", max_length=300)
+    postingDated: str = Field(default="", max_length=40)
+    publication: str = Field(default="", max_length=200)
+    sample: str = Field(default="", max_length=1200)
+    explanation: str = Field(default="", max_length=1200)
+    adverseCase: str = Field(default="", max_length=1200)
+    employerQuestion: str = Field(default="", max_length=600)
+    priorAchievement: str = Field(default="", max_length=1200)
+
+
+class DestinationBriefs(StrictModel):
+    """The three destination briefs travel with the demand card, not the drawer."""
+
+    pilot: PilotBrief = Field(default_factory=PilotBrief)
+    product: ProductBrief = Field(default_factory=ProductBrief)
+    interview: InterviewBrief = Field(default_factory=InterviewBrief)
+
+
 class DemandCard(CommonCard):
     family: Literal["demand"]
     requestedUnits: int | None = Field(default=None, ge=0, le=10_000)
@@ -232,6 +279,8 @@ class DemandCard(CommonCard):
     # Elapsed time from request to release. Kept apart from the occupied seconds
     # on a step, because a calendar day is not work.
     elapsedDays: int | None = Field(default=None, ge=0, le=10_000)
+    # W7b: the destination briefs live on the demand card, so a reload keeps them.
+    destinationBriefs: DestinationBriefs | None = None
 
 
 class ProcessCard(CommonCard):
