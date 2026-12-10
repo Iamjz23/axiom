@@ -8,7 +8,7 @@
 
 - Gate: `docs/v4/gate-receipt.json` is **CI OK** at commit `f5046a5`, `dirty=false`, 499
   inputs, digest `d105cb14…`: 36 engine, 720 Python + 21 subtests, 805 web unit,
-  196 browser journeys; bundle 1,210.33 kB (353.86 gzip); schema 35; release 4.0.0.
+  196 browser journeys; bundle 1,229.01 kB (358.94 gzip); schema 35; release 4.0.0.
 - Mutation: `docs/v4/mutation-receipt.json` — **236/236** real cases caught, three no-op
   controls not caught, merged from four shards with exact case coverage. Credit requires the
   runner's own failing test name to contain the intended test.
