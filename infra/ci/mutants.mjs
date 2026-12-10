@@ -122,32 +122,32 @@ export const CASES = [
     id: "R56-citation-packet-keys",
     why: "a citation of a sent source must survive, read from the packet's real keys",
     file: "api/axiom/evaluation.py",
-    find: '    available = {str(span.get("source_id")) for span in packet.get("spans") or []}',
-    replace: '    available = {str(span.get("id")) for span in packet.get("sources") or []}',
+    find: 'def _issued_pairs(packet: dict) -> list[dict[str, Any]]:\n    spans = []\n    for span in packet.get("spans") or []:',
+    replace: 'def _issued_pairs(packet: dict) -> list[dict[str, Any]]:\n    spans = []\n    for span in packet.get("sources") or []:',
     test: "PY api/tests/test_evaluation.py",
   },
   {
     id: "R53-measures-in-response",
     why: "every action response reports the measures a release decision reads",
     file: "api/axiom/actions.py",
-    find: '        "measures": {',
-    replace: '        "_measures_removed": {',
+    find: '        "measures": measures.as_record(),',
+    replace: '        "_measures_removed": measures.as_record(),',
     test: "PY api/tests/test_evaluation_measures.py",
   },
   {
     id: "R53-unsupported-claims",
     why: "a citation the packet never sent must not count as surviving",
     file: "api/axiom/evaluation.py",
-    find: "    unsupported = len(cited - available) + rejected_citations",
-    replace: "    unsupported = 0",
+    find: "    unsupported_citations = len(citations) - supported_citations",
+    replace: "    unsupported_citations = 0",
     test: "PY api/tests/test_evaluation_measures.py",
   },
   {
     id: "R52-rework-annotation",
     why: "a second pass at the same activity is kept and marked, never dropped",
     file: "api/axiom/imports/events.py",
-    find: "                    if event.activity in seen_activities",
-    replace: "                    if False",
+    find: "        repeated = event.activity in seen_activities and event.disposition != AMBIGUOUS",
+    replace: "        repeated = False",
     test: "PY api/tests/test_import_reopen.py",
   },
   {
@@ -323,8 +323,8 @@ export const CASES = [
     id: "M5.2-budget",
     why: "the loop terminates on its declared replay budget instead of overspending",
     file: "web/src/domain/loop.ts",
-    find: "  if (state.replays >= state.budget.maxReplays || state.spentMinutes + cost > state.budget.maxMinutes) {",
-    replace: "  if (false) {",
+    find: "  if (\n    state.replays >= state.budget.maxReplays ||\n    state.spentMinutes + cost > state.budget.maxMinutes\n  ) {",
+    replace: "  if (\n    false\n  ) {",
     test: "WEB tests/unit/loop.test.ts",
   },
   {
@@ -339,16 +339,16 @@ export const CASES = [
     id: "M5.2-domination",
     why: "a candidate dominated by an accepted one is eliminated, not accepted",
     file: "web/src/domain/loop.ts",
-    find: "  if (dominatedBy) {",
-    replace: "  if (false) {",
+    find: "    if (dominator) {",
+    replace: "    if (false) {",
     test: "WEB tests/unit/loop.test.ts",
   },
   {
     id: "M5.1-order",
     why: "the suite runs its patches in a deterministic, documented order",
     file: "web/src/domain/stress.ts",
-    find: "  for (const patch of [...STRESS_PATCHES].sort((left, right) => left.id.localeCompare(right.id))) {",
-    replace: "  for (const patch of [...STRESS_PATCHES].sort((left, right) => right.id.localeCompare(left.id))) {",
+    find: "  return [...STRESS_PATCHES].sort((left, right) => left.id.localeCompare(right.id));",
+    replace: "  return [...STRESS_PATCHES].sort((left, right) => right.id.localeCompare(left.id));",
     test: "WEB tests/unit/stress.test.ts",
   },
   {
@@ -548,8 +548,8 @@ export const CASES = [
     id: "M2.3-event-object-link",
     why: "an imported event must link its case and parent objects",
     file: "api/axiom/imports/batches.py",
-    find: '            objects = [("case", event.case_key, "involves")]',
-    replace: "            objects = []",
+    find: '        objects: list[tuple[str, str, str]] = [("case", event.case_key, "involves")]',
+    replace: "        objects: list[tuple[str, str, str]] = []",
     test: "PY api/tests/test_source_context.py",
   },
   {
@@ -604,8 +604,8 @@ export const CASES = [
     id: "M1.5-attempted-not-counted",
     why: "a rejected reference must count against the attempt even when delivery is clean",
     file: "api/axiom/evaluation.py",
-    find: "    unsupported = len(cited - available) + rejected_citations",
-    replace: "    unsupported = len(cited - available) + 0",
+    find: "    rejected = max(rejected_citations, unsupported_citations, delivered_unsupported)",
+    replace: "    rejected = max(unsupported_citations, delivered_unsupported)",
     test: "PY api/tests/test_evaluation_repair.py",
   },
   {
@@ -777,8 +777,8 @@ export const CASES = [
     id: "W1c-unknown-gate-is-failure",
     why: "a hard gate with no value blocks pending evidence; only a known failure retires (D-41)",
     file: "web/src/domain/loop.ts",
-    find: '    if (gate.state === "unknown") {',
-    replace: '    if ((gate.state as string) === "never") {',
+    find: '    if (gate.state === "unknown") blockedOn.push(gateId);',
+    replace: '    if (gate.state === "never") blockedOn.push(gateId);',
     test: "WEB tests/unit/loop.test.ts",
   },
   {
@@ -2357,12 +2357,19 @@ export function judgeMutated(kind, run, expect = null) {
 }
 
 function execute(command, cwd) {
+  // When this harness itself runs under `node --test`, NODE_TEST_CONTEXT is set.
+  // A child `node --test` inherits it, reports through the parent test channel
+  // and prints no summary - which looked exactly like "no test reported a pass" in
+  // the self-test. The control must run as an ordinary process.
+  const env = { ...process.env };
+  delete env.NODE_TEST_CONTEXT;
   const result = spawnSync(command, {
     cwd,
     shell: true,
     encoding: "utf8",
     timeout: MAX_MS,
     maxBuffer: 64 * 1024 * 1024,
+    env,
   });
   return {
     status: result.status,

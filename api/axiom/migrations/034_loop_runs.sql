@@ -65,7 +65,9 @@ CREATE INDEX loop_runs_by_blueprint ON loop_runs(blueprint_id, created_at);
 -- is the earlier proposal it revises, and addresses names the failure it answers —
 -- a revision without a failure to answer is not a revision.
 CREATE TABLE loop_proposals (
-  id TEXT PRIMARY KEY,
+  -- The proposal id is the loop's own name for a candidate and is deterministic,
+  -- so it is only unique INSIDE a run. The run scopes the primary key.
+  id TEXT NOT NULL,
   loop_run_id TEXT NOT NULL REFERENCES loop_runs(id) ON DELETE CASCADE,
   round INTEGER NOT NULL CHECK (round BETWEEN 1 AND 100),
   parent_proposal_id TEXT,
@@ -90,7 +92,7 @@ CREATE TABLE loop_proposals (
   charged INTEGER NOT NULL DEFAULT 0 CHECK (charged IN (0, 1)),
   settled_at TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
-  UNIQUE (loop_run_id, id),
+  PRIMARY KEY (loop_run_id, id),
   -- A duplicate candidate is one row: proposing it again cannot replay it.
   UNIQUE (loop_run_id, semantic_fingerprint),
   CHECK (parent_proposal_id IS NULL OR parent_proposal_id <> id),

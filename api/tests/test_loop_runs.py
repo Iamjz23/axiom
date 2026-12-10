@@ -849,3 +849,25 @@ def test_a_fresh_install_has_the_loop_tables_at_schema_34(tmp_path):
         "created_at",
     } == set(proposals)
     assert MIGRATIONS_DIR.joinpath("034_loop_runs.sql").is_file()
+
+def test_two_runs_in_one_notebook_may_reuse_a_proposal_id(tmp_path):
+    """The loop's proposal id is unique inside a run, not across runs.
+
+    The client derives deterministic proposal ids, so a second run on the same
+    notebook proposes the same names. The run scopes the primary key; without that,
+    the second save raised UNIQUE constraint failed: loop_proposals.id.
+    """
+    client = make_client(tmp_path)
+    blueprint_id, branch_id = create_blueprint(client)
+    first = create_run(client, blueprint_id, branch_id)
+    second = create_run(
+        client,
+        blueprint_id,
+        branch_id,
+        semantic_fingerprint="round-2",
+        stopping_reason="no acceptable redesign",
+    )
+    assert first["id"] != second["id"]
+    for run in (first, second):
+        proposals = stored_proposals(client, run["id"])
+        assert [row["id"] for row in proposals] == [proposal["proposal_id"] for proposal in run["proposals"]]
