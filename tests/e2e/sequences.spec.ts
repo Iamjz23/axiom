@@ -7,8 +7,10 @@ const CSV = [
   "A1,complete,2026-01-01T00:10:00Z",
   "A2,start,2026-01-01T00:20:00Z",
   "A2,complete,2026-01-01T00:30:00Z",
-  "B1,start,,",
-  "B1,complete,,",
+  // Empty timestamp cells, not extra columns: a ragged row is now quarantined
+  // before it can produce an event (DATA-1), so B1 keeps its two unknown-time rows.
+  "B1,start,",
+  "B1,complete,",
 ].join("\n");
 
 /**
