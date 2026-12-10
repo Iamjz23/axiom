@@ -131,8 +131,10 @@ export function survivorMessage(input: {
   removedIds: string[];
   survivorId: string | null;
   next: { nodes: SurvivorNode[] };
+  /** "refresh" when the saved graph came back without the object, not a delete. */
+  cause?: "removed" | "refresh";
 }): string {
-  const { prev, removedIds, survivorId, next } = input;
+  const { prev, removedIds, survivorId, next, cause = "removed" } = input;
   const selected = prev.selectedId;
   const titleCounts = (nodes: SurvivorNode[]) => {
     const counts = new Map<string, number>();
@@ -159,8 +161,13 @@ export function survivorMessage(input: {
     subject = first ? labelIn(prev.nodes, first) : "The selection";
   }
   const others = Math.max(0, removedIds.length - 1);
-  const verb = others > 0 ? "were" : "was";
   const lead = others > 0 ? `${subject} and ${others} other${others === 1 ? "" : "s"}` : subject;
+  if (cause === "refresh") {
+    const verb = others > 0 ? "are" : "is";
+    if (survivorId === null) return `${lead} ${verb} no longer in the saved graph; nothing is left to focus`;
+    return `${lead} ${verb} no longer in the saved graph; focus moved to ${labelIn(next.nodes, survivorId)}`;
+  }
+  const verb = others > 0 ? "were" : "was";
   if (survivorId === null) return `${lead} ${verb} removed; nothing is left to focus`;
   return `${lead} ${verb} removed; focus moved to ${labelIn(next.nodes, survivorId)}`;
 }
