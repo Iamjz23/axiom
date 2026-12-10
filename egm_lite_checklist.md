@@ -75,3 +75,24 @@ verify with the full gate plus an independent verifier.
 ### 🔍 Assumption Lifecycle Legend
 - `[⚠️ UNVERIFIED]`: evidence outside the readable workspace.
 - `[⏳ ACK]`: acknowledged assumption with an empirical test scheduled.
+---
+
+## W4a completion round (handbook 2026-12-08; automatic authorization 2026-12-09)
+
+**Baseline:** v4-completion @2f13762 + uncommitted W4a.3/.5 slice inventoried in git status. **Spec Review Status:** round2 findings incorporated below (masked-leak test, edge-clear matrix, period-source ACK, outline-search assertion, T8 records-only clarification).
+
+- [x] T0 checklist section appended to disk (round1/2 P0 was a failed edit anchor; verified by line count after append).
+- [x] T1 fix diff-review findings: P1 RoutedStatus masked leak (badge text AND colour class; diagnostics hidden; serial strip too); P2 stale selectedEdgeId cleared on reloadSaved/applyPreview/graph replace; P2 routed strip fixedCosts headline; P3 arm only for decision-family source, ghost endpoint -> null, conditional attaches_evidence contract, occupied format parity, EDGE_INTERACTION_WIDTH private.
+- [x] T2 unit: web/tests/unit/edgeDetail.test.ts (9 hand oracles); resultStrip fixed-costs headline; survivor refresh wording; reloadRescue (2). 646 unit tests pass in 60 files.
+- [x] T3 e2e tests/e2e/w4a-shell.spec.ts (7 legs): (a) routed AP throughput data-metric + headline, retail contribution, accounting #contribution unknown; (b) Predict-masked routed strip: no #routed-comparison, no pool minutes, requested/state/contribution "•••", no badge-- class; (c) Inspect wire -> inspector -> node-select clears it -> Remove wire -> undo restores wire with no selection -> redo clears again; (d) outline search filters, row click selects, keyboard-session 1366/900 pass (200-tab budget); (e) delete selected node -> survivor selected, focused article, announcement; (f) removing a selected wire from the list has one survivor message; (g) removing an unselected wire keeps focus on the nearest wire. Typecheck + build clean.
+- [x] T4 W4a.4 rail outline/search with one roving tab stop, aria-current, unit/route disclosure deferred to W4c (UX-07).
+- [x] T5 W4a.6 survivor rescue at store seam: deleteNode/deleteEdge/undo/redo/reloadSaved; workspace focusRequest + pendingAnnouncement; Blueprint focuses the card's <article> via CSS.escape; unreachable React-Flow remove branches deleted. Edge selection cleared on card select, undo, redo, applyGraph, reloadSaved.
+- [ ] T6 full gate, mutation sweep; receipts (three W4a mutants added: edge-arm, fixed-costs headline, survivor tie-break).
+- [ ] T7 Goldfish diff round + a11y round + loop-verifier; fix P0/P1. Round 1: 8 findings, all fixed or explicitly routed (outline disclosure -> W4c). A11y round: F-01 fixed, F-02/03/04/07/08/09/12 fixed, F-10/11/13/14 -> W4c.
+- [ ] T8 records only: update V4-WORK-QUEUE status + follow-ups; commit W4a.
+- [ ] T8 records only (not W4a exit criteria): update V4-WORK-QUEUE status + follow-ups (UX-11 human, UX-12 denominator report, M3.2 observed mode, M5.2 durable resume, M6.3 UI creation, DATA-3 shipment grain, M2.3 adapters); commit W4a.
+
+Period source DECISION (queue follow-up W4a.3): demand card period, as already documented in resultStrip.ts StripInput.period — pack cadence is always "week" and cannot distinguish cases.
+- [⏳ ACK] React Flow card focusable by selector — T3(e) focus assertion is the empirical test.
+- [⚠️ UNVERIFIED] Live provider — gate clears credentials; fixture path is the contract.
+

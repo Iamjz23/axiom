@@ -16,6 +16,54 @@ import type { PackRef } from "../domain/packs/manifest";
 import { seedFor, seedFromPack, type Seed, type SeedKind } from "../domain/seeds";
 import { fromGraphPayload, toGraphPayload } from "../domain/snapshot";
 import type { BoardEdge, BoardNode, CardData, ContextLabel, Lens, Relation } from "../domain/types";
+import { useWorkspace } from "./workspace";
+import { nearestSurvivor, survivorMessage } from "../domain/survivor";
+
+/** The selected wire belongs to the board on screen; any change of board or edit drops it. */
+function clearSelectedEdge(): void {
+  useWorkspace.getState().setSelectedEdge(null);
+}
+
+/**
+ * W4a.6: when the selected card (or wire) is removed, the nearest survivor in
+ * the previous graph becomes the selection, a focus request is queued for the
+ * survivor card, and the survivor message waits for the live region. Pure
+ * inputs in, workspace requests out: DOM focus itself stays in Blueprint.tsx.
+ * No selection, or a selection that survived, requests nothing.
+ */
+function rescueSelection(input: {
+  prevNodes: BoardNode[];
+  prevEdges: BoardEdge[];
+  prevSelectedId: string | null;
+  prevSelectedEdgeId: string | null;
+  removedIds: string[];
+  nextNodes: BoardNode[];
+  nextEdges: BoardEdge[];
+  cause?: "removed" | "refresh";
+}): { survivorId: string | null; requested: boolean } {
+  const selected = input.prevSelectedId ?? input.prevSelectedEdgeId;
+  if (!selected) return { survivorId: null, requested: false };
+  if (input.prevSelectedId && input.nextNodes.some((node) => node.id === input.prevSelectedId)) {
+    return { survivorId: input.prevSelectedId, requested: false };
+  }
+  if (!input.prevSelectedId && input.nextEdges.some((edge) => edge.id === input.prevSelectedEdgeId)) {
+    return { survivorId: null, requested: false };
+  }
+  const prev = { nodes: input.prevNodes, edges: input.prevEdges, selectedId: selected };
+  const survivorId = nearestSurvivor(prev, input.removedIds, { nodes: input.nextNodes });
+  const ws = useWorkspace.getState();
+  ws.setPendingAnnouncement(
+    survivorMessage({
+      prev,
+      removedIds: input.removedIds,
+      survivorId,
+      next: { nodes: input.nextNodes },
+      cause: input.cause,
+    }),
+  );
+  if (survivorId) ws.requestNodeFocus(survivorId);
+  return { survivorId, requested: true };
+}
 
 export type Route = "individual" | "pooled";
 export type Prediction = PredictionKey;
@@ -285,6 +333,8 @@ type BlueprintState = {
   setRoute: (route: Route) => void;
   setLens: (lens: Lens) => void;
   select: (id: string | null) => void;
+  /** Select a wire for the inspector. Clears the selected card. */
+  selectEdge: (id: string | null) => void;
   toggleFocus: () => void;
   onNodesChange: (changes: NodeChange<BoardNode>[]) => void;
   onEdgesChange: (changes: EdgeChange<BoardEdge>[]) => void;
@@ -1002,6 +1052,23 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         saveError: null,
         selectedId: null,
       });
+      clearSelectedEdge();
+      // UX-02: a refresh that drops the selected object owes the same rescue as a
+      // delete, with wording that says the saved graph no longer has it.
+      const removed = state.nodes
+        .filter((node) => !graph.nodes.some((kept) => kept.id === node.id))
+        .map((node) => node.id);
+      const rescue = rescueSelection({
+        prevNodes: state.nodes,
+        prevEdges: state.edges,
+        prevSelectedId: state.selectedId,
+        prevSelectedEdgeId: null,
+        removedIds: removed,
+        nextNodes: graph.nodes,
+        nextEdges: graph.edges,
+        cause: "refresh",
+      });
+      if (rescue.requested && rescue.survivorId) set({ selectedId: rescue.survivorId });
     } catch (error) {
       set({ saveState: "error", saveError: message(error) });
     }
@@ -1196,11 +1263,21 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     get().touch();
   },
 
-  select: (id) => set({ selectedId: id }),
+  select: (id) => {
+    set({ selectedId: id });
+    clearSelectedEdge();
+  },
+  selectEdge: (id) => {
+    if (id !== null && !get().edges.some((edge) => edge.id === id)) return;
+    if (id !== null) set({ selectedId: null });
+    useWorkspace.getState().setSelectedEdge(id);
+  },
   setLens: (lens) => set({ lens }),
   toggleFocus: () => set((state) => ({ focusMode: !state.focusMode })),
 
   onNodesChange: (changes) => {
+    // React Flow has no delete key here (deleteKeyCode is null), so a removal
+    // change has no producer; deletes go through deleteNode, which owns the rescue.
     if (changes.some((change) => ["remove", "add", "replace"].includes(change.type))) {
       get().record();
     }
@@ -1211,6 +1288,19 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   onEdgesChange: (changes) => {
+    // Selection is workspace state, not graph state: a click or Enter on a
+    // focused wire arrives here as a select change. It selects the wire for the
+    // inspector and never touches the saved edges. No remove change has a
+    // producer (deleteKeyCode is null); deleteEdge owns that path.
+    for (const change of changes) {
+      if (change.type === "select") {
+        const current = useWorkspace.getState().selectedEdgeId;
+        if (change.selected) get().selectEdge(change.id);
+        else if (current === change.id) clearSelectedEdge();
+      }
+    }
+    changes = changes.filter((change) => change.type !== "select");
+    if (changes.length === 0) return;
     if (changes.some((change) => ["remove", "add", "replace"].includes(change.type))) {
       get().record();
     }
@@ -1265,6 +1355,14 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       selectedId: null,
       lastEditKey: null,
     });
+    clearSelectedEdge();
+    const undoRescue = rescueSelection({
+      prevNodes: state.nodes, prevEdges: state.edges,
+      prevSelectedId: state.selectedId, prevSelectedEdgeId: null,
+      removedIds: state.nodes.filter((node) => !previous.nodes.some((kept) => kept.id === node.id)).map((node) => node.id),
+      nextNodes: previous.nodes, nextEdges: previous.edges,
+    });
+    if (undoRescue.requested && undoRescue.survivorId) set({ selectedId: undoRescue.survivorId });
     get().touch();
   },
 
@@ -1288,6 +1386,14 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       selectedId: null,
       lastEditKey: null,
     });
+    clearSelectedEdge();
+    const redoRescue = rescueSelection({
+      prevNodes: state.nodes, prevEdges: state.edges,
+      prevSelectedId: state.selectedId, prevSelectedEdgeId: null,
+      removedIds: state.nodes.filter((node) => !next.nodes.some((kept) => kept.id === node.id)).map((node) => node.id),
+      nextNodes: next.nodes, nextEdges: next.edges,
+    });
+    if (redoRescue.requested && redoRescue.survivorId) set({ selectedId: redoRescue.survivorId });
     get().touch();
   },
 
@@ -1310,6 +1416,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       selectedId: null,
       connectError: null,
     });
+    clearSelectedEdge();
     get().touch();
   },
 
@@ -1619,6 +1726,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     get().record(`mechanism:${presetId}`);
     const next = applyPreview(get().nodes, get().edges, preview);
     set({ nodes: next.nodes, edges: next.edges, connectError: null });
+    clearSelectedEdge();
     get().touch();
     return { status: "applied" as const, previewId: preview.previewId, reasons: [] };
   },
@@ -1661,21 +1769,42 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
 
   deleteNode: (id) => {
+    const before = get();
+    const prevEdgeId = useWorkspace.getState().selectedEdgeId;
     get().record();
     set((state) => ({
       nodes: state.nodes.filter((node) => node.id !== id),
       edges: state.edges.filter((edge) => edge.source !== id && edge.target !== id),
       selectedId: state.selectedId === id ? null : state.selectedId,
     }));
+    const now = get();
+    const rescue = rescueSelection({
+      prevNodes: before.nodes, prevEdges: before.edges,
+      prevSelectedId: before.selectedId, prevSelectedEdgeId: prevEdgeId,
+      removedIds: [id], nextNodes: now.nodes, nextEdges: now.edges,
+    });
+    if (rescue.requested && rescue.survivorId) set({ selectedId: rescue.survivorId });
+    if (prevEdgeId && !now.edges.some((edge) => edge.id === prevEdgeId)) clearSelectedEdge();
     get().touch();
   },
 
   deleteEdge: (id) => {
+    const before = get();
     get().record();
     set((state) => ({
       edges: state.edges.filter((edge) => edge.id !== id),
       connectError: null,
     }));
+    if (useWorkspace.getState().selectedEdgeId === id) {
+      const now = get();
+      const rescue = rescueSelection({
+        prevNodes: before.nodes, prevEdges: before.edges,
+        prevSelectedId: before.selectedId, prevSelectedEdgeId: id,
+        removedIds: [id], nextNodes: now.nodes, nextEdges: now.edges,
+      });
+      if (rescue.requested && rescue.survivorId) set({ selectedId: rescue.survivorId });
+      clearSelectedEdge();
+    }
     get().touch();
   },
 
@@ -1751,3 +1880,11 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   },
   answerPredict: (prediction) => set({ prediction }),
 }));
+
+// Opening another project or branch replaces the whole board: a wire id from the
+// old board must not select a wire of the same name on the new one.
+useBlueprint.subscribe((state, previous) => {
+  if (state.blueprintId !== previous.blueprintId || state.branchId !== previous.branchId) {
+    clearSelectedEdge();
+  }
+});

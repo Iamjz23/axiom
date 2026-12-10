@@ -49,7 +49,16 @@ export type StripInput = {
   routed?: RoutedSummary | null;
   saveState: SaveStateLike;
   rev: number;
+  /**
+   * The observation period the case itself records: the demand card's `period`,
+   * not the pack's cadence. The pack's metric only ever says "week" (a pack that
+   * names another cadence is refused at admission), so it cannot tell two cases
+   * apart; the demand card is what the compare panel and the outward envelope
+   * already read as the case's period. Null reads "not recorded", never a guess.
+   */
   period?: string | null;
+  /** True when the economics card charges fixed weekly costs: contribution becomes operating profit. */
+  fixedCosts?: boolean;
 };
 
 function titleCase(text: string): string {
@@ -74,12 +83,18 @@ export function runStatusOf(saveState: SaveStateLike, rev: number): RunStatus {
   }
 }
 
-function headlineOf(metric: Metric | null | undefined): { id: MetricId; headline: string } {
+function headlineOf(
+  metric: Metric | null | undefined,
+  fixedCosts = false,
+): { id: MetricId; headline: string } {
   if (metric?.kind === "throughput") return { id: "throughput", headline: "Cases released / week" };
   if (metric?.kind === "occupied_time") {
     return { id: "occupied_time", headline: `${titleCase(metric.pool)} minutes occupied / week` };
   }
-  return { id: "contribution", headline: "Modeled contribution / week" };
+  return {
+    id: "contribution",
+    headline: fixedCosts ? "Modeled operating profit / week" : "Modeled contribution / week",
+  };
 }
 
 type Value = { text: string; bound: StripModel["bound"]; unit: string | null; reason: string | null };
@@ -114,7 +129,7 @@ function fromRouted(metric: Metric | null | undefined, routed: RoutedSummary, pr
     if (!pool || pool.state === "unknown") {
       return UNKNOWN(`The ${metric.pool} pool's load is not fully known.`, "minutes");
     }
-    return { text: String(pool.usedMinutes), bound: "exact", unit: "minutes", reason: null };
+    return { text: formatMinutes(pool.usedMinutes * 600_000), bound: "exact", unit: "minutes", reason: null };
   }
   const currency = metric?.kind === "contribution" ? metric.currency : (projection?.result?.currency ?? null);
   if (routed.contributionText === "unknown") {
@@ -149,7 +164,7 @@ function fromProjection(metric: Metric | null | undefined, projection: Projectio
 }
 
 export function stripModel(input: StripInput): StripModel {
-  const { id, headline } = headlineOf(input.mainMetric);
+  const { id, headline } = headlineOf(input.mainMetric, input.fixedCosts === true);
   const value = input.routed
     ? fromRouted(input.mainMetric, input.routed, input.projection)
     : fromProjection(input.mainMetric, input.projection);

@@ -44,6 +44,13 @@ function routed(overrides: Partial<RoutedSummary> = {}): RoutedSummary {
 }
 
 describe("headline follows the main metric", () => {
+  it("contribution with fixed weekly costs reads as operating profit", () => {
+    // Same shelf fixture as below: CAD 72 of contribution before fixed costs.
+    const strip = stripModel({ mainMetric: contribution, projection: shelf, fixedCosts: true, ...common });
+    expect(strip.headline).toBe("Modeled operating profit / week");
+    expect(strip.valueText).toBe("CAD 72");
+  });
+
   // Expected before running, from the seed: 6 orders at 4800c, 72 min of labour at 4500c/h
   // (5400c) plus 6 x 2700c of material (16200c) leaves 28800 - 21600 = 7200c = CAD 72.
   it("contribution: the modeled contribution, as money", () => {

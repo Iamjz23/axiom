@@ -9,9 +9,13 @@ import {
 import "@xyflow/react/dist/style.css";
 import { CardNode } from "./Card";
 import { neighborIds } from "../domain/focus";
-import type { BoardEdge } from "../domain/types";
+import type { BoardEdge, BoardNode } from "../domain/types";
 import type { Relation } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
+import { useWorkspace } from "../state/workspace";
+
+/** A wire is a thin target; this is the width of the invisible hit area around it. */
+const EDGE_INTERACTION_WIDTH = 28;
 
 const nodeTypes = { card: CardNode } satisfies NodeTypes;
 
@@ -23,16 +27,30 @@ const EDGE_LOOK: Record<Relation, { stroke: string; dash?: string; label?: strin
   context: { stroke: "#8a6f4d", dash: "1 4" },
 };
 
-function styledEdges(edges: BoardEdge[]): BoardEdge[] {
+function styledEdges(edges: BoardEdge[], nodes: BoardNode[], selectedEdgeId: string | null): BoardEdge[] {
+  const titleOf = (id: string): string => {
+    const node = nodes.find((candidate) => candidate.id === id);
+    return node?.data.title?.trim() ? node.data.title : id;
+  };
   return edges.map((edge) => {
     const look = EDGE_LOOK[edge.relation] ?? EDGE_LOOK.flows_to;
+    const kind =
+      edge.relation === "context" ? edge.contextLabel ?? "annotation" : look.label ?? edge.relation;
     return {
       ...edge,
       type: "smoothstep",
+      selected: edge.id === selectedEdgeId,
+      interactionWidth: EDGE_INTERACTION_WIDTH,
+      // Screen readers get the ends and the relation, not two raw ids.
+      ariaLabel: `${titleOf(edge.source)} to ${titleOf(edge.target)} (${kind})`,
       label: edge.relation === "context" ? edge.contextLabel ?? "context" : look.label,
       labelStyle: { fill: look.stroke, fontSize: 11 },
       labelBgStyle: { fill: "#f7f4ed", fillOpacity: 0.9 },
-      style: { stroke: look.stroke, strokeWidth: 1.6, strokeDasharray: look.dash },
+      style: {
+        stroke: look.stroke,
+        strokeWidth: edge.id === selectedEdgeId ? 3 : 1.6,
+        strokeDasharray: look.dash,
+      },
       markerEnd: {
         type: MarkerType.ArrowClosed,
         color: look.stroke,
@@ -50,10 +68,12 @@ export function Board() {
   const onEdgesChange = useBlueprint((state) => state.onEdgesChange);
   const onConnect = useBlueprint((state) => state.connectFromConnection);
   const select = useBlueprint((state) => state.select);
+  const selectEdge = useBlueprint((state) => state.selectEdge);
+  const selectedEdgeId = useWorkspace((state) => state.selectedEdgeId);
   const selectedId = useBlueprint((state) => state.selectedId);
   const focusMode = useBlueprint((state) => state.focusMode);
 
-  const drawnEdges = useMemo(() => styledEdges(edges), [edges]);
+  const drawnEdges = useMemo(() => styledEdges(edges, nodes, selectedEdgeId), [edges, nodes, selectedEdgeId]);
   const visible = useMemo(
     () => (focusMode ? neighborIds(edges, selectedId) : null),
     [focusMode, edges, selectedId],
@@ -81,6 +101,7 @@ export function Board() {
         onNodesChange={onNodesChange}
         onEdgesChange={onEdgesChange}
         onNodeClick={(_event, node) => select(node.id)}
+        onEdgeClick={(_event, edge) => selectEdge(edge.id)}
         onPaneClick={() => select(null)}
         onConnect={onConnect}
         nodesConnectable

@@ -1,5 +1,7 @@
 import type { RoutedSummary } from "../domain/routedSummary";
 import { pinnedRouteText, type RoutedComparison } from "../domain/routedComparison";
+import type { StripModel } from "../domain/resultStrip";
+import { MetricValue, StripMeta } from "./ResultStrip";
 
 const STATUS_WORD: Record<string, string> = {
   pass: "Fits",
@@ -17,13 +19,16 @@ export function RoutedStatus({
   summary,
   comparison,
   masked,
+  model,
 }: {
   summary: RoutedSummary;
   comparison: RoutedComparison | null;
   masked: boolean;
+  /** The strip model for this case's main metric, period and run status. */
+  model: StripModel;
 }) {
   return (
-    <section className="scorebar" aria-label="Routed weekly result">
+    <section className="scorebar" aria-label="Routed weekly result" data-metric={model.metric}>
       <div className="scorebar__cell">
         <span className="scorebar__label">Requested mix</span>
         <strong id="requested-load">
@@ -31,12 +36,19 @@ export function RoutedStatus({
             ? "•••"
             : summary.standard + " standard + " + summary.exception + " exception"}
         </strong>
-        <span id="requested-state" className={"badge badge--" + summary.requestedStatus}>
-          {masked ? "hidden" : STATUS_WORD[summary.requestedStatus]}
+        {/* The badge class colours the answer, so a masked strip must drop it too. */}
+        <span
+          id="requested-state"
+          className={masked ? "badge" : "badge badge--" + summary.requestedStatus}
+        >
+          {masked ? "•••" : STATUS_WORD[summary.requestedStatus]}
         </span>
       </div>
       <div className="scorebar__cell">
-        <span className="scorebar__label">Released at this mix</span>
+        <span className="scorebar__label" id="strip-headline">
+          {model.headline}
+        </span>
+        <MetricValue model={model} masked={masked} />
         <strong id="feasible-units">
           {masked
             ? "•••"
@@ -54,7 +66,7 @@ export function RoutedStatus({
           {masked ? "hidden" : summary.driver}
         </span>
       </div>
-      {comparison && (
+      {comparison && !masked && (
         <div className="scorebar__cell scorebar__cell--note" id="routed-comparison">
           <span className="scorebar__label">Old route versus routed week</span>
           <span id="comparison-old">
@@ -80,7 +92,7 @@ export function RoutedStatus({
           </span>
         </div>
       )}
-      {comparison && (
+      {comparison && !masked && (
         <div className="route-compare" aria-label="Old and new route at the same scale">
           <div className="route-map" id="route-map-old">
             <span className="route-map__label">Old route</span>
@@ -122,6 +134,7 @@ export function RoutedStatus({
           </ul>
         </div>
       )}
+      <StripMeta model={model} />
       <table className="pool-table" id="pool-table" aria-label="Routed pools">
         <thead>
           <tr>
@@ -134,9 +147,9 @@ export function RoutedStatus({
           {summary.pools.map((pool) => (
             <tr key={pool.id} id={"pool-row-" + pool.id}>
               <td>{pool.id}</td>
-              <td>{STATUS_WORD[pool.state]}</td>
+              <td>{masked ? "•••" : STATUS_WORD[pool.state]}</td>
               <td>
-                {pool.usedMinutes} / {pool.availableMinutes === null ? "unknown" : pool.availableMinutes} min
+                {masked ? "•••" : `${pool.usedMinutes} / ${pool.availableMinutes === null ? "unknown" : pool.availableMinutes} min`}
               </td>
             </tr>
           ))}

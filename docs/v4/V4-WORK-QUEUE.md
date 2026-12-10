@@ -77,10 +77,17 @@ then the evidence model, then the visual redesign, then mechanisms/AI, then rele
 
 | Wave | State |
 |---|---|
-| 1 | committed; in review (see `reviews/waves-1-2-review.md`) |
-| 2 | W2a, W2b, W2c committed; gate passed at 8f78eb7 (120 journeys); in review |
-| 3 | W3a in progress |
-| 4–7 | queued |
+| 1 | committed; Goldfish rounds 1–7 clean (`reviews/waves-1-2-review.md`), nit batch open |
+| 2 | committed; same review rounds clean |
+| 3 | committed (W3a–W3d, schema 26–30); Goldfish round 1 raised 3 P1 + 4 P2 + 2 P3, fixes in flight |
+| 4 | W4a.1–.6 committed; Goldfish/a11y round 1 findings fixed; W4b.1 intent API landed (schema 33); W4b UI and W4c queued |
+| 5–7 | queued |
+
+### Drift items not in the original wave map
+
+- D-06 (a split upgrades a schema-1 board in place, not on a fork) and D-13 (/api/health omits
+  graph, projection/comparison, pack, mapping and scenario-suite versions) were missed by the
+  first queue. They join W7 as **W7d · release identity and schema-upgrade guard**.
 
 ## Follow-ups recorded during Wave 1
 
@@ -102,3 +109,17 @@ envelope code (37f887d); W3a reads its part as reference; W6a is still only in t
 - A failed branch save is silent: the save indicator does not stop a verdict being shown for an unsaved fork (found while diagnosing 34ca865).
 - The print registry is in memory: a restart makes every prepared print `print_unknown` (fail-closed, by design for now).
 - Worker briefs must require `node --test infra/ci/mutants.test.mjs`, not only `--only <id>` (two W2b mutants failed the self-test).
+
+## Follow-ups recorded during W4
+
+- W4c owns the a11y-review items routed out of W4a: outline rows must render unit, incoming and
+  outgoing route, the full description and go-upstream / go-downstream / go-to-source / return
+  actions; the empty/filtered outline must be announced; ≤960 px must fix the visual/tab order;
+  Enter/Space on a card must announce the selection; `aria-current` replaces `aria-pressed`.
+- W4c also owns a forced-colors scan of the older panels (the new `styles/{edge,outline,strip}.css`
+  already carry forced-colors rules).
+- W5b: the seeded `ap-routed` card coordinates were spread so cards no longer overlap; the route
+  schematic in `RoutedStatus` is still a schematic, not two boards side by side.
+- R7 nits still open (unpriced failed call labelled settled, Gemini post-response usage, sweep
+  range above the domain max, dominance cents via Number, `variableCents` zero text, legacy tie
+  order, blank-record backfill tests, unscoped `POST /case-events/{id}/objects`).

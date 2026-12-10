@@ -1,0 +1,15 @@
+/* ---- result strip meta (W4a.3) ------------------------------------------ */
+.scorebar__meta {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.2rem;
+  margin: 0;
+  padding: 0.35rem 1.1rem;
+  font-size: 0.74rem;
+  color: #d8d2c4;
+  border-top: 1px solid #3a3d39;
+}
+.scorebar__meta [data-run="draft"] { color: #f0dca8; }
+.scorebar__meta [data-run="stale"] { color: #f3c6b8; }
+.scorebar__cell #metric-value[data-bound="unknown"] { color: #f0dca8; }

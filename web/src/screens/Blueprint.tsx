@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Board } from "../canvas/Board";
 import { edgeLabel } from "../domain/connections";
 import { heldDocument, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
@@ -34,7 +34,11 @@ import { TemplatePanel } from "../panels/TemplatePanel";
 import { ActionPanel } from "../panels/ActionPanel";
 import { useBlueprint } from "../state/blueprint";
 import { NodeInspector } from "../inspector/NodeInspector";
+import { EdgeInspector } from "../inspector/EdgeInspector";
+import { describeEdge } from "../domain/edgeDetail";
+import { buildOutlineModel } from "../domain/outline";
 import { ScoreBar } from "../panels/ResultStrip";
+import { stripModel } from "../domain/resultStrip";
 import { useDerived } from "../state/derived";
 import { useWorkspace } from "../state/workspace";
 import { PanelHost } from "../shell/PanelHost";
@@ -70,6 +74,9 @@ export function BlueprintScreen() {
   const selectedId = useBlueprint((state) => state.selectedId);
   const predictOpen = useBlueprint((state) => state.predictOpen);
   const prediction = useBlueprint((state) => state.prediction);
+  // Declared here, not beside the strip, so the live-region effect below can
+  // withhold the number it would otherwise announce while Predict is masked.
+  const masked = predictOpen && prediction === null;
   const predictCase = useBlueprint((state) => state.predictCase);
   const connectError = useBlueprint((state) => state.connectError);
   const hydrated = useBlueprint((state) => state.hydrated);
@@ -205,12 +212,23 @@ export function BlueprintScreen() {
   // One active panel (state/workspace.ts); opening a second replaces the first.
   const openPanel = useWorkspace((state) => state.openPanel);
   const closePanel = useWorkspace((state) => state.closePanel);
+  const selectedEdgeId = useWorkspace((state) => state.selectedEdgeId);
+  const focusRequest = useWorkspace((state) => state.focusRequest);
+  const pendingAnnouncement = useWorkspace((state) => state.pendingAnnouncement);
   const exportOpen = useWorkspace((state) => state.panel?.type === "export");
   const [announcement, setAnnouncement] = useState("");
+  const [outlineQuery, setOutlineQuery] = useState("");
+  const [outlineActiveId, setOutlineActiveId] = useState<string | null>(null);
   const [announcePending, setAnnouncePending] = useState(false);
   // Announcing inside the commit handler would read the volume from the render
   // that is still on screen, so the message is produced after the state settles.
   const announceResult = () => setAnnouncePending(true);
+  // The same sentence twice is a React no-op, and a screen reader then hears
+  // nothing the second time (delete, undo, redo repeats). Clear first.
+  const announce = (text: string) => {
+    setAnnouncement("");
+    window.setTimeout(() => setAnnouncement(text), 30);
+  };
 
   useEffect(() => {
     void hydrate();
@@ -341,12 +359,43 @@ export function BlueprintScreen() {
   useEffect(() => {
     if (!announcePending) return;
     setAnnouncePending(false);
-    setAnnouncement(
+    if (masked) {
+      announce("Predict before revealing the result.");
+      return;
+    }
+    announce(
       `${requestedUnits} requested, ${projection.result?.feasible?.units ?? "unknown"} feasible, ${
         projection.result ? statusLabel(projection.result.requested.status) : "not computed"
       }.`,
     );
-  }, [announcePending, requestedUnits, projection]);
+  }, [announcePending, requestedUnits, projection, masked]);
+
+  // W4a.6: a removed selection moves focus to its nearest survivor card and
+  // announces why. Declared after the result announcement so the survivor
+  // message wins when both land in the same commit.
+  useEffect(() => {
+    const workspace = useWorkspace.getState();
+    if (pendingAnnouncement) {
+      announce(pendingAnnouncement);
+      workspace.setPendingAnnouncement(null);
+    }
+    if (focusRequest) {
+      // Scoped to the React Flow node wrapper: an edge group carries a data-id
+      // too, and CSS.escape is the only safe way to put an id in a selector.
+      const wrapper = document.querySelector(
+        `.react-flow__node[data-id="${CSS.escape(focusRequest.nodeId)}"]`,
+      );
+      // Card.tsx renders an <article>; [role="article"] does not match an
+      // implicit role, so querying the attribute would silently focus the
+      // wrapper instead of the named card.
+      const target = (wrapper?.querySelector("article") ?? wrapper) as HTMLElement | null;
+      if (target) {
+        target.setAttribute("tabindex", "-1");
+        target.focus();
+      }
+      workspace.clearFocusRequest(focusRequest.seq);
+    }
+  }, [focusRequest, pendingAnnouncement]);
   const demand = nodes.find((node) => node.data.family === "demand");
   const unitLabel = unitNoun(demand?.data.unitLabel);
   const unitPlural = pluralUnit(demand?.data.unitLabel);
@@ -376,7 +425,23 @@ export function BlueprintScreen() {
   ];
   const pilotOffer = economicsNode?.data.pilotOffer ?? null;
   const selected = nodes.find((node) => node.id === selectedId) ?? null;
-  const masked = predictOpen && prediction === null;
+  const selectedEdge = useMemo(
+    () => (selected ? null : describeEdge(selectedEdgeId, nodes, edges)),
+    [selected, selectedEdgeId, nodes, edges],
+  );
+  const outlineModel = useMemo(() => buildOutlineModel(nodes, edges, projection), [nodes, edges, projection]);
+  const outlineRows = useMemo(() => {
+    const query = outlineQuery.trim().toLowerCase();
+    const rows = outlineModel.rows;
+    return query
+      ? rows.filter((row) => `${row.label} ${row.family} ${row.id}`.toLowerCase().includes(query))
+      : rows;
+  }, [outlineModel, outlineQuery]);
+  const outlineFocusId =
+    outlineRows.find((row) => row.id === outlineActiveId)?.id ??
+    outlineRows.find((row) => row.id === selectedId)?.id ??
+    outlineRows[0]?.id ??
+    null;
   // The drawer's preview is composed by the same function the download and the
   // print use, from the returned envelope and nothing else. It is held (no title,
   // no claim, no number) until an envelope for THIS revision has arrived, when the
@@ -1125,17 +1190,98 @@ export function BlueprintScreen() {
             </section>
 
             <section>
-              <h2>Wires</h2>
+              <h2>Outline</h2>
+              <label className="mini-field" htmlFor="outline-search">
+                <span>Search steps</span>
+                <input
+                  id="outline-search"
+                  type="search"
+                  value={outlineQuery}
+                  onChange={(event) => setOutlineQuery(event.target.value)}
+                  placeholder="Filter by title or type"
+                />
+              </label>
+              {outlineRows.length > 0 ? (
+                <ol
+                  id="graph-outline"
+                  className="outline-list"
+                  aria-label="Graph outline"
+                  onKeyDown={(event) => {
+                    if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+                    event.preventDefault();
+                    const current = document.activeElement?.getAttribute("data-outline-id");
+                    const index = outlineRows.findIndex((row) => row.id === current);
+                    const nextRow = outlineRows[index + (event.key === "ArrowDown" ? 1 : -1)];
+                    if (nextRow) document.getElementById(`outline-${nextRow.id}`)?.focus();
+                  }}
+                >
+                  {outlineRows.map((row) => (
+                    <li key={row.id}>
+                      <button
+                        id={`outline-${row.id}`}
+                        data-outline-id={row.id}
+                        type="button"
+                        className="outline__row"
+                        tabIndex={row.id === outlineFocusId ? 0 : -1}
+                        aria-current={row.id === selectedId ? true : undefined}
+                        onClick={() => useBlueprint.getState().select(row.id)}
+                        onFocus={() => setOutlineActiveId(row.id)}
+                      >
+                        <span>
+                          {row.index + 1}. {row.label}
+                        </span>
+                        {row.issue ? <span className="small muted">{row.issue.text}</span> : null}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+              ) : (
+                <p id="outline-empty" className="small muted">No steps match.</p>
+              )}
+              {outlineModel.general.length > 0 && (
+                <p className="small muted" id="outline-general">
+                  {outlineModel.general.map((item) => item.message).join(" ")}
+                </p>
+              )}
+            </section>
+
+            <section>
+              <h2 id="wires-heading" tabIndex={-1}>Wires</h2>
               <ul className="wire-list">
                 {edges.map((edge) => (
-                  <li key={edge.id}>
+                  <li key={edge.id} data-selected={edge.id === selectedEdgeId ? "true" : undefined}>
                     <span>{edgeLabel(edge, nodes)}</span>
+                    <button
+                      id={`select-${edge.id}`}
+                      type="button"
+                      className="quiet small"
+                      aria-label={`Inspect wire: ${edgeLabel(edge, nodes)}`}
+                      aria-current={edge.id === selectedEdgeId ? true : undefined}
+                      aria-controls="edge-inspector"
+                      onClick={() => useBlueprint.getState().selectEdge(edge.id)}
+                    >
+                      Inspect
+                    </button>
                     <button
                       id={`delete-${edge.id}`}
                       type="button"
                       className="quiet small"
                       aria-label={`Remove wire: ${edgeLabel(edge, nodes)}`}
-                      onClick={() => useBlueprint.getState().deleteEdge(edge.id)}
+                      onClick={() => {
+                        const wasSelected = useWorkspace.getState().selectedEdgeId === edge.id;
+                        const index = edges.findIndex((candidate) => candidate.id === edge.id);
+                        const next = edges[index + 1]?.id ?? edges[index - 1]?.id ?? null;
+                        useBlueprint.getState().deleteEdge(edge.id);
+                        // A selected wire has one owner: deleteEdge runs the rescue,
+                        // focuses the survivor and announces it. The list handler
+                        // only owns focus and text for an unselected wire.
+                        if (wasSelected) return;
+                        announce("Wire removed.");
+                        window.setTimeout(() => {
+                          const target = next ? document.getElementById(`select-${next}`) : null;
+                          (target ?? document.getElementById("wires-heading"))?.focus();
+                        }, 0);
+                      }}
                     >
                       Remove
                     </button>
@@ -1309,7 +1455,7 @@ export function BlueprintScreen() {
             <Board key={blueprintId ?? "no-blueprint"} />
           </section>
 
-          <aside className="inspector" aria-label="Inspector">
+          <aside className="inspector" id="inspector" aria-label="Inspector" tabIndex={-1}>
             <h2>Inspector</h2>
             {selected ? (
               <NodeInspector
@@ -1326,9 +1472,16 @@ export function BlueprintScreen() {
                   openPanel("sources");
                 }}
               />
+            ) : selectedEdge ? (
+              <EdgeInspector
+                detail={selectedEdge}
+                onRemove={() => useBlueprint.getState().deleteEdge(selectedEdge.id)}
+                onSelectEnd={(nodeId) => useBlueprint.getState().select(nodeId)}
+                onDeselect={() => useBlueprint.getState().selectEdge(null)}
+              />
             ) : (
               <div className="inspector__empty">
-                <p>Select a card to read and edit its inputs, owner and evidence.</p>
+                <p>Select a card to read and edit its inputs, owner and evidence, or a wire to read its contract.</p>
                 <p className="hint">
                   Only the connected serial route enters the arithmetic. Dashed wires carry
                   evidence or a pool, never volume.
@@ -1343,6 +1496,15 @@ export function BlueprintScreen() {
             summary={routedSummary}
             comparison={routedRun?.comparison ?? null}
             masked={masked}
+            model={stripModel({
+              mainMetric: packRef?.mainMetric ?? null,
+              projection,
+              routed: routedSummary,
+              saveState,
+              rev,
+              fixedCosts: (economicsNode?.data.fixedWeeklyCents ?? 0) > 0,
+              period: demand?.data.period ?? null,
+            })}
           />
         ) : (
           <ScoreBar
@@ -1355,6 +1517,10 @@ export function BlueprintScreen() {
             buyerMaxDays={demand?.data.buyerMaxDays ?? null}
             hasFixedCosts={(economicsNode?.data.fixedWeeklyCents ?? 0) > 0}
             driver={decisionDriver(nodes, projection)}
+            mainMetric={packRef?.mainMetric ?? null}
+            period={demand?.data.period ?? null}
+            saveState={saveState}
+            rev={rev}
           />
         )}
         <p id="result-announcement" role="status" aria-live="polite" className="sr-only">

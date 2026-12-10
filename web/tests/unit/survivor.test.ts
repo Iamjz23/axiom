@@ -133,3 +133,15 @@ describe("survivorMessage", () => {
     ).toBe("The wire from Print labels to Shop contribution was removed; focus moved to Print labels");
   });
 });
+describe("survivorMessage refresh wording", () => {
+  it("says the saved graph no longer has the object", () => {
+    const message = survivorMessage({
+      prev: { ...chain, selectedId: "c" },
+      removedIds: ["c"],
+      survivorId: "b",
+      next: without(["c"]),
+      cause: "refresh",
+    });
+    expect(message).toBe("c is no longer in the saved graph; focus moved to b");
+  });
+});

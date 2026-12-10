@@ -1,6 +1,42 @@
 import { formatMinutes, formatMoney, statusLabel } from "../domain/format";
+import type { Metric } from "../domain/packs/manifest";
 import { type Projection } from "../domain/project";
+import { stripModel, type SaveStateLike, type StripModel } from "../domain/resultStrip";
 import type { Route } from "../state/blueprint";
+
+/**
+ * The period and the run status, under the numbers (UX-02 / W4a.3). The period
+ * is the demand card's own observation period; a case that names none reads
+ * "not recorded". The run status carries the saved revision, so a number on
+ * screen can be tied to the revision it came from, or is marked a draft.
+ */
+export function StripMeta({ model }: { model: StripModel }) {
+  return (
+    <p className="scorebar__meta" id="strip-meta">
+      <span id="strip-period" data-recorded={model.period ? "true" : "false"}>
+        Period: {model.period ?? "not recorded"}
+      </span>
+      <span id="strip-run-status" data-run={model.runStatus.kind} data-rev={model.runStatus.rev ?? ""}>
+        {model.runStatus.text}
+      </span>
+    </p>
+  );
+}
+
+/**
+ * Occupied minutes has no other line of its own: `#feasible-units` counts
+ * served cases, not minutes. Throughput already reads "N released/served" on
+ * that same line and contribution reads `#contribution`, so repeating them here
+ * would print the same number twice under two different nouns.
+ */
+export function MetricValue({ model, masked }: { model: StripModel; masked: boolean }) {
+  if (model.metric !== "occupied_time") return null;
+  return (
+    <strong id="metric-value" data-bound={model.bound}>
+      {masked ? "•••" : model.valueWithUnit}
+    </strong>
+  );
+}
 
 export function ScoreBar({
   projection,
@@ -12,6 +48,10 @@ export function ScoreBar({
   buyerMaxDays,
   hasFixedCosts,
   driver,
+  mainMetric = null,
+  period = null,
+  saveState = "idle",
+  rev = 0,
 }: {
   projection: Projection;
   route: Route;
@@ -22,12 +62,31 @@ export function ScoreBar({
   buyerMaxDays: number | null;
   hasFixedCosts: boolean;
   driver: string;
+  /** The pack's main metric; null for a hand-built board, which leads with contribution. */
+  mainMetric?: Metric | null;
+  /** The demand card's observation period. */
+  period?: string | null;
+  saveState?: SaveStateLike;
+  rev?: number;
 }) {
   const result = projection.result;
+  const model = stripModel({
+    mainMetric,
+    projection,
+    saveState,
+    rev,
+    period,
+    fixedCosts: hasFixedCosts,
+  });
   if (!result) {
     const needsWire = projection.diagnostics.some((diagnostic) => diagnostic.code === "topology");
     return (
-      <section className="scorebar scorebar--error" id="score-error" aria-label="Weekly result">
+      <section
+        className="scorebar scorebar--error"
+        id="score-error"
+        aria-label="Weekly result"
+        data-metric={model.metric}
+      >
         <strong>No result yet.</strong>{" "}
         {projection.diagnostics.map((diagnostic) => diagnostic.message).join(" ")}
         {needsWire && (
@@ -36,6 +95,7 @@ export function ScoreBar({
             Connect volume in: the route needs one unbroken demand → process → economics wire.
           </span>
         )}
+        <StripMeta model={model} />
       </section>
     );
   }
@@ -96,24 +156,25 @@ export function ScoreBar({
         : `The requested load fits in ${availableMinutes} minutes.`;
 
   return (
-    <section className="scorebar" aria-label="Weekly result">
+    <section className="scorebar" aria-label="Weekly result" data-metric={model.metric}>
       <div className="scorebar__cell">
         <span className="scorebar__label">Requested</span>
         <strong id="requested-load">
           {masked ? "•••" : `${requestedUnits} ${unitLabel} · ${usedMinutes} of ${availableMinutes} min`}
         </strong>
-        <span id="requested-state" className={`badge badge--${result.requested.status}`}>
-          {masked ? "hidden" : statusLabel(result.requested.status)}
+        {/* The badge class colours the answer, so a masked strip must drop it too. */}
+        <span
+          id="requested-state"
+          className={masked ? "badge" : `badge badge--${result.requested.status}`}
+        >
+          {masked ? "•••" : statusLabel(result.requested.status)}
         </span>
       </div>
       <div className="scorebar__cell">
-        <span className="scorebar__label">
-          {hasFixedCosts
-            ? "Modeled operating profit / week"
-            : unitLabel === "orders"
-              ? "Modeled shop contribution / week"
-              : "Modeled contribution / week"}
+        <span className="scorebar__label" id="strip-headline">
+          {model.headline}
         </span>
+        <MetricValue model={model} masked={masked} />
         <strong id="feasible-units">
           {masked ? "•••" : feasible ? `${feasible.units} served` : "unknown"}
         </strong>
@@ -157,10 +218,11 @@ export function ScoreBar({
           ))}
         </tbody>
       </table>
+      <StripMeta model={model} />
       <p id="pool-contributors" className="small muted">
         Contributors: {masked ? "hidden" : contributors || "no requested load"}
       </p>
-      {projection.diagnostics.length > 0 && (
+      {!masked && projection.diagnostics.length > 0 && (
         <ul className="scorebar__diagnostics">
           {projection.diagnostics.map((diagnostic) => (
             <li key={`${diagnostic.code}-${diagnostic.message}`}>{diagnostic.message}</li>

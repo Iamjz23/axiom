@@ -119,7 +119,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
     <article
       className={`card card--${family}${selected ? " is-selected" : ""}`}
       aria-label={`${FAMILY_LABEL[family]}: ${data.title}`}
-      aria-pressed={selected}
+      aria-current={selected ? true : undefined}
       data-family={family}
       tabIndex={0}
       onKeyDown={(event) => {

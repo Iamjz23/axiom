@@ -54,7 +54,7 @@ const flow = (
 const graph: GraphPayload = {
   schema_version: 2,
   nodes: [
-    node("apr-demand", "demand", 40, 40, {
+    node("apr-demand", "demand", 64, 64, {
       title: "Invoice exceptions — one week",
       subtitle: "ten eligible exceptions",
       requestedUnits: 10,
@@ -65,7 +65,7 @@ const graph: GraphPayload = {
       tag: "Unstructured Intake",
       detail: "Exceptions wait for a receipt match and a release decision.",
     }),
-    node("apr-intake", "process", 260, 40, {
+    node("apr-intake", "process", 416, 64, {
       title: "Open the exception",
       actor: "AP clerk",
       tag: "Rule Check",
@@ -78,7 +78,7 @@ const graph: GraphPayload = {
       reworkBps: 0,
       gates: [{ id: "authorized_release", state: "unknown" }],
     }),
-    node("apr-split", "decision", 480, 40, {
+    node("apr-split", "decision", 768, 64, {
       title: "Route by receipt match",
       attribute: "receipt_match",
       standardWhen: "verified",
@@ -89,7 +89,7 @@ const graph: GraphPayload = {
       exceptionCases: 2,
       baselineSeconds: 180,
     }),
-    node("apr-standard", "process", 720, 0, {
+    node("apr-standard", "process", 1152, 0, {
       title: "Check the receipt",
       actor: "AP reviewer",
       tag: "Rule Check",
@@ -102,7 +102,7 @@ const graph: GraphPayload = {
       reworkBps: 0,
       gates: [{ id: "authorized_release", state: "unknown" }],
     }),
-    node("apr-exception", "process", 720, 200, {
+    node("apr-exception", "process", 1152, 320, {
       title: "Resolve the exception",
       actor: "AP reviewer",
       tag: "Judgment",
@@ -115,20 +115,20 @@ const graph: GraphPayload = {
       reworkBps: 0,
       gates: [{ id: "authorized_release", state: "unknown" }],
     }),
-    node("apr-clerk", "constraint", 480, 420, {
+    node("apr-clerk", "constraint", 768, 672, {
       title: "Clerk minutes",
       resourceId: "clerk",
       resourceLabel: "clerk minutes this week",
       availableSeconds: 1200,
     }),
-    node("apr-reviewer", "constraint", 720, 420, {
+    node("apr-reviewer", "constraint", 1400, 672, {
       title: "Reviewer minutes",
       resourceId: "reviewer",
       resourceLabel: "reviewer minutes this week",
       availableSeconds: 1140,
       detail: "Nineteen reviewer minutes; the routed week asks for twenty.",
     }),
-    node("apr-evidence", "evidence", 480, 560, {
+    node("apr-evidence", "evidence", 768, 896, {
       title: "Release policy",
       quote:
         "A release needs a matched receipt and a reviewer with release authority; a duplicate flag stays a hold until it is resolved.",
@@ -140,7 +140,7 @@ const graph: GraphPayload = {
       eligibility: "duplicate-flag exceptions",
       direction: "requires matched receipt and authority",
     }),
-    node("apr-score", "economics", 980, 40, {
+    node("apr-score", "economics", 1568, 64, {
       title: "Exceptions released",
       subtitle: "no selling price is known",
       currency: "CAD",
