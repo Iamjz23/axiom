@@ -10,8 +10,8 @@ detail is in `reviews/drift-2026-12-10-{a,b,c}.md`.
 - **Fixed.** The mutation receipt now belongs to the final tree (the sweep was
   rerun after the last code change), and the gate transcript is committed beside
   it.
-- **Fixed.** Release-dossier counts now match the receipt (719 Python + 21
-  subtests, 805 web unit, 196 journeys, 499 inputs, schema 35, p95 17.8/17.1 ms).
+- **Fixed.** Release-dossier counts now match the receipt (720 Python + 21
+  subtests, 805 web unit, 196 journeys, 499 inputs, schema 35, p95 18.0/16.6 ms).
 - **Fixed.** The blind two-reviewer instrument is reachable: `scripts/label_sheet.py`
   writes the empty sheet and refuses to score a partially filled one.
 - **Fixed.** The restore drill is now the six-step rehearsal: populated v1 and

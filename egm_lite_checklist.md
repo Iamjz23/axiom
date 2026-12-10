@@ -202,6 +202,6 @@ was recovered and each finding re-tested from the ordinary entry point.
 - [x] Skills registry panel (`#skills-panel`, eight contracts, no model call) and
       D-72 friction record surface (schema 35, permission gate, ranked purchases,
       three alternatives, e2e).
-- [x] Gate `CI OK` at `0d934f9` (dirty=false, 499 inputs, digest `5d00756d…`):
-      36 engine · 719 Python + 21 subtests · 805 web unit · 196 journeys; schema 35.
+- [x] Gate `CI OK` at `f5046a5` (dirty=false, 499 inputs, digest `d105cb14…`):
+      36 engine · 720 Python + 21 subtests · 805 web unit · 196 journeys; schema 35.
       Mutation sweep 236/236 on this tree; receipt committed.

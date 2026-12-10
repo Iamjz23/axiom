@@ -38,11 +38,11 @@ fallback and refuses to call register rows an eligible denominator.
 
 ## Final receipts
 
-- Gate: `docs/v4/gate-receipt.json` — **CI OK** at `0d934f9`, `dirty=false`,
-  499 inputs, digest `5d00756d…`; 36 engine, 719 Python + 21 subtests, 805 web
-  unit, 196 journeys; schema 35; p95 17.8 / 17.1 ms.
+- Gate: `docs/v4/gate-receipt.json` — **CI OK** at `f5046a5`, `dirty=false`,
+  499 inputs, digest `d105cb14…`; 36 engine, 720 Python + 21 subtests, 805 web
+  unit, 196 journeys; schema 35; p95 18.0 / 16.6 ms.
 - Mutation: `docs/v4/mutation-receipt.json` — **236/236** real cases caught,
   three no-op controls not caught, four shards merged with exact coverage, same
-  commit `0d934f9`.
+  commit `f5046a5`.
 - The independent loop verifier's verdict is in
   `docs/v4/reviews/loop-verifier-final.md`.

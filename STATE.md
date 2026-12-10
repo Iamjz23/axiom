@@ -6,8 +6,8 @@
 
 ## Final receipt
 
-- Gate: `docs/v4/gate-receipt.json` is **CI OK** at commit `0d934f9`, `dirty=false`, 499
-  inputs, digest `5d00756d…`: 36 engine, 719 Python + 21 subtests, 805 web unit,
+- Gate: `docs/v4/gate-receipt.json` is **CI OK** at commit `f5046a5`, `dirty=false`, 499
+  inputs, digest `d105cb14…`: 36 engine, 720 Python + 21 subtests, 805 web unit,
   196 browser journeys; bundle 1,210.33 kB (353.86 gzip); schema 35; release 4.0.0.
 - Mutation: `docs/v4/mutation-receipt.json` — **236/236** real cases caught, three no-op
   controls not caught, merged from four shards with exact case coverage. Credit requires the
