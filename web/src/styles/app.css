@@ -1123,3 +1123,31 @@
   font: inherit;
   font-size: 12px;
 }
+
+/* ---- field records (W3d) ------------------------------------------------ */
+.mini-field textarea {
+  font: inherit;
+  font-size: 0.82rem;
+  padding: 0.3rem 0.4rem;
+  background: #fffdf8;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  width: 100%;
+  resize: vertical;
+}
+.checkbox-row {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  margin-bottom: 0.4rem;
+}
+.field-record-set {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  padding: 0.5rem 0.6rem;
+  margin: 0 0 0.7rem;
+}
+.field-record-set legend { font-size: 0.78rem; font-weight: 600; padding: 0 0.3rem; }
+.field-tabs { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.6rem; }
+.field-tabs button[aria-pressed="true"] { font-weight: 700; border-color: var(--graphite-strong); }

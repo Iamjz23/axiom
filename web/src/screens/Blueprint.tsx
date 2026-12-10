@@ -52,6 +52,7 @@ import { FieldTrialPanel } from "../panels/FieldTrialPanel";
 import { FieldProtocolPanel } from "../panels/FieldProtocolPanel";
 import { OutcomeSearchPanel } from "../panels/OutcomeSearchPanel";
 import { ReviewDrawer } from "../panels/ReviewDrawer";
+import { FieldRecordsPanel } from "../panels/FieldRecordsPanel";
 import { ImportReview } from "../panels/ImportReview";
 import { ScenarioLibrary } from "../panels/ScenarioLibrary";
 import { api, type Assessment } from "../api/client";
@@ -246,6 +247,7 @@ export function BlueprintScreen() {
   const [protocolOpen, setProtocolOpen] = useState(false);
   const [outcomesOpen, setOutcomesOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
+  const [fieldRecordsOpen, setFieldRecordsOpen] = useState(false);
   // R1-3: the export drawer's preview is rendered from the same authorization
   // envelope the download and the print are composed from, never from the
   // client's own copy of the sharing state (which cannot see the dependency graph).
@@ -284,6 +286,7 @@ export function BlueprintScreen() {
     { key: "protocol", isOpen: protocolOpen, close: () => setProtocolOpen(false) },
     { key: "outcomes", isOpen: outcomesOpen, close: () => setOutcomesOpen(false) },
     { key: "review", isOpen: reviewOpen, close: () => setReviewOpen(false) },
+    { key: "field-records", isOpen: fieldRecordsOpen, close: () => setFieldRecordsOpen(false) },
   ];
   const activePanel = panels.find((panel) => panel.isOpen) ?? null;
   const openPanel = activePanel?.key ?? null;
@@ -863,6 +866,14 @@ export function BlueprintScreen() {
             </button>
             <button id="open-review" type="button" className="button button--quiet" onClick={() => setReviewOpen(true)}>
               Review
+            </button>
+            <button
+              id="open-field-records"
+              type="button"
+              className="button button--quiet"
+              onClick={() => setFieldRecordsOpen(true)}
+            >
+              Field records
             </button>
             <button id="open-import" type="button" className="button button--quiet" onClick={() => setImportOpen(true)}>
               Import
@@ -1590,6 +1601,7 @@ export function BlueprintScreen() {
       {protocolOpen && <FieldProtocolPanel onClose={() => setProtocolOpen(false)} />}
       {outcomesOpen && <OutcomeSearchPanel onClose={() => setOutcomesOpen(false)} />}
       {reviewOpen && <ReviewDrawer onClose={() => setReviewOpen(false)} />}
+      {fieldRecordsOpen && <FieldRecordsPanel onClose={() => setFieldRecordsOpen(false)} />}
 
       {printArtifact ? (
         <PrintSheet artifact={printArtifact} />

@@ -1,6 +1,15 @@
 import type { GraphPayload } from "../domain/snapshot";
 import type { OutcomeSearchResult } from "../domain/outcomeSearch";
 import type { DrawerRival, DrawerWithdrawal, ReviewDrawerView } from "../domain/reviewDrawer";
+import type {
+  FieldCohort,
+  FieldDenominators,
+  FieldEnrolment,
+  FieldInterview,
+  FieldOverview,
+  InterviewAccount,
+  UsabilitySession,
+} from "../domain/fieldRecords";
 
 export type BlueprintSummary = { id: string; title: string; mode: string };
 export type SourceSummary = {
@@ -930,6 +939,65 @@ export const api = {
     request<{ id: string; decision: string }>(`/api/blueprints/${blueprintId}/reviews`, {
       method: "POST",
       body: JSON.stringify(input),
+    }),
+
+  /** W3d: the field records of one notebook (cohorts, enrolments, sessions, denominators). */
+  fieldOverview: (blueprintId: string) => request<FieldOverview>(`/api/blueprints/${blueprintId}/field`),
+
+  fieldDenominators: (blueprintId: string, asOf?: string) =>
+    request<FieldDenominators>(
+      `/api/blueprints/${blueprintId}/field/denominators${asOf ? `?as_of=${encodeURIComponent(asOf)}` : ""}`,
+    ),
+
+  createFieldCohort: (blueprintId: string, body: Record<string, unknown>) =>
+    request<FieldCohort>(`/api/blueprints/${blueprintId}/field/cohorts`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  createFieldEnrolment: (blueprintId: string, body: Record<string, unknown>) =>
+    request<FieldEnrolment>(`/api/blueprints/${blueprintId}/field/enrolments`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  recordEnrolmentEvent: (
+    enrolmentId: string,
+    body: { kind: string; note: string; recorded_by: string },
+  ) =>
+    request<FieldEnrolment>(`/api/field/enrolments/${enrolmentId}/events`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  recordInterview: (blueprintId: string, body: Record<string, unknown>) =>
+    request<FieldInterview>(`/api/blueprints/${blueprintId}/field/interviews`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  recordInterviewAccount: (interviewId: string, body: Record<string, unknown>) =>
+    request<InterviewAccount>(`/api/field/interviews/${interviewId}/accounts`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  recordAccountDisagreement: (blueprintId: string, body: Record<string, unknown>) =>
+    request<{ id: string }>(`/api/blueprints/${blueprintId}/field/account-disagreements`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  recordUsabilitySession: (blueprintId: string, body: Record<string, unknown>) =>
+    request<UsabilitySession>(`/api/blueprints/${blueprintId}/field/usability`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  recordUsabilityReview: (sessionId: string, body: Record<string, unknown>) =>
+    request<UsabilitySession>(`/api/field/usability/${sessionId}/reviews`, {
+      method: "POST",
+      body: JSON.stringify(body),
     }),
 
   updateTrial: (

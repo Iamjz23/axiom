@@ -1,0 +1,111 @@
+import { cohortLines, rateLine, type FieldOverview } from "../domain/fieldRecords";
+
+/**
+ * The UX-12 counts. Everyone enrolled stays in the denominator: the person who
+ * refused, the person who did not come, and the person overdue for a return whose
+ * record is still empty. Counts come first and any rate sits beside them. A
+ * rehearsal participant is listed apart and counted nowhere.
+ */
+export function FieldDenominators({ overview }: { overview: FieldOverview }) {
+  const report = overview.denominators;
+  return (
+    <div id="field-denominators">
+      <p className="small muted" id="field-denominators-asof">
+        Counted as of {report.as_of}. Cohorts are reported separately; their rates are never pooled.
+      </p>
+      {report.cohorts.map((cohort) => (
+        <section key={cohort.cohort.id} data-cohort-report={cohort.cohort.id} className="field-record-set">
+          <h4>
+            {cohort.cohort.name} <span className="small muted">({cohort.cohort.kind.replace("_", " ")})</span>
+          </h4>
+          <ul className="log-list">
+            {cohortLines(cohort).map((line) => (
+              <li key={line.key} data-line={line.key}>
+                {line.text}
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+      {!report.cohorts.length && <p className="hint">No cohort yet, so there is nothing to count.</p>}
+
+      <section id="field-pilots" className="field-record-set">
+        <h4>Pilots</h4>
+        <p className="small">
+          {report.pilots.offered} offered; {report.pilots.started} started ({rateLine(report.pilots.started_over_offered)}),{" "}
+          {report.pilots.declined} declined, {report.pilots.no_response} no response, {report.pilots.offered_open} open.
+          {report.pilots.synthetic_excluded
+            ? ` ${report.pilots.synthetic_excluded} synthetic pilot(s) listed apart, counted nowhere.`
+            : ""}
+        </p>
+      </section>
+
+      <section id="field-cash" className="field-record-set">
+        <h4>Cash by currency and period</h4>
+        {report.cash.length ? (
+          <ul className="log-list">
+            {report.cash.map((row) => (
+              <li key={`${row.currency}-${row.period}`} data-cash-currency={row.currency} data-cash-period={row.period}>
+                {row.currency} {row.period}: invoiced {row.invoiced_minor}, collected {row.collected_minor}, refunded{" "}
+                {row.refunded_minor}, net {row.net_collected_minor} (minor units; an invoice is not cash)
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="small muted">No invoice, receipt or refund is recorded yet.</p>
+        )}
+      </section>
+
+      <section id="field-trials" className="field-record-set">
+        <h4>Live trials</h4>
+        <p className="small">
+          {report.trials.eligible_live_trials} eligible; independently reviewed: {report.trials.independently_reviewed_positive}{" "}
+          positive, {report.trials.independently_reviewed_negative} negative,{" "}
+          {report.trials.independently_reviewed_inconclusive} inconclusive, {report.trials.independently_reviewed_verdict_pending}{" "}
+          awaiting the operator&apos;s verdict ({rateLine(report.trials.reviewed_over_eligible)} reviewed of eligible).
+        </p>
+      </section>
+
+      <section id="field-records-list" className="field-record-set">
+        <h4>Recorded sessions</h4>
+        <ul className="log-list">
+          {overview.first_day.map((entry) => (
+            <li key={entry.id} data-first-day={entry.id} data-current={entry.current ? "yes" : "no"}>
+              First day, {entry.case_key}: {entry.result}. Return due {entry.return_due_on}. Pretest {entry.pretest_status}.
+            </li>
+          ))}
+          {overview.transfers.map((entry) => (
+            <li key={entry.id} data-transfer={entry.id} data-result={entry.result} data-current={entry.current ? "yes" : "no"}>
+              Return on {entry.transfer_case_key}: {entry.result}
+              {entry.counts_as_transfer ? "" : " (supplies no independent transfer result)"}.
+            </li>
+          ))}
+          {overview.use_decisions.map((entry) => (
+            <li key={entry.id} data-use-decision={entry.id} data-closes={entry.closes_ticket ? "yes" : "no"}>
+              Field-use decision {entry.decided_on}: {entry.decision.replace("_", " ")}. {entry.closes_ticket_because}.
+            </li>
+          ))}
+          {overview.destination_proofs.map((entry) => (
+            <li key={entry.id} data-proof={entry.id} data-outcome={entry.outcome}>
+              {entry.destination.replace("_", " ")}: {entry.outcome.replace("_", " ")}
+              {entry.support_kind ? ` (${entry.support_kind.replace("_", " ")})` : ""}
+              {entry.amount_minor ? ` ${entry.currency} ${entry.amount_minor} minor units` : ""}
+            </li>
+          ))}
+        </ul>
+        <p className="small muted">
+          First-day and return sessions, field-use decisions and destination proofs are recorded through the API (the field
+          protocol and trial panels hold the room work); this list is what the notebook holds.
+        </p>
+      </section>
+
+      <ul id="field-claim-limits" className="log-list">
+        {report.claim_limits.map((limit) => (
+          <li key={limit} className="small muted">
+            {limit}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}

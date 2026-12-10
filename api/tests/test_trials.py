@@ -690,7 +690,7 @@ def test_a_notebook_at_schema_24_gains_amendments_and_keeps_its_trial(tmp_path):
     db_module.initialize(path)
     database = Database(path)
     with database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 29
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 30
         names = {
             row[0] for row in connection.execute("SELECT name FROM sqlite_master").fetchall()
         }
@@ -993,7 +993,7 @@ def test_a_notebook_at_schema_28_marks_its_old_amendments_from_their_timestamps(
     connection.close()
     db_module.initialize(path)
     with Database(path).connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 29
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 30
         marks = dict(
             connection.execute("SELECT id, after_data FROM trial_amendments").fetchall()
         )

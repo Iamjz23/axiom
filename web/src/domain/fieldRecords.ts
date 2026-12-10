@@ -1,0 +1,421 @@
+/**
+ * Field records (W3d, D-24 / D-47 / D-70), client side.
+ *
+ * The app RECORDS the human-gated sessions (a decision interview, a first-day study,
+ * a return and transfer, a field-use decision, a destination proof, a usability
+ * session). It never decides an outcome: a pass is read from an assessment a person
+ * marked, a payment from a buyer receipt. This module holds the types the server
+ * returns and the pure rules the panels mirror so a button is disabled for the same
+ * reason the server would refuse (the server stays the authority).
+ */
+
+export type Consent = "granted" | "declined" | "not_recorded";
+export type CohortKind = "interview" | "learning" | "field_use" | "destination" | "usability";
+export type EnrolmentRole =
+  | "operator"
+  | "lead"
+  | "learner"
+  | "practitioner"
+  | "buyer"
+  | "hiring_reviewer"
+  | "usability_participant"
+  | "other";
+
+export const COHORT_KINDS: Array<{ value: CohortKind; label: string }> = [
+  { value: "interview", label: "Decision interview (M2.1, M2.4)" },
+  { value: "learning", label: "First-day study and return (M7.2, M7.3)" },
+  { value: "field_use", label: "Field-use decision (M8.1)" },
+  { value: "destination", label: "Destination proof (M8.2)" },
+  { value: "usability", label: "Usability sessions (UX-11)" },
+];
+
+export const ROLES: Array<{ value: EnrolmentRole; label: string }> = [
+  { value: "operator", label: "Operator" },
+  { value: "lead", label: "Lead (accepts the output)" },
+  { value: "learner", label: "Learner" },
+  { value: "practitioner", label: "Practitioner" },
+  { value: "buyer", label: "Buyer" },
+  { value: "hiring_reviewer", label: "Hiring reviewer" },
+  { value: "usability_participant", label: "Usability participant" },
+  { value: "other", label: "Other" },
+];
+
+export type FieldCohort = {
+  id: string;
+  kind: CohortKind;
+  name: string;
+  eligibility_rule: string;
+  definition: string;
+  observation_window: string;
+  declared_delay_days: number | null;
+  grader: string;
+  criteria: string;
+  counterbalanced: boolean;
+  declared_by: string;
+  created_at: string;
+};
+
+export type EnrolmentEvent = { id: string; kind: string; note: string; recorded_at: string };
+
+export type FieldEnrolment = {
+  id: string;
+  cohort_id: string;
+  role: EnrolmentRole;
+  participant_label: string;
+  consent: Consent;
+  consent_scope: string | null;
+  eligibility: "eligible" | "ineligible" | "unknown";
+  eligibility_reason: string | null;
+  assignment_arm: string | null;
+  synthetic: boolean;
+  learning_id: string | null;
+  events: EnrolmentEvent[];
+  enrolled_at: string;
+};
+
+export type InterviewCase = {
+  id: string;
+  kind: "last_ordinary_release" | "last_hold" | "contrary_example";
+  basis: "observed_case" | "reported_practice";
+  case_ref: string;
+  practice_statement: string | null;
+  artifact_source_id: string | null;
+  artifact_source_version: number | null;
+  artifact_label: string | null;
+  artifact_date: string | null;
+  artifact_location: string | null;
+  artifact_shareable: boolean | null;
+  decision_owner: string | null;
+  override_owner: string | null;
+  terminal_disposition: string | null;
+  walkable: boolean;
+  status: string;
+  case_in_imported_events: boolean;
+};
+
+export type InterviewAccount = {
+  id: string;
+  interview_id: string;
+  enrolment_id: string;
+  exception_ref: string;
+  account_role: "worker" | "acceptor";
+  account: string;
+  evidence_source_id: string | null;
+  evidence_source_version: number | null;
+  evidence_date: string;
+};
+
+export type FieldInterview = {
+  id: string;
+  enrolment_id: string;
+  interviewed_at: string;
+  period_start: string;
+  period_end: string;
+  costly_time: string;
+  stop_errors: string;
+  friction_statement: string | null;
+  friction_permitted_by: string | null;
+  current: boolean;
+  supersedes_id: string | null;
+  cases: InterviewCase[];
+  accounts: InterviewAccount[];
+};
+
+export type AccountException = {
+  exception_ref: string;
+  worker_accounts: InterviewAccount[];
+  acceptor_accounts: InterviewAccount[];
+  disagreements: Array<{
+    id: string;
+    fields: string[];
+    evidence_date: string;
+    next_observation: string;
+    scoped_unknown: string;
+  }>;
+  status: string;
+};
+
+export type TaskKey =
+  | "find_bottleneck"
+  | "identify_private_claim"
+  | "fork_and_stress"
+  | "explain_hold"
+  | "produce_artifact";
+export type TaskResult = "completed" | "assisted" | "abandoned" | "not_attempted";
+export type UsabilityOutcome = "completed" | "assisted" | "abandoned";
+
+/** The five tasks of the session. Labels name the goal, never a button. */
+export const USABILITY_TASKS: Array<{ key: TaskKey; label: string }> = [
+  { key: "find_bottleneck", label: "Find what limits the work" },
+  { key: "identify_private_claim", label: "Say which claim is private" },
+  { key: "fork_and_stress", label: "Try a change and stress it" },
+  { key: "explain_hold", label: "Explain why a case is held" },
+  { key: "produce_artifact", label: "Produce the right artifact for the reader" },
+];
+
+export type UsabilitySession = {
+  id: string;
+  enrolment_id: string;
+  participant_role: string;
+  facilitator: string;
+  prior_familiarity: string;
+  device: string;
+  accommodations: string;
+  app_version: string;
+  data_basis: "seeded" | "field";
+  started_at: string;
+  ended_at: string | null;
+  active_minutes: number | null;
+  started_unaided: boolean;
+  outcome: UsabilityOutcome;
+  tasks: Array<{
+    task_key: TaskKey;
+    result: TaskResult | "not recorded";
+    interventions: number;
+    participant_words: string | null;
+  }>;
+  reviews: Array<{ id: string; enrolment_id: string; blind_to_method: boolean }>;
+  current: boolean;
+};
+
+export type Rate = { numerator: number; denominator: number; text: string; rate: number | null };
+
+export type CohortReport = {
+  cohort: FieldCohort;
+  approached: number;
+  consented: number;
+  refused: number;
+  consent_not_recorded: number;
+  ineligible: number;
+  eligibility_unknown: number;
+  enrolled: number;
+  withdrew: number;
+  no_show: number;
+  rehearsal_excluded: number;
+  as_of: string;
+  first_day?: {
+    recorded: number;
+    assessed: number;
+    unaided_passes: number;
+    independent_passes: number;
+    help_used: number;
+    passes_over_enrolled: Rate;
+    passes_over_assessed: Rate;
+    enrolled_not_assessed: number;
+  };
+  retention?: {
+    due: number;
+    not_yet_due: number;
+    returned: number;
+    non_returns: number;
+    due_open: number;
+    assessed: number;
+    passes: number;
+    returned_not_independent: number;
+    returned_not_graded: number;
+    passes_over_due: Rate;
+    passes_over_assessed: Rate;
+  };
+  usability?: {
+    sessions: number;
+    completed: number;
+    assisted: number;
+    abandoned: number;
+    enrolled_without_session: number;
+    completed_over_enrolled: Rate;
+  };
+  interview?: { interviews: number; enrolled_without_interview: number };
+  field_use?: { decisions: number; enrolled_without_decision: number };
+  destination?: { proofs: number; outcomes: Record<string, number>; enrolled_without_proof: number };
+};
+
+export type FieldDenominators = {
+  as_of: string;
+  cohorts: CohortReport[];
+  pilots: {
+    offered: number;
+    started: number;
+    declined: number;
+    no_response: number;
+    offered_open: number;
+    synthetic_excluded: number;
+    started_over_offered: Rate;
+  };
+  cash: Array<{
+    currency: string;
+    period: string;
+    invoiced_minor: string;
+    collected_minor: string;
+    refunded_minor: string;
+    net_collected_minor: string;
+  }>;
+  trials: {
+    eligible_live_trials: number;
+    states: Record<string, number>;
+    independently_reviewed_positive: number;
+    independently_reviewed_negative: number;
+    independently_reviewed_verdict_pending: number;
+    independently_reviewed_inconclusive: number;
+    reviewed_over_eligible: Rate;
+  };
+  claim_limits: string[];
+};
+
+export type FieldFirstDay = {
+  id: string;
+  enrolment_id: string;
+  case_key: string;
+  started_at: string;
+  return_due_on: string;
+  result: string;
+  pretest_status: string;
+  current: boolean;
+};
+
+export type FieldTransfer = {
+  id: string;
+  enrolment_id: string;
+  transfer_case_key: string;
+  attempted_at: string;
+  result: string;
+  counts_as_transfer: boolean;
+  current: boolean;
+};
+
+export type FieldUseDecision = {
+  id: string;
+  enrolment_id: string;
+  decided_on: string;
+  decision: string;
+  closes_ticket: boolean;
+  closes_ticket_because: string;
+  current: boolean;
+};
+
+export type FieldProof = {
+  id: string;
+  enrolment_id: string;
+  destination: string;
+  outcome: string;
+  support_kind: string | null;
+  amount_minor: string | null;
+  currency: string | null;
+  current: boolean;
+};
+
+export type FieldOverview = {
+  cohorts: FieldCohort[];
+  enrolments: FieldEnrolment[];
+  interviews: FieldInterview[];
+  exceptions: AccountException[];
+  first_day: FieldFirstDay[];
+  transfers: FieldTransfer[];
+  use_decisions: FieldUseDecision[];
+  destination_proofs: FieldProof[];
+  usability: UsabilitySession[];
+  denominators: FieldDenominators;
+};
+
+/** Whether a session may be recorded for this person, and the reason when it may not. */
+export function canRecordSession(person: FieldEnrolment | undefined | null): {
+  ok: boolean;
+  reason: string | null;
+} {
+  if (!person) return { ok: false, reason: "Choose a participant." };
+  if (person.consent !== "granted") {
+    return {
+      ok: false,
+      reason: `Consent is ${person.consent.replace("_", " ")}: no session is recorded for this person. Their refusal stays counted.`,
+    };
+  }
+  if (person.events.some((event) => event.kind === "withdrew")) {
+    return { ok: false, reason: "This participant withdrew; nothing further is recorded." };
+  }
+  return { ok: true, reason: null };
+}
+
+/** A rate is always shown beside its counts, and is absent over an empty denominator. */
+export function rateLine(rate: Rate): string {
+  if (rate.denominator === 0 || rate.rate === null) return `${rate.text} (no denominator yet)`;
+  return `${rate.text} (${Math.round(rate.rate * 100)}%)`;
+}
+
+/**
+ * The same overclaim rule the server enforces: a session is "completed" only when it
+ * started unaided and all five tasks are logged completed.
+ */
+export function usabilityOutcomeCheck(
+  outcome: UsabilityOutcome,
+  startedUnaided: boolean,
+  results: Partial<Record<TaskKey, TaskResult>>,
+): { ok: boolean; reason: string | null } {
+  if (outcome !== "completed") return { ok: true, reason: null };
+  if (!startedUnaided) {
+    return { ok: false, reason: "Completed means the participant started unaided from the landing screen." };
+  }
+  const open = USABILITY_TASKS.filter((task) => results[task.key] !== "completed");
+  if (open.length) {
+    return {
+      ok: false,
+      reason: `Completed needs all five tasks logged completed; not yet: ${open.map((task) => task.label.toLowerCase()).join("; ")}.`,
+    };
+  }
+  return { ok: true, reason: null };
+}
+
+/** What an interview lets a reviewer walk: which cases reach an artifact, owner and disposition. */
+export function walkSummary(interview: FieldInterview): {
+  ordinary: boolean;
+  hold: boolean;
+  contrary: boolean;
+  reportedOnly: number;
+} {
+  const walkable = (kind: InterviewCase["kind"]) =>
+    interview.cases.some((entry) => entry.kind === kind && entry.walkable);
+  return {
+    ordinary: walkable("last_ordinary_release"),
+    hold: walkable("last_hold"),
+    contrary: walkable("contrary_example"),
+    reportedOnly: interview.cases.filter((entry) => entry.basis === "reported_practice").length,
+  };
+}
+
+/** The counts of one cohort, in the order a reader should check them. Nobody is dropped. */
+export function cohortLines(report: CohortReport): Array<{ key: string; text: string }> {
+  const lines = [
+    { key: "approached", text: `${report.approached} approached` },
+    { key: "refused", text: `${report.refused} refused` },
+    { key: "consent_not_recorded", text: `${report.consent_not_recorded} consent not recorded` },
+    { key: "ineligible", text: `${report.ineligible} ineligible` },
+    { key: "enrolled", text: `${report.enrolled} enrolled` },
+    { key: "withdrew", text: `${report.withdrew} withdrew` },
+    { key: "no_show", text: `${report.no_show} did not show` },
+  ];
+  if (report.first_day) {
+    const first = report.first_day;
+    lines.push(
+      { key: "assessed", text: `${first.assessed} assessed on the first day` },
+      { key: "first_day_passes", text: `unaided passes: ${rateLine(first.passes_over_enrolled)} of enrolled` },
+      { key: "first_day_passes_assessed", text: `unaided passes: ${rateLine(first.passes_over_assessed)} of assessed` },
+    );
+  }
+  if (report.retention) {
+    const back = report.retention;
+    lines.push(
+      { key: "due", text: `${back.due} due for return (${back.not_yet_due} not yet due)` },
+      { key: "non_returns", text: `${back.non_returns} did not return; ${back.due_open} overdue and unrecorded` },
+      { key: "retention_passes", text: `return passes: ${rateLine(back.passes_over_due)} of due` },
+      { key: "retention_passes_assessed", text: `return passes: ${rateLine(back.passes_over_assessed)} of assessed` },
+    );
+  }
+  if (report.usability) {
+    lines.push({
+      key: "usability",
+      text: `${report.usability.sessions} sessions: ${report.usability.completed} completed, ${report.usability.assisted} assisted, ${report.usability.abandoned} abandoned; ${report.usability.enrolled_without_session} enrolled without a session`,
+    });
+  }
+  if (report.rehearsal_excluded) {
+    lines.push({ key: "rehearsal", text: `${report.rehearsal_excluded} rehearsal participant(s) listed apart, counted nowhere` });
+  }
+  return lines;
+}

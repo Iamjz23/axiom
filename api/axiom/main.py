@@ -24,6 +24,7 @@ from .db import Database
 from .drawer import router as drawer_router
 from .envelope import router as envelope_router
 from .errors import ApiProblem
+from .field import router as field_router
 from .llm import provider_for
 from .proof_routes import router as proof_router
 from .routes import router as api_router
@@ -111,6 +112,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.include_router(envelope_router)
     app.include_router(proof_router)
     app.include_router(drawer_router)
+    app.include_router(field_router)
 
     dist = Path(settings.web_dist)
     if dist.is_dir():

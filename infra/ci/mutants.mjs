@@ -1543,6 +1543,54 @@ export const CASES = [
     replace: "            if False and \"policy_version\" in previous",
     test: "PY api/tests/test_decision_runs.py",
   },
+  {
+    id: "W3d-denominator-non-returns",
+    why: "a person due for a return who did not come back stays in the retention denominator (D-47, UX-12)",
+    file: "api/axiom/field.py",
+    find: "        due += 1  # a non-return is still due: it stays in the denominator",
+    replace: "        due += 0 if nonreturn and not attempts else 1",
+    test: "PY api/tests/test_field.py",
+  },
+  {
+    id: "W3d-no-auto-outcome",
+    why: "a transfer attempt with no graded assessment is 'not graded', never filled in as a pass (D-47)",
+    file: "api/axiom/field.py",
+    find: "    elif standing is None:\n        result = \"not graded\"",
+    replace: "    elif standing is None:\n        result = \"passed\"",
+    test: "PY api/tests/test_field.py",
+  },
+  {
+    id: "W3d-usability-overclaim",
+    why: "a usability session cannot log 'completed' beyond what its five task rows show (D-70)",
+    file: "api/axiom/field.py",
+    find: "        if not started_unaided or any(results.get(key) != \"completed\" for key in TASK_KEYS):",
+    replace: "        if started_unaided is None:",
+    test: "PY api/tests/test_field.py",
+  },
+  {
+    id: "W3d-pass-needs-binding-constraint",
+    why: "a first-day pass is re-read from the marks: 4/5 unaided and the binding constraint (D-47)",
+    file: "api/axiom/field.py",
+    find: "    passed = len(unaided) >= PASS_THRESHOLD and binding",
+    replace: "    passed = len(unaided) >= PASS_THRESHOLD and True",
+    test: "PY api/tests/test_field.py",
+  },
+  {
+    id: "W3d-append-only-session",
+    why: "a first-day session record is never rewritten; the schema trigger refuses an UPDATE (D-47)",
+    file: "api/axiom/schema.sql",
+    find: "CREATE TRIGGER field_first_day_no_update BEFORE UPDATE ON field_first_day",
+    replace: "CREATE TRIGGER field_first_day_no_update BEFORE UPDATE ON field_first_day WHEN 0",
+    test: "PY api/tests/test_field.py",
+  },
+  {
+    id: "W3d-consent-required",
+    why: "no session is recorded for a participant whose consent is not recorded as granted (D-24, D-47)",
+    file: "api/axiom/field.py",
+    find: "    if row[\"consent\"] != \"granted\":",
+    replace: "    if row[\"consent\"] == \"unreachable\":",
+    test: "PY api/tests/test_field.py",
+  },
 ];
 
 
@@ -1738,6 +1786,12 @@ export const INTENDED_FAILURE = {
   "R2-10-release-bound": "keeps the bound while a refusal body is still being read",
   "R2-11-own-volume": "a baseline with no demand card does not borrow the candidate's volume",
   "R2-11-own-route": "a serial baseline whose own route does not compute is not comparable",
+  "W3d-denominator-non-returns": "test_the_denominator_keeps_everyone_enrolled_including_non_returns",
+  "W3d-no-auto-outcome": "test_a_transfer_with_no_graded_assessment_is_not_graded_and_never_a_pass",
+  "W3d-usability-overclaim": "test_a_usability_session_cannot_claim_more_than_its_tasks_show",
+  "W3d-pass-needs-binding-constraint": "test_a_pass_is_read_from_the_marks_not_taken_from_a_stored_flag",
+  "W3d-append-only-session": "test_session_records_are_append_only_in_sql_and_a_correction_supersedes",
+  "W3d-consent-required": "test_consent_is_required_before_any_session_is_recorded",
 };
 
 for (const caseSpec of CASES) {
