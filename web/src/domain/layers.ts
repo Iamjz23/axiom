@@ -1,4 +1,4 @@
-import { branchCurrency, formatMoney } from "./format";
+import { branchCurrency, formatMinutes, formatMoney } from "./format";
 import type { Projection } from "./project";
 import type { RoutedSummary } from "./routedSummary";
 import type { BoardEdge, BoardNode, Layer } from "./types";
@@ -90,6 +90,8 @@ export type DecisionReading = {
   authority: string;
   observed: string;
   missing: string;
+  /** The one fact that would reverse this reading, stated in the layer. */
+  reversal: string;
   /** One line short enough for the board. */
   line: string;
 };
@@ -158,12 +160,26 @@ export function decisionReading(
     .sort()
     .at(-1);
   const observed = dated ? `${dated} (register)` : "not recorded";
+  // "What would reverse this?" is part of the Decision reading, not a separate
+  // report: an undecided gate, an assumed claim, or a different arm count each
+  // names the smallest fact that would change the decision.
+  const assumed = claimPool.find(
+    (claim) => claim.data.review === "assumed" || claim.data.review === "unresolved",
+  );
+  const reversal = failing.length
+    ? `Decide ${failing[0].gate.id} (or record a refusal) to reverse the hold.`
+    : assumed
+      ? `A reviewed source that contradicts “${assumed.data.title}” would reverse this.`
+      : arm
+        ? "Moving one case across the split arm, or one more minute in the binding pool, would reverse the count."
+        : "A different authority, gate value or case classification would reverse this.";
 
   return {
     authority,
     observed,
     missing,
-    line: `authority: ${authority} · observed: ${observed} · ${missing}`,
+    reversal,
+    line: `authority: ${authority} · observed: ${observed} · ${missing} · reverse: ${reversal}`,
   };
 }
 
@@ -255,5 +271,32 @@ export function layerContract(
     return `Money layer: payer ${chain.payer}; projected contribution ${chain.projected}; observed cash ${chain.observedCash}. This wire is neither an invoice nor a receipt.`;
   }
   const count = routedCountFor(edge, nodes, context.summary ?? null);
-  return `Work layer: ${count ? `${count.count ?? "unknown"} ${count.count === 1 ? "case" : "cases"} on the ${count.arm} arm` : "no routed arm count on this wire"}. Weekly capacity is occupied time, not elapsed days.`;
+  const demand = nodes.find((node) => node.data.family === "demand");
+  const target = nodes.find((node) => node.id === edge.target);
+  const source = nodes.find((node) => node.id === edge.source);
+  const process = [target, source].find((node) => node?.data.family === "process");
+  const pool = process
+    ? nodes.find(
+        (node) =>
+          node.data.family === "constraint" && node.data.resourceId === process.data.resourceId,
+      )
+    : null;
+  const register = nodes.find((node) => node.data.family === "economics")?.data
+    .exceptionRegister ?? [];
+  const ordinary = register.find((row) => row.outcome === "released");
+  const held = register.find((row) => row.outcome === "held" || row.outcome === "escalated");
+  const summary = context.summary ?? null;
+  const denominator = summary
+    ? `${summary.completed} released, ${summary.held} held, ${summary.deferred} deferred, ${summary.rejected} rejected`
+    : `${register.length} register row(s)`;
+  const unit = demand?.data.unitLabel || "case";
+  const cohort = demand?.data.cohort || "cohort not recorded";
+  const period = demand?.data.period || "period not recorded";
+  const artifact = process
+    ? `${process.data.artifactIn || "no input artifact"} → ${process.data.artifactOut || "no output artifact"}`
+    : "no process card on this wire";
+  const poolText = pool
+    ? `${pool.data.title}${typeof pool.data.availableSeconds === "number" ? ` (${formatMinutes(pool.data.availableSeconds * 10_000)} available)` : " (capacity unknown)"}`
+    : "pool not recorded";
+  return `Work layer: unit ${unit}; eligible cohort ${cohort}; period ${period}; ${artifact}; pool ${poolText}; denominator ${denominator}; ordinary case ${ordinary?.caseKey ?? "not named"}; held case ${held?.caseKey ?? "not named"}${count ? `; ${count.count ?? "unknown"} ${count.count === 1 ? "case" : "cases"} on the ${count.arm} arm` : "; no routed arm count on this wire"}. Weekly capacity is occupied time, not elapsed days.`;
 }

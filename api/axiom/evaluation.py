@@ -196,7 +196,10 @@ class EvaluationMeasures:
     preserved_conditions: int = 0
     #: Conditions the packet offered that this response schema can express.
     conditions_offered: int = 0
+    #: Offered conditions with no echoed value at all.
     dropped_conditions: list[str] = field(default_factory=list)
+    #: Offered conditions echoed with a different value; not the same as omitted.
+    contradicted_conditions: list[str] = field(default_factory=list)
     actionable_questions: int = 0
     unactionable_questions: list[str] = field(default_factory=list)
     #: The action's own criteria, so "useful" cannot mean "shaped like a
@@ -256,8 +259,10 @@ class EvaluationMeasures:
         return (
             self.validated
             and self.valid_draft
+            and not self.fallback
             and self.unsupported_claims == 0
             and not self.dropped_conditions
+            and not self.contradicted_conditions
             and not self.criteria_missing
             and not self.reason_rejected
         )
@@ -296,6 +301,7 @@ class EvaluationMeasures:
             "preserved_conditions": int(record.get("preserved_conditions") or 0),
             "conditions_offered": int(record.get("conditions_offered") or 0),
             "dropped_conditions": list(record.get("dropped_conditions") or []),
+        "contradicted_conditions": list(record.get("contradicted_conditions") or []),
             "actionable_questions": int(record.get("actionable_questions") or 0),
             "unactionable_questions": list(record.get("unactionable_questions") or []),
             "criteria_met": list(record.get("criteria_met") or []),
@@ -356,6 +362,7 @@ class EvaluationMeasures:
             "preserved_conditions": self.preserved_conditions,
             "conditions_offered": self.conditions_offered,
             "dropped_conditions": list(self.dropped_conditions),
+            "contradicted_conditions": list(self.contradicted_conditions),
             "actionable_questions": self.actionable_questions,
             "unactionable_questions": list(self.unactionable_questions),
             "attempted_citations": self.attempted_citations,
@@ -805,24 +812,42 @@ def score_response(
 
     # Conditions live on the packet's nodes. The canonical field is
     # `unitOfWork`; the snake spelling is a measured legacy alias, not zero.
-    provided: dict[str, object] = {}
-    for node in packet.get("nodes") or []:
+    # Every occurrence is a condition. Two nodes can carry different values for
+    # the same field; collapsing them with setdefault made the second one invisible.
+    provided: list[tuple[str, str, object]] = []
+    # Only the deconstruction schema carries a condition echo. An audit or drill
+    # response has no field for it, so those conditions are outside that action.
+    condition_action = action == "deconstruct"
+    for node in (packet.get("nodes") or []) if condition_action else []:
         for name, value in (node.get("data") or {}).items():
-            if name in CONDITION_ALIASES and value not in (None, ""):
-                provided.setdefault(name, value)
+            if name not in CONDITION_ALIASES or value in (None, ""):
+                continue
+            canonical = CONDITION_ALIASES[name]
+            # "Offered" means the response schema can express it; a field with no
+            # echo field is outside this instrument, not a silent drop.
+            if not any(source == canonical for source in PRESERVED_FIELDS.values()):
+                continue
+            provided.append((str(node.get("id") or "node"), name, value))
     kept = {str(item) for item in payload.get("preserved") or []}
     preserved = 0
+    offered = 0
     dropped: list[str] = []
-    for name, value in provided.items():
+    contradicted: list[str] = []
+    for node_id, name, value in provided:
         canonical = CONDITION_ALIASES[name]
         echo = next(
             (field for field, source in PRESERVED_FIELDS.items() if source == canonical),
             None,
         )
-        stated = _text(payload.get(echo)) if echo and payload.get(echo) is not None else ""
+        if echo is None:
+            continue
+        offered += 1
+        stated = _text(payload.get(echo)) if payload.get(echo) is not None else ""
         if name in kept or canonical in kept or (stated and stated == str(value)):
             preserved += 1
         elif stated:
+            contradicted.append(f"{node_id}.{name}={value}")
+        else:
             dropped.append(name)
 
     questions = _questions(payload)
@@ -869,8 +894,9 @@ def score_response(
         claims_supported=claims_supported,
         claims_rejected=claims_rejected,
         preserved_conditions=preserved,
-        conditions_offered=len(provided),
+        conditions_offered=offered,
         dropped_conditions=dropped,
+        contradicted_conditions=contradicted,
         actionable_questions=len(actionable),
         unactionable_questions=unactionable,
         criteria_met=criteria_met,
@@ -1058,6 +1084,9 @@ def summarise(measures: Sequence[EvaluationMeasures]) -> dict[str, Any]:
         "preserved_conditions": sum(row.preserved_conditions for row in rows),
         "conditions_offered": sum(row.conditions_offered for row in rows),
         "dropped_conditions": sorted({name for row in rows for name in row.dropped_conditions}),
+        "contradicted_conditions": sorted(
+            {name for row in rows for name in row.contradicted_conditions}
+        ),
         "actionable_questions": sum(row.actionable_questions for row in rows),
         "unactionable_questions": sum(len(row.unactionable_questions) for row in rows),
         "attempted_citations": sum(row.attempted_citations for row in rows),

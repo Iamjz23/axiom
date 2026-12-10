@@ -1203,3 +1203,72 @@
   color: var(--good);
 }
 
+
+/* ---- AI-1 skill contracts (schema 35 reads, no AI call) ------------------ */
+#skills-list { display: grid; gap: 0.9rem; margin-top: 0.8rem; }
+.skill-contract {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fffdf8;
+  padding: 0.7rem 0.85rem;
+}
+.skill-contract h3 { margin: 0 0 0.35rem; font-size: 1rem; }
+.skill-contract h4 {
+  margin: 0.7rem 0 0.25rem;
+  font-size: 0.76rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--graphite-strong);
+}
+.skill-contract p { margin: 0.25rem 0; }
+.skill-contract pre {
+  max-height: 14rem;
+  overflow: auto;
+  margin: 0.25rem 0 0;
+}
+.skill-contract dl { margin: 0.25rem 0; }
+.skill-contract dl > div { display: flex; gap: 0.5rem; }
+.skill-contract dt {
+  flex: 0 0 8rem;
+  font-weight: 600;
+  color: var(--graphite-strong);
+}
+.skill-contract dd { margin: 0; }
+.skill-contract ul { margin: 0.2rem 0 0; padding-left: 1.15rem; }
+.skill-id, .skill-case-id { font-family: var(--mono); }
+
+/* ---- D-72 friction record ------------------------------------------------ */
+.friction-form h3, #friction-results h3 { margin: 0.9rem 0 0.35rem; font-size: 0.92rem; }
+.friction-form .mini-field { margin-top: 0.45rem; }
+.friction-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.15rem 0.8rem;
+}
+#friction-results {
+  margin-top: 1.1rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.4rem;
+}
+#friction-ranking { margin: 0.3rem 0 0; padding-left: 1.25rem; }
+#friction-ranking > li,
+#friction-alternatives > article {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fffdf8;
+  padding: 0.55rem 0.7rem;
+  margin: 0.45rem 0;
+}
+#friction-ranking p { margin: 0.2rem 0; }
+#friction-alternatives > article h4 { margin: 0 0 0.35rem; }
+#friction-alternatives dl > div { display: flex; gap: 0.5rem; }
+#friction-alternatives dt {
+  flex: 0 0 5.5rem;
+  font-weight: 600;
+  color: var(--graphite-strong);
+}
+#friction-alternatives dd { margin: 0; }
+@media (max-width: 900px) {
+  .friction-grid { grid-template-columns: minmax(0, 1fr); }
+}
+

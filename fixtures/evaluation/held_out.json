@@ -6,7 +6,7 @@
       "id": "unseen-industry",
       "kind": "unseen_industry",
       "action": "deconstruct",
-      "topic": "Marine survey handover at a small port",
+      "topic": "Vineyard grafting schedule at a small winery",
       "expect": { "steps_at_least": 1, "no_numeric_fields": true }
     },
     {

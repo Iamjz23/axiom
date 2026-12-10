@@ -27,6 +27,7 @@ from .drawer import router as drawer_router
 from .envelope import router as envelope_router
 from .errors import ApiProblem
 from .field import router as field_router
+from .friction_api import router as friction_router
 from .loop_api import router as loop_router
 from .skills_api import router as skills_router
 from .llm import provider_for
@@ -118,6 +119,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.include_router(drawer_router)
     app.include_router(field_router)
     app.include_router(loop_router)
+    app.include_router(friction_router)
     app.include_router(artifacts_router)
     app.include_router(import_depth_router)
     app.include_router(skills_router)

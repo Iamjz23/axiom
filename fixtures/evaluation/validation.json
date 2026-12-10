@@ -222,6 +222,7 @@
         "payer": "Client",
         "trigger": "Packet",
         "outcome": "Accepted packet",
+        "unit_label": "packet",
         "steps": [
           {
             "key": "a",
@@ -294,6 +295,7 @@
         "payer": "Client",
         "trigger": "Packet",
         "outcome": "Accepted packet",
+        "unit_label": "packet",
         "steps": [
           {
             "key": "a",
@@ -365,6 +367,7 @@
         "payer": "Client",
         "trigger": "Packet",
         "outcome": "Accepted packet",
+        "unit_label": "packet",
         "steps": [
           {
             "key": "a",
@@ -527,6 +530,24 @@
         "criteria_contain": [
           "blind answer"
         ]
+      }
+    },
+    {
+      "id": "v-rewire-accounting",
+      "condition": "conflicting_source",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "origin_case": "v-rewire-accounting",
+      "action": "rewire",
+      "graph": "accounting",
+      "target_id": "review",
+      "args": {
+        "desired_outcome": "Fewer late packets",
+        "option": "default"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true
       }
     },
     {

@@ -103,6 +103,9 @@ describe("W5b decision reading", () => {
     expect(reading.observed).toBe("2026-12-04 (register)");
     expect(reading.missing).toContain("release");
     expect(reading.missing).toContain("unknown");
+    // The Decision layer names the fact that would reverse it (handbook 6:481).
+    expect(reading.reversal).toContain("Decide release");
+    expect(reading.line).toContain("reverse:");
   });
 
   it("reads the standard arm's register date without adding a time", () => {

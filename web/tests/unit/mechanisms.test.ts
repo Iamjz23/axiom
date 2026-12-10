@@ -349,7 +349,31 @@ describe("mechanism presets", () => {
       subject: "release authority",
       direction: "grants release authority",
     });
-    const preview = previewMechanism(granted, ap.edges, "change_ownership")!;
+    // Authority must support the release step itself, not just exist on the branch.
+    const grantedEdges = [
+      ...ap.edges,
+      {
+        id: "test-claim-release",
+        source: "test-claim",
+        target: "ap-release",
+        sourceHandle: "evidence_out",
+        targetHandle: "evidence_in",
+        relation: "attaches_evidence",
+      },
+    ] as typeof ap.edges;
+    const unattached = previewMechanism(granted, ap.edges, "change_ownership")!;
+    expect(unattached.applicability.ok).toBe(false);
+    expect(unattached.rule).toBe("ownership_not_permitted");
+    // A denying claim is not a grant, however many authority words it uses.
+    const denied = withClaim(ap.nodes, {
+      title: "Clerk authority denied",
+      quote: "The AP clerk may not release an exception; the AP lead must.",
+      subject: "release authority",
+      direction: "denies release authority",
+    });
+    const deniedPreview = previewMechanism(denied, grantedEdges, "change_ownership")!;
+    expect(deniedPreview.applicability.ok).toBe(false);
+    const preview = previewMechanism(granted, grantedEdges, "change_ownership")!;
     expect(preview.applicability.ok).toBe(true);
     expect(preview.protectedGate).toBe("new_owner_accepted");
     expect(preview.claimant.length).toBeGreaterThan(0);
@@ -365,7 +389,7 @@ describe("mechanism presets", () => {
     const noPool = granted.filter(
       (node) => node.id !== "ap-clerk-pool" && node.id !== "ap-clerk-pool-2",
     );
-    const noPoolEdges = ap.edges.filter(
+    const noPoolEdges = grantedEdges.filter(
       (edge) => edge.source !== "ap-clerk-pool" && edge.source !== "ap-clerk-pool-2",
     );
     const withNewPool = previewMechanism(noPool, noPoolEdges, "change_ownership")!;

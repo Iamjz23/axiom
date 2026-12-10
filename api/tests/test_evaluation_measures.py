@@ -58,8 +58,20 @@ def test_a_dropped_condition_is_named_not_ignored():
     payload = good_payload()
     payload["unit_label"] = "pallet"
     measures = score_response(case_key="case-3", payload=payload, packet=packet())
-    assert measures.dropped_conditions == ["unit_of_work"]
+    # A different echoed value is contradicted; omitting it is dropped. The two
+    # are not the same failure and are no longer collapsed.
+    assert measures.dropped_conditions == []
+    assert measures.contradicted_conditions == ["demand.unit_of_work=order"]
     assert measures.preserved_conditions == 0
+    assert measures.usable is False
+
+
+def test_an_omitted_condition_is_dropped_not_contradicted():
+    payload = good_payload()
+    payload.pop("unit_label", None)
+    measures = score_response(case_key="case-omitted", payload=payload, packet=packet())
+    assert measures.dropped_conditions == ["unit_of_work"]
+    assert measures.contradicted_conditions == []
     assert measures.usable is False
 
 

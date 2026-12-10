@@ -421,12 +421,12 @@ def test_deleting_a_blueprint_cascades_to_its_intent_and_source(tmp_path):
 # ----------------------------------------------------------------------- the schema
 
 
-def test_a_fresh_install_has_the_intent_table_at_schema_34(tmp_path):
+def test_a_fresh_install_has_the_intent_table_at_schema_35(tmp_path):
     client = make_client(tmp_path)
-    assert SCHEMA_VERSION == 34
+    assert SCHEMA_VERSION == 35
 
     with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 34
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 35
         columns = {
             row[1]: row[2]
             for row in connection.execute("PRAGMA table_info(investigation_intents)")
@@ -484,7 +484,7 @@ def test_a_v32_notebook_migrates_and_keeps_its_rows(tmp_path):
     db_module.initialize(path)
 
     with Database(path).connection() as read:
-        assert read.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 34
+        assert read.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 35
         names = {
             row[0]
             for row in read.execute("SELECT name FROM sqlite_master WHERE type='table'")

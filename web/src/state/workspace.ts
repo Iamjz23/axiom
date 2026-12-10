@@ -31,7 +31,9 @@ export type PanelType =
   | "review"
   | "field-records"
   | "intent"
-  | "returnScreen";
+  | "returnScreen"
+  | "skills"
+  | "friction";
 
 /**
  * The one active panel. `invokerId` is the DOM id of the control that opened it

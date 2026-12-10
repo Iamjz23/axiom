@@ -1864,6 +1864,46 @@ export const CASES = [
     test: "PY api/tests/test_routed_runs.py",
   },
   {
+    id: "M3.3-declared-order",
+    why: "the routed projection replays the card's declared arrival order",
+    file: "web/src/domain/routedProjection.ts",
+    find: "    order: decision.data.order ?? \"standard_first\",",
+    replace: "    order: \"standard_first\",",
+    test: "WEB tests/unit/routedProjection.test.ts",
+  },
+  {
+    id: "M0.2-edge-handles",
+    why: "an omitted flow handle is stored as the declared port, so a saved graph is computable",
+    file: "api/axiom/graph.py",
+    find: "        self.sourceHandle = self.sourceHandle or default_source",
+    replace: "        self.sourceHandle = self.sourceHandle  # left null",
+    test: "PY api/tests/test_graph_handles.py",
+  },
+  {
+    id: "M4.2-authority-denial",
+    why: "a claim that denies release authority is not read as a grant",
+    file: "web/src/domain/mechanisms.ts",
+    find: "    if (AUTHORITY_DENIALS.test(text)) continue;",
+    replace: "    if (false) continue;",
+    test: "WEB tests/unit/mechanisms.test.ts",
+  },
+  {
+    id: "M5.3-fallback-useful",
+    why: "a template fallback is not a useful reviewed result",
+    file: "api/axiom/evaluation.py",
+    find: "            and not self.fallback",
+    replace: "            and True",
+    test: "PY api/tests/test_label_sheet.py",
+  },
+  {
+    id: "W7c-friction-permission",
+    why: "a friction record cannot be written without naming who permitted it",
+    file: "api/axiom/store.py",
+    find: "    if not isinstance(permitted_by, str) or not permitted_by.strip():",
+    replace: "    if False:",
+    test: "PY api/tests/test_friction_records.py",
+  },
+  {
     id: "R6-6-history-status",
     why: "a history entry's status is the run's status, never the stored evidence label (R6-6)",
     file: "api/axiom/store.py",
@@ -2106,6 +2146,11 @@ export const INTENDED_FAILURE = {
   "R6-5-earlier-runner": "test_a_routed_run_frozen_under_runner_2_is_not_a_mismatch_when_only_later_keys_differ",
   "R6-6-recheck-cas": "test_a_lost_race_rebuilds_the_history_once_and_keeps_the_concurrent_entry",
   "R6-6-history-status": "test_history_names_the_runs_status_when_the_stored_evidence_label_was_unavailable",
+  "M3.3-declared-order": "replays the declared arrival order, not a hardcoded one",
+  "M0.2-edge-handles": "test_omitted_handles_are_stored_as_the_declared_ports",
+  "M4.2-authority-denial": "moves ownership only with evidence and allocates a unique pool where none exists",
+  "M5.3-fallback-useful": "test_a_fallback_template_is_not_a_useful_reviewed_result",
+  "W7c-friction-permission": "test_a_record_without_permission_is_refused_with_a_reason",
 };
 
 for (const caseSpec of CASES) {

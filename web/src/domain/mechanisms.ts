@@ -265,17 +265,35 @@ export function issuerForbidsMachineRelease(
 }
 
 const AUTHORITY_TERMS = /\b(authority|authori[sz]ed|may release|permitted to release|delegat\w*)\b/i;
+// A claim that denies the grant cannot be read as one. "may release ... without a
+// second signature" is a grant; "may not release" and "not authorised" are not.
+const AUTHORITY_DENIALS =
+  /\b(not authori[sz]ed|may not release|cannot release|can't release|never release|no (?:release )?authority|forbidden|prohibited|must not release|is not permitted|not permitted to release)\b/i;
 
 /**
  * The claim, if any, that names this role and grants it release authority. The
  * role AND the release AND an authority phrase must all appear: a claim that
  * merely mentions "authority" cannot reassign the work.
  */
-function authorityClaimFor(nodes: BoardNode[], role: string): BoardNode | null {
+function authorityClaimFor(
+  nodes: BoardNode[],
+  edges: BoardEdge[],
+  role: string,
+  stepId: string,
+): BoardNode | null {
   const needle = role.trim().toLowerCase();
   if (!needle) return null;
   for (const claim of evidence(nodes)) {
     if (claim.data.review === "contradicted") continue;
+    // The claim must support the step whose owner changes; a branch-wide mention
+    // is not local authority (handbook 6:481).
+    const attached = edges.some(
+      (edge) =>
+        edge.relation === "attaches_evidence" &&
+        edge.source === claim.id &&
+        edge.target === stepId,
+    );
+    if (!attached) continue;
     const text = [claim.data.quote, claim.data.subject, claim.data.direction, claim.data.detail]
       .filter(Boolean)
       .join(" ")
@@ -283,6 +301,7 @@ function authorityClaimFor(nodes: BoardNode[], role: string): BoardNode | null {
     if (!text.includes(needle)) continue;
     if (!RELEASE_TERMS.test(text)) continue;
     if (!AUTHORITY_TERMS.test(text)) continue;
+    if (AUTHORITY_DENIALS.test(text)) continue;
     return claim;
   }
   return null;
@@ -1331,7 +1350,7 @@ const owning: Preset = {
     if (receiving && currentOwner && receiving.toLowerCase() === currentOwner.toLowerCase()) {
       reasons.push("the release step is already held by " + receiving);
     }
-    const authority = receiving ? authorityClaimFor(nodes, receiving) : null;
+    const authority = receiving && last ? authorityClaimFor(nodes, edges, receiving, last.id) : null;
     if (receiving && !authority) {
       reasons.push(
         "No evidence on this branch grants " + receiving + " release authority, so ownership cannot move.",

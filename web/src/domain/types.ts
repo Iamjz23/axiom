@@ -248,6 +248,8 @@ export interface CardData extends Record<string, unknown> {
   missingCases?: number | null;
   /** The old unsplit route's per-case time, for the comparison. */
   baselineSeconds?: number | null;
+  /** The declared arrival order the routed week replays; never inferred. */
+  order?: "standard_first" | "exception_first" | "interleaved";
 
   // constraint
   resourceLabel?: string;

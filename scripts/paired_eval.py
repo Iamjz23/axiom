@@ -1,11 +1,15 @@
 """Generate the paired evaluation table before a prompt or provider change.
 
-Runs the five actions through the fixture adapter and through an offline
-(raising) provider on the same graph, compares the results action by action and
-writes the table. The offline run is the manual/template path: it must still
-answer every action when the provider is down.
+The table compares two sides on the same frozen validation corpus, case by case:
+the local template fallback (the offline/manual baseline) and the deterministic
+fixture provider (the candidate path). A hosted candidate plugs in by replacing
+the candidate provider; the corpus, packet allowlist, settings, retry/token budget
+and fallback policy are recorded so the comparison cannot be rerun under different
+terms and still be called the same measurement.
 
-Usage: python scripts/paired_eval.py --out docs/v4/paired-evaluation.json
+Usage:
+  python scripts/paired_eval.py --out docs/v4/paired-evaluation.json
+  python scripts/paired_eval.py --candidate fixture --corpus validation
 """
 
 from __future__ import annotations
@@ -21,108 +25,101 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "api"))
 
-from fastapi.testclient import TestClient  # noqa: E402
-
-from axiom.config import Settings  # noqa: E402
-from axiom.main import create_app  # noqa: E402
 from axiom import prompts  # noqa: E402
+from axiom.config import Settings  # noqa: E402
+from axiom.llm import FixtureProvider  # noqa: E402
 from axiom.paired import ACTIONS, compare, require_complete  # noqa: E402
+from tests.corpus_harness import CapturingFixture, run_case  # noqa: E402
 
-GRAPH = {
-    "schema_version": 1,
-    "nodes": [
-        {"id": "demand", "type": "card", "position": {"x": 0, "y": 0},
-         "data": {"family": "demand", "title": "Bookkeeping packets", "requestedUnits": 4,
-                  "unitPriceCents": None, "actor": "Client"}},
-        {"id": "review", "type": "card", "position": {"x": 0, "y": 0},
-         "data": {"family": "process", "title": "Reviewer sign-off", "resourceId": "reviewer",
-                  "batchSize": 1, "activeSeconds": 1080, "setupSeconds": 0,
-                  "rateCentsPerHour": 4500, "unitCents": 0,
-                  "gates": [{"id": "authorized_reviewer", "state": "pass"}]}},
-        {"id": "pool", "type": "card", "position": {"x": 0, "y": 0},
-         "data": {"family": "constraint", "title": "Reviewer minutes", "resourceId": "reviewer",
-                  "availableSeconds": 7200}},
-        {"id": "score", "type": "card", "position": {"x": 0, "y": 0},
-         "data": {"family": "economics", "title": "Cases released", "currency": "CAD"}},
-        {"id": "evidence", "type": "card", "position": {"x": 0, "y": 0},
-         "data": {"family": "evidence", "title": "First-pass completeness",
-                  "quote": "Two of four packets were complete.", "sourceTitle": "Synthetic review",
-                  "review": "assumed"}},
-        {"id": "challenge", "type": "card", "position": {"x": 0, "y": 0},
-         "data": {"family": "action", "title": "Challenge", "detail": "Which step blocks?"}},
-    ],
-    "edges": [
-        {"id": "f1", "source": "demand", "target": "review", "sourceHandle": "volume_out", "targetHandle": "volume_in", "relation": "flows_to"},
-        {"id": "f2", "source": "review", "target": "score", "sourceHandle": "volume_out", "targetHandle": "volume_in", "relation": "flows_to"},
-        {"id": "p1", "source": "pool", "target": "review", "sourceHandle": "resource_out", "targetHandle": "resource_in", "relation": "uses_resource"},
-        {"id": "e1", "source": "evidence", "target": "review", "sourceHandle": "evidence_out", "targetHandle": "evidence_in", "relation": "attaches_evidence"},
-        {"id": "a1", "source": "challenge", "target": "review", "sourceHandle": "action_out", "targetHandle": "action_in", "relation": "targets"},
-    ],
-}
+CORPUS = ROOT / "fixtures" / "evaluation"
 
 
 class OfflineProvider:
+    """The provider is down: every call falls back to the labelled template."""
+
     name = "offline"
 
     def generate(self, action, packet, response_schema=None, settings=None):
-        raise TimeoutError("provider deadline exceeded")
+        raise TimeoutError("provider deadline unavailable in the paired baseline")
 
 
-def make_client(root: Path, provider=None):
-    settings = replace(
-        Settings.for_test(root),
-        request_budget_microusd=1_000,
-        daily_budget_microusd=10_000_000,
-    )
-    client = TestClient(create_app(settings, provider=provider))
-    created = client.post(
-        "/api/blueprints", json={"title": "Paired", "mode": "business", "graph": GRAPH}
-    ).json()
-    return client, created
+def load_corpus(name: str) -> dict:
+    path = CORPUS / f"{name}.json"
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
-def run_actions(client, created, run: str) -> list[dict]:
-    rows = []
-    for action in ACTIONS:
-        args = {"topic": "bookkeeping packets", "mode": "business"} if action == "deconstruct" else {}
-        body = {
-            "request_id": f"paired-{run}-{action}",
-            "blueprint_id": created["blueprint"]["id"],
-            "branch_id": created["branch_id"],
-            "base_rev": 0,
-            "target_id": "review" if action == "challenge" else None,
-            "source_spans": [],
-            "args": args,
-        }
-        response = client.post(f"/api/{action}", json=body)
-        if response.status_code != 200:
-            raise SystemExit(f"{action} failed: {response.status_code} {response.text}")
-        rows.append(response.json()["measures"])
-    return rows
+def run_side(cases: list[dict], root: Path, provider, label: str) -> tuple[list, set[str]]:
+    measures = []
+    packet_fields: set[str] = set()
+    for case in cases:
+        if case.get("action") not in ACTIONS:
+            continue
+        run = run_case(case, root / label / case["id"], provider=provider())
+        if run.measures is None:
+            raise SystemExit(f"{case['id']} ({label}) produced no measures: {run.status} {run.body}")
+        measures.append(run.measures)
+        for packet in run.provider_packets:
+            packet_fields.update(packet.keys())
+    return measures, packet_fields
 
 
-def main() -> None:
+def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--out", default=str(ROOT / "docs/v4/paired-evaluation.json"))
+    parser.add_argument("--corpus", default="validation", choices=["validation", "sealed_test"])
+    parser.add_argument("--candidate", default="fixture", choices=["fixture", "offline"])
+    parser.add_argument("--baseline", default="template", choices=["template", "offline"])
     args = parser.parse_args()
+    if args.corpus == "sealed_test" and args.candidate != "fixture":
+        parser.error("the sealed corpus is reserved for the frozen-label gate; run fixture candidates only")
+
+    corpus = load_corpus(args.corpus)
+    cases = corpus["cases"]
     with tempfile.TemporaryDirectory() as tmp:
-        fixture_client, created = make_client(Path(tmp) / "fixture")
-        fixture_rows = run_actions(fixture_client, created, "fixture")
-        offline_client, offline_created = make_client(Path(tmp) / "offline", provider=OfflineProvider())
-        offline_rows = run_actions(offline_client, offline_created, "offline")
+        baseline_provider = OfflineProvider
+        candidate_provider = CapturingFixture if args.candidate == "fixture" else OfflineProvider
+        baseline, _baseline_fields = run_side(cases, Path(tmp), baseline_provider, "baseline")
+        candidate, packet_fields = run_side(cases, Path(tmp), candidate_provider, "candidate")
+
     prompts_hash = hashlib.sha256(Path(prompts.__file__).read_bytes()).hexdigest()
+    settings = Settings.for_test(Path(tempfile.gettempdir()) / "paired-settings")
+    budget = {
+        "temperature": 0,
+        "retries": 0,
+        "fallback_policy": (
+            "A labelled local template answers when the provider fails; a template "
+            "success is counted as fallback, never as a provider success."
+        ),
+        "request_budget_microusd": settings.request_budget_microusd,
+        "daily_budget_microusd": settings.daily_budget_microusd,
+    }
     table = compare(
-        fixture_rows,
-        offline_rows,
-        primary_name="fixture",
-        secondary_name="offline",
-        primary_config={"provider": "fixture", "prompts_sha256": prompts_hash},
-        secondary_config={"provider": "offline", "prompts_sha256": prompts_hash},
+        baseline,
+        candidate,
+        primary_name=args.baseline,
+        secondary_name=args.candidate,
+        primary_config={"provider": args.baseline, "prompts_sha256": prompts_hash, **budget},
+        secondary_config={
+            "provider": args.candidate,
+            "prompts_sha256": prompts_hash,
+            "packet_fields": sorted(packet_fields),
+            **budget,
+        },
     )
+    table["corpus"] = {
+        "name": args.corpus,
+        "dataset": corpus.get("dataset"),
+        "version": corpus.get("version"),
+        "digest": hashlib.sha256(
+            json.dumps(corpus, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest(),
+        "cases": len(cases),
+    }
     require_complete(table)
     Path(args.out).write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(table["guard"]))
+    print(json.dumps({"guard": table["guard"], "rows": len(table["rows"])}))
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

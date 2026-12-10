@@ -120,7 +120,32 @@ def test_the_real_camel_case_condition_is_measured():
     )
     assert wrong.conditions_offered == 1
     assert wrong.preserved_conditions == 0
-    assert wrong.dropped_conditions == ["unitOfWork"]
+    assert wrong.dropped_conditions == []
+    # A different echoed value is contradicted, not silently omitted.
+    assert wrong.contradicted_conditions == ["demand.unitOfWork=invoice"]
+
+
+def test_two_nodes_with_different_conditions_are_two_conditions():
+    packet = {
+        "nodes": [
+            {"id": "first", "data": {"unitOfWork": "invoice"}},
+            {"id": "second", "data": {"unitOfWork": "order"}},
+        ],
+        "spans": [],
+    }
+    measures = score_response(
+        case_key="two",
+        payload={
+            "steps": GOOD_STEPS,
+            "unit_label": "invoice",
+            "open_question": "Which invoice arrived after the cutoff?",
+        },
+        packet=packet,
+    )
+    assert measures.conditions_offered == 2
+    assert measures.preserved_conditions == 1
+    assert measures.contradicted_conditions == ["second.unitOfWork=order"]
+    assert measures.dropped_conditions == []
 
 
 def test_a_legacy_snake_case_packet_is_still_measured():

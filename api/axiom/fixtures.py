@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from typing import Any
 
 from . import fixtures_v1
@@ -104,6 +105,45 @@ def _ungrounded(target: dict[str, Any] | None) -> bool:
     return not timed and not gated
 
 
+_NUMBER_WORDS = {
+    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6,
+    "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12,
+    "twenty": 20,
+}
+
+
+def _conflicting_quotes(packet: dict[str, Any]) -> tuple[str, str] | None:
+    """Two issued excerpts that make different numeric claims about one topic.
+
+    This is a template, not a model: it can see that the two quotes disagree
+    without deciding which is true. A conflicting pair becomes the open question
+    (which version is in force, from what date) rather than a silent choice.
+    """
+    quotes = [
+        str(span.get("quote") or "")
+        for span in packet.get("spans", [])
+        if len(str(span.get("quote") or "")) >= 8
+    ]
+    for index, first in enumerate(quotes):
+        for second in quotes[index + 1 :]:
+            numbers = []
+            for quote in (first, second):
+                found = {
+                    _NUMBER_WORDS[word] if word in _NUMBER_WORDS else int(word)
+                    for word in re.findall(r"\b(\d+|" + "|".join(_NUMBER_WORDS) + r")\b", quote.lower())
+                }
+                numbers.append(found)
+            if not numbers[0] or not numbers[1] or numbers[0] == numbers[1]:
+                continue
+            words = [
+                set(re.findall(r"[a-z]{4,}", quote.lower())) - {"that", "this", "with", "from", "when"}
+                for quote in (first, second)
+            ]
+            if len(words[0] & words[1]) >= 3:
+                return first, second
+    return None
+
+
 def deconstruct(packet: dict[str, Any]) -> dict[str, Any]:
     args = packet.get("args", {})
     topic = (args.get("topic") or "").strip()
@@ -150,6 +190,14 @@ def deconstruct(packet: dict[str, Any]) -> dict[str, Any]:
         ]
         payer, trigger, outcome = "unknown", topic or "one word", "a work sample"
         question = "Which responsibility is published but never measured?"
+
+    conflict = _conflicting_quotes(packet)
+    if conflict is not None:
+        first, second = conflict
+        question = (
+            f"Which version of the issued notes is in force — “{first}” or “{second}” — "
+            "and from what effective date?"
+        )
 
     anchor = processes[0] if processes else demand
     return {

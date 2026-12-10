@@ -24,7 +24,7 @@ from .trial_controls import (
     LIVE_TRIAL_CONTROLS,
     PREREGISTRATION_FIELDS,
 )
-from . import replay
+from . import friction, replay
 from .errors import ApiProblem
 from .graph import GraphIn, dump_graph, load_graph
 
@@ -3164,6 +3164,7 @@ def _release_claim(db: Database, staging_id: str, digest: str) -> None:
 
 def link_event_object(
     db: Database,
+    blueprint_id: str,
     event_id: str,
     *,
     object_type: str,
@@ -3177,10 +3178,12 @@ def link_event_object(
     """
     with db.write() as connection:
         event = connection.execute(
-            "SELECT id, import_id FROM case_events WHERE id=?", (event_id,)
+            "SELECT id, import_id, blueprint_id FROM case_events WHERE id=?", (event_id,)
         ).fetchone()
-        if event is None:
-            raise ApiProblem(404, "not_found", "That case event does not exist.")
+        # Handbook 5: every dependency edge is owned by the notebook it belongs to.
+        # A foreign event is reported as absent, not as another notebook's record.
+        if event is None or event["blueprint_id"] != blueprint_id:
+            raise ApiProblem(404, "not_found", "That case event does not exist in this notebook.")
         connection.execute(
             """INSERT OR IGNORE INTO event_objects(
                  event_id, import_id, object_type, object_key, relationship)
@@ -4499,3 +4502,240 @@ def stop_loop_run(db: Database, blueprint_id: str, run_id: str, payload: dict) -
         row = _require_loop_run(connection, blueprint_id, run_id)
         proposals = _loop_proposals_for(connection, run_id)
     return _loop_run(row, proposals)
+
+
+# ---------------------------------------------------------------- D-72 friction
+
+FRICTION_DEFAULT_RATE_CENTS_PER_HOUR = 6_000
+FRICTION_MAX_PURCHASES = 20
+
+
+def _friction_refusal(problem: friction.FrictionError) -> ApiProblem:
+    """A record or purchase the D-72 module refuses is a 422, not a 500."""
+    return ApiProblem(422, "invalid_friction", str(problem))
+
+
+def _friction_record_from(payload: dict) -> friction.FrictionRecord:
+    try:
+        return friction.FrictionRecord(
+            actor=payload.get("actor", ""),
+            case=payload.get("case_ref") or payload.get("case", ""),
+            task=payload.get("task", ""),
+            consequence=payload.get("consequence", ""),
+            who_paid=payload.get("paid_by") or payload.get("who_paid", ""),
+            source_version=payload.get("source_version", ""),
+            event_time=payload.get("observed_on") or payload.get("event_time", ""),
+            observation_type=payload.get("observation_type", ""),
+            possible_rival=payload.get("rival") or payload.get("possible_rival", ""),
+        )
+    except friction.FrictionError as problem:
+        raise _friction_refusal(problem) from problem
+
+
+def _friction_permitted_by(payload: dict) -> str:
+    """D-72: friction is recorded only with permission.
+
+    The column is NOT NULL and non-empty in the schema as well, so a raw writer
+    cannot bypass the gate either.
+    """
+    permitted_by = payload.get("permitted_by")
+    if not isinstance(permitted_by, str) or not permitted_by.strip():
+        raise ApiProblem(
+            422,
+            "permission_required",
+            "Name who permitted recording this friction; no record is written without permission.",
+        )
+    permitted_by = permitted_by.strip()
+    if len(permitted_by) > 200:
+        raise ApiProblem(422, "invalid_friction", "permitted_by is longer than 200 characters")
+    return permitted_by
+
+
+def _friction_purchases_from(
+    payload: dict, record: friction.FrictionRecord
+) -> list[friction.InformationPurchase]:
+    raw_purchases = payload.get("purchases") or []
+    if not isinstance(raw_purchases, list):
+        raise ApiProblem(422, "invalid_friction", "purchases is not a list")
+    if len(raw_purchases) > FRICTION_MAX_PURCHASES:
+        raise ApiProblem(
+            422,
+            "invalid_friction",
+            f"At most {FRICTION_MAX_PURCHASES} information purchases are stored with one record.",
+        )
+    purchases: list[friction.InformationPurchase] = []
+    for raw in raw_purchases:
+        if not isinstance(raw, dict):
+            raise ApiProblem(422, "invalid_friction", "an information purchase is not an object")
+        question = raw.get("question")
+        if not isinstance(question, str) or not question.strip():
+            # The panel's one purchase names the answerer, cost, outcomes and next
+            # action; the question is the task it would answer. A caller may state
+            # a more specific one and that is what is stored.
+            question = f"What would answer {record.task} for {record.case}?"
+        outcomes: list[friction.CandidateOutcome] = []
+        raw_outcomes = raw.get("candidate_outcomes") or []
+        if not isinstance(raw_outcomes, list):
+            raise ApiProblem(422, "invalid_friction", "candidate_outcomes is not a list")
+        for candidate in raw_outcomes:
+            if not isinstance(candidate, dict):
+                raise ApiProblem(
+                    422, "invalid_friction", "a candidate outcome is not an object"
+                )
+            try:
+                outcomes.append(
+                    friction.CandidateOutcome(
+                        outcome=candidate.get("outcome", ""),
+                        probability_bps=candidate.get("probability_bps", -1),
+                        decision_swing_cents=candidate.get("decision_swing_cents", 0),
+                    )
+                )
+            except friction.FrictionError as problem:
+                raise _friction_refusal(problem) from problem
+        loaded_rate = raw.get("loaded_rate_cents_per_hour", FRICTION_DEFAULT_RATE_CENTS_PER_HOUR)
+        try:
+            purchases.append(
+                friction.InformationPurchase(
+                    question=question.strip(),
+                    answerer=raw.get("answerer", ""),
+                    evidence_cost_minutes=raw.get("evidence_cost_minutes", 0),
+                    loaded_rate_cents_per_hour=loaded_rate,
+                    candidate_outcomes=outcomes,
+                    next_action=raw.get("next_action", ""),
+                )
+            )
+        except friction.FrictionError as problem:
+            raise _friction_refusal(problem) from problem
+    return purchases
+
+
+def _friction_packet_from_row(row) -> dict:
+    """Re-derive the packet from the stored facts, never from a stored copy."""
+    try:
+        record = friction.FrictionRecord(
+            actor=row["actor"],
+            case=row["case_ref"],
+            task=row["task"],
+            consequence=row["consequence"],
+            who_paid=row["paid_by"],
+            source_version=row["source_version"],
+            event_time=row["observed_on"],
+            observation_type=row["observation_type"],
+            possible_rival=row["rival"],
+        )
+        stored = json.loads(row["purchases_json"])
+        purchases: list[friction.InformationPurchase] = []
+        for item in stored:
+            outcomes = [
+                friction.CandidateOutcome(
+                    outcome=candidate["outcome"],
+                    probability_bps=candidate["probability_bps"],
+                    decision_swing_cents=candidate["decision_swing_cents"],
+                )
+                for candidate in item["candidate_outcomes"]
+            ]
+            purchases.append(
+                friction.InformationPurchase(
+                    question=item["question"],
+                    answerer=item["answerer"],
+                    evidence_cost_minutes=item["evidence_cost_minutes"],
+                    loaded_rate_cents_per_hour=item["loaded_rate_cents_per_hour"],
+                    candidate_outcomes=outcomes,
+                    next_action=item["next_action"],
+                )
+            )
+        packet = friction.friction_packet(record, purchases)
+    except (friction.FrictionError, KeyError, TypeError, ValueError) as problem:
+        raise ApiProblem(
+            500,
+            "unreadable_friction",
+            "The stored friction record is not readable.",
+            {"detail": str(problem)},
+        ) from problem
+    return {
+        "id": row["id"],
+        "blueprint_id": row["blueprint_id"],
+        "permitted_by": row["permitted_by"],
+        "created_at": row["created_at"],
+        **packet,
+    }
+
+
+def _require_friction_record(connection, blueprint_id: str, record_id: str):
+    row = connection.execute(
+        "SELECT * FROM friction_records WHERE blueprint_id=? AND id=?",
+        (blueprint_id, record_id),
+    ).fetchone()
+    if row is None:
+        raise ApiProblem(404, "not_found", "That friction record does not exist in this notebook.")
+    return row
+
+
+def create_friction_record(db: Database, blueprint_id: str, payload: dict) -> dict:
+    """Record one dated observation under the permission of a named person.
+
+    The friction record and every information purchase are validated by the D-72
+    module before anything is written: the stored row is inspectable, and a
+    caller cannot store a probability set that does not sum, a negative cost or a
+    rival left unnamed.
+    """
+    record = _friction_record_from(payload)
+    purchases = _friction_purchases_from(payload, record)
+    permitted_by = _friction_permitted_by(payload)
+    try:
+        # Validate the whole packet before the insert; the stored row is the same
+        # facts and the read path re-derives it.
+        friction.friction_packet(record, purchases)
+    except friction.FrictionError as problem:
+        raise _friction_refusal(problem) from problem
+    record_id = _new("friction")
+    encoded = _encoded([purchase.to_dict() for purchase in purchases])
+    with db.write() as connection:
+        _require_blueprint(connection, blueprint_id)
+        connection.execute(
+            """INSERT INTO friction_records(
+                   id, blueprint_id, actor, case_ref, task, consequence, paid_by,
+                   source_version, observed_on, observation_type, rival, permitted_by,
+                   purchases_json)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            (
+                record_id,
+                blueprint_id,
+                record.actor,
+                record.case,
+                record.task,
+                record.consequence,
+                record.who_paid,
+                record.source_version,
+                record.event_time,
+                record.observation_type,
+                record.possible_rival,
+                permitted_by,
+                encoded,
+            ),
+        )
+        row = connection.execute(
+            "SELECT * FROM friction_records WHERE id=?", (record_id,)
+        ).fetchone()
+    return _friction_packet_from_row(row)
+
+
+def get_friction_record(db: Database, blueprint_id: str, record_id: str) -> dict:
+    """The stored packet: the record, its ranked purchases and three alternatives."""
+    with db.connection() as connection:
+        _require_blueprint(connection, blueprint_id)
+        row = _require_friction_record(connection, blueprint_id, record_id)
+    return _friction_packet_from_row(row)
+
+
+def list_friction_records(db: Database, blueprint_id: str) -> dict:
+    """Every friction record of one notebook, newest first, each as its packet."""
+    with db.connection() as connection:
+        _require_blueprint(connection, blueprint_id)
+        rows = connection.execute(
+            "SELECT * FROM friction_records WHERE blueprint_id=? "
+            "ORDER BY created_at DESC, rowid DESC",
+            (blueprint_id,),
+        ).fetchall()
+    items = [_friction_packet_from_row(row) for row in rows]
+    return {"items": items, "count": len(items)}

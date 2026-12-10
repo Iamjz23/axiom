@@ -460,7 +460,7 @@ def test_a_notebook_at_schema_27_gains_the_withdrawal_record_and_keeps_its_patte
     db_module.initialize(path)
     database = Database(path)
     with database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 34
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 35
         names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master").fetchall()}
         old = connection.execute("SELECT * FROM outcome_patterns WHERE id='out_old'").fetchone()
     assert {"withdrawals", "rival_records", "withdrawals_no_update", "withdrawals_sequence"} <= names

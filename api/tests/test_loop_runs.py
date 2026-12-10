@@ -851,7 +851,7 @@ def _v33_database(path: Path) -> Path:
 
 def test_migration_034_is_atomic_and_keeps_the_notebook(tmp_path):
     """Expected: a failing statement in 034 rolls the whole file back to 33 with no
-    loop table; a clean re-run reaches 34 and keeps every row."""
+    loop table; a clean re-run reaches 35 and keeps every row."""
     path = _v33_database(tmp_path / "v33.db")
     connection = sqlite3.connect(path)
     connection.execute("INSERT INTO blueprints(id,title,mode) VALUES('bp34','Kept','business')")
@@ -881,7 +881,7 @@ def test_migration_034_is_atomic_and_keeps_the_notebook(tmp_path):
 
     Database(path).initialize()
     with Database(path).connection() as read:
-        assert read.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 34
+        assert read.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 35
         names = {
             row[0] for row in read.execute("SELECT name FROM sqlite_master WHERE type='table'")
         }
@@ -890,10 +890,10 @@ def test_migration_034_is_atomic_and_keeps_the_notebook(tmp_path):
         assert title == "Kept"
 
 
-def test_a_fresh_install_has_the_loop_tables_at_schema_34(tmp_path):
+def test_a_fresh_install_has_the_loop_tables_at_schema_35(tmp_path):
     client = make_client(tmp_path)
     with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 34
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 35
         runs = {
             row[1]: row[2]
             for row in connection.execute("PRAGMA table_info(loop_runs)").fetchall()

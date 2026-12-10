@@ -803,6 +803,22 @@ export function NodeInspector({
               <option value="after_exception">After exception review</option>
             </select>
           </label>
+          <label className="mini-field" htmlFor="field-split-order">
+            <span>Arrival order</span>
+            <select
+              id="field-split-order"
+              value={data.order ?? "standard_first"}
+              onChange={(event) =>
+                update(node.id, {
+                  order: event.target.value as "standard_first" | "exception_first" | "interleaved",
+                })
+              }
+            >
+              <option value="standard_first">Standard cases first</option>
+              <option value="exception_first">Exception cases first</option>
+              <option value="interleaved">Interleaved</option>
+            </select>
+          </label>
           <NumberField
             id="field-split-standard"
             label="Standard cases"

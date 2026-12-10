@@ -323,7 +323,7 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
             reason: "triage attribute missing",
           }
         : null,
-    order: "standard_first",
+    order: decision.data.order ?? "standard_first",
     gates: [...gateStates.entries()]
       .map(([id, state]) => ({ id, state }))
       .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)),

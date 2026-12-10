@@ -36,6 +36,8 @@ import { api, type Assessment } from "../api/client";
 import { sessionId } from "../domain/session";
 import { TemplatePanel } from "../panels/TemplatePanel";
 import { ActionPanel } from "../panels/ActionPanel";
+import { FrictionPanel } from "../panels/FrictionPanel";
+import { SkillsPanel } from "../panels/SkillsPanel";
 import { useBlueprint } from "../state/blueprint";
 import { NodeInspector } from "../inspector/NodeInspector";
 import { EdgeInspector } from "../inspector/EdgeInspector";
@@ -1054,6 +1056,12 @@ export function BlueprintScreen() {
             </button>
             <button id="open-ai" type="button" className="button button--quiet" onClick={() => openPanel("ai", { invokerId: "open-ai" })}>
               AI actions
+            </button>
+            <button id="open-skills" type="button" className="button button--quiet" onClick={() => openPanel("skills", { invokerId: "open-skills" })}>
+              Skills
+            </button>
+            <button id="open-friction" type="button" className="button button--quiet" onClick={() => openPanel("friction", { invokerId: "open-friction" })}>
+              Friction
             </button>
             <button id="open-projects" type="button" className="button button--quiet" onClick={() => openPanel("projects", { invokerId: "open-projects" })}>
               Projects
@@ -2109,6 +2117,10 @@ export function BlueprintScreen() {
               );
             case "ai":
               return <ActionPanel onClose={() => closePanel("ai")} />;
+            case "skills":
+              return <SkillsPanel onClose={() => closePanel("skills")} />;
+            case "friction":
+              return <FrictionPanel onClose={() => closePanel("friction")} />;
             case "projects":
               return <ProjectsPanel onClose={() => closePanel("projects")} />;
             case "library":

@@ -11,9 +11,9 @@ possible and what each would swing, and the next action. Then it writes three
 alternatives - an upstream artifact, a human routing rule and an AI-assisted
 step - each with a trigger, an owner, the handoff and the resource it needs.
 
-Everything here is data plus validation: no model call, no database table. A
-later migration can persist these records; this release keeps them inspectable
-and testable (schema 34 belongs to another worker).
+Everything here is data plus validation: no model call. Schema 35 persists the
+record and its purchases through `store`; this module stays importable without
+FastAPI so a test, a route and the web panel read the same rules.
 """
 
 from __future__ import annotations

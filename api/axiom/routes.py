@@ -991,10 +991,11 @@ class EventObjectIn(StrictModel):
     relationship: str = Field(default="involves", max_length=40)
 
 
-@router.post("/case-events/{event_id}/objects", status_code=201)
-def link_event_object(event_id: str, payload: EventObjectIn, request: Request) -> dict:
+@router.post("/blueprints/{blueprint_id}/case-events/{event_id}/objects", status_code=201)
+def link_event_object(blueprint_id: str, event_id: str, payload: EventObjectIn, request: Request) -> dict:
     return store.link_event_object(
         _db(request),
+        blueprint_id,
         event_id,
         object_type=payload.object_type,
         object_key=payload.object_key,

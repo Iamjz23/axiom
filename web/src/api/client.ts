@@ -689,6 +689,109 @@ export type ActionResult = {
   warnings: string[];
 };
 
+/** AI-1: one inspectable contract, exactly as GET /api/skills serves it. */
+export type SkillContract = {
+  skill_id: string;
+  title: string;
+  summary: string;
+  version: string;
+  owner: string;
+  input_schema: Record<string, unknown>;
+  permission_scope: {
+    envelope: string;
+    sends: string[];
+    withholds: string[];
+    mutates_branch: boolean;
+    max_excerpts: number;
+    max_excerpt_chars: number;
+    budget: string;
+  };
+  allowed_outcomes: string[];
+  rubric: string[];
+  reason: { node: string; evidence: string; ids: string[] };
+  test_cases: Array<{ id: string; module: string; test: string }>;
+};
+
+export type SkillRegistry = {
+  registry_version: string;
+  registry_digest: string;
+  skills: SkillContract[];
+};
+
+/** D-72: one candidate answer, its stated prior and what it would swing. */
+export type FrictionCandidateOutcome = {
+  outcome: string;
+  probability_bps: number;
+  decision_swing_cents: number;
+};
+
+/** D-72: the ranked purchase. `rank` and the cents are computed by the server. */
+export type FrictionPurchase = {
+  rank: number;
+  question: string;
+  answerer: string;
+  evidence_cost_minutes: number;
+  evidence_cost_cents: number;
+  loaded_rate_cents_per_hour: number;
+  candidate_outcomes: FrictionCandidateOutcome[];
+  next_action: string;
+  expected_value_cents: number;
+};
+
+/** D-72: one of the three ways to remove the friction, with its operating facts. */
+export type FrictionAlternative = {
+  kind: "upstream_artifact" | "human_routing" | "ai_assisted";
+  title: string;
+  summary: string;
+  trigger: string;
+  owner: string;
+  handoff: string;
+  resource: string;
+};
+
+/** D-72: the stored packet - the record, its ranked purchases and the three alternatives. */
+export type FrictionPacket = {
+  id: string;
+  blueprint_id: string;
+  permitted_by: string;
+  created_at: string;
+  friction: {
+    actor: string;
+    case: string;
+    task: string;
+    consequence: string;
+    who_paid: string;
+    source_version: string;
+    event_time: string;
+    observation_type: "observed" | "reported" | "assumed" | "measured";
+    possible_rival: string;
+  };
+  information_purchases: FrictionPurchase[];
+  alternatives: FrictionAlternative[];
+  human_steps: string[];
+};
+
+export type FrictionRecordInput = {
+  actor: string;
+  case_ref: string;
+  task: string;
+  consequence: string;
+  paid_by: string;
+  source_version: string;
+  observed_on: string;
+  observation_type: "observed" | "reported" | "assumed" | "measured";
+  rival: string;
+  permitted_by: string;
+  purchases: Array<{
+    question?: string;
+    answerer: string;
+    evidence_cost_minutes: number;
+    loaded_rate_cents_per_hour?: number;
+    candidate_outcomes: FrictionCandidateOutcome[];
+    next_action: string;
+  }>;
+};
+
 export class ApiError extends Error {
   constructor(
     readonly status: number,
@@ -762,6 +865,9 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   state: () => request<StatePayload>("/api/state"),
+
+  /** AI-1: every registered skill contract, with the registry digest. */
+  listSkills: () => request<SkillRegistry>("/api/skills"),
 
   createBlueprint: (input: {
     title: string;
@@ -1489,6 +1595,24 @@ export const api = {
       method: "POST",
       body: JSON.stringify(input),
     }),
+
+  /** D-72: record one friction observation and the information it buys. */
+  createFrictionRecord: (blueprintId: string, input: FrictionRecordInput) =>
+    request<FrictionPacket>(`/api/blueprints/${blueprintId}/friction-records`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  /** D-72: every stored packet for this notebook, newest first. */
+  listFrictionRecords: (blueprintId: string) =>
+    request<{ items: FrictionPacket[]; count: number }>(
+      `/api/blueprints/${blueprintId}/friction-records`,
+    ),
+
+  readFrictionRecord: (blueprintId: string, recordId: string) =>
+    request<FrictionPacket>(
+      `/api/blueprints/${blueprintId}/friction-records/${recordId}`,
+    ),
 
   runAction: (
     action: "deconstruct" | "challenge" | "rewire" | "drill" | "battle-card",

@@ -254,6 +254,7 @@ def test_the_held_out_set_reports_every_measure_the_handbook_names(tmp_path: Pat
             "preserved_conditions",
             "conditions_offered",
             "dropped_conditions",
+            "contradicted_conditions",
             "actionable_questions",
             "attempted_citations",
             "rejected_citations",
@@ -305,6 +306,11 @@ def test_the_held_out_set_reports_every_measure_the_handbook_names(tmp_path: Pat
                 action=record["action"],
                 case_key=case["id"],
                 valid_draft=record["valid_draft"],
+                # The reconstruction must carry the provider-path verdict; leaving
+                # it at the dataclass default made every held-out row "validated:
+                # 0, useful: 0" even when the six cases returned six and five.
+                validated=record["validated"],
+                attempted=record.get("attempted", True),
                 surviving_claims=record["surviving_claims"],
                 unsupported_claims=record["unsupported_claims"],
                 preserved_conditions=record["preserved_conditions"],
@@ -343,6 +349,9 @@ def test_the_held_out_set_reports_every_measure_the_handbook_names(tmp_path: Pat
     # attempted count is a separate denominator from the delivered one, so a
     # fabricated attempt cannot hide behind a clean delivered document.
     assert row["unsupported_claims"] == 0
+    # The hostel bar is a real count, not a structural zero.
+    assert row["validated"] >= 1
+    assert row["useful"] >= 1
     assert row["attempted_citations"] >= row["delivered_citations"]
     assert row["rejected_citations"] == 0
     assert set(row["by_action"]).issuperset({case["action"] for case in CASES})

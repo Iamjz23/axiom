@@ -4,7 +4,10 @@ from __future__ import annotations
 
 from pathlib import Path
 
+import pytest
+
 from axiom import store
+from axiom.errors import ApiProblem
 from axiom.db import Database
 from axiom.graph import GraphIn
 from axiom.imports import batches
@@ -102,6 +105,7 @@ def test_one_event_can_name_several_objects_without_duplicating_it(tmp_path):
     # (and so without charging the handling cost twice).
     store.link_event_object(
         database,
+        blueprint_id,
         first["id"],
         object_type="order",
         object_key="ORD-2",
@@ -114,6 +118,36 @@ def test_one_event_can_name_several_objects_without_duplicating_it(tmp_path):
     assert ("order", "ORD-2") in keys
     assert ("parent", "ORD-1") in keys
     assert len(refreshed["objects"]) == 3
+
+
+def test_an_event_object_link_cannot_cross_notebooks(tmp_path):
+    """Handbook 5: every dependency edge enforces notebook ownership."""
+    database, blueprint_id = make_db(tmp_path)
+    preview = batches.preview_import(database, blueprint_id, TEXT, MAPPING)
+    batches.commit_import(database, blueprint_id, TEXT, MAPPING, preview["preview_fingerprint"])
+    event_id = store.trace_for_case(database, blueprint_id, "A1")["events"][0]["id"]
+    other = store.create_blueprint(
+        database, title="Another notebook", mode="business", graph=GraphIn()
+    )["blueprint"]["id"]
+
+    with pytest.raises(ApiProblem) as raised:
+        store.link_event_object(
+            database,
+            other,
+            event_id,
+            object_type="order",
+            object_key="ORD-X",
+            relationship="involves",
+        )
+
+    assert raised.value.status == 404
+    with database.connection() as connection:
+        count = connection.execute(
+            "SELECT COUNT(*) FROM event_objects WHERE event_id=? AND object_key=?",
+            (event_id, "ORD-X"),
+        ).fetchone()[0]
+    assert count == 0
+
 
 def test_sequence_evidence_is_scoped_to_one_import(tmp_path):
     """DATA-3: a second import must not order one snapshot against another."""

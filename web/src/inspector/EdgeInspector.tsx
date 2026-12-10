@@ -143,12 +143,14 @@ export function EdgeInspector({
             <p id="edge-authority">Authority source: {reading.authority}</p>
             <p id="edge-observed-decision">Observed decision: {reading.observed}</p>
             <p id="edge-missing-approval">Missing approval: {reading.missing}</p>
+            <p id="edge-reversal">What would reverse this? {reading.reversal}</p>
           </>
         ) : null}
         {layer === "money" ? (
           <>
             <p id="edge-money-projected">Projected contribution: {money.projected}</p>
             <p id="edge-money-observed">Observed cash: {money.observedCash}</p>
+            <p id="edge-money-record">Dated collections: the Field outcomes ledger, not this wire.</p>
           </>
         ) : null}
       </section>

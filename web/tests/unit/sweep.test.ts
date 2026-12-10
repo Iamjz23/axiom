@@ -693,6 +693,39 @@ describe("the exhaustive oracle differential on a small range", () => {
     }
   });
 
+  it("enumerates more than one crossing instead of truncating at the first", () => {
+    // Candidate: lower unit time but a fixed weekly charge and a small pool. It
+    // loses at very low volume, wins in the middle, then loses again when its
+    // pool caps while the baseline keeps serving; the oracle must name both.
+    const right = seedNodes.map((node) => {
+      if (node.id === "print") {
+        return { ...node, data: { ...node.data, activeSeconds: 60 } } as BoardNode;
+      }
+      if (node.id === "operator-pool") {
+        return { ...node, data: { ...node.data, availableSeconds: 300 } } as BoardNode;
+      }
+      if (node.id === "score") {
+        return { ...node, data: { ...node.data, fixedWeeklyCents: 3_000 } } as BoardNode;
+      }
+      return node;
+    });
+    const left = { name: "Baseline", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 };
+    const candidate = { name: "Capped candidate", nodes: right, edges: seedEdges, requestedUnits: 6 };
+    const values = Array.from({ length: 13 }, (_, index) => index);
+    const result = sweepOf({
+      left,
+      right: candidate,
+      sweep: { kind: "requestedUnits" },
+      from: 0,
+      to: 12,
+      metric: "contribution",
+    });
+    const expected = values.map((value) => oraclePreference(left, candidate, value));
+    expect(oracleCrossings(expected).length).toBeGreaterThanOrEqual(2);
+    expect(result.crossings).toEqual(oracleCrossings(expected).map((index) => values[index]));
+    expect(result.crossings.length).toBeGreaterThanOrEqual(2);
+  });
+
   it("reports a tie span as ties and no crossing", () => {
     const side = { name: "Case", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 };
     const result = sweepOf({

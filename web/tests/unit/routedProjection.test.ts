@@ -27,6 +27,7 @@ type Overrides = {
   price?: number | null;
   /** Labour rates, by process card; absent means the card records none. */
   rates?: { intake?: number; std?: number; exc?: number };
+  order?: "standard_first" | "exception_first" | "interleaved";
 };
 
 function graph(overrides: Overrides = {}) {
@@ -48,6 +49,7 @@ function graph(overrides: Overrides = {}) {
         holdPlacement: "before_exception",
         standardCases: overrides.standardCases ?? 8,
         exceptionCases: overrides.exceptionCases ?? 2,
+        ...(overrides.order ? { order: overrides.order } : {}),
         ...(overrides.missingCases === undefined ? {} : { missingCases: overrides.missingCases }),
       } as never,
       200,
@@ -199,6 +201,20 @@ describe("the routed projection", () => {
     // Sent to the exception arm instead, the two missing cases get their review too.
     const asException = projectRouted(...Object.values(graph({ standardCases: 6, missingCases: 2, missing: "exception" })) as [BoardNode[], BoardEdge[]]);
     expect(asException.spec!.missing).toMatchObject({ disposition: "exception" });
+  });
+
+  it("replays the declared arrival order, not a hardcoded one", () => {
+    const defaultOrder = projectRouted(graph().nodes, graph().edges);
+    expect(defaultOrder.spec?.order).toBe("standard_first");
+    const exceptionFirst = projectRouted(
+      graph({ order: "exception_first" }).nodes,
+      graph({ order: "exception_first" }).edges,
+    );
+    expect(exceptionFirst.spec?.order).toBe("exception_first");
+    expect(exceptionFirst.diagnostics.filter((entry) => entry.severity === "error")).toEqual([]);
+    if (!exceptionFirst.spec) throw new Error("the declared order must still project a spec");
+    const result = simulateRouted(exceptionFirst.spec);
+    expect(result.trace.length).toBeGreaterThan(0);
   });
 
   it("names a missing count that no disposition covers or that does not add up", () => {

@@ -1,7 +1,9 @@
 """M8.3: rehearse the release's restore path, not assert it.
 
-The drill builds a v3 notebook, upgrades it to the current schema, backs it up and
-restores the backup; every check is a real read of the restored files.
+The drill builds a populated v1 notebook and a populated v13 notebook, upgrades
+both, records graph hashes, source versions/quotes, field observations and drill
+attempts, forces a migration interruption on a disposable copy, refuses a
+newer-than-supported file, restores a backup and rolls the pre-upgrade copy back.
 """
 
 from __future__ import annotations
@@ -12,36 +14,66 @@ from axiom import drills
 from axiom.db import SCHEMA_VERSION
 
 
-def test_a_v3_notebook_restores_into_the_current_schema(tmp_path: Path) -> None:
+def test_a_populated_v1_and_v13_notebook_restore_into_the_current_schema(tmp_path: Path) -> None:
     report = drills.run_all(tmp_path)
-    assert report["passed"] is True
+    assert report["passed"] is True, report["checks"]
     assert report["checks"] == {
-        "v3_schema": True,
+        "v1_schema": True,
+        "v13_schema": True,
         "upgraded_schema": True,
         "blueprint_survived": True,
         "branch_survived": True,
-        "new_tables_present": True,
+        "graph_hash_survived": True,
+        "source_version_survived": True,
+        "quote_survived": True,
+        "field_observation_survived": True,
+        "drill_attempt_survived": True,
+        "counts_survived": True,
         "integrity": True,
-        "restored_rows": True,
-        "rollback_schema_v3": True,
+        "interruption_atomic": True,
+        "newer_refused": True,
+        "rollback_schema_v13": True,
     }
-    assert report["v3"]["schema_before"] == 3
+    assert report["v1"]["schema_before"] == 1
+    assert report["v13"]["schema_before"] == 13
     assert report["upgraded"]["schema_after"] == SCHEMA_VERSION
-    assert report["upgraded"]["blueprint_title"] == "Restore drill"
-    assert report["restored"]["blueprints"] == 1
-    assert report["restored"]["branches"] == 1
+    assert report["upgraded"]["expected"]["quote_present"] is True
+    assert report["upgraded"]["expected"]["drill_score"] == 2
+    assert report["restored"]["rows"] == report["upgraded"]["rows"]
     # The rollback restores the file as it was before the upgrade.
-    assert report["rollback"]["schema"] == 3
-    assert report["rollback"]["blueprints"] == 1
+    assert report["rollback"]["schema"] == 13
+    assert report["rollback"]["rows"]["blueprints"] == 1
     assert report["rollback"]["integrity"] == "ok"
 
 
 def test_a_second_open_keeps_the_upgraded_data(tmp_path: Path) -> None:
-    v3 = drills.build_v3_database(tmp_path / "v3.db")
-    assert v3["schema_before"] == 3
-    upgraded = drills.upgrade_and_verify(tmp_path / "v3.db")
+    v13 = drills.build_v13_database(tmp_path / "v13.db")
+    assert v13["schema_before"] == 13
+    upgraded = drills.upgrade_and_verify(tmp_path / "v13.db")
     assert upgraded["schema_after"] == SCHEMA_VERSION
-    # Running the drill on an already-current database still reads the same data.
-    again = drills.upgrade_and_verify(tmp_path / "v3.db")
+    assert upgraded["expected"]["graph_sha"]
+    again = drills.upgrade_and_verify(tmp_path / "v13.db")
     assert again["blueprint_title"] == "Restore drill"
     assert again["schema_after"] == SCHEMA_VERSION
+    assert again["rows"] == upgraded["rows"]
+    assert again["expected"] == upgraded["expected"]
+
+
+def test_the_interruption_leaves_no_partial_migration(tmp_path: Path) -> None:
+    drills.build_v13_database(tmp_path / "v13.db")
+    result = drills.interrupted_migration_is_atomic(tmp_path / "v13.db", tmp_path)
+    assert result["raised"] is True
+    assert result["version_before"] == 13
+    assert result["version_after"] == 13
+    assert result["partial_table"] is False
+    assert result["integrity"] == "ok"
+    assert result["reopened_schema"] == SCHEMA_VERSION
+
+
+def test_a_newer_file_is_refused_without_being_modified(tmp_path: Path) -> None:
+    drills.build_v13_database(tmp_path / "v13.db")
+    drills.upgrade_and_verify(tmp_path / "v13.db")
+    result = drills.newer_than_supported_is_refused(tmp_path / "v13.db", tmp_path)
+    assert result["refused"] is True
+    assert "newer build" in result["message"]
+    assert result["version_after"] == SCHEMA_VERSION + 1

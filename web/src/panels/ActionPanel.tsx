@@ -12,6 +12,7 @@ import { toGraphPayload } from "../domain/snapshot";
 import type { BoardNode } from "../domain/types";
 import { operatorById } from "../domain/operators";
 import { useBlueprint } from "../state/blueprint";
+import { useWorkspace } from "../state/workspace";
 
 const LENS_MODE = { business: "business", role: "career", workflow: "workflow" } as const;
 
@@ -289,6 +290,23 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
           <button id="action-rewire" type="button" aria-pressed={tab === "rewire"} onClick={() => { setTab("rewire"); setResult(null); }}>
             Re-Wire
           </button>
+        </div>
+
+        <div className="row" id="action-skill-contracts-row">
+          <button
+            id="action-skill-contracts"
+            type="button"
+            className="button button--quiet"
+            onClick={() =>
+              useWorkspace.getState().openPanel("skills", { invokerId: "open-ai" })
+            }
+          >
+            Skill contracts
+          </button>
+          <span className="hint">
+            Eight inspectable contracts: schema, permission scope, outcomes, rubric and named
+            tests. This link reads the registry; it runs no action.
+          </span>
         </div>
 
         <div className="action-context">

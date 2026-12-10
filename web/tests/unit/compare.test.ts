@@ -484,6 +484,20 @@ describe("dominance and the pool that actually binds", () => {
     expect(tight.minutesTicks).not.toBeNull();
   });
 
+  it("prints an incomplete load as unknown, not as its lower bound", () => {
+    const incomplete = seedNodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, activeSeconds: undefined } } : node,
+    );
+    const side = sideOf({ name: "Incomplete", nodes: incomplete, edges: seedEdges, requestedUnits: 6 });
+    expect(side.minutesTicks).toBeNull();
+    const pair = compareSides(side, side);
+    const minutes = pair.rows.find((row) => row.label === "Operator minutes");
+    expect(minutes?.left).toBe("unknown");
+    expect(minutes?.right).toBe("unknown");
+    // The per-pool row agrees: unknown is the state, not zero and not a floor.
+    expect(side.pools.every((pool) => pool.usedMinutes === null)).toBe(true);
+  });
+
   it("does not let array order decide an exact utilisation tie", () => {
     // The seed graph has ONE pool, so the original version of this test proved
     // nothing: there was no tie to break. Two pools at identical utilisation is

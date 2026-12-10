@@ -30,6 +30,7 @@ CORPUS = ROOT / "fixtures" / "evaluation"
 
 VALIDATION = json.loads((CORPUS / "validation.json").read_text(encoding="utf-8"))
 SEALED = json.loads((CORPUS / "sealed_test.json").read_text(encoding="utf-8"))
+HELD_OUT = json.loads((CORPUS / "held_out.json").read_text(encoding="utf-8"))
 CASES = VALIDATION["cases"]
 
 #: Every expectation key a case may declare. An unknown key is a corpus typo,
@@ -154,9 +155,12 @@ def test_the_frozen_corpora_keep_their_declared_contract() -> None:
     policy = VALIDATION["exclusion_policy"]
     sealed_industries = {name.lower() for name in policy["sealed_industries"]}
     sealed_periods = set(policy["sealed_periods"])
-    for case in VALIDATION["cases"]:
-        assert case["industry"].lower() not in sealed_industries, case["id"]
-        assert case["period"] not in sealed_periods, case["id"]
+    # The exclusion covers every development-side corpus, not only validation.
+    for case in [*VALIDATION["cases"], *HELD_OUT["cases"]]:
+        if "industry" in case:
+            assert case["industry"].lower() not in sealed_industries, case["id"]
+        if "period" in case:
+            assert case["period"] not in sealed_periods, case["id"]
     assert any(
         case["industry"].lower() in sealed_industries for case in SEALED["cases"]
     )
@@ -208,6 +212,21 @@ def test_unit_of_work_is_preserved_through_the_route(tmp_path: Path) -> None:
     assert measures.preserved_conditions == 1
     assert measures.dropped_conditions == []
     assert run.body["payload"]["unit_label"] == "packet"
+
+
+def test_a_conflicting_source_asks_which_version_is_in_force(tmp_path: Path) -> None:
+    """The conflict case must not silently choose one of two contradictory notes."""
+    case = next(case for case in CASES if case["id"] == "v-conflicting-source")
+    run = run_case(case, tmp_path / "conflict")
+    _assert_case(run)
+    payload = run.body["payload"]
+    quotes = [citation["quote"] for citation in payload["citations"]]
+    for expected in case["conflict_check"]:
+        assert expected in quotes, (expected, quotes)
+    question = payload["open_question"].lower()
+    assert question.startswith("which")
+    assert "effective date" in question
+    assert "in force" in question
 
 
 def test_a_receipt_carries_the_dataset_policy_settings_and_window(tmp_path: Path) -> None:

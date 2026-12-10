@@ -474,7 +474,9 @@ export function sideOf(input: {
     projection,
     served: result?.feasible?.units ?? null,
     contributionCents: result?.feasible?.profitCents ?? null,
-    minutesTicks: bindingPoolOf(result)?.usedTicks ?? bindingPoolOf(result)?.minimumTicks ?? null,
+    // A lower-bound load is not exact: the table must read "unknown", never the
+    // floor as if it were the answer. Per-pool rows already follow this rule.
+    minutesTicks: bindingPoolOf(result)?.usedTicks ?? null,
     bindingPool: bindingPoolOf(result)?.id ?? null,
     status: result?.requested.status ?? null,
     ...contractTermsOf(input.nodes, result?.currency ?? "CAD"),

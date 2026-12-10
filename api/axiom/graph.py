@@ -348,6 +348,9 @@ class DecisionCard(CommonCard):
     missingCases: int | None = Field(default=None, ge=0, le=10_000)
     # What the old, unsplit route spent per case; the comparison's baseline.
     baselineSeconds: int | None = Field(default=None, ge=0, le=86_400)
+    # The declared arrival order the routed solver replays (handbook 4: a declared
+    # order, never one inferred from the synthetic sample).
+    order: Literal["standard_first", "exception_first", "interleaved"] | None = None
 
 
 class EconomicsCard(CommonCard):
@@ -444,6 +447,14 @@ class EdgeIn(StrictModel):
 
     @model_validator(mode="after")
     def context_needs_a_label(self) -> "EdgeIn":
+        # Handbook 4 line 294: the declared port is the same rule in API
+        # validation, projection and save/load. Older callers may omit the two
+        # handles, so they are normalised here instead of being stored as null and
+        # becoming a permanently uncomputable graph. A decision's arm is never
+        # defaulted: `GraphIn` refuses a split wire without an explicit arm.
+        default_source, default_target = RELATION_HANDLES[self.relation]
+        self.sourceHandle = self.sourceHandle or default_source
+        self.targetHandle = self.targetHandle or default_target
         if self.relation == "context" and self.contextLabel is None:
             raise ValueError("a context edge needs a money/information/material/decision label")
         if self.relation != "context" and self.contextLabel is not None:
