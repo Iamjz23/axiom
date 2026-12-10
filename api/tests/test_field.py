@@ -9,6 +9,7 @@ scenario, not recomputed by the code under test.
 from __future__ import annotations
 
 import sqlite3
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
@@ -358,10 +359,41 @@ def test_the_denominator_keeps_everyone_enrolled_including_non_returns(tmp_path)
     assert retention["passes_over_due"]["text"] == "1 of 3"
     assert retention["passes_over_assessed"]["text"] == "1 of 1"
     assert retention["passes_over_due"]["rate"] == 0.333
-    # Before anyone is due, the denominator is empty and the rate is absent, not zero.
-    early = field.denominators(database, blueprint_id, "2026-12-03")["cohorts"][0]["retention"]
-    assert early["not_yet_due"] == 1  # B: no return recorded and not yet due
-    assert early["due"] == 2  # A (an attempt exists) and C (a non-return is recorded)
+    # An as_of report counts the records that exist on that date: every enrolment, first-day
+    # record and attempt below was entered at run time, so a report dated before them counts
+    # nothing (A's attempt and C's non-return are later entries, not work already due). The
+    # date is relative to the clock, so the assertion does not depend on the day the suite runs.
+    before_any = (datetime.now(timezone.utc) - timedelta(days=1)).strftime("%Y-%m-%d")
+    early = field.denominators(database, blueprint_id, before_any)["cohorts"][0]
+    assert (early["approached"], early["enrolled"], early["rehearsal_excluded"]) == (0, 0, 0)
+    assert early["first_day"]["recorded"] == 0
+    assert (early["retention"]["due"], early["retention"]["not_yet_due"], early["retention"]["due_open"]) == (0, 0, 0)
+    assert early["retention"]["passes_over_due"]["rate"] is None
+
+
+def test_a_future_dated_attempt_is_not_a_return_in_an_earlier_report(tmp_path):
+    """F-07: an attempt dated after as_of does not count as a return; the person is still due
+    and open, and the same attempt counts once the report date has passed it."""
+    database, blueprint_id, branch_id, _ = make_db(tmp_path)
+    learning = cohort(database, blueprint_id)
+    person = enrol(database, blueprint_id, learning["id"], "learner", "A")
+    day = first_day(database, blueprint_id, person["id"])
+    assessment = graded(database, blueprint_id, branch_id, "return-A", "case-b", ALL)
+    # Dates relative to the clock: the enrolment and first-day records were entered today, so
+    # both report dates are after them, and only the attempt sits between the two.
+    now = datetime.now(timezone.utc)
+    attempt = transfer(
+        database, blueprint_id, person["id"], day["id"], assessment["id"],
+        attempted_at=(now + timedelta(days=10)).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    )
+    assert (attempt["result"], attempt["counts_as_transfer"]) == ("passed", True)
+    before_on = (now + timedelta(days=5)).strftime("%Y-%m-%d")
+    before = field.denominators(database, blueprint_id, before_on)["cohorts"][0]["retention"]
+    assert (before["due"], before["returned"], before["due_open"], before["passes"]) == (1, 0, 1, 0)
+    assert before["passes_over_due"]["text"] == "0 of 1"
+    after_on = (now + timedelta(days=20)).strftime("%Y-%m-%d")
+    after = field.denominators(database, blueprint_id, after_on)["cohorts"][0]["retention"]
+    assert (after["due"], after["returned"], after["passes"]) == (1, 1, 1)
 
 
 def test_a_non_return_cannot_be_recorded_before_it_is_due(tmp_path):
@@ -863,11 +895,14 @@ def test_no_record_substitutes_for_another_destination_proof(tmp_path):
             "missing_data": "exclude_and_report", "created_by": "Ana",
         },
     )
+    handling_export = add_source(database, blueprint_id, "Handling export")
     measured = proof.record_measurement(
         database, trial["id"],
         {
             "definition_id": handling["id"], "role": "intervention", "period_start": "2026-11-01",
-            "period_end": "2026-11-28", "quantity": "9.5", "attribution_limits": "Single site", "recorded_by": "Ana",
+            "period_end": "2026-11-28", "quantity": "9.5", "attribution_limits": "Single site",
+            "recorded_by": "Ana",
+            "sources": [{"source_id": handling_export["id"], "row_locator": "rows 2-40"}],
         },
     )
     receipt_for_process = problem(proof_of, operator, "product_transfer", "measured", commercial_artifact_id=chain["cash_receipt"])
@@ -1034,6 +1069,167 @@ def test_pilots_cash_and_trials_keep_declines_and_silence_in_the_denominator(tmp
     assert trials["reviewed_over_eligible"]["text"] == "0 of 1"
     assert live["id"]
     assert report["claim_limits"][0].startswith("One favourable case documents an example")
+
+
+def live_trial(database, blueprint_id, run_id) -> dict:
+    """A preregistered live trial: its controls are agreed before it starts."""
+    return store.create_trial(
+        database,
+        blueprint_id,
+        {
+            "decision_run_id": run_id, "basis": "live_trial", "owner_role": "AP lead",
+            "question": "Does earlier receipt matching release more exceptions?",
+            "eligible": "Duplicate-flag exceptions", "excluded": "",
+            "sample_rule": "Next consecutive eligible cases", "prediction": "Clerk time falls",
+            "rival": "Supplier confirmation arrives late", "measures": ["released_cases"],
+            "stop_if": "Any unapproved release", "approver": "Controller", "stopper": "Ops lead",
+            "period": "Four weeks", "exception_handling": "Escalate", "rollback": "Return",
+            **PREREG,
+        },
+    )
+
+
+def measured_live_trial(database, blueprint_id, run_id) -> dict:
+    """A live trial with one sourced observed figure: the subject of a review."""
+    trial = live_trial(database, blueprint_id, run_id)
+    handling = proof.create_definition(
+        database,
+        blueprint_id,
+        {
+            "definition_key": "handling", "kind": "handling_time", "unit": "minutes",
+            "direction": "lower_is_better", "eligible_population": "Released cases",
+            "aggregation": "mean", "inclusion": "Released cases", "exclusion": "",
+            "time_window": "Calendar week", "missing_data": "exclude_and_report",
+            "created_by": "Ana",
+        },
+    )
+    export = add_source(database, blueprint_id, "Handling export")
+    return proof.record_measurement(
+        database,
+        trial["id"],
+        {
+            "definition_id": handling["id"], "role": "intervention",
+            "period_start": "2026-11-01", "period_end": "2026-11-28", "quantity": "9.5",
+            "attribution_limits": "Single site; no comparator", "recorded_by": "Ana",
+            "sources": [{"source_id": export["id"], "row_locator": "rows 2-40"}],
+        },
+    )
+
+
+def review_of(recorded, **extra) -> dict:
+    return {
+        "subject_type": "trial_measurement", "subject_id": recorded["id"],
+        "proposed_verdict": "9.5 minutes mean handling time",
+        "signed_off_scope": "Week of 2026-11-02, one site",
+        **extra,
+    }
+
+
+def test_an_operator_inconclusive_review_is_not_counted_as_independently_reviewed(tmp_path):
+    """F-02: the UX-12 trial total reads independence from the standing review events, so an
+    operator's own inconclusive decision is not "independently reviewed"; an independent
+    reviewer's decision is."""
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    recorded = measured_live_trial(database, blueprint_id, run_id)
+    proof.record_review(
+        database,
+        blueprint_id,
+        review_of(
+            recorded, reviewer_role="operator", reviewer="Ana", decision="inconclusive",
+            rationale="Two shifts are missing from the export.",
+        ),
+    )
+    trials = field.denominators(database, blueprint_id, "2026-12-20")["trials"]
+    assert trials["eligible_live_trials"] == 1
+    assert trials["states"] == {"inconclusive": 1}
+    assert trials["independently_reviewed_inconclusive"] == 0
+    assert trials["reviewed_over_eligible"]["text"] == "0 of 1"
+    # The same decision from an independent reviewer is one, and is counted as a review.
+    proof.record_review(
+        database,
+        blueprint_id,
+        review_of(
+            recorded, reviewer_role="independent", reviewer="Priya Nair",
+            decision="inconclusive", rationale="Two shifts are missing from the export.",
+        ),
+    )
+    trials = field.denominators(database, blueprint_id, "2026-12-20")["trials"]
+    assert trials["independently_reviewed_inconclusive"] == 1
+    assert trials["reviewed_over_eligible"]["text"] == "1 of 1"
+
+
+def test_an_independent_rejection_is_a_negative_result_and_stays_in_the_denominator(tmp_path):
+    """F-02: an independent rejection is the clearest negative result and is counted over every
+    eligible live trial; an operator's own rejection counts as neither."""
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    rejected = measured_live_trial(database, blueprint_id, run_id)
+    proof.record_review(
+        database,
+        blueprint_id,
+        review_of(
+            rejected, reviewer_role="independent", reviewer="Priya Nair", decision="rejected",
+            rationale="The export starts two days late; the mean does not hold.",
+            contrary_evidence="The first recorded shift is 2026-11-04.",
+        ),
+    )
+    own = measured_live_trial(database, blueprint_id, run_id)
+    proof.record_review(
+        database,
+        blueprint_id,
+        review_of(
+            own, reviewer_role="operator", reviewer="Ana", decision="rejected",
+            rationale="Not convinced by my own figure.",
+        ),
+    )
+    trials = field.denominators(database, blueprint_id, "2026-12-20")["trials"]
+    assert trials["eligible_live_trials"] == 2
+    assert trials["states"] == {"disputed": 2}
+    assert trials["independently_reviewed_negative"] == 1
+    assert trials["independently_reviewed_positive"] == 0
+    assert trials["independently_reviewed_inconclusive"] == 0
+    assert trials["reviewed_over_eligible"]["text"] == "1 of 2"
+
+
+def test_a_rehearsal_receipt_inside_a_real_chain_is_listed_apart_not_cash(tmp_path):
+    """F-04: a synthetic (rehearsal) money row on an otherwise real engagement adds nothing to
+    report["cash"]; it is counted in synthetic_excluded instead."""
+    database, blueprint_id, _, _ = make_db(tmp_path)
+    engagement_id = None
+    plan = (
+        ("customer_problem", {}),
+        ("sample_shared", {}),
+        ("scoped_offer", {"amount_minor": 100000, "currency": "CAD"}),
+        ("signed_order", {"amount_minor": 100000, "currency": "CAD"}),
+        ("invoice", {"amount_minor": 100000, "currency": "CAD"}),
+        ("cash_receipt", {"amount_minor": 100000, "currency": "CAD"}),
+        ("refund", {"amount_minor": 20000, "currency": "CAD"}),
+    )
+    for kind, extra in plan:
+        if kind in ("signed_order", "invoice", "cash_receipt", "refund"):
+            extra = {
+                **extra,
+                "evidence_source_id": add_source(database, blueprint_id, f"{kind} evidence")["id"],
+            }
+        row = engagements.record_artifact(
+            database,
+            blueprint_id,
+            {
+                "track": "buyer", "kind": kind, "scope": "Real pilot", "evidence_label": "Notes",
+                "engagement_id": engagement_id, "synthetic": kind == "refund", **extra,
+            },
+        )
+        engagement_id = row["id"]
+    report = field.denominators(database, blueprint_id, "2026-12-20")
+    # The real receipt is cash; the rehearsal refund beside it is listed apart and counted
+    # nowhere in the total.
+    assert len(report["cash"]) == 1
+    cash = report["cash"][0]
+    assert (
+        cash["invoiced_minor"], cash["collected_minor"], cash["refunded_minor"],
+        cash["net_collected_minor"],
+    ) == ("100000", "100000", "0", "100000")
+    assert report["pilots"]["synthetic_excluded"] == 1
+    assert (report["pilots"]["offered"], report["pilots"]["started"]) == (1, 1)
 
 
 # ----------------------------------------------------- schema and the routes

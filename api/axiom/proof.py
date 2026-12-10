@@ -436,6 +436,13 @@ def record_measurement(db, trial_id: str, payload: dict) -> dict:
                     "That measurement was already corrected; correct the latest revision.",
                 )
             revision = original["revision"] + 1
+        if status == "observed" and not source_refs:
+            raise ApiProblem(
+                422,
+                "source_required",
+                "An observed figure cites at least one source version and the row it comes from; "
+                "a figure with no source is not evidence.",
+            )
         try:
             connection.execute(
                 """INSERT INTO trial_measurements(
@@ -499,6 +506,60 @@ def list_measurements(db, trial_id: str) -> dict:
 
 
 # ------------------------------------------------------------ trial evidence
+def current_subjects(connection, trial_id: str) -> list[tuple[str, str]]:
+    """The subjects whose review stands: the current measurement revisions and the
+    observations no reviewed record supersedes."""
+    measurements = connection.execute(
+        """SELECT id FROM trial_measurements m WHERE trial_id=?
+             AND NOT EXISTS (SELECT 1 FROM trial_measurements n WHERE n.supersedes_id = m.id)""",
+        (trial_id,),
+    ).fetchall()
+    observations = connection.execute(
+        """SELECT id FROM trial_observations o WHERE trial_id=? AND o.reviewed_at IS NULL
+             AND NOT EXISTS (SELECT 1 FROM trial_observations n
+                             WHERE n.supersedes = o.id AND n.reviewed_at IS NULL)""",
+        (trial_id,),
+    ).fetchall()
+    return [("trial_measurement", row["id"]) for row in measurements] + [
+        ("trial_observation", row["id"]) for row in observations
+    ]
+
+
+def standing_reviews(connection, trial_id: str) -> dict[tuple[str, str], list[sqlite3.Row]]:
+    """The reviews that stand on a trial's current subjects, grouped by subject.
+
+    A review is replaced only by one that names it, so the standing set is the rows no
+    later review supersedes. Independence is read here, not from the collapsed gate state.
+    """
+    reviews: dict[tuple[str, str], list[sqlite3.Row]] = {}
+    for subject_type, subject_id in current_subjects(connection, trial_id):
+        reviews[(subject_type, subject_id)] = connection.execute(
+            """SELECT decision, independence, value_match FROM review_events r
+               WHERE subject_type=? AND subject_id=?
+                 AND NOT EXISTS (SELECT 1 FROM review_events n WHERE n.supersedes_review_id = r.id)""",
+            (subject_type, subject_id),
+        ).fetchall()
+    return reviews
+
+
+def independently_accepted(reviews: dict[tuple[str, str], list[sqlite3.Row]]) -> bool:
+    """Every current subject has an independent acceptance that carried its comparison.
+
+    An acceptance of a measurement must have reproduced its figure (value_match = 1); an
+    observation carries no figure to compare, so an independent acceptance of it stands on
+    its own.
+    """
+    return bool(reviews) and all(
+        any(
+            review["decision"] == "accepted"
+            and review["independence"] == "checked"
+            and (subject_type != "trial_measurement" or review["value_match"] == 1)
+            for review in items
+        )
+        for (subject_type, _), items in reviews.items()
+    )
+
+
 def trial_gate(connection, trial_id: str) -> dict:
     """Where a trial stands in the evidence machine, derived from its records.
 
@@ -521,39 +582,15 @@ def trial_gate(connection, trial_id: str) -> dict:
     preregistered = bool(trial["decision_run_id"]) and all(
         str(amended.get(key, trial[key]) or "").strip() for key in PREREGISTRATION_FIELDS
     )
-    measurements = connection.execute(
-        """SELECT id FROM trial_measurements m WHERE trial_id=?
-             AND NOT EXISTS (SELECT 1 FROM trial_measurements n WHERE n.supersedes_id = m.id)""",
-        (trial_id,),
-    ).fetchall()
-    observations = connection.execute(
-        """SELECT id FROM trial_observations o WHERE trial_id=? AND o.reviewed_at IS NULL
-             AND NOT EXISTS (SELECT 1 FROM trial_observations n
-                             WHERE n.supersedes = o.id AND n.reviewed_at IS NULL)""",
-        (trial_id,),
-    ).fetchall()
-    subjects = [("trial_measurement", row["id"]) for row in measurements] + [
-        ("trial_observation", row["id"]) for row in observations
-    ]
-    decisions: dict[tuple[str, str], list[sqlite3.Row]] = {}
-    for subject_type, subject_id in subjects:
-        decisions[(subject_type, subject_id)] = connection.execute(
-            """SELECT decision, independence FROM review_events r
-               WHERE subject_type=? AND subject_id=?
-                 AND NOT EXISTS (SELECT 1 FROM review_events n WHERE n.supersedes_review_id = r.id)""",
-            (subject_type, subject_id),
-        ).fetchall()
-    standing = [item for items in decisions.values() for item in items]
-    if not subjects:
+    reviews = standing_reviews(connection, trial_id)
+    standing = [item for items in reviews.values() for item in items]
+    if not reviews:
         state = "preregistered" if preregistered else "proposed"
     elif any(item["decision"] == "rejected" for item in standing):
         state = "disputed"
     elif any(item["decision"] == "inconclusive" for item in standing):
         state = "inconclusive"
-    elif all(
-        any(r["decision"] == "accepted" and r["independence"] == "checked" for r in items)
-        for items in decisions.values()
-    ):
+    elif independently_accepted(reviews):
         state = "independently_reviewed"
     else:
         state = "observed"
@@ -744,6 +781,14 @@ def insert_review(
                 "already_superseded",
                 "That review was already replaced; correct the latest one.",
             )
+    if decision == "accepted" and subject_type == "trial_measurement" and reproduced is None:
+        raise ApiProblem(
+            422,
+            "reproduction_required",
+            "An accepted review of a measurement records the figure it reproduced "
+            "(reproduced_quantity, or a reproduced numerator and denominator); a review "
+            "without that comparison is rejected or inconclusive.",
+        )
     original = subject["original"]
     value_match = None
     note = _text(mismatch_note, "mismatch_note", 500, required=False)
@@ -890,11 +935,14 @@ __all__ = [
     "DEFINITION_KINDS",
     "canonical_decimal",
     "create_definition",
+    "current_subjects",
+    "independently_accepted",
     "insert_review",
     "list_definitions",
     "list_measurements",
     "list_reviews",
     "record_measurement",
     "record_review",
+    "standing_reviews",
     "trial_gate",
 ]

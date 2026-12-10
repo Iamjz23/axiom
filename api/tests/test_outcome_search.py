@@ -225,3 +225,194 @@ def test_the_new_fields_are_redacted_like_the_rest(tmp_path: Path) -> None:
         response = _create(client, ids[0], **{field: text})
         assert response.status_code == 422, (field, response.text)
         assert response.json()["code"] == "redaction_required"
+
+
+def _record_notebook_names(client, blueprint_id: str) -> None:
+    """Put every kind of private name a notebook can hold into one notebook."""
+    source = client.post(
+        f"/api/blueprints/{blueprint_id}/sources",
+        json={"title": "Northwind Q3 operations review", "text": "Twelve releases; two holds."},
+    )
+    assert source.status_code == 201, source.text
+    offer = client.post(
+        f"/api/blueprints/{blueprint_id}/offers",
+        json={
+            "shape": "diagnostic",
+            "payer": "Northwind Traders",
+            "paid_unit": "one exception review",
+            "buyer_alternative": "A part-time clerk already on staff",
+            "switching_cost": "Two weeks of setup before the first review",
+            "purchase_authority": "The operations director signs it",
+            "quoted_scope": "One site, four weeks of exceptions",
+            "kill_question": "Would you pay for this again next quarter?",
+        },
+    )
+    assert offer.status_code == 201, offer.text
+    cohort = client.post(
+        f"/api/blueprints/{blueprint_id}/field/cohorts",
+        json={
+            "kind": "interview",
+            "name": "Exception interviews",
+            "eligibility_rule": "People who handled a released exception",
+            "definition": "The person who walked the last ordinary release",
+            "observation_window": "One calendar week",
+            "grader": "Ana Ortiz",
+            "criteria": "Their own account of the hold",
+            "declared_by": "Ana Ortiz",
+        },
+    )
+    assert cohort.status_code == 201, cohort.text
+    enrolment = client.post(
+        f"/api/blueprints/{blueprint_id}/field/enrolments",
+        json={
+            "cohort_id": cohort.json()["id"],
+            "role": "lead",
+            "participant_label": "Marisol Vega",
+            "participant_ref": "crm-7734",
+            "consent": "granted",
+            "consent_scope": "An interview about the release hold",
+            "consent_at": "2026-11-02",
+            "eligibility": "eligible",
+            "recorded_by": "Ana Ortiz",
+        },
+    )
+    assert enrolment.status_code == 201, enrolment.text
+    interview = client.post(
+        f"/api/blueprints/{blueprint_id}/field/interviews",
+        json={
+            "enrolment_id": enrolment.json()["id"],
+            "interviewed_at": "2026-11-03",
+            "period_start": "2026-10-26",
+            "period_end": "2026-11-01",
+            "costly_time": "Two hours a week",
+            "stop_errors": "A missing receipt stops the release",
+            "cases": [
+                {
+                    "kind": "last_ordinary_release",
+                    "basis": "reported_practice",
+                    "case_ref": "CASE-4471",
+                    "practice_statement": "We wait for the receipt before releasing.",
+                }
+            ],
+            "recorded_by": "Ana Ortiz",
+        },
+    )
+    assert interview.status_code == 201, interview.text
+    artifact = client.post(
+        f"/api/blueprints/{blueprint_id}/artifacts",
+        json={
+            "track": "buyer",
+            "kind": "customer_problem",
+            "scope": "Signed order for the exception review",
+            "evidence_label": "Northwind Traders budget owner",
+            "created_by": "Ana Ortiz",
+        },
+    )
+    assert artifact.status_code == 201, artifact.text
+
+
+def test_a_buyer_name_is_refused_without_a_trial_link(tmp_path: Path) -> None:
+    """F-03: a pattern from the app links no trial; the notebook names still travel."""
+    client, _database, ids = _world(tmp_path)
+    offer = client.post(
+        f"/api/blueprints/{ids[0]}/offers",
+        json={
+            "shape": "diagnostic",
+            "payer": "Northwind Traders",
+            "paid_unit": "one exception review",
+            "buyer_alternative": "A part-time clerk already on staff",
+            "switching_cost": "Two weeks of setup before the first review",
+            "purchase_authority": "The operations director signs it",
+            "quoted_scope": "One site, four weeks of exceptions",
+            "kill_question": "Would you pay for this again next quarter?",
+        },
+    )
+    assert offer.status_code == 201, offer.text
+    for field, text in (
+        ("title", "Northwind Traders receipt check"),
+        ("pattern", "It worked for Northwind Traders."),
+        ("cohort", "northwind traders exceptions"),
+        ("limitations", "One week at Northwind Traders."),
+        ("adverse_cases", "Northwind Traders lost two cases."),
+        ("applicability_questions", ["Did Northwind Traders approve this?"]),
+    ):
+        refused = _create(client, ids[0], **{field: text})
+        assert refused.status_code == 422, (field, refused.text)
+        assert refused.json()["code"] == "redaction_required", field
+        assert "name" in refused.json()["message"], field
+    # The same notebook still accepts a pattern that names nobody, with no trial.
+    kept = _create(client, ids[0], title="Receipt check", pattern="It helped when the receipt existed.")
+    assert kept.status_code == 201, kept.text
+
+
+def test_the_notebook_holds_private_tokens_without_a_trial(tmp_path: Path) -> None:
+    """F-03: enrolments, payers, case references, artefacts and sources are private."""
+    client, database, ids = _world(tmp_path)
+    _record_notebook_names(client, ids[0])
+    with database.connection() as connection:
+        tokens = {
+            token.casefold()
+            for token in outcomes._private_tokens(connection, None, ids[0])  # noqa: SLF001
+        }
+    for expected in (
+        "Marisol Vega",
+        "crm-7734",
+        "Northwind Traders",
+        "CASE-4471",
+        "Signed order for the exception review",
+        "Northwind Traders budget owner",
+        "Northwind Q3 operations review",
+    ):
+        assert expected.casefold() in tokens, expected
+    # A different notebook shares no names with this one.
+    with database.connection() as connection:
+        elsewhere = {
+            token.casefold()
+            for token in outcomes._private_tokens(connection, None, ids[1])  # noqa: SLF001
+        }
+    assert "marisol vega" not in elsewhere and "northwind traders" not in elsewhere
+
+
+def test_a_pattern_is_checked_again_when_it_is_marked_reviewed(tmp_path: Path) -> None:
+    """F-03: a draft cannot be reviewed once the notebook has learned a name in it."""
+    client, _database, ids = _world(tmp_path)
+    pattern = _create(client, ids[0], title="Receipt check at the second site", pattern="It helped.")
+    assert pattern.status_code == 201, pattern.text
+    source = client.post(
+        f"/api/blueprints/{ids[0]}/sources",
+        json={"title": "Receipt check at the second site", "text": "Two releases; one hold."},
+    )
+    assert source.status_code == 201, source.text
+    refused = client.post(f"/api/outcomes/{pattern.json()['id']}/review", json={"reviewer": "Priya"})
+    assert refused.status_code == 422, refused.text
+    assert refused.json()["code"] == "redaction_required"
+    listed = client.get(f"/api/blueprints/{ids[0]}/outcomes").json()
+    assert [item["review_status"] for item in listed["items"]] == ["draft"]
+    # A draft that names nobody is still reviewable in the same notebook.
+    clean = _create(client, ids[0], title="Receipt check", pattern="It helped.")
+    reviewed = client.post(f"/api/outcomes/{clean.json()['id']}/review", json={"reviewer": "Priya"})
+    assert reviewed.status_code == 201, reviewed.text
+    assert reviewed.json()["review_status"] == "reviewed"
+
+
+def test_counts_and_pooling_cover_every_match_but_the_list_is_capped(tmp_path: Path) -> None:
+    """F-09: 201 matches; the counts and the pool cover all of them, the list shows 200."""
+    client, _database, ids = _world(tmp_path)
+    sample = {"numerator": 1, "denominator": 2, "measure_key": "reopened", "period": "2026-Q3"}
+    names = ("failed", "inconclusive", "favorable")
+    for index in range(201):
+        created = _create(client, ids[0], title=f"Case {index}", outcome=names[index % 3], **sample)
+        assert created.status_code == 201, created.text
+    result = _search(client, mechanism="collect_earlier")
+    assert result["total"] == 201
+    assert len(result["items"]) == 200
+    assert result["truncated"] is True
+    # The three counts sum to the total, not to the rendered page of 200.
+    assert result["counts"] == {"failed": 67, "inconclusive": 67, "favorable": 67}
+    assert sum(result["counts"].values()) == result["total"]
+    # The sample beyond the cut is still pooled, as counts and never as a rate.
+    [group] = result["pooled"]["groups"]
+    assert (group["numerator"], group["denominator"], len(group["ids"])) == (201, 402, 201)
+    assert result["pooled"]["not_pooled"] == []
+    # A search that fits says it was not cut.
+    assert _search(client, mechanism="collect_earlier", outcome="failed")["truncated"] is False

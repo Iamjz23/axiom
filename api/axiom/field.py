@@ -43,7 +43,14 @@ from pydantic import Field
 
 from .errors import ApiProblem
 from .identity import normalize_identity
-from .proof import _blueprint_or_404, _instant, _text, trial_gate
+from .proof import (
+    _blueprint_or_404,
+    _instant,
+    _text,
+    independently_accepted,
+    standing_reviews,
+    trial_gate,
+)
 from .schemas import StrictModel
 from .store import _new, _now
 
@@ -360,6 +367,15 @@ def _refusal(error: sqlite3.IntegrityError) -> ApiProblem:
 
 def _day(value, field: str) -> str:
     return _instant(value, field)[:10]
+
+
+def _counted(recorded_on: str | None, as_of: str) -> bool:
+    """Whether a record belongs to a report dated `as_of`: its own date is on or before it.
+
+    An as_of report is the state of the records on that date, so a record entered (or an
+    attempt dated) after it contributes to nothing.
+    """
+    return bool(recorded_on) and str(recorded_on)[:10] <= as_of
 
 
 def _optional(value, field: str, limit: int) -> str | None:
@@ -1903,15 +1919,20 @@ def _rate(numerator: int, denominator: int) -> dict:
     }
 
 
-def _learning_non_return(connection, learning_id: str | None) -> bool:
-    """A learner whose learning record was due for return and then declined or went missing."""
+def _learning_non_return(connection, learning_id: str | None, as_of: str) -> bool:
+    """A learner whose learning record was due for return and then declined or went missing.
+
+    Only the events recorded by `as_of` count: a later decline does not rewrite an earlier date.
+    """
     if not learning_id:
         return False
     states = [
         row["state"]
         for row in connection.execute(
-            "SELECT state FROM learning_events WHERE learning_id=? ORDER BY seq", (learning_id,)
+            "SELECT state, recorded_at FROM learning_events WHERE learning_id=? ORDER BY seq",
+            (learning_id,),
         ).fetchall()
+        if _counted(row["recorded_at"], as_of)
     ]
     return "due_for_return" in states and bool(states) and states[-1] in ("declined", "missing")
 
@@ -1927,7 +1948,7 @@ def _learning_section(connection, blueprint_id: str, enrolled: list, events: dic
         for row in connection.execute(
             "SELECT * FROM field_first_day WHERE enrolment_id=? ORDER BY recorded_at, rowid", (person["id"],)
         ).fetchall():
-            if row["id"] in current_first:
+            if row["id"] in current_first and _counted(row["recorded_at"], as_of):
                 first = row
                 break
         if first is None:
@@ -1947,10 +1968,10 @@ def _learning_section(connection, blueprint_id: str, enrolled: list, events: dic
             for row in connection.execute(
                 "SELECT * FROM field_transfer_attempts WHERE first_day_id=? ORDER BY rowid", (first["id"],)
             ).fetchall()
-            if row["id"] in current_transfer
+            if row["id"] in current_transfer and _counted(row["attempted_at"], as_of)
         ]
         nonreturn = "did_not_return" in events.get(person["id"], set()) or _learning_non_return(
-            connection, person["learning_id"]
+            connection, person["learning_id"], as_of
         )
         if not (first["return_due_on"] <= as_of or attempts or nonreturn):
             not_yet_due += 1
@@ -1999,15 +2020,22 @@ def _learning_section(connection, blueprint_id: str, enrolled: list, events: dic
 
 
 def _cohort_report(connection, cohort, as_of: str) -> dict:
-    enrolments = connection.execute(
-        "SELECT * FROM field_enrolments WHERE cohort_id=? ORDER BY enrolled_at, rowid", (cohort["id"],)
-    ).fetchall()
+    enrolments = [
+        row
+        for row in connection.execute(
+            "SELECT * FROM field_enrolments WHERE cohort_id=? ORDER BY enrolled_at, rowid",
+            (cohort["id"],),
+        ).fetchall()
+        if _counted(row["enrolled_at"], as_of)
+    ]
     real = [row for row in enrolments if not row["synthetic"]]
     events: dict[str, set[str]] = {}
     for row in connection.execute(
-        "SELECT enrolment_id, kind FROM field_enrolment_events WHERE blueprint_id=?", (cohort["blueprint_id"],)
+        "SELECT enrolment_id, kind, recorded_at FROM field_enrolment_events WHERE blueprint_id=?",
+        (cohort["blueprint_id"],),
     ).fetchall():
-        events.setdefault(row["enrolment_id"], set()).add(row["kind"])
+        if _counted(row["recorded_at"], as_of):
+            events.setdefault(row["enrolment_id"], set()).add(row["kind"])
     # Everyone who consented and was not found ineligible is enrolled; a person whose
     # eligibility is still unknown stays in (the larger denominator is the cautious one).
     enrolled = [row for row in real if row["consent"] == "granted" and row["eligibility"] != "ineligible"]
@@ -2131,6 +2159,11 @@ def _pilots_and_cash(connection, blueprint_id: str) -> tuple[dict, list[dict]]:
                 pilots["offered_open"] += 1
         for row in chain:
             if row["kind"] in ("invoice", "cash_receipt", "refund") and row["amount_minor"]:
+                if row["synthetic"]:
+                    # A rehearsal record states no real money, whatever chain it sits in: it is
+                    # listed apart and adds nothing to a real total.
+                    pilots["synthetic_excluded"] += 1
+                    continue
                 bucket = cash.setdefault((row["currency"], row["created_at"][:7]), {"invoiced": 0, "collected": 0, "refunded": 0})
                 key = {"invoice": "invoiced", "cash_receipt": "collected", "refund": "refunded"}[row["kind"]]
                 bucket[key] += int(row["amount_minor"])
@@ -2151,15 +2184,32 @@ def _pilots_and_cash(connection, blueprint_id: str) -> tuple[dict, list[dict]]:
 
 
 def _trial_counts(connection, blueprint_id: str) -> dict:
+    """Independence is counted from the standing review events, never from the gate state.
+
+    An operator's own review is not an independent one, so an operator's inconclusive review
+    is not "independently reviewed"; an independent rejection is the clearest negative result
+    and is counted as one, not left in `disputed` uncounted.
+    """
     trials = connection.execute(
         "SELECT id, operator_verdict FROM trials WHERE blueprint_id=? AND basis='live_trial'", (blueprint_id,)
     ).fetchall()
     states: dict[str, int] = {}
-    positive = negative = pending = 0
+    positive = negative = pending = inconclusive = 0
     for trial in trials:
         state = trial_gate(connection, trial["id"])["state"]
         states[state] = states.get(state, 0) + 1
-        if state == "independently_reviewed":
+        decisions = standing_reviews(connection, trial["id"])
+        independent = [
+            review
+            for reviews in decisions.values()
+            for review in reviews
+            if review["independence"] == "checked"
+        ]
+        if any(review["decision"] == "rejected" for review in independent):
+            negative += 1
+        elif any(review["decision"] == "inconclusive" for review in independent):
+            inconclusive += 1
+        elif independently_accepted(decisions):
             if trial["operator_verdict"] == "retain":
                 positive += 1
             elif trial["operator_verdict"] in ("retire", "revise"):
@@ -2167,7 +2217,6 @@ def _trial_counts(connection, blueprint_id: str) -> dict:
             else:
                 pending += 1
     reviewed = positive + negative + pending
-    inconclusive = states.get("inconclusive", 0)
     return {
         "eligible_live_trials": len(trials),
         "states": states,
@@ -2176,7 +2225,11 @@ def _trial_counts(connection, blueprint_id: str) -> dict:
         "independently_reviewed_verdict_pending": pending,
         "independently_reviewed_inconclusive": inconclusive,
         "reviewed_over_eligible": _rate(reviewed + inconclusive, len(trials)),
-        "mapping": "positive = retain, negative = revise or retire; inconclusive is its own review decision",
+        "mapping": (
+            "positive = retain; negative = revise, retire or an independent rejection; "
+            "inconclusive is its own review decision, counted only when the standing review "
+            "is independent"
+        ),
     }
 
 
@@ -2187,6 +2240,10 @@ def denominators(db, blueprint_id: str, as_of: str | None = None) -> dict:
     retention passes over everyone due (the non-returns included) and over everyone
     assessed on return; pilot starts over offers (declines and silences included); cash by
     currency and period; independently reviewed trials over eligible trials.
+
+    `as_of` is the date the report is counted on: a record entered (an enrolment, a first-day
+    record, an event) or dated (a transfer attempt) after it contributes to nothing, so the
+    same date reports the same state whenever it is read.
     """
     today = _day(as_of, "as_of") if as_of else _now()[:10]
     with db.connection() as connection:

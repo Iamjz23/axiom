@@ -173,7 +173,11 @@ def test_zero_is_a_value_unknown_is_a_status_and_money_is_whole_minor_units(tmp_
         database, blueprint_id, key="cash", kind="cash_collected", unit="minor_units",
         minor_currency="USD",
     )
-    zero = proof.record_measurement(database, trial["id"], measurement(handling["id"], quantity=0))
+    source = add_source(database, blueprint_id, "Handling export")
+    cited = [{"source_id": source["id"], "row_locator": "row 7"}]
+    zero = proof.record_measurement(
+        database, trial["id"], measurement(handling["id"], quantity=0, sources=cited)
+    )
     assert (zero["status"], zero["quantity"], zero["value"]) == ("observed", "0", "0")
     unknown = proof.record_measurement(
         database,
@@ -193,7 +197,9 @@ def test_zero_is_a_value_unknown_is_a_status_and_money_is_whole_minor_units(tmp_
         proof.record_measurement, database, trial["id"], measurement(cash["id"], quantity="12.5")
     )
     assert fractional.code == "invalid_measurement"
-    whole = proof.record_measurement(database, trial["id"], measurement(cash["id"], quantity=165000))
+    whole = proof.record_measurement(
+        database, trial["id"], measurement(cash["id"], quantity=165000, sources=cited)
+    )
     assert whole["quantity"] == "165000"
     empty = problem(
         proof.record_measurement, database, trial["id"],
@@ -202,7 +208,7 @@ def test_zero_is_a_value_unknown_is_a_status_and_money_is_whole_minor_units(tmp_
     assert empty.code == "denominator_zero"
     ratio = proof.record_measurement(
         database, trial["id"],
-        measurement(handling["id"], quantity=None, numerator="7", denominator="9"),
+        measurement(handling["id"], quantity=None, numerator="7", denominator="9", sources=cited),
     )
     assert (ratio["numerator"], ratio["denominator"], ratio["value"]) == ("7", "9", "7/9")
 
@@ -215,7 +221,11 @@ def test_a_measurement_follows_preregistration_and_stays_in_its_notebook(tmp_pat
     assert (refused.status, refused.code) == (409, "trial_not_preregistered")
     assert refused.details == {"state": "proposed"}
     synthetic = make_trial(database, blueprint_id, run_id, basis="synthetic_example")
-    assert proof.record_measurement(database, synthetic["id"], measurement(handling["id"]))
+    export = add_source(database, blueprint_id, "Synthetic export")
+    assert proof.record_measurement(
+        database, synthetic["id"],
+        measurement(handling["id"], sources=[{"source_id": export["id"], "row_locator": "row 1"}]),
+    )
     other, other_bp, _, _ = make_db(tmp_path, "other")
     other_def = definition(other, other_bp)
     prepared = make_trial(database, blueprint_id, run_id, **PREREG)
@@ -255,7 +265,11 @@ def test_a_measurement_is_corrected_by_appending_never_by_editing(tmp_path):
     )
     assert first["sources"][0]["row_locator"] == "rows 2-40" and first["current"] is True
     second = proof.record_measurement(
-        database, trial["id"], measurement(handling["id"], quantity="13", supersedes_id=first["id"])
+        database, trial["id"],
+        measurement(
+            handling["id"], quantity="13", supersedes_id=first["id"],
+            sources=[{"source_id": source["id"], "row_locator": "rows 2-40"}],
+        ),
     )
     assert (second["revision"], second["supersedes_id"]) == (2, first["id"])
     items = proof.list_measurements(database, trial["id"])["items"]
@@ -299,7 +313,13 @@ def measured_trial(tmp_path, name="proof"):
     database, blueprint_id, _, run_id = make_db(tmp_path, name)
     trial = make_trial(database, blueprint_id, run_id, **PREREG)
     handling = definition(database, blueprint_id)
-    recorded = proof.record_measurement(database, trial["id"], measurement(handling["id"]))
+    source = add_source(database, blueprint_id, "Handling export")
+    recorded = proof.record_measurement(
+        database, trial["id"],
+        measurement(
+            handling["id"], sources=[{"source_id": source["id"], "row_locator": "rows 2-40"}]
+        ),
+    )
     return database, blueprint_id, trial, handling, recorded
 
 
@@ -314,7 +334,10 @@ def test_an_independent_review_is_not_the_recorder_under_any_spelling(tmp_path):
     # An operator review is allowed and is labelled as not independent.
     operator = proof.record_review(
         database, blueprint_id,
-        review(subject_id=recorded["id"], reviewer="Ana", reviewer_role="operator"),
+        review(
+            subject_id=recorded["id"], reviewer="Ana", reviewer_role="operator",
+            reproduced_quantity="12.5",
+        ),
     )
     assert operator["independent"] is False and operator["reviewer_role"] == "operator"
 
@@ -336,16 +359,37 @@ def test_inconclusive_is_a_decision_and_a_correction_supersedes_the_prior_status
         review(subject_id=recorded["id"], decision="accepted"),
     )
     assert (again.status, again.code) == (409, "review_exists")
-    second = proof.record_review(
-        database, blueprint_id,
+    # An acceptance records the comparison it made: a review with no reproduction is refused.
+    unrecorded = problem(
+        proof.record_review, database, blueprint_id,
         review(subject_id=recorded["id"], decision="accepted", supersedes_review_id=first["id"]),
     )
-    assert second["supersedes_review_id"] == first["id"]
+    assert (unrecorded.status, unrecorded.code) == (422, "reproduction_required")
+    assert proof.list_measurements(database, trial["id"])["state"] == "inconclusive"
+    second = proof.record_review(
+        database, blueprint_id,
+        review(
+            subject_id=recorded["id"], decision="accepted", supersedes_review_id=first["id"],
+            reproduced_quantity="12.5",
+        ),
+    )
+    assert second["supersedes_review_id"] == first["id"] and second["value_match"] is True
     reviews = proof.list_reviews(database, blueprint_id, {"subject_id": recorded["id"]})["items"]
     assert [(item["decision"], item["current"]) for item in reviews] == [
         ("inconclusive", False),
         ("accepted", True),
     ]
+    assert proof.list_measurements(database, trial["id"])["state"] == "independently_reviewed"
+    # A comparison that differs is not an acceptance: it is refused, and the standing review
+    # (the one that matched) is what the trial keeps.
+    differs = problem(
+        proof.record_review, database, blueprint_id,
+        review(
+            subject_id=recorded["id"], reviewer="Sam Lee", decision="accepted",
+            reproduced_quantity="13",
+        ),
+    )
+    assert (differs.status, differs.code) == (422, "reproduction_mismatch")
     assert proof.list_measurements(database, trial["id"])["state"] == "independently_reviewed"
     twice = problem(
         proof.record_review, database, blueprint_id,
@@ -377,7 +421,7 @@ def test_a_rejection_disputes_the_trial_and_an_operator_review_is_not_independen
         database, blueprint_id,
         review(
             subject_id=recorded["id"], reviewer="Ana", reviewer_role="operator",
-            decision="accepted",
+            decision="accepted", reproduced_quantity="12.5",
         ),
     )
     assert own["independent"] is False
@@ -416,7 +460,10 @@ def test_a_reproduced_value_is_compared_and_a_changed_figure_needs_a_new_review(
     assert matched["value_match"] is True and matched["reproduced_value"] == "12.5"
     corrected = proof.record_measurement(
         database, trial["id"],
-        measurement(handling["id"], quantity="13", supersedes_id=recorded["id"]),
+        measurement(
+            handling["id"], quantity="13", supersedes_id=recorded["id"],
+            sources=recorded["sources"],
+        ),
     )
     stale = problem(
         proof.record_review, database, blueprint_id,
@@ -424,9 +471,71 @@ def test_a_reproduced_value_is_compared_and_a_changed_figure_needs_a_new_review(
     )
     assert (stale.status, stale.code) == (409, "subject_changed")
     fresh = proof.record_review(
-        database, blueprint_id, review(subject_id=corrected["id"], decision="accepted")
+        database, blueprint_id,
+        review(subject_id=corrected["id"], decision="accepted", reproduced_quantity="13"),
     )
-    assert fresh["subject_revision"] == 2
+    assert fresh["subject_revision"] == 2 and fresh["value_match"] is True
+
+
+def test_a_figure_cites_its_source_and_an_acceptance_records_the_comparison(tmp_path):
+    """F-01: the strongest evidence state needs a sourced figure and a recorded reproduction.
+
+    An observed measurement cites at least one source version and the row it came from; an
+    acceptance of it reproduces the figure (value_match = 1). A review row written without a
+    comparison, even straight into the table, cannot reach independently_reviewed.
+    """
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = make_trial(database, blueprint_id, run_id, **PREREG)
+    handling = definition(database, blueprint_id)
+    unsourced = problem(proof.record_measurement, database, trial["id"], measurement(handling["id"]))
+    assert (unsourced.status, unsourced.code) == (422, "source_required")
+    assert proof.list_measurements(database, trial["id"])["items"] == []
+    export = add_source(database, blueprint_id, "Released-case export")
+    cited = [{"source_id": export["id"], "row_locator": "rows 2-40"}]
+    recorded = proof.record_measurement(
+        database, trial["id"], measurement(handling["id"], sources=cited)
+    )
+    assert recorded["sources"][0]["row_locator"] == "rows 2-40"
+    # An acceptance with no reproduction is refused; the trial stays observed.
+    unrecorded = problem(
+        proof.record_review, database, blueprint_id,
+        review(subject_id=recorded["id"], decision="accepted"),
+    )
+    assert (unrecorded.status, unrecorded.code) == (422, "reproduction_required")
+    assert proof.list_measurements(database, trial["id"])["state"] == "observed"
+    matched = proof.record_review(
+        database, blueprint_id,
+        review(subject_id=recorded["id"], decision="accepted", reproduced_quantity="12.5"),
+    )
+    assert matched["value_match"] is True
+    assert proof.list_measurements(database, trial["id"])["state"] == "independently_reviewed"
+    # The comparison is what the gate reads: a review row written outside this module with no
+    # recorded comparison does not make the trial independently reviewed; one that matches does.
+    second = make_trial(database, blueprint_id, run_id, **PREREG)
+    other = proof.record_measurement(
+        database, second["id"], measurement(handling["id"], sources=cited)
+    )
+    raw(
+        database,
+        """INSERT INTO review_events(id,blueprint_id,subject_type,subject_id,subject_revision,
+             proposed_verdict,reviewer_role,reviewer,subject_recorder,independence,signed_off_scope,
+             rationale,decision)
+           VALUES('rev_uncompared',?,'trial_measurement',?,1,'12.5 minutes','independent',
+             'Priya Nair','Ana','checked','Week of 2026-11-02','Re-read the export.','accepted')""",
+        (blueprint_id, other["id"]),
+    )
+    assert proof.list_measurements(database, second["id"])["state"] == "observed"
+    raw(
+        database,
+        """INSERT INTO review_events(id,blueprint_id,subject_type,subject_id,subject_revision,
+             proposed_verdict,reviewer_role,reviewer,subject_recorder,independence,signed_off_scope,
+             rationale,decision,original_value,reproduced_value,value_match)
+           VALUES('rev_compared',?,'trial_measurement',?,1,'12.5 minutes','independent',
+             'Sam Lee','Ana','checked','Week of 2026-11-02','Re-read the export.','accepted',
+             '12.5','12.5',1)""",
+        (blueprint_id, other["id"]),
+    )
+    assert proof.list_measurements(database, second["id"])["state"] == "independently_reviewed"
 
 
 def test_an_unknown_measurement_has_no_figure_to_accept(tmp_path):
@@ -1148,7 +1257,8 @@ def test_migration_026_keeps_a_legacy_assessor_decision_and_every_row(tmp_path):
 def test_deleting_a_notebook_removes_every_appended_record(tmp_path):
     database, blueprint_id, _, _, recorded = measured_trial(tmp_path)
     proof.record_review(
-        database, blueprint_id, review(subject_id=recorded["id"], decision="accepted")
+        database, blueprint_id,
+        review(subject_id=recorded["id"], decision="accepted", reproduced_quantity="12.5"),
     )
     buyer_chain(database, blueprint_id)
     made = assessments.create_assessment(
@@ -1252,5 +1362,9 @@ def test_a_measurement_is_data_for_the_amended_after_data_mark(tmp_path):
 
     assert amend("Plant manager")["amended_after_data"] == []
     handling = definition(database, blueprint_id)
-    proof.record_measurement(database, trial["id"], measurement(handling["id"]))
+    export = add_source(database, blueprint_id, "Handling export")
+    proof.record_measurement(
+        database, trial["id"],
+        measurement(handling["id"], sources=[{"source_id": export["id"], "row_locator": "row 1"}]),
+    )
     assert amend("Site director")["amended_after_data"] == ["stopper"]

@@ -415,7 +415,13 @@ def test_the_drawer_compares_the_versions_of_a_definition(tmp_path: Path) -> Non
     one = definition(database, blueprint_id)
     two = definition(database, blueprint_id, inclusion="Released and reopened cases")
     assert (one["version"], two["version"]) == (1, 2)
-    recorded = proof.record_measurement(database, trial["id"], measurement(one["id"]))
+    export = store.add_source(
+        database, blueprint_id, title="Handling export", text="Rows 2-40 of the released cases."
+    )
+    recorded = proof.record_measurement(
+        database, trial["id"],
+        measurement(one["id"], sources=[{"source_id": export["id"], "row_locator": "rows 2-40"}]),
+    )
 
     drawer = read_drawer(database, blueprint_id, "trial_measurement", recorded["id"])
     assert [d["version"] for d in drawer["definitions"]] == [1, 2]

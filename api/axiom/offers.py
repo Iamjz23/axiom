@@ -102,7 +102,8 @@ def _experiment(connection, row) -> dict:
         )
     }
     items = [_offer(item, successors.get(item["id"])) for item in offers]
-    # Collections come only from the cash and refund rows of the linked engagements.
+    # Collections come only from the real cash and refund rows of the linked engagements; a
+    # rehearsal (synthetic) receipt is not money collected and adds nothing here.
     collections: dict[str, dict] = {}
     engagement_ids: list[str] = []
     for item in offers:
@@ -112,7 +113,7 @@ def _experiment(connection, row) -> dict:
         engagement_ids.append(engagement_id)
         for money in connection.execute(
             "SELECT kind, currency, amount_minor FROM commercial_artifacts "
-            "WHERE engagement_id=? AND kind IN ('cash_receipt','refund')",
+            "WHERE engagement_id=? AND kind IN ('cash_receipt','refund') AND synthetic = 0",
             (engagement_id,),
         ):
             bucket = collections.setdefault(

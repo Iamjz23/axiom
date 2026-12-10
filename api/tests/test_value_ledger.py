@@ -130,8 +130,12 @@ def labor(database, engagement_id, minutes=1200, rate=5000, **extra) -> dict:
     )
 
 
-def pilot(database, blueprint_id, through="refund", trial_id=None) -> tuple[str, dict]:
-    """The worked example's evidence chain, stopping after `through`."""
+def pilot(database, blueprint_id, through="refund", trial_id=None, synthetic=True) -> tuple[str, dict]:
+    """The worked example's evidence chain, stopping after `through`.
+
+    The worked example is a rehearsal (`synthetic=True`); a test that needs real money passes
+    `synthetic=False`, because a rehearsal record is not collected cash.
+    """
     ids = {
         name: source(database, blueprint_id, name)
         for name in ("Signed order", "Invoice", "Settlement", "Refund")
@@ -153,7 +157,9 @@ def pilot(database, blueprint_id, through="refund", trial_id=None) -> tuple[str,
     ]
     engagement_id = None
     for kind, extra in plan:
-        engagement_id = step(database, blueprint_id, kind, engagement_id, **extra)["id"]
+        engagement_id = step(
+            database, blueprint_id, kind, engagement_id, synthetic=synthetic, **extra
+        )["id"]
         if kind == through:
             break
     return engagement_id, ids
@@ -315,6 +321,7 @@ def test_the_ledger_derives_from_linked_evidence_and_accepts_no_typed_total(tmp_
             "missing_data": "report_unknown",
         },
     )
+    export = source(database, blueprint_id, "Handling export")
     for definition_id, quantity in ((contribution["id"], 99999900), (handling["id"], 12)):
         proof.record_measurement(
             database, trial["id"],
@@ -322,6 +329,7 @@ def test_the_ledger_derives_from_linked_evidence_and_accepts_no_typed_total(tmp_
                 "definition_id": definition_id, "role": "intervention", "period_start": "2026-11-01",
                 "period_end": "2026-11-28", "quantity": quantity,
                 "attribution_limits": "Single site; no comparator",
+                "sources": [{"source_id": export, "row_locator": "rows 2-40"}],
             },
         )
     view = ledger.get_ledger(database, engagement_id)
@@ -678,7 +686,7 @@ def test_a_proposed_fee_adds_zero_to_recorded_collections(tmp_path):
     """Expected: a quoted fee is a proposal; collections come only from the linked engagement's
     cash receipts and refunds."""
     database, blueprint_id, _ = make_db(tmp_path)
-    engagement_id, _ = pilot(database, blueprint_id, through="invoice")
+    engagement_id, _ = pilot(database, blueprint_id, through="invoice", synthetic=False)
     quoted = offers.record_offer(
         database, blueprint_id,
         terms(fee_minor=250000, currency="CAD", engagement_id=engagement_id),
@@ -691,7 +699,7 @@ def test_a_proposed_fee_adds_zero_to_recorded_collections(tmp_path):
     settle = source(database, blueprint_id, "Settlement of the pilot fee")
     step(
         database, blueprint_id, "cash_receipt", engagement_id,
-        evidence_source_id=settle, amount_minor=240000, currency="CAD",
+        evidence_source_id=settle, amount_minor=240000, currency="CAD", synthetic=False,
     )
     collected = offers.list_offers(database, blueprint_id)["experiments"][0]["recorded_collections"]
     assert collected == [
@@ -708,6 +716,35 @@ def test_a_proposed_fee_adds_zero_to_recorded_collections(tmp_path):
     assert career["track"] == "buyer"
     foreign = problem(offers.record_offer, database, blueprint_id, terms(engagement_id="art_missing"))
     assert foreign.code == "invalid_reference"
+
+
+def test_a_rehearsal_receipt_adds_nothing_to_recorded_collections(tmp_path):
+    """F-05: recorded collections are real cash. A synthetic (rehearsal) receipt on the linked
+    engagement is not presented as money collected beside the offer; a real one still is."""
+    database, blueprint_id, _ = make_db(tmp_path)
+    engagement_id, _ = pilot(database, blueprint_id, through="invoice", synthetic=False)
+    offers.record_offer(
+        database, blueprint_id,
+        terms(fee_minor=250000, currency="CAD", engagement_id=engagement_id),
+    )
+    rehearsal = source(database, blueprint_id, "Rehearsal settlement")
+    step(
+        database, blueprint_id, "cash_receipt", engagement_id,
+        evidence_source_id=rehearsal, amount_minor=240000, currency="CAD", synthetic=True,
+    )
+    assert offers.list_offers(database, blueprint_id)["experiments"][0]["recorded_collections"] == []
+    settled = source(database, blueprint_id, "Real settlement")
+    step(
+        database, blueprint_id, "cash_receipt", engagement_id,
+        evidence_source_id=settled, amount_minor=240000, currency="CAD", synthetic=False,
+    )
+    collected = offers.list_offers(database, blueprint_id)["experiments"][0]["recorded_collections"]
+    assert collected == [
+        {
+            "currency": "CAD", "settled_minor": "240000", "refunded_minor": "0",
+            "net_minor": "240000", "display": "CAD 2,400.00",
+        }
+    ]
 
 
 def test_the_offer_routes_are_strict_and_return_named_errors(tmp_path):

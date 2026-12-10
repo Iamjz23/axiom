@@ -113,18 +113,91 @@ def _pattern(row, controls_amended_after_data: bool = False) -> dict:
     }
 
 
-def _private_tokens(connection, trial_id: str | None) -> list[str]:
+def _fold_unique(values: list[str]) -> list[str]:
+    """Distinct tokens in the notebook's own spelling.
+
+    A one-character token names nobody and would refuse every pattern that
+    contains that letter, so a token is at least two characters; every other value
+    is kept as the notebook spelled it and compared casefolded.
+    """
+    tokens: list[str] = []
+    seen: set[str] = set()
+    for value in values:
+        text = str(value or "").strip()
+        if len(text) < 2:
+            continue
+        folded = text.casefold()
+        if folded in seen:
+            continue
+        seen.add(folded)
+        tokens.append(text)
+    return tokens
+
+
+def _notebook_tokens(connection, blueprint_id: str) -> list[str]:
+    """The names a notebook already holds, whether or not a pattern links a trial.
+
+    F-03: a pattern is typed beside the notebook's own records — who is enrolled,
+    who pays, which case was walked, what a commercial record labels or covers,
+    and what its source versions are called. Each is private to this notebook, so
+    a pattern that repeats one is refused before it can travel to another.
+    """
+    values: list[str] = []
+    for row in connection.execute(
+        "SELECT participant_label, participant_ref FROM field_enrolments WHERE blueprint_id=?",
+        (blueprint_id,),
+    ):
+        values.extend([row["participant_label"], row["participant_ref"]])
+    for row in connection.execute(
+        "SELECT payer FROM offer_records WHERE blueprint_id=?", (blueprint_id,)
+    ):
+        values.append(row["payer"])
+    for row in connection.execute(
+        "SELECT case_ref FROM field_interview_cases WHERE blueprint_id=?", (blueprint_id,)
+    ):
+        values.append(row["case_ref"])
+    for row in connection.execute(
+        "SELECT evidence_label, scope FROM commercial_artifacts WHERE blueprint_id=?",
+        (blueprint_id,),
+    ):
+        values.extend([row["evidence_label"], row["scope"]])
+    for row in connection.execute(
+        "SELECT title FROM sources WHERE blueprint_id=?", (blueprint_id,)
+    ):
+        values.append(row["title"])
+    return _fold_unique(values)
+
+
+def _private_tokens(
+    connection, trial_id: str | None, blueprint_id: str | None = None
+) -> list[str]:
+    """Everything private that a pattern from this notebook must not repeat.
+
+    The notebook's own names are private even when no trial is linked; a linked
+    trial adds its controls, the names amended into them and the people who
+    recorded or reviewed its evidence.
+    """
+    values: list[str] = []
+    if blueprint_id is None and trial_id:
+        trial = connection.execute(
+            "SELECT blueprint_id FROM trials WHERE id=?", (trial_id,)
+        ).fetchone()
+        blueprint_id = trial["blueprint_id"] if trial is not None else None
+    if blueprint_id:
+        values.extend(_notebook_tokens(connection, blueprint_id))
     if not trial_id:
-        return []
+        return _fold_unique(values)
     trial = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
     if trial is None:
-        return []
-    values = [
-        trial["owner_role"],
-        trial["data_custodian"],
-        trial["approver"],
-        trial["stopper"],
-    ]
+        return _fold_unique(values)
+    values.extend(
+        [
+            trial["owner_role"],
+            trial["data_custodian"],
+            trial["approver"],
+            trial["stopper"],
+        ]
+    )
     # R2-2: a name amended into a control is as private as the one it replaced, and
     # the replaced one is still on the record, so both are kept out of a pattern.
     for amendment in connection.execute(
@@ -145,7 +218,57 @@ def _private_tokens(connection, trial_id: str | None) -> list[str]:
     ).fetchall():
         values.append(observation["recorded_by"])
         values.append(observation["reviewer"])
-    return [value.strip() for value in values if value and value.strip()]
+    return _fold_unique(values)
+
+
+TRAVELLING_FIELDS = (
+    "title",
+    "mechanism",
+    "sector",
+    "cohort",
+    "unit",
+    "scale",
+    "constraint",
+    "pattern",
+    "limitations",
+    "measure_key",
+    "period",
+    "sample_note",
+    "adverse_cases",
+)
+
+
+def _travelling(record: dict) -> list[str]:
+    """Every string create_pattern stores, as the request carries it.
+
+    The whole payload is read, not the truncated column: a name that would be cut
+    off on the way into the row is still refused.
+    """
+    values = [record.get(field) for field in TRAVELLING_FIELDS]
+    values.extend(record.get("applicability_questions") or [])
+    return [str(value) for value in values if value is not None and str(value).strip()]
+
+
+def _stored_travelling(row) -> list[str]:
+    """The same set, read back from a stored row (F-03's review recheck)."""
+    return _travelling(
+        {
+            "title": row["title"],
+            "mechanism": row["mechanism"],
+            "sector": row["sector"],
+            "cohort": row["cohort"],
+            "unit": row["unit"],
+            "scale": row["scale"],
+            "constraint": row["constraint_label"],
+            "pattern": row["pattern"],
+            "limitations": row["limitations"],
+            "measure_key": row["measure_key"],
+            "period": row["period"],
+            "sample_note": row["sample_note"],
+            "adverse_cases": row["adverse_cases"],
+            "applicability_questions": json.loads(row["applicability_questions_json"]),
+        }
+    )
 
 
 def _redaction_problem(values: list[str], private: list[str]) -> str | None:
@@ -219,24 +342,11 @@ def create_pattern(db, blueprint_id: str, payload: dict) -> dict:
             ).fetchone()
             if trial is None:
                 raise ApiProblem(422, "invalid_reference", "That trial is not in this notebook.")
-        private = _private_tokens(connection, trial_id)
-        travelling = [
-            title,
-            payload.get("mechanism"),
-            payload.get("sector"),
-            payload.get("cohort"),
-            payload.get("unit"),
-            payload.get("scale"),
-            payload.get("constraint"),
-            payload.get("pattern"),
-            payload.get("limitations"),
-            payload.get("measure_key"),
-            payload.get("period"),
-            payload.get("sample_note"),
-            payload.get("adverse_cases"),
-            *questions,
-        ]
-        problem = _redaction_problem([str(value) for value in travelling], private)
+        private = _private_tokens(connection, trial_id, blueprint_id)
+        problem = _redaction_problem(
+            _travelling({**payload, "title": title, "applicability_questions": questions}),
+            private,
+        )
         if problem:
             raise ApiProblem(422, "redaction_required", problem)
         pattern_id = _new("out")
@@ -288,6 +398,12 @@ def review_pattern(db, pattern_id: str, reviewer: str) -> dict:
         ).fetchone()
         if row is None:
             raise ApiProblem(404, "not_found", "That pattern does not exist.")
+        # F-03: a draft written before the notebook learned a name would now carry
+        # it to every other notebook, so the identity rule is applied again here.
+        private = _private_tokens(connection, row["trial_id"], row["blueprint_id"])
+        problem = _redaction_problem(_stored_travelling(row), private)
+        if problem:
+            raise ApiProblem(422, "redaction_required", problem)
         connection.execute(
             "UPDATE outcome_patterns SET review_status='reviewed', reviewer=?, reviewed_at=? WHERE id=?",
             (reviewer, _now(), pattern_id),
@@ -564,7 +680,9 @@ def search_patterns(db, filters: dict, current_blueprint: str | None = None) -> 
     A filter narrows by what it names; it never narrows by outcome unless the
     caller asks for one, so failed and inconclusive results are retrieved beside
     favourable ones. Ranking orders only: stronger evidence first, then the larger
-    sample, then a stable id. A withdrawn pattern is not retrieved.
+    sample, then a stable id. A withdrawn pattern is not retrieved. Counts and
+    pooled groups cover every visible result; `items` is the first MAX_RESULTS
+    results and `truncated` says whether anything was left out of the page.
     """
     clauses: list[str] = []
     values: list[object] = []
@@ -604,15 +722,17 @@ def search_patterns(db, filters: dict, current_blueprint: str | None = None) -> 
             row["id"],
         )
     )
-    items = [
-        _result(row, current_blueprint, flagged[row["id"]]) for row in visible[:MAX_RESULTS]
-    ]
-    counts = {name: sum(1 for item in items if item["outcome"] == name) for name in OUTCOMES}
+    # F-09: counts and pooled groups read every visible result; only the rendered
+    # list is capped, and the `truncated` flag says the cap was reached.
+    matches = [_result(row, current_blueprint, flagged[row["id"]]) for row in visible]
+    counts = {name: sum(1 for item in matches if item["outcome"] == name) for name in OUTCOMES}
+    items = matches[:MAX_RESULTS]
     response = {
         "items": items,
         "total": len(visible),
+        "truncated": len(matches) > len(items),
         "counts": counts,
-        "pooled": pool(items),
+        "pooled": pool(matches),
         "empty": not items,
         "message": NO_MATCH if not items else None,
         "withdrawn_excluded": sum(1 for row in rows if row["id"] in withdrawn),
