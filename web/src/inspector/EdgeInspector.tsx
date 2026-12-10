@@ -1,20 +1,43 @@
 import type { EdgeDetail } from "../domain/edgeDetail";
+import { decisionReading, layerContract, moneyChain } from "../domain/layers";
+import type { Projection } from "../domain/project";
+import type { RoutedSummary } from "../domain/routedSummary";
+import type { BoardEdge, BoardNode, ContextLabel, Layer } from "../domain/types";
+
+const CONTEXT_LABELS: ContextLabel[] = ["money", "information", "material", "decision"];
 
 /**
- * The inspector for a selected wire (W4a.5). Removing goes through the same
- * `deleteEdge` as the Wires list: one `record()`, so one undo restores it.
+ * The inspector for a selected wire (W4a.5, W5b). Removing goes through the same
+ * `deleteEdge` as the Wires list: one `record()`, so one undo restores it. The
+ * layer decides which contract is stated; an annotation keeps its own kind and
+ * edit path.
  */
 export function EdgeInspector({
   detail,
+  layer,
+  nodes,
+  edges,
+  summary,
+  projection,
   onRemove,
   onSelectEnd,
   onDeselect,
+  onSetContext,
 }: {
   detail: EdgeDetail;
+  layer: Layer;
+  nodes: BoardNode[];
+  edges: BoardEdge[];
+  summary: RoutedSummary | null;
+  projection: Projection;
   onRemove: () => void;
   onSelectEnd: (nodeId: string) => void;
   onDeselect: () => void;
+  onSetContext: (label: ContextLabel) => void;
 }) {
+  const edge = edges.find((candidate) => candidate.id === detail.id);
+  const reading = edge ? decisionReading(edge, nodes, edges) : null;
+  const money = moneyChain(nodes, summary, projection);
   return (
     <div
       className="edge-inspector"
@@ -25,6 +48,7 @@ export function EdgeInspector({
       data-testid="edge-inspector"
       data-edge={detail.id}
       data-relation={detail.relation}
+      data-layer={layer}
     >
       <h3 id="edge-title">Wire: {detail.relationLabel}</h3>
       <dl>
@@ -67,6 +91,28 @@ export function EdgeInspector({
         </dd>
         <dt>Contract</dt>
         <dd id="edge-contract">{detail.contract}</dd>
+        {detail.annotation ? (
+          <div className="annotation-edit">
+            <dt>Annotation kind</dt>
+            <dd>
+              <select
+                id="edge-context-label"
+                aria-label="Annotation kind"
+                value={detail.contextLabel ?? "information"}
+                onChange={(event) => onSetContext(event.target.value as ContextLabel)}
+              >
+                {CONTEXT_LABELS.map((label) => (
+                  <option key={label} value={label}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <span className="small muted">
+                Changing an annotation leaves the semantic digest unchanged.
+              </span>
+            </dd>
+          </div>
+        ) : null}
         <dt>Evidence</dt>
         <dd id="edge-evidence">
           {detail.evidence.length === 0 ? (
@@ -84,6 +130,29 @@ export function EdgeInspector({
           )}
         </dd>
       </dl>
+
+      <section id="edge-layer-contract" data-layer={layer} aria-label={`${layer} layer contract`}>
+        <h4>{layer === "work" ? "Work" : layer === "decision" ? "Decision" : "Money"} layer</h4>
+        <p id="edge-layer-text">
+          {edge
+            ? layerContract(layer, edge, nodes, edges, { summary, projection })
+            : detail.contract}
+        </p>
+        {layer === "decision" && reading ? (
+          <>
+            <p id="edge-authority">Authority source: {reading.authority}</p>
+            <p id="edge-observed-decision">Observed decision: {reading.observed}</p>
+            <p id="edge-missing-approval">Missing approval: {reading.missing}</p>
+          </>
+        ) : null}
+        {layer === "money" ? (
+          <>
+            <p id="edge-money-projected">Projected contribution: {money.projected}</p>
+            <p id="edge-money-observed">Observed cash: {money.observedCash}</p>
+          </>
+        ) : null}
+      </section>
+
       <div className="edge-inspector__actions">
         <button
           id="remove-selected-edge"

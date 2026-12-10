@@ -152,6 +152,22 @@ describe("split ports (schema 2)", () => {
     expect(relationForHandles("exception_out", "volume_in")).toBe("flows_to");
   });
 
+  it("refuses an explicitly named arm that is already taken", () => {
+    const { nodes, edges } = fixture();
+    const withStandard = [
+      ...edges,
+      { id: "e2", source: "split", target: "std", sourceHandle: "standard_out", targetHandle: "volume_in", relation: "flows_to" },
+    ] as never[];
+    const taken = validateConnection(nodes, withStandard, {
+      sourceId: "split",
+      targetId: "exc",
+      relation: "flows_to",
+      sourceHandle: "standard_out",
+    });
+    expect(taken.ok).toBe(false);
+    if (!taken.ok) expect(taken.message).toContain("standard arm");
+  });
+
   it("refuses an ordinary step using a split port", () => {
     const { nodes, edges } = fixture();
     const result = validateConnection(nodes, edges, {

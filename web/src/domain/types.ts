@@ -10,6 +10,8 @@ export type Family =
   | "evidence"
   | "action";
 export type Lens = "business" | "role" | "workflow";
+/** W5b: the reading layer changes what the board states, never the arithmetic. */
+export type Layer = "work" | "decision" | "money";
 export type GateState = "pass" | "fail" | "unknown";
 export type Relation =
   | "flows_to"
@@ -71,6 +73,67 @@ export type PilotOffer = {
   successRule: string;
   stopRule: string;
   rollback: string;
+};
+
+/**
+ * W7b / D-69: the destination briefs. They travel with the demand card, so a
+ * reload keeps them and the same reviewed text feeds every audience page. An
+ * empty field is a named gap on the page, never filled in by a default.
+ */
+export type PilotBrief = {
+  /** What the baseline comparison leaves out. */
+  exclusions: string;
+  /** One ordinary case the replay would show. */
+  ordinaryCase: string;
+  /** One held, delayed or rejected case it would show. */
+  heldCase: string;
+  /** The person who can approve the fee; not the same as the project owner. */
+  approver: string;
+  /** The dated bound on the paid pilot. */
+  timeBound: string;
+  /** The clear decline ask, and the date it closes. */
+  declineAsk: string;
+};
+
+export type ProductBrief = {
+  /** The reusable component version this deployment pins. */
+  version: string;
+  reviewedBy: string;
+  reviewedOn: string;
+  /** The applicability envelope: where the template applies at all. */
+  applicability: string;
+  operatorRole: string;
+  /** What each deployment has to measure locally before claiming a result. */
+  localMeasurements: string;
+  /** What the template must refuse. */
+  unsupportedCases: string;
+  setupEffort: string;
+  failureModes: string;
+  /** Local overrides pinned against the version. */
+  overrides: string;
+};
+
+export type InterviewBrief = {
+  /** One dated posting, not a role in general. */
+  postingTitle: string;
+  postingDated: string;
+  publication: string;
+  /** The anonymized sample the reviewer may see. */
+  sample: string;
+  /** What I can explain unaided in three minutes. */
+  explanation: string;
+  /** An adverse case the recommendation survives or fails. */
+  adverseCase: string;
+  /** One concrete question for the employer. */
+  employerQuestion: string;
+  /** Something I did before this case: not produced by the app. */
+  priorAchievement: string;
+};
+
+export type DestinationBriefs = {
+  pilot: PilotBrief;
+  product: ProductBrief;
+  interview: InterviewBrief;
 };
 
 export type Candidate = {
@@ -229,6 +292,8 @@ export interface CardData extends Record<string, unknown> {
   gates?: Gate[];
   candidates?: Candidate[];
   pilotOffer?: PilotOffer;
+  /** W7b: the three destination briefs, kept on the demand card. */
+  destinationBriefs?: DestinationBriefs;
   /** The three offer shapes compared under one payer and paid outcome (M4.3). */
   offerOptions?: PilotOffer[];
   analogy?: string;

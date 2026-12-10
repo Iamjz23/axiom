@@ -133,6 +133,10 @@ export function RoutedStatus({
           </ul>
         </div>
       )}
+      <p id="model-boundary" className="small muted">
+        Model boundary: weekly capacity is occupied minutes per week, not elapsed calendar time.
+        A week that fits says the work fits inside the pool; it is not a promise about turnaround.
+      </p>
       <StripMeta model={model} />
       <table className="pool-table" id="pool-table" aria-label="Routed pools">
         <thead>

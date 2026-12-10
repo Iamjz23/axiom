@@ -118,6 +118,154 @@ export type ImportMapping = {
   time_zone?: string | null;
   locale?: string;
   delimiter?: string;
+  /**
+   * DATA-1/DATA-3 (W7a): the stable item a cancellation reverses, the object
+   * columns one row names (column -> object type), and the shared-event grain.
+   * These three travel only to the depth routes; the ordinary preview/commit
+   * routes refuse them as unknown keys.
+   */
+  item_key?: string | null;
+  object_keys?: Record<string, string>;
+  grain?: string | null;
+};
+
+/** One parsed record: the same representation the preview, reader and trace use. */
+export type ImportRowFact = {
+  ordinal: number;
+  line_start: number;
+  line_end: number;
+  locator: string;
+  case_key: string | null;
+  raw: Record<string, string>;
+  normalized: {
+    quantity: number | null;
+    unit_price_minor: number | null;
+    recorded_at: string | null;
+    activity: string | null;
+    role: string | null;
+    parent_key: string | null;
+    item_key: string | null;
+    grain_key: string | null;
+    objects: Array<{ object_type: string; object_key: string }>;
+  };
+  disposition: string;
+  stored_disposition: string;
+  purpose: "trace" | "trace_only";
+  reasons: string[];
+  uses: { finances: boolean; chronology: boolean; role: boolean };
+  bases: { zone: string; role: string };
+  duplicate_of: number | null;
+  cancellation: {
+    status: string | null;
+    of_ordinal: number | null;
+    of_case: string | null;
+    units: number;
+  } | null;
+  reversed_units: number;
+  second_sale: boolean;
+  source: {
+    version: number;
+    digest: string | null;
+    mapping_version: string | null;
+    currency: string | null;
+    locale: string;
+    time_zone: string | null;
+  };
+  event?: { id: string; stored_disposition: string; purpose: string } | null;
+};
+
+/** Exactly one disposition per record; the counts always add up to records. */
+export type ImportDispositions = {
+  eligible: number;
+  late: number;
+  duplicate: number;
+  ambiguous: number;
+  cancellation: number;
+  unknown: number;
+  quarantined: number;
+  excluded: number;
+};
+
+export type ImportTotals = {
+  records: number;
+  rows: number;
+  imported: number;
+  excluded: number;
+  cancellations: number;
+  quarantined: number;
+  late: number;
+  duplicate: number;
+  ambiguous: number;
+  unknown: number;
+  reversals: number;
+  unresolved_cancellations: number;
+  second_sales: number;
+  netted_units: number;
+  netted_minor: number;
+};
+
+/** Whether money in this currency may be compared, and the named reason. */
+export type ImportMonetary = {
+  currency: string;
+  source_currency_visible: boolean;
+  comparison_allowed: boolean;
+  policy: string;
+  tested: boolean;
+  reason: string;
+};
+
+/** The immutable source a preview would freeze and a receipt did freeze. */
+export type ImportSourceFacts = {
+  version: number;
+  digest: string;
+  mapping_version: string;
+  currency: string;
+  locale: string;
+  delimiter: string;
+  time_zone: string | null;
+  time_format: string | null;
+  /** The effective grain column, and whether the file declared it. */
+  grain: { column: string; declared: boolean };
+  item_key: string | null;
+  object_columns: Record<string, string>;
+};
+
+export type ImportQuestion = {
+  code: string;
+  message: string;
+  case_key: string | null;
+  line: number | null;
+};
+
+export type ImportCancellation = {
+  ordinal: number;
+  line: number;
+  case_key: string;
+  status: string | null;
+  of_ordinal: number | null;
+  of_case: string | null;
+  units: number;
+  amount_minor: number;
+};
+
+export type ImportCancellations = {
+  records: number;
+  reversals: number;
+  second_sale: number;
+  unresolved: number;
+  netted_units: number;
+  netted_minor: number;
+  currency: string;
+  items: ImportCancellation[];
+};
+
+export type ImportReconciliation = {
+  ok: boolean;
+  checks: Array<{ name: string; expected: unknown; actual: unknown; ok: boolean }>;
+  differences: string[];
+  trace_events: number;
+  events_by_disposition: { eligible: number; quarantined: number; cancellation: number };
+  basis: string;
 };
 
 export type ImportCase = {
@@ -136,7 +284,7 @@ export type ImportPreview = {
   preview_fingerprint: string;
   mapping: ImportMapping;
   detected: Record<string, string>;
-  totals: { rows: number; imported: number; excluded: number; cancellations: number; quarantined: number };
+  totals: ImportTotals;
   cohort: {
     cases: number;
     cancellation_cases: number;
@@ -146,8 +294,17 @@ export type ImportPreview = {
     case_keys: string[];
   };
   cases: ImportCase[];
-  problems: Array<{ row: number; reason: string; code: string }>;
+  problems: Array<{ row: number; reason: string; code: string; ordinal?: number | null; end_line?: number | null; case_key?: string | null }>;
   warnings: string[];
+  /** DATA-1/DATA-2/DATA-3 depth, all read from the same parse. */
+  rows?: ImportRowFact[];
+  dispositions?: ImportDispositions;
+  source?: ImportSourceFacts;
+  monetary?: ImportMonetary;
+  capacity?: Record<string, unknown>;
+  cancellations?: ImportCancellations;
+  questions?: ImportQuestion[];
+  objects?: Record<string, { links: number; distinct: number }>;
 };
 
 export type ObservedSequences = {
@@ -220,8 +377,103 @@ export type ImportReceipt = {
   created_at: string;
   totals: { rows: number; imported: number; excluded: number; quarantined: number };
   cohort: { cases: number; units: number; value_minor: number; currency: string };
+  /** DATA-1: the source currency stays visible; a comparison may be refused. */
+  source_currency?: string;
+  monetary?: ImportMonetary;
+  /**
+   * The parsed-row depth the commit stored (present on a commit response, null
+   * in the list): dispositions, cancellation links, source identity and the
+   * reconciliation that proves the trace agrees with the receipt.
+   */
+  depth?: (ImportPreview & {
+    reconciliation: ImportReconciliation;
+    source: ImportSourceFacts & { id?: string; title?: string; captured_at?: string };
+  }) | null;
   replayed: boolean;
   warnings?: string[];
+};
+
+/** What a second export would change against the last committed export. */
+export type ImportChanges = {
+  committed: false;
+  writes: 0;
+  baseline: {
+    import_id: string;
+    fingerprint: string;
+    source_id: string;
+    source_version: number;
+    digest: string;
+    mapping_version: string;
+    currency: string;
+  };
+  candidate: { digest: string; mapping_version: string; currency: string };
+  mapping_matches_stored: boolean;
+  same_file: boolean;
+  summary: {
+    rows_before: number;
+    rows_after: number;
+    added: number;
+    removed: number;
+    corrected: number;
+    unchanged: number;
+    unkeyed_before: number;
+    unkeyed_after: number;
+  };
+  added: Array<{ identity: unknown[]; row: ImportChangeRow }>;
+  removed: Array<{ identity: unknown[]; row: ImportChangeRow }>;
+  corrected: Array<{ identity: unknown[]; before: ImportChangeRow; after: ImportChangeRow; fields: string[] }>;
+  truncated: boolean;
+  money: {
+    currency: string;
+    added_minor: number;
+    removed_minor: number;
+    corrected_before_minor: number;
+    corrected_after_minor: number;
+    corrected_change_minor: number;
+    source_value_before_minor: number;
+    source_value_after_minor: number;
+    delta_minor: number | null;
+    comparison_allowed: boolean;
+    reason: string | null;
+    policy: string;
+  };
+  warnings: string[];
+  basis: string;
+};
+
+export type ImportChangeRow = {
+  case_key: string;
+  activity: string | null;
+  locator: string;
+  ordinal: number;
+  disposition: string;
+  quantity: number | null;
+  unit_price_minor: number | null;
+  role: string | null;
+  objects: Array<{ object_type: string; object_key: string }>;
+  changed: string[];
+};
+
+/** The parsed rows behind a committed receipt, each naming its stored event. */
+export type ImportRowsPage = {
+  import_id: string;
+  blueprint_id: string;
+  source: { id: string; version: number; digest: string | null; title: string; captured_at: string };
+  mapping_version: string;
+  currency: string;
+  monetary: ImportMonetary;
+  grain: { column: string; declared: boolean };
+  dispositions: ImportDispositions;
+  totals: ImportTotals;
+  cohort: Record<string, unknown>;
+  cancellations: ImportCancellations;
+  capacity: Record<string, unknown>;
+  reconciliation: ImportReconciliation;
+  rows: ImportRowFact[];
+  row_count: number;
+  offset: number;
+  limit: number;
+  case_key: string | null;
 };
 
 /** A frozen comparison, including the inputs it was evaluated on (schema 5). */
@@ -449,6 +701,19 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * The DATA-1/DATA-3 additions (item identity, object columns, grain) are served
+ * by the depth routes; the ordinary preview/commit routes refuse them as unknown
+ * keys. The request follows the mapping's own content.
+ */
+function objectGrainMapping(mapping: ImportMapping): boolean {
+  return Boolean(
+    mapping.item_key ||
+      mapping.grain ||
+      (mapping.object_keys && Object.keys(mapping.object_keys).length > 0),
+  );
+}
+
 async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   // A Blob body (a staged file) carries its own content type; everything else
@@ -611,16 +876,43 @@ export const api = {
     }),
 
   previewImport: (blueprintId: string, input: { text: string; mapping: ImportMapping }) =>
-    request<ImportPreview>(`/api/blueprints/${blueprintId}/imports/preview`, {
-      method: "POST",
-      body: JSON.stringify(input),
-    }),
+    request<ImportPreview>(
+      `/api/blueprints/${blueprintId}/imports/${
+        objectGrainMapping(input.mapping) ? "object-preview" : "preview"
+      }`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
 
   commitImport: (
     blueprintId: string,
     input: { text: string; mapping: ImportMapping; preview_fingerprint: string },
   ) =>
-    request<ImportReceipt>(`/api/blueprints/${blueprintId}/imports`, {
+    request<ImportReceipt>(
+      `/api/blueprints/${blueprintId}/imports${
+        objectGrainMapping(input.mapping) ? "/object-commit" : ""
+      }`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+
+  /** The parsed rows behind a committed receipt, each naming its stored event. */
+  readImportRows: (
+    blueprintId: string,
+    importId: string,
+    params: { case_key?: string; limit?: number; offset?: number } = {},
+  ) => {
+    const query = new URLSearchParams();
+    if (params.case_key) query.set("case_key", params.case_key);
+    if (params.limit !== undefined) query.set("limit", String(params.limit));
+    if (params.offset !== undefined) query.set("offset", String(params.offset));
+    const suffix = query.toString() ? `?${query.toString()}` : "";
+    return request<ImportRowsPage>(
+      `/api/blueprints/${blueprintId}/imports/${importId}/rows${suffix}`,
+    );
+  },
+
+  /** What a second export changes against the committed one; writes nothing. */
+  previewImportChanges: (blueprintId: string, input: { text: string; mapping?: ImportMapping }) =>
+    request<ImportChanges>(`/api/blueprints/${blueprintId}/imports/preview-changes`, {
       method: "POST",
       body: JSON.stringify(input),
     }),

@@ -5,7 +5,9 @@ import "./styles/tokens.css";
 import "./styles/app.css";
 import "./styles/strip.css";
 import "./styles/edge.css";
+import "./styles/route-gestures.css";
 import "./styles/outline.css";
+import "./styles/a11y.css";
 import "./styles/print.css";
 
 createRoot(document.getElementById("root")!).render(

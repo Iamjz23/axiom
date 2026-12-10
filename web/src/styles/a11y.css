@@ -1,0 +1,92 @@
+/* W4c — assistive navigation: the nudge pad, forced colours, reduced motion and
+   the narrow single-column layout. The visual order equals DOM/tab order: the
+   workbench DOM is rail → canvas → inspector and app.css no longer lifts the
+   canvas with `order: -1` at 960 px, so a Tab press never jumps across the
+   visible page. */
+
+/* Position nudge: the pointer alternative to dragging, one press per step. */
+.nudge { display: grid; gap: 0.3rem; margin: 0.7rem 0 0.2rem; }
+.nudge__label {
+  font-size: 0.66rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--graphite);
+}
+.nudge__pad { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.nudge__pad button {
+  flex: 1 1 auto; min-width: 4.2rem; min-height: 34px; font-size: 0.76rem;
+  padding: 0.2rem 0.5rem;
+}
+.nudge .hint { margin: 0; }
+
+@media (forced-colors: active) {
+  /* Cards: the paper/ink pair is forced away, so the border carries the card and
+     Highlight carries the selection. */
+  .card { border: 1px solid CanvasText; background: Canvas; color: CanvasText; }
+  .card.is-selected { outline: 3px solid Highlight; outline-offset: 2px; }
+  .card__family,
+  .card__subtitle,
+  .card__lens,
+  .card__metric,
+  .card__foot { color: CanvasText; }
+  .card__lens { border-left-color: Highlight; }
+  .card__foot { border-top-color: CanvasText; }
+  .badge { border-color: CanvasText; color: CanvasText; }
+  .react-flow__handle { background: Canvas; border-color: CanvasText; }
+
+  /* Inspector: every muted label becomes CanvasText, and a selected tab is
+     underlined because its inverted fill is forced away. */
+  .inspector { background: Canvas; color: CanvasText; border-left-color: CanvasText; }
+  .inspector h2,
+  .inspector__family,
+  .inspector__detail,
+  .inspector .hint,
+  .inspector .mini-field > span,
+  .inspector .muted { color: CanvasText; }
+  .inspector .mini-field input,
+  .inspector .mini-field select,
+  .inspector .mini-field textarea { background: Canvas; color: CanvasText; border-color: CanvasText; }
+  .inspector-tabs button { background: Canvas; color: CanvasText; border-color: CanvasText; }
+  .inspector-tabs button[aria-selected="true"] { text-decoration: underline; text-decoration-thickness: 2px; }
+  .nudge__pad button[aria-disabled="true"] { color: GrayText; }
+
+  /* Score bar: it is an inverted block by design; in forced colours it becomes
+     Canvas, so the label/value pairs keep a border instead of a fill. */
+  .scorebar { background: Canvas; color: CanvasText; border-top: 2px solid CanvasText; }
+  .scorebar__cell { border-right-color: CanvasText; }
+  .scorebar__cell--note { border-top-color: CanvasText; }
+  .scorebar__label,
+  .scorebar__cell--note,
+  .scorebar__meta,
+  .scorebar__diagnostics,
+  .pool-table,
+  .pool-table th,
+  .pool-table td,
+  #pool-contributors { color: CanvasText; }
+  .scorebar__diagnostics,
+  .pool-table,
+  .pool-table th,
+  .pool-table td,
+  .scorebar__meta { border-color: CanvasText; }
+  .scorebar .badge { border-color: CanvasText; color: CanvasText; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  /* The canvas animates a wire's dash while connecting and transitions its
+     viewport; neither carries a fact, so both stop here. */
+  .react-flow__edge-path,
+  .react-flow__connection-path,
+  .react-flow__node,
+  .react-flow__handle,
+  .react-flow__viewport,
+  .react-flow__pane { animation: none !important; transition: none !important; }
+  .react-flow__edge.animated path { stroke-dasharray: none !important; animation: none !important; }
+}
+
+@media (max-width: 960px) {
+  /* One column: the inspector keeps the selection and its panels stack. */
+  .inspector .two-up,
+  .inspector .three-up,
+  .inspector .rows .row { grid-template-columns: 1fr; }
+  .inspector { border-top: 1px solid var(--line-strong); }
+  .nudge__pad { max-width: 22rem; }
+  /* The start gate is a fixed overlay; its card must fit a 360 px window. */
+  .start-gate > div { max-width: min(470px, calc(100vw - 2rem)); }
+}

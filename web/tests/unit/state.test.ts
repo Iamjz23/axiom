@@ -135,3 +135,95 @@ describe("inserting a split", () => {
     expect(useBlueprint.getState().connectError).toContain("one split per week");
   });
 });
+
+describe("W5a route gestures", () => {
+  const card = (id: string, data: Record<string, unknown>) => ({
+    id,
+    type: "card" as const,
+    position: { x: 0, y: 0 },
+    data: { family: "process", title: id, ...data },
+  });
+
+  beforeEach(() => {
+    const nodes = [
+      ...seedNodes,
+      {
+        id: "split",
+        type: "card" as const,
+        position: { x: 0, y: 0 },
+        data: { family: "decision" as const, title: "Triage", standardCases: 4, exceptionCases: 2 },
+      },
+      card("std", { title: "Standard" }),
+      card("exc", { title: "Exception" }),
+    ];
+    const edges = seedEdges.filter((edge) => edge.id !== "flow-demand-print" && edge.id !== "flow-print-score");
+    edges.push(
+      {
+        id: "flow-demand-split",
+        source: "demand",
+        target: "split",
+        sourceHandle: "volume_out",
+        targetHandle: "volume_in",
+        relation: "flows_to",
+      },
+      {
+        id: "flow-split-std",
+        source: "split",
+        target: "std",
+        sourceHandle: "standard_out",
+        targetHandle: "volume_in",
+        relation: "flows_to",
+      },
+    );
+    useBlueprint.setState({
+      nodes: nodes as never,
+      edges: edges as never,
+      history: [],
+      future: [],
+      selectedId: null,
+      nextNodeNumber: 9,
+      connectError: null,
+      requestedUnits: 6,
+    });
+  });
+
+  it("forwards an explicitly chosen split arm and records one undo entry", () => {
+    const connected = useBlueprint
+      .getState()
+      .connect("split", "exc", "flows_to", undefined, "exception_out", "volume_in");
+    expect(connected).toBe(true);
+    const edge = useBlueprint
+      .getState()
+      .edges.find((candidate) => candidate.source === "split" && candidate.target === "exc");
+    expect(edge?.sourceHandle).toBe("exception_out");
+    expect(useBlueprint.getState().history).toHaveLength(1);
+    useBlueprint.getState().undo();
+    expect(useBlueprint.getState().edges.some((candidate) => candidate.target === "exc")).toBe(false);
+  });
+
+  it("inserts a process in one plan, replacing the wire in one undo", () => {
+    useBlueprint.setState({
+      nodes: seedNodes,
+      edges: seedEdges,
+      history: [],
+      future: [],
+      selectedId: null,
+      nextNodeNumber: 9,
+      connectError: null,
+    });
+    const id = useBlueprint.getState().insertProcess("flow-demand-print");
+    expect(id).toBe("step-9");
+    const after = useBlueprint.getState();
+    expect(after.edges.some((edge) => edge.id === "flow-demand-print")).toBe(false);
+    expect(
+      after.edges.filter(
+        (edge) => edge.relation === "flows_to" && (edge.source === id || edge.target === id),
+      ),
+    ).toHaveLength(2);
+    expect(after.history).toHaveLength(1);
+    useBlueprint.getState().undo();
+    const undone = useBlueprint.getState();
+    expect(undone.nodes.some((node) => node.id === id)).toBe(false);
+    expect(undone.edges.some((edge) => edge.id === "flow-demand-print")).toBe(true);
+  });
+});

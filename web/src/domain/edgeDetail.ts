@@ -1,4 +1,4 @@
-import type { BoardEdge, BoardNode, Family } from "./types";
+import type { BoardEdge, BoardNode, ContextLabel, Family } from "./types";
 
 /**
  * What the inspector says about one wire (UX-02 / W4a.5): its relation, both
@@ -29,6 +29,8 @@ export type EdgeDetail = {
   carriesVolume: boolean;
   /** True for a context wire: it records a relationship and never enters the arithmetic. */
   annotation: boolean;
+  /** The annotation's own label, so the inspector can edit it without touching the route. */
+  contextLabel: ContextLabel | null;
   contract: string;
   /** Claims attached to either end, or the claim itself when this is a claim wire. */
   evidence: EdgeEvidence[];
@@ -125,6 +127,7 @@ export function describeEdge(
     arm,
     carriesVolume: edge.relation === "flows_to",
     annotation: edge.relation === "context",
+    contextLabel: edge.relation === "context" ? edge.contextLabel ?? "information" : null,
     contract,
     evidence: found,
     summary: `${source.title} → ${target.title} (${relationLabel.toLowerCase()})`,

@@ -83,3 +83,18 @@ export function operatorById(id: string | null | undefined): Operator | null {
 export function isOperator(id: string | null | undefined): id is OperatorId {
   return Boolean(operatorById(id));
 }
+
+/**
+ * The two preset ids that shipped before the presets carried their operator's
+ * own id. A saved loop candidate, test or bookmark may still name them; the
+ * alias resolves to the same executable preset, never to a second proposal.
+ */
+export const PRESET_ALIASES: Record<string, OperatorId> = {
+  prefill_inputs: "collect_earlier",
+  assist_review: "assist_and_review",
+};
+
+/** The operator id a preset id or a legacy alias names. */
+export function presetIdForAlias(id: string): string {
+  return PRESET_ALIASES[id] ?? id;
+}

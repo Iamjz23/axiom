@@ -205,6 +205,29 @@ export const apRoutedPack: ScenarioPack = {
     "Any unapproved release or unresolved matching discrepancy stops the redesign; a confirmed duplicate must never be released.",
   limitations:
     "The seeded cohort is ten synthetic exceptions. Amounts and cash effects are not modeled; the comparison is throughput and reviewer minutes, and the register cases are illustrative of the shape, not the full population.",
+  // D-32: the routed pack carries its own optional human fallback and its own
+  // small-cohort assumption (two exceptions of ten is "about 20%" at this size).
+  manualFallback: {
+    id: "apr-manual-fallback",
+    label: "Reviewer resolves the exception by hand",
+    nodeId: "apr-exception",
+    owner: "AP reviewer",
+    seconds: 360,
+    condition: "the machine draft is missing, wrong, or the issuer forbids machine-assisted release",
+    detail:
+      "Optional: the reviewer resolves the routed exception from the opened evidence pack at the exception arm's six minutes. Keep it wherever the policy forbids machine release or a draft fails the check.",
+  },
+  assumedShares: [
+    {
+      id: "duplicate-share",
+      label: "Duplicate-flag share",
+      numerator: 2,
+      denominator: 10,
+      observedIn: "the exception register (four illustrative rows, not a population)",
+      detail:
+        "The numerator and denominator are an assumption for a small cohort, not an observed mix. At ten cases, one of ten (10%) and three of ten (30%) are equally compatible with 'about 20%', and each changes how many exceptions the routed week must afford.",
+    },
+  ],
   // The AP pack's two redesigns, retargeted at the routed cards. The pair is
   // still the negative case: each change alone loses or ties.
   alternatives: [

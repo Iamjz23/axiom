@@ -20,13 +20,24 @@ test("the loop proposes, replays and decides without inventing an accepted desig
 
   await page.locator("#run-loop").click();
   const status = page.locator("#loop-status");
-  await expect(status).toHaveAttribute("data-status", "done");
-  await expect(status).toContainText("no acceptable redesign");
-  await expect(page.locator("#loop-report")).toContainText("2 replay(s)");
+  // D-41: an undecided release gate blocks the candidate pending evidence and
+  // pauses the loop; it is never retired and no design is accepted.
+  await expect(status).toHaveAttribute("data-status", "paused");
+  await expect(status).toContainText("blocked pending evidence");
+  await expect(page.locator("#loop-report")).toHaveAttribute("data-stop-kind", "unknown_evidence");
+  await expect(page.locator("#loop-replays")).toContainText("replay(s)");
   const first = await status.textContent();
-  const proposals = await page.locator("#loop-report li").count();
-  expect(proposals).toBe(2);
-  await expect(page.locator("#loop-report")).toContainText("release is unknown");
+  const proposals = page.locator("#loop-report li");
+  expect(await proposals.count()).toBe(2);
+  // The assisted candidate introduces its own protected gate undecided; it is
+  // blocked pending evidence, never accepted and never retired as a failure.
+  await expect(page.locator("#loop-report")).toContainText("Blocked pending evidence");
+  await expect(page.locator("#loop-report")).toContainText("machine_output_checked");
+  const statuses = await proposals.evaluateAll((rows) =>
+    rows.map((row) => row.getAttribute("data-status")),
+  );
+  expect(statuses).toContain("blocked_pending_evidence");
+  expect(statuses).not.toContain("accepted");
 
   await page.locator("#run-loop").click();
   await expect(status).toHaveText(first ?? "");

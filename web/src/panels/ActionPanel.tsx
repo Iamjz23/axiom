@@ -181,10 +181,12 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
       ? processNodes.find((node) => node.id === step.retain_id && !used.has(node.id))
       : undefined;
     if (byId) return byId.id;
-    const byTitle = processNodes.find(
+    // A title is not an id: when two cards share it, refuse to guess rather
+    // than continuing the first one and silently editing the neighbour.
+    const matches = processNodes.filter(
       (node) => !used.has(node.id) && normal(node.data.title) === normal(step.title),
     );
-    return byTitle?.id ?? "";
+    return matches.length === 1 ? matches[0].id : "";
   };
 
   const accept = async (

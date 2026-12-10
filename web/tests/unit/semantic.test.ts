@@ -89,6 +89,27 @@ describe("semanticDigest leaves the digest alone", () => {
     expect(digest(seedNodes, [...seedEdges, { ...context, contextLabel: "decision" }])).toBe(base);
   });
 
+  it("when an annotation is edited, while a route edit still changes it", () => {
+    const context: BoardEdge = {
+      id: "ctx-edit",
+      source: "demand",
+      target: "print",
+      sourceHandle: "context_out",
+      targetHandle: "context_in",
+      relation: "context",
+      contextLabel: "material",
+    };
+    const annotated = [...seedEdges, context];
+    const edited: BoardEdge[] = annotated.map((edge) =>
+      edge.id === context.id ? { ...edge, contextLabel: "decision" } : edge,
+    );
+    expect(digest(seedNodes, edited)).toBe(digest(seedNodes, annotated));
+    const rerouted = seedEdges.map((edge) =>
+      edge.id === "flow-demand-print" ? { ...edge, target: "score" } : edge,
+    );
+    expect(digest(seedNodes, rerouted)).not.toBe(base);
+  });
+
   it("when an evidence or action wire changes: neither feeds the arithmetic", () => {
     const withoutEvidence = seedEdges.filter((edge) => edge.relation !== "attaches_evidence" && edge.relation !== "targets");
     expect(digest(seedNodes, withoutEvidence)).toBe(base);

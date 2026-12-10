@@ -74,16 +74,33 @@ export function validateConnection(
           message: "A split sends cases to a process step or the outcome boundary, not to a card kind.",
         };
       }
-      const port =
+      const explicit =
         attempt.sourceHandle === "standard_out" || attempt.sourceHandle === "exception_out"
           ? attempt.sourceHandle
-          : (["standard_out", "exception_out"] as const).find(
-              (candidate) => !edges.some((edge) => edge.relation === "flows_to" && edge.source === source.id && edge.sourceHandle === candidate),
-            );
+          : null;
+      const port =
+        explicit ??
+        (["standard_out", "exception_out"] as const).find(
+          (candidate) => !edges.some((edge) => edge.relation === "flows_to" && edge.source === source.id && edge.sourceHandle === candidate),
+        );
       if (!port) {
         return {
           ok: false,
           message: "Both arms of this split already carry a wire. Remove one before adding another.",
+        };
+      }
+      if (
+        explicit &&
+        edges.some(
+          (edge) =>
+            edge.relation === "flows_to" &&
+            edge.source === source.id &&
+            edge.sourceHandle === explicit,
+        )
+      ) {
+        return {
+          ok: false,
+          message: `The ${explicit === "standard_out" ? "standard" : "exception"} arm of this split already carries a wire. Remove it before adding another.`,
         };
       }
       const incoming = edges.find((edge) => edge.relation === "flows_to" && edge.target === target.id);
@@ -202,18 +219,132 @@ export function validateConnection(
   return { ok: true, ...HANDLES[attempt.relation] };
 }
 
+/**
+ * The word the connection contract uses for each relation: a wire is a volume,
+ * minutes, claim, action or context wire. The wire list and the pin names read
+ * this one table instead of spelling the word again (W4c).
+ */
+export const RELATION_WORD: Record<Relation, string> = {
+  flows_to: "volume",
+  uses_resource: "minutes",
+  attaches_evidence: "claim",
+  targets: "action",
+  context: "context",
+};
+
 export function edgeLabel(edge: BoardEdge, nodes: BoardNode[]): string {
   const source = nodes.find((node) => node.id === edge.source)?.data.title ?? edge.source;
   const target = nodes.find((node) => node.id === edge.target)?.data.title ?? edge.target;
   const relation =
-    edge.relation === "flows_to"
-      ? "volume"
-      : edge.relation === "uses_resource"
-        ? "minutes"
-        : edge.relation === "attaches_evidence"
-          ? "claim"
-          : edge.relation === "context"
-            ? `context: ${edge.contextLabel ?? "information"}`
-            : "targets";
+    edge.relation === "context"
+      ? `context: ${edge.contextLabel ?? "information"}`
+      : RELATION_WORD[edge.relation] ?? "targets";
   return `${source} → ${target} (${relation})`;
+}
+
+/** Which side of a wire a pin sits on, and the relation the contract allows there. */
+const PIN: Record<string, { relation: Relation; direction: "in" | "out" }> = (() => {
+  const pins: Record<string, { relation: Relation; direction: "in" | "out" }> = {};
+  for (const [pair, relation] of Object.entries(FROM_HANDLES)) {
+    const [source, target] = pair.split("->");
+    pins[source] = { relation, direction: "out" };
+    pins[target] = { relation, direction: "in" };
+  }
+  return pins;
+})();
+
+/** The relation and direction one pin id carries, or null for a decorative handle. */
+export function pinInfo(handleId: string): { relation: Relation; direction: "in" | "out" } | null {
+  return PIN[handleId] ?? null;
+}
+
+/**
+ * The accessible name of one pin: the relation it carries, the direction, and
+ * the card at the other end when a wire already reaches it (W4c).
+ * "Volume out, to Print labels" / "Volume in, from Shelf-label orders".
+ * A split names its arm, so its two volume pins are not both "Volume out".
+ */
+export function pinLabel(handleId: string, counterpart: string | null): string | null {
+  const pin = PIN[handleId];
+  if (!pin) return null;
+  const word = RELATION_WORD[pin.relation];
+  const arm =
+    handleId === "standard_out"
+      ? " (standard arm)"
+      : handleId === "exception_out"
+        ? " (exception arm)"
+        : "";
+  const label = `${word} ${pin.direction}${arm}`;
+  const prefix = `${label.charAt(0).toUpperCase()}${label.slice(1)}`;
+  if (!counterpart) return prefix;
+  return `${prefix}, ${pin.direction === "out" ? "to" : "from"} ${counterpart}`;
+}
+
+const NO_PINS: Record<string, string> = {};
+
+/**
+ * The named pins of every card that already carries a wire, memoised on the
+ * nodes and edges arrays, and each card keeps the same object while its own
+ * pins are unchanged. A drag frame replaces every node object; without that
+ * per-card identity a move would re-render every card just to rename a pin.
+ */
+let pinNodes: BoardNode[] | null = null;
+let pinEdges: BoardEdge[] | null = null;
+let pinsByNode = new Map<string, Record<string, string>>();
+
+function samePins(left: Record<string, string>, right: Record<string, string>): boolean {
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  return keys.every((key) => left[key] === right[key]);
+}
+
+function computePins(nodes: BoardNode[], edges: BoardEdge[]): Map<string, Record<string, string>> {
+  const titles = new Map(
+    nodes.map((node) => [node.id, node.data.title?.trim() ? node.data.title : node.id]),
+  );
+  const counterparts = new Map<string, Map<string, Set<string>>>();
+  const add = (nodeId: string, handleId: string | null | undefined, other: string) => {
+    if (!handleId) return;
+    const perNode = counterparts.get(nodeId) ?? new Map<string, Set<string>>();
+    const others = perNode.get(handleId) ?? new Set<string>();
+    others.add(other);
+    perNode.set(handleId, others);
+    counterparts.set(nodeId, perNode);
+  };
+  for (const edge of edges) {
+    const sourceTitle = titles.get(edge.source);
+    const targetTitle = titles.get(edge.target);
+    if (!sourceTitle || !targetTitle) continue;
+    add(edge.source, edge.sourceHandle ?? HANDLES[edge.relation]?.sourceHandle, targetTitle);
+    add(edge.target, edge.targetHandle ?? HANDLES[edge.relation]?.targetHandle, sourceTitle);
+  }
+  const next = new Map<string, Record<string, string>>();
+  for (const node of nodes) {
+    const named: Record<string, string> = {};
+    for (const [handleId, others] of counterparts.get(node.id) ?? []) {
+      const label = pinLabel(handleId, [...others].sort().join(", "));
+      if (label) named[handleId] = label;
+    }
+    const before = pinsByNode.get(node.id);
+    next.set(node.id, before && samePins(before, named) ? before : named);
+  }
+  return next;
+}
+
+/**
+ * The accessible names of one card's wired pins, keyed by handle id. A pin with
+ * no wire is not in the map; the card falls back to `pinLabel(id, null)`, so
+ * every pin is named whether or not it is connected (W4c).
+ */
+export function handleNamesFor(
+  nodes: BoardNode[],
+  edges: BoardEdge[],
+  nodeId: string,
+): Record<string, string> {
+  if (pinNodes !== nodes || pinEdges !== edges) {
+    pinNodes = nodes;
+    pinEdges = edges;
+    pinsByNode = computePins(nodes, edges);
+  }
+  return pinsByNode.get(nodeId) ?? NO_PINS;
 }

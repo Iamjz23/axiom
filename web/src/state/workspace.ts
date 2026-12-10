@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import type { Layer, Relation } from "../domain/types";
 
 /**
  * Unsaved UI state (UX-02): which panel is open and which control opened it.
@@ -42,8 +43,27 @@ export type ActivePanel = {
   invokerId: string | null;
 };
 
+/**
+ * A connection begun from one pin (W5a). The second pin completes it through the
+ * same validator as a drag or the form; Esc cancels and nothing is saved.
+ */
+export type PendingConnection = {
+  nodeId: string;
+  handle: string;
+  title: string;
+  relation: Relation;
+  direction: "in" | "out";
+};
+
 type WorkspaceState = {
   panel: ActivePanel | null;
+  /** W5b: the reading layer. It changes no number and is never saved. */
+  layer: Layer;
+  setLayer: (layer: Layer) => void;
+  /** The pin a click or keyboard connection started from. */
+  pendingConnection: PendingConnection | null;
+  startPendingConnection: (pin: PendingConnection) => void;
+  clearPendingConnection: () => void;
   /**
    * The wire the inspector is showing, or null. Mutually exclusive with a
    * selected card: `useBlueprint().selectEdge` clears the card, and the graph
@@ -60,8 +80,14 @@ type WorkspaceState = {
   focusRequest: { nodeId: string; seq: number } | null;
   requestNodeFocus: (nodeId: string) => void;
   clearFocusRequest: (seq: number) => void;
-  /** A survivor message waiting for the live region (W4a.6). */
+  /** A survivor, selection or outline message waiting for the live region (W4a.6, W4c). */
   pendingAnnouncement: string | null;
+  /**
+   * Bumped on every request. The same sentence twice is a real event (the same
+   * card selected again), and an identical string would otherwise leave the
+   * store unchanged, so the second message would never be spoken.
+   */
+  announcementSeq: number;
   setPendingAnnouncement: (text: string | null) => void;
   /** Open a panel. A panel that is already open is replaced, never stacked. */
   openPanel: (type: PanelType, options?: { targetId?: string; invokerId?: string | null }) => void;
@@ -80,6 +106,12 @@ function focusedId(): string | null {
 
 export const useWorkspace = create<WorkspaceState>((set) => ({
   panel: null,
+  layer: "work",
+  setLayer: (layer) => set((state) => (state.layer === layer ? state : { layer })),
+  pendingConnection: null,
+  startPendingConnection: (pin) => set({ pendingConnection: pin }),
+  clearPendingConnection: () =>
+    set((state) => (state.pendingConnection ? { pendingConnection: null } : state)),
   selectedEdgeId: null,
   setSelectedEdge: (id) => set((state) => (state.selectedEdgeId === id ? state : { selectedEdgeId: id })),
   focusRequest: null,
@@ -88,8 +120,9 @@ export const useWorkspace = create<WorkspaceState>((set) => ({
   clearFocusRequest: (seq) =>
     set((state) => (state.focusRequest?.seq === seq ? { focusRequest: null } : state)),
   pendingAnnouncement: null,
+  announcementSeq: 0,
   setPendingAnnouncement: (text) =>
-    set((state) => (state.pendingAnnouncement === text ? state : { pendingAnnouncement: text })),
+    set((state) => ({ pendingAnnouncement: text, announcementSeq: state.announcementSeq + 1 })),
   openPanel: (type, options = {}) =>
     set(() => ({
       panel: {

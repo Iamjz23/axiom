@@ -1,5 +1,7 @@
 import { useState } from "react";
+import { assumedShare, assumedShareLine, observedMix, observedMixLine } from "../domain/cohortShare";
 import { branchCurrency, formatMoney } from "../domain/format";
+import { packById } from "../domain/packs";
 import { registerSummary, validRow, type ExceptionRow } from "../domain/register";
 import type { BoardNode } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
@@ -16,10 +18,18 @@ const TODAY = () => new Date().toISOString().slice(0, 10);
  */
 export function RegisterPanel({ nodes, onClose }: { nodes: BoardNode[]; onClose: () => void }) {
   const updateNodeData = useBlueprint((state) => state.updateNodeData);
+  const packRef = useBlueprint((state) => state.pack);
   const economics = nodes.find((node) => node.data.family === "economics") ?? null;
   const rows: ExceptionRow[] = economics?.data.exceptionRegister ?? [];
   const currency = branchCurrency(nodes);
   const summary = registerSummary(rows, TODAY());
+  // D-32: the pack's assumed share is displayed apart from the register's
+  // observed mix, with the neighbouring integer counts a small cohort supports.
+  const pack = packRef ? packById(packRef.id) : undefined;
+  const entity = pack ? pack.unit + "s" : "cases";
+  const assumed = (pack?.assumedShares ?? []).map((share) => assumedShare(share));
+  const fallback = pack?.manualFallback ?? null;
+  const observed = observedMix(rows, "duplicate candidates");
 
   const [caseKey, setCaseKey] = useState("");
   const [duplicate, setDuplicate] = useState(false);
@@ -100,6 +110,33 @@ export function RegisterPanel({ nodes, onClose }: { nodes: BoardNode[]; onClose:
             ? summary.totals.map((entry) => formatMoney(entry.amountMinor, entry.currency)).join(" · ")
             : "no amount recorded"}
         </p>
+        {assumed.length > 0 && (
+          <section
+            id="register-assumed-share"
+            data-basis="assumption"
+            className="banner"
+            aria-label="Assumed share, not an observed mix"
+          >
+            <strong>Assumption, not an observed mix.</strong>
+            {assumed.map((share) => (
+              <p key={share.label} id={`register-assumed-${share.label.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`} className="small">
+                {assumedShareLine(share, entity)}
+              </p>
+            ))}
+          </section>
+        )}
+        {observed && (
+          <p id="register-observed-share" data-basis="observed" className="small">
+            {observedMixLine(observed)}
+          </p>
+        )}
+        {fallback && (
+          <p id="register-manual-fallback" data-basis="optional" className="small muted">
+            <strong>Optional manual fallback (not modeled):</strong> {fallback.owner} redoes the
+            work in {Math.round(fallback.seconds / 60)} minute(s) when {fallback.condition}.{" "}
+            {fallback.detail}
+          </p>
+        )}
         {summary.inappropriateReleases.length > 0 && (
           <p id="register-stop" className="banner" role="alert">
             {summary.inappropriateReleases.length} duplicate candidate(s) were released:{" "}

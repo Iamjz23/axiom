@@ -10,7 +10,7 @@
  * a keyboard or browser print with no preparation gets the neutral page.
  */
 @media print {
-  @page { margin: 14mm; }
+  @page { margin: 11mm; }
 
   html, body {
     background: #fff;
@@ -37,8 +37,8 @@
 
   .print-sheet header {
     border-bottom: 2px solid #111;
-    padding-bottom: 6pt;
-    margin-bottom: 10pt;
+    padding-bottom: 4pt;
+    margin-bottom: 6pt;
   }
 
   .print-sheet .print-kicker {
@@ -51,9 +51,9 @@
 
   .print-sheet h1 {
     font-family: var(--serif);
-    font-size: 19pt;
-    line-height: 1.15;
-    margin: 0 0 3pt;
+    font-size: 16pt;
+    line-height: 1.12;
+    margin: 0 0 2pt;
   }
 
   body[data-print-ready="true"] .print-stamp {
@@ -72,21 +72,23 @@
 
   .print-sheet section {
     break-inside: avoid;
-    margin: 0 0 8pt;
+    margin: 0 0 3pt;
   }
 
   .print-sheet h2 {
     font-family: var(--sans);
-    font-size: 8pt;
+    font-size: 7pt;
     letter-spacing: 0.1em;
     text-transform: uppercase;
-    margin: 0 0 2pt;
+    margin: 0 0 1pt;
     color: #333;
   }
 
+  /* W7b: the three destination pages carry every required section, so the sheet
+     is set a little tighter; one page at Letter and A4 is still the contract. */
   .print-sheet p {
-    font-size: 9.6pt;
-    line-height: 1.35;
+    font-size: 8.4pt;
+    line-height: 1.2;
     margin: 0;
     max-width: none;
   }

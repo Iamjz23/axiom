@@ -335,6 +335,33 @@ export const apExceptionPack: ScenarioPack = {
       outcome: "outcome withheld for the transfer item",
     },
   ],
+  // D-32: the optional human path beside the machine-assisted route. It is not
+  // modelled as a branch edit; it is the price the reviewer pays when the draft
+  // is missing, wrong or refused by the issuer's policy.
+  manualFallback: {
+    id: "ap-manual-fallback",
+    label: "Reviewer redoes the release by hand",
+    nodeId: "release",
+    owner: "AP reviewer",
+    seconds: 120,
+    condition: "the machine draft is missing, wrong, or the issuer forbids machine-assisted release",
+    detail:
+      "Optional: the reviewer releases from the matched evidence pack at the original two minutes. Keep it wherever the local policy forbids machine release or a draft fails the check; the machine never releases on its own.",
+  },
+  // D-32: "about 20%" is an assumption with a small-cohort integer count. Four
+  // of twenty is 20%, but three (15%) and five (25%) are equally compatible at
+  // this cohort size, and the register's rows are illustrations, not a sample.
+  assumedShares: [
+    {
+      id: "duplicate-share",
+      label: "Duplicate-flag share",
+      numerator: 4,
+      denominator: 20,
+      observedIn: "the exception register (four illustrative rows, not a population)",
+      detail:
+        "The numerator and denominator are an assumption for a small cohort, not an observed mix. At twenty cases, three of twenty (15%) and five of twenty (25%) are equally compatible with 'about 20%', and each changes how many cases the redesign must afford.",
+    },
+  ],
   alternatives: [
     {
       id: "prefill-evidence",

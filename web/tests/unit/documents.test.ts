@@ -631,3 +631,239 @@ describe("R1-3: the export drawer holds until the sharing state is read", () => 
     }
   });
 });
+/**
+ * W7b / D-69: the destination artifacts. Each page carries the sections its
+ * audience needs, says which parts are assumptions, and keeps the claim classes
+ * apart; the permission decision still withholds every modeled quantity.
+ */
+describe("W7b destination artifacts", () => {
+  const briefs = {
+    pilot: {
+      exclusions: "Excludes urgent same-day orders and returns",
+      ordinaryCase: "EXC-2055, the last ordinary release",
+      heldCase: "EXC-2061, held for a missing receipt",
+      approver: "Financial controller",
+      timeBound: "one paid session inside 14 days",
+      declineAsk: "Decline in writing by 19 December 2026 and the offer closes",
+    },
+    product: {
+      version: "ap-exception/3",
+      reviewedBy: "Independent reviewer",
+      reviewedOn: "2026-12-08",
+      applicability: "AP invoice exceptions with a receipt per invoice",
+      operatorRole: "AP lead owns the envelope and may refuse a case",
+      localMeasurements: "Measure receipt-match minutes on the buyer's own cases",
+      unsupportedCases: "Refuses invoices with no purchase order",
+      setupEffort: "Two days of setup with the buyer's clerk",
+      failureModes: "A missing receipt stops the queue; the stop is visible in the hold column",
+      overrides: "Local field rename, pinned to the version",
+    },
+    interview: {
+      postingTitle: "AP analyst",
+      postingDated: "2026-12-01",
+      publication: "employer site",
+      sample: "A redacted exception packet with no customer names",
+      explanation: "I explain which pool binds and what would reverse it",
+      adverseCase: "The duplicate release, which the model must hold",
+      employerQuestion: "Which exception would you never automate?",
+      priorAchievement: "I reconciled two years of freight invoices at a previous employer",
+    },
+  };
+  const withBriefs = (overrides: Record<string, unknown> = {}) =>
+    seedNodes.map((node) =>
+      node.id === "demand"
+        ? { ...node, data: { ...node.data, destinationBriefs: briefs, ...overrides } }
+        : node,
+    );
+  const withFacts = (extra: Partial<Parameters<typeof factsFrom>[0]> = {}) => {
+    const nodes = withBriefs();
+    const base = {
+      title: "Shelf labels",
+      route: "individual",
+      requestedUnits: 10,
+      nodes,
+      projection: projectGraph(nodes, seedEdges, 10),
+      feeCents: 6000,
+      date: "December 5, 2026",
+    };
+    return factsFrom({ ...base, ...extra });
+  };
+
+  it("prints the vertical-product envelope, owner, measurements, refusals, effort, failures and version", () => {
+    const doc = buildDocument("product", withFacts());
+    const body = doc.sections.map((section) => `${section.heading}: ${section.body}`).join("\n");
+    expect(doc.title).toContain("Vertical product template");
+    for (const heading of [
+      "Template, version and permission review",
+      "Applicability envelope",
+      "Operator role",
+      "Local measurements",
+      "Unsupported cases",
+      "Setup effort",
+      "Failure modes",
+      "Deployments and paying accounts",
+      "What is assumed",
+    ]) {
+      expect(doc.sections.map((section) => section.heading)).toContain(heading);
+    }
+    expect(body).toContain("Template version ap-exception/3");
+    expect(body).toContain("Reviewed by Independent reviewer on 2026-12-08");
+    expect(body).toContain("AP invoice exceptions with a receipt per invoice");
+    expect(body).toContain("AP lead owns the envelope");
+    expect(body).toContain("Measure receipt-match minutes");
+    expect(body).toContain("Refuses invoices with no purchase order");
+    expect(body).toContain("Two days of setup");
+    expect(body).toContain("A missing receipt stops the queue");
+    // It must never present a forked demo as a paying account.
+    expect(body).toContain("A fork, demo or rehearsal is not a paying account");
+    expect(body).toContain("post-artifact log");
+    // And it must say which parts are assumptions.
+    expect(body).toContain("Assumptions are named as assumptions");
+    expect(body).toContain("this branch's model");
+  });
+
+  it("names every empty template field as a gap instead of inventing one", () => {
+    const nodes = withBriefs({ destinationBriefs: { ...briefs, product: {} } });
+    const doc = buildDocument(
+      "product",
+      factsFrom({
+        title: "Shelf labels",
+        route: "individual",
+        requestedUnits: 10,
+        nodes,
+        projection: projectGraph(nodes, seedEdges, 10),
+        feeCents: 6000,
+      }),
+    );
+    const body = doc.sections.map((section) => section.body).join("\n");
+    expect(body).toContain("No template version is stated");
+    expect(body).toContain("The applicability envelope is not written");
+    expect(body).toContain("No operator role is named");
+    expect(body).toContain("No local measurement is named");
+    expect(body).toContain("No unsupported case is listed");
+    expect(body).toContain("Setup effort is not measured");
+    expect(body).toContain("No failure mode is named");
+    expect(body).toContain("Assumed or missing on this copy");
+  });
+
+  it("carries the permission review the page was composed from", () => {
+    const doc = buildDocument(
+      "product",
+      withFacts({
+        permissionReview: {
+          policy: "policy/7",
+          fingerprint: "abcdef1234567890",
+          generation: "gen-3",
+          restricted: false,
+        },
+      }),
+    );
+    const section = doc.sections.find((item) => item.heading === "Template, version and permission review");
+    expect(section?.body).toContain("Permission review: policy policy/7");
+    expect(section?.body).toContain("generation gen-3");
+    expect(section?.body).toContain("abcdef123456");
+  });
+
+  it("prints the dated posting, sample, unaided explanation, adverse case and employer question", () => {
+    const doc = buildDocument("interview", withFacts());
+    const body = doc.sections.map((section) => `${section.heading}: ${section.body}`).join("\n");
+    for (const heading of [
+      "The dated posting and the sample",
+      "Unaided three-minute explanation",
+      "An adverse case",
+      "One question for the employer",
+      "Simulated recommendation and prior achievement",
+      "What this page does not claim",
+    ]) {
+      expect(doc.sections.map((section) => section.heading)).toContain(heading);
+    }
+    expect(body).toContain("AP analyst (employer site) · dated 2026-12-01");
+    expect(body).toContain("A redacted exception packet with no customer names");
+    expect(body).toContain("I explain which pool binds");
+    expect(body).toContain("The duplicate release, which the model must hold");
+    expect(body).toContain("Which exception would you never automate?");
+    // A simulated recommendation is not a prior achievement.
+    expect(body).toContain("Simulated recommendation: the recommendation on this page is built from the model");
+    expect(body).toContain("Prior achievement:");
+    expect(body).toContain("the app did not produce it");
+    // No job outcome is attributed from temporal order.
+    expect(body).toContain("Never attribute a job outcome to this app");
+    expect(body).toContain("their order is not evidence");
+    const claims = doc.sections.find((section) => section.heading === "Claims and review decisions");
+    expect(claims?.body).toContain("Proof approval (assumed)");
+  });
+
+  it("prints an undated posting as a named gap", () => {
+    const nodes = withBriefs({ destinationBriefs: { ...briefs, interview: { ...briefs.interview, postingTitle: "", sample: "" } } });
+    const doc = buildDocument(
+      "interview",
+      factsFrom({
+        title: "Shelf labels",
+        route: "individual",
+        requestedUnits: 10,
+        nodes,
+        projection: projectGraph(nodes, seedEdges, 10),
+        feeCents: 6000,
+      }),
+    );
+    const body = doc.sections.map((section) => section.body).join("\n");
+    expect(body).toContain("No dated posting is recorded");
+    expect(body).toContain("No anonymized work sample is described");
+  });
+
+  it("asks for a time-bounded paid pilot or a clear decline, with both cases", () => {
+    const doc = buildDocument("pilot", withFacts());
+    const body = doc.sections.map((section) => `${section.heading}: ${section.body}`).join("\n");
+    expect(doc.sections.map((section) => section.heading)).toContain(
+      "An ordinary case and a held case",
+    );
+    expect(doc.sections.map((section) => section.heading)).toContain(
+      "Responsible approver and time bound",
+    );
+    expect(body).toContain("Ordinary case: EXC-2055, the last ordinary release");
+    expect(body).toContain("Held case: EXC-2061, held for a missing receipt");
+    expect(body).toContain("Responsible approver: Financial controller");
+    expect(body).toContain("one paid session inside 14 days");
+    expect(body).toContain("Decline in writing by 19 December 2026");
+    expect(body).toContain("Baseline exclusions: Excludes urgent same-day orders");
+    expect(body).toContain("a silence is not an acceptance");
+  });
+
+  it("gives each audience only its slice of the one reviewed selection", () => {
+    const factsWithSelection = { ...withFacts(), selection: { claims: ["Proof approval"], questions: ["Who releases it?"] } };
+    const interview = buildDocument("interview", factsWithSelection);
+    const pilot = buildDocument("pilot", factsWithSelection);
+    const product = buildDocument("product", factsWithSelection);
+    expect(interview.sections.find((section) => section.heading === "Selected evidence and questions")?.body).toContain(
+      "Who releases it?",
+    );
+    expect(pilot.sections.find((section) => section.heading === "Reviewed facts for this buyer")?.body).toContain(
+      "Proof approval",
+    );
+    expect(pilot.sections.map((section) => section.heading)).not.toContain("Selected evidence and questions");
+    expect(product.sections.find((section) => section.heading === "Reviewed facts this template carries")?.body).toContain(
+      "Proof approval",
+    );
+    expect(product.sections.map((section) => section.heading)).not.toContain("Selected evidence and questions");
+  });
+
+  it("withholds the modeled result and the facts on the product page too", () => {
+    const restrictedNodes = withBriefs();
+    const restricted = factsFrom({
+      title: "Shelf labels",
+      route: "individual",
+      requestedUnits: 10,
+      nodes: restrictedNodes,
+      projection: projectGraph(restrictedNodes, seedEdges, 10),
+      feeCents: 6000,
+      permissions: permissionsFor(restrictedNodes, { privateSources: 1, privateLogs: 1 }),
+      date: "December 5, 2026",
+    });
+    const body = buildDocument("product", restricted)
+      .sections.map((section) => section.body)
+      .join("\n");
+    expect(body).not.toContain("8 served of 10 requested");
+    expect(body).not.toContain("CAD 96");
+    expect(body).toContain("withheld");
+  });
+});

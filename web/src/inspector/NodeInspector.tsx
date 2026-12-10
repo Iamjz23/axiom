@@ -1,16 +1,22 @@
 import { useState } from "react";
 import { branchCurrency, formatMoney, pluralUnit, unitNoun } from "../domain/format";
-import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
+import { LoopPanel } from "../panels/LoopPanel";
+import { StressPanel } from "../panels/StressPanel";
 import { buildDesignSet, type DesignSet } from "../domain/designs";
-import { runStressSuite, type StressReport } from "../domain/stress";
-import { advanceLoop, resumeLoop, runLoop, type LoopState } from "../domain/loop";
-import { PRESETS, previewMechanism, type MechanismPreview } from "../domain/mechanisms";
+import {
+  PRESETS,
+  previewFingerprint,
+  previewMechanism,
+  type MechanismPreview,
+} from "../domain/mechanisms";
+import { prepareMechanism } from "../domain/prepareCandidate";
 import { FAMILIES, capacityInputs, makeItem, masteryOf } from "../domain/mastery";
 import { capacityKey, type Projection } from "../domain/project";
 import { resolveVariableCost } from "../domain/variableCost";
 import { firstBreakEven } from "../engine/simulate.mjs";
 import type { BoardEdge, BoardNode, CardData, GateState, Provenance, VariableBasis } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
+import { useWorkspace } from "../state/workspace";
 
 function TextField({
   id,
@@ -91,6 +97,9 @@ function NumberField({
   );
 }
 
+/** How far one nudge press moves a card, in canvas units. */
+const NUDGE_STEP = 20;
+
 function howItWorks(data: CardData): string {
   switch (data.family) {
     case "demand":
@@ -109,6 +118,15 @@ function howItWorks(data: CardData): string {
       return "A split sends every case down exactly one arm: the standard arm when the named attribute matches, otherwise the exception arm. A missing attribute is held or treated as an exception — never silently standard.";
   }
 }
+
+/**
+ * A fork switches the branch and clears the selection, so the inspector unmounts
+ * between the click and the result. These one-shot notices let the remounted
+ * inspector say what happened and reopen the same proposal, without a store
+ * field that another worker owns.
+ */
+let pendingMechanismNotice: string | null = null;
+let pendingMechanismPreset: string | null = null;
 
 export function NodeInspector({
   node,
@@ -141,32 +159,89 @@ export function NodeInspector({
   const currency = branchCurrency(nodes);
   const update = useBlueprint((state) => state.updateNodeData);
   const remove = useBlueprint((state) => state.deleteNode);
+  // W4c: a nudge is the pointer-free way to move the card, so the numbers and
+  // the evidence stay editable for someone who cannot drag.
+  const nudge = useBlueprint((state) => state.nudgeNode);
+  const requestNodeFocus = useWorkspace((state) => state.requestNodeFocus);
   const focusMode = useBlueprint((state) => state.focusMode);
   const toggleFocus = useBlueprint((state) => state.toggleFocus);
   const drills = useBlueprint((state) => state.drills);
   const [tab, setTab] = useState<"how" | "inputs" | "evidence" | "practice">("inputs");
-  // M4.1: a mechanism is previewed against this route before anything changes.
-  const [mechanism, setMechanism] = useState<MechanismPreview | null>(null);
-  const [mechanismStatus, setMechanismStatus] = useState<string | null>(null);
+  // M4.1: a mechanism is previewed against this route before anything changes,
+  // and applied on a child branch; the live branch is never edited by a preset.
+  const [mechanism, setMechanism] = useState<MechanismPreview | null>(() => {
+    const presetId = pendingMechanismPreset;
+    pendingMechanismPreset = null;
+    return presetId ? previewMechanism(nodes, edges, presetId) : null;
+  });
+  const [mechanismStatus, setMechanismStatus] = useState<string | null>(() => {
+    const notice = pendingMechanismNotice;
+    pendingMechanismNotice = null;
+    return notice;
+  });
+  const [mechanismBusy, setMechanismBusy] = useState(false);
   const [designs, setDesigns] = useState<DesignSet | null>(null);
-  const [stress, setStress] = useState<StressReport | null>(null);
-  const [stressError, setStressError] = useState<string | null>(null);
-  const [loop, setLoop] = useState<LoopState | null>(null);
-  const applyMechanism = useBlueprint((state) => state.applyMechanism);
+  const forkPrepared = useBlueprint((state) => state.forkPrepared);
+  const flushSave = useBlueprint((state) => state.flushSave);
   const branchName = useBlueprint((state) => state.branchName);
   const rev = useBlueprint((state) => state.rev);
-  // One request builder for Run and Resume, so a new candidate is one edit.
-  const loopRequest = () => ({
-    baselineId: branchName + " · rev " + rev,
-    nodes,
-    edges,
-    requestedUnits,
-    candidates: [
-      { kind: "preset" as const, presetId: "prefill_inputs" },
-      { kind: "preset" as const, presetId: "assist_review" },
-    ],
-    budget: { maxReplays: 2, maxMinutes: 5 },
-  });
+  const blueprintId = useBlueprint((state) => state.blueprintId);
+  const branchId = useBlueprint((state) => state.branchId);
+
+  /**
+   * One transactional fork of the complete candidate graph at the captured
+   * revision. Nothing is written to the live branch, so an abandoned preview
+   * leaves no silent edit behind and a rejected fork leaves no child.
+   */
+  const applyOnFork = async (preview: MechanismPreview) => {
+    if (!preview.applicability.ok || mechanismBusy) return;
+    setMechanismBusy(true);
+    setMechanismStatus("forking");
+    try {
+      await flushSave();
+      const state = useBlueprint.getState();
+      if (state.saveState === "conflict" || state.saveState === "error") {
+        setMechanismStatus("save_failed");
+        return;
+      }
+      // The preview is a claim about a specific graph. Re-resolve it after the
+      // save: if the route moved, the older claim's numbers are not applied.
+      const current = previewMechanism(
+        state.nodes,
+        state.edges,
+        preview.presetId,
+        preview.fork ? { fork: true } : {},
+      );
+      if (!current || previewFingerprint(current) !== previewFingerprint(preview)) {
+        setMechanismStatus("stale_preview");
+        return;
+      }
+      const prepared = prepareMechanism(
+        {
+          nodes: state.nodes,
+          edges: state.edges,
+          requestedUnits,
+          nextNodeNumber: state.nextNodeNumber,
+        },
+        current,
+      );
+      const child = await forkPrepared({
+        name: "Mechanism: " + preview.title,
+        baseRev: state.rev,
+        nodes: prepared.nodes,
+        edges: prepared.edges,
+      });
+      if (!child) {
+        setMechanismStatus("fork_rejected");
+        return;
+      }
+      pendingMechanismNotice = "forked " + child;
+      pendingMechanismPreset = preview.presetId;
+      useBlueprint.getState().select(node.id);
+    } finally {
+      setMechanismBusy(false);
+    }
+  };
   const linkedEvidence = edges
     .filter((edge) => edge.relation === "attaches_evidence" && edge.target === node.id)
     .map((edge) => nodes.find((candidate) => candidate.id === edge.source))
@@ -277,6 +352,65 @@ export function NodeInspector({
         <button id="trace-selected" type="button" className="button button--quiet" onClick={onTrace}>
           Trace one case
         </button>
+      </div>
+
+      {/* W4c: the pointer alternative to dragging. Each press is one edit. */}
+      <div className="nudge">
+        <span className="nudge__label" id="nudge-label">
+          Position
+        </span>
+        <div
+          className="nudge__pad"
+          role="group"
+          aria-labelledby="nudge-label"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            // Escape goes back to the card: the card is the object that moved.
+            event.preventDefault();
+            requestNodeFocus(node.id);
+          }}
+        >
+          <button
+            id="nudge-left"
+            type="button"
+            className="quiet small"
+            aria-label="Nudge left by 20 canvas units"
+            onClick={() => nudge(node.id, -NUDGE_STEP, 0)}
+          >
+            <span aria-hidden="true">←</span> Left
+          </button>
+          <button
+            id="nudge-right"
+            type="button"
+            className="quiet small"
+            aria-label="Nudge right by 20 canvas units"
+            onClick={() => nudge(node.id, NUDGE_STEP, 0)}
+          >
+            <span aria-hidden="true">→</span> Right
+          </button>
+          <button
+            id="nudge-up"
+            type="button"
+            className="quiet small"
+            aria-label="Nudge up by 20 canvas units"
+            onClick={() => nudge(node.id, 0, -NUDGE_STEP)}
+          >
+            <span aria-hidden="true">↑</span> Up
+          </button>
+          <button
+            id="nudge-down"
+            type="button"
+            className="quiet small"
+            aria-label="Nudge down by 20 canvas units"
+            onClick={() => nudge(node.id, 0, NUDGE_STEP)}
+          >
+            <span aria-hidden="true">↓</span> Down
+          </button>
+        </div>
+        <p className="hint" id="nudge-hint">
+          Each press moves the card 20 canvas units and is one undo step: nudge is the keyboard
+          alternative to dragging. Escape returns focus to the card.
+        </p>
       </div>
 
       <div className="inspector-tabs" role="tablist" aria-label="Card drawer">
@@ -831,8 +965,8 @@ export function NodeInspector({
           <section className="inspector__mechanisms" id="mechanisms">
             <p className="inspector__detail">Mechanism presets</p>
             <p className="hint">
-              A preset binds to this route's own minutes, pools and owners. Preview it before
-              applying; undo is one command.
+              A preset binds to this route's own minutes, pools and owners. Applying one writes the
+              whole candidate to a child branch at this revision; this branch is never edited.
             </p>
             <div className="row">
               {PRESETS.map((preset) => (
@@ -851,11 +985,24 @@ export function NodeInspector({
               ))}
             </div>
             {mechanism && (
-              <div id="mechanism-preview">
+              <div id="mechanism-preview" data-executable={mechanism.nonExecutableReason ? "false" : "true"}>
                 <p>
                   <strong>{mechanism.title}</strong> · {mechanism.operator}
+                  {mechanism.nonExecutableReason ? " · not executable" : ""}
                 </p>
                 <p>{mechanism.thesis}</p>
+                <p className="small">
+                  <strong>Required artifact:</strong> {mechanism.requiredArtifact}
+                </p>
+                <p className="small">
+                  <strong>Eligibility:</strong> {mechanism.eligibility}
+                </p>
+                <p className="small">
+                  <strong>Accepted unit:</strong> {mechanism.acceptedUnit}
+                </p>
+                <p className="small">
+                  <strong>Expected structural edit:</strong> {mechanism.expectedEdit}
+                </p>
                 <ul>
                   {mechanism.diff.map((line) => (
                     <li key={line}>{line}</li>
@@ -865,11 +1012,46 @@ export function NodeInspector({
                   Burden: {mechanism.addedBurden} ({mechanism.burdenOwner || "unassigned"})
                 </p>
                 <p className="small">
+                  Added load: {mechanism.addedLoad.seconds === null ? "unknown" : mechanism.addedLoad.seconds + " s"}{" "}
+                  for {mechanism.addedLoad.owner || "unassigned"} — {mechanism.addedLoad.note}
+                </p>
+                <p className="small">
                   Protected gate: {mechanism.protectedGate ?? "none"} · Source:{" "}
                   {mechanism.sources.join(", ") || "none"}
                 </p>
+                <p className="small">Fallback: {mechanism.fallback}</p>
+                <p className="small">
+                  Counterexample: {mechanism.counterexample.text}
+                  {mechanism.counterexample.triggered
+                    ? " — triggered on this route: " + mechanism.counterexample.detail
+                    : " — not observed here: " + mechanism.counterexample.detail}
+                </p>
+                <p className="small">Evidence to collect: {mechanism.evidenceToCollect}</p>
                 <p className="small">Stop if: {mechanism.stopCondition}</p>
                 <p className="small">Rollback: {mechanism.rollback}</p>
+                <details id="mechanism-bindings">
+                  <summary>Local bindings and assumptions</summary>
+                  <ul>
+                    {mechanism.bindings.map((binding) => (
+                      <li key={binding.id} className="small">
+                        {binding.label}: {String(binding.value)} ({binding.unit}) ·{" "}
+                        {binding.local
+                          ? "local: " + binding.local
+                          : "assumption: " + (binding.assumption ?? "unlabelled")}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
+                {mechanism.nonExecutableReason && (
+                  <p id="mechanism-non-executable" className="small muted">
+                    {mechanism.nonExecutableReason}
+                  </p>
+                )}
+                {mechanism.rule && (
+                  <p id="mechanism-rule" className="small">
+                    Rule: {mechanism.rule}
+                  </p>
+                )}
                 {!mechanism.applicability.ok &&
                   mechanism.applicability.reasons.map((reason) => (
                     <p key={reason} role="alert" className="error-text">
@@ -881,32 +1063,27 @@ export function NodeInspector({
                     id="apply-mechanism"
                     type="button"
                     className="button"
-                    disabled={!mechanism.applicability.ok || mechanism.alreadyApplied}
+                    disabled={
+                      !mechanism.applicability.ok || (mechanism.alreadyApplied && !mechanism.fork) || mechanismBusy
+                    }
                     onClick={() => {
-                      const result = applyMechanism(mechanism.presetId);
-                      setMechanismStatus(result.status);
-                      const state = useBlueprint.getState();
-                      setMechanism(previewMechanism(state.nodes, state.edges, mechanism.presetId));
+                      void applyOnFork(mechanism);
                     }}
                   >
-                    Apply
+                    {mechanism.fork ? "Apply the fork proposal on a new branch" : "Apply on a new branch"}
                   </button>
                   <button
                     id="fork-mechanism"
                     type="button"
                     className="button button--quiet"
+                    disabled={mechanismBusy}
                     onClick={() => {
-                      const result = applyMechanism(mechanism.presetId, { fork: true });
-                      setMechanismStatus(result.status);
-                      const state = useBlueprint.getState();
-                      setMechanism(
-                        previewMechanism(state.nodes, state.edges, mechanism.presetId, {
-                          fork: true,
-                        }),
-                      );
+                      const next = previewMechanism(nodes, edges, mechanism.presetId, { fork: true });
+                      setMechanism(next);
+                      setMechanismStatus(next ? "fork_previewed" : null);
                     }}
                   >
-                    Fork instead
+                    Fork a second proposal
                   </button>
                   {mechanismStatus && (
                     <span id="mechanism-status" role="status">
@@ -921,7 +1098,9 @@ export function NodeInspector({
             <p className="inspector__detail">Competing designs</p>
             <p className="hint">
               Current practice, a low-tech change and an assisted version, each with its claimant,
-              beneficiary and the party absorbing the work. An ownership change needs evidence.
+              beneficiary and the party absorbing the work. The assisted design pays for the
+              reviewer's check, the handoff and machine retries; every ratio is a labelled
+              assumption. An ownership change needs evidence.
             </p>
             <button
               id="compare-designs"
@@ -945,7 +1124,7 @@ export function NodeInspector({
                     </tr>
                   </thead>
                   <tbody>
-                    {designs.designs.map((design) => (
+                    {designs.designs.map((design) => [
                       <tr key={design.kind} id={`design-${design.kind}`}>
                         <td>{design.title}</td>
                         <td>
@@ -958,15 +1137,31 @@ export function NodeInspector({
                                 " · " +
                                 (design.result.contributionCents === null
                                   ? "contribution unknown"
-                                  : formatMoney(design.result.contributionCents, currency))
+                                  : formatMoney(design.result.contributionCents, currency)) +
+                                " · " +
+                                (design.result.minutes === null
+                                  ? "minutes unknown"
+                                  : design.result.minutes + " min")
                               : "not computed"}
                         </td>
                         <td className="small">
                           Claimant: {design.claimant}; beneficiary: {design.beneficiary};
                           burden: {design.burdenParty}
                         </td>
-                      </tr>
-                    ))}
+                      </tr>,
+                      <tr
+                        key={design.kind + "-assumptions"}
+                        id={`design-assumptions-${design.kind}`}
+                        data-basis={design.assumptions.length > 0 ? "assumption" : "local"}
+                        className="small muted"
+                      >
+                        <td colSpan={3}>
+                          {design.assumptions.length > 0
+                            ? "Ratios and basis: " + design.assumptions.join(" ")
+                            : "No ratio is applied: the branch's recorded inputs are used as they stand."}
+                        </td>
+                      </tr>,
+                    ])}
                   </tbody>
                 </table>
                 <div className="row">
@@ -978,11 +1173,12 @@ export function NodeInspector({
                         id={`apply-design-${design.kind}`}
                         type="button"
                         className="button"
+                        disabled={mechanismBusy}
                         onClick={() => {
-                          if (design.preview) applyMechanism(design.preview.presetId);
+                          if (design.preview) void applyOnFork(design.preview);
                         }}
                       >
-                        Apply {design.title}
+                        Apply {design.title} on a new branch
                       </button>
                     ))}
                 </div>
@@ -996,108 +1192,16 @@ export function NodeInspector({
               </div>
             )}
           </section>
-          <section id="loop">
-            <p className="inspector__detail">Failure-seeking loop</p>
-            <p className="hint">
-              Propose, validate, replay, challenge and decide — on this frozen baseline. A design
-              whose release is unknown stays unresolved; the loop can end with no acceptable
-              redesign.
-            </p>
-            <div className="row">
-              <button
-                id="run-loop"
-                type="button"
-                className="button button--quiet"
-                onClick={() => setLoop(runLoop(loopRequest()))}
-              >
-                Run the loop
-              </button>
-              {loop?.status === "paused" && (
-                <button
-                  id="resume-loop"
-                  type="button"
-                  className="button"
-                  onClick={() =>
-                    setLoop(
-                      advanceLoop(resumeLoop(loop, { maxReplays: 4, maxMinutes: 10 }), loopRequest()),
-                    )
-                  }
-                >
-                  Resume with a larger budget
-                </button>
-              )}
-            </div>
-            {loop && (
-              <div id="loop-report">
-                <p id="loop-status" data-status={loop.status}>
-                  {loop.status}: {loop.stoppingReason ?? "running"} · {loop.replays} replay(s),{" "}
-                  {loop.spentMinutes} minute(s)
-                </p>
-                <ul>
-                  {loop.proposals.map((proposal) => (
-                    <li key={proposal.proposalId} id={"loop-" + proposal.proposalId} data-status={proposal.status}>
-                      <strong>{proposal.title}</strong> — {proposal.status}: {proposal.reason}
-                      {proposal.newCosts.length > 0 ? " New cost: " + proposal.newCosts.join("; ") : ""}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </section>
-          {hasDecisionCard(nodes) && (
-            <section id="stress">
-              <p className="inspector__detail">Stress the routed week</p>
-              <p className="hint">
-                Bad data, a shifted mix, an absent reviewer, a delayed gate, a refused budget and an
-                incumbent response, plus two controls — against this frozen baseline.
-              </p>
-              <button
-                id="run-stress"
-                type="button"
-                className="button button--quiet"
-                onClick={() => {
-                  const compiled = projectRouted(nodes, edges);
-                  if (!compiled.spec) {
-                    setStress(null);
-                    setStressError(
-                      "This board has no routed week to stress; add the split and both arms first.",
-                    );
-                    return;
-                  }
-                  setStressError(null);
-                  setStress(
-                    runStressSuite({
-                      baselineId: branchName + " · rev " + rev,
-                      spec: compiled.spec,
-                    }),
-                  );
-                }}
-              >
-                Run the stress suite
-              </button>
-              {stressError && (
-                <p id="stress-error" role="alert" className="error-text">
-                  {stressError}
-                </p>
-              )}
-              {stress && (
-                <div id="stress-report">
-                  <p id="stress-statement">{stress.statement}</p>
-                  <ul>
-                    {stress.outcomes.map((outcome) => (
-                      <li
-                        key={outcome.patchId}
-                        id={`stress-${outcome.patchId}`}
-                        data-status={outcome.status}
-                      >
-                        <strong>{outcome.title}</strong> — {outcome.status}: {outcome.reason}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </section>
-          )}
+          <LoopPanel
+            blueprintId={blueprintId}
+            branchId={branchId}
+            branchName={branchName}
+            rev={rev}
+            nodes={nodes}
+            edges={edges}
+            requestedUnits={requestedUnits}
+          />
+          <StressPanel nodes={nodes} edges={edges} baselineId={branchName + " · rev " + rev} />
         </>
       )}
 

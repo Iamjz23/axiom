@@ -1,8 +1,11 @@
+import { useEffect, useRef } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { BoardNode, CardData, Family, Lens } from "../domain/types";
 import { branchCurrency, formatMoney, formatMinutes, pluralUnit, unitNoun } from "../domain/format";
+import { handleNamesFor, pinInfo, pinLabel } from "../domain/connections";
 import { resolveVariableCost } from "../domain/variableCost";
 import { useBlueprint } from "../state/blueprint";
+import { useWorkspace } from "../state/workspace";
 
 const FAMILY_LABEL: Record<Family, string> = {
   demand: "Demand",
@@ -110,30 +113,146 @@ function lensLine(data: CardData, lens: Lens): string {
 export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   const family = data.family;
   const review = data.review ?? "assumed";
+  const articleRef = useRef<HTMLElement | null>(null);
+  const pointerStart = useRef<{ handle: string; x: number; y: number } | null>(null);
+  const pending = useWorkspace((state) => state.pendingConnection);
+  const startPending = useWorkspace((state) => state.startPendingConnection);
+  const connectPins = useBlueprint((state) => state.connectPins);
+  const announce = useWorkspace((state) => state.setPendingAnnouncement);
   const lens = useBlueprint((state) => state.lens);
   const select = useBlueprint((state) => state.select);
   // The branch contract owns the currency on the canvas too. The selector
   // returns a primitive, so a card re-renders only when the currency changes.
   const currency = useBlueprint((state) => branchCurrency(state.nodes));
+  // Every pin is named by its relation and, when a wire already reaches it, by
+  // the card at the other end (W4c). The map holds a stable object per card, so
+  // a drag does not re-render every card to rename a pin.
+  const wiredPins = useBlueprint((state) => handleNamesFor(state.nodes, state.edges, id));
+  const pinName = (handleId: string) => wiredPins[handleId] ?? pinLabel(handleId, null) ?? handleId;
+  const announceSelection = useWorkspace((state) => state.setPendingAnnouncement);
+
+  // W5a: Handles are real keyboard stops. React Flow renders them as divs and
+  // does not name the Tab order for us, so the card marks them after each
+  // render; the click and key handlers below are the same gesture.
+  useEffect(() => {
+    const card = articleRef.current;
+    if (!card) return;
+    for (const handle of card.querySelectorAll<HTMLElement>(".react-flow__handle")) {
+      handle.tabIndex = 0;
+      handle.setAttribute("role", "button");
+      const handleId = handle.getAttribute("data-handleid");
+      if (!handleId) continue;
+      const isPending = pending?.nodeId === id && pending.handle === handleId;
+      if (isPending) handle.setAttribute("aria-pressed", "true");
+      else handle.removeAttribute("aria-pressed");
+      handle.classList.toggle("is-pending", isPending);
+    }
+  }, [family, pending, id]);
+
+  const activatePin = (handleId: string) => {
+    const info = pinInfo(handleId);
+    if (!info) return;
+    const pin = {
+      nodeId: id,
+      handle: handleId,
+      title: data.title,
+      relation: info.relation,
+      direction: info.direction,
+    };
+    const current = useWorkspace.getState().pendingConnection;
+    if (!current) {
+      startPending(pin);
+      announce(
+        `Connecting from “${data.title}” (${pinName(handleId)}). Choose a target pin, or press Escape to cancel.`,
+      );
+      return;
+    }
+    if (current.nodeId === id && current.handle === handleId) {
+      useWorkspace.getState().clearPendingConnection();
+      announce("Connection cancelled. Nothing was saved.");
+      return;
+    }
+    connectPins(current, pin);
+  };
+
+  const handleAt = (target: EventTarget | null): HTMLElement | null =>
+    target instanceof Element ? target.closest<HTMLElement>(".react-flow__handle") : null;
   return (
     <article
+      ref={articleRef}
       className={`card card--${family}${selected ? " is-selected" : ""}`}
       aria-label={`${FAMILY_LABEL[family]}: ${data.title}`}
       aria-current={selected ? true : undefined}
       data-family={family}
       tabIndex={0}
+      onPointerDown={(event) => {
+        const handle = handleAt(event.target);
+        const handleId = handle?.getAttribute("data-handleid");
+        if (handleId) {
+          pointerStart.current = { handle: handleId, x: event.clientX, y: event.clientY };
+        }
+      }}
+      onClick={(event) => {
+        const handle = handleAt(event.target);
+        const handleId = handle?.getAttribute("data-handleid");
+        if (!handleId) return;
+        event.stopPropagation();
+        const start = pointerStart.current;
+        pointerStart.current = null;
+        // A drag connection ends on the target, not on this card; ignore the
+        // synthetic click that follows a real drag.
+        if (start && start.handle === handleId && Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6) {
+          return;
+        }
+        activatePin(handleId);
+      }}
       onKeyDown={(event) => {
+        const handle = handleAt(event.target);
+        const handleId = handle?.getAttribute("data-handleid");
+        if (handle && handleId) {
+          if (event.key === "Enter" || event.key === " ") {
+            event.preventDefault();
+            event.stopPropagation();
+            activatePin(handleId);
+          }
+          return;
+        }
         if (event.key === "Enter" || event.key === " ") {
           event.preventDefault();
           select(id);
+          // An <article> is announced by nothing when the selection changes, so
+          // the workspace live region says it once: no result message rides
+          // along, because selecting a card computes nothing (W4c).
+          announceSelection(
+            `Selected ${FAMILY_LABEL[family]}: ${data.title}. Inspector shows its inputs.`,
+          );
         }
       }}
     >
       {family === "demand" && (
         <>
-          <Handle type="source" position={Position.Right} id="volume_out" className="port port--flow" />
-          <Handle type="target" position={Position.Left} id="context_in" className="port port--context" style={{ top: "78%" }} />
-          <Handle type="source" position={Position.Bottom} id="context_out" className="port port--context" />
+          <Handle
+            type="source"
+            position={Position.Right}
+            id="volume_out"
+            className="port port--flow"
+            aria-label={pinName("volume_out")}
+          />
+          <Handle
+            type="target"
+            position={Position.Left}
+            id="context_in"
+            className="port port--context"
+            style={{ top: "78%" }}
+            aria-label={pinName("context_in")}
+          />
+          <Handle
+            type="source"
+            position={Position.Bottom}
+            id="context_out"
+            className="port port--context"
+            aria-label={pinName("context_out")}
+          />
         </>
       )}
       {family === "decision" && (
@@ -144,6 +263,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
             id="volume_in"
             className="port port--flow"
             style={{ top: "45%" }}
+            aria-label={pinName("volume_in")}
           />
           <Handle
             type="source"
@@ -151,6 +271,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
             id="standard_out"
             className="port port--flow"
             style={{ top: "28%" }}
+            aria-label={pinName("standard_out")}
           />
           <Handle
             type="source"
@@ -158,8 +279,15 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
             id="exception_out"
             className="port port--flow"
             style={{ top: "72%" }}
+            aria-label={pinName("exception_out")}
           />
-          <Handle type="target" position={Position.Bottom} id="context_in" className="port port--context" />
+          <Handle
+            type="target"
+            position={Position.Bottom}
+            id="context_in"
+            className="port port--context"
+            aria-label={pinName("context_in")}
+          />
         </>
       )}
       {family === "process" && (
@@ -170,14 +298,23 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
             id="volume_in"
             className="port port--flow"
             style={{ top: "30%" }}
+            aria-label={pinName("volume_in")}
           />
-          <Handle type="source" position={Position.Right} id="volume_out" className="port port--flow" style={{ top: "30%" }} />
+          <Handle
+            type="source"
+            position={Position.Right}
+            id="volume_out"
+            className="port port--flow"
+            style={{ top: "30%" }}
+            aria-label={pinName("volume_out")}
+          />
           <Handle
             type="target"
             position={Position.Right}
             id="resource_in"
             className="port port--pool"
             style={{ top: "68%" }}
+            aria-label={pinName("resource_in")}
           />
           <Handle
             type="target"
@@ -185,31 +322,104 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
             id="evidence_in"
             className="port port--evidence"
             style={{ top: "74%" }}
+            aria-label={pinName("evidence_in")}
           />
-          <Handle type="target" position={Position.Bottom} id="action_in" className="port port--action" />
-          <Handle type="target" position={Position.Top} id="context_in" className="port port--context" style={{ left: "30%" }} />
-          <Handle type="source" position={Position.Top} id="context_out" className="port port--context" style={{ left: "70%" }} />
+          <Handle
+            type="target"
+            position={Position.Bottom}
+            id="action_in"
+            className="port port--action"
+            aria-label={pinName("action_in")}
+          />
+          <Handle
+            type="target"
+            position={Position.Top}
+            id="context_in"
+            className="port port--context"
+            style={{ left: "30%" }}
+            aria-label={pinName("context_in")}
+          />
+          <Handle
+            type="source"
+            position={Position.Top}
+            id="context_out"
+            className="port port--context"
+            style={{ left: "70%" }}
+            aria-label={pinName("context_out")}
+          />
         </>
       )}
       {family === "constraint" && (
         <>
-          <Handle type="source" position={Position.Left} id="resource_out" className="port port--pool" />
-          <Handle type="target" position={Position.Bottom} id="context_in" className="port port--context" style={{ left: "35%" }} />
-          <Handle type="source" position={Position.Bottom} id="context_out" className="port port--context" style={{ left: "65%" }} />
+          <Handle
+            type="source"
+            position={Position.Left}
+            id="resource_out"
+            className="port port--pool"
+            aria-label={pinName("resource_out")}
+          />
+          <Handle
+            type="target"
+            position={Position.Bottom}
+            id="context_in"
+            className="port port--context"
+            style={{ left: "35%" }}
+            aria-label={pinName("context_in")}
+          />
+          <Handle
+            type="source"
+            position={Position.Bottom}
+            id="context_out"
+            className="port port--context"
+            style={{ left: "65%" }}
+            aria-label={pinName("context_out")}
+          />
         </>
       )}
       {family === "economics" && (
         <>
-          <Handle type="target" position={Position.Left} id="volume_in" className="port port--flow" />
-          <Handle type="target" position={Position.Top} id="context_in" className="port port--context" style={{ left: "35%" }} />
-          <Handle type="source" position={Position.Top} id="context_out" className="port port--context" style={{ left: "65%" }} />
+          <Handle
+            type="target"
+            position={Position.Left}
+            id="volume_in"
+            className="port port--flow"
+            aria-label={pinName("volume_in")}
+          />
+          <Handle
+            type="target"
+            position={Position.Top}
+            id="context_in"
+            className="port port--context"
+            style={{ left: "35%" }}
+            aria-label={pinName("context_in")}
+          />
+          <Handle
+            type="source"
+            position={Position.Top}
+            id="context_out"
+            className="port port--context"
+            style={{ left: "65%" }}
+            aria-label={pinName("context_out")}
+          />
         </>
       )}
       {family === "evidence" && (
-        <Handle type="source" position={Position.Right} id="evidence_out" className="port port--evidence" />
+        <Handle
+          type="source"
+          position={Position.Right}
+          id="evidence_out"
+          className="port port--evidence"
+          aria-label={pinName("evidence_out")}
+        />
       )}
       {family === "action" && (
-        <Handle type="source" position={Position.Top} id="action_out" className="port port--action" />
+        <Handle
+          type="source"
+          position={Position.Top}
+          id="action_out"
+          className="port port--action"
+          aria-label={pinName("action_out")}
+        />
       )}
 
       <header className="card__head">

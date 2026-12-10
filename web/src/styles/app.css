@@ -1016,7 +1016,11 @@
   .app-shell { height: auto; min-height: 100vh; overflow: visible; }
   .workbench { grid-template-columns: 1fr; overflow: visible; }
   .rail, .inspector { max-height: none; height: auto; border: 0; border-top: 1px solid var(--line); }
-  .canvas-column { min-height: 520px; order: -1; }
+  /* W4c: the canvas used to be lifted above the rail with `order: -1` while the
+     rail stayed first in the DOM, so a keyboard user at 900 px tabbed through an
+     off-screen rail before the board. The one column now follows the DOM:
+     rail → canvas → inspector, and the tab order follows the eye. */
+  .canvas-column { min-height: 520px; }
   .scorebar { grid-template-columns: 1fr 1fr; position: static; }
   .scorebar__cell--note { grid-column: 1 / -1; border-top: 1px solid #3a3d39; }
 }

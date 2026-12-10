@@ -2,6 +2,34 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import { useWorkspace } from "../../src/state/workspace";
 
+describe("workspace store: layer and pending connection", () => {
+  beforeEach(() => {
+    useWorkspace.setState({ layer: "work", pendingConnection: null });
+  });
+
+  it("starts on the Work layer and switches without touching a saved graph", () => {
+    expect(useWorkspace.getState().layer).toBe("work");
+    useWorkspace.getState().setLayer("decision");
+    expect(useWorkspace.getState().layer).toBe("decision");
+    useWorkspace.getState().setLayer("money");
+    expect(useWorkspace.getState().layer).toBe("money");
+  });
+
+  it("holds one pending pin at a time and clears it", () => {
+    const pin = {
+      nodeId: "demand",
+      handle: "volume_out",
+      title: "Shelf-label orders",
+      relation: "flows_to" as const,
+      direction: "out" as const,
+    };
+    useWorkspace.getState().startPendingConnection(pin);
+    expect(useWorkspace.getState().pendingConnection).toEqual(pin);
+    useWorkspace.getState().clearPendingConnection();
+    expect(useWorkspace.getState().pendingConnection).toBeNull();
+  });
+});
+
 describe("workspace store: one active panel", () => {
   beforeEach(() => {
     useWorkspace.setState({ panel: null });

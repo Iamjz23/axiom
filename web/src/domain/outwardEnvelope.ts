@@ -358,6 +358,14 @@ export function composeOutward(input: {
     branch: board.branchName,
     timeBasis: demand?.data.period?.trim() || "one week",
     evidenceCutoff: cutoff ? cutoff.slice(0, 10) : "no source yet",
+    // W7b: the page names the permission review it was composed from, so a
+    // template cannot be printed as if it had passed a review it never saw.
+    permissionReview: {
+      policy: envelope.policy_revision,
+      fingerprint: envelope.permitted_fingerprint,
+      generation: envelope.generation_id,
+      restricted: envelope.restricted,
+    },
   });
   const view = buildDocument(input.kind, facts);
   return {

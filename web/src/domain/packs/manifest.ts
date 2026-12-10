@@ -59,6 +59,38 @@ export type ProposedChange = {
   anticipatedFailure: string;
 };
 
+/**
+ * A share the pack assumes, with the integer counts a small cohort can support.
+ * It is displayed apart from the register's observed mix, never as if it were
+ * counted from cases.
+ */
+export type PackAssumptionShare = {
+  id: string;
+  label: string;
+  /** The integer count the assumption uses at this cohort size. */
+  numerator: number;
+  denominator: number;
+  /** The observed mix this must not be confused with. */
+  observedIn: string;
+  detail: string;
+};
+
+/**
+ * The optional human path a pack keeps beside a machine-assisted route: who
+ * redoes the work, at what cost, and under which condition. Optional on purpose:
+ * a pack without a machine-assisted route neither needs nor invents one.
+ */
+export type PackManualFallback = {
+  id: string;
+  label: string;
+  /** Pack-local card the fallback acts on. */
+  nodeId: string;
+  owner: string;
+  seconds: number;
+  condition: string;
+  detail: string;
+};
+
 export type PackRef = {
   id: string;
   version: number;
@@ -102,6 +134,10 @@ export type ScenarioPack = PackRef & {
   sources: PackSource[];
   examples: CaseExample[];
   alternatives: ProposedChange[];
+  /** The shares this pack states as assumptions, with their integer counts. */
+  assumedShares?: PackAssumptionShare[];
+  /** The optional human fallback beside a machine-assisted route. */
+  manualFallback?: PackManualFallback;
 };
 
 export const PACK_LIMITS = {
@@ -351,6 +387,50 @@ export function validatePack(pack: ScenarioPack): PackValidation {
   }
   if ((pack.alternatives?.length ?? 0) > PACK_LIMITS.alternatives) {
     fail("too many proposed changes for one pack");
+  }
+
+  // D-32: a share the pack assumes must carry its integer count and the observed
+  // mix it is not. A small cohort cannot distinguish neighbouring counts, so the
+  // display can say so; a pack cannot smuggle an assumption in as an observation.
+  const seenShares = new Set<string>();
+  for (const share of pack.assumedShares ?? []) {
+    if (!isText(share.id, 1, 40) || !/^[A-Za-z0-9_-]+$/.test(share.id)) {
+      fail("an assumed share needs a short id");
+    }
+    if (seenShares.has(share.id)) fail(`duplicate assumed share ${share.id}`);
+    seenShares.add(share.id);
+    if (!isText(share.label, 3, 120)) fail(`share ${share.id} needs a label`);
+    if (!Number.isInteger(share.denominator) || share.denominator <= 0 || share.denominator > 10_000) {
+      fail(`share ${share.id} needs a whole denominator between 1 and 10000`);
+    }
+    if (
+      !Number.isInteger(share.numerator) ||
+      share.numerator < 0 ||
+      share.numerator > share.denominator
+    ) {
+      fail(`share ${share.id} needs a whole numerator between zero and its denominator`);
+    }
+    if (!isText(share.observedIn, 3, 200)) {
+      fail(`share ${share.id} must name the observed mix it is not`);
+    }
+    if (!isText(share.detail, 20, 400)) {
+      fail(`share ${share.id} must state the numerator/denominator assumption`);
+    }
+  }
+
+  if (pack.manualFallback) {
+    const fallback = pack.manualFallback;
+    if (!isText(fallback.id, 1, 40) || !/^[A-Za-z0-9_-]+$/.test(fallback.id)) {
+      fail("a manual fallback needs a short id");
+    }
+    if (!isText(fallback.label, 3, 120)) fail("a manual fallback needs a label");
+    if (!families.has(fallback.nodeId)) fail("a manual fallback must name a card in the pack");
+    if (!isText(fallback.owner, 2, 120)) fail("a manual fallback needs an owner");
+    if (!Number.isInteger(fallback.seconds) || fallback.seconds < 0 || fallback.seconds > 86_400) {
+      fail("a manual fallback needs whole seconds in one day");
+    }
+    if (!isText(fallback.condition, 10, 300)) fail("a manual fallback needs its condition");
+    if (!isText(fallback.detail, 20, 400)) fail("a manual fallback needs its detail");
   }
   return { ok: errors.length === 0, errors };
 }

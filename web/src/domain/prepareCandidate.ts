@@ -1,4 +1,5 @@
 import { hydrateDraft, type DraftCitation, type DraftPayload } from "./hydrate";
+import { applyPreview, type MechanismPreview } from "./mechanisms";
 import type { OperatorId } from "./operators";
 import type { BoardEdge, BoardNode, CardData } from "./types";
 
@@ -322,6 +323,69 @@ export function prepareChallenge(
     addedSteps: 0,
     addedEvidence: 0,
     summary: `one open question attached to ${target.data.title}`,
+  };
+}
+
+/** Patch values are typed; a gate list needs its ids and states, not "[object Object]". */
+function describeValue(value: unknown): string {
+  if (value === null || value === undefined) return "unknown";
+  if (Array.isArray(value)) {
+    const parts = value.map((entry) => {
+      if (entry && typeof entry === "object") {
+        const gate = entry as { id?: unknown; state?: unknown };
+        return String(gate.id ?? "entry") + (gate.state ? ":" + String(gate.state) : "");
+      }
+      return String(entry);
+    });
+    return parts.length > 0 ? parts.join(", ") : "none";
+  }
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+/**
+ * One mechanism preview as a complete candidate graph. The workbench hands this
+ * to the transactional fork; the live branch is never edited by a preset.
+ */
+export function prepareMechanism(
+  snapshot: GraphSnapshot,
+  preview: MechanismPreview,
+): PreparedCandidate {
+  const applied = applyPreview(snapshot.nodes, snapshot.edges, preview);
+  const changes: CandidateChange[] = preview.patches.map((patch) => {
+    const node = snapshot.nodes.find((candidate) => candidate.id === patch.nodeId);
+    return {
+      nodeId: patch.nodeId,
+      title: node?.data.title ?? patch.nodeId,
+      field: patch.field,
+      before: describeValue(patch.before),
+      after: describeValue(patch.after),
+    };
+  });
+  for (const node of preview.addNodes) {
+    changes.push({
+      nodeId: node.id,
+      title: node.data.title,
+      field: "card",
+      before: "absent",
+      after: "added",
+    });
+  }
+  return {
+    nodes: applied.nodes,
+    edges: applied.edges,
+    nextNodeNumber: snapshot.nextNodeNumber,
+    requestedUnits: snapshot.requestedUnits,
+    changes,
+    addedSteps: preview.addNodes.filter((node) => node.data.family === "process").length,
+    addedEvidence: preview.addNodes.filter((node) => node.data.family === "evidence").length,
+    summary:
+      preview.patches.length +
+      " field change(s), " +
+      preview.addNodes.length +
+      " added card(s), " +
+      preview.removeEdges.length +
+      " rewired edge(s)",
   };
 }
 

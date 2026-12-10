@@ -298,9 +298,18 @@ export type FieldProof = {
   destination: string;
   outcome: string;
   support_kind: string | null;
+  /** The receipt or reviewer record this outcome is read from, never typed. */
+  commercial_artifact_id: string | null;
+  trial_measurement_id: string | null;
   amount_minor: string | null;
   currency: string | null;
+  observed_on: string;
+  note: string | null;
+  approved_scope: string | null;
+  retention_basis: string | null;
+  archive_location: string | null;
   current: boolean;
+  recorded_by: string | null;
 };
 
 export type FieldOverview = {

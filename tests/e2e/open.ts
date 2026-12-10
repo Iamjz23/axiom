@@ -56,7 +56,7 @@ export async function openAccounting(page: Page): Promise<void> {
  */
 export async function preparePrint(
   page: Page,
-  options: { kind?: "interview" | "pilot" | "disposition" } = {},
+  options: { kind?: "interview" | "pilot" | "product" | "disposition" } = {},
 ): Promise<void> {
   await page.emulateMedia({ media: "screen" });
   await page.evaluate(() => {
@@ -75,9 +75,11 @@ export async function preparePrint(
     const id =
       options.kind === "pilot"
         ? "#doc-pilot"
-        : options.kind === "disposition"
-          ? "#doc-disposition"
-          : "#doc-interview";
+        : options.kind === "product"
+          ? "#doc-product"
+          : options.kind === "disposition"
+            ? "#doc-disposition"
+            : "#doc-interview";
     await page.locator(id).click();
     await page.locator("#print-document").click();
   } else {

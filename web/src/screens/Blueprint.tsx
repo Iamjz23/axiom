@@ -38,11 +38,12 @@ import { useBlueprint } from "../state/blueprint";
 import { NodeInspector } from "../inspector/NodeInspector";
 import { EdgeInspector } from "../inspector/EdgeInspector";
 import { describeEdge } from "../domain/edgeDetail";
-import { buildOutlineModel } from "../domain/outline";
+import { buildOutlineModel, type OutlineRow } from "../domain/outline";
 import { ScoreBar } from "../panels/ResultStrip";
 import { stripModel } from "../domain/resultStrip";
 import { useDerived } from "../state/derived";
 import { useWorkspace } from "../state/workspace";
+import { MoneyLayer } from "../panels/MoneyLayer";
 import { PanelHost } from "../shell/PanelHost";
 import { caseTrailOf, comparable, denominatorSentence } from "../domain/caseTrail";
 import { intentSummary, returnDelta, returnSummary } from "../domain/intent";
@@ -56,6 +57,33 @@ const RELATION_LABEL: Record<Relation, string> = {
   attaches_evidence: "evidence attaches to",
   targets: "action targets",
   context: "context annotation",
+};
+
+/** One step's volume wires, or the fact that it has none (W4c). */
+function volumeLine(row: OutlineRow, direction: "in" | "out"): string {
+  const wires = (direction === "in" ? row.incoming : row.outgoing).filter(
+    (summary) => summary.kind === "volume",
+  );
+  if (wires.length === 0) return `no volume ${direction}`;
+  return wires.map((summary) => summary.text).join("; ");
+}
+
+/** What the outline's action bar can do from one row, and what it cannot (W4c). */
+type OutlineTargets = {
+  up: string | null;
+  down: string | null;
+  source: string | null;
+  ret: string | null;
+};
+
+type OutlineMove = {
+  id: string;
+  key: keyof OutlineTargets;
+  label: string;
+  verb: string;
+  target: string | null;
+  /** Why the move is unavailable, when its neighbour does not exist. */
+  reason: string;
 };
 
 const SAVE_LABEL: Record<string, string> = {
@@ -195,6 +223,7 @@ export function BlueprintScreen() {
   const [targetId, setTargetId] = useState("print");
   const [relation, setRelation] = useState<Relation>("flows_to");
   const [contextLabel, setContextLabel] = useState<ContextLabel>("information");
+  const [sourceHandle, setSourceHandle] = useState("");
   const [forkName, setForkName] = useState("");
   const [sourceFocus, setSourceFocus] = useState<{ id: string; start: number; end: number } | null>(null);
   // R1-3: the export drawer's preview is rendered from the same authorization
@@ -218,12 +247,18 @@ export function BlueprintScreen() {
   const openPanel = useWorkspace((state) => state.openPanel);
   const closePanel = useWorkspace((state) => state.closePanel);
   const selectedEdgeId = useWorkspace((state) => state.selectedEdgeId);
+  const layer = useWorkspace((state) => state.layer);
+  const setLayer = useWorkspace((state) => state.setLayer);
   const focusRequest = useWorkspace((state) => state.focusRequest);
   const pendingAnnouncement = useWorkspace((state) => state.pendingAnnouncement);
+  // The sequence is what makes the same sentence twice a new event (W4c).
+  const announcementSeq = useWorkspace((state) => state.announcementSeq);
   const exportOpen = useWorkspace((state) => state.panel?.type === "export");
   const [announcement, setAnnouncement] = useState("");
   const [outlineQuery, setOutlineQuery] = useState("");
   const [outlineActiveId, setOutlineActiveId] = useState<string | null>(null);
+  // Where an outline move came from, so "Return to step" can reverse a jump.
+  const [outlineReturnId, setOutlineReturnId] = useState<string | null>(null);
   const [announcePending, setAnnouncePending] = useState(false);
   // Announcing inside the commit handler would read the volume from the render
   // that is still on screen, so the message is produced after the state settles.
@@ -409,7 +444,7 @@ export function BlueprintScreen() {
       target?.focus();
       workspace.clearFocusRequest(focusRequest.seq);
     }
-  }, [focusRequest, pendingAnnouncement]);
+  }, [focusRequest, pendingAnnouncement, announcementSeq]);
   const demand = nodes.find((node) => node.data.family === "demand");
   const unitLabel = unitNoun(demand?.data.unitLabel);
   const unitPlural = pluralUnit(demand?.data.unitLabel);
@@ -439,6 +474,9 @@ export function BlueprintScreen() {
   ];
   const pilotOffer = economicsNode?.data.pilotOffer ?? null;
   const selected = nodes.find((node) => node.id === selectedId) ?? null;
+  const connectSource = nodes.find((node) => node.id === sourceId) ?? null;
+  const connectArm =
+    relation === "flows_to" && connectSource?.data.family === "decision";
   const selectedEdge = useMemo(
     () => (selected ? null : describeEdge(selectedEdgeId, nodes, edges)),
     [selected, selectedEdgeId, nodes, edges],
@@ -456,6 +494,89 @@ export function BlueprintScreen() {
     outlineRows.find((row) => row.id === selectedId)?.id ??
     outlineRows[0]?.id ??
     null;
+  // W4c: the action bar acts on the roving-active row, or the selected one. A
+  // move exists only when its neighbour does: the targets below are graph
+  // neighbours, never a guess, and "return" is the step a claim is attached to
+  // or the row this one was reached from, so a jump is always reversible.
+  const outlineRowById = useMemo(
+    () => new Map(outlineModel.rows.map((row) => [row.id, row])),
+    [outlineModel],
+  );
+  const outlineActiveRow =
+    outlineRows.find((row) => row.id === outlineActiveId) ??
+    outlineRows.find((row) => row.id === selectedId) ??
+    outlineRows[0] ??
+    null;
+  const outlineTargets: OutlineTargets = {
+    up: outlineActiveRow?.neighbours.upstream[0] ?? null,
+    down: outlineActiveRow?.neighbours.downstream[0] ?? null,
+    source: outlineActiveRow?.neighbours.sources[0] ?? null,
+    ret:
+      outlineActiveRow?.neighbours.attachedTo[0] ??
+      (outlineReturnId && outlineRowById.has(outlineReturnId) && outlineReturnId !== outlineActiveRow?.id
+        ? outlineReturnId
+        : null),
+  };
+  const outlineTitleOf = (id: string | null): string | null =>
+    id ? outlineRowById.get(id)?.label ?? id : null;
+  const outlineMoves: OutlineMove[] = [
+    {
+      id: "outline-go-up",
+      key: "up",
+      label: "Go up",
+      verb: "Moved up to",
+      target: outlineTargets.up,
+      reason: "no volume comes in",
+    },
+    {
+      id: "outline-go-down",
+      key: "down",
+      label: "Go down",
+      verb: "Moved down to",
+      target: outlineTargets.down,
+      reason: "no volume goes out",
+    },
+    {
+      id: "outline-go-source",
+      key: "source",
+      label: "Go to source",
+      verb: "Opened the claim",
+      target: outlineTargets.source,
+      reason: "no claim is attached",
+    },
+    {
+      id: "outline-go-return",
+      key: "ret",
+      label: "Return to step",
+      verb: "Returned to",
+      target: outlineTargets.ret,
+      reason: "no step to return to",
+    },
+  ];
+  const outlineMoveNote = !outlineActiveRow
+    ? "No step is showing, so there is nothing to move from."
+    : (() => {
+        const blocked = outlineMoves.filter((move) => !move.target);
+        if (blocked.length === 0) return `${outlineActiveRow.label}: every move is available.`;
+        return `${outlineActiveRow.label}: ${blocked
+          .map((move) => `${move.label} unavailable — ${move.reason}`)
+          .join("; ")}.`;
+      })();
+  const moveOutlineTo = (key: keyof OutlineTargets) => {
+    const move = outlineMoves.find((candidate) => candidate.key === key);
+    const targetId = move?.target ?? null;
+    if (!move || !targetId) return;
+    const label = outlineTitleOf(targetId) ?? targetId;
+    setOutlineActiveId(targetId);
+    // A return is the end of the journey; every other move remembers where it
+    // started, so a jump can be reversed from the row it landed on.
+    setOutlineReturnId(key === "ret" ? null : outlineActiveRow?.id ?? null);
+    useBlueprint.getState().select(targetId);
+    useWorkspace.getState().setPendingAnnouncement(`${move.verb} ${label}.`);
+  };
+  const outlineHiddenSelection = Boolean(
+    outlineQuery.trim() && selectedId && !outlineRows.some((row) => row.id === selectedId),
+  );
   // The drawer's preview is composed by the same function the download and the
   // print use, from the returned envelope and nothing else. It is held (no title,
   // no claim, no number) until an envelope for THIS revision has arrived, when the
@@ -490,6 +611,7 @@ export function BlueprintScreen() {
     setSourceId("demand");
     setTargetId(id);
     setRelation("flows_to");
+    setSourceHandle("");
   };
 
   /**
@@ -1157,6 +1279,50 @@ export function BlueprintScreen() {
             </section>
 
             <section>
+              <h2>Layer</h2>
+              <div className="segmented segmented--three" role="group" aria-label="Board layer">
+                <button
+                  id="layer-work"
+                  type="button"
+                  aria-pressed={layer === "work"}
+                  onClick={() => setLayer("work")}
+                >
+                  Work
+                </button>
+                <button
+                  id="layer-decision"
+                  type="button"
+                  aria-pressed={layer === "decision"}
+                  onClick={() => setLayer("decision")}
+                >
+                  Decision
+                </button>
+                <button
+                  id="layer-money"
+                  type="button"
+                  aria-pressed={layer === "money"}
+                  onClick={() => setLayer("money")}
+                >
+                  Money
+                </button>
+              </div>
+              <p className="hint">
+                Work shows cases, Decision shows authority and approvals, Money shows payer to
+                receipt. The layer changes no number and enters no digest.
+              </p>
+            </section>
+
+            {layer === "money" ? (
+              <section aria-label="Money layer">
+                <MoneyLayer
+                  nodes={nodes}
+                  summary={routedSummary}
+                  projection={projection}
+                />
+              </section>
+            ) : null}
+
+            <section>
               <h2>Connect</h2>
               <div className="connect-form">
                 <label htmlFor="connect-source">
@@ -1173,6 +1339,20 @@ export function BlueprintScreen() {
                     ))}
                   </select>
                 </label>
+                {connectArm ? (
+                  <label htmlFor="connect-source-handle">
+                    <span>Arm</span>
+                    <select
+                      id="connect-source-handle"
+                      value={sourceHandle}
+                      onChange={(event) => setSourceHandle(event.target.value)}
+                    >
+                      <option value="">First free arm</option>
+                      <option value="standard_out">Standard arm</option>
+                      <option value="exception_out">Exception arm</option>
+                    </select>
+                  </label>
+                ) : null}
                 <label htmlFor="connect-relation">
                   <span>Relation</span>
                   <select
@@ -1226,6 +1406,7 @@ export function BlueprintScreen() {
                       targetId,
                       relation,
                       relation === "context" ? contextLabel : undefined,
+                      connectArm && sourceHandle ? sourceHandle : undefined,
                     )
                   }
                 >
@@ -1263,27 +1444,99 @@ export function BlueprintScreen() {
                 >
                   {outlineRows.map((row) => (
                     <li key={row.id}>
+                      {/* One tab stop in the list: the row with the focus ring,
+                          moved by ArrowUp/Down. Each row carries its own unit,
+                          volume wires, issue and summary, so reading a row needs
+                          no jump to the canvas (W4c). The description is the
+                          row's accessible description, not part of its name. */}
                       <button
                         id={`outline-${row.id}`}
                         data-outline-id={row.id}
+                        data-severity={row.issue?.severity ?? "none"}
                         type="button"
                         className="outline__row"
                         tabIndex={row.id === outlineFocusId ? 0 : -1}
                         aria-current={row.id === selectedId ? true : undefined}
+                        aria-label={`${row.index + 1}. ${row.label}`}
+                        aria-describedby={`outline-summary-${row.id}`}
                         onClick={() => useBlueprint.getState().select(row.id)}
-                        onFocus={() => setOutlineActiveId(row.id)}
+                        onFocus={() => {
+                          setOutlineActiveId(row.id);
+                          setOutlineReturnId(null);
+                        }}
                       >
-                        <span>
-                          {row.index + 1}. {row.label}
+                        <span className="outline__head">
+                          <span className="outline__index" aria-hidden="true">
+                            {row.index + 1}
+                          </span>
+                          <span className="outline__title">{row.label}</span>
+                          <span className="outline__unit">
+                            {row.unit ? `Unit: ${row.unit}` : "Unit: not stated"}
+                          </span>
                         </span>
-                        {row.issue ? <span className="small muted">{row.issue.text}</span> : null}
+                        <span className="outline__volume">
+                          {volumeLine(row, "in")} · {volumeLine(row, "out")}
+                        </span>
+                        <span
+                          className={
+                            row.issue
+                              ? `outline__issue outline__issue--${row.issue.severity}`
+                              : "outline__issue outline__issue--none"
+                          }
+                        >
+                          {row.issue
+                            ? `${row.issue.severity === "error" ? "Issue" : "Note"}: ${row.issue.text}`
+                            : "No open issue"}
+                        </span>
+                        <span id={`outline-summary-${row.id}`} className="outline__desc">
+                          {row.description}
+                        </span>
                       </button>
                     </li>
                   ))}
                 </ol>
-              ) : (
-                <p id="outline-empty" className="small muted">No steps match.</p>
-              )}
+              ) : null}
+              {/* The empty/ filtered state is a live status, so the count and the
+                  hidden selection are heard, not only seen (F-11). */}
+              <p
+                id="outline-empty"
+                role="status"
+                aria-live="polite"
+                className={outlineRows.length === 0 ? "small muted" : "sr-only"}
+              >
+                {outlineRows.length === 0
+                  ? `No steps match “${outlineQuery.trim()}”. 0 of ${outlineModel.rows.length} steps shown.`
+                  : `${outlineRows.length} of ${outlineModel.rows.length} steps shown.` +
+                    (outlineHiddenSelection ? " The selected step is hidden by the search." : "")}
+              </p>
+              {/* One action bar, outside the list, for the active row. A move
+                  whose neighbour does not exist stays visible but unavailable,
+                  and says what is missing. */}
+              <div className="outline-actions">
+                <div className="outline-actions__buttons" role="group" aria-label="Move through the route">
+                  {outlineMoves.map((move) => (
+                    <button
+                      key={move.id}
+                      id={move.id}
+                      type="button"
+                      className="button button--quiet"
+                      aria-disabled={!move.target}
+                      aria-describedby={move.target ? undefined : "outline-actions-note"}
+                      title={
+                        move.target
+                          ? `${move.label} to ${outlineTitleOf(move.target)}`
+                          : `${move.label} is unavailable: ${move.reason}.`
+                      }
+                      onClick={() => moveOutlineTo(move.key)}
+                    >
+                      {move.label}
+                    </button>
+                  ))}
+                </div>
+                <p className="hint" id="outline-actions-note">
+                  {outlineMoveNote}
+                </p>
+              </div>
               {outlineModel.general.length > 0 && (
                 <p className="small muted" id="outline-general">
                   {outlineModel.general.map((item) => item.message).join(" ")}
@@ -1498,7 +1751,7 @@ export function BlueprintScreen() {
                 {connectError}
               </p>
             )}
-            <Board key={blueprintId ?? "no-blueprint"} />
+            <Board key={blueprintId ?? "no-blueprint"} routedSummary={routedSummary} />
           </section>
 
           <aside className="inspector" id="inspector" aria-label="Inspector" tabIndex={-1}>
@@ -1521,9 +1774,17 @@ export function BlueprintScreen() {
             ) : selectedEdge ? (
               <EdgeInspector
                 detail={selectedEdge}
+                layer={layer}
+                nodes={nodes}
+                edges={edges}
+                summary={routedSummary}
+                projection={projection}
                 onRemove={() => useBlueprint.getState().deleteEdge(selectedEdge.id)}
                 onSelectEnd={(nodeId) => useBlueprint.getState().select(nodeId)}
                 onDeselect={() => useBlueprint.getState().selectEdge(null)}
+                onSetContext={(label) =>
+                  useBlueprint.getState().setEdgeContextLabel(selectedEdge.id, label)
+                }
               />
             ) : (
               <div className="inspector__empty">

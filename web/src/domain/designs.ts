@@ -1,7 +1,7 @@
 import { applyPreview, previewMechanism, type MechanismPreview } from "./mechanisms";
 import type { Projection } from "./project";
 import { projectGraph } from "./project";
-import type { BoardEdge, BoardNode } from "./types";
+import type { BoardEdge, BoardNode, GateState } from "./types";
 
 /**
  * Competing designs (handbook M4.2).
@@ -44,6 +44,21 @@ export type Design = {
   preview: MechanismPreview | null;
   result: DesignResult | null;
   rejected: string | null;
+  /**
+   * Every ratio this design rests on, kept with its source. A mechanism design
+   * carries its preview's labelled assumptions; current practice carries the
+   * statement that it applies none.
+   */
+  assumptions: string[];
+};
+
+export type DesignOptions = {
+  /**
+   * Gates the comparison decides as a stated what-if. Without this every gate the
+   * branch has not decided keeps its design's release unknown, which is the
+   * default: a comparison cannot quietly assume its own condition passed.
+   */
+  gateStates?: Record<string, GateState>;
 };
 
 export type DesignSet = {
@@ -52,11 +67,31 @@ export type DesignSet = {
   winner: DesignKind;
   statement: string;
   provenanceComplete: boolean;
+  /** The gate ids this run decided as a what-if, named in the statement. */
+  decidedGates: string[];
 };
 
 function minutes(ticks: unknown): number | null {
   const value = typeof ticks === "number" ? ticks : typeof ticks === "string" ? Number(ticks) : NaN;
   return Number.isFinite(value) ? Math.round((value / 10_000 / 60) * 10) / 10 : null;
+}
+
+/**
+ * Every occupied pool, not only the first: a design that moves work from the
+ * clerk to the reviewer, or adds a machine pool and a handoff, must pay for it
+ * in the comparison. A pool whose load is unknown makes the total unknown.
+ */
+function totalMinutes(pools: ReadonlyArray<{ usedTicks?: unknown }> | undefined): number | null {
+  if (!pools || pools.length === 0) return 0;
+  let total = 0;
+  for (const pool of pools) {
+    const ticks = pool.usedTicks;
+    if (ticks === null || ticks === undefined) return null;
+    const value = typeof ticks === "number" ? ticks : Number(ticks);
+    if (!Number.isFinite(value)) return null;
+    total += value;
+  }
+  return minutes(total);
 }
 
 function resultOf(projection: Projection): DesignResult | null {
@@ -69,7 +104,7 @@ function resultOf(projection: Projection): DesignResult | null {
       feasible?.profitCents === null || feasible?.profitCents === undefined
         ? null
         : Number(feasible.profitCents),
-    minutes: minutes(feasible?.pools?.[0]?.usedTicks),
+    minutes: totalMinutes(feasible?.pools),
   };
 }
 
@@ -77,15 +112,23 @@ function evidenceClaims(nodes: BoardNode[]) {
   return nodes.filter((node) => node.data.family === "evidence" && node.data.review !== "contradicted");
 }
 
-/** Does any claim on the branch grant this role the authority to release? */
+const RELEASE_TERMS = /\breleas\w*/i;
+const AUTHORITY_TERMS = /\b(authority|authori[sz]ed|may release|permitted to release|delegat\w*)\b/i;
+
+/**
+ * Does any claim on the branch grant this role the authority to release? The
+ * role, the release and an authority phrase must all appear: a substring such as
+ * "authority" anywhere on the branch cannot move the release.
+ */
 function grantsAuthority(nodes: BoardNode[], role: string): boolean {
-  const needle = role.toLowerCase();
+  const needle = role.trim().toLowerCase();
+  if (!needle) return false;
   return evidenceClaims(nodes).some((claim) => {
     const text = [claim.data.quote, claim.data.subject, claim.data.direction, claim.data.detail]
       .filter(Boolean)
       .join(" ")
       .toLowerCase();
-    return text.includes(needle) && (text.includes("authority") || text.includes("may release") || text.includes("permission"));
+    return text.includes(needle) && RELEASE_TERMS.test(text) && AUTHORITY_TERMS.test(text);
   });
 }
 
@@ -105,7 +148,30 @@ function baselineDesign(nodes: BoardNode[], edges: BoardEdge[], requested: numbe
     preview: null,
     result: resultOf(projectGraph(nodes, edges, requested)),
     rejected: null,
+    assumptions: [
+      "No ratio is assumed: current practice uses this branch's recorded times, pools and gates.",
+      "The recorded route is the baseline, not a measured best case.",
+    ],
   };
+}
+
+/** Apply the caller's stated gate what-ifs to a projected graph. */
+function decideGates(
+  nodes: BoardNode[],
+  gateStates: Record<string, GateState> | undefined,
+): BoardNode[] {
+  if (!gateStates) return nodes;
+  return nodes.map((node) => {
+    if (!node.data.gates || node.data.gates.length === 0) return node;
+    let changed = false;
+    const gates = node.data.gates.map((gate) => {
+      const state = gateStates[gate.id];
+      if (!state || state === gate.state) return gate;
+      changed = true;
+      return { ...gate, state };
+    });
+    return changed ? { ...node, data: { ...node.data, gates } } : node;
+  });
 }
 
 function mechanismDesign(
@@ -115,6 +181,7 @@ function mechanismDesign(
   edges: BoardEdge[],
   requested: number,
   authority: { nodeId: string; from: string; to: string } | null,
+  gateStates?: Record<string, GateState>,
 ): Design {
   const base = preview
     ? {
@@ -131,6 +198,7 @@ function mechanismDesign(
           detail: "Cited by the mechanism preview.",
         })),
         preview,
+        assumptions: preview.assumptions,
       }
     : {
         kind,
@@ -142,6 +210,7 @@ function mechanismDesign(
         burden: "None; the design is refused.",
         provenance: [],
         preview: null,
+        assumptions: [],
       };
   const authorityChanges =
     authority && preview
@@ -178,12 +247,19 @@ function mechanismDesign(
   return {
     ...base,
     authorityChanges,
-    result: resultOf(projectGraph(applied.nodes, applied.edges, requested)),
+    result: resultOf(
+      projectGraph(decideGates(applied.nodes, gateStates), applied.edges, requested),
+    ),
     rejected: null,
   };
 }
 
-export function buildDesignSet(nodes: BoardNode[], edges: BoardEdge[], requested: number): DesignSet {
+export function buildDesignSet(
+  nodes: BoardNode[],
+  edges: BoardEdge[],
+  requested: number,
+  options: DesignOptions = {},
+): DesignSet {
   const first = nodes.find((node) => node.data.family === "process");
   const last = [...nodes].reverse().find((node) => node.data.family === "process");
   const prefill = previewMechanism(nodes, edges, "prefill_inputs");
@@ -196,8 +272,8 @@ export function buildDesignSet(nodes: BoardNode[], edges: BoardEdge[], requested
       : null;
   const designs: Design[] = [
     baselineDesign(nodes, edges, requested),
-    mechanismDesign("low_tech", prefill, nodes, edges, requested, authority),
-    mechanismDesign("ai_assisted", assisted, nodes, edges, requested, null),
+    mechanismDesign("low_tech", prefill, nodes, edges, requested, authority, options.gateStates),
+    mechanismDesign("ai_assisted", assisted, nodes, edges, requested, null, options.gateStates),
   ];
 
   const comparable = designs.filter((design) => !design.rejected && design.result?.units !== null);
@@ -242,12 +318,25 @@ export function buildDesignSet(nodes: BoardNode[], edges: BoardEdge[], requested
       (design.result.units === null || design.result.status !== "pass"),
   );
   if (unknown) parts.push(unknown.title + " is not comparable until its gate is decided");
+  const assumed = designs.filter((design) => design.assumptions.length > 0);
+  if (assumed.length > 0) {
+    parts.push(
+      "Every ratio is a labelled assumption, and each design names its claimant, beneficiary and burden party",
+    );
+  }
+  const decidedGates = Object.entries(options.gateStates ?? {})
+    .filter(([, state]) => Boolean(state))
+    .map(([id, state]) => id + "=" + state);
+  if (decidedGates.length > 0) {
+    parts.push("Gate states used as a stated what-if: " + decidedGates.join(", "));
+  }
   return {
     requestedUnits: requested,
     designs,
     winner,
     statement: parts.join(". ") + ".",
     provenanceComplete: designs.every((design) => design.provenance.length > 0 || design.rejected !== null),
+    decidedGates: decidedGates.map((entry) => entry.split("=")[0]),
   };
 }
 

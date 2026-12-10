@@ -4,13 +4,26 @@ import { compareEligibility, sideOf } from "./compare";
 import { formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "./format";
 import type { RoutedSummary } from "./routedSummary";
 import { comparisonSweep, sweepCoverage, sweepCoverageLine, sweepSummary, type SweepSide } from "./sweep";
+import {
+  briefsFrom,
+  CLAIM_CLASSES,
+  FORK_RULE,
+  postingLine,
+  TEMPLATE_ASSUMPTION_RULE,
+} from "./destinationBriefs";
 import { permissionsFor, type FactId, type Permissions } from "./permittedFacts";
 import type { Projection } from "./project";
 import { registerSummary, type RegisterSummary } from "./register";
-import type { BoardEdge, BoardNode, PilotOffer, VariableBasis } from "./types";
+import type {
+  BoardEdge,
+  BoardNode,
+  DestinationBriefs,
+  PilotOffer,
+  VariableBasis,
+} from "./types";
 import { resolveVariableCost } from "./variableCost";
 
-export type DocumentKind = "interview" | "pilot" | "disposition";
+export type DocumentKind = "interview" | "pilot" | "product" | "disposition";
 
 /**
  * The compared pair a decision document reports its sensitivity from
@@ -93,6 +106,19 @@ export type DocumentFacts = {
   register: RegisterSummary | null;
   /** The compared pair's sweep, when a baseline is available (D-22). */
   comparison: ComparisonFacts | null;
+  /** W7b: the three destination briefs, edited once on the demand card. */
+  briefs: DestinationBriefs;
+  /**
+   * W7b: the authorization this page was composed from. The product page prints
+   * the policy revision and fingerprint, so a template is only ever shown
+   * against the permission review that produced it.
+   */
+  permissionReview: {
+    policy: string;
+    fingerprint: string;
+    generation: string;
+    restricted: boolean;
+  } | null;
   today: string;
 };
 
@@ -155,6 +181,7 @@ export function factsFrom(input: {
   /** A routed week states released/held/deferred instead of a serial served count. */
   routed?: RoutedSummary | null;
   comparison?: ComparisonFacts | null;
+  permissionReview?: DocumentFacts["permissionReview"];
 }): DocumentFacts {
   // The display date is localized; the register needs an ISO day to age a case.
   const isoToday = /^\d{4}-\d{2}-\d{2}$/.test(input.date ?? "")
@@ -311,6 +338,8 @@ export function factsFrom(input: {
         ? registerSummary(economics.data.exceptionRegister, isoToday)
         : null,
     comparison: input.comparison ?? null,
+    briefs: briefsFrom(input.nodes),
+    permissionReview: input.permissionReview ?? null,
     today: isoToday,
     date:
       input.date ??
@@ -442,6 +471,23 @@ function gaps(facts: DocumentFacts): string {
     : "No unresolved gate on this revision; the synthetic volume is still unmeasured in the field.";
 }
 
+/**
+ * The register's ordinary case, as a key and a path: no receipt reference, no
+ * amount and no verifier leave the register through another page (P1).
+ */
+function ordinaryCaseFrom(facts: DocumentFacts): string {
+  const row = facts.register?.ordinary;
+  return row ? `${row.caseKey} · ${row.path} path` : "";
+}
+
+/** The register's oldest unresolved case, aged, with no identity or amount. */
+function heldCaseFrom(facts: DocumentFacts): string {
+  const held = facts.register?.unresolved[0];
+  if (!held) return "";
+  return `${held.row.caseKey} · ${held.row.outcome}` +
+    (held.ageDays === null ? "" : ` for ${held.ageDays} day(s)`);
+}
+
 function claimsSection(facts: DocumentFacts): DocumentSection {
   const visible = facts.claims.filter((claim) => claim.visible);
   return {
@@ -529,20 +575,44 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
   const stamp =
     `${facts.date} · ${facts.branch} · ${revisionLine} · ${facts.currency} · ` +
     `${facts.timeBasis} · evidence to ${facts.evidenceCutoff} · engine ${facts.engineVersion}`;
-  const selectionSection = facts.selection &&
-  (facts.selection.claims.length > 0 || facts.selection.questions.length > 0)
-    ? [
+  // W7b: one reviewed selection, sliced for its audience. The buyer sees the
+  // reviewed claims and not the operator's questions; the product page carries
+  // only the reviewed facts; the interview keeps its claims and its questions.
+  const selectionSections = (forKind: DocumentKind): DocumentSection[] => {
+    const selection = facts.selection;
+    if (!selection) return [];
+    if (forKind === "interview") {
+      if (!selection.claims.length && !selection.questions.length) return [];
+      return [
         {
           heading: "Selected evidence and questions",
           body: withheld.has("selection")
             ? "Withheld: the selected claims and the questions they would answer are derived from " +
               "evidence this branch may not share."
-            : `Claims: ${facts.selection.claims.join("; ") || "none"}. ` +
-              `Questions: ${facts.selection.questions.join("; ") || "none"}.`,
+            : `Claims: ${selection.claims.join("; ") || "none"}. ` +
+              `Questions: ${selection.questions.join("; ") || "none"}.`,
         },
-      ]
-    : [];
+      ];
+    }
+    if (forKind === "pilot" || forKind === "product") {
+      if (!selection.claims.length) return [];
+      return [
+        {
+          heading:
+            forKind === "pilot"
+              ? "Reviewed facts for this buyer"
+              : "Reviewed facts this template carries",
+          body: withheld.has("selection")
+            ? "Withheld: the reviewed facts are drawn from evidence this branch may not share."
+            : `${selection.claims.join("; ")}. ` +
+              "These are the reviewed facts for this page; the operator's questions are kept off it.",
+        },
+      ];
+    }
+    return [];
+  };
   const pilot = facts.pilot;
+  const briefs = facts.briefs;
   const pilotFee = facts.feeCents === null ? "Fee to agree" : formatMoney(facts.feeCents, facts.currency);
   const bottlenecks =
     facts.bottlenecks.length > 0
@@ -650,7 +720,8 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
         body:
           `${facts.decisionOwner} decides whether “${facts.title}” is worth a bounded test. ` +
           `The purchased outcome is ${facts.outcome}. The test asks whether enough recent, ` +
-          `compatible, approved ${unitPlural} could accept the same promise.`,
+          `compatible, approved ${unitPlural} could accept the same promise. ` +
+          `Baseline exclusions: ${briefs.pilot.exclusions || "none stated, so the baseline is not defined yet"}.`,
       },
       {
         heading: "Scope and price",
@@ -667,6 +738,23 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
           `Payment trigger: ${pilot?.paymentTrigger || "not agreed"}. ` +
           "The fee is a proposed price for time; buyer acceptance is unknown. " +
           "The fee adds zero to recorded collections; only the actual cash is money received.",
+      },
+      {
+        heading: "An ordinary case and a held case",
+        body:
+          `Ordinary case: ${briefs.pilot.ordinaryCase || ordinaryCaseFrom(facts) || "not named; name one before the pilot starts"}.` +
+          ` Held case: ${briefs.pilot.heldCase || heldCaseFrom(facts) || "not named; a pilot that shows only clean cases proves nothing"}.` +
+          " The buyer names both, or the replay shows a rehearsed example and says so.",
+      },
+      {
+        heading: "Responsible approver and time bound",
+        body:
+          (briefs.pilot.approver
+            ? `Responsible approver: ${briefs.pilot.approver}. `
+            : `No separate approver is named; the board's decision owner is ${facts.decisionOwner}. `) +
+          `Paid pilot: ${briefs.pilot.timeBound || "no time bound is stated, so the offer is not a time-bounded pilot yet"}.` +
+          ` Decline path: ${briefs.pilot.declineAsk || "ask for a dated yes or no, in writing, and close the offer if it lapses"}.` +
+          " Ask for a time-bounded paid pilot or a clear decline; a silence is not an acceptance.",
       },
       {
         heading: "Baseline and candidate",
@@ -717,7 +805,96 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
       },
       claimsSection(facts),
       { heading: "Open conditions", body: gaps(facts) },
-      ...selectionSection,
+    ];
+  } else if (kind === "product") {
+    title = `Vertical product template — ${facts.title}`;
+    const missing: string[] = [];
+    if (!briefs.product.version) missing.push("template version");
+    if (!briefs.product.reviewedBy) missing.push("who reviewed the template");
+    if (!briefs.product.applicability) missing.push("the applicability envelope");
+    if (!briefs.product.operatorRole) missing.push("the operator role");
+    if (!briefs.product.localMeasurements) missing.push("the local measurements");
+    if (!briefs.product.unsupportedCases) missing.push("the unsupported cases");
+    if (!briefs.product.setupEffort) missing.push("the setup effort");
+    if (!briefs.product.failureModes) missing.push("the failure modes");
+    const review = facts.permissionReview;
+    const deploymentLine =
+      `${FORK_RULE} ` +
+      (briefs.product.overrides
+        ? `Local overrides pinned to this version: ${briefs.product.overrides}. `
+        : "No local override is recorded for this version. ") +
+      "Independent deployments, acceptance and retention after the agreed window live in the " +
+      "post-artifact log; this page does not substitute a fork or a demo for one.";
+    sections = [
+      {
+        heading: "Template, version and permission review",
+        body:
+          `${briefs.product.version ? `Template version ${briefs.product.version}.` : "No template version is stated, so this copy cannot be pinned to another buyer's deployment."} ` +
+          `${briefs.product.reviewedBy ? `Reviewed by ${briefs.product.reviewedBy}` : "No reviewer is named"}` +
+          `${briefs.product.reviewedOn ? ` on ${briefs.product.reviewedOn}.` : ".`" } ` +
+          (review
+            ? `Permission review: policy ${review.policy}, generation ${review.generation}, permitted-fact fingerprint ${review.fingerprint.slice(0, 12)}.`
+            : "No outward permission review is attached to this copy; compose it again from the sharing check."),
+      },
+      {
+        heading: "Applicability envelope",
+        body: briefs.product.applicability
+          ? `${briefs.product.applicability} Outside this envelope the template is unsupported; a local override is a new version, not a quiet exception.`
+          : "The applicability envelope is not written. Until it is, the template applies only to this case and is not a repeatable product.",
+      },
+      {
+        heading: "Operator role",
+        body: briefs.product.operatorRole
+          ? briefs.product.operatorRole
+          : "No operator role is named. Without an owner who can refuse an unsupported case, the envelope is a suggestion.",
+      },
+      {
+        heading: "Local measurements",
+        body: briefs.product.localMeasurements
+          ? briefs.product.localMeasurements
+          : "No local measurement is named. Every number stays this branch's model, not the next buyer's result.",
+      },
+      {
+        heading: "Unsupported cases",
+        body: briefs.product.unsupportedCases
+          ? briefs.product.unsupportedCases
+          : "No unsupported case is listed. A template that refuses nothing will be sold outside its envelope.",
+      },
+      {
+        heading: "Setup effort",
+        body: briefs.product.setupEffort
+          ? briefs.product.setupEffort
+          : "Setup effort is not measured, so any installation estimate is an assumption.",
+      },
+      {
+        heading: "Failure modes",
+        body: briefs.product.failureModes
+          ? briefs.product.failureModes
+          : "No failure mode is named. Name what breaks, how the operator sees it and what stops the deployment.",
+      },
+      {
+        heading: "Deployments and paying accounts",
+        body: deploymentLine,
+      },
+      {
+        heading: "Model, not a deployment result",
+        body: numbersHidden
+          ? withheldSentence
+          : `${lead} That is this branch's modeled contribution. It is not a measured deployment result and it is not another buyer's outcome.`,
+      },
+      {
+        heading: "What is assumed",
+        body:
+          `${TEMPLATE_ASSUMPTION_RULE} ` +
+          (missing.length > 0
+            ? `Assumed or missing on this copy: ${missing.join(", ")}. `
+            : "The template's envelope, role, local measurements, unsupported cases, setup effort and failure modes are stated; its price and minutes are still this branch's model. ") +
+          (facts.assumptions.length > 0
+            ? `Branch assumptions: ${withheld.has("assumptions") ? "withheld with the modeled result" : facts.assumptions.join("; ")}.`
+            : "Every numeric branch input is present."),
+      },
+      claimsSection(facts),
+      { heading: "Open conditions", body: gaps(facts) },
     ];
   } else {
     title = `Interview card — ${facts.title}`;
@@ -778,6 +955,46 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
           "I can walk through this route and change one operational constraint live. " +
           "The numbers and source limits above are the scope of what I can defend.",
       },
+      {
+        heading: "The dated posting and the sample",
+        body:
+          `${postingLine(briefs.interview)} ` +
+          (briefs.interview.sample
+            ? `Anonymized sample: ${briefs.interview.sample}.`
+            : "No anonymized work sample is described; nothing leaves until it is redacted."),
+      },
+      {
+        heading: "Unaided three-minute explanation",
+        body: briefs.interview.explanation
+          ? `Unaided, three minutes: ${briefs.interview.explanation}. No notes and no hints.`
+          : "No unaided explanation is recorded; the page cannot show that I explained it myself.",
+      },
+      {
+        heading: "An adverse case",
+        body: briefs.interview.adverseCase
+          ? `${briefs.interview.adverseCase}. A recommendation that has not met one is untested.`
+          : "No adverse case is recorded; name the first contrary case.",
+      },
+      {
+        heading: "One question for the employer",
+        body: briefs.interview.employerQuestion || "No question is recorded; ask one whose answer would change the recommendation.",
+      },
+      {
+        heading: "Simulated recommendation and prior achievement",
+        body:
+          `${CLAIM_CLASSES.simulated}: the recommendation on this page is built from the model; it is not work I delivered. ` +
+          `${CLAIM_CLASSES.prior}: ` +
+          (briefs.interview.priorAchievement
+            ? `${briefs.interview.priorAchievement}. I did that before this case; the app did not produce it.`
+            : "none recorded here."),
+      },
+      {
+        heading: "What this page does not claim",
+        body:
+          "Never attribute a job outcome to this app: submission, invitation, interview and offer are " +
+          "separate dated events, and their order is not evidence of cause. No response and " +
+          "unobserved outcomes stay on the record and support no claim.",
+      },
       claimsSection(facts),
       {
         heading: "Assumption and source",
@@ -790,7 +1007,6 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
               "A source saying approval is required does not establish paid demand.",
       },
       { heading: "Open conditions", body: gaps(facts) },
-      ...selectionSection,
     ];
   }
 
@@ -800,6 +1016,15 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
     const at = sections.findIndex((section) => section.heading === "Open conditions");
     if (at >= 0) sections.splice(at, 0, sensitivity);
     else sections.push(sensitivity);
+  }
+  // The reviewed selection is inserted here, once, for the audience it belongs
+  // to: a page composed before this point cannot have carried another audience's
+  // selection.
+  const atSelection = sections.findIndex((section) => section.heading === "Open conditions");
+  const selected = selectionSections(kind);
+  if (selected.length > 0) {
+    if (atSelection >= 0) sections.splice(atSelection + 1, 0, ...selected);
+    else sections.push(...selected);
   }
 
   const wordCount = [title, stamp, ...sections.map((section) => `${section.heading} ${section.body}`)]

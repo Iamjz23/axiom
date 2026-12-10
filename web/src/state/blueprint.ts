@@ -6,7 +6,7 @@ import {
   type NodeChange,
 } from "@xyflow/react";
 import { api, ApiError, type BranchMeta, type BlueprintListItem, type DecisionRun, type DrillAttempt, type FieldLog, type SourceSummary } from "../api/client";
-import { relationForHandles, validateConnection } from "../domain/connections";
+import { relationForHandles } from "../domain/connections";
 import { convertQuantity, isQuantity } from "../domain/fieldlog";
 import { freezePrediction, type PredictionCase, type PredictionKey } from "../domain/predict";
 import { applyPreview, previewMechanism } from "../domain/mechanisms";
@@ -16,6 +16,7 @@ import { detectPack, packRef } from "../domain/packs";
 import type { PackRef } from "../domain/packs/manifest";
 import { seedFor, seedFromPack, type Seed, type SeedKind } from "../domain/seeds";
 import { fromGraphPayload, toGraphPayload } from "../domain/snapshot";
+import { applyPlan, describeRejection, legalTargets, planConnect, planInsert, type RoutePlan } from "../domain/routeEdit";
 import type { BoardEdge, BoardNode, CardData, ContextLabel, Lens, Relation } from "../domain/types";
 import { useWorkspace } from "./workspace";
 import { nearestSurvivor, survivorMessage } from "../domain/survivor";
@@ -201,6 +202,221 @@ function nextNodeNumberFrom(nodes: BoardNode[]): number {
   return next;
 }
 
+type InsertKind = "process" | "split";
+
+/** One previewed insertion. A null plan always carries the sentence to announce. */
+export type InsertPreview = {
+  kind: InsertKind;
+  plan: RoutePlan | null;
+  error: string | null;
+};
+
+function titleOf(nodes: BoardNode[], id: string | null | undefined): string {
+  const node = id ? nodes.find((candidate) => candidate.id === id) : undefined;
+  const title = node?.data.title;
+  return typeof title === "string" && title.trim() ? title : (id ?? "a card");
+}
+
+function freshEdgeId(base: string, edges: BoardEdge[]): string {
+  let id = base;
+  let counter = 2;
+  const taken = new Set(edges.map((edge) => edge.id));
+  while (taken.has(id)) {
+    id = `${base}-${counter}`;
+    counter += 1;
+  }
+  return id;
+}
+
+function processNodeFor(
+  nodes: BoardNode[],
+  edge: BoardEdge,
+  number: number,
+): BoardNode {
+  const target = nodes.find((node) => node.id === edge.target);
+  const source = nodes.find((node) => node.id === edge.source);
+  const pool = nodes.find((node) => node.data.family === "constraint");
+  const resourceId = target?.data.resourceId ?? pool?.data.resourceId ?? pool?.id ?? "operator";
+  const x =
+    source && target ? Math.round((source.position.x + target.position.x) / 2) : (target?.position.x ?? 40) + 40;
+  const y =
+    source && target ? Math.round((source.position.y + target.position.y) / 2) + 24 : (target?.position.y ?? 40) + 80;
+  return {
+    id: `step-${number}`,
+    type: "card",
+    position: { x, y },
+    data: {
+      family: "process",
+      title: `New step ${number}`,
+      actor: target?.data.actor ?? "Shop operator",
+      tag: "Rule Check",
+      artifactIn: target?.data.artifactIn ?? "Order detail",
+      artifactOut: "Checked order",
+      owner: target?.data.owner ?? "Shop operator",
+      resourceId,
+      batchSize: 1,
+      activeSeconds: 300,
+      setupSeconds: 0,
+      rateCentsPerHour: target?.data.rateCentsPerHour ?? 4500,
+      reworkBps: 0,
+      unitCents: 0,
+      repeatCents: 0,
+      setupCents: 0,
+    },
+  };
+}
+
+/**
+ * W5a: a process insertion reuses planInsert, then attaches the new step to the
+ * same pool the wire used. One plan means one record() and one undo.
+ */
+function planProcessInsertion(
+  nodes: BoardNode[],
+  edges: BoardEdge[],
+  edge: BoardEdge,
+  number: number,
+): InsertPreview {
+  const node = processNodeFor(nodes, edge, number);
+  const planned = planInsert({ nodes, edges }, edge.id, node);
+  if (!planned.ok) {
+    return { kind: "process", plan: null, error: describeRejection(planned) };
+  }
+  const pool = nodes.find(
+    (candidate) =>
+      candidate.data.family === "constraint" &&
+      (candidate.data.resourceId ?? candidate.id) === node.data.resourceId,
+  );
+  if (pool) {
+    planned.addEdges.push({
+      id: freshEdgeId(`pool-${node.id}`, [...edges, ...planned.addEdges]),
+      source: pool.id,
+      target: node.id,
+      sourceHandle: "resource_out",
+      targetHandle: "resource_in",
+      relation: "uses_resource",
+    });
+  }
+  return { kind: "process", plan: planned, error: null };
+}
+
+/**
+ * W5a: a split insertion keeps the first free arm on the destination step and
+ * adds the exception arm beside it, so the compiler sees the whole triage in
+ * one plan. This is the wire-specific form of the M3.3 gesture.
+ */
+function planSplitInsertion(
+  nodes: BoardNode[],
+  edges: BoardEdge[],
+  edge: BoardEdge,
+  number: number,
+  requestedUnits: number,
+): InsertPreview {
+  const target = nodes.find((node) => node.id === edge.target);
+  const source = nodes.find((node) => node.id === edge.source);
+  if (!target || !source) {
+    return { kind: "split", plan: null, error: "That wire is no longer on the board." };
+  }
+  if (target.data.family !== "process") {
+    return {
+      kind: "split",
+      plan: null,
+      error: `A split can sit on a volume wire into a process step, not into “${titleOf(nodes, target.id)}”.`,
+    };
+  }
+  if (nodes.some((node) => node.data.family === "decision")) {
+    return {
+      kind: "split",
+      plan: null,
+      error: "This version models one split per week; edit the existing split instead.",
+    };
+  }
+  const outgoing = edges.find((candidate) => candidate.relation === "flows_to" && candidate.source === target.id);
+  const economics = nodes.find((node) => node.data.family === "economics");
+  const after = outgoing?.target ?? economics?.id;
+  if (!after) {
+    return { kind: "split", plan: null, error: "Add the outcome card first, so both arms have somewhere to end." };
+  }
+  const splitId = `split-${number}`;
+  const exceptionId = `step-${number}`;
+  const split: BoardNode = {
+    id: splitId,
+    type: "card",
+    position: { x: target.position.x - 200, y: target.position.y - 120 },
+    data: {
+      family: "decision",
+      title: "Route by receipt match",
+      attribute: "receipt_match",
+      standardWhen: "verified",
+      missing: "hold",
+      holdGate: "",
+      holdPlacement: "before_exception",
+      standardCases: requestedUnits,
+      exceptionCases: 0,
+      baselineSeconds: target.data.activeSeconds ?? 300,
+    },
+  };
+  const exceptionStep: BoardNode = {
+    ...target,
+    id: exceptionId,
+    position: { x: target.position.x, y: target.position.y + 190 },
+    data: {
+      ...target.data,
+      title: "Exception path",
+      activeSeconds: (target.data.activeSeconds ?? 300) * 3,
+      batchSize: 1,
+      setupSeconds: 0,
+      reworkBps: 0,
+    },
+  };
+  const planned = planInsert({ nodes, edges }, edge.id, split);
+  if (!planned.ok) {
+    return { kind: "split", plan: null, error: describeRejection(planned) };
+  }
+  const pool =
+    nodes.find(
+      (node) =>
+        node.data.family === "constraint" &&
+        (node.data.resourceId ?? node.id) === (target.data.resourceId ?? ""),
+    ) ?? nodes.find((node) => node.data.family === "constraint");
+  planned.addNodes.push(exceptionStep);
+  planned.addEdges.push(
+    {
+      id: freshEdgeId(`flow-${splitId}-exception`, [...edges, ...planned.addEdges]),
+      source: splitId,
+      target: exceptionId,
+      sourceHandle: "exception_out",
+      targetHandle: "volume_in",
+      relation: "flows_to",
+    },
+    {
+      id: freshEdgeId(`flow-out-${exceptionId}`, [...edges, ...planned.addEdges]),
+      source: exceptionId,
+      target: after,
+      sourceHandle: "volume_out",
+      targetHandle: "volume_in",
+      relation: "flows_to",
+    },
+  );
+  if (pool) {
+    planned.addEdges.push({
+      id: freshEdgeId(`pool-${exceptionId}`, [...edges, ...planned.addEdges]),
+      source: pool.id,
+      target: exceptionId,
+      sourceHandle: "resource_out",
+      targetHandle: "resource_in",
+      relation: "uses_resource",
+    });
+  }
+  planned.selectId = splitId;
+  planned.summary = `Route by receipt match inserted between ${titleOf(nodes, source.id)} and ${titleOf(nodes, target.id)}; “${titleOf(nodes, target.id)}” stays the standard arm and “Exception path” is added.`;
+  planned.preview.after = [
+    ...planned.preview.after,
+    "Route by receipt match (exception arm) → Exception path",
+    `Exception path (volume out) → ${titleOf(nodes, after)}`,
+  ];
+  return { kind: "split", plan: planned, error: null };
+}
+
 type BlueprintState = {
   title: string;
   route: Route;
@@ -358,6 +574,11 @@ type BlueprintState = {
   onNodesChange: (changes: NodeChange<BoardNode>[]) => void;
   onEdgesChange: (changes: EdgeChange<BoardEdge>[]) => void;
   updateNodeData: (id: string, patch: Partial<CardData>) => void;
+  /**
+   * Move one card by a fixed offset: the pointer-free alternative to dragging
+   * (W4c). One record() per press, so each nudge is one undo step.
+   */
+  nudgeNode: (id: string, dx: number, dy: number) => void;
   history: GraphSnapshot[];
   future: GraphSnapshot[];
   lastEditKey: string | null;
@@ -384,6 +605,20 @@ type BlueprintState = {
   addProcess: () => string;
   /** Insert one split with a completed standard and exception arm (M3.3). */
   addDecision: () => string | null;
+  /** W5a: preview the insertion a wire's "+" menu would commit. */
+  previewInsert: (edgeId: string, kind: InsertKind) => InsertPreview;
+  /** W5a: insert a process (or a completed split) on one wire, one transaction. */
+  insertProcess: (edgeId: string) => string | null;
+  insertSplit: (edgeId?: string) => string | null;
+  /** Apply one previewed route plan: one record(), one touch(), one undo. */
+  applyRoutePlan: (plan: RoutePlan) => void;
+  /** W5a: finish a click-click or keyboard connection from two pins. */
+  connectPins: (
+    first: { nodeId: string; handle: string; title: string; direction: "in" | "out" },
+    second: { nodeId: string; handle: string; title: string; direction: "in" | "out" },
+  ) => boolean;
+  /** W5b: edit a context annotation without touching the arithmetic. */
+  setEdgeContextLabel: (edgeId: string, label: ContextLabel) => void;
   /** Preview and apply a mechanism preset on this route (M4.1). */
   applyMechanism: (
     presetId: string,
@@ -401,6 +636,8 @@ type BlueprintState = {
     targetId: string,
     relation: Relation,
     contextLabel?: ContextLabel,
+    sourceHandle?: string | null,
+    targetHandle?: string | null,
   ) => boolean;
   connectFromConnection: (connection: {
     source: string | null;
@@ -1565,6 +1802,25 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     get().touch();
   },
 
+  nudgeNode: (id, dx, dy) => {
+    const node = get().nodes.find((candidate) => candidate.id === id);
+    if (!node) return;
+    // No edit key: two nudges a moment apart are two moves to undo, unlike the
+    // hundreds of position changes a drag reports.
+    get().record();
+    set((state) => ({
+      nodes: state.nodes.map((candidate) =>
+        candidate.id === id
+          ? {
+              ...candidate,
+              position: { x: candidate.position.x + dx, y: candidate.position.y + dy },
+            }
+          : candidate,
+      ),
+    }));
+    get().touch();
+  },
+
   applyGraph: (graph) => {
     get().record();
     set({
@@ -1731,134 +1987,137 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     return id;
   },
 
-  addDecision: () => {
+  previewInsert: (edgeId, kind) => {
     const state = get();
-    if (state.nodes.some((node) => node.data.family === "decision")) {
-      set({ connectError: "This version models one split per week; edit the existing split instead." });
-      return null;
+    const edge = state.edges.find((candidate) => candidate.id === edgeId);
+    if (!edge) {
+      return { kind, plan: null, error: "That wire is no longer on the board." };
     }
-    const selected = state.nodes.find((node) => node.id === state.selectedId);
-    const anchor =
-      selected?.data.family === "process"
-        ? selected
-        : [...state.nodes].reverse().find((node) => node.data.family === "process");
-    if (!anchor) {
-      set({ connectError: "Select a process step first; the split is inserted before it." });
-      return null;
+    let number = state.nextNodeNumber;
+    while (
+      state.nodes.some((node) => node.id === `step-${number}` || node.id === `split-${number}`)
+    ) {
+      number += 1;
     }
-    const incoming = state.edges.find(
-      (edge) => edge.relation === "flows_to" && edge.target === anchor.id,
-    );
-    if (!incoming) {
-      set({
-        connectError:
-          "The selected step has no incoming volume wire; the split is inserted on its input path.",
-      });
-      return null;
-    }
-    const outgoing = state.edges.find(
-      (edge) => edge.relation === "flows_to" && edge.source === anchor.id,
-    );
-    const economics = state.nodes.find((node) => node.data.family === "economics");
-    const after = outgoing?.target ?? economics?.id;
-    if (!after) {
-      set({ connectError: "Add the outcome card first, so both arms have somewhere to end." });
-      return null;
-    }
-    get().record();
-    const number = state.nextNodeNumber;
-    const exceptionId = `step-${number}`;
-    const splitId = `split-${number}`;
-    const pool =
-      state.nodes.find(
-        (node) =>
-          node.data.family === "constraint" &&
-          (node.data.resourceId ?? node.id) === anchor.data.resourceId,
-      ) ?? state.nodes.find((node) => node.data.family === "constraint");
-    // The selected step becomes the standard arm; only the exception arm is new.
-    // Copying the selected step into both arms would charge its work twice.
     const demand = state.nodes.find((node) => node.data.family === "demand");
-    const total =
-      typeof demand?.data.requestedUnits === "number" ? demand.data.requestedUnits : 0;
-    const exceptionStep: BoardNode = {
-      ...anchor,
-      id: exceptionId,
-      position: { x: anchor.position.x, y: anchor.position.y + 190 },
-      data: {
-        ...anchor.data,
-        title: "Exception path",
-        activeSeconds: (anchor.data.activeSeconds ?? 300) * 3,
-        batchSize: 1,
-        setupSeconds: 0,
-        reworkBps: 0,
-      },
-    };
-    const split: BoardNode = {
-      id: splitId,
-      type: "card",
-      position: { x: anchor.position.x - 200, y: anchor.position.y - 120 },
-      data: {
-        family: "decision",
-        title: "Route by receipt match",
-        attribute: "receipt_match",
-        standardWhen: "verified",
-        missing: "hold",
-        holdGate: "",
-        holdPlacement: "before_exception",
-        standardCases: total,
-        exceptionCases: 0,
-        // The old route ran every case through this step; the comparison uses
-        // that same per-case time, not a number invented at read time.
-        baselineSeconds: anchor.data.activeSeconds ?? 300,
-      },
-    };
-    set((current) => {
-      const edges = current.edges.filter(
-        (edge) => edge.id !== incoming.id && edge.id !== outgoing?.id,
-      );
-      const flow = (
-        id: string,
-        source: string,
-        target: string,
-        sourceHandle: string,
-      ): BoardEdge =>
-        ({
-          id,
-          source,
-          target,
-          sourceHandle,
-          targetHandle: "volume_in",
-          relation: "flows_to",
-        }) as BoardEdge;
-      edges.push(
-        flow(`flow-in-${splitId}`, incoming.source, splitId, "volume_out"),
-        flow(`flow-${splitId}-standard`, splitId, anchor.id, "standard_out"),
-        flow(`flow-${splitId}-exception`, splitId, exceptionId, "exception_out"),
-        flow(`flow-out-${exceptionId}`, exceptionId, after, "volume_out"),
-        flow(`flow-resume-${anchor.id}`, anchor.id, after, "volume_out"),
-      );
-      if (pool) {
-        edges.push({
-          id: `pool-${exceptionId}`,
-          source: pool.id,
-          target: exceptionId,
-          sourceHandle: "resource_out",
-          targetHandle: "resource_in",
-          relation: "uses_resource",
-        } as BoardEdge);
-      }
-      return {
-        nodes: [...current.nodes, exceptionStep, split],
-        edges,
-        selectedId: splitId,
-        nextNodeNumber: number + 1,
-        connectError: null,
-      };
+    const requested =
+      typeof demand?.data.requestedUnits === "number"
+        ? demand.data.requestedUnits
+        : state.requestedUnits;
+    return kind === "process"
+      ? planProcessInsertion(state.nodes, state.edges, edge, number)
+      : planSplitInsertion(state.nodes, state.edges, edge, number, requested);
+  },
+
+  applyRoutePlan: (plan) => {
+    const state = get();
+    const next = applyPlan({ nodes: state.nodes, edges: state.edges }, plan);
+    // One record() and one touch() for the whole gesture: a drag, a click-click
+    // pair, the form and an insertion each undo in one command.
+    get().record();
+    set({
+      nodes: next.nodes,
+      edges: next.edges,
+      nextNodeNumber: nextNodeNumberFrom(next.nodes),
+      selectedId: plan.selectId,
+      connectError: null,
     });
     clearSelectedEdge();
+    useWorkspace.getState().setPendingAnnouncement(plan.summary);
     get().touch();
-    return splitId;
   },
+
+  insertProcess: (edgeId) => {
+    const preview = get().previewInsert(edgeId, "process");
+    if (!preview.plan) {
+      set({ connectError: preview.error });
+      useWorkspace.getState().setPendingAnnouncement(preview.error ?? "Cannot insert a step there.");
+      return null;
+    }
+    get().applyRoutePlan(preview.plan);
+    return preview.plan.addNodes.find((node) => node.data.family === "process")?.id ?? null;
+  },
+
+  insertSplit: (edgeId) => {
+    if (!edgeId) {
+      const state = get();
+      if (state.nodes.some((node) => node.data.family === "decision")) {
+        set({ connectError: "This version models one split per week; edit the existing split instead." });
+        return null;
+      }
+      const selected = state.nodes.find((node) => node.id === state.selectedId);
+      const anchor =
+        selected?.data.family === "process"
+          ? selected
+          : [...state.nodes].reverse().find((node) => node.data.family === "process");
+      if (!anchor) {
+        set({ connectError: "Select a process step first; the split is inserted before it." });
+        return null;
+      }
+      const incoming = state.edges.find(
+        (edge) => edge.relation === "flows_to" && edge.target === anchor.id,
+      );
+      if (!incoming) {
+        set({
+          connectError:
+            "The selected step has no incoming volume wire; the split is inserted on its input path.",
+        });
+        return null;
+      }
+      return get().insertSplit(incoming.id);
+    }
+    const preview = get().previewInsert(edgeId, "split");
+    if (!preview.plan) {
+      set({ connectError: preview.error });
+      useWorkspace.getState().setPendingAnnouncement(preview.error ?? "Cannot insert a split there.");
+      return null;
+    }
+    get().applyRoutePlan(preview.plan);
+    return preview.plan.selectId;
+  },
+
+  connectPins: (first, second) => {
+    if (first.direction === second.direction) {
+      const text =
+        first.direction === "out"
+          ? `Cannot connect two source pins. Next: choose a target pin, or press Escape to cancel.`
+          : `Cannot connect two target pins. Next: choose a source pin, or press Escape to cancel.`;
+      set({ connectError: text });
+      useWorkspace.getState().setPendingAnnouncement(text);
+      useWorkspace.getState().clearPendingConnection();
+      return false;
+    }
+    const source = first.direction === "out" ? first : second;
+    const target = first.direction === "out" ? second : first;
+    const connected = get().connectFromConnection({
+      source: source.nodeId,
+      sourceHandle: source.handle,
+      target: target.nodeId,
+      targetHandle: target.handle,
+    });
+    useWorkspace.getState().clearPendingConnection();
+    return connected;
+  },
+
+  setEdgeContextLabel: (edgeId, label) => {
+    const state = get();
+    const edge = state.edges.find((candidate) => candidate.id === edgeId);
+    if (!edge || edge.relation !== "context") {
+      set({ connectError: "Only an annotation wire carries a context label." });
+      return;
+    }
+    if ((edge.contextLabel ?? "information") === label) return;
+    get().record();
+    set({
+      edges: state.edges.map((candidate) =>
+        candidate.id === edgeId ? { ...candidate, contextLabel: label } : candidate,
+      ),
+      connectError: null,
+    });
+    get().touch();
+  },
+
+  addDecision: () => get().insertSplit(),
 
   applyMechanism: (presetId, options = {}) => {
     const preview = previewMechanism(get().nodes, get().edges, presetId, options);
@@ -1970,48 +2229,60 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     get().touch();
   },
 
-  connect: (sourceId, targetId, relation, contextLabel) => {
+  connect: (sourceId, targetId, relation, contextLabel, sourceHandle, targetHandle) => {
     const state = get();
-    const check = validateConnection(state.nodes, state.edges, {
+    // One plan for every input mode: the form names no port, a drag names both,
+    // and a click-click pair names the pins the person actually chose. The plan
+    // forwards sourceHandle instead of letting the validator guess an arm.
+    const planned = planConnect(
+      { nodes: state.nodes, edges: state.edges },
       sourceId,
+      sourceHandle ?? null,
       targetId,
+      targetHandle ?? null,
       relation,
       contextLabel,
-    });
-    if (!check.ok) {
-      set({ connectError: check.message });
+    );
+    if (!planned.ok) {
+      const text = describeRejection(planned);
+      set({ connectError: text });
+      useWorkspace.getState().setPendingAnnouncement(text);
       return false;
     }
-    const edge: BoardEdge = {
-      id: `wire-${relation}-${sourceId}-${targetId}${
-        relation === "context" ? `-${contextLabel ?? "information"}` : ""
-      }`,
-      source: sourceId,
-      target: targetId,
-      sourceHandle: check.sourceHandle,
-      targetHandle: check.targetHandle,
-      relation,
-      ...(relation === "context"
-        ? { contextLabel: contextLabel ?? "information" }
-        : {}),
-    };
-    get().record();
-    set({ edges: [...state.edges, edge], connectError: null, selectedId: null });
-    get().touch();
+    get().applyRoutePlan(planned);
     return true;
   },
 
   connectFromConnection: (connection) => {
-    const relation = relationForHandles(connection.sourceHandle, connection.targetHandle);
     if (!connection.source || !connection.target) {
-      set({ connectError: "A wire needs both ends." });
+      const text = "A wire needs both ends. Next: choose a source pin and a target pin.";
+      set({ connectError: text });
+      useWorkspace.getState().setPendingAnnouncement(text);
       return false;
     }
+    const relation = relationForHandles(connection.sourceHandle, connection.targetHandle);
     if (!relation) {
-      set({
-        connectError:
-          "Those two ports do not carry a known relation. Join volume_out to volume_in, resource_out to resource_in, evidence_out to evidence_in, or action_out to action_in.",
-      });
+      const state = get();
+      const sourceTitle =
+        state.nodes.find((node) => node.id === connection.source)?.data.title ?? connection.source;
+      const targetTitle =
+        state.nodes.find((node) => node.id === connection.target)?.data.title ?? connection.target;
+      const sourcePin = connection.sourceHandle ?? "that pin";
+      const targetPin = connection.targetHandle ?? "that pin";
+      const legal = connection.sourceHandle
+        ? legalTargets(
+            { nodes: state.nodes, edges: state.edges },
+            { nodeId: connection.source, handle: connection.sourceHandle },
+          )
+        : [];
+      const names = legal.slice(0, 3).map((target) => `“${target.title}”`);
+      const next =
+        names.length > 0
+          ? `Next: connect “${sourceTitle}” (${sourcePin}) to ${names.join(", ")} instead.`
+          : "Next: join a source pin to a pin of the same wire kind (volume, minutes, claim, action or context).";
+      const text = `Cannot connect “${sourceTitle}” (${sourcePin}) to “${targetTitle}” (${targetPin}). Those pins carry different wire kinds. ${next}`;
+      set({ connectError: text });
+      useWorkspace.getState().setPendingAnnouncement(text);
       return false;
     }
     return get().connect(
@@ -2019,6 +2290,8 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       connection.target,
       relation,
       relation === "context" ? "information" : undefined,
+      connection.sourceHandle,
+      connection.targetHandle,
     );
   },
 

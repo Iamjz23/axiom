@@ -1,0 +1,140 @@
+import { describe, expect, it } from "vitest";
+import {
+  decisionReading,
+  layerContract,
+  moneyChain,
+  routedArmCounts,
+} from "../../src/domain/layers";
+import type { RoutedSummary } from "../../src/domain/routedSummary";
+import { seedEdges, seedNodes } from "../../src/domain/seed";
+import type { BoardEdge, BoardNode } from "../../src/domain/types";
+
+const summary: RoutedSummary = {
+  standard: 8,
+  exception: 2,
+  requestedStatus: "blocked",
+  completed: 8,
+  held: 2,
+  rejected: 0,
+  deferred: 0,
+  capacityUnknown: 0,
+  completedKnown: true,
+  contributionText: "unknown",
+  note: "review asks 20 of 19 minutes; 8 released, 2 held.",
+  bottleneck: "reviewer (blocked)",
+  driver: "8 standard + 2 exception, blocked",
+  pools: [],
+};
+
+function splitGraph() {
+  const nodes: BoardNode[] = [
+    { id: "d", type: "card", position: { x: 0, y: 0 }, data: { family: "demand", title: "Demand", requestedUnits: 10, actor: "AP clerk" } },
+    {
+      id: "split",
+      type: "card",
+      position: { x: 0, y: 0 },
+      data: { family: "decision", title: "Route", standardCases: 8, exceptionCases: 2 },
+    },
+    {
+      id: "std",
+      type: "card",
+      position: { x: 0, y: 0 },
+      data: { family: "process", title: "Standard", actor: "AP reviewer", gates: [{ id: "release", state: "unknown" }] },
+    },
+    { id: "exc", type: "card", position: { x: 0, y: 0 }, data: { family: "process", title: "Exception", actor: "AP lead", gates: [{ id: "release", state: "unknown" }] } },
+    {
+      id: "evidence",
+      type: "card",
+      position: { x: 0, y: 0 },
+      data: { family: "evidence", title: "Release policy", quote: "A release needs authority.", review: "assumed" },
+    },
+    {
+      id: "score",
+      type: "card",
+      position: { x: 0, y: 0 },
+      data: {
+        family: "economics",
+        title: "Released",
+        exceptionRegister: [
+          { id: "a", caseKey: "EXC-1", duplicateCandidate: false, receiptReference: "R1", amountMinor: 1, currency: "CAD", path: "standard", verifier: "AP clerk", decidedAt: "2026-12-05", outcome: "released", note: "" },
+          { id: "b", caseKey: "EXC-2", duplicateCandidate: true, receiptReference: "R1", amountMinor: 1, currency: "CAD", path: "exception", verifier: "AP lead", decidedAt: "2026-12-04", outcome: "held", note: "" },
+        ],
+      },
+    },
+  ];
+  const edges: BoardEdge[] = [
+    { id: "d-s", source: "d", target: "split", sourceHandle: "volume_out", targetHandle: "volume_in", relation: "flows_to" },
+    { id: "std-arm", source: "split", target: "std", sourceHandle: "standard_out", targetHandle: "volume_in", relation: "flows_to" },
+    { id: "exc-arm", source: "split", target: "exc", sourceHandle: "exception_out", targetHandle: "volume_in", relation: "flows_to" },
+    { id: "ev", source: "evidence", target: "std", sourceHandle: "evidence_out", targetHandle: "evidence_in", relation: "attaches_evidence" },
+  ];
+  return { nodes, edges };
+}
+
+describe("W5b routed arm counts", () => {
+  it("puts the routed mix on the split's two outgoing wires", () => {
+    const { nodes, edges } = splitGraph();
+    const counts = routedArmCounts(nodes, edges, summary);
+    expect(counts).toEqual([
+      { edgeId: "std-arm", arm: "standard", count: 8, splitId: "split" },
+      { edgeId: "exc-arm", arm: "exception", count: 2, splitId: "split" },
+    ]);
+  });
+
+  it("falls back to the recorded split counts when no routed result exists", () => {
+    const { nodes, edges } = splitGraph();
+    expect(routedArmCounts(nodes, edges, null).map((count) => count.count)).toEqual([8, 2]);
+  });
+});
+
+describe("W5b decision reading", () => {
+  it("names authority, observed decision and missing approval on the exception arm", () => {
+    const { nodes, edges } = splitGraph();
+    const reading = decisionReading(edges[2], nodes, edges);
+    expect(reading.authority).toContain("Release policy");
+    expect(reading.observed).toBe("2026-12-04 (register)");
+    expect(reading.missing).toContain("release");
+    expect(reading.missing).toContain("unknown");
+  });
+
+  it("reads the standard arm's register date without adding a time", () => {
+    const { nodes, edges } = splitGraph();
+    expect(decisionReading(edges[1], nodes, edges).observed).toBe("2026-12-05 (register)");
+  });
+});
+
+describe("W5b money chain", () => {
+  it("keeps projected contribution and observed cash in separate fields", () => {
+    const nodes = seedNodes.map((node) =>
+      node.id === "score" ? { ...node, data: { ...node.data, actualCashCents: 5000 } } : node,
+    );
+    const chain = moneyChain(nodes, null, null);
+    expect(chain.payer).toBe("Retail buyer");
+    expect(chain.observedCash).toBe("CAD 50");
+    expect(chain.projected).toBe("unknown");
+    expect(chain.receipt).toContain("received");
+  });
+
+  it("says not recorded rather than zero when nothing was received", () => {
+    const chain = moneyChain(seedNodes, null, null);
+    expect(chain.observedCash).toBe("not recorded");
+    expect(chain.projected).toBe("unknown");
+  });
+});
+
+describe("W5b layer contract", () => {
+  it("states the annotation first, whichever layer is active", () => {
+    const edge: BoardEdge = {
+      id: "ctx",
+      source: "demand",
+      target: "print",
+      sourceHandle: "context_out",
+      targetHandle: "context_in",
+      relation: "context",
+      contextLabel: "material",
+    };
+    expect(
+      layerContract("money", edge, seedNodes, [...seedEdges, edge], {}),
+    ).toContain("Annotation: material");
+  });
+});
