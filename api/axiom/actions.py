@@ -1401,6 +1401,18 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         "spans": spans,
         "args": body.args.model_dump(mode="json"),
     }
+    if action == "audit" and packet["args"].get("decisions"):
+        # AI-1 Audit: how stale a decision is comes from the notebook's frozen decision runs
+        # and the branches' current revisions, never from the caller's `decided_rev`, which can
+        # only narrow it.
+        with db.connection() as connection:
+            packet["args"]["decisions"] = scrutiny.resolve_decisions(
+                connection,
+                body.blueprint_id,
+                body.branch_id,
+                int(branch["rev"]),
+                packet["args"]["decisions"],
+            )
     # Reviewed ordering, not a wider corpus: the packet's contents are unchanged,
     # only which permitted facts lead. A private span never reaches this call.
     args = body.args.model_dump(mode="json")

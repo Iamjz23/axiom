@@ -30,7 +30,7 @@ type Overrides = {
   rates?: { intake?: number; std?: number; exc?: number };
   order?: "standard_first" | "exception_first" | "interleaved";
   /** Extra release gates, recorded on the outcome card (and optionally a second card). */
-  releaseGates?: Array<{ id: string; state: "pass" | "fail" | "unknown" }>;
+  releaseGates?: Array<{ id: string; state: "pass" | "fail" | "unknown"; sourceId?: string; measured?: string }>;
   /** The same gate ids recorded again on the clerk's intake card, to test merging. */
   repeatedOnIntake?: Array<{ id: string; state: "pass" | "fail" | "unknown" }>;
 };
@@ -289,6 +289,31 @@ describe("release gates on a routed board", () => {
     expect(passing.result.ledger.rejected).toBe(0);
     expect(passing.result.ledger.heldByReason).toEqual({ authorized_release: 2 });
     expect(passing.result.ledger.pools.find((pool) => pool.id === "reviewer")!.usedSeconds).toBe(8 * 60);
+  });
+
+  it("carries a gate's source into the spec, from sourceId or from a legacy measured text", () => {
+    const structured = project({ releaseGates: [{ id: "ap_signoff", state: "pass", sourceId: "src_9" }] });
+    expect(structured.compiled.spec!.gates!.find((gate) => gate.id === "ap_signoff")).toEqual({
+      id: "ap_signoff",
+      state: "pass",
+      sourceId: "src_9",
+    });
+    const legacy = project({
+      releaseGates: [{ id: "ap_signoff", state: "pass", measured: "source src_9 · Signed order" }],
+    });
+    expect(legacy.compiled.spec!.gates!.find((gate) => gate.id === "ap_signoff")!.sourceId).toBe("src_9");
+    // No source recorded: the key is absent, so an unsourced board's spec is unchanged.
+    const plain = project({ releaseGates: [{ id: "ap_signoff", state: "pass" }] });
+    expect(plain.compiled.spec!.gates!.find((gate) => gate.id === "ap_signoff")).toEqual({
+      id: "ap_signoff",
+      state: "pass",
+    });
+    // A second card that records the same pass without a source leaves the gate unsourced.
+    const mixed = project({
+      releaseGates: [{ id: "ap_signoff", state: "pass", sourceId: "src_9" }],
+      repeatedOnIntake: [{ id: "ap_signoff", state: "pass" }],
+    });
+    expect(mixed.compiled.spec!.gates!.find((gate) => gate.id === "ap_signoff")!.sourceId).toBeUndefined();
   });
 
   it("a failed release gate releases nothing and names the gate that refused", () => {

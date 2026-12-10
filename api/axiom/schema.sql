@@ -828,6 +828,11 @@ CREATE TABLE commercial_artifacts (
   synthetic INTEGER NOT NULL DEFAULT 0 CHECK (synthetic IN (0, 1)),
   created_by TEXT,
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- UX-12: the day the event happened, apart from the day it was entered. NULL on
+  -- rows written before schema 37; required for an invoice, a payment or a refund.
+  occurred_on TEXT CHECK (occurred_on IS NULL
+    OR (length(occurred_on) = 10
+        AND occurred_on GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')),
   UNIQUE (blueprint_id, id),
   UNIQUE (engagement_id, seq),
   FOREIGN KEY (blueprint_id, engagement_id) REFERENCES commercial_artifacts(blueprint_id, id)
@@ -893,6 +898,12 @@ WHEN (NEW.currency IS NOT NULL AND EXISTS (
     WHERE e.engagement_id = NEW.engagement_id AND e.kind IN ('cash_receipt', 'refund')))
 BEGIN
   SELECT RAISE(ABORT, 'one currency per engagement, and a refund cannot exceed what was settled');
+END;
+
+CREATE TRIGGER commercial_artifacts_event_date BEFORE INSERT ON commercial_artifacts
+WHEN NEW.kind IN ('invoice', 'cash_receipt', 'refund') AND NEW.occurred_on IS NULL
+BEGIN
+  SELECT RAISE(ABORT, 'an invoice, payment or refund states the date its event happened');
 END;
 
 CREATE TRIGGER commercial_artifacts_no_update BEFORE UPDATE ON commercial_artifacts
@@ -2648,10 +2659,29 @@ CREATE TABLE friction_records (
   purchases_json TEXT NOT NULL DEFAULT '[]' CHECK (
     json_valid(purchases_json) AND json_type(purchases_json) = 'array'),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- Schema 37: where the cost lands, an observed denominator, and the buyer or incident
+  -- repeated mentions link to. All optional; rows before schema 37 keep NULL.
+  cost_category TEXT CHECK (
+    cost_category IS NULL OR cost_category IN (
+      'avoidable_rework', 'waiting', 'unserved_demand', 'compliance_hold',
+      'discretionary_preference')),
+  observed_numerator INTEGER CHECK (observed_numerator IS NULL OR observed_numerator >= 0),
+  observed_denominator INTEGER CHECK (observed_denominator IS NULL OR observed_denominator >= 1),
+  observed_period TEXT CHECK (observed_period IS NULL OR length(trim(observed_period)) > 0),
+  incident_ref TEXT CHECK (incident_ref IS NULL OR length(trim(incident_ref)) > 0),
+  incident_kind TEXT CHECK (incident_kind IS NULL OR incident_kind IN ('buyer', 'incident')),
   UNIQUE (blueprint_id, id)
 ) STRICT;
 
 CREATE INDEX friction_records_by_blueprint ON friction_records(blueprint_id, created_at);
+
+CREATE TRIGGER friction_records_denominator BEFORE INSERT ON friction_records
+WHEN (NEW.observed_numerator IS NULL) <> (NEW.observed_denominator IS NULL)
+  OR (NEW.observed_numerator IS NULL) <> (NEW.observed_period IS NULL)
+  OR (NEW.observed_numerator > NEW.observed_denominator)
+BEGIN
+  SELECT RAISE(ABORT, 'an observed denominator names numerator, denominator and period together, and the numerator cannot exceed it');
+END;
 
 -- Schema 36 / UX-09: the sources an assessment rests on. A link names a source
 -- row of the same notebook (the composite foreign key), pins its version and keeps
@@ -2698,4 +2728,4 @@ END;
 
 COMMIT;
 
-PRAGMA user_version = 36;
+PRAGMA user_version = 37;

@@ -829,9 +829,19 @@ export type SkillRegistry = {
 /** D-72: one candidate answer, its stated prior and what it would swing. */
 export type FrictionCandidateOutcome = {
   outcome: string;
-  probability_bps: number;
-  decision_swing_cents: number;
+  /** Optional: deferred until evidence supports an estimate. All outcomes state one, or none. */
+  probability_bps?: number | null;
+  decision_swing_cents?: number | null;
+  /** How this answer changes the next action. */
+  changes_next_action?: string | null;
 };
+
+export type FrictionCostCategory =
+  | "avoidable_rework"
+  | "waiting"
+  | "unserved_demand"
+  | "compliance_hold"
+  | "discretionary_preference";
 
 /** D-72: the ranked purchase. `rank` and the cents are computed by the server. */
 export type FrictionPurchase = {
@@ -843,7 +853,10 @@ export type FrictionPurchase = {
   loaded_rate_cents_per_hour: number;
   candidate_outcomes: FrictionCandidateOutcome[];
   next_action: string;
-  expected_value_cents: number;
+  probability_status?: "stated" | "deferred";
+  probability_note?: string;
+  /** Null when the probabilities are deferred: nothing is guessed. */
+  expected_value_cents: number | null;
 };
 
 /** D-72: one of the three ways to remove the friction, with its operating facts. */
@@ -855,6 +868,9 @@ export type FrictionAlternative = {
   owner: string;
   handoff: string;
   resource: string;
+  /** Always "assumption": the generator cannot know a team's staff, budget or tooling. */
+  resource_status?: string;
+  unknowns?: string[];
 };
 
 /** D-72: the stored packet - the record, its ranked purchases and the three alternatives. */
@@ -873,10 +889,28 @@ export type FrictionPacket = {
     event_time: string;
     observation_type: "observed" | "reported" | "assumed" | "measured";
     possible_rival: string;
+    cost_category?: FrictionCostCategory | null;
+    observed_numerator?: number | null;
+    observed_denominator?: number | null;
+    observed_period?: string | null;
+    incident_ref?: string | null;
+    incident_kind?: "buyer" | "incident" | null;
   };
   information_purchases: FrictionPurchase[];
   alternatives: FrictionAlternative[];
   human_steps: string[];
+  /** What the record does not yet say, listed rather than guessed. */
+  gaps?: string[];
+};
+
+/** Mentions counted apart from independent incidents: repeats of one buyer or incident count once. */
+export type FrictionDemand = {
+  mentions: number;
+  independent_incidents: number;
+  unlinked_mentions: number;
+  linked_incidents: Array<{ kind: string; ref: string; mentions: number }>;
+  linked_incidents_by_cost_category: Record<string, number>;
+  note: string;
 };
 
 export type FrictionRecordInput = {
@@ -890,6 +924,12 @@ export type FrictionRecordInput = {
   observation_type: "observed" | "reported" | "assumed" | "measured";
   rival: string;
   permitted_by: string;
+  cost_category?: FrictionCostCategory;
+  observed_numerator?: number;
+  observed_denominator?: number;
+  observed_period?: string;
+  incident_ref?: string;
+  incident_kind?: "buyer" | "incident";
   purchases: Array<{
     question?: string;
     answerer: string;
@@ -1790,7 +1830,7 @@ export const api = {
 
   /** D-72: every stored packet for this notebook, newest first. */
   listFrictionRecords: (blueprintId: string) =>
-    request<{ items: FrictionPacket[]; count: number }>(
+    request<{ items: FrictionPacket[]; count: number; demand?: FrictionDemand }>(
       `/api/blueprints/${blueprintId}/friction-records`,
     ),
 

@@ -53,7 +53,7 @@ export type RoutedSpec = {
   /** Required whenever `cases.missing` is above zero. */
   missing?: RoutedMissingRule | null;
   order?: "standard_first" | "exception_first" | "interleaved";
-  gates?: Array<{ id: string; state: "pass" | "fail" | "unknown" }>;
+  gates?: Array<{ id: string; state: "pass" | "fail" | "unknown"; sourceId?: string }>;
   hold?: {
     gateId: string;
     placement?: "before_exception" | "after_exception";

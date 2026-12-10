@@ -63,11 +63,14 @@ describe("GateEditor", () => {
       nodes: [
         demandNode([
           { id: "authorized_release", state: "unknown" },
-          { id: "buyer_accepts_fee", state: "pass", measured: sourceReference(SOURCE) },
+          { id: "buyer_accepts_fee", state: "pass", sourceId: SOURCE.id },
+          // A board written before `sourceId` existed: the legacy text is still recognised.
+          { id: "switching_cost_evidenced", state: "pass", measured: sourceReference(SOURCE) },
         ]),
       ],
     } as never);
     render(<Harness />);
+    expect(screen.getByLabelText("Source for switching_cost_evidenced")).toHaveProperty("value", "src_1");
     expect(screen.getByLabelText("State of authorized_release")).toHaveProperty("value", "unknown");
     expect(screen.getByLabelText("State of buyer_accepts_fee")).toHaveProperty("value", "pass");
     expect(screen.getByLabelText("Source for buyer_accepts_fee")).toHaveProperty("value", "src_1");
@@ -87,7 +90,9 @@ describe("GateEditor", () => {
     await user.click(screen.getByRole("button", { name: "Add gate" }));
     const added = gatesOnCard().find((gate) => gate.id === "buyer_accepts_fee")!;
     expect(added.state).toBe("pass");
-    expect(added.measured).toBe("source src_1 · Signed purchase order");
+    expect(added.sourceId).toBe("src_1");
+    // The link is the structured field now, not words inside `measured`.
+    expect(added.measured).toBeUndefined();
     expect(added.condition).toContain("agreed to pay");
     // The two named buyer gates are offered until they are on the card.
     expect(screen.queryByRole("button", { name: "Use buyer_accepts_fee" })).toBeNull();
@@ -134,6 +139,19 @@ describe("GateEditor", () => {
     render(<Harness />);
     await user.selectOptions(screen.getByLabelText("Source for buyer_accepts_fee"), "");
     expect(gatesOnCard()[0].state).toBe("unknown");
+    expect(gatesOnCard()[0].measured).toBeUndefined();
+  });
+
+  it("replaces a legacy source text with the structured sourceId when the source is changed", async () => {
+    const user = userEvent.setup();
+    const other = { ...SOURCE, id: "src_2", title: "Second note" };
+    useBlueprint.setState({
+      nodes: [demandNode([{ id: "buyer_accepts_fee", state: "pass", measured: sourceReference(SOURCE) }])],
+      sources: [SOURCE, other],
+    } as never);
+    render(<Harness />);
+    await user.selectOptions(screen.getByLabelText("Source for buyer_accepts_fee"), "src_2");
+    expect(gatesOnCard()[0].sourceId).toBe("src_2");
     expect(gatesOnCard()[0].measured).toBeUndefined();
   });
 });

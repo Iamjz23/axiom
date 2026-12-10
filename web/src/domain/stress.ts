@@ -1,5 +1,6 @@
 import { ROUTED_ENGINE_VERSION, simulateRouted } from "../engine/routed.mjs";
 import type { RoutedResult, RoutedSpec } from "../engine/routed.mjs";
+import { gateSourceId } from "./gateSource";
 
 /**
  * The stress library (handbook M5.1, drift D-40).
@@ -898,7 +899,13 @@ export function runStressSuite(
     let reason = "";
     if (patch.expectation === "buyer_gate") {
       const gateId = patch.gateId ?? BUYER_FEE_GATE;
-      const recorded = frozen.spec.gates?.find((gate) => gate.id === gateId)?.state ?? null;
+      const recordedGate = frozen.spec.gates?.find((gate) => gate.id === gateId);
+      // A buyer's pass is evidence only when it names its source (`sourceId`, or the legacy
+      // `source <id> · <title>` text on an old board). An unsourced pass is an assumption, so
+      // it leaves the demand question open exactly as an unrecorded gate does.
+      const sourced = recordedGate ? gateSourceId(recordedGate) !== "" : false;
+      const recorded =
+        recordedGate?.state === "pass" && !sourced ? null : (recordedGate?.state ?? null);
       const owner = frozen.cards?.gates?.[gateId];
       const where = gateId + (owner ? " on card " + owner : "");
       const exposure =
@@ -941,7 +948,9 @@ export function runStressSuite(
           (patch.question ? patch.question(frozen.spec) : "the buyer's condition has no value") +
           " Gate " +
           where +
-          " has no decided value, so the demand question stays open; if it failed, " +
+          (recordedGate?.state === "pass" && !sourced
+            ? " is marked pass but cites no source, so the pass is an assumption and the demand question stays open; if it failed, "
+            : " has no decided value, so the demand question stays open; if it failed, ") +
           exposure +
           ".";
       }

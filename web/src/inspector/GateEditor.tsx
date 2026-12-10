@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { gateSourceId, legacySourceId } from "../domain/gateSource";
 import { BUYER_FEE_GATE, SWITCHING_COST_GATE } from "../domain/stress";
 import type { BoardNode, Gate, GateState } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
@@ -7,11 +8,12 @@ import "../styles/gates.css";
 /**
  * The gates on one card: every gate, not only the first.
  *
- * A gate is an id, a state (pass / fail / unknown), what it protects and, when
- * there is one, the source it rests on. The stored gate has no field of its own for
- * the last two, so "what it protects" is the gate's `condition` and the source is
- * written into `measured` as `source <id> · <title>`: no schema change, and a
- * reader of the saved graph sees the same words.
+ * A gate is an id, a state (pass / fail / unknown), what it protects (`condition`)
+ * and, when there is one, the source it rests on: the structured `sourceId`, which the
+ * server checks belongs to this notebook when the board is saved. Boards written before
+ * that field carried the link as `source <id> · <title>` text in `measured`; that text is
+ * still read (see `domain/gateSource.ts`), and the first edit of such a gate's source
+ * replaces it with `sourceId`.
  *
  * Two buyer gates are named here because the stress library reads them
  * (`stress.ts`): `buyer_accepts_fee` (the buyer agreed to the fee) and
@@ -35,17 +37,16 @@ export const BUYER_GATES: ReadonlyArray<{ id: string; label: string; condition: 
   },
 ];
 
-const SOURCE_PREFIX = "source ";
 const MAX_GATES = 20;
 const ID_PATTERN = /^[a-z][a-z0-9_]{0,63}$/;
 
+/** The legacy `measured` text for a source; kept for tests and for readers of old boards. */
 export function sourceReference(source: { id: string; title: string }): string {
-  return (SOURCE_PREFIX + source.id + " · " + source.title).slice(0, 300);
+  return ("source " + source.id + " · " + source.title).slice(0, 300);
 }
 
 export function sourceIdOf(measured: string | undefined | null): string {
-  const match = /^source (\S+) · /.exec(measured ?? "");
-  return match ? match[1] : "";
+  return legacySourceId(measured);
 }
 
 function needsSource(gateId: string): boolean {
@@ -103,7 +104,7 @@ export function GateEditor({ node }: { node: BoardNode }) {
     gates.map((gate) => (gate.id === gateId ? { ...gate, ...patch } : gate));
 
   const changeState = (gate: Gate, state: GateState) => {
-    if (state === "pass" && needsSource(gate.id) && !sourceIdOf(gate.measured)) {
+    if (state === "pass" && needsSource(gate.id) && !gateSourceId(gate)) {
       setError(gate.id, "A pass on " + gate.id + " needs a source. Choose one first.");
       return;
     }
@@ -116,11 +117,18 @@ export function GateEditor({ node }: { node: BoardNode }) {
     const source = sourceFor(sourceId);
     // Removing the source of a buyer pass takes the pass back to unknown.
     if (!source && gate.state === "pass" && needsSource(gate.id)) {
-      commit(node.id, patchGate(gate.id, { measured: undefined, state: "unknown" }));
+      commit(node.id, patchGate(gate.id, { sourceId: undefined, measured: undefined, state: "unknown" }));
       setStatus("Gate " + gate.id + " lost its source and is unknown again.");
       return;
     }
-    commit(node.id, patchGate(gate.id, { measured: source ? sourceReference(source) : undefined }));
+    // The structured link replaces any legacy `source <id> · <title>` text in `measured`.
+    commit(
+      node.id,
+      patchGate(gate.id, {
+        sourceId: source ? source.id : undefined,
+        measured: gate.measured && !legacySourceId(gate.measured) ? gate.measured : undefined,
+      }),
+    );
     setStatus(source ? "Gate " + gate.id + " rests on " + source.title + "." : "Gate " + gate.id + " has no source.");
   };
 
@@ -156,7 +164,7 @@ export function GateEditor({ node }: { node: BoardNode }) {
       id,
       state: draft.state,
       ...(draft.condition.trim() ? { condition: draft.condition.trim().slice(0, 300) } : {}),
-      ...(source ? { measured: sourceReference(source) } : {}),
+      ...(source ? { sourceId: source.id } : {}),
     };
     commit(node.id, [...gates, gate]);
     setDraft({ id: "", condition: "", state: "unknown", sourceId: "" });
@@ -177,8 +185,8 @@ export function GateEditor({ node }: { node: BoardNode }) {
       ) : (
         <ul className="gates-editor__list" aria-label="Recorded gates">
           {gates.map((gate) => {
-            const sourceId = sourceIdOf(gate.measured);
-            const recordedText = gate.measured && !sourceId ? gate.measured : null;
+            const sourceId = gateSourceId(gate);
+            const recordedText = gate.measured && !legacySourceId(gate.measured) ? gate.measured : null;
             const error = errors[gate.id];
             return (
               <li key={gate.id} data-gate={gate.id} data-state={gate.state}>

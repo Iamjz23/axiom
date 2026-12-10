@@ -786,7 +786,7 @@ describe("the loop's hard stress scenarios", () => {
       candidates: [{ kind: "preview" as const, preview: untested }],
       nodes: base.nodes.map((node) =>
         node.id === DEMAND
-          ? { ...node, data: { ...node.data, gates: [{ id: BUYER_FEE_GATE, state: "pass" as const }] } }
+          ? { ...node, data: { ...node.data, gates: [{ id: BUYER_FEE_GATE, state: "pass" as const, sourceId: "src_po" }] } }
           : node,
       ),
     };

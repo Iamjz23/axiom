@@ -77,6 +77,7 @@ def step(database, blueprint_id, kind, engagement_id=None, **extra) -> dict:
             "evidence_label": "Call notes",
             "engagement_id": engagement_id,
             "synthetic": True,
+            **({"occurred_on": "2026-11-02"} if kind in ("invoice", "cash_receipt", "refund") else {}),
             **extra,
         },
     )

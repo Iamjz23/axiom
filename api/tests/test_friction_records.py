@@ -128,7 +128,15 @@ def test_a_record_is_stored_with_ranked_purchases_and_three_alternatives(
         "event_time": "2026-12-10",
         "observation_type": "observed",
         "possible_rival": "Late source files, not the checking step, explain the missed cutoff.",
+        # Schema 37: none of the step-1 facts was stated, so none is invented.
+        "cost_category": None,
+        "observed_numerator": None,
+        "observed_denominator": None,
+        "observed_period": None,
+        "incident_ref": None,
+        "incident_kind": None,
     }
+    assert len(packet["gaps"]) == 3
     assert packet["permitted_by"] == "The operations lead"
     assert packet["blueprint_id"] == blueprint_id
 
@@ -262,7 +270,8 @@ def test_another_blueprint_cannot_read_or_list_the_record(tmp_path: Path) -> Non
 
     stranger_list = client.get(f"/api/blueprints/{stranger}/friction-records")
     assert stranger_list.status_code == 200
-    assert stranger_list.json() == {"items": [], "count": 0}
+    assert stranger_list.json()["items"] == [] and stranger_list.json()["count"] == 0
+    assert stranger_list.json()["demand"]["mentions"] == 0
 
     owner_get = client.get(
         f"/api/blueprints/{owner}/friction-records/{packet['id']}"
@@ -357,7 +366,7 @@ def test_a_purchase_without_a_question_names_the_task(tmp_path: Path) -> None:
 def test_schema_35_has_the_friction_table_and_its_columns(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     blueprint_id = create_blueprint(client)
-    assert SCHEMA_VERSION == 36
+    assert SCHEMA_VERSION >= 36
     with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
         assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         columns = {
@@ -382,6 +391,12 @@ def test_schema_35_has_the_friction_table_and_its_columns(tmp_path: Path) -> Non
         "permitted_by",
         "purchases_json",
         "created_at",
+        "cost_category",
+        "observed_numerator",
+        "observed_denominator",
+        "observed_period",
+        "incident_ref",
+        "incident_kind",
     }
     assert columns["id"] == "TEXT"
     assert columns["observation_type"] == "TEXT"
@@ -470,3 +485,174 @@ def test_an_unpaired_surrogate_is_refused_before_sqlite(tmp_path: Path) -> None:
         store.create_friction_record(client.app.state.database, blueprint_id, payload)
     assert raised.value.status == 422
     assert raised.value.code == "invalid_friction"
+
+
+# ------------------------------------------------------------ W8f1: the handbook's method steps
+
+
+def test_a_record_states_where_the_cost_lands_and_an_observed_denominator(tmp_path: Path) -> None:
+    """Step 1: cost category and 'six of 28 eligible requests last month'."""
+    client = make_client(tmp_path)
+    blueprint_id = create_blueprint(client)
+    packet = create_record(
+        client,
+        blueprint_id,
+        record_payload(
+            cost_category="waiting",
+            observed_numerator=6,
+            observed_denominator=28,
+            observed_period="last month",
+        ),
+    )
+    shown = packet["friction"]
+    assert shown["cost_category"] == "waiting"
+    assert (shown["observed_numerator"], shown["observed_denominator"], shown["observed_period"]) == (
+        6,
+        28,
+        "last month",
+    )
+    assert not any("cost category" in gap or "denominator" in gap for gap in packet["gaps"])
+    for bad in (
+        {"cost_category": "because"},
+        {"observed_numerator": 6},  # a numerator alone is not a denominator
+        {"observed_numerator": 30, "observed_denominator": 28, "observed_period": "last month"},
+        {"observed_numerator": 1, "observed_denominator": 0, "observed_period": "last month"},
+    ):
+        response = client.post(
+            f"/api/blueprints/{blueprint_id}/friction-records", json=record_payload(**bad)
+        )
+        assert response.status_code == 422, bad
+
+
+def test_repeated_mentions_of_one_buyer_are_one_incident_not_independent_demand(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    blueprint_id = create_blueprint(client)
+    for note in ("first call", "second call", "chasing email"):
+        create_record(
+            client,
+            blueprint_id,
+            record_payload(
+                cost_category="unserved_demand",
+                incident_ref="Buyer: Northwind AP",
+                incident_kind="buyer",
+                consequence=f"Northwind asked again ({note}).",
+            ),
+        )
+    # The same buyer spelled differently is still that buyer.
+    create_record(
+        client, blueprint_id, record_payload(cost_category="unserved_demand", incident_ref="buyer:  NORTHWIND ap", incident_kind="buyer")
+    )
+    create_record(client, blueprint_id, record_payload(incident_ref="Buyer: Contoso", incident_kind="buyer"))
+    create_record(client, blueprint_id, record_payload())  # an unlinked mention stands alone
+    demand = client.get(f"/api/blueprints/{blueprint_id}/friction-records").json()["demand"]
+    assert demand["mentions"] == 6
+    # Northwind (4 mentions) + Contoso + the unlinked one.
+    assert demand["independent_incidents"] == 3
+    assert demand["unlinked_mentions"] == 1
+    northwind = [row for row in demand["linked_incidents"] if "northwind" in row["ref"].lower()]
+    assert [row["mentions"] for row in northwind] == [4]
+    # An incident_kind with nothing to link to is refused.
+    bad = client.post(
+        f"/api/blueprints/{blueprint_id}/friction-records", json=record_payload(incident_kind="buyer")
+    )
+    assert bad.status_code == 422
+
+
+def test_probabilities_are_optional_and_the_purchase_still_shows_what_each_answer_changes(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    blueprint_id = create_blueprint(client)
+    deferred = {
+        "question": "What is the exception mix?",
+        "answerer": "The intake clerk",
+        "evidence_cost_minutes": 15,
+        "candidate_outcomes": [
+            {"outcome": "mostly missing fields", "changes_next_action": "Fix the intake template"},
+            {"outcome": "mostly late files", "changes_next_action": "Route late files to the dispatcher"},
+        ],
+        "next_action": "Sample the last 28 requests.",
+    }
+    stated = purchase("Would a checklist help?", "Dispatch lead", 5, [("yes", 5_000, 4_000), ("no", 5_000, 0)])
+    packet = create_record(client, blueprint_id, record_payload(purchases=[deferred, stated]))
+    by_question = {row["question"]: row for row in packet["information_purchases"]}
+    shown = by_question["What is the exception mix?"]
+    assert shown["probability_status"] == "deferred" and shown["expected_value_cents"] is None
+    assert shown["answerer"] == "The intake clerk" and shown["evidence_cost_minutes"] == 15
+    assert [o["changes_next_action"] for o in shown["candidate_outcomes"]] == [
+        "Fix the intake template",
+        "Route late files to the dispatcher",
+    ]
+    assert all(o["probability_bps"] is None for o in shown["candidate_outcomes"])
+    # Nothing is guessed: a deferred purchase ranks after one that states its own prior.
+    assert packet["information_purchases"][-1]["question"] == "What is the exception mix?"
+    # It survives a read back.
+    again = client.get(f"/api/blueprints/{blueprint_id}/friction-records/{packet['id']}").json()
+    assert again["information_purchases"] == packet["information_purchases"]
+
+
+def test_a_partial_prior_is_refused_rather_than_completed(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    blueprint_id = create_blueprint(client)
+    half = {
+        "answerer": "The clerk",
+        "evidence_cost_minutes": 5,
+        "candidate_outcomes": [
+            {"outcome": "a", "probability_bps": 10_000, "decision_swing_cents": 100},
+            {"outcome": "b"},
+        ],
+        "next_action": "Ask.",
+    }
+    response = client.post(
+        f"/api/blueprints/{blueprint_id}/friction-records", json=record_payload(purchases=[half])
+    )
+    assert response.status_code == 422 and "every candidate outcome or for none" in response.json()["message"]
+
+
+def test_generated_alternatives_assume_no_resource_and_every_trigger_names_the_record(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    blueprint_id = create_blueprint(client)
+    packet = create_record(client, blueprint_id, record_payload())
+    for item in packet["alternatives"]:
+        assert item["resource_status"] == "assumption", item["kind"]
+        assert item["resource"].startswith("Assumption, not verified"), item["kind"]
+        assert item["unknowns"], item["kind"]
+        # The record's own case or task is in every trigger, so a template cannot be pasted on.
+        assert "AP-1042" in item["trigger"] or "sign the packet" in item["trigger"], item["kind"]
+    assisted = next(item for item in packet["alternatives"] if item["kind"] == "ai_assisted")
+    assert "already reserved" not in assisted["resource"]
+    assert "provider budget exists" in assisted["resource"]
+    assert any("provider budget" in unknown for unknown in assisted["unknowns"])
+    upstream = next(item for item in packet["alternatives"] if item["kind"] == "upstream_artifact")
+    assert "no new headcount" not in upstream["resource"]
+
+
+def test_migration_037_keeps_a_legacy_friction_row_readable_with_its_gaps(tmp_path: Path) -> None:
+    import sqlite3
+
+    from axiom import db as dbmod
+    from axiom import store
+    from axiom.db import Database
+
+    path = tmp_path / "legacy.db"
+    connection = sqlite3.connect(path)
+    connection.executescript((Path(__file__).parent / "fixtures" / "schema_v1.sql").read_text(encoding="utf-8"))
+    connection.close()
+    connection = dbmod.connect(path)
+    for step in range(2, 37):
+        dbmod.apply_migration(connection, step, dbmod.migration_script(step).read_text(encoding="utf-8"))
+    connection.execute("INSERT INTO blueprints(id,title,mode) VALUES('bp','t','business')")
+    connection.execute(
+        """INSERT INTO friction_records(id,blueprint_id,actor,case_ref,task,consequence,paid_by,
+             source_version,observed_on,observation_type,rival,permitted_by,purchases_json)
+           VALUES('f1','bp','a','c','t','x','p','v','2026-12-10','observed','r','lead',
+             '[{"question":"q","answerer":"a","evidence_cost_minutes":5,"loaded_rate_cents_per_hour":6000,
+               "candidate_outcomes":[{"outcome":"y","probability_bps":10000,"decision_swing_cents":100}],
+               "next_action":"n"}]')"""
+    )
+    connection.commit()
+    connection.close()
+    database = Database(path)
+    database.initialize()
+    packet = store.get_friction_record(database, "bp", "f1")
+    assert packet["friction"]["cost_category"] is None
+    assert len(packet["gaps"]) == 3
+    assert packet["information_purchases"][0]["expected_value_cents"] == 100 - 500

@@ -127,6 +127,8 @@ class ArtifactIn(StrictModel):
     currency: str | None = Field(default=None, max_length=3)
     synthetic: bool = False
     created_by: str | None = Field(default=None, max_length=120)
+    # UX-12: the day the event happened; required for an invoice, a payment and a refund.
+    occurred_on: str | None = Field(default=None, max_length=40)
 
 
 class LedgerEntryIn(StrictModel):

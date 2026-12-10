@@ -112,6 +112,8 @@ def observed_on(row) -> str:
     F-10: a refusal observed on 2 November and entered on 10 December must keep
     2 November. The tracking log reads this date, not created_at.
     """
+    if "occurred_on" in row.keys() and row["occurred_on"]:
+        return str(row["occurred_on"])
     found = _OBSERVED_ON.search(row["evidence_label"] or "")
     if found:
         return found.group(1)
@@ -159,6 +161,7 @@ def _record(connection, row) -> dict:
         "amount_minor": row["amount_minor"],
         "currency": row["currency"],
         "synthetic": bool(row["synthetic"]),
+        "occurred_on": row["occurred_on"],
         "created_by": row["created_by"],
         "created_at": row["created_at"],
     }
@@ -234,6 +237,13 @@ def record_artifact(db, blueprint_id: str, payload: dict) -> dict:
         # created_at remains the moment the record was entered.
         observed_at = _instant(observed_at, "observed_on")[:10]
         label = _dated_label(label, observed_at)
+    occurred_on = payload.get("occurred_on")
+    if occurred_on is not None:
+        # UX-12: the day the event happened (the invoice date, the day the money arrived or
+        # went back), apart from created_at, the moment this record was entered.
+        occurred_on = _instant(occurred_on, "occurred_on")[:10]
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", occurred_on):
+            raise ApiProblem(422, "invalid_time", "occurred_on must be a calendar date (YYYY-MM-DD).")
     excerpt = _text(payload.get("permitted_excerpt"), "permitted_excerpt", 1000, required=False)
     permitted_by = _text(
         payload.get("excerpt_permitted_by"), "excerpt_permitted_by", 120, required=False
@@ -318,6 +328,13 @@ def record_artifact(db, blueprint_id: str, payload: dict) -> dict:
                     "excerpt_not_in_source",
                     "The permitted excerpt must appear verbatim in the cited source version.",
                 )
+        if kind in MONEY_KINDS and occurred_on is None:
+            raise ApiProblem(
+                422,
+                "occurred_on_required",
+                f"A {kind.replace('_', ' ')} states the date its event happened (occurred_on); "
+                "the cash report buckets by that date, not by the day it was entered.",
+            )
         if kind in MONEY_KINDS and amount is None:
             raise ApiProblem(
                 422,
@@ -363,8 +380,8 @@ def record_artifact(db, blueprint_id: str, payload: dict) -> dict:
                 """INSERT INTO commercial_artifacts(
                      id,blueprint_id,engagement_id,seq,track,kind,scope,trial_id,evidence_source_id,
                      evidence_label,permitted_excerpt,excerpt_permitted_by,amount_minor,currency,
-                     synthetic,created_by,created_at)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     synthetic,created_by,created_at,occurred_on)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     artifact_id,
                     blueprint_id,
@@ -383,6 +400,7 @@ def record_artifact(db, blueprint_id: str, payload: dict) -> dict:
                     1 if payload.get("synthetic") else 0,
                     _text(payload.get("created_by"), "created_by", 120, required=False),
                     _now(),
+                    occurred_on,
                 ),
             )
         except sqlite3.IntegrityError as error:

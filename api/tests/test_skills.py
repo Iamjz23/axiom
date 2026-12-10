@@ -546,3 +546,85 @@ def test_a_provider_stress_that_passes_a_failing_spike_is_replaced(tmp_path: Pat
     body = _post(client, context, "stress", "req-stress-live", STRESS_ARGS).json()
     assert body["measures"]["fallback"] is True
     assert _results(body) == {"spike_30": "fail", "spike_5": "pass", "skeptic": "open_question"}
+
+
+def _frozen_run(client: TestClient, context: dict) -> dict:
+    """A decision run frozen at revision 0 of the audited branch and of a fork of it."""
+    from axiom import store
+
+    database = client.app.state.database
+    child = store.fork_branch(database, context["branch_id"], child_id="br_audit_fork", name="Fork", base_rev=0)
+    return store.create_decision_run(
+        database,
+        context["blueprint_id"],
+        baseline_branch_id=context["branch_id"],
+        baseline_rev=0,
+        candidate_branch_id=child["id"],
+        candidate_rev=0,
+        metric="weekly_contribution_delta",
+        engine_version="serial-week/1",
+        output={"verdict": "ready"},
+        legacy_unchecked=True,
+    )
+
+
+def _audit_with(client: TestClient, context: dict, rev: int, decisions: list[dict], request_id: str) -> dict:
+    request = request_body(context, "audit")
+    request.update(base_rev=rev, request_id=request_id)
+    request["args"] = {"scope": "gates", "decisions": decisions}
+    response = client.post("/api/audit", json=request)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def test_audit_staleness_is_resolved_by_the_server_and_a_caller_can_only_narrow_it(tmp_path: Path) -> None:
+    """A frozen run recorded at revision 0 is stale once the branch is at 1, whatever
+    `decided_rev` the caller sends; a lower claim narrows; a claim above the branch is clamped."""
+    client = client_with_skills(tmp_path)
+    context = branch_with_source(client)
+    run = _frozen_run(client, context)
+    graph = client.get(f"/api/branches/{context['branch_id']}").json()["graph"]
+    saved = client.put(f"/api/branches/{context['branch_id']}", json={"base_rev": 0, "graph": graph})
+    assert saved.status_code == 200, saved.text
+    rev = saved.json()["rev"]
+    assert rev == 1
+
+    body = _audit_with(
+        client, context, rev,
+        [
+            {"id": run["id"], "decided_rev": rev},  # the caller says this decision is current
+            {"id": "free_text_fresh", "decided_rev": 99},  # no frozen record; above the branch
+            {"id": "free_text_old", "decided_rev": 0},  # the caller narrows its own claim
+        ],
+        "req-audit-resolve",
+    )
+    stale = {item["decision_id"]: item for item in body["payload"]["stale_decisions"]}
+    assert set(stale) == {run["id"], "free_text_old"}
+    assert (stale[run["id"]]["decided_rev"], stale[run["id"]]["current_rev"]) == (0, 1)
+    assert any(item["target_id"] == run["id"] and item["kind"] == "decision" for item in body["payload"]["corrections"])
+
+    # A caller claiming an older revision than the run recorded narrows it further, never widens.
+    older = _audit_with(client, context, rev, [{"id": run["id"], "decided_rev": 0}], "req-audit-resolve-2")
+    assert [item["decision_id"] for item in older["payload"]["stale_decisions"]] == [run["id"]]
+
+
+def test_a_provider_audit_that_calls_a_stale_run_fresh_is_replaced(tmp_path: Path) -> None:
+    lenient = {
+        "scope": "gates",
+        "findings": [],
+        "hold_count": 0,
+        "release_count": 0,
+        "unsupported_statements": [],
+        "missing_checks": [],
+        "stale_decisions": [],  # claims the frozen run is current
+        "corrections": [],
+        "reason": {"node_id": "review", "evidence_id": "ex_1", "text": "All current."},
+    }
+    client = client_with_skills(tmp_path, provider=_ProviderOutput(lenient))
+    context = branch_with_source(client)
+    run = _frozen_run(client, context)
+    graph = client.get(f"/api/branches/{context['branch_id']}").json()["graph"]
+    rev = client.put(f"/api/branches/{context['branch_id']}", json={"base_rev": 0, "graph": graph}).json()["rev"]
+    body = _audit_with(client, context, rev, [{"id": run["id"], "decided_rev": rev}], "req-audit-lenient")
+    assert body["measures"]["fallback"] is True
+    assert [item["decision_id"] for item in body["payload"]["stale_decisions"]] == [run["id"]]

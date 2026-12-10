@@ -43,7 +43,8 @@ def buyer_chain(client: TestClient, blueprint_id: str, through: str = "scoped_of
     kinds = ["customer_problem", "sample_shared", "scoped_offer", "signed_order", "invoice", "cash_receipt"]
     engagement_id = None
     for kind in kinds[: kinds.index(through) + 1]:
-        body = {**BUYER, "kind": kind, "engagement_id": engagement_id, "trial_id": trial_id, **extra}
+        dated = {"occurred_on": "2026-11-02"} if kind in ("invoice", "cash_receipt", "refund") else {}
+        body = {**BUYER, "kind": kind, "engagement_id": engagement_id, "trial_id": trial_id, **dated, **extra}
         made = client.post(f"/api/blueprints/{blueprint_id}/artifacts", json=body)
         assert made.status_code == 201, made.text
         engagement_id = made.json()["id"]

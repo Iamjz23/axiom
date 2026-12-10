@@ -809,7 +809,8 @@ def buyer_chain(database, blueprint_id, through, synthetic=False):
             database, blueprint_id,
             {
                 "track": "buyer", "kind": kind, "scope": "Pilot for the AP exception queue",
-                "evidence_label": "Call notes", "engagement_id": engagement_id, "synthetic": synthetic, **extra,
+                "evidence_label": "Call notes", "engagement_id": engagement_id, "synthetic": synthetic,
+                **({"occurred_on": "2026-12-01"} if kind in ("invoice", "cash_receipt", "refund") else {}), **extra,
             },
         )
         engagement_id = row["id"]
@@ -1035,7 +1036,8 @@ def test_pilots_cash_and_trials_keep_declines_and_silence_in_the_denominator(tmp
                 database, blueprint_id,
                 {
                     "track": "buyer", "kind": kind, "scope": "Pilot", "evidence_label": "Notes",
-                    "engagement_id": engagement_id, "synthetic": synthetic, **extra,
+                    "engagement_id": engagement_id, "synthetic": synthetic,
+                **({"occurred_on": "2026-12-01"} if kind in ("invoice", "cash_receipt", "refund") else {}), **extra,
                 },
             )
             engagement_id = engagement_id or row["id"]
@@ -1215,7 +1217,8 @@ def test_a_rehearsal_receipt_inside_a_real_chain_is_listed_apart_not_cash(tmp_pa
             blueprint_id,
             {
                 "track": "buyer", "kind": kind, "scope": "Real pilot", "evidence_label": "Notes",
-                "engagement_id": engagement_id, "synthetic": kind == "refund", **extra,
+                "engagement_id": engagement_id, "synthetic": kind == "refund",
+                **({"occurred_on": "2026-12-01"} if kind in ("invoice", "cash_receipt", "refund") else {}), **extra,
             },
         )
         engagement_id = row["id"]

@@ -2,6 +2,8 @@ import { useEffect, useState, type ChangeEvent } from "react";
 import {
   api,
   type FrictionCandidateOutcome,
+  type FrictionCostCategory,
+  type FrictionDemand,
   type FrictionPacket,
   type FrictionRecordInput,
 } from "../api/client";
@@ -18,6 +20,12 @@ type FormState = {
   observationType: "observed" | "reported" | "assumed" | "measured";
   rival: string;
   permittedBy: string;
+  costCategory: "" | FrictionCostCategory;
+  numerator: string;
+  denominator: string;
+  period: string;
+  incidentRef: string;
+  incidentKind: "buyer" | "incident";
   question: string;
   answerer: string;
   cost: string;
@@ -26,8 +34,18 @@ type FormState = {
   nextAction: string;
 };
 
+// Probabilities are deferred by default: an estimate waits until evidence supports it, and
+// each answer says how it changes the next action.
 const DEFAULT_OUTCOMES =
-  "documented answer | 6000 | 1400\nnot documented | 4000 | 0";
+  "documented answer | | | route the case to the documented owner\nnot documented | | | ask intake for the missing field";
+
+const COST_CATEGORIES: ReadonlyArray<[FrictionCostCategory, string]> = [
+  ["avoidable_rework", "Avoidable rework"],
+  ["waiting", "Waiting"],
+  ["unserved_demand", "Unserved demand"],
+  ["compliance_hold", "Compliance hold"],
+  ["discretionary_preference", "Discretionary buyer preference"],
+];
 const DEFAULT_RATE = "6000";
 
 function today(): string {
@@ -46,6 +64,12 @@ function initialForm(): FormState {
     observationType: "observed",
     rival: "",
     permittedBy: "",
+    costCategory: "",
+    numerator: "",
+    denominator: "",
+    period: "",
+    incidentRef: "",
+    incidentKind: "buyer",
     question: "",
     answerer: "",
     cost: "20",
@@ -57,8 +81,10 @@ function initialForm(): FormState {
 
 /**
  * Parse the one purchase's candidate answers. Each line is
- * `outcome | probability_bps | decision_swing_cents`; the priors must sum to
- * 10000 bps because they are the operator's stated distribution, not a wish.
+ * `outcome | probability_bps | decision_swing_cents | how it changes the next action`;
+ * everything after the outcome is optional. A probability is an estimate, so it may be
+ * left blank and deferred; when one is stated it is stated for every outcome and the
+ * priors sum to 10000 bps.
  */
 function parseOutcomes(text: string): [FrictionCandidateOutcome[] | null, string | null] {
   const outcomes: FrictionCandidateOutcome[] = [];
@@ -68,32 +94,48 @@ function parseOutcomes(text: string): [FrictionCandidateOutcome[] | null, string
     const parts = (trimmed.includes("|") ? trimmed.split("|") : trimmed.split(/\t|,/)).map(
       (part) => part.trim(),
     );
-    if (parts.length !== 3) {
+    if (parts.length > 4) {
       return [
         null,
-        `Line "${trimmed}" needs an outcome, a probability in bps and a swing in cents, separated by |.`,
+        `Line "${trimmed}" has too many parts: outcome | probability bps | swing cents | what the answer changes.`,
       ];
     }
-    const [outcome, probabilityText, swingText] = parts;
-    const probability = Number(probabilityText);
-    const swing = Number(swingText);
+    const [outcome, probabilityText = "", swingText = "", changes = ""] = parts;
     if (!outcome) return [null, `Line "${trimmed}" has no outcome name.`];
-    if (!Number.isInteger(probability) || probability < 0 || probability > 10_000) {
-      return [null, `"${probabilityText}" is not a probability in bps (0..10000).`];
+    const entry: FrictionCandidateOutcome = { outcome };
+    if (probabilityText) {
+      const probability = Number(probabilityText);
+      if (!Number.isInteger(probability) || probability < 0 || probability > 10_000) {
+        return [null, `"${probabilityText}" is not a probability in bps (0..10000).`];
+      }
+      entry.probability_bps = probability;
     }
-    if (!Number.isInteger(swing)) {
-      return [null, `"${swingText}" is not a whole number of cents.`];
+    if (swingText) {
+      const swing = Number(swingText);
+      if (!Number.isInteger(swing)) {
+        return [null, `"${swingText}" is not a whole number of cents.`];
+      }
+      entry.decision_swing_cents = swing;
     }
-    outcomes.push({
-      outcome,
-      probability_bps: probability,
-      decision_swing_cents: swing,
-    });
+    if (changes) entry.changes_next_action = changes;
+    outcomes.push(entry);
   }
   if (outcomes.length === 0) return [null, "Add at least one candidate outcome."];
-  const total = outcomes.reduce((sum, outcome) => sum + outcome.probability_bps, 0);
-  if (total !== 10_000) {
-    return [null, `Candidate probabilities sum to ${total} bps; they must sum to 10000.`];
+  const stated = outcomes.filter((outcome) => outcome.probability_bps != null).length;
+  if (stated !== 0 && stated !== outcomes.length) {
+    return [
+      null,
+      "State a probability for every outcome or for none; a partial prior is not a distribution.",
+    ];
+  }
+  if (stated > 0) {
+    const total = outcomes.reduce((sum, outcome) => sum + (outcome.probability_bps ?? 0), 0);
+    if (total !== 10_000) {
+      return [null, `Candidate probabilities sum to ${total} bps; they must sum to 10000.`];
+    }
+    if (outcomes.some((outcome) => outcome.decision_swing_cents == null)) {
+      return [null, "A stated probability needs the decision swing it weights, in cents."];
+    }
   }
   return [outcomes, null];
 }
@@ -115,6 +157,7 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
   const [form, setForm] = useState<FormState>(initialForm);
   const [packet, setPacket] = useState<FrictionPacket | null>(null);
   const [history, setHistory] = useState<FrictionPacket[]>([]);
+  const [demand, setDemand] = useState<FrictionDemand | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -126,6 +169,7 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
       .then((answer) => {
         if (cancelled) return;
         setHistory(answer.items);
+        setDemand(answer.demand ?? null);
         if (answer.items[0]) setPacket(answer.items[0]);
       })
       .catch((problem: unknown) => {
@@ -198,6 +242,24 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
       setError("The loaded rate is a non-negative whole number of cents per hour.");
       return;
     }
+    // Step 1 facts are optional, but a half-stated denominator is not a denominator.
+    const denominatorParts = [form.numerator, form.denominator, form.period].filter((part) => part.trim());
+    if (denominatorParts.length !== 0 && denominatorParts.length !== 3) {
+      setError("State the observed numerator, denominator and period together, or none of them.");
+      return;
+    }
+    const numerator = Number(form.numerator);
+    const denominator = Number(form.denominator);
+    if (denominatorParts.length === 3) {
+      if (!Number.isInteger(numerator) || !Number.isInteger(denominator) || numerator < 0 || denominator < 1) {
+        setError("The observed numerator and denominator are whole numbers (denominator at least 1).");
+        return;
+      }
+      if (numerator > denominator) {
+        setError("The observed numerator cannot exceed the denominator.");
+        return;
+      }
+    }
     const input: FrictionRecordInput = {
       actor: form.actor.trim(),
       case_ref: form.caseRef.trim(),
@@ -209,6 +271,17 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
       observation_type: form.observationType,
       rival: form.rival.trim(),
       permitted_by: form.permittedBy.trim(),
+      ...(form.costCategory ? { cost_category: form.costCategory } : {}),
+      ...(denominatorParts.length === 3
+        ? {
+            observed_numerator: numerator,
+            observed_denominator: denominator,
+            observed_period: form.period.trim(),
+          }
+        : {}),
+      ...(form.incidentRef.trim()
+        ? { incident_ref: form.incidentRef.trim(), incident_kind: form.incidentKind }
+        : {}),
       purchases: [
         {
           ...(form.question.trim() ? { question: form.question.trim() } : {}),
@@ -225,6 +298,10 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
       const saved = await api.createFrictionRecord(blueprintId, input);
       setPacket(saved);
       setHistory((current) => [saved, ...current.filter((item) => item.id !== saved.id)]);
+      void api
+        .listFrictionRecords(blueprintId)
+        .then((answer) => setDemand(answer.demand ?? null))
+        .catch(() => undefined);
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "The friction record was not saved.");
     } finally {
@@ -313,6 +390,47 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
               <input id="friction-permitted" type="text" {...bind("permittedBy")} />
             </label>
           </div>
+          <h3>Where the cost lands</h3>
+          <div className="friction-grid">
+            <label className="mini-field" htmlFor="friction-category">
+              <span>Cost category</span>
+              <select id="friction-category" {...bind("costCategory")}>
+                <option value="">not stated</option>
+                {COST_CATEGORIES.map(([value, label]) => (
+                  <option key={value} value={value}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label className="mini-field" htmlFor="friction-numerator">
+              <span>Observed: affected</span>
+              <input id="friction-numerator" type="number" min={0} step={1} {...bind("numerator")} />
+            </label>
+            <label className="mini-field" htmlFor="friction-denominator">
+              <span>Observed: out of eligible</span>
+              <input id="friction-denominator" type="number" min={1} step={1} {...bind("denominator")} />
+            </label>
+            <label className="mini-field" htmlFor="friction-period">
+              <span>Observed: period</span>
+              <input id="friction-period" type="text" placeholder="last month" {...bind("period")} />
+            </label>
+            <label className="mini-field" htmlFor="friction-incident">
+              <span>Same buyer or incident as an earlier record (link)</span>
+              <input id="friction-incident" type="text" {...bind("incidentRef")} />
+            </label>
+            <label className="mini-field" htmlFor="friction-incident-kind">
+              <span>The link is a</span>
+              <select id="friction-incident-kind" {...bind("incidentKind")}>
+                <option value="buyer">buyer</option>
+                <option value="incident">incident</option>
+              </select>
+            </label>
+          </div>
+          <p className="hint">
+            Several mentions of one buyer or incident, linked here, count once as demand. A
+            record with no link counts as its own.
+          </p>
           <label className="mini-field" htmlFor="friction-consequence">
             <span>Consequence</span>
             <textarea id="friction-consequence" rows={2} {...bind("consequence")} />
@@ -342,13 +460,18 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
             </label>
           </div>
           <label className="mini-field" htmlFor="friction-outcomes">
-            <span>Candidate outcomes (outcome | probability bps | decision swing cents)</span>
+            <span>
+              Candidate outcomes (outcome | probability bps, optional | swing cents, optional | how
+              the answer changes the next action)
+            </span>
             <textarea id="friction-outcomes" rows={4} {...bind("outcomes")} />
           </label>
           <p className="hint">
-            The probabilities are the operator&apos;s stated prior, not a measurement. They must
-            sum to 10000 bps; the expected value is the probability-weighted absolute swing
-            minus the evidence cost at the loaded rate.
+            Probabilities are optional and deferred until evidence supports them. If you state
+            them they are your prior, not a measurement: every outcome gets one, they sum to
+            10000 bps, and the expected value is the probability-weighted absolute swing minus
+            the evidence cost. Without them the purchase is ranked by cheaper evidence and no
+            expected value is computed.
           </p>
           <label className="mini-field" htmlFor="friction-next">
             <span>Next action</span>
@@ -370,6 +493,22 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
               Observation {packet.friction.observation_type} on {packet.friction.event_time} ·
               source {packet.friction.source_version} · rival: {packet.friction.possible_rival}
             </p>
+            <p id="friction-cost-line" className="small muted">
+              Cost lands as: {packet.friction.cost_category?.replace(/_/g, " ") ?? "not stated"}
+              {packet.friction.observed_denominator != null
+                ? ` · observed ${packet.friction.observed_numerator} of ${packet.friction.observed_denominator} (${packet.friction.observed_period})`
+                : " · no observed denominator"}
+              {packet.friction.incident_ref
+                ? ` · linked to ${packet.friction.incident_kind} ${packet.friction.incident_ref}`
+                : ""}
+            </p>
+            {packet.gaps && packet.gaps.length > 0 && (
+              <ul id="friction-gaps" className="small muted">
+                {packet.gaps.map((gap) => (
+                  <li key={gap}>{gap}</li>
+                ))}
+              </ul>
+            )}
 
             <h3>Ranked information purchases</h3>
             <ol id="friction-ranking">
@@ -378,7 +517,7 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
                   key={purchase.rank}
                   id={`friction-rank-${purchase.rank}`}
                   data-rank={purchase.rank}
-                  data-expected-value-cents={purchase.expected_value_cents}
+                  data-expected-value-cents={purchase.expected_value_cents ?? "deferred"}
                 >
                   <p>
                     <strong>
@@ -388,14 +527,24 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
                   <p className="small muted">
                     Answerer: {purchase.answerer} · evidence {purchase.evidence_cost_minutes}{" "}
                     min at {purchase.loaded_rate_cents_per_hour} cents/hour ={" "}
-                    {purchase.evidence_cost_cents} cents · expected value{" "}
-                    {purchase.expected_value_cents} cents
+                    {purchase.evidence_cost_cents} cents ·{" "}
+                    {purchase.expected_value_cents == null
+                      ? "probabilities deferred, no expected value computed"
+                      : `expected value ${purchase.expected_value_cents} cents`}
                   </p>
                   <ul className="small">
                     {purchase.candidate_outcomes.map((outcome) => (
                       <li key={outcome.outcome}>
-                        {outcome.outcome}: {outcome.probability_bps} bps · swing{" "}
-                        {outcome.decision_swing_cents} cents
+                        {outcome.outcome}:{" "}
+                        {outcome.probability_bps == null
+                          ? "probability deferred"
+                          : `${outcome.probability_bps} bps`}
+                        {outcome.decision_swing_cents != null
+                          ? ` · swing ${outcome.decision_swing_cents} cents`
+                          : ""}
+                        {outcome.changes_next_action
+                          ? ` · if so: ${outcome.changes_next_action}`
+                          : ""}
                       </li>
                     ))}
                   </ul>
@@ -431,9 +580,15 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
                       <dd>{alternative.handoff}</dd>
                     </div>
                     <div>
-                      <dt>Resource</dt>
+                      <dt>Resource (an assumption, not a fact)</dt>
                       <dd>{alternative.resource}</dd>
                     </div>
+                    {alternative.unknowns && alternative.unknowns.length > 0 && (
+                      <div>
+                        <dt>Unknown</dt>
+                        <dd>{alternative.unknowns.join(" ")}</dd>
+                      </div>
+                    )}
                   </dl>
                 </article>
               ))}
@@ -445,6 +600,13 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
                 <li key={step}>{step}</li>
               ))}
             </ol>
+
+            {demand && demand.mentions > 0 && (
+              <p id="friction-demand" className="small" data-independent={demand.independent_incidents}>
+                {demand.mentions} mention(s) are {demand.independent_incidents} independent incident(s):
+                repeats of one linked buyer or incident count once.
+              </p>
+            )}
 
             {history.length > 1 && (
               <section id="friction-history">

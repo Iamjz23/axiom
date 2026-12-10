@@ -45,8 +45,12 @@ class CandidateOutcomeIn(StrictModel):
     """One possible answer, its stated prior and what it would swing."""
 
     outcome: str = Field(min_length=1, max_length=1000)
-    probability_bps: int = Field(ge=0, le=10_000)
-    decision_swing_cents: int
+    # Optional: an estimate is deferred until evidence supports it. State a probability for
+    # every outcome or for none; when stated, the swing it weights is required.
+    probability_bps: int | None = Field(default=None, ge=0, le=10_000)
+    decision_swing_cents: int | None = None
+    # How this answer changes the next action.
+    changes_next_action: str | None = Field(default=None, min_length=1, max_length=1000)
 
 
 class InformationPurchaseIn(StrictModel):
@@ -96,6 +100,15 @@ class FrictionRecordIn(StrictModel):
     # Empty reaches the store, which refuses it with the permission_required code;
     # a missing field is still a schema-level 422.
     permitted_by: str = Field(max_length=200)
+    # Step 1 of the handbook's friction method; all optional, and the packet lists what is missing.
+    cost_category: Literal[
+        "avoidable_rework", "waiting", "unserved_demand", "compliance_hold", "discretionary_preference"
+    ] | None = None
+    observed_numerator: int | None = Field(default=None, ge=0, le=1_000_000_000)
+    observed_denominator: int | None = Field(default=None, ge=1, le=1_000_000_000)
+    observed_period: str | None = Field(default=None, min_length=1, max_length=200)
+    incident_ref: str | None = Field(default=None, min_length=1, max_length=200)
+    incident_kind: Literal["buyer", "incident"] | None = None
     purchases: list[InformationPurchaseIn] = Field(
         default_factory=list, max_length=store.FRICTION_MAX_PURCHASES
     )

@@ -240,10 +240,17 @@ export type FieldDenominators = {
     offered_open: number;
     synthetic_excluded: number;
     started_over_offered: Rate;
+    cash_event_date_unknown?: number;
   };
+  /** What the cash periods are counted on, and how many money records state no event date. */
+  cash_period_basis?: string;
+  cash_event_date_unknown?: number;
   cash: Array<{
     currency: string;
+    /** A month (YYYY-MM) of the event, or "unknown" for a record that states no event date. */
     period: string;
+    period_basis?: string;
+    event_date_known?: boolean;
     invoiced_minor: string;
     collected_minor: string;
     refunded_minor: string;

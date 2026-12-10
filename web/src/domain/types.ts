@@ -35,6 +35,8 @@ export type Gate = {
   reviewer?: string;
   condition?: string;
   measured?: string;
+  /** The notebook source this gate rests on (the server checks the notebook owns it). */
+  sourceId?: string;
 };
 
 export type CandidateCases = { low: string | null; base: string | null; high: string | null };

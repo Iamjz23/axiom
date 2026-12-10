@@ -59,6 +59,63 @@ def statement_supported(claim_topic: str, quote: str) -> tuple[bool, list[str]]:
     return claim_topic in topics, topics
 
 
+def resolve_decisions(
+    connection: Any,
+    blueprint_id: str,
+    branch_id: str,
+    current_rev: int,
+    decisions: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """The server's own reading of how old each decision is; a caller's value only narrows it.
+
+    A supplied decision whose id names a frozen decision run of this notebook is judged from
+    the revisions that run recorded against the branches' current revisions: the caller cannot
+    declare a stale run fresh. Any other decision has no frozen record to read, so the
+    baseline is "current" (nothing is known to be stale) and the caller's `decided_rev` can
+    only lower it, never raise it past the branch. Whatever the caller sent, the effective
+    value is the lower of the two, and a value above the branch's revision is clamped to it.
+    """
+    runs = {
+        row["id"]: row
+        for row in connection.execute(
+            """SELECT id, baseline_branch_id, baseline_rev, candidate_branch_id, candidate_rev,
+                      input_fingerprint
+                 FROM decision_runs WHERE blueprint_id=?""",
+            (blueprint_id,),
+        )
+    }
+    revs = {
+        row["id"]: int(row["rev"])
+        for row in connection.execute("SELECT id, rev FROM branches WHERE blueprint_id=?", (blueprint_id,))
+    }
+    revs[branch_id] = current_rev
+    resolved: list[dict[str, Any]] = []
+    for decision in decisions:
+        claimed = int(decision["decided_rev"])
+        run = runs.get(decision["id"])
+        if run is None:
+            server_decided, server_current, source = current_rev, current_rev, "caller"
+        else:
+            sides = [
+                (run["baseline_branch_id"], int(run["baseline_rev"])),
+                (run["candidate_branch_id"], int(run["candidate_rev"])),
+            ]
+            relevant = [side for side in sides if side[0] == branch_id] or sides
+            # The side that lags its branch the most is the one the run is stale on.
+            lagging = max(relevant, key=lambda side: revs.get(side[0], side[1]) - side[1])
+            server_decided, server_current, source = lagging[1], revs.get(lagging[0], lagging[1]), "decision_run"
+        effective = min(claimed, server_decided, server_current)
+        resolved.append(
+            {
+                **decision,
+                "decided_rev": effective,
+                "current_rev": server_current,
+                "source": source,
+            }
+        )
+    return resolved
+
+
 def audit_review(args: dict[str, Any], spans: list[dict[str, Any]], current_rev: int) -> dict[str, Any]:
     """Unsupported statements, stale decisions and the corrections that point at them."""
     by_excerpt = {span.get("excerpt_id"): span for span in spans}
@@ -97,12 +154,15 @@ def audit_review(args: dict[str, Any], spans: list[dict[str, Any]], current_rev:
         )
     stale: list[dict[str, Any]] = []
     for decision in args.get("decisions") or []:
-        if decision["decided_rev"] < current_rev:
+        # `resolve_decisions` has already replaced a caller's claim with the server's reading;
+        # a decision it carries `current_rev` for is judged against that branch's revision.
+        against = int(decision.get("current_rev", current_rev))
+        if decision["decided_rev"] < against:
             stale.append(
                 {
                     "decision_id": decision["id"],
                     "decided_rev": decision["decided_rev"],
-                    "current_rev": current_rev,
+                    "current_rev": against,
                 }
             )
             corrections.append(
@@ -111,7 +171,7 @@ def audit_review(args: dict[str, Any], spans: list[dict[str, Any]], current_rev:
                     "kind": "decision",
                     "correction": (
                         f"Re-review the decision: the branch moved from revision "
-                        f"{decision['decided_rev']} to {current_rev} after it was made."
+                        f"{decision['decided_rev']} to {against} after it was made."
                     ),
                 }
             )

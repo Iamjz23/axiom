@@ -225,6 +225,8 @@ def create_blueprint(
                 "INSERT INTO blueprints(id,title,mode) VALUES(?,?,?)",
                 (blueprint_id, title, mode),
             )
+            # A new notebook has no source yet, so a gate cannot already rest on one.
+            check_gate_sources(connection, blueprint_id, graph)
             connection.execute(
                 "INSERT INTO branches(id,blueprint_id,name,rev,graph_json) VALUES(?,?,?,0,?)",
                 (branch_id, blueprint_id, "Baseline", graph_json),
@@ -482,14 +484,39 @@ def mark_intent_seen(db: Database, blueprint_id: str, payload: dict) -> dict:
     return {"intent": _intent(stored), "rev": stored["rev"]}
 
 
+def check_gate_sources(connection, blueprint_id: str, graph: GraphIn) -> None:
+    """A gate's `sourceId` must name a source of the notebook that owns the board."""
+    wanted = {
+        gate.sourceId: node.id
+        for node in graph.nodes
+        for gate in node.data.gates
+        if gate.sourceId
+    }
+    if not wanted:
+        return
+    owned = {
+        row["id"]
+        for row in connection.execute("SELECT id FROM sources WHERE blueprint_id=?", (blueprint_id,))
+    }
+    missing = sorted(source for source in wanted if source not in owned)
+    if missing:
+        raise ApiProblem(
+            422,
+            "invalid_gate_source",
+            f"Gate source {missing[0]} on card {wanted[missing[0]]} is not a source of this notebook.",
+            {"source_id": missing[0], "node_id": wanted[missing[0]]},
+        )
+
+
 def save_branch(db: Database, branch_id: str, base_rev: int, graph: GraphIn) -> dict:
     graph_json = dump_graph(graph)
     with db.write() as connection:
         current = connection.execute(
-            "SELECT rev,parent_id,graph_json FROM branches WHERE id=?", (branch_id,)
+            "SELECT rev,parent_id,graph_json,blueprint_id FROM branches WHERE id=?", (branch_id,)
         ).fetchone()
         if current is None:
             raise ApiProblem(404, "not_found", "That branch does not exist.")
+        check_gate_sources(connection, current["blueprint_id"], graph)
         if int(current["rev"]) != base_rev:
             raise ApiProblem(
                 409,
@@ -4736,6 +4763,12 @@ def _friction_record_from(payload: dict) -> friction.FrictionRecord:
             event_time=payload.get("observed_on") or payload.get("event_time", ""),
             observation_type=payload.get("observation_type", ""),
             possible_rival=payload.get("rival") or payload.get("possible_rival", ""),
+            cost_category=payload.get("cost_category"),
+            observed_numerator=payload.get("observed_numerator"),
+            observed_denominator=payload.get("observed_denominator"),
+            observed_period=payload.get("observed_period"),
+            incident_ref=payload.get("incident_ref"),
+            incident_kind=payload.get("incident_kind"),
         )
     except friction.FrictionError as problem:
         raise _friction_refusal(problem) from problem
@@ -4801,8 +4834,9 @@ def _friction_purchases_from(
                 outcomes.append(
                     friction.CandidateOutcome(
                         outcome=candidate.get("outcome", ""),
-                        probability_bps=candidate.get("probability_bps", -1),
-                        decision_swing_cents=candidate.get("decision_swing_cents", 0),
+                        probability_bps=candidate.get("probability_bps"),
+                        decision_swing_cents=candidate.get("decision_swing_cents"),
+                        changes_next_action=candidate.get("changes_next_action"),
                     )
                 )
             except friction.FrictionError as problem:
@@ -4830,8 +4864,9 @@ def _friction_purchases_from(
             data["candidate_outcomes"],
             key=lambda outcome: (
                 outcome["outcome"],
-                outcome["probability_bps"],
-                outcome["decision_swing_cents"],
+                -1 if outcome["probability_bps"] is None else outcome["probability_bps"],
+                -1 if outcome["decision_swing_cents"] is None else outcome["decision_swing_cents"],
+                outcome.get("changes_next_action") or "",
             ),
         )
         key = json.dumps(data, sort_keys=True, separators=(",", ":"))
@@ -4855,6 +4890,12 @@ def _friction_packet_from_row(row) -> dict:
             event_time=row["observed_on"],
             observation_type=row["observation_type"],
             possible_rival=row["rival"],
+            cost_category=row["cost_category"],
+            observed_numerator=row["observed_numerator"],
+            observed_denominator=row["observed_denominator"],
+            observed_period=row["observed_period"],
+            incident_ref=row["incident_ref"],
+            incident_kind=row["incident_kind"],
         )
         stored = json.loads(row["purchases_json"])
         purchases: list[friction.InformationPurchase] = []
@@ -4862,8 +4903,9 @@ def _friction_packet_from_row(row) -> dict:
             outcomes = [
                 friction.CandidateOutcome(
                     outcome=candidate["outcome"],
-                    probability_bps=candidate["probability_bps"],
-                    decision_swing_cents=candidate["decision_swing_cents"],
+                    probability_bps=candidate.get("probability_bps"),
+                    decision_swing_cents=candidate.get("decision_swing_cents"),
+                    changes_next_action=candidate.get("changes_next_action"),
                 )
                 for candidate in item["candidate_outcomes"]
             ]
@@ -4929,8 +4971,9 @@ def create_friction_record(db: Database, blueprint_id: str, payload: dict) -> di
             """INSERT INTO friction_records(
                    id, blueprint_id, actor, case_ref, task, consequence, paid_by,
                    source_version, observed_on, observation_type, rival, permitted_by,
-                   purchases_json)
-               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                   purchases_json, cost_category, observed_numerator, observed_denominator,
+                   observed_period, incident_ref, incident_kind)
+               VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 record_id,
                 blueprint_id,
@@ -4945,6 +4988,12 @@ def create_friction_record(db: Database, blueprint_id: str, payload: dict) -> di
                 record.possible_rival,
                 permitted_by,
                 encoded,
+                record.cost_category,
+                record.observed_numerator,
+                record.observed_denominator,
+                record.observed_period,
+                record.incident_ref.strip() if record.incident_ref else None,
+                (record.incident_kind or "incident") if record.incident_ref else None,
             ),
         )
         row = connection.execute(
@@ -4971,4 +5020,10 @@ def list_friction_records(db: Database, blueprint_id: str) -> dict:
             (blueprint_id,),
         ).fetchall()
     items = [_friction_packet_from_row(row) for row in rows]
-    return {"items": items, "count": len(items)}
+    return {
+        "items": items,
+        "count": len(items),
+        "demand": friction.independent_demand(
+            [{**item["friction"], "id": item["id"]} for item in items]
+        ),
+    }

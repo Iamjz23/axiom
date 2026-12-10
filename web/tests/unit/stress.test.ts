@@ -318,7 +318,7 @@ describe("the stress library", () => {
  * rejected, (600 + 480 + 720) / 60 = 30 occupied minutes. A fee of 5000 cents has
  * a rival at floor(5000 x 80 / 100) = 4000 cents.
  */
-function priced(gates: Array<{ id: string; state: "pass" | "fail" | "unknown" }> = []): FrozenRoutedCase {
+function priced(gates: Array<{ id: string; state: "pass" | "fail" | "unknown"; sourceId?: string }> = []): FrozenRoutedCase {
   const base = frozen({ unitPriceCents: 5000 });
   base.spec = {
     ...base.spec,
@@ -378,8 +378,22 @@ describe("buyer scenarios", () => {
     ]);
   });
 
+  it("treats a buyer pass that cites no source as an assumption, not as evidence", () => {
+    const unsourced = runStressSuite(priced([{ id: BUYER_FEE_GATE, state: "pass" }]), {
+      patchIds: ["budget_refusal"],
+    });
+    expect(unsourced.outcomes[0].status).toBe("blocked_pending_evidence");
+    expect(unsourced.outcomes[0].reason).toContain("cites no source");
+    const route = priced();
+    route.spec = {
+      ...route.spec,
+      gates: [...(route.spec.gates ?? []), { id: BUYER_FEE_GATE, state: "pass", sourceId: "src_1" }],
+    };
+    expect(runStressSuite(route, { patchIds: ["budget_refusal"] }).outcomes[0].status).toBe("passed");
+  });
+
   it("passes only when the buyer's condition is sourced, and says what rides on it", () => {
-    const report = runStressSuite(priced([{ id: BUYER_FEE_GATE, state: "pass" }]), {
+    const report = runStressSuite(priced([{ id: BUYER_FEE_GATE, state: "pass", sourceId: "src_1" }]), {
       patchIds: ["budget_refusal"],
     });
     expect(report.outcomes[0].status).toBe("passed");
@@ -409,7 +423,7 @@ describe("buyer scenarios", () => {
     });
     expect(report.outcomes[0].status).toBe("failed");
     expect(report.outcomes[0].counterexample?.metrics.rejected).toBe(10);
-    const sourced = runStressSuite(priced([{ id: SWITCHING_COST_GATE, state: "pass" }]), {
+    const sourced = runStressSuite(priced([{ id: SWITCHING_COST_GATE, state: "pass", sourceId: "src_1" }]), {
       patchIds: ["incumbent_response"],
     });
     expect(sourced.outcomes[0].status).toBe("passed");
@@ -426,7 +440,7 @@ describe("buyer scenarios", () => {
   });
 
   it("reproduces a counterexample: re-running its inputs through the solver gives its metrics", () => {
-    const route = priced([{ id: BUYER_FEE_GATE, state: "pass" }]);
+    const route = priced([{ id: BUYER_FEE_GATE, state: "pass", sourceId: "src_1" }]);
     // Hypothetical refusal on a sourced pass: inputs flip the gate and require it.
     const outcome = runStressSuite(
       { ...route, spec: { ...route.spec, gates: route.spec.gates!.filter((gate) => gate.id !== BUYER_FEE_GATE) } },

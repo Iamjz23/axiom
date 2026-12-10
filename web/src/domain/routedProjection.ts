@@ -1,6 +1,7 @@
 import { compileRouted } from "../engine/routed.mjs";
 import type { RoutedSpec, RoutedStep } from "../engine/routed.mjs";
 import type { BoardEdge, BoardNode } from "./types";
+import { gateSourceId } from "./gateSource";
 import { resolveVariableCost } from "./variableCost";
 import type { Diagnostic } from "./project";
 
@@ -276,8 +277,13 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
   const GATE_RANK = { pass: 0, unknown: 1, fail: 2 } as const;
   const gateStates = new Map<string, "pass" | "fail" | "unknown">();
   const gateOwners = new Map<string, string[]>();
+  const gateSources = new Map<string, Array<{ state: string; sourceId: string }>>();
   for (const node of nodes) {
     for (const gate of node.data.gates ?? []) {
+      gateSources.set(gate.id, [
+        ...(gateSources.get(gate.id) ?? []),
+        { state: gate.state, sourceId: gateSourceId(gate) },
+      ]);
       const prior = gateStates.get(gate.id);
       if (prior === undefined) {
         gateStates.set(gate.id, gate.state);
@@ -354,7 +360,14 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
         : null,
     order: decision.data.order ?? "standard_first",
     gates: [...gateStates.entries()]
-      .map(([id, state]) => ({ id, state }))
+      .map(([id, state]) => {
+        // A gate carries its source only when every card that records the gate in the state
+        // used says which source it rests on; one unsourced card leaves the gate unsourced.
+        const sources = gateSources.get(id) ?? [];
+        const mine = sources.filter((entry) => entry.state === state);
+        const sourceId = mine.length > 0 && mine.every((entry) => entry.sourceId) ? mine[0].sourceId : "";
+        return sourceId ? { id, state, sourceId } : { id, state };
+      })
       .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)),
     hold,
     requiredGates,

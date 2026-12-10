@@ -599,6 +599,7 @@ def artifact(kind, **extra) -> dict:
         "scope": "Pilot for the AP exception queue",
         "evidence_label": "Call notes",
         "created_by": "Ana",
+        **({"occurred_on": "2026-11-02"} if kind in ("invoice", "cash_receipt", "refund") else {}),
         **extra,
     }
 
@@ -795,8 +796,8 @@ def test_a_payment_is_separate_evidence_in_sql_too_and_a_permitted_excerpt_is_ve
         raw(
             database,
             """INSERT INTO commercial_artifacts(id,blueprint_id,engagement_id,seq,track,kind,scope,
-                 evidence_source_id,amount_minor,currency)
-               VALUES('pay',?,?,6,'buyer','cash_receipt','s',?,'100','USD')""",
+                 evidence_source_id,amount_minor,currency,occurred_on)
+               VALUES('pay',?,?,6,'buyer','cash_receipt','s',?,'100','USD','2026-11-02')""",
             (blueprint_id, invoiced["id"], invoice_source["id"]),
         )
     quote = problem(
@@ -1320,7 +1321,7 @@ def test_the_routes_are_strict_and_return_named_errors(tmp_path):
         f"/api/blueprints/{blueprint_id}/artifacts",
         json={
             "engagement_id": started.json()["id"], "kind": "invoice", "scope": "x",
-            "evidence_label": "y", "amount_minor": 1, "currency": "USD",
+            "evidence_label": "y", "amount_minor": 1, "currency": "USD", "occurred_on": "2026-11-02",
         },
     )
     assert (skipped.status_code, skipped.json()["code"]) == (409, "invalid_transition")

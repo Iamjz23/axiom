@@ -40,6 +40,7 @@ export type ArtifactRecord = {
   amount_minor: string | null;
   currency: string | null;
   synthetic: boolean;
+  occurred_on?: string | null;
   created_by: string | null;
   created_at: string;
 };
@@ -164,6 +165,8 @@ export type RecordArtifactInput = {
   evidence_source_id?: string | null;
   amount_minor?: string | null;
   currency?: string | null;
+  /** The day the event happened (YYYY-MM-DD); required for an invoice, a payment and a refund. */
+  occurred_on?: string | null;
   created_by?: string | null;
 };
 

@@ -42,11 +42,19 @@ export function FieldDenominators({ overview }: { overview: FieldOverview }) {
 
       <section id="field-cash" className="field-record-set">
         <h4>Cash by currency and period</h4>
+        {report.cash_period_basis && (
+          <p className="small" id="field-cash-basis" data-period-basis={report.cash_period_basis}>
+            Periods are counted by the {report.cash_period_basis}, never by the day the record was entered.
+            {report.cash_event_date_unknown
+              ? ` ${report.cash_event_date_unknown} money record(s) state no event date and are listed under "unknown", not assigned a month.`
+              : " Every money record states its event date."}
+          </p>
+        )}
         {report.cash.length ? (
           <ul className="log-list">
             {report.cash.map((row) => (
               <li key={`${row.currency}-${row.period}`} data-cash-currency={row.currency} data-cash-period={row.period}>
-                {row.currency} {row.period}: invoiced {row.invoiced_minor}, collected {row.collected_minor}, refunded{" "}
+                {row.currency} {row.event_date_known === false ? "event date unknown" : row.period}: invoiced {row.invoiced_minor}, collected {row.collected_minor}, refunded{" "}
                 {row.refunded_minor}, net {row.net_collected_minor} (minor units; an invoice is not cash)
               </li>
             ))}

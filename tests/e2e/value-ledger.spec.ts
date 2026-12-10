@@ -64,6 +64,7 @@ test("the Field outcomes panel reads the cash bridge and leaves synthetic out", 
     scope: "Invoice for 2,400 CAD",
     amount_minor: "240000",
     currency: "CAD",
+    occurred_on: "2026-12-01",
     evidence_source_id: orderSource.id,
   });
   await next({
@@ -71,6 +72,7 @@ test("the Field outcomes panel reads the cash bridge and leaves synthetic out", 
     scope: "Settlement received, 2,400 CAD",
     amount_minor: "240000",
     currency: "CAD",
+    occurred_on: "2026-12-02",
     evidence_source_id: receiptSource.id,
   });
   await next({
@@ -78,6 +80,7 @@ test("the Field outcomes panel reads the cash bridge and leaves synthetic out", 
     scope: "Refund of 300 CAD",
     amount_minor: "30000",
     currency: "CAD",
+    occurred_on: "2026-11-27",
     evidence_source_id: refundSource.id,
   });
   await post(page, `/api/engagements/${engagementId}/ledger-entries`, {

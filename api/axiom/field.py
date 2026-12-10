@@ -2123,9 +2123,15 @@ def _cohort_report(connection, cohort, as_of: str) -> dict:
     return report
 
 
+UNKNOWN_EVENT_PERIOD = "unknown"
+PERIOD_BASIS = "month the event happened (occurred_on)"
+PERIOD_BASIS_UNKNOWN = "event date unknown: the record states none, so it is not assigned a month"
+
+
 def _pilots_and_cash(connection, blueprint_id: str) -> tuple[dict, list[dict]]:
     rows = connection.execute(
-        """SELECT engagement_id, seq, kind, amount_minor, currency, synthetic, created_at
+        """SELECT engagement_id, seq, kind, amount_minor, currency, synthetic, created_at,
+                  occurred_on
              FROM commercial_artifacts WHERE blueprint_id=? AND track='buyer'
              ORDER BY engagement_id, seq""",
         (blueprint_id,),
@@ -2141,6 +2147,7 @@ def _pilots_and_cash(connection, blueprint_id: str) -> tuple[dict, list[dict]]:
         "offered_open": 0,
         "synthetic_excluded": 0,
     }
+    unknown_dates = 0
     cash: dict[tuple[str, str], dict[str, int]] = {}
     for chain in engagements.values():
         if chain[0]["synthetic"]:
@@ -2164,15 +2171,22 @@ def _pilots_and_cash(connection, blueprint_id: str) -> tuple[dict, list[dict]]:
                     # listed apart and adds nothing to a real total.
                     pilots["synthetic_excluded"] += 1
                     continue
-                bucket = cash.setdefault((row["currency"], row["created_at"][:7]), {"invoiced": 0, "collected": 0, "refunded": 0})
+                # The EVENT period: the month the invoice, payment or refund happened, not
+                # the month it was typed in. A row with no stated event date (written before
+                # schema 37) is never given its entry month; it is its own bucket.
+                period = row["occurred_on"][:7] if row["occurred_on"] else UNKNOWN_EVENT_PERIOD
+                unknown_dates += period == UNKNOWN_EVENT_PERIOD
+                bucket = cash.setdefault((row["currency"], period), {"invoiced": 0, "collected": 0, "refunded": 0})
                 key = {"invoice": "invoiced", "cash_receipt": "collected", "refund": "refunded"}[row["kind"]]
                 bucket[key] += int(row["amount_minor"])
     pilots["started_over_offered"] = _rate(pilots["started"], pilots["offered"])
+    pilots["cash_event_date_unknown"] = unknown_dates
     cash_rows = [
         {
             "currency": currency,
             "period": period,
-            "period_basis": "month the record was entered",
+            "period_basis": PERIOD_BASIS_UNKNOWN if period == UNKNOWN_EVENT_PERIOD else PERIOD_BASIS,
+            "event_date_known": period != UNKNOWN_EVENT_PERIOD,
             "invoiced_minor": str(bucket["invoiced"]),
             "collected_minor": str(bucket["collected"]),
             "refunded_minor": str(bucket["refunded"]),
@@ -2257,6 +2271,8 @@ def denominators(db, blueprint_id: str, as_of: str | None = None) -> dict:
             "cohorts": [_cohort_report(connection, cohort, today) for cohort in cohorts],
             "pilots": pilots,
             "cash": cash,
+            "cash_period_basis": PERIOD_BASIS,
+            "cash_event_date_unknown": pilots["cash_event_date_unknown"],
             "trials": _trial_counts(connection, blueprint_id),
             "claim_limits": list(CLAIM_LIMITS),
         }

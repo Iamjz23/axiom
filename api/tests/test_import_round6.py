@@ -116,7 +116,7 @@ def test_a_v30_event_after_a_multiline_field_is_given_its_physical_lines_on_open
     connection.close()
     database = Database(path)
     database.initialize()
-    assert SCHEMA_VERSION == 36
+    assert SCHEMA_VERSION >= 36
     with database.connection() as read:
         assert read.execute(
             "SELECT line_start, line_end, record_ordinal FROM case_events WHERE case_key='C3'"

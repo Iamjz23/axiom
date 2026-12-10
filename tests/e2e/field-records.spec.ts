@@ -240,4 +240,8 @@ test("the counts keep a refusal, a non-return and an overdue learner in the deno
   await page.locator("#field-tab-counts").click();
   await expect(page.locator('[data-line="refused"]')).toHaveText("1 refused");
   await expect(page.locator("#field-claim-limits")).toContainText("One favourable case documents an example");
+  // UX-12: the cash periods say what they are counted on.
+  await expect(page.locator("#field-cash-basis")).toContainText("month the event happened");
+  expect(counts.cash_period_basis).toContain("event happened");
+  expect(counts.cash_event_date_unknown).toBe(0);
 });

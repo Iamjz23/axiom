@@ -423,7 +423,7 @@ def test_deleting_a_blueprint_cascades_to_its_intent_and_source(tmp_path):
 
 def test_a_fresh_install_has_the_intent_table_at_schema_35(tmp_path):
     client = make_client(tmp_path)
-    assert SCHEMA_VERSION == 36
+    assert SCHEMA_VERSION >= 36
 
     with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
         assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION

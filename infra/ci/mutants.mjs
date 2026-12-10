@@ -2079,6 +2079,30 @@ export const CASES = [
     replace: "    return True, topics",
     test: "PY api/tests/test_skills.py",
   },
+  {
+    id: "W8f1-cash-by-entry-month",
+    why: "cash is bucketed by the month its event happened, not the month the record was entered",
+    file: "api/axiom/field.py",
+    find: '                period = row["occurred_on"][:7] if row["occurred_on"] else UNKNOWN_EVENT_PERIOD',
+    replace: '                period = row["created_at"][:7]',
+    test: "PY api/tests/test_cash_event_period.py",
+  },
+  {
+    id: "W8f1-repeated-mentions-independent",
+    why: "repeated mentions of one buyer or incident are one independent incident, not several demand signals",
+    file: "api/axiom/friction.py",
+    find: '        "independent_incidents": solo + len(groups),',
+    replace: '        "independent_incidents": mentions,',
+    test: "PY api/tests/test_friction_records.py",
+  },
+  {
+    id: "W8f1-audit-trusts-caller-decided-rev",
+    why: "the audit reads a decision's age from the server's frozen runs; the caller's decided_rev can only narrow it",
+    file: "api/axiom/scrutiny.py",
+    find: "        effective = min(claimed, server_decided, server_current)",
+    replace: "        effective = claimed",
+    test: "PY api/tests/test_skills.py",
+  },
 ];
 
 
@@ -2094,6 +2118,9 @@ export const INTENDED_FAILURE = {
   "W8e-export-drops-synthetic-label": "the built bytes and the printed view both say so",
   "W8e-unreviewed-column-leaks": "test_a_mixed_scope_file_stays_private_and_its_projection_holds_only_reviewed_columns",
   "W8e-audit-accepts-quote-for-cash": "test_a_supported_wait_time_quote_cannot_support_a_cash_claim",
+  "W8f1-cash-by-entry-month": "test_a_refund_entered_in_march_for_a_february_event_lands_in_february",
+  "W8f1-repeated-mentions-independent": "test_repeated_mentions_of_one_buyer_are_one_incident_not_independent_demand",
+  "W8f1-audit-trusts-caller-decided-rev": "test_audit_staleness_is_resolved_by_the_server_and_a_caller_can_only_narrow_it",
   "R48-digest-canonical": "the shipped digest is the same for a CRLF tree and an LF tree",
   "R49-live-trial-controls": "test_live_trial_controls_match_what_the_store_enforces",
   "R49-route-import": "test_the_routes_import_the_named_modules",

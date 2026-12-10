@@ -352,7 +352,8 @@ SKILLS: tuple[dict[str, Any], ...] = (
                 "decisions": {
                     "type": "array",
                     "maxItems": 8,
-                    "description": "Review decisions: id and the decided_rev they were made at.",
+                    "description": "Review decisions: id and the decided_rev the caller believes. The server reads "
+                    "frozen decision runs; a caller value can only narrow, never override.",
                 },
             }
         ),
