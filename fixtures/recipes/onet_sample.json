@@ -1,0 +1,18 @@
+{
+  "code": "43-3031.00",
+  "title": "Bookkeeping, Accounting, and Auditing Clerks",
+  "release": "O*NET 25.0",
+  "geography": "United States",
+  "tasks": [
+    {
+      "task": "Match purchase orders with invoices.",
+      "detailed_work_activity": "Documenting/Recording Information",
+      "importance": 82
+    },
+    {
+      "task": "Resolve invoice discrepancies with suppliers.",
+      "detailed_work_activity": "Communicating with People Outside the Organization",
+      "importance": 74
+    }
+  ]
+}
