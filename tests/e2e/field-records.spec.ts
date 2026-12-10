@@ -41,7 +41,7 @@ async function enrol(page: Page, cohortName: string, role: string, label: string
   await page.locator("#enrol-consent").selectOption(consent);
   if (consent === "granted") await page.locator("#enrol-scope").fill("Answers and timings are recorded to score the session.");
   await page.locator("#enrol-submit").click();
-  await expect(page.locator(`[data-enrolment]`).filter({ hasText: label })).toBeVisible();
+  await expect(page.locator(`[data-enrolment]`).filter({ hasText: new RegExp(`^${label} · `) })).toBeVisible();
 }
 
 test("a refusal is recorded and counted but no interview can be recorded for it", async ({ page }) => {
