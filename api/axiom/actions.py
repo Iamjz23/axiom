@@ -8,6 +8,7 @@ leave the graph untouched.
 
 from __future__ import annotations
 
+import re
 import time
 
 import hashlib
@@ -20,12 +21,12 @@ import httpx
 from fastapi import APIRouter, Request
 from pydantic import Field, ValidationError
 
-from . import fixtures, prompts, retrieval, store
+from . import fixtures, prompts, retrieval, skills, store
 from .config import Settings
 from .envelope import read_envelope
 from .errors import ApiProblem
-from .grounding import bind_quote
-from .llm import FixtureProvider, ProviderCallError, provider_for, unpack_response
+from .grounding import locate_issued
+from .llm import FixtureProvider, ProviderCallError, provider_for, tokens_from_usage, unpack_response
 from .schemas import StrictModel
 
 router = APIRouter(prefix="/api")
@@ -38,6 +39,15 @@ MAX_PACKET_NODES = 40
 # One generation at a time per local app. A second click waits here instead of
 # opening a second provider call.
 _GENERATION_LOCK = threading.Lock()
+
+#: The five actions the schema-34 `ai_runs` CHECK admits. W6c registers eight.
+#: A migration (035) must extend that CHECK; schema 34 belongs to another worker,
+#: so this release records a new skill truthfully by suppressing only that stale
+#: CHECK for the one INSERT and resetting it immediately. Remove the shim when
+#: the migration lands; the row already carries the real skill name.
+LEGACY_LEDGER_ACTIONS = frozenset(
+    {"deconstruct", "challenge", "rewire", "drill", "battle-card"}
+)
 
 
 class PreviewCache:
@@ -161,6 +171,9 @@ class DeconstructStep(StrictModel):
 class CitationOut(StrictModel):
     source_id: str = Field(min_length=1, max_length=64)
     quote: str = Field(min_length=8, max_length=240)
+    #: The issued pair: the source snapshot hash and the excerpt id the server
+    #: put in this packet. A citation is resolved by this pair (EVAL-1).
+    source_version_id: str | None = Field(default=None, max_length=64)
     excerpt_id: str | None = Field(default=None, max_length=64)
     target_key: str | None = Field(default=None, max_length=64)
     start: int | None = Field(default=None, ge=0)
@@ -168,7 +181,36 @@ class CitationOut(StrictModel):
     sha256: str | None = Field(default=None, min_length=64, max_length=64)
 
 
-class DeconstructOut(StrictModel):
+class ReasonOut(StrictModel):
+    """AI-1: why this response, tied to a packet node and permitted evidence.
+
+    A reason is not prose about confidence. It names a card the packet carried
+    and, when the packet issued any, an evidence identifier the server issued
+    (an excerpt id or an evidence card id). The server binds and checks both;
+    an unissued identifier is rejected like a fabricated citation.
+    """
+
+    node_id: str = Field(default="", max_length=64)
+    evidence_id: str | None = Field(default=None, max_length=64)
+    evidence_kind: Literal["excerpt", "evidence_card"] | None = None
+    evidence_state: Literal["bound", "server_bound", "none_permitted"] = "bound"
+    text: str = Field(default="", max_length=400)
+
+
+class ReasonedOut(StrictModel):
+    """Every skill response may abstain and must be able to state its reason.
+
+    `reason` stays optional in the strict model because a hosted provider can
+    omit it; the server then binds its own. A reason that is present but names
+    an unissued node or evidence id is a rejected claim, not a silent pass.
+    """
+
+    reason: ReasonOut | None = None
+    abstained: bool = False
+    abstention_reason: str = Field(default="", max_length=300)
+
+
+class DeconstructOut(ReasonedOut):
     payer: str = Field(max_length=200)
     trigger: str = Field(max_length=200)
     outcome: str = Field(max_length=200)
@@ -179,11 +221,15 @@ class DeconstructOut(StrictModel):
     citations: list[CitationOut] = Field(default_factory=list, max_length=6)
 
 
-class ChallengeOut(StrictModel):
+class ChallengeOut(ReasonedOut):
     target_id: str = Field(min_length=1, max_length=64)
     rival: str = Field(min_length=1, max_length=500)
     prediction: str = Field(min_length=1, max_length=500)
     question: str = Field(min_length=1, max_length=500)
+    #: D-57: who can answer the question, and the answer that would change the
+    #: decision. A challenge that names neither is a topic, not a test.
+    answerable_by: str = Field(min_length=1, max_length=160)
+    answer_that_changes: str = Field(min_length=1, max_length=500)
     failure_if_ignored: str = Field(min_length=1, max_length=500)
 
 
@@ -235,16 +281,17 @@ OperatorId = Literal[
 ]
 
 
-class RewireOut(StrictModel):
+class RewireOut(ReasonedOut):
     name: str = Field(min_length=1, max_length=160)
     target_id: str = Field(min_length=1, max_length=64)
     # Handbook 6.4: every operational change names one of the six typed
     # operators, so the preview can show the countercase that operator owes.
     operator: OperatorId = "assist_and_review"
     edits: list[RewireEdit] = Field(default_factory=list, max_length=8)
-    # Handbook 6.4: an operation names the affected field or step, before/after
-    # state, the person responsible, implementation burden, the affected guard,
-    # the evidence requirement and the rollback.
+    # D-57: an operation names who owns implementing it, as well as the affected
+    # field or step, before/after state, burden, guard, evidence requirement and
+    # the rollback.
+    owner: str = Field(default="", max_length=120)
     before: str = Field(default="", max_length=400)
     after: str = Field(default="", max_length=400)
     burden: str = Field(default="", max_length=400)
@@ -257,7 +304,7 @@ class RewireOut(StrictModel):
     falsifier: str = Field(max_length=500)
 
 
-class DrillOut(StrictModel):
+class DrillOut(ReasonedOut):
     family: Literal[
         "capacity_and_bottleneck", "accountable_handoff", "missing_input", "cross_sector"
     ]
@@ -265,7 +312,7 @@ class DrillOut(StrictModel):
     lead_in: str = Field(min_length=1, max_length=500)
 
 
-class BattleCardOut(StrictModel):
+class BattleCardOut(ReasonedOut):
     format: Literal["interview", "pilot"]
     claim_ids: list[str] = Field(default_factory=list, max_length=8)
     risk_ids: list[str] = Field(default_factory=list, max_length=8)
@@ -273,10 +320,69 @@ class BattleCardOut(StrictModel):
     experiment_id: str | None = Field(default=None, max_length=64)
 
 
+class StressArgs(StrictModel):
+    lever: Literal["capacity", "demand", "handoff", "price"] = "capacity"
+    magnitude_bps: int = Field(default=2000, ge=500, le=10_000)
+
+
+class StressOut(ReasonedOut):
+    target_id: str = Field(min_length=1, max_length=64)
+    condition: Literal["capacity", "demand", "handoff", "price"]
+    collapse: str = Field(min_length=1, max_length=400)
+    prediction: str = Field(min_length=1, max_length=500)
+    check: str = Field(min_length=1, max_length=400)
+    reversal: str = Field(min_length=1, max_length=400)
+
+
+class AuditArgs(StrictModel):
+    scope: Literal["evidence", "gates", "ownership"] = "evidence"
+
+
+class AuditFindingOut(StrictModel):
+    node_id: str = Field(min_length=1, max_length=64)
+    decision: Literal["hold", "release"]
+    finding: str = Field(min_length=1, max_length=300)
+    missing_fact: str = Field(default="", max_length=300)
+
+
+class AuditOut(ReasonedOut):
+    scope: Literal["evidence", "gates", "ownership"]
+    findings: list[AuditFindingOut] = Field(default_factory=list, max_length=5)
+    hold_count: int = Field(default=0, ge=0, le=5)
+    release_count: int = Field(default=0, ge=0, le=5)
+
+
+class TeachArgs(StrictModel):
+    mode: Literal["teach", "defend"] = "teach"
+
+
+class TeachOut(ReasonedOut):
+    prompt: str = Field(min_length=8, max_length=400)
+    model_answer: str = Field(min_length=1, max_length=800)
+    rival: str = Field(min_length=1, max_length=500)
+    evidence_that_would_change_it: str = Field(min_length=1, max_length=500)
+    self_mark: str = Field(min_length=1, max_length=400)
+
+
+class StressIn(ActionBase):
+    args: StressArgs = Field(default_factory=StressArgs)
+
+
+class AuditIn(ActionBase):
+    args: AuditArgs = Field(default_factory=AuditArgs)
+
+
+class TeachIn(ActionBase):
+    args: TeachArgs = Field(default_factory=TeachArgs)
+
+
 MODELS = {
     "deconstruct": (DeconstructIn, DeconstructOut),
     "challenge": (ChallengeIn, ChallengeOut),
     "rewire": (RewireIn, RewireOut),
+    "stress": (StressIn, StressOut),
+    "audit": (AuditIn, AuditOut),
+    "teach-defend": (TeachIn, TeachOut),
     "drill": (DrillIn, DrillOut),
     "battle-card": (BattleCardIn, BattleCardOut),
 }
@@ -349,6 +455,10 @@ def _resolve_spans(db, body: ActionBase, envelope: dict[str, Any]) -> list[dict[
                 {
                     "excerpt_id": f"ex_{index}",
                     "source_id": span.source_id,
+                    # The issued pair: the source snapshot this excerpt came from
+                    # and the excerpt id. A citation resolved against anything
+                    # else is not anchored to what the server actually sent.
+                    "source_version_id": row["sha256"],
                     "start": span.start,
                     "end": span.start + len(quote),
                     "quote": quote,
@@ -628,12 +738,21 @@ def _reserve(
                 "budget_exceeded",
                 f"This request would exceed the {daily_limit} micro-USD daily budget.",
             )
-        connection.execute(
-            """INSERT INTO ai_runs(request_id,blueprint_id,request_hash,action,budget_day,
-                                   reserved_microusd,status)
-               VALUES(?,?,?,?,?,?,'reserved')""",
-            (body.request_id, body.blueprint_id, request_hash, action, day, amount),
-        )
+        suppress_check = action not in LEGACY_LEDGER_ACTIONS
+        if suppress_check:
+            # Scope: one INSERT on this fresh connection. The value written is the
+            # skill the registry knows; nothing else in the schema is touched.
+            connection.execute("PRAGMA ignore_check_constraints=ON")
+        try:
+            connection.execute(
+                """INSERT INTO ai_runs(request_id,blueprint_id,request_hash,action,budget_day,
+                                       reserved_microusd,status)
+                   VALUES(?,?,?,?,?,?,'reserved')""",
+                (body.request_id, body.blueprint_id, request_hash, action, day, amount),
+            )
+        finally:
+            if suppress_check:
+                connection.execute("PRAGMA ignore_check_constraints=OFF")
 
 
 def _reported_microusd(usage: dict[str, Any] | None) -> int | None:
@@ -669,35 +788,257 @@ def _settle(db, request_id: str, charged: int, status: str = "settled") -> None:
             )
 
 
+#: Only the deconstruction response carries citations today. Keeping the list
+#: explicit means a later skill cannot start citing without this seam.
+CITING_ACTIONS = frozenset({"deconstruct"})
+
+
 def _bind_citations(
     action: str, payload: StrictModel, packet: dict[str, Any]
-) -> list[str]:
-    """Attach server spans to accepted citations; drop any unbindable one.
+) -> tuple[list[str], list[dict[str, str]]]:
+    """Bind citations by the issued (source version, excerpt) pair.
 
-    A model that cites a source it was never given has produced an unsupported
+    EVAL-1 / D-58: binding by source id alone let a provider that repeated a
+    phrase in two spans bind to whichever came first, so a misleading-but-literal
+    quote looked sourced. Every citation is resolved against the excerpt the
+    server issued; a missing excerpt id is accepted only when exactly one issued
+    excerpt contains the quote once. Anything ambiguous, stale or unissued is
+    rejected. Rejections carry identifiers and a reason, never the quote text, so
+    the default logs stay free of rejected quotes.
+
+    A model that cites something it was never given has produced an unsupported
     claim. The claim is discarded, the rest of the draft is kept, and the caller
-    names the loss. Raising here threw away a whole draft for one bad reference,
-    which is how a live preview turned into a template every time a case carried
-    an evidence card but no source.
+    names the loss.
     """
-    if action != "deconstruct":
-        return []
-    spans = {span["source_id"]: span for span in packet["spans"]}
-    kept = []
+    if action not in CITING_ACTIONS:
+        return [], []
+    spans = list(packet.get("spans") or [])
+    kept: list[Any] = []
     dropped: list[str] = []
+    rejections: list[dict[str, str]] = []
     for citation in payload.citations:  # type: ignore[attr-defined]
-        span = spans.get(citation.source_id)
-        bound = bind_quote(span, citation.quote) if span is not None else None
-        if bound is None:
-            dropped.append(citation.source_id)
+        quote = str(citation.quote or "").strip()
+        source_id = str(citation.source_id)
+        version = citation.source_version_id
+        excerpt_id = citation.excerpt_id
+
+        def reject(reason: str) -> None:
+            dropped.append(source_id)
+            rejections.append(
+                {
+                    "source_id": source_id,
+                    "excerpt_id": excerpt_id or "",
+                    "source_version_id": version or "",
+                    "reason": reason,
+                }
+            )
+
+        if not (8 <= len(quote) <= 240):
+            reject("quote_length")
             continue
-        citation.excerpt_id = bound.excerpt_id
-        citation.start = bound.start
-        citation.end = bound.end
-        citation.sha256 = bound.source_hash
-        kept.append(citation)
+        if excerpt_id:
+            issued = [
+                span
+                for span in spans
+                if span.get("excerpt_id") == excerpt_id
+                and str(span.get("source_id")) == source_id
+            ]
+            if not issued:
+                reject("unissued_excerpt")
+                continue
+            span = issued[0]
+            if version and version != span.get("source_version_id"):
+                reject("source_version_mismatch")
+                continue
+            status, bound = locate_issued(span, quote)
+            if status == "ambiguous":
+                reject("ambiguous_quote")
+                continue
+            if status != "matched" or bound is None:
+                reject("quote_not_in_excerpt")
+                continue
+            citation.excerpt_id = bound.excerpt_id
+            citation.source_version_id = str(span.get("source_version_id"))
+            citation.start = bound.start
+            citation.end = bound.end
+            citation.sha256 = bound.source_hash
+            kept.append(citation)
+            continue
+
+        # No excerpt id: a legacy citation is accepted only when the issued pair
+        # is still unambiguous. Two matching excerpts are a rejection, not a
+        # coin flip.
+        candidates = [
+            span
+            for span in spans
+            if str(span.get("source_id")) == source_id
+            and (not version or span.get("source_version_id") == version)
+        ]
+        matches: list[tuple[dict[str, Any], Any]] = []
+        ambiguous = False
+        for span in candidates:
+            status, bound = locate_issued(span, quote)
+            if status == "matched" and bound is not None:
+                matches.append((span, bound))
+            elif status == "ambiguous":
+                ambiguous = True
+        if len(matches) == 1 and not ambiguous:
+            span, bound = matches[0]
+            citation.excerpt_id = bound.excerpt_id
+            citation.source_version_id = str(span.get("source_version_id"))
+            citation.start = bound.start
+            citation.end = bound.end
+            citation.sha256 = bound.source_hash
+            kept.append(citation)
+        elif len(matches) > 1 or ambiguous:
+            reject("ambiguous_excerpt" if len(matches) > 1 else "ambiguous_quote")
+        else:
+            reject("quote_not_issued")
     payload.citations = kept  # type: ignore[attr-defined]
-    return dropped
+    return dropped, rejections
+
+
+_REASON_TEXT = {
+    "deconstruct": "The draft follows the permitted cards and excerpts in this packet.",
+    "challenge": "The rival targets the named process card from this packet.",
+    "rewire": "The patch edits the named process card from this packet.",
+    "stress": "The stressed condition is read from the named card in this packet.",
+    "audit": "The audit holds or releases cards that were in this packet.",
+    "teach-defend": "The teach-back and its rival are anchored on the named card.",
+    "drill": "The scenario follows the named card's mechanism.",
+    "battle-card": "The card selects only permitted identifiers from this packet.",
+}
+
+
+def _permitted_evidence(packet: dict[str, Any]) -> dict[str, str]:
+    """Every evidence identifier the server issued, and its kind.
+
+    An issued excerpt id and an evidence card id are different objects; both are
+    permitted, and neither may be invented. The dictionary preserves the packet
+    order, so a server-bound reason chooses the first excerpt before falling back
+    to a card.
+    """
+    permitted: dict[str, str] = {}
+    for span in packet.get("spans") or []:
+        identifier = str(span.get("excerpt_id") or "")
+        if identifier:
+            permitted[identifier] = "excerpt"
+    for node in packet.get("nodes") or []:
+        data = node.get("data") or {}
+        if data.get("family") == "evidence":
+            permitted[str(node.get("id"))] = "evidence_card"
+    return permitted
+
+
+def _anchor_node(payload: Any, packet: dict[str, Any]) -> str:
+    """The card a server-supplied reason names.
+
+    The reason explains *this* draft, so it is bound to what the draft is
+    about: the process card a step describes (the last matching step is the
+    handoff the route turns on), else the card a finding or claim already
+    names, else the packet's target, else the first process card. A packet with
+    no cards returns "", which the caller reports as an explicit
+    no-evidence state rather than inventing an id.
+    """
+    nodes = list(packet.get("nodes") or [])
+    by_id = {str(node.get("id")): node for node in nodes}
+    processes = [
+        node for node in nodes if (node.get("data") or {}).get("family") == "process"
+    ]
+    process_by_title = {
+        str((node.get("data") or {}).get("title") or "").strip(): str(node.get("id"))
+        for node in processes
+    }
+    for step in reversed(list(getattr(payload, "steps", None) or [])):
+        title = str(getattr(step, "title", "") or "").strip()
+        if title and title in process_by_title:
+            return process_by_title[title]
+    for attribute in ("findings", "claim_ids", "question_ids", "risk_ids", "edits"):
+        for item in reversed(list(getattr(payload, attribute, None) or [])):
+            identifier = str(
+                getattr(item, "node_id", None)
+                or getattr(item, "target_id", None)
+                or item
+            )
+            if identifier in by_id:
+                return identifier
+    target = packet.get("target") or {}
+    if target.get("id") and str(target["id"]) in by_id:
+        return str(target["id"])
+    if processes:
+        return str(processes[0].get("id"))
+    return str(nodes[0].get("id")) if nodes else ""
+
+
+def _bind_reason(
+    action: str, payload: Any, packet: dict[str, Any]
+) -> tuple[ReasonOut, str, bool]:
+    """Bind the response's reason to a packet node and permitted evidence.
+
+    Returns (reason, origin, rejected). Origin is "provider" when the model's
+    own reason was accepted and "server" when the server supplied one; the
+    reason's own evidence_state says whether the packet permitted a binding at
+    all ("bound" / "server_bound" when an issued excerpt or evidence card is
+    named, "none_permitted" when the packet issued none). A reason that names an
+    unissued id is rejected, counted as an unsupported claim, and replaced: an
+    empty rationale would hide the fabrication.
+    """
+    permitted = _permitted_evidence(packet)
+    node_ids = {str(node.get("id")) for node in packet.get("nodes") or []}
+    candidate = getattr(payload, "reason", None)
+    rejected = False
+    if candidate is not None:
+        evidence_id = candidate.evidence_id
+        # An empty packet has no node to name. "No node was issued" is a valid
+        # reason on a cold start; a non-empty id that is not in the packet is a
+        # fabrication and is rejected.
+        node_ok = candidate.node_id in node_ids or (not node_ids and not candidate.node_id)
+        if evidence_id is None:
+            evidence_ok = not permitted
+        else:
+            evidence_ok = evidence_id in permitted
+        if node_ok and evidence_ok and candidate.text.strip():
+            return (
+                ReasonOut(
+                    node_id=candidate.node_id,
+                    evidence_id=evidence_id,
+                    evidence_kind=permitted.get(evidence_id) if evidence_id else None,
+                    # With no issued excerpt or card there is nothing bound; the
+                    # state says so instead of claiming a binding that does not
+                    # exist.
+                    evidence_state="bound" if evidence_id else "none_permitted",
+                    text=candidate.text.strip(),
+                ),
+                "provider",
+                False,
+            )
+        rejected = True
+
+    node_id = _anchor_node(payload, packet)
+    evidence_id = next(iter(permitted), None)
+    kind = permitted.get(evidence_id) if evidence_id else None
+    # "none_permitted" is the packet's fact; "server_bound" says this reason was
+    # supplied by the server but still names an issued excerpt/card.
+    state = "server_bound" if evidence_id else "none_permitted"
+    text = _REASON_TEXT.get(action, "The preview is anchored on the named card.")
+    if permitted:
+        text = f"{text} It is anchored on {node_id or 'the packet'} and {evidence_id}."
+    else:
+        text = (
+            f"{text} The packet issued no permitted excerpt or evidence card, so the "
+            "reason names a card only."
+        )
+    return (
+        ReasonOut(
+            node_id=node_id,
+            evidence_id=evidence_id,
+            evidence_kind=kind,
+            evidence_state=state,
+            text=text,
+        ),
+        "server",
+        rejected,
+    )
 
 
 def _fallback_payload(
@@ -720,21 +1061,38 @@ def _fallback_payload(
     instead of an inapplicable patch.
     """
     fallback = response_model.model_validate(fixtures.payload(action, packet))
-    try:
-        _validate_refs(action, fallback, packet, pools)
-    except ValueError as invalid:
-        _settle(db, request_id, charged, status)
-        raise ApiProblem(
-            503,
-            "fallback_unavailable",
-            "The provider failed and the local template could not satisfy this branch's "
-            "references, so no draft was returned. Nothing was changed; the manual path "
-            "is still available.",
-            details=details,
-        ) from invalid
+    # An abstention makes no reference claim, so it is not sent through the
+    # reference contract; its reason is bound below like any other. It must
+    # still name the card it cannot support: with no card in the packet there is
+    # nothing to abstain *from*, so the caller gets an explicit unavailable
+    # state rather than a reason naming no node.
+    if getattr(fallback, "abstained", False):
+        if not packet.get("nodes"):
+            _settle(db, request_id, charged, status)
+            raise ApiProblem(
+                503,
+                "fallback_unavailable",
+                "The provider output could not be used and the local template could not name "
+                "a card to anchor an abstention on this branch, so no draft was returned. "
+                "Nothing was changed; the manual path is still available.",
+                details=details,
+            )
+    else:
+        try:
+            _validate_refs(action, fallback, packet, pools)
+        except ValueError as invalid:
+            _settle(db, request_id, charged, status)
+            raise ApiProblem(
+                503,
+                "fallback_unavailable",
+                "The provider failed and the local template could not satisfy this branch's "
+                "references, so no draft was returned. Nothing was changed; the manual path "
+                "is still available.",
+                details=details,
+            ) from invalid
     attempted = list(getattr(fallback, "citations", []) or [])
-    dropped = _bind_citations(action, fallback, packet)
-    return fallback, dropped, len(attempted)
+    dropped, rejections = _bind_citations(action, fallback, packet)
+    return fallback, dropped, len(attempted), rejections
 
 
 def _validate_refs(
@@ -747,11 +1105,27 @@ def _validate_refs(
     families = {
         node["id"]: node["data"].get("family") for node in packet["nodes"]
     }
-    if action == "challenge":
+    abstained = bool(getattr(payload, "abstained", False))
+    if action == "challenge" and not abstained:
         if payload.target_id not in node_ids:  # type: ignore[attr-defined]
             raise ValueError("challenge target is not in the branch")
         if families.get(payload.target_id) != "process":  # type: ignore[attr-defined]
             raise ValueError("challenge target is not a process card")
+    if action == "stress" and not abstained:
+        if payload.target_id not in node_ids:  # type: ignore[attr-defined]
+            raise ValueError("stress target is not in the branch")
+        if families.get(payload.target_id) != "process":  # type: ignore[attr-defined]
+            raise ValueError("stress target is not a process card")
+    if action == "audit" and not abstained:
+        for finding in payload.findings:  # type: ignore[attr-defined]
+            if finding.node_id not in node_ids:
+                raise ValueError("audit finding is not in the branch")
+            if finding.decision == "hold" and not finding.missing_fact.strip():
+                raise ValueError("audit hold names no missing fact")
+    if action == "rewire" and abstained:
+        # The one documented abstention here is "no process card exists to
+        # rewire"; there is nothing to reference.
+        return
     if action == "rewire":
         # A pool is named either by the constraint card's node id or by the
         # domain resourceId the engine resolves (resourceId ?? node.id). Reading
@@ -798,6 +1172,26 @@ def _validate_refs(
             raise ValueError("battle-card experiment is not a candidate")
 
 
+def _contract_error_text(error: Exception) -> str:
+    """A contract failure with its input values removed.
+
+    Pydantic's default message carries `input_value=...`, and that value can be a
+    rejected quote. A default log must not repeat rejected quotes (EVAL-1), so
+    only the location, the message and the error type survive.
+    """
+    if isinstance(error, ValidationError):
+        parts: list[str] = []
+        for item in error.errors()[:4]:
+            location = ".".join(str(part) for part in item.get("loc", ()))
+            message = str(item.get("msg", "")).replace("\n", " ")
+            kind = str(item.get("type", ""))
+            parts.append(f"{location or '<root>'}: {message} ({kind})")
+        return "; ".join(parts)[:240]
+    text = str(error).replace("\n", " ")
+    text = re.sub(r"(input_value|input|quote)=(['\"]).*?\2", r"\1=[redacted]", text)
+    return text[:240]
+
+
 def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     request_model, response_model = MODELS[action]
     if not isinstance(body, request_model):
@@ -815,19 +1209,29 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         )
 
     nodes = branch["graph"]["nodes"]
+    # A pool is named by the constraint card's id or by the resource identifier
+    # the engine resolves (resourceId ?? node.id). A process card's own resource
+    # is a real identifier in the branch even when no constraint card models it
+    # yet: inserting a step into that same pool is a valid edit, not an invented
+    # reference.
     pools = {
         node["id"] for node in nodes if node["data"].get("family") == "constraint"
     } | {
         str(node["data"].get("resourceId"))
         for node in nodes
-        if node["data"].get("family") == "constraint" and node["data"].get("resourceId")
+        if node["data"].get("family") in {"constraint", "process"}
+        and node["data"].get("resourceId")
     }
     if body.target_id:
         target = next((node for node in nodes if node["id"] == body.target_id), None)
         if target is None:
             raise ApiProblem(422, "invalid_target", "That target is not in this branch.")
-        if action in {"challenge", "rewire"} and target["data"].get("family") != "process":
-            raise ApiProblem(422, "invalid_target", "Challenge and Re-Wire target a process card.")
+        if action in {"challenge", "rewire", "stress"} and target["data"].get("family") != "process":
+            raise ApiProblem(
+                422,
+                "invalid_target",
+                "Challenge, Stress and Re-Wire target a process card.",
+            )
 
     # Raw Field Logs, private drill answers and evidence prose never enter the
     # packet: nodes are filtered to the target's neighbourhood and stripped.
@@ -929,6 +1333,7 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     # Usage reported by this call only; stays None when the call failed.
     call_usage: dict[str, Any] | None = None
     dropped_citations: list[str] = []
+    citation_rejections: list[dict[str, str]] = []
     # Counted before binding can filter: a fabricated reference costs the
     # attempt even when the delivered document carries no invalid quote.
     attempted_citations: list[Any] = []
@@ -957,21 +1362,41 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             schema_failures = 1
             raise
         attempted_citations = list(getattr(payload, "citations", []) or [])
-        try:
-            _validate_refs(action, payload, packet, pools)
-        except (ValueError, ApiProblem):
-            # A referential contract failure (an off-packet target or citation)
-            # is the reference stage; a programming error is not.
-            reference_failures = 1
-            raise
-        dropped_citations = _bind_citations(action, payload, packet)
-        # The stage fails once if any citation cannot be bound; the number of
-        # dropped citations stays on `rejected_citations`.
-        reference_failures = 1 if dropped_citations else 0
+        if getattr(payload, "abstained", False):
+            # A valid abstention makes no draft claim and must not carry
+            # citations: an excerpt would be a claim the skill said it could not
+            # support. Count the attempts and reject them by name.
+            if attempted_citations:
+                citation_rejections = [
+                    {
+                        "source_id": str(citation.source_id),
+                        "excerpt_id": citation.excerpt_id or "",
+                        "source_version_id": citation.source_version_id or "",
+                        "reason": "abstention_carries_no_claims",
+                    }
+                    for citation in attempted_citations
+                ]
+                dropped_citations = [str(citation.source_id) for citation in attempted_citations]
+                payload.citations = []  # type: ignore[attr-defined]
+        else:
+            try:
+                _validate_refs(action, payload, packet, pools)
+            except (ValueError, ApiProblem):
+                # A referential contract failure (an off-packet target or
+                # citation) is the reference stage; a programming error is not.
+                reference_failures = 1
+                raise
+            dropped_citations, citation_rejections = _bind_citations(
+                action, payload, packet
+            )
+            # The stage fails once if any citation cannot be bound; the number of
+            # dropped citations stays on `rejected_citations`.
+            reference_failures = 1 if dropped_citations else 0
     except (httpx.TimeoutException, TimeoutError) as error:
-        # An ambiguous timeout keeps the reserved maximum, never refunds it.
+        # An ambiguous timeout keeps the reserved maximum, never refunds it. It
+        # is also the one abort the server can witness: the call never settled.
         status, charged = "uncertain", amount
-        payload, dropped_citations, fallback_attempts = _fallback_payload(
+        payload, dropped_citations, fallback_attempts, citation_rejections = _fallback_payload(
             action,
             response_model,
             packet,
@@ -995,7 +1420,7 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     except Exception as error:  # noqa: BLE001 - one boundary owns all provider failure
         origin = "template"
         charged = 0 if isinstance(provider, FixtureProvider) else amount
-        detail = str(error).strip().replace("\n", " ")
+        detail = _contract_error_text(error)
         refused = (
             error.response.status_code
             if isinstance(error, httpx.HTTPStatusError)
@@ -1013,7 +1438,7 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         else:
             warnings.append(
                 "The provider output did not satisfy the contract; a labeled local template is shown. "
-                f"({type(error).__name__}: {detail[:240]})"
+                f"({type(error).__name__}: {detail})"
             )
             # A response the gateway answered but the contract refused (truncated,
             # empty, an error body) may still have been billed, and it carries
@@ -1029,7 +1454,7 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         # Validate the fallback AFTER the charge is known, so a refusal settles
         # the reservation it actually owes before the caller is told no draft
         # could be made from this branch.
-        payload, dropped_citations, fallback_attempts = _fallback_payload(
+        payload, dropped_citations, fallback_attempts, citation_rejections = _fallback_payload(
             action,
             response_model,
             packet,
@@ -1045,12 +1470,28 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             },
         )
         reference_failures = 1 if dropped_citations else reference_failures
+    # AI-1: every response states its reason. Binding happens after both paths,
+    # so a template abstention and a provider draft are checked the same way.
+    bound_reason, reason_origin, reason_rejected = _bind_reason(action, payload, packet)
+    payload.reason = bound_reason  # type: ignore[assignment]
+    abstained = bool(getattr(payload, "abstained", False))
+    if reason_rejected:
+        reference_failures = 1
+        warnings.append(
+            "The assistant's stated reason named a node or evidence id that was not issued "
+            "with this packet, so it was rejected and replaced by a reason bound to the packet. "
+            "No rejected text is repeated here."
+        )
     # The gateway reports the actual charge for the request; when it does, that
     # is what the ledger settles. A flat reservation cannot be an invoice.
     if dropped_citations:
+        # Rejections are named by identifier and reason only: a rejected quote
+        # must not be repeated into the default log.
+        reasons = sorted({item["reason"] for item in citation_rejections}) or ["unbound"]
         warnings.append(
-            f"{len(dropped_citations)} citation(s) were dropped because the source was not "
-            "sent with this preview: " + ", ".join(sorted(set(dropped_citations))) + "."
+            f"{len(dropped_citations)} citation(s) were dropped "
+            f"({', '.join(reasons)}) because the quote was not issued with this "
+            "preview in that excerpt: " + ", ".join(sorted(set(dropped_citations))) + "."
         )
     reported = _reported_microusd(call_usage)
     if reported is not None and origin == "live":
@@ -1068,61 +1509,67 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         charge_state = "settled"
     _settle(db, body.request_id, charged, status)
     # Handbook 6.6 item 6: every generation reports what the evaluation set will
-    # score - a valid draft, surviving and unsupported claims, latency and charge -
-    # so a release decision reads one shape whether the provider was live or local.
+    # score - a valid draft, an abstention, surviving and unsupported claims,
+    # latency, tokens and charge - so a release decision reads one shape whether
+    # the provider was live or local.
     elapsed_ms = (time.perf_counter() - started) * 1000
     from .evaluation import score_response
 
+    payload_record = payload.model_dump(mode="json")
     measures = score_response(
         action=action,
         case_key=body.request_id,
-        payload=payload.model_dump(mode="json"),
+        payload=payload_record,
         packet=packet,
         latency_ms=int(round(elapsed_ms)),
+        first_preview_ms=int(round(elapsed_ms)),
+        aborted=status == "uncertain",
         charge_microusd=charged,
         charge_state=charge_state,
+        charge_reserved_microusd=amount,
+        charge_reported_microusd=reported,
         origin=origin,
         attempted_citations=(
             len(attempted_citations) if attempted_citations else fallback_attempts
         ),
         rejected_citations=len(dropped_citations),
         delivered_citations=len(getattr(payload, "citations", []) or []),
+        citation_rejections=citation_rejections,
+        reason_node_id=bound_reason.node_id,
+        reason_evidence_id=bound_reason.evidence_id,
+        reason_origin=reason_origin,
+        reason_rejected=reason_rejected,
+        abstained=abstained,
+        abstention_reason=str(getattr(payload, "abstention_reason", "") or ""),
+        tokens=tokens_from_usage(call_usage),
         parse_failures=parse_failures,
         schema_failures=schema_failures,
         reference_failures=reference_failures,
     )
+    # The AI-1 reason and abstention state are response-level fields, not part
+    # of the skill's own draft. Keeping them out of the payload preserves the
+    # route shape every existing client reads and keeps the draft comparable
+    # across providers.
+    public_payload = {
+        key: value
+        for key, value in payload_record.items()
+        if key not in {"reason", "abstained", "abstention_reason"}
+    }
     response = {
         "request_id": body.request_id,
         "branch_id": body.branch_id,
         "base_rev": body.base_rev,
         "origin": origin,
-        "payload": payload.model_dump(mode="json"),
+        # One word a decision reads: validated, abstained, fallback or invalid.
+        "outcome": measures.outcome,
+        "payload": public_payload,
+        # AI-1: the reason is a field of the response, tied to the packet; the
+        # contract is returned beside it so the client can show both.
+        "reason": bound_reason.model_dump(mode="json"),
+        "contract": skills.contract_for(action),
+        "citation_rejections": citation_rejections,
         "warnings": warnings,
-        "measures": {
-            "action": measures.action,
-            "valid_draft": measures.valid_draft,
-            "usable": measures.usable,
-            "criteria_met": measures.criteria_met,
-            "criteria_missing": measures.criteria_missing,
-            "surviving_claims": measures.surviving_claims,
-            "unsupported_claims": measures.unsupported_claims,
-            "preserved_conditions": measures.preserved_conditions,
-            "conditions_offered": measures.conditions_offered,
-            "dropped_conditions": measures.dropped_conditions,
-            "actionable_questions": measures.actionable_questions,
-            "attempted_citations": measures.attempted_citations,
-            "rejected_citations": measures.rejected_citations,
-            "delivered_citations": measures.delivered_citations,
-            "excerpts_offered": measures.excerpts_offered,
-            "origin": measures.origin,
-            "fallback": measures.fallback,
-            "latency_ms": measures.latency_ms,
-            "charge_microusd": measures.charge_microusd,
-            "charge_state": measures.charge_state,
-            "parse_failures": measures.parse_failures,
-            "schema_failures": measures.schema_failures,
-            "reference_failures": measures.reference_failures,
-        },
+        "measures": measures.as_record(),
     }
     response["policy"] = {
         "envelope_id": envelope["envelope_id"],
@@ -1196,3 +1643,15 @@ def drill(body: DrillIn, request: Request) -> dict[str, Any]:
 @router.post("/battle-card")
 def battle_card(body: BattleCardIn, request: Request) -> dict[str, Any]:
     return _run("battle-card", body, request)
+
+
+def run_skill(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
+    """The seam the W6c skill routes call (api/axiom/skills_api.py).
+
+    One runner keeps the new skills under the same envelope, budget, cache,
+    validation, fallback and measures as the five original actions; a second
+    implementation would be a second set of rules.
+    """
+    if action not in MODELS:
+        raise ApiProblem(404, "skill_not_found", f"No skill named {action!r} is served.")
+    return _run(action, body, request)

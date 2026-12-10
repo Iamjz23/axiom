@@ -267,6 +267,37 @@ def test_the_held_out_set_reports_every_measure_the_handbook_names(tmp_path: Pat
             "parse_failures",
             "schema_failures",
             "reference_failures",
+            # AI-1 keeps the reason and every denominator on the same record, so
+            # a release decision reads one row: attempted / validated / fallback
+            # / abstained / supported / useful are separate counts, and the
+            # reason that shipped is recorded beside them.
+            "outcome",
+            "attempted",
+            "validated",
+            "blocked",
+            "blocked_code",
+            "useful",
+            "claims_attempted",
+            "claims_supported",
+            "claims_rejected",
+            "claim_support_rate",
+            "unactionable_questions",
+            "citation_rejections",
+            "reason_node_id",
+            "reason_evidence_id",
+            "reason_origin",
+            "reason_rejected",
+            "abstained",
+            "abstention_reason",
+            "valid_abstention",
+            "first_preview_ms",
+            "aborted",
+            "tokens_prompt",
+            "tokens_completion",
+            "tokens_reasoning",
+            "tokens_total",
+            "charge_reserved_microusd",
+            "charge_reported_microusd",
         }
         assert record["action"] == case["action"]
         measures.append(

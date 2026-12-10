@@ -20,16 +20,38 @@ SYSTEM_PROMPT = (
 PROMPTS: dict[str, str] = {
     "deconstruct": (
         "Turn the topic, lens and selected excerpts into a draft route: payer, trigger, "
-        "outcome, ordered steps (actor and tag) and one answerable open question."
+        "outcome, ordered steps (actor and tag) and one answerable open question. State "
+        "one reason naming a packet node and a permitted excerpt or evidence card id; if "
+        "the packet cannot support a route, abstain and say what is missing."
     ),
     "challenge": (
-        "Challenge the target process with one rival mechanism, a different prediction, "
-        "an answerable question and the failure if the rival is ignored."
+        "Challenge the target process with one falsifiable rival mechanism, a different "
+        "prediction, who can answer the question, the answer that would change the "
+        "decision, and the failure if the rival is ignored. If there is no timing, gate "
+        "or evidence to test, abstain rather than invent a rival."
     ),
     "rewire": (
         "Propose up to eight typed edits that test the desired outcome: change an active "
         "time, a fee, a batch size or an actor, or insert a reviewed assist step with its "
-        "own resource. Show the assumption, the new burden, the risk and a falsifier."
+        "own resource. Name the owner who implements it, and show the before/after, the "
+        "burden, the guard, the evidence requirement, the rollback, the assumption and a "
+        "falsifier."
+    ),
+    "stress": (
+        "Name the one condition whose failure would most change the recommendation, the "
+        "observable prediction if it fails, the measurable check that would show it, and "
+        "the result that would reverse the recommendation."
+    ),
+    "audit": (
+        "Build a five-case ambiguity audit from the supplied cards: for each, a hold or "
+        "release decision, the fact that would resolve a hold, and the evidence state "
+        "behind a release. Use only supplied node ids. If the packet has no card to audit, "
+        "abstain."
+    ),
+    "teach-defend": (
+        "Ask one teach-back question about the target card, give a bounded model answer, "
+        "name the strongest rival, the evidence that would change the answer, and a short "
+        "self-mark a learner can apply without seeing the score."
     ),
     "drill": (
         "Choose one item family from the supplied catalog, keep the requested phase, and "
@@ -37,7 +59,8 @@ PROMPTS: dict[str, str] = {
     ),
     "battle-card": (
         "Choose at most eight claim ids, eight risk ids, eight question ids and one "
-        "experiment id from the supplied identifiers for the requested document."
+        "experiment id from the supplied identifiers for the requested document. If no "
+        "identifier is permitted, abstain."
     ),
 }
 
@@ -59,92 +82,194 @@ def _array(items: dict[str, Any]) -> dict[str, Any]:
 
 
 _TAGS = ["Unstructured Intake", "Rule Check", "Human Liability", "Physical Cap"]
-_FAMILIES = ["capacity_and_bottleneck", "accountable_handoff", "missing_input"]
+_FAMILIES = ["capacity_and_bottleneck", "accountable_handoff", "missing_input", "cross_sector"]
+_REASON = {
+    "type": "OBJECT",
+    "properties": {
+        "node_id": _STRING,
+        "evidence_id": {**_STRING, "nullable": True},
+        "text": _STRING,
+    },
+    "required": ["node_id", "text"],
+}
+_ABSTAIN = {"abstained": {"type": "BOOLEAN"}, "abstention_reason": _STRING}
+
+
+def _with_common(properties: dict[str, Any]) -> dict[str, Any]:
+    """A response always carries a reason and may abstain (AI-1)."""
+    return {**properties, "reason": _REASON, **_ABSTAIN}
+
 
 SCHEMAS: dict[str, dict[str, Any]] = {
     "deconstruct": _object(
-        {
-            "payer": _STRING,
-            "trigger": _STRING,
-            "outcome": _STRING,
-            "steps": _array(
-                _object(
-                    {
-                        "key": _STRING,
-                        "title": _STRING,
-                        "actor": _STRING,
-                        "tag": {"type": "STRING", "enum": _TAGS},
-                    },
-                    ["key", "title", "actor", "tag"],
-                )
-            ),
-            "open_question": _STRING,
-            "citations": _array(
-                _object({"source_id": _STRING, "quote": _STRING}, ["source_id", "quote"])
-            ),
-        },
+        _with_common(
+            {
+                "payer": _STRING,
+                "trigger": _STRING,
+                "outcome": _STRING,
+                "steps": _array(
+                    _object(
+                        {
+                            "key": _STRING,
+                            "title": _STRING,
+                            "actor": _STRING,
+                            "tag": {"type": "STRING", "enum": _TAGS},
+                        },
+                        ["key", "title", "actor", "tag"],
+                    )
+                ),
+                "open_question": _STRING,
+                "citations": _array(
+                    _object(
+                        {
+                            "source_id": _STRING,
+                            "quote": _STRING,
+                            # The issued pair; the server still checks it.
+                            "source_version_id": {**_STRING, "nullable": True},
+                            "excerpt_id": {**_STRING, "nullable": True},
+                        },
+                        ["source_id", "quote"],
+                    )
+                ),
+            }
+        ),
         ["payer", "trigger", "outcome", "steps", "open_question"],
     ),
     "challenge": _object(
-        {
-            "target_id": _STRING,
-            "rival": _STRING,
-            "prediction": _STRING,
-            "question": _STRING,
-            "failure_if_ignored": _STRING,
-        },
-        ["target_id", "rival", "prediction", "question", "failure_if_ignored"],
+        _with_common(
+            {
+                "target_id": _STRING,
+                "rival": _STRING,
+                "prediction": _STRING,
+                "question": _STRING,
+                "answerable_by": _STRING,
+                "answer_that_changes": _STRING,
+                "failure_if_ignored": _STRING,
+            }
+        ),
+        [
+            "target_id",
+            "rival",
+            "prediction",
+            "question",
+            "answerable_by",
+            "answer_that_changes",
+            "failure_if_ignored",
+        ],
     ),
     "rewire": _object(
-        {
-            "name": _STRING,
-            "target_id": _STRING,
-            # One flat object for a discriminated union: every op's own value has
-            # to appear here, or the model cannot express that op at all.
-            "edits": _array(
-                _object(
-                    {
-                        "op": {
-                            "type": "STRING",
-                            "enum": [
-                                "set_active_seconds",
-                                "insert_step",
-                                "set_batch_size",
-                                "set_unit_cents",
-                                "set_actor",
-                            ],
+        _with_common(
+            {
+                "name": _STRING,
+                "target_id": _STRING,
+                "operator": {
+                    "type": "STRING",
+                    "enum": [
+                        "collect_earlier",
+                        "standardize_artifact",
+                        "batch_compatible",
+                        "assist_and_review",
+                        "change_ownership",
+                        "change_offer",
+                    ],
+                },
+                # One flat object for a discriminated union: every op's own value has
+                # to appear here, or the model cannot express that op at all.
+                "edits": _array(
+                    _object(
+                        {
+                            "op": {
+                                "type": "STRING",
+                                "enum": [
+                                    "set_active_seconds",
+                                    "insert_step",
+                                    "set_batch_size",
+                                    "set_unit_cents",
+                                    "set_actor",
+                                ],
+                            },
+                            "target_id": _STRING,
+                            "seconds": _INTEGER,
+                            "title": _STRING,
+                            "resource_id": _STRING,
+                            "batch_size": _INTEGER,
+                            "unit_cents": _INTEGER,
+                            "actor": _STRING,
                         },
-                        "target_id": _STRING,
-                        "seconds": _INTEGER,
-                        "title": _STRING,
-                        "resource_id": _STRING,
-                        "batch_size": _INTEGER,
-                        "unit_cents": _INTEGER,
-                        "actor": _STRING,
-                    },
-                    ["op", "target_id", "seconds", "title", "batch_size", "unit_cents", "actor"],
-                )
-            ),
-            "assumption": _STRING,
-            "new_burden": _STRING,
-            "risk": _STRING,
-            "falsifier": _STRING,
-        },
+                        ["op", "target_id"],
+                    )
+                ),
+                "owner": _STRING,
+                "before": _STRING,
+                "after": _STRING,
+                "burden": _STRING,
+                "guard": _STRING,
+                "evidence_requirement": _STRING,
+                "rollback": _STRING,
+                "assumption": _STRING,
+                "new_burden": _STRING,
+                "risk": _STRING,
+                "falsifier": _STRING,
+            }
+        ),
+        ["name", "target_id", "operator", "edits", "owner", "assumption", "new_burden", "risk", "falsifier"],
+    ),
+    "stress": _object(
+        _with_common(
+            {
+                "target_id": _STRING,
+                "condition": {
+                    "type": "STRING",
+                    "enum": ["capacity", "demand", "handoff", "price"],
+                },
+                "collapse": _STRING,
+                "prediction": _STRING,
+                "check": _STRING,
+                "reversal": _STRING,
+            }
+        ),
+        ["target_id", "condition", "collapse", "prediction", "check", "reversal"],
+    ),
+    "audit": _object(
+        _with_common(
+            {
+                "scope": {
+                    "type": "STRING",
+                    "enum": ["evidence", "gates", "ownership"],
+                },
+                "findings": _array(
+                    _object(
+                        {
+                            "node_id": _STRING,
+                            "decision": {"type": "STRING", "enum": ["hold", "release"]},
+                            "finding": _STRING,
+                            "missing_fact": _STRING,
+                        },
+                        ["node_id", "decision", "finding"],
+                    )
+                ),
+                "hold_count": _INTEGER,
+                "release_count": _INTEGER,
+            }
+        ),
+        ["scope", "findings", "hold_count", "release_count"],
+    ),
+    "teach-defend": _object(
+        _with_common(
+            {
+                "prompt": _STRING,
+                "model_answer": _STRING,
+                "rival": _STRING,
+                "evidence_that_would_change_it": _STRING,
+                "self_mark": _STRING,
+            }
+        ),
         [
-            "name",
-            "target_id",
-            "operator",
-            "edits",
-            "before",
-            "after",
-            "burden",
-            "guard",
-            "evidence_requirement",
-            "rollback",
-            "assumption",
-            "new_burden",
-            "risk",
-            "falsifier",
+            "prompt",
+            "model_answer",
+            "rival",
+            "evidence_that_would_change_it",
+            "self_mark",
         ],
     ),
     "drill": _object(
@@ -152,6 +277,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             "family": {"type": "STRING", "enum": _FAMILIES},
             "phase": {"type": "STRING", "enum": ["mechanism", "transfer"]},
             "lead_in": _STRING,
+            **_ABSTAIN,
         },
         ["family", "phase", "lead_in"],
     ),
@@ -162,6 +288,7 @@ SCHEMAS: dict[str, dict[str, Any]] = {
             "risk_ids": _array(_STRING),
             "question_ids": _array(_STRING),
             "experiment_id": {**_STRING, "nullable": True},
+            **_ABSTAIN,
         },
         ["format", "claim_ids", "risk_ids", "question_ids"],
     ),

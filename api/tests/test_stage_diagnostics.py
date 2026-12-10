@@ -71,6 +71,11 @@ class BadTarget:
                 "rival": "The constraint is elsewhere.",
                 "prediction": "The pool binds before the gate.",
                 "question": "Which pool binds?",
+                # D-57 fields: the challenge contract requires them, so the stub
+                # must satisfy the schema before the off-packet target can be
+                # counted by the reference stage.
+                "answerable_by": "The shift supervisor who records the gate.",
+                "answer_that_changes": "If the gate passes, the pool is not the blocker.",
                 "failure_if_ignored": "The release slips.",
             }
         )

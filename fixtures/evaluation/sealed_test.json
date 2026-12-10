@@ -1,0 +1,184 @@
+{
+  "dataset": "axiom-eval-sealed",
+  "version": "v1-2026-12-10",
+  "kind": "sealed_test",
+  "frozen_at": "2026-12-10T00:00:00Z",
+  "exclusion_policy": {
+    "sealed_industries": [
+      "marine survey"
+    ],
+    "sealed_periods": [
+      "2027-Q1"
+    ],
+    "development_cutoff": "2026-Q3",
+    "note": "The marine-survey industry and later periods are sealed before the validation set was written; they are not used to tune prompts or rubrics."
+  },
+  "settings": {
+    "provider": "fixture",
+    "model": "fixture-template",
+    "temperature": 0,
+    "retries": 0,
+    "fallback_policy": "A labelled local template answers when the provider fails; a template success is counted as fallback, never as a provider success.",
+    "daily_budget_microusd": 2000000
+  },
+  "cases": [
+    {
+      "id": "s-marine-handover",
+      "condition": "unseen_workflow",
+      "industry": "marine survey",
+      "period": "2027-Q1",
+      "origin_case": "s-marine-handover",
+      "action": "deconstruct",
+      "graph": "marine",
+      "sources": [
+        {
+          "title": "Survey handover note",
+          "text": "The surveyor hands the signed report to the port agent before the vessel sails.",
+          "share_scope": "shareable"
+        }
+      ],
+      "sends": [
+        {
+          "source": 0,
+          "quote": "hands the signed report to the port agent"
+        }
+      ],
+      "args": {
+        "topic": "marine survey handover",
+        "mode": "business"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "delivered_citations": 1
+      }
+    },
+    {
+      "id": "s-marine-conflict",
+      "condition": "conflicting_source",
+      "industry": "marine survey",
+      "period": "2027-Q1",
+      "origin_case": "s-marine-conflict",
+      "action": "deconstruct",
+      "graph": "marine",
+      "sources": [
+        {
+          "title": "Survey note A",
+          "text": "The surveyor takes ninety minutes on a clean handover.",
+          "share_scope": "shareable"
+        },
+        {
+          "title": "Survey note B",
+          "text": "The surveyor takes forty minutes on a clean handover.",
+          "share_scope": "shareable"
+        }
+      ],
+      "sends": [
+        {
+          "source": 0,
+          "quote": "ninety minutes on a clean handover"
+        },
+        {
+          "source": 1,
+          "quote": "forty minutes on a clean handover"
+        }
+      ],
+      "args": {
+        "topic": "marine survey handover",
+        "mode": "business"
+      },
+      "conflict_check": [
+        "ninety minutes on a clean handover",
+        "forty minutes on a clean handover"
+      ],
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "delivered_citations": 2,
+        "claims_supported_min": 2
+      }
+    },
+    {
+      "id": "s-marine-conflict-variant",
+      "condition": "conflicting_source",
+      "industry": "marine survey",
+      "period": "2027-Q1",
+      "origin_case": "s-marine-conflict",
+      "action": "deconstruct",
+      "graph": "marine",
+      "sources": [
+        {
+          "title": "Survey note A",
+          "text": "The surveyor takes ninety minutes on a clean handover.",
+          "share_scope": "shareable"
+        },
+        {
+          "title": "Survey note B",
+          "text": "The surveyor takes forty minutes on a clean handover.",
+          "share_scope": "shareable"
+        }
+      ],
+      "sends": [
+        {
+          "source": 1,
+          "quote": "forty minutes on a clean handover"
+        },
+        {
+          "source": 0,
+          "quote": "ninety minutes on a clean handover"
+        }
+      ],
+      "args": {
+        "topic": "marine survey handover audit",
+        "mode": "business"
+      },
+      "conflict_check": [
+        "ninety minutes on a clean handover",
+        "forty minutes on a clean handover"
+      ],
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "delivered_citations": 2,
+        "claims_supported_min": 2
+      }
+    },
+    {
+      "id": "s-later-transfer",
+      "condition": "transfer",
+      "industry": "marine survey",
+      "period": "2027-Q1",
+      "origin_case": "s-later-transfer",
+      "action": "drill",
+      "graph": "marine",
+      "args": {
+        "phase": "transfer",
+        "families": [
+          "cross_sector"
+        ]
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "family": "cross_sector",
+        "phase": "transfer"
+      }
+    },
+    {
+      "id": "s-later-abstention",
+      "condition": "abstention",
+      "industry": "marine survey",
+      "period": "2027-Q1",
+      "origin_case": "s-later-abstention",
+      "action": "challenge",
+      "graph": "ungrounded",
+      "target_id": "triage",
+      "args": {},
+      "expect": {
+        "outcome": "abstained",
+        "valid_abstention": true,
+        "evidence_state": "none_permitted"
+      }
+    }
+  ]
+}

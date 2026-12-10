@@ -51,6 +51,35 @@ class BoundQuote:
     literal_quote: str
 
 
+def locate_issued(
+    span: Mapping[str, object],
+    quote: str,
+) -> tuple[str, BoundQuote | None]:
+    """Resolve a quote against ONE server-issued excerpt.
+
+    EVAL-1: a citation is resolved by the issued (source version, excerpt) pair,
+    not by searching every span for the same words. The span carries the
+    excerpt id and the source snapshot hash the server issued; the quote must
+    occur exactly once inside that excerpt. "ambiguous" is a rejection, never a
+    first-match binding.
+    """
+    text = str(span.get("quote", ""))
+    base = int(span.get("start", 0))
+    status, relative = locate_quote(text, 0, len(text), quote)
+    if status != "matched" or relative is None:
+        return status, None
+    return (
+        "matched",
+        BoundQuote(
+            excerpt_id=str(span.get("excerpt_id", "")),
+            start=base + relative[0],
+            end=base + relative[1],
+            source_hash=str(span.get("sha256", "")),
+            literal_quote=quote,
+        ),
+    )
+
+
 def bind_quote(
     span: Mapping[str, object],
     quote: str,
@@ -60,18 +89,8 @@ def bind_quote(
     The text search and the absolute-offset arithmetic belong to this module,
     not to the action layer. Callers treat ``None`` as a rejected citation.
     """
-    text = str(span.get("quote", ""))
-    base = int(span.get("start", 0))
-    status, relative = locate_quote(text, 0, len(text), quote)
-    if status != "matched" or relative is None:
-        return None
-    return BoundQuote(
-        excerpt_id=str(span.get("excerpt_id", "")),
-        start=base + relative[0],
-        end=base + relative[1],
-        source_hash=str(span.get("sha256", "")),
-        literal_quote=quote,
-    )
+    status, bound = locate_issued(span, quote)
+    return bound if status == "matched" else None
 
 
 def verify_candidate(

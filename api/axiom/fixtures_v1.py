@@ -6,7 +6,7 @@ at `VERSION` so a changed fixture is visible as a deliberate release step.
 
 from __future__ import annotations
 
-VERSION = "v1-2026-12-07"
+VERSION = "v1-2026-12-10"
 
 ACCOUNTING_STEPS = [
     {"key": "intake", "title": "Capture packet", "actor": "Client", "tag": "Unstructured Intake"},

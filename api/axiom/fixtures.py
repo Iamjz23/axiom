@@ -3,6 +3,15 @@
 These are not model output. They are labeled templates used when no provider is
 configured, and they are also the fallback when provider output fails its
 contract. Every value is derived from the packet or explicitly unknown.
+
+Two rules shaped the W6c revision:
+
+* a template that cannot ground a claim abstains instead of inventing one
+  (challenge with no timing, gate or evidence; rewire with no process card;
+  an audit with no cards; a battle-card with no permitted identifier);
+* every payload carries a reason naming a packet node and a permitted evidence
+  identifier when the packet issued one, because AI-1 makes the reason part of
+  the response, not decoration on it.
 """
 
 from __future__ import annotations
@@ -24,16 +33,75 @@ def _by_family(packet: dict[str, Any], family: str) -> list[dict[str, Any]]:
     return [node for node in _nodes(packet) if node["data"].get("family") == family]
 
 
+def _target(packet: dict[str, Any]) -> dict[str, Any] | None:
+    target = packet.get("target") or {}
+    for node in _nodes(packet):
+        if node.get("id") == target.get("id"):
+            return node
+    processes = _by_family(packet, "process")
+    if processes:
+        return processes[0]
+    return _nodes(packet)[0] if _nodes(packet) else None
+
+
+def _permitted(packet: dict[str, Any]) -> tuple[str | None, str | None]:
+    """The first permitted evidence identifier, and its kind."""
+    for span in packet.get("spans", []):
+        if span.get("excerpt_id"):
+            return "excerpt", str(span["excerpt_id"])
+    for node in _by_family(packet, "evidence"):
+        return "evidence_card", str(node["id"])
+    return None, None
+
+
+def _reason(
+    packet: dict[str, Any], node: dict[str, Any] | None, text: str
+) -> dict[str, Any]:
+    kind, evidence_id = _permitted(packet)
+    anchor = node or _target(packet)
+    if anchor is None and _nodes(packet):
+        anchor = _nodes(packet)[0]
+    return {
+        "node_id": str((anchor or {}).get("id") or ""),
+        "evidence_id": evidence_id,
+        "evidence_kind": kind,
+        "evidence_state": "bound" if evidence_id else "none_permitted",
+        "text": text,
+    }
+
+
+def _abstention(reason: dict[str, Any], why: str) -> dict[str, Any]:
+    return {
+        "reason": reason,
+        "abstained": True,
+        "abstention_reason": why,
+    }
+
+
 def _citations(packet: dict[str, Any], target_key: str | None = None) -> list[dict[str, str]]:
     citations = []
     for span in packet.get("spans", []):
         quote = span.get("quote", "")
         if 8 <= len(quote) <= 200:
-            citation = {"source_id": span["source_id"], "quote": quote}
+            citation: dict[str, str] = {"source_id": span["source_id"], "quote": quote}
+            # The issued pair travels with the citation; binding resolves it
+            # rather than searching for the same words in another excerpt.
+            if span.get("excerpt_id"):
+                citation["excerpt_id"] = str(span["excerpt_id"])
+            if span.get("source_version_id"):
+                citation["source_version_id"] = str(span["source_version_id"])
             if target_key:
                 citation["target_key"] = target_key
             citations.append(citation)
     return citations
+
+
+def _ungrounded(target: dict[str, Any] | None) -> bool:
+    """No timing, no gate, no evidence: a challenge has nothing to test."""
+    data = (target or {}).get("data") or {}
+    timed = data.get("activeSeconds") is not None or data.get("setupSeconds") is not None
+    gated = bool(data.get("gates"))
+    return not timed and not gated
 
 
 def deconstruct(packet: dict[str, Any]) -> dict[str, Any]:
@@ -43,6 +111,9 @@ def deconstruct(packet: dict[str, Any]) -> dict[str, Any]:
     demand = _by_family(packet, "demand")[0] if _by_family(packet, "demand") else None
     processes = _by_family(packet, "process")
     economics = _by_family(packet, "economics")[0] if _by_family(packet, "economics") else None
+    # D-58: the real card field is unitOfWork; echoing only the topic table's
+    # label meant a branch that named its unit was never measured as preserved.
+    unit_of_work = ((demand or {}).get("data") or {}).get("unitOfWork")
 
     if "account" in lowered:
         topic_set = fixtures_v1.TOPICS["accounting"]
@@ -80,11 +151,13 @@ def deconstruct(packet: dict[str, Any]) -> dict[str, Any]:
         payer, trigger, outcome = "unknown", topic or "one word", "a work sample"
         question = "Which responsibility is published but never measured?"
 
+    anchor = processes[0] if processes else demand
     return {
         "payer": payer,
         "trigger": trigger,
         "outcome": outcome,
-        "unit_label": topic_set.get("unit_label") if topic_set else None,
+        "unit_label": unit_of_work
+        or (topic_set.get("unit_label") if topic_set else None),
         "decision_owner": topic_set.get("decision_owner") if topic_set else None,
         "steps": steps,
         "open_question": question,
@@ -92,32 +165,87 @@ def deconstruct(packet: dict[str, Any]) -> dict[str, Any]:
             packet,
             steps[0]["key"] if steps else None,
         ),
+        "reason": _reason(
+            packet,
+            anchor,
+            "The draft follows the cards and issued excerpts; "
+            f"{str((anchor or {}).get('id') or 'the packet')} anchors the route.",
+        ),
     }
 
 
 def challenge(packet: dict[str, Any]) -> dict[str, Any]:
-    target = packet.get("target") or {}
-    processes = _by_family(packet, "process")
-    target_id = target.get("id") or (processes[0]["id"] if processes else "route")
+    target = _target(packet)
+    _kind, evidence_id = _permitted(packet)
+    if target is None or _ungrounded(target) and evidence_id is None:
+        return {
+            "target_id": str((target or {}).get("id") or "route"),
+            "rival": "Not asserted - the packet has no timing, gate or evidence to test.",
+            "prediction": "Not asserted; no observable prediction can be grounded.",
+            "question": "Which gate or timing would make a rival testable?",
+            "answerable_by": "The process owner, once a timing or gate is recorded.",
+            "answer_that_changes": "A measured timing or gate state would change the decision.",
+            "failure_if_ignored": "Not asserted; there is nothing to ignore yet.",
+            "reason": _reason(
+                packet,
+                target,
+                "The challenge abstains because the packet issued no timing, gate or evidence.",
+            ),
+            **_abstention(
+                _reason(
+                    packet,
+                    target,
+                    "The challenge abstains because the packet issued no timing, gate or evidence.",
+                ),
+                "No timing, gate or permitted evidence was issued for this process.",
+            ),
+        }
+    target_id = target["id"] if target else "route"
     return {
         "target_id": target_id,
         "rival": "Late or incomplete inputs may explain the queue even when the check itself is quick.",
         "prediction": "Late arrivals should cluster after the promised cutoff.",
         "question": "For the last order that missed dispatch, when did the final file and approval arrive?",
+        "answerable_by": "The dispatcher who closed the last late order.",
+        "answer_that_changes": "If the file arrived before the cutoff, checking time is not the blocker.",
         "failure_if_ignored": "Faster checking could leave dispatch times unchanged.",
+        "reason": _reason(packet, target, "The rival targets the named process card."),
     }
 
 
 def rewire(packet: dict[str, Any]) -> dict[str, Any]:
     processes = _by_family(packet, "process")
     target = processes[0] if processes else None
-    target_id = target["id"] if target else "route"
-    resource_id = (target or {}).get("data", {}).get("resourceId") or None
     option = packet.get("args", {}).get("option", "default")
     if target is None:
-        edits: list[dict[str, Any]] = []
-        name = "No process to rewire"
-    elif option == "incumbent_responds":
+        return {
+            "name": "No applicable patch",
+            "target_id": "route",
+            "edits": [],
+            "owner": "",
+            "assumption": "Not asserted.",
+            "new_burden": "Not asserted.",
+            "risk": "Not asserted.",
+            "falsifier": "Not asserted.",
+            "reason": _reason(
+                packet,
+                None,
+                "The rewire abstains because the packet has no process card to edit.",
+            ),
+            **_abstention(
+                _reason(
+                    packet,
+                    None,
+                    "The rewire abstains because the packet has no process card to edit.",
+                ),
+                "No process card was issued, so no typed edit can reference the branch.",
+            ),
+        }
+    target_id = target["id"]
+    data = target.get("data") or {}
+    resource_id = data.get("resourceId") or None
+    owner = data.get("owner") or data.get("actor") or "Unassigned - decide before applying"
+    if option == "incumbent_responds":
         name = "Incumbent response with an owned release"
         edits = [
             {"op": "set_actor", "target_id": target_id, "actor": "Incumbent operator"},
@@ -161,6 +289,7 @@ def rewire(packet: dict[str, Any]) -> dict[str, Any]:
         "target_id": target_id,
         "operator": operator,
         "edits": edits,
+        "owner": owner,
         "before": "Scoping begins on an unstructured request, and the missing field is found at review.",
         "after": "A reviewer checks the request for missing fields before the queue admits it.",
         "burden": "One extra minute of reviewer time on every order, including the clean ones.",
@@ -171,6 +300,161 @@ def rewire(packet: dict[str, Any]) -> dict[str, Any]:
         "new_burden": "The reviewer must spend one minute on every order, including clean ones.",
         "risk": "The review step consumes the same operator pool it was meant to relieve.",
         "falsifier": "Measure reviewer minutes per order with and without the check.",
+        "reason": _reason(packet, target, "The patch edits the named process card."),
+    }
+
+
+def stress(packet: dict[str, Any]) -> dict[str, Any]:
+    target = _target(packet)
+    args = packet.get("args", {})
+    lever = args.get("lever", "capacity")
+    magnitude = int(args.get("magnitude_bps", 2000))
+    percent = round(magnitude / 100)
+    if target is None:
+        return {
+            "target_id": "route",
+            "condition": lever,
+            "collapse": "Not asserted - no process card was issued.",
+            "prediction": "Not asserted.",
+            "check": "Record a process card and its pool first.",
+            "reversal": "Not asserted.",
+            "reason": _reason(packet, None, "Stress abstains because no process card was issued."),
+            **_abstention(
+                _reason(packet, None, "Stress abstains because no process card was issued."),
+                "No process card was issued, so there is no condition to stress.",
+            ),
+        }
+    data = target.get("data") or {}
+    title = data.get("title") or target["id"]
+    condition = lever
+    return {
+        "target_id": target["id"],
+        "condition": condition,
+        "collapse": f"{title} is the first step that cannot absorb a {percent}% change in {condition}.",
+        "prediction": f"If {condition} moves by {percent}%, the promised output misses before any other card does.",
+        "check": f"Recompute the route with {condition} reduced by {percent}% on the same inputs.",
+        "reversal": f"The recommendation reverses if the output still holds at {percent}% less {condition}.",
+        "reason": _reason(packet, target, "The stressed condition is read from the named card."),
+    }
+
+
+def audit(packet: dict[str, Any]) -> dict[str, Any]:
+    args = packet.get("args", {})
+    scope = args.get("scope", "evidence")
+    findings: list[dict[str, Any]] = []
+    for node in _nodes(packet)[:5]:
+        data = node.get("data") or {}
+        family = data.get("family")
+        if family == "evidence":
+            review = data.get("review") or "assumed"
+            if review == "supported":
+                findings.append(
+                    {
+                        "node_id": node["id"],
+                        "decision": "release",
+                        "finding": "The evidence card is reviewed as supported.",
+                        "missing_fact": "",
+                    }
+                )
+            else:
+                findings.append(
+                    {
+                        "node_id": node["id"],
+                        "decision": "hold",
+                        "finding": f"The evidence card is {review}, not supported.",
+                        "missing_fact": "A shareable source that supports this claim.",
+                    }
+                )
+            continue
+        gates = data.get("gates") if isinstance(data.get("gates"), list) else []
+        if family == "process" and gates and all(
+            gate.get("state") == "pass" for gate in gates if isinstance(gate, dict)
+        ):
+            findings.append(
+                {
+                    "node_id": node["id"],
+                    "decision": "release",
+                    "finding": "Every recorded gate on this card passed.",
+                    "missing_fact": "",
+                }
+            )
+        elif family == "process":
+            findings.append(
+                {
+                    "node_id": node["id"],
+                    "decision": "hold",
+                    "finding": "The card has no complete gate state to release on.",
+                    "missing_fact": "A gate state and the timing it protects.",
+                }
+            )
+        else:
+            findings.append(
+                {
+                    "node_id": node["id"],
+                    "decision": "release",
+                    "finding": f"The {family or 'card'} carries no gate claim in this scope.",
+                    "missing_fact": "",
+                }
+            )
+    if not findings:
+        return {
+            "scope": scope,
+            "findings": [],
+            "hold_count": 0,
+            "release_count": 0,
+            "reason": _reason(packet, None, "The audit abstains because no card was issued."),
+            **_abstention(
+                _reason(packet, None, "The audit abstains because no card was issued."),
+                "No card was issued, so there is no ambiguity to audit.",
+            ),
+        }
+    return {
+        "scope": scope,
+        "findings": findings,
+        "hold_count": sum(1 for item in findings if item["decision"] == "hold"),
+        "release_count": sum(1 for item in findings if item["decision"] == "release"),
+        "reason": _reason(
+            packet,
+            next((node for node in _nodes(packet) if node["id"] == findings[0]["node_id"]), None),
+            "The audit holds or releases cards that were in this packet.",
+        ),
+    }
+
+
+def teach(packet: dict[str, Any]) -> dict[str, Any]:
+    target = _target(packet)
+    if target is None:
+        text = "Abstain: no card was issued to teach from."
+        return {
+            "prompt": "What would you need before you could explain this work?",
+            "model_answer": text,
+            "rival": text,
+            "evidence_that_would_change_it": text,
+            "self_mark": text,
+            "reason": _reason(packet, None, "Teach/defend abstains because no card was issued."),
+            **_abstention(
+                _reason(packet, None, "Teach/defend abstains because no card was issued."),
+                "No card was issued, so there is no mechanism to teach or defend.",
+            ),
+        }
+    data = target.get("data") or {}
+    title = data.get("title") or target["id"]
+    owner = data.get("owner") or data.get("actor") or "the step owner"
+    return {
+        "prompt": f"How does {title} change what the buyer receives, without looking at the numbers?",
+        "model_answer": (
+            f"{title} is one step in the route: {owner} owns its handoff and the "
+            "constraint pool it draws on."
+        ),
+        "rival": "An upstream release, not this step, may set the visible delay.",
+        "evidence_that_would_change_it": (
+            "Arrival and release times for the same cases, one week, in the operator's own log."
+        ),
+        "self_mark": (
+            "Full mark if you name the owner, the pool and one measurement; "
+            "half if you name the owner only."
+        ),
+        "reason": _reason(packet, target, "The teach-back and its rival are anchored on the named card."),
     }
 
 
@@ -184,10 +468,12 @@ def drill(packet: dict[str, Any]) -> dict[str, Any]:
     )
     digest = hashlib.sha256(seed.encode("utf-8")).hexdigest()
     family = families[int(digest[:8], 16) % len(families)]
+    target = _target(packet)
     return {
         "family": family,
         "phase": phase,
         "lead_in": fixtures_v1.LEAD_INS[family],
+        "reason": _reason(packet, target, "The scenario follows the named card's mechanism."),
     }
 
 
@@ -208,20 +494,38 @@ def battle_card(packet: dict[str, Any]) -> dict[str, Any]:
     candidates = []
     for node in _by_family(packet, "economics"):
         candidates = [item.get("id") for item in node["data"].get("candidates", [])]
-    if fmt == "pilot":
-        claim_ids = (supported + assumed)[:3]
-        risk_ids = contradicted[:3]
-        experiment = candidates[0] if candidates else None
-    else:
-        claim_ids = (supported + assumed)[:4]
-        risk_ids = contradicted[:2]
-        experiment = None
+    claim_ids = (supported + assumed)[:3] if fmt == "pilot" else (supported + assumed)[:4]
+    risk_ids = contradicted[:3] if fmt == "pilot" else contradicted[:2]
+    experiment = (candidates[0] if candidates else None) if fmt == "pilot" else None
+    if not claim_ids and not risk_ids and not questions and not candidates:
+        return {
+            "format": fmt,
+            "claim_ids": [],
+            "risk_ids": [],
+            "question_ids": [],
+            "experiment_id": None,
+            "reason": _reason(
+                packet,
+                None,
+                "The battle-card abstains because no permitted identifier was issued.",
+            ),
+            **_abstention(
+                _reason(
+                    packet,
+                    None,
+                    "The battle-card abstains because no permitted identifier was issued.",
+                ),
+                "No evidence, action or candidate identifier was issued for this format.",
+            ),
+        }
+    anchor = next((node for node in evidence if node["id"] in claim_ids), None)
     return {
         "format": fmt,
         "claim_ids": claim_ids,
         "risk_ids": risk_ids,
         "question_ids": questions,
         "experiment_id": experiment,
+        "reason": _reason(packet, anchor, "The card selects only permitted identifiers from this packet."),
     }
 
 
@@ -229,6 +533,9 @@ BUILDERS = {
     "deconstruct": deconstruct,
     "challenge": challenge,
     "rewire": rewire,
+    "stress": stress,
+    "audit": audit,
+    "teach-defend": teach,
     "drill": drill,
     "battle-card": battle_card,
 }

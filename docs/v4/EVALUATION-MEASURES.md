@@ -5,11 +5,22 @@ hosted provider must beat are the ones the suite actually produced.
 
 | Measure | Value |
 |---|---|
+| n | 6 |
 | cases | 6 |
+| attempted | 6 |
+| validated | 0 |
+| fallback | 0 |
+| fallbacks | 0 |
 | valid_drafts | 6 |
-| usable | 5 |
-| surviving_claims | 0 |
+| usable | 0 |
+| abstained | 0 |
+| valid_abstentions | 0 |
+| useful | 0 |
+| supported_claims | 0 |
 | unsupported_claims | 0 |
+| claims_attempted | 0 |
+| claim_support_rate | None |
+| surviving_claims | 0 |
 | preserved_conditions | 0 |
 | conditions_offered | 0 |
 | dropped_conditions | [] |
@@ -19,13 +30,18 @@ hosted provider must beat are the ones the suite actually produced.
 | rejected_citations | 0 |
 | delivered_citations | 0 |
 | excerpts_offered | 0 |
-| fallbacks | 0 |
+| aborts | 0 |
+| blocked | 0 |
 | parse_failures | 0 |
 | schema_failures | 0 |
 | reference_failures | 0 |
+| template_rate | 0.0 |
 | origins | {'fixture': 6} |
 | charge_states | {'settled': 6} |
-| by_action | {'battle-card': {'cases': 1, 'usable': 1, 'fallbacks': 0, 'parse_failures': 0, 'schema_failures': 0, 'reference_failures': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}, 'challenge': {'cases': 1, 'usable': 0, 'fallbacks': 0, 'parse_failures': 0, 'schema_failures': 0, 'reference_failures': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}, 'deconstruct': {'cases': 2, 'usable': 2, 'fallbacks': 0, 'parse_failures': 0, 'schema_failures': 0, 'reference_failures': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}, 'rewire': {'cases': 2, 'usable': 2, 'fallbacks': 0, 'parse_failures': 0, 'schema_failures': 0, 'reference_failures': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}} |
+| tokens | {'reported_calls': 0, 'unreported_calls': 6, 'prompt': 0, 'completion': 0, 'reasoning': 0, 'total': 0} |
+| charges | {'reserved_calls': 0, 'reported_calls': 6, 'unknown_calls': 0, 'total_microusd': 6000, 'cost_per_useful_microusd': None} |
+| table | {'battle-card': {'n': 1, 'attempted': 1, 'validated': 0, 'fallback': 0, 'abstained': 0, 'valid_abstentions': 0, 'supported': 0, 'claims_attempted': 0, 'claim_support_rate': None, 'useful': 0, 'template_rate': 0.0, 'cases': 1, 'usable': 0, 'fallbacks': 0, 'parse_failures': 0, 'schema_failures': 0, 'reference_failures': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}, 'challenge': {'n': 1, 'attempted': 1, 'validated': 0, 'fallback': 0, 'abstained': 0, 'valid_abstentions': 0, 'supported': 0, 'claims_attempted': 0, 'claim_support_rate': None, 'useful': 0, 'template_rate': 0.0, 'cases': 1, 'usable': 0, 'fallbacks': 0, 'parse_failures': 0, 'schema_failures': 0, 'reference_failures': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}, 'deconstruct': {'n': 2, 'attempted': 2, 'validated': 0, 'fallback': 0, 'abstained': 0, 'valid_abstentions': 0, 'supported': 0, 'claims_attempted': 0, 'claim_support_rate': None, 'useful': 0, 'template_rate': 0.0, 'cases': 2, 'usable': 0, 'fallbacks': 0, 'parse_failures': 0, 'schema_failures': 0, 'reference_failures': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}, 'rewire': {'n': 2, 'attempted': 2, 'validated': 0, 'fallback': 0, 'abstained': 0, 'valid_abstentions': 0, 'supported': 0, 'claims_attempted': 0, 'claim_support_rate': None, 'useful': 0, 'template_rate': 0.0, 'cases': 2, 'usable': 0, 'fallbacks': 0, 'parse_failures': 0, 'schema_failures': 0, 'reference_failures': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}} |
+| by_action | {'battle-card': {'n': 1, 'attempted': 1, 'validated': 0, 'fallback': 0, 'abstained': 0, 'valid_abstentions': 0, 'supported': 0, 'claims_attempted': 0, 'claim_support_rate': None, 'useful': 0, 'template_rate': 0.0, 'cases': 1, 'usable': 0, 'fallbacks': 0, 'parse_failures': 0, 'schema_failures': 0, 'reference_failures': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}, 'challenge': {'n': 1, 'attempted': 1, 'validated': 0, 'fallback': 0, 'abstained': 0, 'valid_abstentions': 0, 'supported': 0, 'claims_attempted': 0, 'claim_support_rate': None, 'useful': 0, 'template_rate': 0.0, 'cases': 1, 'usable': 0, 'fallbacks': 0, 'parse_failures': 0, 'schema_failures': 0, 'reference_failures': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}, 'deconstruct': {'n': 2, 'attempted': 2, 'validated': 0, 'fallback': 0, 'abstained': 0, 'valid_abstentions': 0, 'supported': 0, 'claims_attempted': 0, 'claim_support_rate': None, 'useful': 0, 'template_rate': 0.0, 'cases': 2, 'usable': 0, 'fallbacks': 0, 'parse_failures': 0, 'schema_failures': 0, 'reference_failures': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}, 'rewire': {'n': 2, 'attempted': 2, 'validated': 0, 'fallback': 0, 'abstained': 0, 'valid_abstentions': 0, 'supported': 0, 'claims_attempted': 0, 'claim_support_rate': None, 'useful': 0, 'template_rate': 0.0, 'cases': 2, 'usable': 0, 'fallbacks': 0, 'parse_failures': 0, 'schema_failures': 0, 'reference_failures': 0, 'attempted_citations': 0, 'rejected_citations': 0, 'delivered_citations': 0, 'excerpts_offered': 0}} |
 | charge_microusd_total | 6000 |
 
 Latency is measured on the machine running the suite and printed in the run output rather than here, so this file is byte-identical across runs.

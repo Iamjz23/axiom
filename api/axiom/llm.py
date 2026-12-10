@@ -76,6 +76,44 @@ def unpack_response(result: Any) -> tuple[str, dict[str, Any] | None]:
     return result, None
 
 
+def tokens_from_usage(usage: Any) -> dict[str, int | None]:
+    """Token counts from one call's own usage envelope (EVAL-2).
+
+    Two dialects are in use: OpenAI-compatible (`prompt_tokens`,
+    `completion_tokens`, `completion_tokens_details.reasoning_tokens`) and the
+    Gemini metadata (`promptTokenCount`, `candidatesTokenCount`,
+    `thoughtsTokenCount`). An unreported count stays None, never zero: a missing
+    invoice line is not a free call.
+    """
+
+    def number(value: Any) -> int | None:
+        return int(value) if isinstance(value, (int, float)) and value >= 0 else None
+
+    counts: dict[str, int | None] = {
+        "prompt": None,
+        "completion": None,
+        "reasoning": None,
+        "total": None,
+    }
+    if not isinstance(usage, dict):
+        return counts
+    details = usage.get("completion_tokens_details")
+    counts["prompt"] = number(usage.get("prompt_tokens", usage.get("promptTokenCount")))
+    counts["completion"] = number(
+        usage.get("completion_tokens", usage.get("candidatesTokenCount"))
+    )
+    counts["reasoning"] = number(
+        (details or {}).get("reasoning_tokens")
+        if isinstance(details, dict)
+        else None
+    ) or number(usage.get("thoughtsTokenCount"))
+    total = number(usage.get("total_tokens", usage.get("totalTokenCount")))
+    if total is None and counts["prompt"] is not None and counts["completion"] is not None:
+        total = counts["prompt"] + counts["completion"]
+    counts["total"] = total
+    return counts
+
+
 def model_schema(action: str) -> dict[str, Any] | None:
     """The strict response model's own JSON Schema, when the app can supply it.
 
