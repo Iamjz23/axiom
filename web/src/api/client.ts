@@ -639,6 +639,9 @@ export type Trial = {
     supersedes?: string | null;
     version?: number;
     recorded_at: string;
+    /** PROOF-2: an untyped, unattributed text kept verbatim; its amount is unresolved. */
+    historical_report?: boolean;
+    amount_state?: "unresolved" | null;
   }>;
 };
 
@@ -658,6 +661,10 @@ export type ProtocolSession = {
   record_stale: boolean;
   record_digest: string | null;
   rubric_version: string;
+  /** Schema 36: one draft per case; the typed practice context. */
+  case_key?: string;
+  decision_run_id?: string | null;
+  practice?: ProtocolPracticeRecord;
   /** UX-09: the draft's practice context, its state and its autosave stamp. */
   draft_state?: "open" | "cancelled";
   context?: ProtocolContext;
@@ -665,6 +672,19 @@ export type ProtocolSession = {
   autosave?: "saved" | "not_autosaved" | "cancelled";
   created_at: string;
   updated_at: string;
+};
+
+/**
+ * The practice context as the server returns it. `typed` is false for a row written
+ * before schema 36, whose values were read from its legacy `__practice` answers key.
+ */
+export type ProtocolPracticeRecord = {
+  typed: boolean;
+  observer: string;
+  started_at: string | null;
+  active_ms: number;
+  assistance: string[];
+  evidence: Array<{ source_id: string; version: number | null; title: string }>;
 };
 
 export type ProtocolReviewerRole = "self" | "operator" | "independent" | "practitioner";
@@ -705,6 +725,7 @@ export type ProtocolAssessment = {
   outcome: string;
   record: Record<string, unknown>;
   record_digest: string | null;
+  practice?: ProtocolPracticeRecord;
   supersedes_id: string | null;
   superseded_by: string | null;
   current: boolean;
@@ -728,7 +749,7 @@ export type AssessorDecisionRecord = {
   assessment_version: number;
   assessor: string;
   assessor_ref: string | null;
-  decision: "accepted" | "revised" | "rejected";
+  decision: "accepted" | "revised" | "rejected" | "inconclusive";
   note: string | null;
   independence: "checked" | "learner_unrecorded";
   supersedes_decision_id: string | null;
@@ -756,7 +777,7 @@ export type Assessment = {
   help_used: string[];
   follow_up: "pending" | "returned" | "expired" | "absent";
   assessor: string | null;
-  assessor_decision: "accepted" | "revised" | "rejected" | null;
+  assessor_decision: "accepted" | "revised" | "rejected" | "inconclusive" | null;
   assessor_note: string | null;
   assessor_at: string | null;
   /** D-46: who answered; null when the learner was not recorded. */
@@ -1335,7 +1356,7 @@ export const api = {
       assessor: string;
       assessor_ref?: string | null;
       assessment_version?: number;
-      decision: "accepted" | "revised" | "rejected";
+      decision: "accepted" | "revised" | "rejected" | "inconclusive";
       note?: string | null;
     },
   ) =>
@@ -1344,9 +1365,10 @@ export const api = {
       body: JSON.stringify(input),
     }),
 
-  getProtocolSession: (blueprintId: string, sessionId: string) =>
+  getProtocolSession: (blueprintId: string, sessionId: string, caseKey?: string) =>
     request<{ session: ProtocolSession | null }>(
-      `/api/blueprints/${blueprintId}/protocol-session?session_id=${encodeURIComponent(sessionId)}`,
+      `/api/blueprints/${blueprintId}/protocol-session?session_id=${encodeURIComponent(sessionId)}` +
+        (caseKey ? `&case_key=${encodeURIComponent(caseKey)}` : ""),
     ),
 
   saveProtocolSession: (
@@ -1365,6 +1387,13 @@ export const api = {
       rubric_version?: string;
       context?: ProtocolContext | null;
       autosave?: boolean;
+      /** Schema 36: the draft belongs to this case; the practice context is typed. */
+      case_key?: string;
+      observer?: string | null;
+      started_at?: string | null;
+      active_ms?: number;
+      assistance?: string[];
+      evidence_source_ids?: string[];
     },
   ) =>
     request<ProtocolSession>(`/api/blueprints/${blueprintId}/protocol-session`, {
@@ -1373,10 +1402,10 @@ export const api = {
     }),
 
   /** UX-09: discard the private draft. Finalized assessments are untouched. */
-  cancelProtocolDraft: (blueprintId: string, sessionId: string) =>
+  cancelProtocolDraft: (blueprintId: string, sessionId: string, caseKey?: string) =>
     request<ProtocolSession>(`/api/blueprints/${blueprintId}/protocol-session/cancel`, {
       method: "POST",
-      body: JSON.stringify({ session_id: sessionId }),
+      body: JSON.stringify({ session_id: sessionId, case_key: caseKey }),
     }),
 
   /**

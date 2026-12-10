@@ -109,10 +109,10 @@ test("a draft autosaves, survives a close and a reload, and can be cancelled", a
   expect(stored.session.context.reviewer_role).toBe("independent");
   expect(stored.session.context.consent).toBe("granted");
   expect(stored.session.context.evidence_visibility).toBe("private");
-  const practice = JSON.parse(stored.session.answers.__practice);
+  const practice = stored.session.practice;
   expect(practice.observer).toBe("R. Okafor");
   expect(practice.assistance).toEqual(["told which pool to look at"]);
-  expect(practice.evidence.map((link: { id: string }) => link.id)).toEqual([sourceId]);
+  expect(practice.evidence.map((link: { source_id: string }) => link.source_id)).toEqual([sourceId]);
   expect(practice.started_at).toBeTruthy();
 
   await page.getByRole("button", { name: "Close" }).click();
@@ -478,4 +478,41 @@ test("forced colours keep the protocol panel's boundaries and the independent re
     });
   expect(box.width).toBeGreaterThanOrEqual(1);
   expect(box.color).not.toBe("rgba(0, 0, 0, 0)");
+});
+
+test("a finalized answer on one branch never appears on another branch of the same notebook", async ({
+  page,
+}) => {
+  await openSeed(page);
+  const ids = await notebook(page);
+  await openProtocol(page);
+  await fillSteps(page, "Baseline branch decision");
+  await markAll(page);
+  await page.locator("#protocol-score").click();
+  await page.locator("#protocol-finalize").click();
+  await expect(page.locator("#protocol-finalized")).toContainText("Baseline branch decision");
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.locator("#field-protocol")).toHaveCount(0);
+
+  // Fork: the new branch is a different case with its own, empty draft.
+  await page.locator("#fork-name").fill("Other case");
+  await page.locator("#fork-button").click();
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+  await expect
+    .poll(() => page.locator("#branch-select").inputValue())
+    .not.toBe(ids.branch);
+  await page.locator("#open-protocol").click();
+  await expect(page.locator("#protocol-decision")).toBeEnabled();
+  await expect(page.locator("#protocol-finalized")).toHaveCount(0);
+  await expect(page.locator("#protocol-decision")).toHaveValue("");
+  await page.locator("#protocol-decision").fill("Fork branch draft");
+  await settled(page);
+  await page.getByRole("button", { name: "Close" }).click();
+
+  // Back on the baseline: its finalized answer, and nothing of the fork's draft.
+  await page.locator("#branch-select").selectOption(ids.branch);
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+  await page.locator("#open-protocol").click();
+  await expect(page.locator("#protocol-finalized")).toContainText("Baseline branch decision");
+  await expect(page.locator("#field-protocol")).not.toContainText("Fork branch draft");
 });

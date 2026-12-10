@@ -357,9 +357,9 @@ def test_a_purchase_without_a_question_names_the_task(tmp_path: Path) -> None:
 def test_schema_35_has_the_friction_table_and_its_columns(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     blueprint_id = create_blueprint(client)
-    assert SCHEMA_VERSION == 35
+    assert SCHEMA_VERSION == 36
     with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 35
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         columns = {
             row[1]: row[2]
             for row in connection.execute("PRAGMA table_info(friction_records)")

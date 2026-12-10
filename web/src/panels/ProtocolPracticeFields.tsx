@@ -1,5 +1,6 @@
 import { useState } from "react";
 import type {
+  DecisionRun,
   ProtocolConsent,
   ProtocolReviewerRole,
   ProtocolVisibility,
@@ -13,6 +14,8 @@ export type ProtocolFormContext = {
   observed_at: string;
   consent: ProtocolConsent;
   evidence_visibility: ProtocolVisibility;
+  /** The frozen run this practice is about, when the notebook has one. */
+  decision_run_id: string | null;
 };
 
 export const ROLE_LABELS: Record<ProtocolReviewerRole, string> = {
@@ -38,6 +41,7 @@ type Props = {
   practice: PracticeMeta;
   context: ProtocolFormContext;
   sources: SourceSummary[];
+  runs: DecisionRun[];
   onPractice: (patch: Partial<PracticeMeta>) => void;
   onContext: (patch: Partial<ProtocolFormContext>) => void;
 };
@@ -47,7 +51,14 @@ type Props = {
  * evidence and which sources it rests on. All of it is saved with the draft and
  * frozen with the finalized assessment.
  */
-export function ProtocolPracticeFields({ practice, context, sources, onPractice, onContext }: Props) {
+export function ProtocolPracticeFields({
+  practice,
+  context,
+  sources,
+  runs,
+  onPractice,
+  onContext,
+}: Props) {
   const [hint, setHint] = useState("");
 
   const addHint = () => {
@@ -86,6 +97,24 @@ export function ProtocolPracticeFields({ practice, context, sources, onPractice,
           ))}
         </select>
       </label>
+
+      {runs.length > 0 && (
+        <label className="mini-field" htmlFor="protocol-run">
+          <span>Frozen run this practice is about (optional)</span>
+          <select
+            id="protocol-run"
+            value={context.decision_run_id ?? ""}
+            onChange={(event) => onContext({ decision_run_id: event.target.value || null })}
+          >
+            <option value="">None</option>
+            {runs.map((run) => (
+              <option key={run.id} value={run.id}>
+                {run.id} · {run.metric} · {new Date(run.created_at).toLocaleDateString()}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
 
       <label className="mini-field" htmlFor="protocol-observer">
         <span>Observer (who was present)</span>

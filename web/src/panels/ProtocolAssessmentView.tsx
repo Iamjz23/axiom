@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { ProtocolAssessment, Trial } from "../api/client";
 import { rubricSummary, type RubricRecord } from "../domain/rubric";
-import { elapsedMs, formatDuration, splitAnswers } from "../domain/protocolPractice";
+import { elapsedMs, formatDuration, practiceOf, visibleAnswers } from "../domain/protocolPractice";
 import { CONSENT_LABELS, ROLE_LABELS, VISIBILITY_LABELS } from "./ProtocolPracticeFields";
 
 export type ProtocolStep = { id: string; title: string };
@@ -19,7 +19,9 @@ export function AssessmentFacts({
   assessment: ProtocolAssessment;
   steps: ProtocolStep[];
 }) {
-  const { answers, practice } = splitAnswers(assessment.answers);
+  const answers = visibleAnswers(assessment.answers);
+  const practice = practiceOf(assessment);
+  const legacy = assessment.practice ? !assessment.practice.typed : true;
   const record = assessment.record as unknown as RubricRecord;
   const wall = elapsedMs(practice.startedAt, assessment.recorded_at);
   return (
@@ -27,6 +29,12 @@ export function AssessmentFacts({
       <p className="small" data-passed={String(record.passed)}>
         {rubricSummary(record)}
       </p>
+      {legacy && (
+        <p className="small muted" data-legacy-practice="true">
+          Recorded before the practice context was typed: observer, assistance and evidence are
+          read from the original record and were not validated against the notebook's sources.
+        </p>
+      )}
       <dl className="rows protocol-facts">
         <div className="row">
           <dt>Reviewer role</dt>
@@ -65,6 +73,10 @@ export function AssessmentFacts({
         <div className="row">
           <dt>Rubric</dt>
           <dd>{assessment.rubric_version}</dd>
+        </div>
+        <div className="row">
+          <dt>Frozen run</dt>
+          <dd>{assessment.decision_run_id ?? "none"}</dd>
         </div>
         <div className="row">
           <dt>Branch revision</dt>

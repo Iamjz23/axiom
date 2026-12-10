@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import {
   ApiError,
   api,
+  type DecisionRun,
   type ProtocolAssessment,
   type ProtocolSession,
   type Trial,
@@ -16,18 +17,21 @@ import {
   type RubricRecord,
 } from "../domain/rubric";
 import {
+  assessmentContent,
   currentAssessment,
+  draftMatchesAssessment,
   elapsedMs,
   emptyPractice,
   finalizeProblem,
   formatDuration,
-  joinAnswers,
+  isBlankDraft,
+  practiceOf,
   protocolCaseKey,
   recordActivity,
   saveStatusLabel,
   sameDraftContent,
-  splitAnswers,
   supersededAssessments,
+  visibleAnswers,
   type PracticeMeta,
   type SaveStatus,
 } from "../domain/protocolPractice";
@@ -128,46 +132,48 @@ function blankForm(): Form {
       observed_at: new Date().toISOString(),
       consent: "not_recorded",
       evidence_visibility: "private",
+      decision_run_id: null,
     },
   };
 }
 
 function formFromSession(session: ProtocolSession): Form {
   const base = blankForm();
-  const { answers, practice } = splitAnswers(session.answers);
   const context = session.context ?? {};
   return {
-    answers,
+    answers: visibleAnswers(session.answers),
     marks: session.marks ?? {},
     notes: session.notes ?? {},
     unanswered: session.unanswered ?? "",
     nextEvidence: session.next_evidence ?? "",
     outcome: session.outcome ?? "not yet observed",
-    practice,
+    practice: practiceOf(session),
     context: {
       reviewer_role: context.reviewer_role ?? base.context.reviewer_role,
       observed_at: context.observed_at ?? base.context.observed_at,
       consent: context.consent ?? base.context.consent,
       evidence_visibility: context.evidence_visibility ?? base.context.evidence_visibility,
+      decision_run_id: context.decision_run_id ?? session.decision_run_id ?? null,
     },
   };
 }
 
 function formFromAssessment(assessment: ProtocolAssessment): Form {
-  const { answers, practice } = splitAnswers(assessment.answers);
+  const content = assessmentContent(assessment);
   return {
-    answers,
-    marks: assessment.marks,
-    notes: assessment.notes,
-    unanswered: assessment.unanswered,
-    nextEvidence: assessment.next_evidence,
-    outcome: assessment.outcome,
-    practice: { ...practice, amends: assessment.id },
+    answers: visibleAnswers(content.answers),
+    marks: content.marks,
+    notes: content.notes,
+    unanswered: content.unanswered,
+    nextEvidence: content.nextEvidence,
+    outcome: content.outcome,
+    practice: content.practice,
     context: {
       reviewer_role: assessment.reviewer_role,
       observed_at: assessment.observed_at,
       consent: assessment.consent,
       evidence_visibility: assessment.evidence_visibility,
+      decision_run_id: assessment.decision_run_id,
     },
   };
 }
@@ -176,6 +182,9 @@ function formFromAssessment(assessment: ProtocolAssessment): Form {
 type Scope = {
   bp: string;
   sessionId: string;
+  /** The case this draft belongs to, fixed when the scope was made. */
+  caseKey: string;
+  branchId: string | null;
   version: number | null;
   loaded: boolean;
   dirty: boolean;
@@ -204,6 +213,9 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
   const [loaded, setLoaded] = useState(false);
   const [saveStatus, setSaveStatus] = useState<SaveStatus>({ kind: "idle" });
   const [assessments, setAssessments] = useState<ProtocolAssessment[]>([]);
+  const [runs, setRuns] = useState<DecisionRun[]>([]);
+  /** An amendment in progress: the form is open although the case is finalized. */
+  const [amending, setAmending] = useState(false);
   const [trials, setTrials] = useState<Trial[]>([]);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [finalizing, setFinalizing] = useState(false);
@@ -219,6 +231,8 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
   const recordRef = useRef<RubricRecord | null>(record);
   const scopeRef = useRef<Scope>({
     bp: "",
+    caseKey: "",
+    branchId: null,
     sessionId: "",
     version: null,
     loaded: false,
@@ -229,11 +243,10 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastActivityRef = useRef<number | null>(null);
   const finalizeKeyRef = useRef<string | null>(null);
-  const branchRef = useRef<string | null>(branchId);
-  branchRef.current = branchId;
   const caseKey = protocolCaseKey(blueprintId, branchId);
-  const caseKeyRef = useRef(caseKey);
-  caseKeyRef.current = caseKey;
+  // The latest case, read by load() (a button handler can outlive a render).
+  const caseRef = useRef({ caseKey, branchId });
+  caseRef.current = { caseKey, branchId };
 
   const commitForm = (next: Form) => {
     formRef.current = next;
@@ -251,15 +264,28 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
       editSeq: scope.editSeq,
       payload: {
         session_id: scope.sessionId,
-        branch_id: branchRef.current,
-        answers: joinAnswers(current.answers, current.practice),
+        case_key: scope.caseKey,
+        branch_id: scope.branchId,
+        answers: current.answers,
         marks: current.marks,
         notes: current.notes,
         unanswered: current.unanswered,
         next_evidence: current.nextEvidence,
         outcome: current.outcome,
         record: (recordRef.current as unknown as Record<string, unknown> | null) ?? null,
-        context: { ...current.context, case_key: caseKeyRef.current },
+        observer: current.practice.observer,
+        started_at: current.practice.startedAt,
+        active_ms: Math.round(current.practice.activeMs),
+        assistance: current.practice.assistance,
+        evidence_source_ids: current.practice.evidence.map((link) => link.id),
+        context: {
+          reviewer_role: current.context.reviewer_role,
+          observed_at: current.context.observed_at,
+          consent: current.context.consent,
+          evidence_visibility: current.context.evidence_visibility,
+          decision_run_id: current.context.decision_run_id,
+          case_key: scope.caseKey,
+        },
         autosave: true,
       },
     };
@@ -378,6 +404,8 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
   const load = async () => {
     const scope: Scope = {
       bp: blueprintId ?? "",
+      caseKey: caseRef.current.caseKey,
+      branchId: caseRef.current.branchId,
       sessionId: sessionId(),
       version: null,
       loaded: false,
@@ -390,6 +418,8 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
     commitRecord(null);
     setRecordStale(false);
     setAssessments([]);
+    setRuns([]);
+    setAmending(false);
     setTrials([]);
     setError(null);
     setNotice(null);
@@ -403,7 +433,7 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
     if (!blueprintId) return;
     try {
       const [stored, finalized] = await Promise.all([
-        api.getProtocolSession(blueprintId, scope.sessionId),
+        api.getProtocolSession(blueprintId, scope.sessionId, scope.caseKey),
         api.listProtocolAssessments(blueprintId, { session_id: scope.sessionId }),
       ]);
       if (scopeRef.current !== scope) return;
@@ -420,8 +450,23 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
         }
       }
       setAssessments(finalized.items);
+      // A draft that differs from the finalized case, and is not empty, is an
+      // amendment that was in progress when the panel closed.
+      const finalizedNow = currentAssessment(finalized.items, scope.caseKey);
+      const draftContent = formRef.current;
+      setAmending(
+        finalizedNow !== null &&
+          !isBlankDraft(draftContent) &&
+          !draftMatchesAssessment(draftContent, finalizedNow),
+      );
       scope.loaded = true;
       setLoaded(true);
+      void api
+        .listDecisionRuns(blueprintId)
+        .then((response) => {
+          if (scopeRef.current === scope) setRuns(response.items);
+        })
+        .catch(() => undefined);
       void api
         .listTrials(blueprintId)
         .then((response) => {
@@ -448,7 +493,7 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
       if (scope.loaded && scope.dirty) void enqueueSave(scope, snapshotNow());
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blueprintId]);
+  }, [blueprintId, caseKey]);
 
   useEffect(() => {
     const handle = setInterval(() => setNow(Date.now()), 15_000);
@@ -457,8 +502,8 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
 
   const current = currentAssessment(assessments, caseKey);
   const earlier = supersededAssessments(assessments, caseKey);
-  const amendingOf = current && form.practice.amends === current.id ? current : null;
-  const readOnly = current !== null && amendingOf === null;
+  const amendingOf = current && amending ? current : null;
+  const readOnly = current !== null && !amending;
 
   const missing = STEPS.filter((step) => step.required && !(form.answers[step.id] ?? "").trim());
 
@@ -541,7 +586,7 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
         observed_at: form.context.observed_at,
         consent: form.context.consent,
         evidence_visibility: form.context.evidence_visibility,
-        prompts: form.practice.assistance,
+        decision_run_id: form.context.decision_run_id,
         expected_version: scope.version ?? undefined,
         request_key: key,
         supersedes_id: amendingOf ? amendingOf.id : null,
@@ -552,6 +597,7 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
       });
       if (scopeRef.current === scope) {
         setAssessments(refreshed.items);
+        setAmending(false);
         setNotice("Finalized. The assessment is now read-only.");
       }
     } catch (failure) {
@@ -565,12 +611,14 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
     if (!current) return;
     // The amendment starts from the finalized answers, whatever the draft held.
     edit(() => formFromAssessment(current));
+    setAmending(true);
   };
 
   const stopAmend = () => {
-    edit((value) => ({ ...value, practice: { ...value.practice, amends: null } }), {
-      invalidate: false,
-    });
+    // Back to what was finalized: the draft is made to say the same, so a reload
+    // does not find an amendment that nobody is making.
+    if (current) edit(() => formFromAssessment(current));
+    setAmending(false);
   };
 
   const discardDraft = async () => {
@@ -583,7 +631,7 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
     setConfirmDiscard(false);
     await chainRef.current;
     try {
-      const cancelled = await api.cancelProtocolDraft(blueprintId, scope.sessionId);
+      const cancelled = await api.cancelProtocolDraft(blueprintId, scope.sessionId, scope.caseKey);
       scope.version = cancelled.version;
     } catch (problem) {
       // No draft was ever saved: there is nothing on the server to cancel.
@@ -598,6 +646,7 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
     commitForm(blankForm());
     commitRecord(null);
     setRecordStale(false);
+    setAmending(false);
     setError(null);
     lastActivityRef.current = null;
     finalizeKeyRef.current = null;
@@ -784,6 +833,7 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
             practice={form.practice}
             context={form.context}
             sources={sources}
+            runs={runs}
             onPractice={(patch) =>
               edit((value) => ({ ...value, practice: { ...value.practice, ...patch } }))
             }

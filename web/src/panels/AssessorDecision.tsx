@@ -5,6 +5,7 @@ export const DECISION_LABELS = {
   accepted: "Accepted: the learner's score stands",
   revised: "Revised: the score or answer needs changing",
   rejected: "Rejected: the answer or score is not supported",
+  inconclusive: "Inconclusive: the evidence does not settle it",
 } as const;
 
 type Decision = keyof typeof DECISION_LABELS;

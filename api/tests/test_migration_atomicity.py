@@ -60,8 +60,9 @@ def broken_copy(tmp_path: Path, target: int) -> tuple[Path, Path]:
     return directory, script
 
 
-# 019 adds columns, 021 creates a table, 023 creates a table, 024 adds columns.
-@pytest.mark.parametrize("target", [19, 21, 23, 24])
+# 019 adds columns, 021 creates a table, 023 creates a table, 024 adds columns, 036 rebuilds two
+# tables with foreign keys off.
+@pytest.mark.parametrize("target", [19, 21, 23, 24, 36])
 def test_a_failing_statement_leaves_the_prior_schema_untouched(tmp_path, target):
     """Expected: initialize raises; user_version stays at target-1; the objects in
     sqlite_master are byte-identical to the moment before the failing migration started

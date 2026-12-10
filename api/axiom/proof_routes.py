@@ -189,6 +189,7 @@ class LearningEventIn(StrictModel):
 
 class DraftCancelIn(StrictModel):
     session_id: str = Field(min_length=1, max_length=80)
+    case_key: str | None = Field(default=None, max_length=120)
 
 
 class FinalizeIn(StrictModel):
@@ -305,7 +306,7 @@ def advance_learning(learning_id: str, payload: LearningEventIn, request: Reques
 
 @router.post("/blueprints/{blueprint_id}/protocol-session/cancel")
 def cancel_protocol_draft(blueprint_id: str, payload: DraftCancelIn, request: Request) -> dict:
-    return protocol.cancel_draft(_db(request), blueprint_id, payload.session_id)
+    return protocol.cancel_draft(_db(request), blueprint_id, payload.session_id, payload.case_key)
 
 
 @router.post("/blueprints/{blueprint_id}/protocol-assessments", status_code=201)

@@ -428,7 +428,23 @@ CREATE TABLE protocol_sessions (
   draft_state TEXT NOT NULL DEFAULT 'open' CHECK (draft_state IN ('open', 'cancelled')),
   context_json TEXT NOT NULL DEFAULT '{}' CHECK (json_valid(context_json)),
   autosaved_at TEXT,
-  UNIQUE (blueprint_id, session_id)
+  -- UX-09 follow-up (schema 36): one draft per case, and the practice context as
+  -- typed columns instead of text carried inside the answers. A row written before
+  -- schema 36 has practice_typed = 0: its observer, assistance and evidence are read
+  -- from the legacy `__practice` answers key and never copied into these columns.
+  case_key TEXT NOT NULL DEFAULT '',
+  decision_run_id TEXT,
+  reviewer_role TEXT CHECK (reviewer_role IS NULL OR reviewer_role IN ('self', 'operator', 'independent', 'practitioner')),
+  observed_at TEXT CHECK (observed_at IS NULL OR length(observed_at) >= 10),
+  consent TEXT CHECK (consent IS NULL OR consent IN ('granted', 'not_granted', 'not_recorded')),
+  evidence_visibility TEXT CHECK (evidence_visibility IS NULL OR evidence_visibility IN ('private', 'shareable', 'unknown')),
+  observer TEXT,
+  started_at TEXT CHECK (started_at IS NULL OR length(started_at) >= 10),
+  active_ms INTEGER NOT NULL DEFAULT 0 CHECK (active_ms >= 0),
+  assistance_json TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(assistance_json) AND json_type(assistance_json) = 'array'),
+  practice_typed INTEGER NOT NULL DEFAULT 0 CHECK (practice_typed IN (0, 1)),
+  UNIQUE (blueprint_id, session_id, case_key),
+  FOREIGN KEY (blueprint_id, decision_run_id) REFERENCES decision_runs(blueprint_id, id)
 ) STRICT;
 
 -- M7.1: an assessment is attributable to its case and session, keeps the rubric
@@ -1035,7 +1051,7 @@ CREATE TABLE assessor_decisions (
   assessment_version INTEGER NOT NULL CHECK (assessment_version >= 1),
   assessor TEXT NOT NULL CHECK (length(trim(assessor)) > 0),
   assessor_ref TEXT,
-  decision TEXT NOT NULL CHECK (decision IN ('accepted', 'revised', 'rejected')),
+  decision TEXT NOT NULL CHECK (decision IN ('accepted', 'revised', 'rejected', 'inconclusive')),
   note TEXT,
   independence TEXT NOT NULL CHECK (independence IN ('checked', 'learner_unrecorded')),
   supersedes_decision_id TEXT,
@@ -1187,6 +1203,13 @@ CREATE TABLE protocol_assessments (
   request_digest TEXT,
   recorded_by TEXT,
   recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- schema 36: the observer and the study time as typed columns; evidence links are
+  -- rows of protocol_assessment_evidence. practice_typed = 0 marks an assessment
+  -- finalized before schema 36, whose practice record lives in answers `__practice`.
+  observer TEXT,
+  started_at TEXT,
+  active_ms INTEGER NOT NULL DEFAULT 0 CHECK (active_ms >= 0),
+  practice_typed INTEGER NOT NULL DEFAULT 0 CHECK (practice_typed IN (0, 1)),
   UNIQUE (blueprint_id, id),
   FOREIGN KEY (blueprint_id, protocol_session_id) REFERENCES protocol_sessions(blueprint_id, id)
     ON DELETE CASCADE,
@@ -2630,5 +2653,49 @@ CREATE TABLE friction_records (
 
 CREATE INDEX friction_records_by_blueprint ON friction_records(blueprint_id, created_at);
 
-PRAGMA user_version = 35;
+-- Schema 36 / UX-09: the sources an assessment rests on. A link names a source
+-- row of the same notebook (the composite foreign key), pins its version and keeps
+-- the title it had. The draft's links are replaced on each save; the finalized
+-- assessment's links are append-only.
+CREATE TABLE protocol_draft_evidence (
+  id TEXT PRIMARY KEY,
+  blueprint_id TEXT NOT NULL,
+  protocol_session_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  source_version INTEGER NOT NULL CHECK (source_version >= 1),
+  source_title TEXT NOT NULL,
+  position INTEGER NOT NULL CHECK (position >= 0),
+  UNIQUE (protocol_session_id, source_id),
+  FOREIGN KEY (blueprint_id, protocol_session_id) REFERENCES protocol_sessions(blueprint_id, id)
+    ON DELETE CASCADE,
+  FOREIGN KEY (blueprint_id, source_id) REFERENCES sources(blueprint_id, id)
+) STRICT;
+
+CREATE TABLE protocol_assessment_evidence (
+  id TEXT PRIMARY KEY,
+  blueprint_id TEXT NOT NULL,
+  protocol_assessment_id TEXT NOT NULL,
+  source_id TEXT NOT NULL,
+  source_version INTEGER NOT NULL CHECK (source_version >= 1),
+  source_title TEXT NOT NULL,
+  position INTEGER NOT NULL CHECK (position >= 0),
+  UNIQUE (protocol_assessment_id, source_id),
+  FOREIGN KEY (blueprint_id, protocol_assessment_id) REFERENCES protocol_assessments(blueprint_id, id)
+    ON DELETE CASCADE,
+  FOREIGN KEY (blueprint_id, source_id) REFERENCES sources(blueprint_id, id)
+) STRICT;
+
+CREATE TRIGGER protocol_assessment_evidence_no_update BEFORE UPDATE ON protocol_assessment_evidence
+BEGIN
+  SELECT RAISE(ABORT, 'the evidence of a protocol assessment is append-only');
+END;
+
+CREATE TRIGGER protocol_assessment_evidence_no_delete BEFORE DELETE ON protocol_assessment_evidence
+WHEN EXISTS (SELECT 1 FROM blueprints WHERE id = OLD.blueprint_id)
+BEGIN
+  SELECT RAISE(ABORT, 'the evidence of a protocol assessment is append-only');
+END;
+
 COMMIT;
+
+PRAGMA user_version = 36;

@@ -672,6 +672,14 @@ class ProtocolSessionIn(StrictModel):
     # UX-09: the practice context of the draft and whether this save is an autosave.
     context: dict | None = None
     autosave: bool = False
+    # Schema 36: one draft per case, and the practice context as typed fields. A save
+    # that names none of them keeps the pre-schema-36 contract (one draft per session).
+    case_key: str | None = Field(default=None, max_length=120)
+    observer: str | None = Field(default=None, max_length=120)
+    started_at: str | None = Field(default=None, max_length=40)
+    active_ms: int | None = Field(default=None, ge=0)
+    assistance: list[str] | None = Field(default=None, max_length=20)
+    evidence_source_ids: list[str] | None = Field(default=None, max_length=20)
 
 
 class AssessmentIn(StrictModel):
@@ -714,7 +722,7 @@ class AssessmentReviewIn(StrictModel):
     assessor: str = Field(min_length=1, max_length=120)
     assessor_ref: str | None = Field(default=None, max_length=120)
     assessment_version: int | None = Field(default=None, ge=1)
-    decision: Literal["accepted", "revised", "rejected"]
+    decision: Literal["accepted", "revised", "rejected", "inconclusive"]
     note: str | None = Field(default=None, max_length=1000)
 
 
@@ -809,7 +817,8 @@ def save_protocol_session(
 @router.get("/blueprints/{blueprint_id}/protocol-session")
 def get_protocol_session(blueprint_id: str, request: Request) -> dict:
     session_id = request.query_params.get("session_id") or ""
-    return protocol.get_session(_db(request), blueprint_id, session_id)
+    case_key = request.query_params.get("case_key") or None
+    return protocol.get_session(_db(request), blueprint_id, session_id, case_key)
 
 
 @router.post("/blueprints/{blueprint_id}/assessments", status_code=201)

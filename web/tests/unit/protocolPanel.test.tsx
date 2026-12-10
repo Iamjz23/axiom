@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import "@testing-library/jest-dom/vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -9,7 +10,6 @@ import {
   type ProtocolAssessment,
   type ProtocolSession,
 } from "../../src/api/client";
-import { joinAnswers, emptyPractice } from "../../src/domain/protocolPractice";
 import { AssessorDecision } from "../../src/panels/AssessorDecision";
 import { FieldProtocolPanel } from "../../src/panels/FieldProtocolPanel";
 import { useBlueprint } from "../../src/state/blueprint";
@@ -34,7 +34,17 @@ function session(overrides: Partial<ProtocolSession> = {}): ProtocolSession {
     record_digest: null,
     rubric_version: "axiom-protocol/1",
     draft_state: "open",
+    case_key: CASE,
+    decision_run_id: null,
     context: {},
+    practice: {
+      typed: true,
+      observer: "",
+      started_at: null,
+      active_ms: 0,
+      assistance: [],
+      evidence: [],
+    },
     autosaved_at: "2026-12-10T10:07:00.000Z",
     autosave: "saved",
     created_at: "2026-12-10T10:00:00Z",
@@ -74,17 +84,20 @@ function finalized(overrides: Partial<ProtocolAssessment> = {}): ProtocolAssessm
     rubric_version: "axiom-protocol/1",
     consent: "granted",
     evidence_visibility: "private",
-    answers: joinAnswers(
-      { decision: "Release the invoice" },
-      {
-        ...emptyPractice(),
-        startedAt: "2026-12-10T09:00:00.000Z",
-        activeMs: 600_000,
-        assistance: ["told which pool"],
-        observer: "R. Okafor",
-        evidence: [{ id: "src_1", title: "Estimator profile" }],
-      },
-    ),
+    answers: {
+      decision: "Release the invoice",
+      cases: "Ordinary released; one hold.",
+      cohort: "Next ten exceptions.",
+      freeze: "Frozen comparison; stop on any unapproved release.",
+    },
+    practice: {
+      typed: true,
+      observer: "R. Okafor",
+      started_at: "2026-12-10T09:00:00.000Z",
+      active_ms: 600_000,
+      assistance: ["told which pool"],
+      evidence: [{ source_id: "src_1", version: 1, title: "Estimator profile" }],
+    },
     marks: { binding_constraint: true },
     notes: {},
     unanswered: "scaled cohort",
@@ -157,8 +170,11 @@ describe("the draft autosaves and says so", () => {
       evidence_visibility: "private",
       case_key: CASE,
     });
-    expect(first.answers.decision).toBe("Release the invoice");
-    expect(JSON.parse(first.answers.__practice!).started_at).toMatch(/^\d{4}-/);
+    expect(first.answers).toEqual({ decision: "Release the invoice" });
+    expect(first.case_key).toBe(CASE);
+    expect(first.started_at).toMatch(/^\d{4}-/);
+    expect(first.observer).toBe("");
+    expect(first.evidence_source_ids).toEqual([]);
     await waitFor(() =>
       expect(document.getElementById("protocol-save-state")).toHaveTextContent(/Saved draft at \d\d:\d\d/),
     );
@@ -166,7 +182,7 @@ describe("the draft autosaves and says so", () => {
     await user.type(screen.getByLabelText("Observer (who was present)"), "R. Okafor");
     await waitFor(() => expect(save).toHaveBeenCalledTimes(2), { timeout: 4000 });
     expect(save.mock.calls[1]![1].expected_version).toBe(1);
-    expect(JSON.parse(save.mock.calls[1]![1].answers.__practice!).observer).toBe("R. Okafor");
+    expect(save.mock.calls[1]![1].observer).toBe("R. Okafor");
   });
 
   it("shows a failed save and retries it from the same draft", async () => {
@@ -193,13 +209,34 @@ describe("the draft autosaves and says so", () => {
     expect(save.mock.calls[1]![1].answers.decision).toBe("x");
   });
 
+  it("warns on the first Close of an unsaved draft and leaves on the second", async () => {
+    const save = vi.spyOn(api, "saveProtocolSession");
+    save.mockRejectedValue(new ApiError(503, "unavailable", "Network down"));
+    const onClose = vi.fn();
+    const user = userEvent.setup();
+    render(<FieldProtocolPanel onClose={onClose} />);
+    const decision = await screen.findByLabelText(/1 · One real decision/);
+    await waitFor(() => expect(decision).toBeEnabled());
+    await user.type(decision, "x");
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.getByText(/press Close again to leave without it/)).toBeInTheDocument());
+    expect(onClose).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+  });
+
   it("restores a stored draft and its practice record", async () => {
     vi.mocked(api.getProtocolSession).mockResolvedValue({
       session: session({
-        answers: joinAnswers(
-          { decision: "Release the invoice" },
-          { ...emptyPractice(), observer: "R. Okafor", assistance: ["a hint"], startedAt: "2026-12-10T09:00:00.000Z" },
-        ),
+        answers: { decision: "Release the invoice" },
+        practice: {
+          typed: true,
+          observer: "R. Okafor",
+          started_at: "2026-12-10T09:00:00.000Z",
+          active_ms: 0,
+          assistance: ["a hint"],
+          evidence: [],
+        },
         context: { reviewer_role: "independent", consent: "granted", evidence_visibility: "shareable" },
       }),
     });
@@ -226,7 +263,7 @@ describe("the draft autosaves and says so", () => {
     await waitFor(() =>
       expect(screen.queryByDisplayValue("Notebook one's decision")).not.toBeInTheDocument(),
     );
-    expect(api.getProtocolSession).toHaveBeenLastCalledWith("bp2", "s");
+    expect(api.getProtocolSession).toHaveBeenLastCalledWith("bp2", "s", "bp2:br9");
     expect(screen.getByLabelText(/1 · One real decision/)).toHaveValue("");
   });
 });
@@ -290,6 +327,51 @@ describe("a finalized assessment is read-only and amendable", () => {
   });
 });
 
+describe("finalizing keeps its identity across attempts and amendments", () => {
+  const scoredDraft = () =>
+    session({
+      answers: {
+        decision: "Release the invoice",
+        cases: "Ordinary released; one hold.",
+        cohort: "Next ten exceptions.",
+        freeze: "Frozen comparison; stop on any unapproved release.",
+      },
+      record: RECORD as unknown as Record<string, unknown>,
+      version: 2,
+    });
+
+  it("retries a finalize whose response was lost with the same request key", async () => {
+    vi.mocked(api.getProtocolSession).mockResolvedValue({ session: scoredDraft() });
+    const finalize = vi.spyOn(api, "finalizeProtocolAssessment");
+    finalize.mockRejectedValueOnce(new ApiError(503, "unavailable", "Network down"));
+    finalize.mockResolvedValueOnce(finalized());
+    const user = userEvent.setup();
+    render(<FieldProtocolPanel onClose={() => undefined} />);
+    await user.click(await screen.findByRole("button", { name: "Finalize assessment" }));
+    await waitFor(() => expect(finalize).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(document.getElementById("protocol-error")).not.toBeNull());
+    await user.click(screen.getByRole("button", { name: "Finalize assessment" }));
+    await waitFor(() => expect(finalize).toHaveBeenCalledTimes(2));
+    const first = finalize.mock.calls[0]![1];
+    const second = finalize.mock.calls[1]![1];
+    expect(first.request_key).toBeTruthy();
+    expect(second.request_key).toBe(first.request_key);
+  });
+
+  it("an amendment names the assessment it supersedes", async () => {
+    vi.mocked(api.listProtocolAssessments).mockResolvedValue({ items: [finalized()] });
+    vi.spyOn(api, "saveProtocolSession").mockResolvedValue(scoredDraft());
+    const finalize = vi.spyOn(api, "finalizeProtocolAssessment").mockResolvedValue(finalized());
+    const user = userEvent.setup();
+    render(<FieldProtocolPanel onClose={() => undefined} />);
+    await user.click(await screen.findByRole("button", { name: "Amend this assessment" }));
+    await user.click(await screen.findByRole("button", { name: "Score the session" }));
+    await user.click(await screen.findByRole("button", { name: "Finalize amendment" }));
+    await waitFor(() => expect(finalize).toHaveBeenCalled());
+    expect(finalize.mock.calls[0]![1].supersedes_id).toBe("pas_1");
+  });
+});
+
 describe("the independent assessor decision", () => {
   const base = {
     id: "asm_1",
@@ -319,6 +401,22 @@ describe("the independent assessor decision", () => {
       }),
     );
     expect(recorded).toHaveBeenCalled();
+  });
+
+  it("offers inconclusive and sends it as the decision", async () => {
+    const assess = vi.spyOn(api, "assessAssessment").mockResolvedValue(base);
+    const user = userEvent.setup();
+    render(<AssessorDecision assessment={base} onRecorded={() => undefined} />);
+    await user.type(screen.getByLabelText(/Assessor \(must not be the learner\)/), "J. Reviewer");
+    await user.selectOptions(screen.getByLabelText("Decision"), "inconclusive");
+    await user.type(screen.getByLabelText("Rationale"), "Too little evidence to settle it.");
+    await user.click(screen.getByRole("button", { name: "Record assessor decision" }));
+    await waitFor(() =>
+      expect(assess).toHaveBeenCalledWith(
+        "asm_1",
+        expect.objectContaining({ decision: "inconclusive" }),
+      ),
+    );
   });
 
   it("shows a standing decision apart from the learner's record and surfaces a self-review refusal", async () => {

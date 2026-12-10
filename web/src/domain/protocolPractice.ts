@@ -2,22 +2,21 @@
  * UX-09 / handbook "one-day protocol": what the field protocol records about the
  * session itself, beside the answers and the rubric marks.
  *
- * The API stores a draft's answers as text, and a finalized assessment copies the
- * draft's answers verbatim. There is no dedicated column for the observer, the
- * linked evidence, the start time or the active time, and adding one is a schema
- * change. So the practice record travels as ONE reserved answers key holding a
- * JSON document. It is therefore (a) frozen in the finalized assessment with the
- * answers it describes and (b) covered by the digest that binds a scored record
- * to its answers: changing the assistance or the evidence after scoring makes the
- * score stale, which is correct, because help changes what "unaided" means.
- *
- * Assistance is also sent as the assessment's `prompts`, the field the API already
- * dedicates to "prompts and hints".
+ * Since schema 36 the API holds this as typed fields (observer, start time, active
+ * time, assistance, evidence links to sources of the same notebook), covered by the
+ * score digest and frozen with a finalized assessment. A row written before that
+ * stored the same record as JSON inside one reserved answers key (`__practice`); the
+ * server still reads it (flagged `typed: false`) and this module only has to hide
+ * that key from the answers a person sees.
  */
 
-import type { ProtocolAssessment, ProtocolSession } from "../api/client";
+import type {
+  ProtocolAssessment,
+  ProtocolPracticeRecord,
+  ProtocolSession,
+} from "../api/client";
 
-/** The reserved key in `answers`; it is not a protocol step. */
+/** The legacy reserved answers key; it is not a protocol step. */
 export const PRACTICE_KEY = "__practice";
 
 /** A gap in activity longer than this is idle time, not study time. */
@@ -35,77 +34,44 @@ export type PracticeMeta = {
   /** Who watched the explanation. Empty is "not recorded", not "nobody". */
   observer: string;
   evidence: EvidenceLink[];
-  /** The id of the assessment this draft amends, when it is an amendment. */
-  amends: string | null;
 };
 
 export function emptyPractice(): PracticeMeta {
-  return { startedAt: null, activeMs: 0, assistance: [], observer: "", evidence: [], amends: null };
+  return { startedAt: null, activeMs: 0, assistance: [], observer: "", evidence: [] };
 }
 
-export function encodePractice(meta: PracticeMeta): string {
-  return JSON.stringify({
-    started_at: meta.startedAt,
-    active_ms: Math.max(0, Math.round(meta.activeMs)),
-    assistance: meta.assistance,
-    observer: meta.observer,
-    evidence: meta.evidence,
-    amends: meta.amends,
-  });
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/** Tolerant on purpose: an older or hand-written draft must never crash the panel. */
-export function decodePractice(text: string | undefined | null): PracticeMeta {
-  const meta = emptyPractice();
-  if (!text) return meta;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    return meta;
-  }
-  if (!isRecord(parsed)) return meta;
-  if (typeof parsed.started_at === "string" && !Number.isNaN(Date.parse(parsed.started_at))) {
-    meta.startedAt = parsed.started_at;
-  }
-  if (typeof parsed.active_ms === "number" && Number.isFinite(parsed.active_ms) && parsed.active_ms >= 0) {
-    meta.activeMs = parsed.active_ms;
-  }
-  if (Array.isArray(parsed.assistance)) {
-    meta.assistance = parsed.assistance.filter((item): item is string => typeof item === "string");
-  }
-  if (typeof parsed.observer === "string") meta.observer = parsed.observer;
-  if (Array.isArray(parsed.evidence)) {
-    meta.evidence = parsed.evidence.flatMap((item) => {
-      if (!isRecord(item) || typeof item.id !== "string" || typeof item.title !== "string") return [];
-      const link: EvidenceLink = { id: item.id, title: item.title };
+/** The server's practice record as the panel's working copy. */
+export function practiceFromServer(
+  record: ProtocolPracticeRecord | undefined | null,
+): PracticeMeta {
+  if (!record) return emptyPractice();
+  return {
+    startedAt: record.started_at ?? null,
+    activeMs: record.active_ms ?? 0,
+    assistance: [...(record.assistance ?? [])],
+    observer: record.observer ?? "",
+    evidence: (record.evidence ?? []).map((item) => {
+      const link: EvidenceLink = { id: item.source_id, title: item.title };
       if (typeof item.version === "number") link.version = item.version;
-      return [link];
-    });
-  }
-  if (typeof parsed.amends === "string" && parsed.amends) meta.amends = parsed.amends;
-  return meta;
+      return link;
+    }),
+  };
 }
 
-/** Split a stored answers object into the protocol's answers and its practice record. */
-export function splitAnswers(stored: Record<string, string> | undefined | null): {
-  answers: Record<string, string>;
-  practice: PracticeMeta;
-} {
-  const { [PRACTICE_KEY]: practice, ...answers } = stored ?? {};
-  return { answers, practice: decodePractice(practice) };
+/** The practice a session or assessment carries, whichever shape the server sent. */
+export function practiceOf(
+  holder: Pick<ProtocolSession | ProtocolAssessment, "practice"> | null | undefined,
+): PracticeMeta {
+  return practiceFromServer(holder?.practice);
 }
 
-/** The answers object that is saved: the steps plus the reserved practice key. */
-export function joinAnswers(
-  answers: Record<string, string>,
-  practice: PracticeMeta,
+/** Hide the legacy reserved key from the answers a person sees and edits. */
+export function visibleAnswers(
+  stored: Record<string, string> | undefined | null,
 ): Record<string, string> {
-  return { ...answers, [PRACTICE_KEY]: encodePractice(practice) };
+  const { [PRACTICE_KEY]: _legacy, ...answers } = stored ?? {};
+  void _legacy;
+  return answers;
 }
 
 /**
@@ -241,6 +207,10 @@ export function protocolCaseKey(blueprintId: string | null, branchId: string | n
   return blueprintId ? `${blueprintId}:${branchId ?? "baseline"}` : "unassigned";
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 function stable(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stable).join(",")}]`;
   if (isRecord(value)) {
@@ -252,6 +222,79 @@ function stable(value: unknown): string {
   return JSON.stringify(value);
 }
 
+/** The scored content of a draft, as the panel holds it. */
+export type DraftContent = {
+  answers: Record<string, string>;
+  marks: Record<string, boolean>;
+  notes: Record<string, string>;
+  unanswered: string;
+  nextEvidence: string;
+  outcome: string;
+  practice: PracticeMeta;
+};
+
+function sortedIds(links: EvidenceLink[]): string[] {
+  return links.map((link) => link.id).sort();
+}
+
+/** Marks and notes with nothing in them are the same as none (an unchecked box). */
+function present<T extends string | boolean>(record: Record<string, T>): Record<string, T> {
+  return Object.fromEntries(Object.entries(record).filter(([, value]) => value !== "" && value !== false)) as Record<string, T>;
+}
+
+function contentKey(content: DraftContent): string {
+  return stable({
+    answers: present(visibleAnswers(content.answers)),
+    marks: present(content.marks),
+    notes: present(content.notes),
+    unanswered: content.unanswered.trim(),
+    nextEvidence: content.nextEvidence.trim(),
+    outcome: content.outcome,
+    observer: content.practice.observer.trim(),
+    assistance: content.practice.assistance,
+    evidence: sortedIds(content.practice.evidence),
+  });
+}
+
+/** What the finalized assessment recorded, in the same shape. */
+export function assessmentContent(assessment: ProtocolAssessment): DraftContent {
+  return {
+    answers: assessment.answers,
+    marks: assessment.marks,
+    notes: assessment.notes,
+    unanswered: assessment.unanswered,
+    nextEvidence: assessment.next_evidence,
+    outcome: assessment.outcome,
+    practice: practiceOf(assessment),
+  };
+}
+
+/**
+ * True when the draft says what the finalized assessment says. A draft that differs
+ * (and is not empty) is an amendment in progress, which is how a reload finds its
+ * way back to one without any stored flag.
+ */
+export function draftMatchesAssessment(draft: DraftContent, assessment: ProtocolAssessment): boolean {
+  return contentKey(draft) === contentKey(assessmentContent(assessment));
+}
+
+/** A draft with nothing in it: a fresh or discarded one. */
+export function isBlankDraft(draft: DraftContent): boolean {
+  const empty = emptyPractice();
+  return (
+    contentKey(draft) ===
+    contentKey({
+      answers: {},
+      marks: {},
+      notes: {},
+      unanswered: "",
+      nextEvidence: "",
+      outcome: "not yet observed",
+      practice: empty,
+    })
+  );
+}
+
 /**
  * True when a stored draft holds exactly what a save carried. It lets a retry
  * after a lost first response adopt the stored version instead of failing, while
@@ -260,7 +303,7 @@ function stable(value: unknown): string {
 export function sameDraftContent(
   session: Pick<
     ProtocolSession,
-    "answers" | "marks" | "notes" | "unanswered" | "next_evidence" | "outcome"
+    "answers" | "marks" | "notes" | "unanswered" | "next_evidence" | "outcome" | "practice"
   >,
   payload: {
     answers: Record<string, string>;
@@ -269,14 +312,21 @@ export function sameDraftContent(
     unanswered: string;
     next_evidence: string;
     outcome: string;
+    observer?: string | null;
+    assistance?: string[];
+    evidence_source_ids?: string[];
   },
 ): boolean {
+  const stored = practiceOf(session);
   return (
     stable(session.answers) === stable(payload.answers) &&
     stable(session.marks) === stable(payload.marks) &&
     stable(session.notes) === stable(payload.notes) &&
     session.unanswered === payload.unanswered &&
     session.next_evidence === payload.next_evidence &&
-    session.outcome === payload.outcome
+    session.outcome === payload.outcome &&
+    stored.observer === (payload.observer ?? "") &&
+    stable(stored.assistance) === stable(payload.assistance ?? []) &&
+    stable(sortedIds(stored.evidence)) === stable([...(payload.evidence_source_ids ?? [])].sort())
   );
 }

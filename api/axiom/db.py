@@ -15,7 +15,7 @@ from typing import Iterator
 
 SCHEMA_PATH = Path(__file__).with_name("schema.sql")
 MIGRATIONS_DIR = Path(__file__).with_name("migrations")
-SCHEMA_VERSION = 35
+SCHEMA_VERSION = 36
 
 
 def connect(path: str | Path) -> sqlite3.Connection:
@@ -31,6 +31,9 @@ _TRANSACTION_CONTROL = re.compile(
     r"|^\s*PRAGMA\s+user_version\b",
     re.IGNORECASE,
 )
+
+
+_FOREIGN_KEYS_OFF = re.compile(r"^--\s*axiom:\s*foreign_keys\s*=\s*off\s*$", re.IGNORECASE | re.MULTILINE)
 
 
 def split_statements(script: str) -> list[str]:
@@ -73,6 +76,23 @@ def apply_migration(connection: sqlite3.Connection, target: int, script: str) ->
                 f"Migration {target:03d} contains transaction control or a user_version "
                 f"pragma ({statement[:40]!r}); the runner owns both."
             )
+    # A migration that rebuilds a table other tables reference must run with
+    # enforcement off (SQLite ignores the pragma inside a transaction, and a DROP of
+    # the parent would otherwise cascade into append-only children). It says so on a
+    # comment line; the runner then verifies every constraint before COMMIT.
+    foreign_keys_off = bool(_FOREIGN_KEYS_OFF.search(script))
+    if foreign_keys_off:
+        connection.execute("PRAGMA foreign_keys = OFF")
+    try:
+        _apply_in_transaction(connection, target, statements, foreign_keys_off)
+    finally:
+        if foreign_keys_off:
+            connection.execute("PRAGMA foreign_keys = ON")
+
+
+def _apply_in_transaction(
+    connection: sqlite3.Connection, target: int, statements: list[str], check_foreign_keys: bool
+) -> None:
     connection.execute("BEGIN IMMEDIATE")
     try:
         # Re-read inside the write lock: a second process may have migrated first.
@@ -90,6 +110,13 @@ def apply_migration(connection: sqlite3.Connection, target: int, script: str) ->
         for statement in statements:
             connection.execute(statement)
         connection.execute(f"PRAGMA user_version = {int(target)}")
+        if check_foreign_keys:
+            violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+            if violations:
+                raise RuntimeError(
+                    f"Migration {target:03d} left {len(violations)} foreign-key violation(s) "
+                    f"(first: {tuple(violations[0])}); nothing was applied."
+                )
         connection.execute("COMMIT")
     except BaseException:
         if connection.in_transaction:

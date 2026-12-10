@@ -4,21 +4,22 @@ import {
   IDLE_CAP_MS,
   PRACTICE_KEY,
   currentAssessment,
-  decodePractice,
+  draftMatchesAssessment,
   elapsedMs,
   emptyPractice,
-  encodePractice,
   finalizeProblem,
   formatDuration,
   fromLocalInput,
-  joinAnswers,
+  isBlankDraft,
+  practiceFromServer,
   protocolCaseKey,
   recordActivity,
   sameDraftContent,
   saveStatusLabel,
-  splitAnswers,
   supersededAssessments,
   toLocalInput,
+  visibleAnswers,
+  type DraftContent,
 } from "../../src/domain/protocolPractice";
 
 function assessment(overrides: Partial<ProtocolAssessment>): ProtocolAssessment {
@@ -56,45 +57,100 @@ function assessment(overrides: Partial<ProtocolAssessment>): ProtocolAssessment 
   };
 }
 
-describe("the practice record carried in the answers", () => {
-  it("round-trips through the reserved answers key and leaves the steps alone", () => {
-    const practice = {
-      startedAt: "2026-12-10T09:00:00.000Z",
-      activeMs: 125_000,
-      assistance: ["told which pool", "re-read the source"],
-      observer: "R. Okafor",
-      evidence: [{ id: "src_1", title: "Estimator profile", version: 2 }],
-      amends: "pas_9",
-    };
-    const stored = joinAnswers({ decision: "Release the invoice" }, practice);
-    expect(Object.keys(stored).sort()).toEqual(["decision", PRACTICE_KEY].sort());
-    const { answers, practice: restored } = splitAnswers(stored);
-    expect(answers).toEqual({ decision: "Release the invoice" });
-    expect(restored).toEqual(practice);
-  });
-
-  it("never throws on a missing, malformed or hostile practice value", () => {
-    expect(decodePractice(undefined)).toEqual(emptyPractice());
-    expect(decodePractice("not json")).toEqual(emptyPractice());
-    expect(decodePractice("[1,2]")).toEqual(emptyPractice());
-    const odd = decodePractice(
-      JSON.stringify({
-        started_at: "yesterday-ish",
-        active_ms: -5,
-        assistance: ["ok", 7, null],
-        observer: 4,
-        evidence: [{ id: "a" }, { id: "b", title: "B" }, "x"],
+describe("the practice record the server returns", () => {
+  it("becomes the panel's working copy, evidence links included", () => {
+    expect(emptyPractice()).toEqual({
+      startedAt: null,
+      activeMs: 0,
+      assistance: [],
+      observer: "",
+      evidence: [],
+    });
+    expect(practiceFromServer(undefined)).toEqual(emptyPractice());
+    expect(
+      practiceFromServer({
+        typed: true,
+        observer: "R. Okafor",
+        started_at: "2026-12-10T09:00:00Z",
+        active_ms: 125_000,
+        assistance: ["told which pool"],
+        evidence: [
+          { source_id: "src_1", version: 2, title: "Estimator profile" },
+          { source_id: "src_2", version: null, title: "Old" },
+        ],
       }),
-    );
-    expect(odd.startedAt).toBeNull();
-    expect(odd.activeMs).toBe(0);
-    expect(odd.assistance).toEqual(["ok"]);
-    expect(odd.observer).toBe("");
-    expect(odd.evidence).toEqual([{ id: "b", title: "B" }]);
+    ).toEqual({
+      startedAt: "2026-12-10T09:00:00Z",
+      activeMs: 125_000,
+      assistance: ["told which pool"],
+      observer: "R. Okafor",
+      evidence: [
+        { id: "src_1", title: "Estimator profile", version: 2 },
+        { id: "src_2", title: "Old" },
+      ],
+    });
   });
 
-  it("encodes a stable document so an unchanged practice keeps its digest", () => {
-    expect(encodePractice(emptyPractice())).toBe(encodePractice(emptyPractice()));
+  it("hides the legacy reserved answers key from what a person sees", () => {
+    expect(visibleAnswers({ decision: "x", [PRACTICE_KEY]: "{}" })).toEqual({ decision: "x" });
+    expect(visibleAnswers(undefined)).toEqual({});
+  });
+
+  it("recognizes a draft that says what the finalized assessment says", () => {
+    const finalized = assessment({
+      answers: { decision: "Release", [PRACTICE_KEY]: "{}" },
+      marks: { binding_constraint: true, payer_or_output: false },
+      notes: { binding_constraint: "" },
+      unanswered: "cohort",
+      next_evidence: "export",
+      outcome: "declined",
+      practice: {
+        typed: true,
+        observer: "R. Okafor",
+        started_at: "2026-12-10T09:00:00Z",
+        active_ms: 1000,
+        assistance: ["hint"],
+        evidence: [{ source_id: "src_1", version: 1, title: "S" }],
+      },
+    });
+    const same: DraftContent = {
+      answers: { decision: "Release" },
+      marks: { binding_constraint: true },
+      notes: {},
+      unanswered: "cohort ",
+      nextEvidence: "export",
+      outcome: "declined",
+      practice: {
+        // Time is not content: more minutes on the clock is not an amendment.
+        startedAt: "2026-12-10T09:00:00Z",
+        activeMs: 99_000,
+        assistance: ["hint"],
+        observer: "R. Okafor",
+        evidence: [{ id: "src_1", title: "S" }],
+      },
+    };
+    expect(draftMatchesAssessment(same, finalized)).toBe(true);
+    expect(
+      draftMatchesAssessment({ ...same, practice: { ...same.practice, observer: "Other" } }, finalized),
+    ).toBe(false);
+    expect(
+      draftMatchesAssessment({ ...same, practice: { ...same.practice, evidence: [] } }, finalized),
+    ).toBe(false);
+    expect(
+      draftMatchesAssessment({ ...same, answers: { decision: "Changed" } }, finalized),
+    ).toBe(false);
+    expect(isBlankDraft(same)).toBe(false);
+    expect(
+      isBlankDraft({
+        answers: {},
+        marks: { binding_constraint: false },
+        notes: { a: "" },
+        unanswered: "",
+        nextEvidence: "",
+        outcome: "not yet observed",
+        practice: emptyPractice(),
+      }),
+    ).toBe(true);
   });
 });
 
@@ -187,41 +243,43 @@ describe("finalizing and amending", () => {
 
 describe("adopting a first save whose response was lost", () => {
   const payload = {
-    answers: { decision: "x", [PRACTICE_KEY]: "{}" },
+    answers: { decision: "x" },
     marks: { binding_constraint: true },
     notes: {},
     unanswered: "",
     next_evidence: "",
     outcome: "not yet observed",
+    observer: "R. Okafor",
+    assistance: ["hint"],
+    evidence_source_ids: ["src_2", "src_1"],
   };
-  it("matches identical content regardless of key order", () => {
-    expect(
-      sameDraftContent(
-        {
-          answers: { [PRACTICE_KEY]: "{}", decision: "x" },
-          marks: { binding_constraint: true },
-          notes: {},
-          unanswered: "",
-          next_evidence: "",
-          outcome: "not yet observed",
-        },
-        payload,
-      ),
-    ).toBe(true);
+  const stored = {
+    answers: { decision: "x" },
+    marks: { binding_constraint: true },
+    notes: {},
+    unanswered: "",
+    next_evidence: "",
+    outcome: "not yet observed",
+    practice: {
+      typed: true,
+      observer: "R. Okafor",
+      started_at: null,
+      active_ms: 0,
+      assistance: ["hint"],
+      evidence: [
+        { source_id: "src_1", version: 1, title: "A" },
+        { source_id: "src_2", version: 1, title: "B" },
+      ],
+    },
+  };
+  it("matches identical content regardless of key or link order", () => {
+    expect(sameDraftContent(stored, payload)).toBe(true);
   });
   it("does not match a draft another tab wrote", () => {
+    expect(sameDraftContent({ ...stored, answers: { decision: "y" } }, payload)).toBe(false);
     expect(
-      sameDraftContent(
-        {
-          answers: { decision: "y", [PRACTICE_KEY]: "{}" },
-          marks: { binding_constraint: true },
-          notes: {},
-          unanswered: "",
-          next_evidence: "",
-          outcome: "not yet observed",
-        },
-        payload,
-      ),
+      sameDraftContent({ ...stored, practice: { ...stored.practice, observer: "Someone" } }, payload),
     ).toBe(false);
+    expect(sameDraftContent(stored, { ...payload, evidence_source_ids: ["src_1"] })).toBe(false);
   });
 });

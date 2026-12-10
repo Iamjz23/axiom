@@ -30,7 +30,7 @@ CRITERIA = (
     "states the hold or stop",
 )
 FOLLOW_UP = ("pending", "returned", "expired", "absent")
-DECISIONS = ("accepted", "revised", "rejected")
+DECISIONS = ("accepted", "revised", "rejected", "inconclusive")
 
 
 def assessment_view(connection, row) -> dict:
@@ -270,7 +270,11 @@ def assess(db, assessment_id: str, payload: dict) -> dict:
         raise ApiProblem(422, "invalid_assessor", "Name the independent assessor.")
     decision = payload.get("decision")
     if decision not in DECISIONS:
-        raise ApiProblem(422, "invalid_assessor", "A decision is accepted, revised or rejected.")
+        raise ApiProblem(
+            422,
+            "invalid_assessor",
+            "A decision is accepted, revised, rejected or inconclusive.",
+        )
     with db.write() as connection:
         row = connection.execute(
             "SELECT * FROM assessments WHERE id=?", (assessment_id,)
