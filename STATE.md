@@ -6,10 +6,10 @@
 
 ## Final receipt
 
-- Gate: `docs/v4/gate-receipt.json` is **CI OK** at commit `978daea`, `dirty=false`, 499
-  inputs, digest `697835c2…`: 36 engine, 710 Python + 21 subtests, 804 web unit,
+- Gate: `docs/v4/gate-receipt.json` is **CI OK** at commit `0d934f9`, `dirty=false`, 499
+  inputs, digest `5d00756d…`: 36 engine, 719 Python + 21 subtests, 805 web unit,
   196 browser journeys; bundle 1,210.33 kB (353.86 gzip); schema 35; release 4.0.0.
-- Mutation: `docs/v4/mutation-receipt.json` — **225/225** real cases caught, three no-op
+- Mutation: `docs/v4/mutation-receipt.json` — **236/236** real cases caught, three no-op
   controls not caught, merged from four shards with exact case coverage. Credit requires the
   runner's own failing test name to contain the intended test.
 - Reviews: `docs/v4/reviews/waves-1-2-review.md` (rounds 1–7, clean),

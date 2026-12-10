@@ -1,32 +1,32 @@
 == receipt self-test ==
-✔ a transcript that records a failing suite is never CI OK (413.7949ms)
-✔ a non-zero gate exit is never CI OK even when every count is present (395.083ms)
-✔ a failed run never leaves a publishable receipt at the published path (473.7824ms)
-✔ a complete transcript and a zero exit is CI OK (405.4287ms)
-✔ an incomplete transcript is INCOMPLETE, not CI OK (385.0984ms)
-✔ the receipt labels how it decided the tree was clean (412.337ms)
-✔ the receipt records the credential state the gate actually ran under (396.1379ms)
-✔ a hand run without the gate's exit code cannot publish CI OK (403.2083ms)
-✔ counts come from their own stage, not from the self-test that runs first (386.8868ms)
-✔ an engine failure after a clean self-test is still a failure (411.2036ms)
-✔ a failing stage the receipt was not told about still fails the run (420.9884ms)
-✔ a node stage that printed no summary is a crash, not a pass (378.3815ms)
-✔ a tracked input missing from disk is a named failure, not a crash (390.0295ms)
-✔ the shipped digest is the same for a CRLF tree and an LF tree (3.8372ms)
-✔ the shipped digest is deterministic and content-sensitive (5.1428ms)
-✔ a missing input is named, not silently skipped (0.8936ms)
-✔ the receipt names release, schema and engine as separate dimensions (0.333ms)
-✔ a manifest that disagrees with the release is a named failure (0.1946ms)
-✔ a missing schema declaration is a failure, not a zero (0.0831ms)
-✔ a missing engine declaration is a failure, not an empty string (0.0616ms)
-✔ the input scope includes the lockfile and the client entry point (382.2802ms)
-✔ the published record carries the version dimensions it checked (388.19ms)
-✔ a transcript with no browser identity is INCOMPLETE, not CI OK (409.9244ms)
-✔ a transcript with no build line is INCOMPLETE and records no bundle (425.5149ms)
-✔ a bundle above 1,000 kB still publishes its comma-grouped size (407.8684ms)
-✔ a transcript with no subtest count is INCOMPLETE (404.8036ms)
-✔ a tree without Git is a FAILED record, not a crash (307.9436ms)
-✔ colour codes in a passing transcript do not hide its counts (0.4059ms)
+✔ a transcript that records a failing suite is never CI OK (398.6994ms)
+✔ a non-zero gate exit is never CI OK even when every count is present (383.5823ms)
+✔ a failed run never leaves a publishable receipt at the published path (450.1266ms)
+✔ a complete transcript and a zero exit is CI OK (393.9277ms)
+✔ an incomplete transcript is INCOMPLETE, not CI OK (390.2346ms)
+✔ the receipt labels how it decided the tree was clean (401.9051ms)
+✔ the receipt records the credential state the gate actually ran under (374.1284ms)
+✔ a hand run without the gate's exit code cannot publish CI OK (389.0945ms)
+✔ counts come from their own stage, not from the self-test that runs first (389.0384ms)
+✔ an engine failure after a clean self-test is still a failure (392.318ms)
+✔ a failing stage the receipt was not told about still fails the run (438.5249ms)
+✔ a node stage that printed no summary is a crash, not a pass (396.116ms)
+✔ a tracked input missing from disk is a named failure, not a crash (396.8874ms)
+✔ the shipped digest is the same for a CRLF tree and an LF tree (3.902ms)
+✔ the shipped digest is deterministic and content-sensitive (5.8473ms)
+✔ a missing input is named, not silently skipped (1.1614ms)
+✔ the receipt names release, schema and engine as separate dimensions (0.3371ms)
+✔ a manifest that disagrees with the release is a named failure (0.192ms)
+✔ a missing schema declaration is a failure, not a zero (0.0777ms)
+✔ a missing engine declaration is a failure, not an empty string (0.0599ms)
+✔ the input scope includes the lockfile and the client entry point (384.5209ms)
+✔ the published record carries the version dimensions it checked (384.328ms)
+✔ a transcript with no browser identity is INCOMPLETE, not CI OK (405.5563ms)
+✔ a transcript with no build line is INCOMPLETE and records no bundle (401.1737ms)
+✔ a bundle above 1,000 kB still publishes its comma-grouped size (431.8609ms)
+✔ a transcript with no subtest count is INCOMPLETE (426.6147ms)
+✔ a tree without Git is a FAILED record, not a crash (281.7359ms)
+✔ colour codes in a passing transcript do not hide its counts (0.338ms)
 ℹ tests 28
 ℹ suites 0
 ℹ pass 28
@@ -34,15 +34,15 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 8097.8019
+ℹ duration_ms 8000.9903
 == pack fixture check ==
-✔ a tree that matches its stamp passes (64.3771ms)
-✔ a deleted pack fails (60.8773ms)
-✔ a manifest edited without regenerating fails (51.8297ms)
-✔ a missing stamp fails (49.7619ms)
-✔ an empty stamp fails (64.7432ms)
-✔ an unexpected pack directory fails (70.7372ms)
-✔ a manifest written with CRLF still matches its stamp (63.9986ms)
+✔ a tree that matches its stamp passes (64.6988ms)
+✔ a deleted pack fails (71.5406ms)
+✔ a manifest edited without regenerating fails (62.686ms)
+✔ a missing stamp fails (51.4612ms)
+✔ an empty stamp fails (54.3117ms)
+✔ an unexpected pack directory fails (57.2869ms)
+✔ a manifest written with CRLF still matches its stamp (55.6766ms)
 ℹ tests 7
 ℹ suites 0
 ℹ pass 7
@@ -50,36 +50,36 @@
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 502.0962
+ℹ duration_ms 522.6689
 == pack fixtures ==
 packs: 9 fixture manifest(s) match the packs
 == mutation harness self-test ==
-✔ the harness has a real case list (1.0232ms)
-✔ every anchor exists in the file it names (56.1577ms)
-✔ every case names a test that exists (6.8741ms)
-✔ every intended test name appears in the file it names (18.617ms)
-✔ a passing target is not a caught mutation (0.7534ms)
-✔ the node runner's own summary is read, not any passing word (0.4547ms)
-✔ a vitest failure is counted from its summary line (0.2269ms)
-✔ a git-free copy is a setup error, never a caught mutation (0.097ms)
-✔ a non-zero exit with no failing test is not evidence (0.1458ms)
-✔ a target that never ran cannot be a clean control (0.1644ms)
-✔ a timeout is an infrastructure failure in both directions (0.0838ms)
-✔ an unknown mutation id is rejected instead of running nothing (50.8459ms)
-✔ every real case names the assertion it must break (0.3135ms)
-✔ the intended test among several failing tests is credited (0.5483ms)
-✔ a different failing test is not a caught mutation (0.1769ms)
-✔ a passing intended test does not credit another test's failure (0.3074ms)
-✔ a null parsed failing name is not a caught mutation (0.0885ms)
-✔ the parsed failing name still credits a real catch for every runner (0.1833ms)
-✔ a receipt observation does not set names_the_intended_test from a passing line (0.2466ms)
-✔ a syntax error reports a failing test but is not a caught mutation (0.052ms)
-✔ a multi-line anchor matches a CRLF checkout as well as an LF one (0.042ms)
-✔ a receipt entry records the policy, fixture, intended test and expected failure (0.6243ms)
-✔ a receipt entry for a miss records the test that actually failed (0.1337ms)
-✔ every case can be written as a receipt entry with its own policy and fixture (0.3473ms)
-✔ the three runners' failing test names are parsed from their own output (0.2294ms)
-✔ the CLI writes the extended entry, not a bare status (4197.5458ms)
+✔ the harness has a real case list (0.9379ms)
+✔ every anchor exists in the file it names (61.5109ms)
+✔ every case names a test that exists (7.5433ms)
+✔ every intended test name appears in the file it names (17.4209ms)
+✔ a passing target is not a caught mutation (0.7698ms)
+✔ the node runner's own summary is read, not any passing word (0.4013ms)
+✔ a vitest failure is counted from its summary line (0.2192ms)
+✔ a git-free copy is a setup error, never a caught mutation (0.0972ms)
+✔ a non-zero exit with no failing test is not evidence (0.1265ms)
+✔ a target that never ran cannot be a clean control (0.1384ms)
+✔ a timeout is an infrastructure failure in both directions (0.0919ms)
+✔ an unknown mutation id is rejected instead of running nothing (54.2934ms)
+✔ every real case names the assertion it must break (0.3312ms)
+✔ the intended test among several failing tests is credited (0.4759ms)
+✔ a different failing test is not a caught mutation (0.1846ms)
+✔ a passing intended test does not credit another test's failure (0.2863ms)
+✔ a null parsed failing name is not a caught mutation (0.09ms)
+✔ the parsed failing name still credits a real catch for every runner (0.178ms)
+✔ a receipt observation does not set names_the_intended_test from a passing line (0.2344ms)
+✔ a syntax error reports a failing test but is not a caught mutation (0.0468ms)
+✔ a multi-line anchor matches a CRLF checkout as well as an LF one (0.0424ms)
+✔ a receipt entry records the policy, fixture, intended test and expected failure (0.617ms)
+✔ a receipt entry for a miss records the test that actually failed (0.1307ms)
+✔ every case can be written as a receipt entry with its own policy and fixture (0.3459ms)
+✔ the three runners' failing test names are parsed from their own output (0.2012ms)
+✔ the CLI writes the extended entry, not a bare status (4112.6572ms)
 ℹ tests 26
 ℹ suites 0
 ℹ pass 26
@@ -87,44 +87,44 @@ packs: 9 fixture manifest(s) match the packs
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 4427.1592
+ℹ duration_ms 4345.0214
 == engine (Node, reference kit) ==
-✔ supplier load decides whether a faster check can produce more quotes (2.7776ms)
-✔ 84 minutes is the first whole-minute budget at which either redesign serves more (4.4449ms)
-✔ the mix table: candidate reviewer minutes are 10 + 5e and all ten complete (2.235ms)
-✔ the requested-load overlay shows demand even when capacity defers work (0.249ms)
-✔ capacity of 19 completes eight standard and one exception, in arrival order (0.224ms)
-✔ a missing authority holds the exceptions, and its placement changes the work (0.272ms)
-✔ a known price earns once per completed case; an unknown price stays unknown (0.9217ms)
-✔ an unknown cost input withholds contribution but keeps the counts (0.1439ms)
-✔ conservation holds: every arrival has exactly one terminal disposition (0.142ms)
-✔ arrival order does not change counts or pool totals when capacity is ample (0.1357ms)
-✔ an empty cohort is a result, not a crash (0.0989ms)
-✔ the compiler refuses an unsupported or contradictory plan by name (1.1061ms)
-✔ an absent labour rate is unknown, never zero (0.2838ms)
-✔ a held case still pays for the intake it consumed (0.6785ms)
-✔ a gate that failed rejects; a gate that is unknown holds (0.4245ms)
-✔ a missing classification consumes intake and stops at the named hold (0.3541ms)
-✔ an unknown pool capacity is its own outcome, not a deferral and not a zero (0.311ms)
-✔ an empty cohort is flagged apart from zero completions (0.1123ms)
-✔ money is exact above 2^53 and rounded once, not per pool (4.9561ms)
-✔ the engine agrees with the independent reference over 0-6 arrivals, mixes, capacities and gates (475.9411ms)
-✔ the V2.1 single-fixed-cost examples survive the projection (2.5942ms)
-✔ a positive requested margin does not imply feasibility or break-even (0.2497ms)
-✔ the same six paid orders can go down two feasible routes (0.2044ms)
-✔ at ten, individual saturates at eight and the pool serves all ten (0.1786ms)
-✔ unfilled cohort, equality at cap and a new batch obey boundary conditions (0.1789ms)
-✔ several operations drawing from one human share a clock (0.7959ms)
-✔ review and failure costs follow an AI swap (0.1815ms)
-✔ a failed sign-off, a missing approval, and an equality cap have different states (0.1546ms)
-✔ an unknown price permits throughput but suppresses monetary conclusions (0.1109ms)
-✔ unknown time gives an incomplete load and a demonstrably excessive lower bound still blocks (0.1912ms)
-✔ sub-cent losses stay losses in the break-even predicate (0.1365ms)
-✔ a horizon is not a proof of infinite break-even (0.2966ms)
-✔ a fork is independent and a calculation never mutates its inputs (0.2432ms)
-✔ only connected, serial, typed volume wires carry quantities (0.6655ms)
-✔ structural errors reject a computation before a value reaches the canvas (0.2191ms)
-✔ a per-unit variable cost is charged on every served unit (0.2272ms)
+✔ supplier load decides whether a faster check can produce more quotes (3.0514ms)
+✔ 84 minutes is the first whole-minute budget at which either redesign serves more (5.5373ms)
+✔ the mix table: candidate reviewer minutes are 10 + 5e and all ten complete (2.3362ms)
+✔ the requested-load overlay shows demand even when capacity defers work (0.2559ms)
+✔ capacity of 19 completes eight standard and one exception, in arrival order (0.2255ms)
+✔ a missing authority holds the exceptions, and its placement changes the work (0.3179ms)
+✔ a known price earns once per completed case; an unknown price stays unknown (0.7728ms)
+✔ an unknown cost input withholds contribution but keeps the counts (0.1272ms)
+✔ conservation holds: every arrival has exactly one terminal disposition (0.1372ms)
+✔ arrival order does not change counts or pool totals when capacity is ample (0.1295ms)
+✔ an empty cohort is a result, not a crash (0.096ms)
+✔ the compiler refuses an unsupported or contradictory plan by name (0.719ms)
+✔ an absent labour rate is unknown, never zero (0.2503ms)
+✔ a held case still pays for the intake it consumed (0.6489ms)
+✔ a gate that failed rejects; a gate that is unknown holds (0.4246ms)
+✔ a missing classification consumes intake and stops at the named hold (0.8237ms)
+✔ an unknown pool capacity is its own outcome, not a deferral and not a zero (0.7077ms)
+✔ an empty cohort is flagged apart from zero completions (0.1648ms)
+✔ money is exact above 2^53 and rounded once, not per pool (5.0644ms)
+✔ the engine agrees with the independent reference over 0-6 arrivals, mixes, capacities and gates (434.2729ms)
+✔ the V2.1 single-fixed-cost examples survive the projection (2.6485ms)
+✔ a positive requested margin does not imply feasibility or break-even (0.3024ms)
+✔ the same six paid orders can go down two feasible routes (0.236ms)
+✔ at ten, individual saturates at eight and the pool serves all ten (0.2054ms)
+✔ unfilled cohort, equality at cap and a new batch obey boundary conditions (0.2411ms)
+✔ several operations drawing from one human share a clock (0.8456ms)
+✔ review and failure costs follow an AI swap (0.177ms)
+✔ a failed sign-off, a missing approval, and an equality cap have different states (0.1696ms)
+✔ an unknown price permits throughput but suppresses monetary conclusions (0.1155ms)
+✔ unknown time gives an incomplete load and a demonstrably excessive lower bound still blocks (0.363ms)
+✔ sub-cent losses stay losses in the break-even predicate (0.4055ms)
+✔ a horizon is not a proof of infinite break-even (0.5477ms)
+✔ a fork is independent and a calculation never mutates its inputs (0.2517ms)
+✔ only connected, serial, typed volume wires carry quantities (0.6754ms)
+✔ structural errors reject a computation before a value reaches the canvas (0.1979ms)
+✔ a per-unit variable cost is charged on every served unit (0.2079ms)
 ℹ tests 36
 ℹ suites 0
 ℹ pass 36
@@ -132,7 +132,7 @@ packs: 9 fixture manifest(s) match the packs
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 591.6677
+ℹ duration_ms 539.5946
 == replay artifact ==
 $ vite build --config vite.replay.config.ts
 vite v7.3.8 building client environment for production...
@@ -140,27 +140,26 @@ transforming...
 ✓ 12 modules transformed.
 rendering chunks...
 computing gzip size...
-replay-dist/replay.mjs  82.02 kB │ gzip: 22.82 kB
-✓ built in 175ms
+replay-dist/replay.mjs  82.01 kB │ gzip: 22.81 kB
+✓ built in 176ms
 == python (storage, grounding, routes) ==
 ........................................................................ [ 10%]
 ........................................................................ [ 20%]
-........................................................... [ 28%]
-........................................................................ [ 38%]
+................................................................................................................................... [ 38%]
 ........................................................................ [ 48%]
 ........................................................................ [ 58%]
 ........................................................................ [ 68%]
 ........................................................................ [ 78%]
 ........................................................................ [ 88%]
 ................................................................ [ 97%]
-.................                                                        [100%]
+....................                                                     [100%]
 ============================== warnings summary ===============================
 api\.venv\Lib\site-packages\starlette\testclient.py:51
   C:\Users\jerem\Projects\axiom\api\.venv\Lib\site-packages\starlette\testclient.py:51: DeprecationWarning: The anyio.abc.BlockingPortal alias is deprecated, use anyio.from_thread.BlockingPortal instead.
     _PortalFactoryType = Callable[[], AbstractContextManager[anyio.abc.BlockingPortal]]
 
 -- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
-716 passed, 1 warning, 21 subtests passed in 105.82s (0:01:45)
+719 passed, 1 warning, 21 subtests passed in 112.96s (0:01:52)
 == restore drill (v3 -> current, backup -> restore) ==
 {"passed": true, "checks": {"v1_schema": true, "v13_schema": true, "upgraded_schema": true, "blueprint_survived": true, "branch_survived": true, "pre_upgrade_rows_survived": true, "graph_hash_survived": true, "source_version_survived": true, "quote_survived": true, "field_observation_survived": true, "drill_attempt_survived": true, "counts_survived": true, "integrity": true, "interruption_atomic": true, "newer_refused": true, "rollback_schema_v13": true}}
 == web typecheck ==
@@ -170,88 +169,88 @@ $ vitest run
 
  RUN  v3.2.7 C:/Users/jerem/Projects/axiom/web
 
- ✓ tests/unit/stress.test.ts (15 tests) 34ms
- ✓ tests/unit/artifactTracking.test.ts (8 tests) 23ms
- ✓ tests/unit/routedComparison.test.ts (12 tests) 118ms
- ✓ tests/unit/sweep.test.ts (38 tests) 87ms
- ✓ tests/unit/derived.test.tsx (4 tests) 34ms
- ✓ tests/unit/packs.test.ts (15 tests) 41ms
+ ✓ tests/unit/stress.test.ts (15 tests) 26ms
+ ✓ tests/unit/derived.test.tsx (4 tests) 36ms
+ ✓ tests/unit/replaySweep.test.ts (1 test) 46ms
+ ✓ tests/unit/sweep.test.ts (38 tests) 97ms
+ ✓ tests/unit/routedDocument.test.ts (1 test) 33ms
+ ✓ tests/unit/variableCost.test.ts (14 tests) 42ms
+ ✓ tests/unit/routedRun.test.ts (49 tests) 92ms
+ ✓ tests/unit/routedComparison.test.ts (12 tests) 155ms
+ ✓ tests/unit/outwardEnvelope.test.ts (19 tests) 59ms
+ ✓ tests/unit/counterfactualCard.test.ts (13 tests) 76ms
+ ✓ tests/unit/documents.test.ts (35 tests) 62ms
+ ✓ tests/unit/offers.test.ts (5 tests) 41ms
  ✓ tests/unit/resultStrip.test.ts (21 tests) 38ms
- ✓ tests/unit/routedRun.test.ts (49 tests) 79ms
- ✓ tests/unit/outwardEnvelope.test.ts (19 tests) 62ms
- ✓ tests/unit/loop.test.ts (26 tests) 69ms
- ✓ tests/unit/counterfactualCard.test.ts (13 tests) 82ms
- ✓ tests/unit/offers.test.ts (5 tests) 42ms
- ✓ tests/unit/documents.test.ts (35 tests) 71ms
- ✓ tests/unit/envelopeClient.test.ts (10 tests) 153ms
- ✓ tests/unit/evaluateCandidate.test.ts (24 tests) 39ms
- ✓ tests/unit/compare.test.ts (24 tests) 64ms
- ✓ tests/unit/loopPanel.test.tsx (4 tests) 644ms
-   ✓ LoopPanel resume against the stored baseline (F-03/F-04) > replays the stored route after the live branch is edited, and keeps the digest  398ms
- ✓ tests/unit/panelHost.test.tsx (6 tests) 767ms
- ✓ tests/unit/importReviewUi.test.tsx (1 test) 1744ms
-   ✓ ImportReview (DATA-1/DATA-2) > shows per-row dispositions and compares a second export with the existing import id  1742ms
- ✓ tests/unit/routedDocument.test.ts (1 test) 27ms
- ✓ tests/unit/variableCost.test.ts (14 tests) 27ms
- ✓ tests/unit/replaySweep.test.ts (1 test) 38ms
- ✓ tests/unit/layers.test.ts (9 tests) 29ms
- ✓ tests/unit/mechanisms.test.ts (11 tests) 29ms
- ✓ tests/unit/designs.test.ts (7 tests) 20ms
- ✓ tests/unit/format.test.ts (4 tests) 25ms
- ✓ tests/unit/counterfactual.test.ts (24 tests) 24ms
+ ✓ tests/unit/loop.test.ts (26 tests) 68ms
+ ✓ tests/unit/envelopeClient.test.ts (10 tests) 173ms
+ ✓ tests/unit/compare.test.ts (24 tests) 50ms
+ ✓ tests/unit/panelHost.test.tsx (6 tests) 706ms
+ ✓ tests/unit/loopPanel.test.tsx (4 tests) 647ms
+   ✓ LoopPanel resume against the stored baseline (F-03/F-04) > replays the stored route after the live branch is edited, and keeps the digest  361ms
+ ✓ tests/unit/importReviewUi.test.tsx (1 test) 1615ms
+   ✓ ImportReview (DATA-1/DATA-2) > shows per-row dispositions and compares a second export with the existing import id  1613ms
+ ✓ tests/unit/packs.test.ts (15 tests) 37ms
+ ✓ tests/unit/releaseFixtures.test.ts (11 tests) 28ms
+ ✓ tests/unit/mechanisms.test.ts (11 tests) 30ms
+ ✓ tests/unit/evaluateCandidate.test.ts (24 tests) 34ms
+ ✓ tests/unit/layers.test.ts (9 tests) 28ms
+ ✓ tests/unit/counterfactual.test.ts (24 tests) 21ms
+ ✓ tests/unit/routeEdit.test.ts (28 tests) 20ms
  ✓ tests/unit/register.test.ts (6 tests) 21ms
- ✓ tests/unit/routeEdit.test.ts (28 tests) 21ms
- ✓ tests/unit/routedProjection.test.ts (11 tests) 23ms
- ✓ tests/unit/workspace.test.ts (11 tests) 21ms
- ✓ tests/unit/mastery.test.ts (22 tests) 17ms
- ✓ tests/unit/releaseFixtures.test.ts (11 tests) 29ms
- ✓ tests/unit/diff.test.ts (21 tests) 18ms
- ✓ tests/unit/semantic.test.ts (26 tests) 18ms
- ✓ tests/unit/pasteScope.test.ts (5 tests) 16ms
- ✓ tests/unit/state.test.ts (11 tests) 22ms
- ✓ tests/unit/outline.test.ts (17 tests) 17ms
- ✓ tests/unit/jobs.test.ts (5 tests) 14ms
- ✓ tests/unit/fieldlog.test.ts (10 tests) 15ms
- ✓ tests/unit/cohortShare.test.ts (5 tests) 12ms
- ✓ tests/unit/releaseApSeries.test.ts (6 tests) 13ms
- ✓ tests/unit/intent.test.ts (16 tests) 11ms
+ ✓ tests/unit/format.test.ts (4 tests) 26ms
+ ✓ tests/unit/workspace.test.ts (11 tests) 20ms
+ ✓ tests/unit/routedProjection.test.ts (11 tests) 21ms
+ ✓ tests/unit/artifactTracking.test.ts (8 tests) 30ms
+ ✓ tests/unit/semantic.test.ts (26 tests) 17ms
+ ✓ tests/unit/diff.test.ts (21 tests) 16ms
+ ✓ tests/unit/designs.test.ts (7 tests) 22ms
+ ✓ tests/unit/pasteScope.test.ts (5 tests) 18ms
+ ✓ tests/unit/state.test.ts (11 tests) 24ms
  ✓ tests/unit/project.test.ts (18 tests) 17ms
- ✓ tests/unit/returnVisit.test.ts (6 tests) 10ms
- ✓ tests/unit/compareFingerprint.test.ts (8 tests) 13ms
- ✓ tests/unit/comparedBaseline.test.ts (3 tests) 10ms
- ✓ tests/unit/routedSummary.test.ts (4 tests) 8ms
- ✓ tests/unit/connections.test.ts (13 tests) 10ms
- ✓ tests/unit/historicalRun.test.ts (8 tests) 12ms
- ✓ tests/unit/hydrate.test.ts (7 tests) 11ms
+ ✓ tests/unit/mastery.test.ts (22 tests) 18ms
+ ✓ tests/unit/outline.test.ts (17 tests) 15ms
+ ✓ tests/unit/fieldlog.test.ts (10 tests) 13ms
+ ✓ tests/unit/compareFingerprint.test.ts (8 tests) 8ms
+ ✓ tests/unit/hydrate.test.ts (7 tests) 9ms
+ ✓ tests/unit/jobs.test.ts (5 tests) 11ms
  ✓ tests/unit/practiceCase.test.ts (8 tests) 10ms
+ ✓ tests/unit/releaseApSeries.test.ts (6 tests) 12ms
+ ✓ tests/unit/intent.test.ts (16 tests) 13ms
+ ✓ tests/unit/returnVisit.test.ts (6 tests) 12ms
+ ✓ tests/unit/outcomeSearch.test.ts (7 tests) 8ms
+ ✓ tests/unit/farTransfer.test.ts (5 tests) 10ms
+ ✓ tests/unit/historicalRun.test.ts (8 tests) 11ms
  ✓ tests/unit/trace.test.ts (6 tests) 11ms
- ✓ tests/unit/farTransfer.test.ts (5 tests) 9ms
+ ✓ tests/unit/comparedBaseline.test.ts (3 tests) 9ms
  ✓ tests/unit/operators.test.ts (4 tests) 10ms
- ✓ tests/unit/edgeDetail.test.ts (9 tests) 9ms
- ✓ tests/unit/fieldRecords.test.ts (6 tests) 7ms
- ✓ tests/unit/presets.test.ts (4 tests) 9ms
- ✓ tests/unit/entryRoutes.test.ts (3 tests) 8ms
- ✓ tests/unit/trialAmendments.test.ts (6 tests) 8ms
- ✓ tests/unit/outcomeSearch.test.ts (7 tests) 9ms
- ✓ tests/unit/rubric.test.ts (8 tests) 4ms
- ✓ tests/unit/valueLedger.test.ts (4 tests) 6ms
- ✓ tests/unit/caseTrail.test.ts (5 tests) 5ms
- ✓ tests/unit/focus.test.ts (3 tests) 4ms
- ✓ tests/unit/reviewDrawer.test.ts (3 tests) 6ms
- ✓ tests/unit/trialRunStatus.test.ts (2 tests) 3ms
+ ✓ tests/unit/presets.test.ts (4 tests) 8ms
+ ✓ tests/unit/edgeDetail.test.ts (9 tests) 8ms
+ ✓ tests/unit/nudge.test.ts (4 tests) 9ms
+ ✓ tests/unit/cohortShare.test.ts (5 tests) 10ms
+ ✓ tests/unit/connections.test.ts (13 tests) 8ms
+ ✓ tests/unit/entryRoutes.test.ts (3 tests) 7ms
  ✓ tests/unit/survivor.test.ts (16 tests) 7ms
- ✓ tests/unit/pins.test.ts (6 tests) 7ms
- ✓ tests/unit/packs-write.test.ts (1 test) 4ms
+ ✓ tests/unit/rubric.test.ts (8 tests) 4ms
+ ✓ tests/unit/valueLedger.test.ts (4 tests) 5ms
+ ✓ tests/unit/pins.test.ts (6 tests) 8ms
+ ✓ tests/unit/caseTrail.test.ts (5 tests) 6ms
+ ✓ tests/unit/reviewDrawer.test.ts (3 tests) 4ms
+ ✓ tests/unit/selection.test.ts (4 tests) 7ms
+ ✓ tests/unit/routedSummary.test.ts (4 tests) 7ms
+ ✓ tests/unit/fieldRecords.test.ts (6 tests) 8ms
+ ✓ tests/unit/focus.test.ts (3 tests) 5ms
+ ✓ tests/unit/trialAmendments.test.ts (6 tests) 5ms
+ ✓ tests/unit/packs-write.test.ts (1 test) 5ms
+ ✓ tests/unit/trialRunStatus.test.ts (2 tests) 3ms
  ✓ tests/unit/reloadRescue.test.ts (2 tests) 8ms
- ✓ tests/unit/nudge.test.ts (4 tests) 6ms
- ✓ tests/unit/selection.test.ts (4 tests) 5ms
- ✓ tests/unit/importLocator.test.ts (7 tests) 4ms
+ ✓ tests/unit/importLocator.test.ts (7 tests) 7ms
  ✓ tests/unit/importDepth.test.ts (4 tests) 3ms
 
  Test Files  75 passed (75)
       Tests  805 passed (805)
-   Start at  08:55:10
-   Duration  20.24s (transform 4.75s, setup 58.94s, collect 16.52s, tests 4.95s, environment 232.32s, prepare 30.80s)
+   Start at  09:16:26
+   Duration  19.78s (transform 4.47s, setup 55.86s, collect 16.71s, tests 4.81s, environment 226.79s, prepare 30.11s)
 
 == web build ==
 $ tsc --noEmit && vite build && vite build --config vite.replay.config.ts
@@ -261,35 +260,35 @@ transforming...
 rendering chunks...
 computing gzip size...
 dist/index.html                           0.51 kB │ gzip:   0.31 kB
-dist/assets/sweep.worker-B3M0tUIX.js     21.51 kB
+dist/assets/sweep.worker-Bm-Vlbty.js     21.50 kB
 dist/assets/index-DAO1IMJ6.css           61.66 kB │ gzip:  11.71 kB
-dist/assets/index-Dt9AdNtx.js         1,228.82 kB │ gzip: 358.86 kB │ map: 4,642.02 kB
+dist/assets/index-DvrpmPa4.js         1,228.95 kB │ gzip: 358.92 kB │ map: 4,642.43 kB
 
 (!) Some chunks are larger than 500 kB after minification. Consider:
 - Using dynamic import() to code-split the application
 - Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
 - Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
-✓ built in 5.37s
+✓ built in 5.63s
 vite v7.3.8 building client environment for production...
 transforming...
 ✓ 12 modules transformed.
 rendering chunks...
 computing gzip size...
-replay-dist/replay.mjs  82.02 kB │ gzip: 22.82 kB
-✓ built in 211ms
+replay-dist/replay.mjs  82.01 kB │ gzip: 22.81 kB
+✓ built in 161ms
 == replay contract ==
-✔ the replay bundle is built (0.9883ms)
-✔ an empty pair is evaluated without a crash and without a verdict (1.732ms)
-✔ the same input produces the same output twice (1.5224ms)
-✔ the CLI and the direct call agree (55.2165ms)
-✔ a request without both graphs is refused by the CLI (54.6641ms)
-✔ a routed request is replayed by the routed engine, through the CLI too (60.2286ms)
-✔ a request with no engine is still the serial comparison (0.4164ms)
-✔ an unknown engine, or a routed replay of a plain board, is a request problem (exit 2) (116.9329ms)
-✔ a step above one day is an undetermined output with a named reason, exit 0 (55.4148ms)
-✔ an unreadable snapshot is a request problem (exit 2), never a crash (exit 1) (51.0605ms)
-✔ the runner reports the version the API pins, so a stale bundle is refused (51.2858ms)
-✔ the output keys of the current version are the ones pinned for it (1.1418ms)
+✔ the replay bundle is built (0.8677ms)
+✔ an empty pair is evaluated without a crash and without a verdict (1.7638ms)
+✔ the same input produces the same output twice (1.6761ms)
+✔ the CLI and the direct call agree (61.4275ms)
+✔ a request without both graphs is refused by the CLI (53.9849ms)
+✔ a routed request is replayed by the routed engine, through the CLI too (65.7697ms)
+✔ a request with no engine is still the serial comparison (0.3311ms)
+✔ an unknown engine, or a routed replay of a plain board, is a request problem (exit 2) (106.104ms)
+✔ a step above one day is an undetermined output with a named reason, exit 0 (56.4306ms)
+✔ an unreadable snapshot is a request problem (exit 2), never a crash (exit 1) (54.2406ms)
+✔ the runner reports the version the API pins, so a stale bundle is refused (51.9654ms)
+✔ the output keys of the current version are the ones pinned for it (1.1158ms)
 ℹ tests 12
 ℹ suites 0
 ℹ pass 12
@@ -297,221 +296,221 @@ replay-dist/replay.mjs  82.02 kB │ gzip: 22.82 kB
 ℹ cancelled 0
 ℹ skipped 0
 ℹ todo 0
-ℹ duration_ms 530.4069
+ℹ duration_ms 528.5604
 == browser journey and print proof ==
 == browser journeys and print proof ==
-[WebServer] INFO:     Started server process [9020]
+[WebServer] INFO:     Started server process [31036]
 [WebServer] INFO:     Waiting for application startup.
 [WebServer] INFO:     Application startup complete.
 [WebServer] INFO:     Uvicorn running on http://127.0.0.1:8011 (Press CTRL+C to quit)
 
 Running 196 tests using 1 worker
 
-(node:18328) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
+(node:34108) Warning: The 'NO_COLOR' env is ignored due to the 'FORCE_COLOR' env being set.
 (Use `node --trace-warnings ...` to show where the warning was created)
-  ok   1 tests\e2e\a11y.spec.ts:74:3 › 1366x768: one column order, no sideways scroll, and the selection stays (806ms)
-  ok   2 tests\e2e\a11y.spec.ts:74:3 › 900 px: one column order, no sideways scroll, and the selection stays (697ms)
-  ok   3 tests\e2e\a11y.spec.ts:74:3 › 360 px: one column order, no sideways scroll, and the selection stays (663ms)
-  ok   4 tests\e2e\a11y.spec.ts:138:1 › outline rows read on their own and the empty state is a live status (742ms)
+  ok   1 tests\e2e\a11y.spec.ts:74:3 › 1366x768: one column order, no sideways scroll, and the selection stays (801ms)
+  ok   2 tests\e2e\a11y.spec.ts:74:3 › 900 px: one column order, no sideways scroll, and the selection stays (729ms)
+  ok   3 tests\e2e\a11y.spec.ts:74:3 › 360 px: one column order, no sideways scroll, and the selection stays (697ms)
+  ok   4 tests\e2e\a11y.spec.ts:138:1 › outline rows read on their own and the empty state is a live status (808ms)
   ok   5 tests\e2e\a11y.spec.ts:192:1 › keyboard: the outline walks the route with one tab stop and its action bar (1.0s)
-  ok   6 tests\e2e\a11y.spec.ts:246:1 › keyboard: Enter on a card announces once, and the inspector nudges with Escape back (1.8s)
+  ok   6 tests\e2e\a11y.spec.ts:246:1 › keyboard: Enter on a card announces once, and the inspector nudges with Escape back (1.5s)
   ok   7 tests\e2e\a11y.spec.ts:306:1 › a nudge is saved: the moved position survives a reload (1.6s)
-  ok   8 tests\e2e\a11y.spec.ts:341:1 › every pin is named by its relation and the other end (646ms)
-  ok   9 tests\e2e\a11y.spec.ts:386:3 › 200% zoom › the workspace at 200% has no sideways scroll and one inspector column (667ms)
-  ok  10 tests\e2e\a11y.spec.ts:408:1 › forced colours keep the card, outline, inspector and score bar legible (626ms)
-  ok  11 tests\e2e\a11y.spec.ts:448:1 › reduced motion stops the canvas transitions and the wire dash animation (578ms)
+  ok   8 tests\e2e\a11y.spec.ts:341:1 › every pin is named by its relation and the other end (590ms)
+  ok   9 tests\e2e\a11y.spec.ts:386:3 › 200% zoom › the workspace at 200% has no sideways scroll and one inspector column (647ms)
+  ok  10 tests\e2e\a11y.spec.ts:408:1 › forced colours keep the card, outline, inspector and score bar legible (625ms)
+  ok  11 tests\e2e\a11y.spec.ts:448:1 › reduced motion stops the canvas transitions and the wire dash animation (563ms)
   ok  12 tests\e2e\acceptance.spec.ts:8:1 › the first practice loop: six to ten, both routes, predict, print (1.3s)
   ok  13 tests\e2e\artifacts.spec.ts:78:1 › the vertical-product artifact carries its envelope and never calls a fork a paying account (2.4s)
-  ok  14 tests\e2e\artifacts.spec.ts:122:1 › the interview artifact distinguishes a simulated recommendation from a prior achievement (2.2s)
-  ok  15 tests\e2e\artifacts.spec.ts:154:1 › the pilot artifact asks for a time-bounded paid pilot or a clear decline (2.2s)
-  ok  16 tests\e2e\artifacts.spec.ts:181:1 › a withheld fact never reaches the exported text or the printed sheet (2.2s)
-  ok  17 tests\e2e\artifacts.spec.ts:213:1 › the post-artifact log records a decline and a no response, not only a success (1.4s)
-  ok  18 tests\e2e\assessment.spec.ts:9:1 › an assessment survives a close, a reload and another case (1.6s)
+  ok  14 tests\e2e\artifacts.spec.ts:122:1 › the interview artifact distinguishes a simulated recommendation from a prior achievement (2.1s)
+  ok  15 tests\e2e\artifacts.spec.ts:154:1 › the pilot artifact asks for a time-bounded paid pilot or a clear decline (2.1s)
+  ok  16 tests\e2e\artifacts.spec.ts:181:1 › a withheld fact never reaches the exported text or the printed sheet (2.3s)
+  ok  17 tests\e2e\artifacts.spec.ts:213:1 › the post-artifact log records a decline and a no response, not only a success (1.2s)
+  ok  18 tests\e2e\assessment.spec.ts:9:1 › an assessment survives a close, a reload and another case (1.8s)
   ok  19 tests\e2e\board.spec.ts:9:1 › the route can be rewired, and only volume carries a quantity (1.7s)
   ok  20 tests\e2e\board.spec.ts:86:1 › a reloaded branch continues numbering without duplicating a card id (2.4s)
-  ok  21 tests\e2e\boundary.spec.ts:20:1 › a Field Log refuses a day, an unknown unit and a foreign currency, then applies minutes (1.0s)
-  ok  22 tests\e2e\boundary.spec.ts:54:1 › a day-unit observation stays recorded but cannot be applied (830ms)
+  ok  21 tests\e2e\boundary.spec.ts:20:1 › a Field Log refuses a day, an unknown unit and a foreign currency, then applies minutes (961ms)
+  ok  22 tests\e2e\boundary.spec.ts:54:1 › a day-unit observation stays recorded but cannot be applied (857ms)
   ok  23 tests\e2e\boundary.spec.ts:71:1 › a private source withholds every number, and revoking permission returns them (1.2s)
-  ok  24 tests\e2e\boundary.spec.ts:96:1 › a rejected fork leaves zero children behind (803ms)
+  ok  24 tests\e2e\boundary.spec.ts:96:1 › a rejected fork leaves zero children behind (825ms)
   ok  25 tests\e2e\boundary.spec.ts:115:1 › an incomparable currency pair gets no dominance claim (1.6s)
-  ok  26 tests\e2e\boundary.spec.ts:131:1 › a later clause is sent as evidence, not the file's opening characters (1.2s)
-  ok  27 tests\e2e\boundary.spec.ts:176:1 › a new workflow does not inherit the old workflow's numbers (854ms)
-  ok  28 tests\e2e\boundary.spec.ts:197:1 › a calendar day applies to elapsed time, not to occupied work (994ms)
-  ok  29 tests\e2e\boundary.spec.ts:238:1 › a dependent fact blocked by a private parent is withheld from the page (953ms)
+  ok  26 tests\e2e\boundary.spec.ts:131:1 › a later clause is sent as evidence, not the file's opening characters (1.3s)
+  ok  27 tests\e2e\boundary.spec.ts:176:1 › a new workflow does not inherit the old workflow's numbers (853ms)
+  ok  28 tests\e2e\boundary.spec.ts:197:1 › a calendar day applies to elapsed time, not to occupied work (939ms)
+  ok  29 tests\e2e\boundary.spec.ts:238:1 › a dependent fact blocked by a private parent is withheld from the page (907ms)
   ok  30 tests\e2e\counterfactual.spec.ts:45:1 › the routed exception trial: chosen, then held by the reviewer pool (2.2s)
-  ok  31 tests\e2e\counterfactual.spec.ts:118:1 › a serial trial shows the diff, the changed assumption and the flip pair (3.1s)
+  ok  31 tests\e2e\counterfactual.spec.ts:118:1 › a serial trial shows the diff, the changed assumption and the flip pair (3.2s)
   ok  32 tests\e2e\counterfactual.spec.ts:173:1 › an incomplete graph names the smallest missing measurement and ghosts the removed card (2.1s)
   ok  33 tests\e2e\counterfactual.spec.ts:205:1 › an unknown buyer threshold names the deadline and its owner (1.9s)
-  ok  34 tests\e2e\counterfactual.spec.ts:221:1 › a tie is a valid answer, and a parked comparison is distinct from it (1.6s)
-  ok  35 tests\e2e\cross-industry.spec.ts:18:1 › shelf, AP, freight and a custom role keep their own contracts in one session (2.4s)
-  ok  36 tests\e2e\designs.spec.ts:11:1 › three designs compete, authority is checked, assumptions are labelled and retention can win (864ms)
-  ok  37 tests\e2e\disposition.spec.ts:10:1 › the AP case produces a disposition memo from its own register (926ms)
+  ok  34 tests\e2e\counterfactual.spec.ts:221:1 › a tie is a valid answer, and a parked comparison is distinct from it (1.5s)
+  ok  35 tests\e2e\cross-industry.spec.ts:18:1 › shelf, AP, freight and a custom role keep their own contracts in one session (2.3s)
+  ok  36 tests\e2e\designs.spec.ts:11:1 › three designs compete, authority is checked, assumptions are labelled and retention can win (855ms)
+  ok  37 tests\e2e\disposition.spec.ts:10:1 › the AP case produces a disposition memo from its own register (948ms)
   ok  38 tests\e2e\drill.spec.ts:8:1 › three families and two phases gate mastery (2.3s)
   ok  39 tests\e2e\drill.spec.ts:73:1 › the packed-batch practice key matches the engine's own capacity (1.1s)
-  ok  40 tests\e2e\drill.spec.ts:109:1 › the near-transfer family asks about a fact this branch owns (1.0s)
-  ok  41 tests\e2e\drill.spec.ts:130:1 › near transfer names the same pool the reason is keyed to (671ms)
-  ok  42 tests\e2e\entry-routes.spec.ts:9:1 › the library offers the three entry points and leads with the right cases (838ms)
+  ok  40 tests\e2e\drill.spec.ts:109:1 › the near-transfer family asks about a fact this branch owns (732ms)
+  ok  41 tests\e2e\drill.spec.ts:130:1 › near transfer names the same pool the reason is keyed to (670ms)
+  ok  42 tests\e2e\entry-routes.spec.ts:9:1 › the library offers the three entry points and leads with the right cases (823ms)
   ok  43 tests\e2e\evidence-versions.spec.ts:10:1 › a claim reopens the exact version and offsets it was anchored to (1.1s)
   ok  44 tests\e2e\evidence.spec.ts:10:1 › an exact quote, a logged observation, and review status that moves no money (2.7s)
-  ok  45 tests\e2e\evidence.spec.ts:97:1 › an anchored claim survives reload and a contradiction reopens it (2.4s)
-  ok  46 tests\e2e\export.spec.ts:11:1 › the interview card and the pilot proposal both render offline (1.6s)
+  ok  45 tests\e2e\evidence.spec.ts:97:1 › an anchored claim survives reload and a contradiction reopens it (2.5s)
+  ok  46 tests\e2e\export.spec.ts:11:1 › the interview card and the pilot proposal both render offline (1.5s)
   ok  47 tests\e2e\export.spec.ts:93:1 › the pilot offer survives a reload (1.8s)
-  ok  48 tests\e2e\export.spec.ts:120:1 › the markdown download rechecks the sharing state before writing the file (768ms)
-  ok  49 tests\e2e\far-transfer.spec.ts:13:1 › a cross-sector item keeps the mechanism and changes the vocabulary (1.1s)
+  ok  48 tests\e2e\export.spec.ts:120:1 › the markdown download rechecks the sharing state before writing the file (716ms)
+  ok  49 tests\e2e\far-transfer.spec.ts:13:1 › a cross-sector item keeps the mechanism and changes the vocabulary (946ms)
   ok  50 tests\e2e\field-records.spec.ts:47:1 › a refusal is recorded and counted but no interview can be recorded for it (1.1s)
-  ok  51 tests\e2e\field-records.spec.ts:63:1 › the decision interview walks a case to its artifact, owner and disposition, and keeps two accounts (2.6s)
+  ok  51 tests\e2e\field-records.spec.ts:63:1 › the decision interview walks a case to its artifact, owner and disposition, and keeps two accounts (2.5s)
   ok  52 tests\e2e\field-records.spec.ts:156:1 › a usability session cannot be logged as completed beyond its tasks (1.3s)
-  ok  53 tests\e2e\field-records.spec.ts:186:1 › the counts keep a refusal, a non-return and an overdue learner in the denominator (1.8s)
-  ok  54 tests\e2e\fixes.spec.ts:10:1 › the result and a precise volume control are visible at 1366x768 (594ms)
-  ok  55 tests\e2e\fixes.spec.ts:23:1 › Predict freezes the question on the saved case, not on a fixture (666ms)
-  ok  56 tests\e2e\fixes.spec.ts:36:1 › an unknown input reads as unknown, not zero (489ms)
+  ok  53 tests\e2e\field-records.spec.ts:186:1 › the counts keep a refusal, a non-return and an overdue learner in the denominator (1.7s)
+  ok  54 tests\e2e\fixes.spec.ts:10:1 › the result and a precise volume control are visible at 1366x768 (574ms)
+  ok  55 tests\e2e\fixes.spec.ts:23:1 › Predict freezes the question on the saved case, not on a fixture (648ms)
+  ok  56 tests\e2e\fixes.spec.ts:36:1 › an unknown input reads as unknown, not zero (472ms)
   ok  57 tests\e2e\fixes.spec.ts:53:1 › a drawer takes focus, traps it, closes on Escape and restores focus (615ms)
-  ok  58 tests\e2e\fixes.spec.ts:70:1 › New seed flushes a pending edit before creating the next project (766ms)
+  ok  58 tests\e2e\fixes.spec.ts:70:1 › New seed flushes a pending edit before creating the next project (676ms)
   ok  59 tests\e2e\fixes.spec.ts:88:1 › editing one gate preserves the card's other gates (2.4s)
   ok  60 tests\e2e\fixes.spec.ts:111:1 › a route toggle asks before replacing edited timings (1.4s)
   ok  61 tests\e2e\fixes.spec.ts:130:1 › a fork can be compared with its actual parent (3.7s)
-  ok  62 tests\e2e\fixes.spec.ts:150:1 › a hinted answer stays assisted after a phase switch (942ms)
-  ok  63 tests\e2e\fixes.spec.ts:171:1 › a hinted answer stays assisted after close and reload (1.1s)
-  ok  64 tests\e2e\fixes.spec.ts:194:1 › the batch setup fee is visible on the pooled card (605ms)
-  ok  65 tests\e2e\fixes.spec.ts:202:1 › the result is visible at 1280x720 too (556ms)
-  ok  66 tests\e2e\fixes.spec.ts:208:1 › the accounting economics card stays inside the canvas (503ms)
-  ok  67 tests\e2e\fixes.spec.ts:228:1 › a 900px window is reachable without horizontal overflow (676ms)
-  ok  68 tests\e2e\fixes.spec.ts:241:1 › a candidate with one downside stays Check first (838ms)
-  ok  69 tests\e2e\fixes.spec.ts:259:1 › the battle-card action uses the revision after the flush (765ms)
-  ok  70 tests\e2e\fixes.spec.ts:273:1 › a project can be renamed and deleted from the list (872ms)
-  ok  71 tests\e2e\fixes.spec.ts:292:1 › a rejected Field Log shows the field, not an HTTP status (738ms)
+  ok  62 tests\e2e\fixes.spec.ts:150:1 › a hinted answer stays assisted after a phase switch (831ms)
+  ok  63 tests\e2e\fixes.spec.ts:171:1 › a hinted answer stays assisted after close and reload (955ms)
+  ok  64 tests\e2e\fixes.spec.ts:194:1 › the batch setup fee is visible on the pooled card (570ms)
+  ok  65 tests\e2e\fixes.spec.ts:202:1 › the result is visible at 1280x720 too (541ms)
+  ok  66 tests\e2e\fixes.spec.ts:208:1 › the accounting economics card stays inside the canvas (470ms)
+  ok  67 tests\e2e\fixes.spec.ts:228:1 › a 900px window is reachable without horizontal overflow (555ms)
+  ok  68 tests\e2e\fixes.spec.ts:241:1 › a candidate with one downside stays Check first (741ms)
+  ok  69 tests\e2e\fixes.spec.ts:259:1 › the battle-card action uses the revision after the flush (785ms)
+  ok  70 tests\e2e\fixes.spec.ts:273:1 › a project can be renamed and deleted from the list (903ms)
+  ok  71 tests\e2e\fixes.spec.ts:292:1 › a rejected Field Log shows the field, not an HTTP status (759ms)
   ok  72 tests\e2e\fixes.spec.ts:309:1 › the mode chip and the save chip never overlap (1.2s)
-  ok  73 tests\e2e\fork.spec.ts:8:1 › a fork can test a five-day pool against a three-day buyer deadline (2.6s)
-  ok  74 tests\e2e\fork.spec.ts:111:1 › the comparison sweeps the volume and states the preference and coverage (1.6s)
+  ok  73 tests\e2e\fork.spec.ts:8:1 › a fork can test a five-day pool against a three-day buyer deadline (2.7s)
+  ok  74 tests\e2e\fork.spec.ts:111:1 › the comparison sweeps the volume and states the preference and coverage (1.7s)
   ok  75 tests\e2e\freeze-conflict.spec.ts:14:1 › a baseline saved in another tab forces a recompute before the freeze (2.4s)
-  ok  76 tests\e2e\friction.spec.ts:12:1 › a friction record saves with permission and reloads with its ranked purchase (1.2s)
-  ok  77 tests\e2e\handbook.spec.ts:8:1 › lenses, drawer tabs and a new source version stay on one graph (1.3s)
+  ok  76 tests\e2e\friction.spec.ts:12:1 › a friction record saves with permission and reloads with its ranked purchase (1.4s)
+  ok  77 tests\e2e\handbook.spec.ts:8:1 › lenses, drawer tabs and a new source version stay on one graph (1.4s)
   ok  78 tests\e2e\handbook.spec.ts:46:1 › comparison shows low, base and high scenarios (1.7s)
-  ok  79 tests\e2e\handbook.spec.ts:65:1 › the slider and its result are reachable by keyboard alone (740ms)
+  ok  79 tests\e2e\handbook.spec.ts:65:1 › the slider and its result are reachable by keyboard alone (791ms)
   ok  80 tests\e2e\handbook.spec.ts:87:1 › a normal session raises no console or page error (1.3s)
   ok  81 tests\e2e\historical-run.spec.ts:14:1 › a recorded run opens as a read-only historical comparison with its old values (3.5s)
   ok  82 tests\e2e\hold.spec.ts:12:1 › a noncommercial case with an unknown price and a required hold releases nothing (1.2s)
   ok  83 tests\e2e\hold.spec.ts:83:1 › the precise volume field and the save chip announce their state (1.4s)
   ok  84 tests\e2e\import.spec.ts:23:1 › an import previews its cohort, commits once and replays on retry (1.1s)
-  ok  85 tests\e2e\import.spec.ts:67:1 › a changed mapping needs its own preview before it can commit (1.2s)
-  ok  86 tests\e2e\import.spec.ts:91:1 › a case row reopens the stored lines behind the claim (1.1s)
-  ok  87 tests\e2e\import.spec.ts:129:1 › an import maps a parent column and the case names its siblings (961ms)
+  ok  85 tests\e2e\import.spec.ts:67:1 › a changed mapping needs its own preview before it can commit (932ms)
+  ok  86 tests\e2e\import.spec.ts:91:1 › a case row reopens the stored lines behind the claim (1.0s)
+  ok  87 tests\e2e\import.spec.ts:129:1 › an import maps a parent column and the case names its siblings (957ms)
   ok  88 tests\e2e\import.spec.ts:163:1 › a case after a multi-line quoted field reopens its whole record (1.1s)
-  ok  89 tests\e2e\import.spec.ts:202:1 › a file with no eligible row previews its two issues and cannot be accepted (800ms)
-  ok  90 tests\e2e\import.spec.ts:225:1 › a quoted header after a byte-order mark offers clean column names and previews (702ms)
-  ok  91 tests\e2e\import.spec.ts:244:1 › day-first dates across a month boundary give the observed order by time, not text (860ms)
+  ok  89 tests\e2e\import.spec.ts:202:1 › a file with no eligible row previews its two issues and cannot be accepted (776ms)
+  ok  90 tests\e2e\import.spec.ts:225:1 › a quoted header after a byte-order mark offers clean column names and previews (724ms)
+  ok  91 tests\e2e\import.spec.ts:244:1 › day-first dates across a month boundary give the observed order by time, not text (849ms)
   ok  92 tests\e2e\intent.spec.ts:63:1 › a blank notebook asks each path for a decision and stores the intent with the start (2.7s)
-  ok  93 tests\e2e\intent.spec.ts:137:1 › a legacy board invents no intent, and the panel creates one (884ms)
-  ok  94 tests\e2e\intent.spec.ts:199:1 › a fork keeps the intent, and the return banner clears when the visit is seen (2.2s)
-  ok  95 tests\e2e\intent.spec.ts:259:1 › an incomplete form never blocks a start and never invents a summary (605ms)
-  ok  96 tests\e2e\keyboard-session.spec.ts:95:1 › a whole session runs on the keyboard at 1366x768 (5.7s)
-  ok  97 tests\e2e\keyboard-session.spec.ts:99:1 › the same session runs at 900 px (6.1s)
-40-node visible input-to-result: p50 16.80 ms, p95 17.70 ms, n=100
-  ok  98 tests\e2e\latency.spec.ts:99:1 › a 40-node board keeps the visible result under the handbook 100 ms at p95 (2.5s)
+  ok  93 tests\e2e\intent.spec.ts:137:1 › a legacy board invents no intent, and the panel creates one (908ms)
+  ok  94 tests\e2e\intent.spec.ts:199:1 › a fork keeps the intent, and the return banner clears when the visit is seen (2.4s)
+  ok  95 tests\e2e\intent.spec.ts:259:1 › an incomplete form never blocks a start and never invents a summary (534ms)
+  ok  96 tests\e2e\keyboard-session.spec.ts:95:1 › a whole session runs on the keyboard at 1366x768 (6.2s)
+  ok  97 tests\e2e\keyboard-session.spec.ts:99:1 › the same session runs at 900 px (5.3s)
+40-node visible input-to-result: p50 16.60 ms, p95 17.80 ms, n=100
+  ok  98 tests\e2e\latency.spec.ts:99:1 › a 40-node board keeps the visible result under the handbook 100 ms at p95 (2.6s)
 hardware: Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.8154.6 Safari/537.36 · 20 cores · 1440x900 · dpr 1
-Compare open, 100 spaced edits — DOM commit p50 11.20 ms, p95 13.30 ms, max 14.50 ms
-Compare open, 100 spaced edits — first painted frame p50 14.20 ms, p95 16.40 ms, max 18.60 ms, overruns 0
-continuous drag — 41 input events, painted p50 8.60 ms, p95 13.30 ms, max 14.60 ms; worst frame gap 31.50 ms
-  ok  99 tests\e2e\latency.spec.ts:171:1 › the traced run: Compare open, first painted frame and a continuous drag (5.3s)
-  ok 100 tests\e2e\layers.spec.ts:9:1 › the routed AP week reads as work, decision and money without changing the route (1.1s)
+Compare open, 100 spaced edits — DOM commit p50 11.30 ms, p95 13.60 ms, max 14.00 ms
+Compare open, 100 spaced edits — first painted frame p50 14.40 ms, p95 17.10 ms, max 19.90 ms, overruns 0
+continuous drag — 41 input events, painted p50 8.30 ms, p95 9.40 ms, max 11.30 ms; worst frame gap 27.20 ms
+  ok  99 tests\e2e\latency.spec.ts:171:1 › the traced run: Compare open, first painted frame and a continuous drag (5.1s)
+  ok 100 tests\e2e\layers.spec.ts:9:1 › the routed AP week reads as work, decision and money without changing the route (1.0s)
   ok 101 tests\e2e\layers.spec.ts:65:1 › an annotation keeps its own label and pattern, and edits without changing the route (2.9s)
-  ok 102 tests\e2e\library.spec.ts:19:1 › a case is found by its decision, opened, predicted and reopened (1.2s)
-  ok 103 tests\e2e\library.spec.ts:95:1 › a USD branch asks for its own price and wage, not CAD (675ms)
-  ok 104 tests\e2e\library.spec.ts:122:1 › the case brief compares the ordinary case with the exception (587ms)
-  ok 105 tests\e2e\loop.spec.ts:8:1 › the loop proposes, replays and decides without inventing an accepted design (752ms)
+  ok 102 tests\e2e\library.spec.ts:19:1 › a case is found by its decision, opened, predicted and reopened (1.3s)
+  ok 103 tests\e2e\library.spec.ts:95:1 › a USD branch asks for its own price and wage, not CAD (674ms)
+  ok 104 tests\e2e\library.spec.ts:122:1 › the case brief compares the ordinary case with the exception (574ms)
+  ok 105 tests\e2e\loop.spec.ts:8:1 › the loop proposes, replays and decides without inventing an accepted design (766ms)
   ok 106 tests\e2e\manual.spec.ts:9:1 › the accounting case survives a full manual session and a reload (1.8s)
   ok 107 tests\e2e\manual.spec.ts:69:1 › the assist preset adds a machine step and a human review on a child (1.6s)
-  ok 108 tests\e2e\mechanism.spec.ts:21:1 › a mechanism applies on a fork, leaves the live branch untouched and reuses its preview (1.3s)
-  ok 109 tests\e2e\mechanism.spec.ts:73:1 › the remaining operators are typed presets with their own refusals (1.0s)
+  ok 108 tests\e2e\mechanism.spec.ts:21:1 › a mechanism applies on a fork, leaves the live branch untouched and reuses its preview (1.4s)
+  ok 109 tests\e2e\mechanism.spec.ts:73:1 › the remaining operators are typed presets with their own refusals (992ms)
   ok 110 tests\e2e\mechanism.spec.ts:101:1 › batching states its promise and rush route; unlike pools, it is refused (1.0s)
-  ok 111 tests\e2e\mechanism.spec.ts:119:1 › the AP register separates the assumed 20% from the observed mix and names the manual fallback (593ms)
-  ok 112 tests\e2e\mechanism.spec.ts:140:1 › a route where the work cannot move between pools is refused with its reason (642ms)
-  ok 113 tests\e2e\offers.spec.ts:9:1 › three offer shapes compare under one payer, and a fee is not a collection (959ms)
-  ok 114 tests\e2e\opportunity.spec.ts:10:1 › an accounting packet can name redesigns without inventing a margin (3.7s)
-  ok 115 tests\e2e\opportunity.spec.ts:116:1 › the AP prefill route is ranked on throughput, not forced into money (1.9s)
+  ok 111 tests\e2e\mechanism.spec.ts:119:1 › the AP register separates the assumed 20% from the observed mix and names the manual fallback (573ms)
+  ok 112 tests\e2e\mechanism.spec.ts:140:1 › a route where the work cannot move between pools is refused with its reason (662ms)
+  ok 113 tests\e2e\offers.spec.ts:9:1 › three offer shapes compare under one payer, and a fee is not a collection (979ms)
+  ok 114 tests\e2e\opportunity.spec.ts:10:1 › an accounting packet can name redesigns without inventing a margin (3.6s)
+  ok 115 tests\e2e\opportunity.spec.ts:116:1 › the AP prefill route is ranked on throughput, not forced into money (1.8s)
   ok 116 tests\e2e\opportunity.spec.ts:192:1 › a named decisive claim that no reviewer supports blocks Ready (1.3s)
-  ok 117 tests\e2e\opportunity.spec.ts:235:1 › a ranked redesign reports its input confidence beside the verdict (1.1s)
-  ok 118 tests\e2e\outcome-search.spec.ts:11:1 › outcome search spans notebooks, shows losses and names the empty state (1.1s)
-  ok 119 tests\e2e\panel-descriptor.spec.ts:14:1 › opening panel B closes panel A, and there is never more than one drawer (920ms)
-  ok 120 tests\e2e\panel-descriptor.spec.ts:32:1 › the battle card replaces the templates panel with the export preview (695ms)
-  ok 121 tests\e2e\panel-descriptor.spec.ts:49:3 › Escape closes #export-panel and returns focus to #open-export (607ms)
-  ok 122 tests\e2e\panel-descriptor.spec.ts:49:3 › Escape closes .drawer[aria-label="Sources"] and returns focus to #open-sources (618ms)
-  ok 123 tests\e2e\panel-descriptor.spec.ts:49:3 › Escape closes #trace-panel and returns focus to #open-trace (655ms)
-  ok 124 tests\e2e\panel-descriptor.spec.ts:49:3 › Escape closes #drill-panel and returns focus to #open-drill (623ms)
-  ok 125 tests\e2e\panel-descriptor.spec.ts:49:3 › Escape closes #compare-panel and returns focus to #compare-button (610ms)
-  ok 126 tests\e2e\panel-descriptor.spec.ts:61:1 › clicking the backdrop closes the panel and returns focus to the opener (631ms)
-  ok 127 tests\e2e\panel-descriptor.spec.ts:70:1 › the focus trap holds forwards and backwards while a panel is open (1.6s)
-  ok 128 tests\e2e\paste-scope.spec.ts:8:1 › a pasted company note starts private through the library (706ms)
+  ok 117 tests\e2e\opportunity.spec.ts:235:1 › a ranked redesign reports its input confidence beside the verdict (1.3s)
+  ok 118 tests\e2e\outcome-search.spec.ts:11:1 › outcome search spans notebooks, shows losses and names the empty state (1.2s)
+  ok 119 tests\e2e\panel-descriptor.spec.ts:14:1 › opening panel B closes panel A, and there is never more than one drawer (652ms)
+  ok 120 tests\e2e\panel-descriptor.spec.ts:32:1 › the battle card replaces the templates panel with the export preview (735ms)
+  ok 121 tests\e2e\panel-descriptor.spec.ts:49:3 › Escape closes #export-panel and returns focus to #open-export (622ms)
+  ok 122 tests\e2e\panel-descriptor.spec.ts:49:3 › Escape closes .drawer[aria-label="Sources"] and returns focus to #open-sources (623ms)
+  ok 123 tests\e2e\panel-descriptor.spec.ts:49:3 › Escape closes #trace-panel and returns focus to #open-trace (592ms)
+  ok 124 tests\e2e\panel-descriptor.spec.ts:49:3 › Escape closes #drill-panel and returns focus to #open-drill (655ms)
+  ok 125 tests\e2e\panel-descriptor.spec.ts:49:3 › Escape closes #compare-panel and returns focus to #compare-button (615ms)
+  ok 126 tests\e2e\panel-descriptor.spec.ts:61:1 › clicking the backdrop closes the panel and returns focus to the opener (644ms)
+  ok 127 tests\e2e\panel-descriptor.spec.ts:70:1 › the focus trap holds forwards and backwards while a panel is open (1.5s)
+  ok 128 tests\e2e\paste-scope.spec.ts:8:1 › a pasted company note starts private through the library (675ms)
 perf baseline written to C:\Users\jerem\Projects\axiom\test-results\perf-baseline.json
-100/200 routed — cold 398 ms, warm 320 ms · edit p50 24.4 / p95 27.4 ms · 400-point sweep 209 ms (main-thread longest 0 ms) · dropped frames 1
-  ok 129 tests\e2e\perf-probe.spec.ts:317:1 › the 100-card probe records the interaction budget, the sweep and the overlay generation (9.9s)
+100/200 routed — cold 394 ms, warm 302 ms · edit p50 25.9 / p95 28.9 ms · 400-point sweep 218 ms (main-thread longest 0 ms) · dropped frames 2
+  ok 129 tests\e2e\perf-probe.spec.ts:317:1 › the 100-card probe records the interaction budget, the sweep and the overlay generation (10.2s)
   ok 130 tests\e2e\persistence.spec.ts:8:1 › a save survives reload, and a stale second tab keeps its draft (5.2s)
   ok 131 tests\e2e\persistence.spec.ts:68:1 › a failed save keeps the editable draft, and a retry persists it (1.5s)
-  ok 132 tests\e2e\preview.spec.ts:8:1 › a Deconstruct preview becomes a child, then Challenge and Re-Wire stay bounded (1.6s)
+  ok 132 tests\e2e\preview.spec.ts:8:1 › a Deconstruct preview becomes a child, then Challenge and Re-Wire stay bounded (1.7s)
   ok 133 tests\e2e\preview.spec.ts:57:1 › a preview from an older revision cannot be applied after an edit (1.6s)
-  ok 134 tests\e2e\preview.spec.ts:74:1 › a preview from another branch is refused even at the same revision (907ms)
+  ok 134 tests\e2e\preview.spec.ts:74:1 › a preview from another branch is refused even at the same revision (875ms)
   ok 135 tests\e2e\preview.spec.ts:94:1 › only a shareable excerpt is previewed and sent (1.2s)
-  ok 136 tests\e2e\preview.spec.ts:128:1 › a running preview can be cancelled without a branch write (707ms)
+  ok 136 tests\e2e\preview.spec.ts:128:1 › a running preview can be cancelled without a branch write (679ms)
   ok 137 tests\e2e\print-authorization.spec.ts:12:1 › the workspace never prints itself, and a private source withholds the numbers (1.5s)
-  ok 138 tests\e2e\print-authorization.spec.ts:81:1 › a permission read failure closes print and download instead of reusing a page (944ms)
-  ok 139 tests\e2e\print-authorization.spec.ts:117:1 › a prepared print is refused at the printer when expired or from an older generation (1.0s)
+  ok 138 tests\e2e\print-authorization.spec.ts:81:1 › a permission read failure closes print and download instead of reusing a page (932ms)
+  ok 139 tests\e2e\print-authorization.spec.ts:117:1 › a prepared print is refused at the printer when expired or from an older generation (972ms)
   ok 140 tests\e2e\print-authorization.spec.ts:179:1 › a claim three links below a withdrawn source never prints or previews (1.1s)
   ok 141 tests\e2e\print-authorization.spec.ts:272:1 › the export preview is held until the sharing state is read (728ms)
   ok 142 tests\e2e\print-authorization.spec.ts:307:1 › a print release that never answers does not go out (11.5s)
   ok 143 tests\e2e\print.spec.ts:12:1 › both documents are one page at Letter and A4 (1.7s)
   ok 144 tests\e2e\print.spec.ts:54:1 › a private observation prints one page with withheld figures (1.0s)
-  ok 145 tests\e2e\print.spec.ts:77:1 › a permission revoked after load is applied before the page prints (985ms)
-  ok 146 tests\e2e\print.spec.ts:118:1 › the export drawer's print button rechecks permissions as well (887ms)
-  ok 147 tests\e2e\projects.spec.ts:8:1 › a saved project can be reopened and survives reload (1.2s)
+  ok 145 tests\e2e\print.spec.ts:77:1 › a permission revoked after load is applied before the page prints (944ms)
+  ok 146 tests\e2e\print.spec.ts:118:1 › the export drawer's print button rechecks permissions as well (863ms)
+  ok 147 tests\e2e\projects.spec.ts:8:1 › a saved project can be reopened and survives reload (1.1s)
   ok 148 tests\e2e\protocol-persist.spec.ts:8:1 › a protocol session is saved and restored after a close and a reload (1.6s)
-  ok 149 tests\e2e\protocol.spec.ts:13:1 › the field protocol cannot be scored until it is run (808ms)
-  ok 150 tests\e2e\protocol.spec.ts:31:1 › four marks without the binding constraint is not a pass (891ms)
-  ok 151 tests\e2e\protocol.spec.ts:53:1 › the commercial outcome is recorded separately from the practice result (761ms)
-  ok 152 tests\e2e\register.spec.ts:7:1 › a case can be added to the register and it reaches the memo (2.1s)
-  ok 153 tests\e2e\review-drawer.spec.ts:12:1 › withdrawing a source removes it from every outward destination (1.4s)
+  ok 149 tests\e2e\protocol.spec.ts:13:1 › the field protocol cannot be scored until it is run (755ms)
+  ok 150 tests\e2e\protocol.spec.ts:31:1 › four marks without the binding constraint is not a pass (926ms)
+  ok 151 tests\e2e\protocol.spec.ts:53:1 › the commercial outcome is recorded separately from the practice result (676ms)
+  ok 152 tests\e2e\register.spec.ts:7:1 › a case can be added to the register and it reaches the memo (2.2s)
+  ok 153 tests\e2e\review-drawer.spec.ts:12:1 › withdrawing a source removes it from every outward destination (1.3s)
   ok 154 tests\e2e\review-drawer.spec.ts:70:1 › an independent review is somebody else, with the figure and contrary evidence (1.3s)
-  ok 155 tests\e2e\review-drawer.spec.ts:197:1 › a rival is recorded beside the item (988ms)
+  ok 155 tests\e2e\review-drawer.spec.ts:197:1 › a rival is recorded beside the item (976ms)
   ok 156 tests\e2e\route-gestures.spec.ts:68:1 › drag, click-click and the form save the same branch graph, with one undo (8.6s)
-  ok 157 tests\e2e\route-gestures.spec.ts:125:1 › a keyboard connection announces start, result and cancellation (2.9s)
+  ok 157 tests\e2e\route-gestures.spec.ts:125:1 › a keyboard connection announces start, result and cancellation (2.5s)
   ok 158 tests\e2e\route-gestures.spec.ts:163:1 › the pin menu offers only the legal targets, and the wire menu previews a process or split (1.7s)
-  ok 159 tests\e2e\route-gestures.spec.ts:198:1 › a split inserts both arms in one undo, and a second split is refused (1.8s)
+  ok 159 tests\e2e\route-gestures.spec.ts:198:1 › a split inserts both arms in one undo, and a second split is refused (1.9s)
   ok 160 tests\e2e\route-gestures.spec.ts:227:1 › M3.3: a reopened split takes one more reviewer minute and still names the held case (1.7s)
   ok 161 tests\e2e\routed-freeze.spec.ts:12:1 › a routed board freezes, verifies and replays under routed-week/1 (2.1s)
-  ok 162 tests\e2e\routed-pack.spec.ts:10:1 › the AP routed pack opens on the comparison, the gate and the reversal (712ms)
-  ok 163 tests\e2e\routed.spec.ts:8:1 › a split renders its routed result and survives a reload (2.3s)
-  ok 164 tests\e2e\sensitivity.spec.ts:25:1 › the sensitivity picker names its input, scope, cohort and objective (2.2s)
+  ok 162 tests\e2e\routed-pack.spec.ts:10:1 › the AP routed pack opens on the comparison, the gate and the reversal (687ms)
+  ok 163 tests\e2e\routed.spec.ts:8:1 › a split renders its routed result and survives a reload (2.1s)
+  ok 164 tests\e2e\sensitivity.spec.ts:25:1 › the sensitivity picker names its input, scope, cohort and objective (2.1s)
   ok 165 tests\e2e\sensitivity.spec.ts:67:1 › a capped range states its coverage and the owner can cancel the sweep (2.1s)
   ok 166 tests\e2e\sensitivity.spec.ts:95:1 › the routed sweep states the minutes-at-same-completions sentence (3.0s)
-  ok 167 tests\e2e\sequences.spec.ts:20:1 › an import shows the observed order and its missing-order coverage (917ms)
-  ok 168 tests\e2e\skills.spec.ts:23:1 › the skills panel lists every contract and calls no model (709ms)
-  ok 169 tests\e2e\split.spec.ts:9:1 › a split is inserted with both arms and survives a reload (1.9s)
-  ok 170 tests\e2e\split.spec.ts:30:1 › adding a split to the baseline is refused with the fork instruction (1.6s)
-  ok 171 tests\e2e\staged-import.spec.ts:9:1 › a file streams to staging, previews, commits and consumes its staging (985ms)
-  ok 172 tests\e2e\stress.spec.ts:8:1 › the stress suite runs against the frozen routed baseline and is repeatable (691ms)
-  ok 173 tests\e2e\trace.spec.ts:10:1 › a selected card traces the case in work order (769ms)
-  ok 174 tests\e2e\trace.spec.ts:56:1 › the branch bar opens the trace without a selected card (578ms)
-  ok 175 tests\e2e\trace.spec.ts:66:1 › a held step is reported as held, not as released (682ms)
-  ok 176 tests\e2e\trial-amend.spec.ts:13:1 › an amendment is appended with its reason and every screen reads the value in force (1.5s)
+  ok 167 tests\e2e\sequences.spec.ts:20:1 › an import shows the observed order and its missing-order coverage (905ms)
+  ok 168 tests\e2e\skills.spec.ts:23:1 › the skills panel lists every contract and calls no model (707ms)
+  ok 169 tests\e2e\split.spec.ts:9:1 › a split is inserted with both arms and survives a reload (1.8s)
+  ok 170 tests\e2e\split.spec.ts:30:1 › adding a split to the baseline is refused with the fork instruction (1.7s)
+  ok 171 tests\e2e\staged-import.spec.ts:9:1 › a file streams to staging, previews, commits and consumes its staging (924ms)
+  ok 172 tests\e2e\stress.spec.ts:8:1 › the stress suite runs against the frozen routed baseline and is repeatable (723ms)
+  ok 173 tests\e2e\trace.spec.ts:10:1 › a selected card traces the case in work order (721ms)
+  ok 174 tests\e2e\trace.spec.ts:56:1 › the branch bar opens the trace without a selected card (660ms)
+  ok 175 tests\e2e\trace.spec.ts:66:1 › a held step is reported as held, not as released (664ms)
+  ok 176 tests\e2e\trial-amend.spec.ts:13:1 › an amendment is appended with its reason and every screen reads the value in force (1.4s)
   ok 177 tests\e2e\trial-amend.spec.ts:68:1 › a threshold cannot be amended after the verdict and an approver change is marked (1.4s)
-  ok 178 tests\e2e\trial-live.spec.ts:10:1 › a live trial cannot start without its preregistration (2.5s)
-  ok 179 tests\e2e\trial-observe.spec.ts:9:1 › a typed observation is reviewed independently and dated (1.3s)
-  ok 180 tests\e2e\trial.spec.ts:9:1 › a trial is declared against a frozen run and amended with an observation (2.8s)
-  ok 181 tests\e2e\trial.spec.ts:75:1 › the return visit compares the frozen prediction with the observation and the current answer (2.8s)
-  ok 182 tests\e2e\trial.spec.ts:139:1 › a live trial cannot be declared without its controls (816ms)
+  ok 178 tests\e2e\trial-live.spec.ts:10:1 › a live trial cannot start without its preregistration (2.4s)
+  ok 179 tests\e2e\trial-observe.spec.ts:9:1 › a typed observation is reviewed independently and dated (1.4s)
+  ok 180 tests\e2e\trial.spec.ts:9:1 › a trial is declared against a frozen run and amended with an observation (3.0s)
+  ok 181 tests\e2e\trial.spec.ts:75:1 › the return visit compares the frozen prediction with the observation and the current answer (2.9s)
+  ok 182 tests\e2e\trial.spec.ts:139:1 › a live trial cannot be declared without its controls (809ms)
   ok 183 tests\e2e\undo.spec.ts:8:1 › a graph edit can be undone and a slider drag is one entry (1.9s)
-  ok 184 tests\e2e\undo.spec.ts:36:1 › the pool view names contributors and zero capacity, and gate provenance persists (1.8s)
-  ok 185 tests\e2e\undo.spec.ts:58:1 › a card can be selected by keyboard (786ms)
-  ok 186 tests\e2e\undo.spec.ts:69:1 › a labelled context wire and the branch contract persist (2.0s)
-  ok 187 tests\e2e\value-ledger.spec.ts:17:1 › the Field outcomes panel reads the cash bridge and leaves synthetic out (961ms)
-  ok 188 tests\e2e\variable-cost.spec.ts:13:1 › a per-unit cost keeps its intent through save, reload and the export (3.0s)
-  ok 189 tests\e2e\variable-cost.spec.ts:67:1 › an explicit zero entered in the editor survives reload and fork, and freezes beside a 25-cent fork (3.6s)
-  ok 190 tests\e2e\w4a-shell.spec.ts:18:1 › AP routed strip leads with throughput and Predict withholds routed answers (724ms)
-  ok 191 tests\e2e\w4a-shell.spec.ts:38:1 › seed strip is contribution metric and accounting contribution stays unknown (1.4s)
-  ok 192 tests\e2e\w4a-shell.spec.ts:57:1 › removing a wire from the list keeps focus on the nearest remaining wire (630ms)
-  ok 193 tests\e2e\w4a-shell.spec.ts:72:1 › wire inspect, node-select clears it, remove and undo/redo restore and drop the wire (873ms)
-  ok 194 tests\e2e\w4a-shell.spec.ts:94:1 › removing the selected wire has one announcement and focuses its survivor (758ms)
-  ok 195 tests\e2e\w4a-shell.spec.ts:109:1 › outline search filters rows and a row click selects the card (692ms)
-  ok 196 tests\e2e\w4a-shell.spec.ts:133:1 › deleting the selected card focuses the nearest survivor and announces it (716ms)
+  ok 184 tests\e2e\undo.spec.ts:36:1 › the pool view names contributors and zero capacity, and gate provenance persists (1.7s)
+  ok 185 tests\e2e\undo.spec.ts:58:1 › a card can be selected by keyboard (590ms)
+  ok 186 tests\e2e\undo.spec.ts:69:1 › a labelled context wire and the branch contract persist (1.8s)
+  ok 187 tests\e2e\value-ledger.spec.ts:17:1 › the Field outcomes panel reads the cash bridge and leaves synthetic out (833ms)
+  ok 188 tests\e2e\variable-cost.spec.ts:13:1 › a per-unit cost keeps its intent through save, reload and the export (2.8s)
+  ok 189 tests\e2e\variable-cost.spec.ts:67:1 › an explicit zero entered in the editor survives reload and fork, and freezes beside a 25-cent fork (3.3s)
+  ok 190 tests\e2e\w4a-shell.spec.ts:18:1 › AP routed strip leads with throughput and Predict withholds routed answers (640ms)
+  ok 191 tests\e2e\w4a-shell.spec.ts:38:1 › seed strip is contribution metric and accounting contribution stays unknown (1.3s)
+  ok 192 tests\e2e\w4a-shell.spec.ts:57:1 › removing a wire from the list keeps focus on the nearest remaining wire (609ms)
+  ok 193 tests\e2e\w4a-shell.spec.ts:72:1 › wire inspect, node-select clears it, remove and undo/redo restore and drop the wire (824ms)
+  ok 194 tests\e2e\w4a-shell.spec.ts:94:1 › removing the selected wire has one announcement and focuses its survivor (710ms)
+  ok 195 tests\e2e\w4a-shell.spec.ts:109:1 › outline search filters rows and a row click selects the card (729ms)
+  ok 196 tests\e2e\w4a-shell.spec.ts:133:1 › deleting the selected card focuses the nearest survivor and announces it (644ms)
 
   196 passed (5.2m)
-gate receipt: docs\v4\gate-receipt.json · cba735397c9c · dirty=true · 499 inputs · digest 316a2e9c34817759…
+gate receipt: docs\v4\gate-receipt.json · 0d934f9ca74d · dirty=false · 499 inputs · digest 5d00756d62b233fe…
