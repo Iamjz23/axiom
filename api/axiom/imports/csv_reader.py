@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 from typing import NamedTuple
 
 MAX_BYTES = 5_000_000
@@ -17,6 +18,41 @@ MAX_ROWS = 50_000
 
 class CsvProblem(ValueError):
     """A file that cannot be read as a CSV table at all."""
+
+
+#: A line break that is a bare carriage return (classic Mac exports). `csv.reader`
+#: over a string only splits records on `\n`, so a bare `\r` outside quotes raises
+#: and inside quotes silently stays in the cell. Both would also make the physical
+#: line count disagree with a reader that treats `\r` as a line break.
+_LONE_CR = re.compile(r"\r(?!\n)")
+
+
+def normalize_text(text: str) -> str:
+    """The text exactly as the parser reads it (and the web locator counts it).
+
+    R6-4: one leading U+FEFF (a byte-order mark an editor wrote) is dropped, so a
+    QUOTED first header (`\ufeff"case",...`) is a quoted header, not a cell that
+    starts with a stray character before its quote. R6-3: a lone `\r` is a line
+    break like `\n`; `\r\n` is untouched and still one break.
+    """
+    if text.startswith("\ufeff"):
+        text = text[1:]
+    return _LONE_CR.sub("\n", text)
+
+
+def _csv_problem(error: csv.Error, line: int) -> CsvProblem:
+    """A named, operator-readable cause for a `csv.Error` (R6-3), never a 500."""
+    detail = str(error)
+    if "field larger than field limit" in detail:
+        limit = csv.field_size_limit()
+        return CsvProblem(
+            f"A single cell near line {line} is longer than {limit:,} characters. A quoted "
+            "field that is never closed swallows the rest of the file; check the quotes, "
+            "or remove the oversized cell, then import again."
+        )
+    if "NUL" in detail or "NULL" in detail:
+        return CsvProblem(f"The file contains a NUL character near line {line}; it is not text.")
+    return CsvProblem(f"The file is not valid CSV near line {line}: {detail}.")
 
 
 class CsvRow(NamedTuple):
@@ -47,6 +83,7 @@ def read_csv(text: str, delimiter: str = ",") -> tuple[list[str], list[CsvRow]]:
     """
     if len(text.encode("utf-8")) > MAX_BYTES:
         raise CsvProblem("Keep an import under 5 MB; stream a larger extract elsewhere first.")
+    text = normalize_text(text)
     if not text.strip():
         raise CsvProblem("The file is empty.")
     reader = csv.reader(io.StringIO(text), delimiter=delimiter)
@@ -54,6 +91,8 @@ def read_csv(text: str, delimiter: str = ",") -> tuple[list[str], list[CsvRow]]:
         header = next(reader)
     except StopIteration as error:  # pragma: no cover - guarded by the strip above
         raise CsvProblem("The file has no header row.") from error
+    except csv.Error as error:
+        raise _csv_problem(error, reader.line_num + 1) from error
     header = [name.strip().lstrip("\ufeff") for name in header]
     if not header or all(name == "" for name in header):
         raise CsvProblem("The first row must name the columns.")
@@ -64,7 +103,14 @@ def read_csv(text: str, delimiter: str = ",") -> tuple[list[str], list[CsvRow]]:
     # on the line after the last one ended (a header with a quoted line break
     # moves this too).
     previous_end = reader.line_num
-    for record, values in enumerate(reader, start=1):
+    records = enumerate(reader, start=1)
+    while True:
+        try:
+            record, values = next(records)
+        except StopIteration:
+            break
+        except csv.Error as error:
+            raise _csv_problem(error, previous_end + 1) from error
         start = previous_end + 1
         previous_end = reader.line_num
         if len(rows) >= MAX_ROWS:

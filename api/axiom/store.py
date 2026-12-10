@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -1293,6 +1294,7 @@ def _verify_or_refuse(
     output: dict,
     engine_version: str,
     policy: str | None = None,
+    recorded_runner: str | None = None,
 ) -> tuple[str, dict]:
     """Verify, mapping runner failure to the right HTTP problem (D-11).
 
@@ -1308,6 +1310,7 @@ def _verify_or_refuse(
             output=output,
             engine_version=engine_version,
             policy=policy,
+            recorded_runner=recorded_runner,
         )
     except replay.ReplayUnsupported as problem:
         raise ApiProblem(
@@ -1642,19 +1645,93 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
         )
     # A temporary runner failure refuses with 503 BEFORE the write below, so a
     # verified run is never downgraded because the runner happened to time out.
-    status, verification = _verify_or_refuse(
+    recorded_runner = (_json_or_none(row["verification_json"]) or {}).get("runner")
+    status, evidence = _verify_or_refuse(
         row["baseline_snapshot_json"],
         row["candidate_snapshot_json"],
         output,
         row["engine_version"],
         row["policy_version"],
+        recorded_runner=recorded_runner,
     )
+    # R6-6: the write below is a compare-and-swap on the evidence this recheck read.
+    # The replay itself depends only on the frozen, immutable snapshots, so a lost race
+    # re-reads the row and rebuilds the history from what is there now (once); a second
+    # conflict is a 409 rather than a history that silently drops a concurrent entry.
+    for attempt in (0, 1):
+        outcome = _plan_recheck(row, status, evidence)
+        if outcome[0] == "as_recorded":
+            return outcome[1]
+        _, new_status, verification = outcome
+        with db.write() as connection:
+            changed = connection.execute(
+                """UPDATE decision_runs SET verification_status=?, verification_json=?
+                   WHERE id=? AND verification_status=? AND verification_json IS ?""",
+                (
+                    new_status,
+                    _encoded(verification),
+                    run_id,
+                    row["verification_status"],
+                    row["verification_json"],
+                ),
+            ).rowcount
+            if changed == 1:
+                updated = connection.execute(
+                    "SELECT * FROM decision_runs WHERE id=?", (run_id,)
+                ).fetchone()
+                return _run(updated)
+            latest = connection.execute(
+                "SELECT * FROM decision_runs WHERE id=?", (run_id,)
+            ).fetchone()
+        if latest is None:
+            raise ApiProblem(404, "not_found", "That frozen run does not exist.")
+        row = latest
+    raise ApiProblem(
+        409,
+        "recheck_conflict",
+        "Another recheck changed this run while this one was being recorded. "
+        "Read the run again and retry; nothing from this attempt was written.",
+    )
+
+
+def _plan_recheck(row, status: str, evidence: dict):
+    """What a recheck does to `row`: return it as recorded, or write a new status.
+
+    Pure over the row it is given, so a retry after a lost compare-and-swap plans
+    again from the fresh row.
+    """
     # Whether the digest recorded at freeze time still follows from the stored
     # snapshots under the policy the run recorded (None: cannot be checked).
     recomputed = recompute_run_fingerprint(row)
     previous = _json_or_none(row["verification_json"]) or {}
+    if status == "historical_unverified" and row["verification_status"] != status:
+        # R4-1: "no replay was possible" is a fact about the engine, not a result,
+        # and never replaces a status a replay earned (handbook: without rewriting
+        # history). The run is returned exactly as recorded.
+        return ("as_recorded", _run(row))
+    if status == replay.FROZEN_EARLIER_RUNNER:
+        # R6-5: the answer differs only in keys a LATER runner version changed. That
+        # is not a mismatch of the frozen result and not a fresh verification, so
+        # the recorded status and its history stay exactly as they were; the run is
+        # returned with the recheck's own evidence beside them.
+        shown = _run(row)
+        shown["recheck"] = {
+            "outcome": "frozen_under_earlier_runner",
+            "recorded_runner": evidence.get("recorded_runner"),
+            "current_runner": evidence.get("runner"),
+            "differing_keys": evidence.get("differing_keys", []),
+            "replay_digest": evidence.get("replay_digest"),
+            "reason": (
+                "This run was frozen under an earlier replay runner. The current runner "
+                "answers differently only in "
+                + ", ".join(evidence.get("differing_keys", []))
+                + ", which a later runner version changed, so the recorded status "
+                f"({row['verification_status']}) is kept and no mismatch is claimed."
+            ),
+        }
+        return ("as_recorded", shown)
     verification = {
-        **verification,
+        **evidence,
         "input_fingerprint_matches": (
             None if recomputed is None else recomputed == row["input_fingerprint"]
         ),
@@ -1673,32 +1750,29 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
             else {}
         ),
     }
-    if status == "historical_unverified" and row["verification_status"] != status:
-        # R4-1: "no replay was possible" is a fact about the engine, not a result,
-        # and never replaces a status a replay earned (handbook: without rewriting
-        # history). The run is returned exactly as recorded.
-        return _run(row)
     # R4-1: a recheck is a NEW verification event. The status it replaces stays
     # readable in `history`, so a later mismatch never erases that a replay once
     # matched (and a later match never erases a recorded mismatch).
+    # R6-6: an entry's `status` is the RUN's status (verified, mismatch,
+    # historical_unverified), the same vocabulary as the column; the evidence label
+    # that was stored beside it ("unavailable" for historical_unverified) is kept
+    # apart as `evidence_status`.
     earlier = {key: value for key, value in previous.items() if key != "history"}
-    earlier_status = earlier.get("status") or row["verification_status"]
     verification["history"] = [
         *(previous.get("history") or []),
-        {**earlier, "status": earlier_status, "superseded_at": _now()},
+        {
+            **earlier,
+            "status": row["verification_status"],
+            **(
+                {"evidence_status": earlier["status"]}
+                if earlier.get("status") not in (None, row["verification_status"])
+                else {}
+            ),
+            "superseded_at": _now(),
+        },
     ]
     verification["rechecked_at"] = _now()
-    with db.write() as connection:
-        changed = connection.execute(
-            "UPDATE decision_runs SET verification_status=?, verification_json=? WHERE id=?",
-            (status, _encoded(verification), run_id),
-        ).rowcount
-        if changed != 1:
-            raise ApiProblem(404, "not_found", "That frozen run does not exist.")
-        updated = connection.execute(
-            "SELECT * FROM decision_runs WHERE id=?", (run_id,)
-        ).fetchone()
-    return _run(updated)
+    return ("write", status, verification)
 
 
 def _run(row) -> dict:
@@ -2924,22 +2998,146 @@ def sequence_evidence(
         if import_id is None:
             return sequences.observed_sequences([], None)
         rows = connection.execute(
-            """SELECT case_key, activity, recorded_at, row_locator, ordering
-               FROM case_events WHERE blueprint_id=? AND import_id=?
-               ORDER BY case_key, COALESCE(recorded_at,''), rowid""",
+            """SELECT rowid AS seq, case_key, activity, recorded_at, recorded_instant,
+                      row_locator, ordering, import_id, record_ordinal
+               FROM case_events WHERE blueprint_id=? AND import_id=?""",
             (blueprint_id, import_id),
         ).fetchall()
-    return sequences.observed_sequences(rows, import_id)
+        ordered = _in_event_order(connection, rows)
+    return sequences.observed_sequences(ordered, import_id)
+
+
+def _import_time_formats(connection, import_ids) -> dict[str, tuple[str | None, str | None]]:
+    """`(time_format, time_zone)` of the mapping each import was committed with."""
+    formats: dict[str, tuple[str | None, str | None]] = {}
+    for import_id in sorted(set(import_ids)):
+        found = connection.execute(
+            "SELECT mapping_json FROM imports WHERE id=?", (import_id,)
+        ).fetchone()
+        try:
+            mapping = json.loads(found["mapping_json"]) if found else {}
+        except (TypeError, ValueError):
+            mapping = {}
+        formats[import_id] = (mapping.get("time_format"), mapping.get("time_zone"))
+    return formats
+
+
+_LEGACY_LOCATOR = re.compile(r"^line (\d+)$")
+
+
+def _backfill_event_lines(db: Database, rows: list[dict]) -> None:
+    """R6-1: give an event written before 031 its physical line range.
+
+    Such an event has only the locator text, which counted RECORDS ("line 3" is
+    record 2). The import's source text is immutable, so the file is read again with
+    the same reader and the record is found by ordinal. The match is checked against
+    what the event itself kept (its case key and its raw timestamp cell); when the
+    source is gone, unreadable or does not agree, the event stays unresolved and says
+    so (`line_basis: record_count`). A recovered range is persisted once, so the
+    next open does not parse the file again. Mutates `rows` in place.
+    """
+    from .imports.csv_reader import read_csv
+
+    legacy = [row for row in rows if row["line_start"] is None]
+    if not legacy:
+        return
+    recovered: list[tuple[int, int, int, str]] = []
+    by_import: dict[str, list[dict]] = {}
+    for row in legacy:
+        by_import.setdefault(row["import_id"], []).append(row)
+    with db.connection() as connection:
+        contexts = {}
+        for import_id in by_import:
+            found = connection.execute(
+                """SELECT i.mapping_json, s.source_text FROM imports i
+                   LEFT JOIN sources s ON s.id = i.source_id WHERE i.id=?""",
+                (import_id,),
+            ).fetchone()
+            contexts[import_id] = (found["mapping_json"], found["source_text"]) if found else None
+    for import_id, events in by_import.items():
+        context = contexts[import_id]
+        if context is None or context[1] is None:
+            continue
+        try:
+            mapping = json.loads(context[0])
+            _, records = read_csv(context[1], mapping.get("delimiter") or ",")
+        except (ValueError, TypeError, KeyError, AttributeError):
+            continue
+        by_ordinal = {record.record: record for record in records}
+        case_column, time_column = mapping.get("case_key"), mapping.get("timestamp")
+        for event in events:
+            match = _LEGACY_LOCATOR.match(event["row_locator"] or "")
+            record = by_ordinal.get(int(match.group(1)) - 1) if match else None
+            if record is None:
+                continue
+            if (record.row.get(case_column) or "").strip() != event["case_key"]:
+                continue
+            if time_column and (record.row.get(time_column) or "").strip() != (
+                event["recorded_at"] or ""
+            ):
+                continue
+            event["line_start"], event["line_end"] = record.line, record.end_line
+            event["record_ordinal"] = record.record
+            recovered.append((record.line, record.end_line, record.record, event["id"]))
+    if not recovered:
+        return
+    try:
+        with db.write() as connection:
+            connection.executemany(
+                """UPDATE case_events SET line_start=?, line_end=?, record_ordinal=?
+                   WHERE id=? AND line_start IS NULL""",
+                [(a, b, c, d) for a, b, c, d in recovered],
+            )
+    except Exception:  # pragma: no cover - a read-only notebook still gets the answer
+        pass
+
+
+def _in_event_order(connection, rows) -> list[dict]:
+    """R6-2: event rows as dicts, in true chronological order.
+
+    `recorded_at` is the raw cell (`10/02/2026`), which does not sort as text, so the
+    order is the normalized instant: stored for an event written since 032, and
+    recomputed from the raw cell and the import's own mapping for an older one.
+    An event with no usable instant sorts after the dated ones, then by its record
+    ordinal and rowid, so the order is total and repeatable.
+    """
+    from .imports.events import instant_of_cell
+
+    needs = [
+        row["import_id"] for row in rows if row["recorded_instant"] is None and row["recorded_at"]
+    ]
+    formats = _import_time_formats(connection, needs) if needs else {}
+    items: list[dict] = []
+    for row in rows:
+        item = {key: row[key] for key in row.keys()}
+        instant = row["recorded_instant"]
+        if instant is None and row["recorded_at"]:
+            time_format, time_zone = formats.get(row["import_id"], (None, None))
+            instant = instant_of_cell(row["recorded_at"], time_format, time_zone)
+        item["instant"] = instant
+        items.append(item)
+    items.sort(
+        key=lambda item: (
+            item["instant"] is None,
+            item["instant"] or 0,
+            item.get("record_ordinal") or 0,
+            item.get("seq") if item.get("seq") is not None else item.get("rowid", 0),
+        )
+    )
+    return items
 
 
 def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
     """The observed trace for one case: events in recorded order, with certainty."""
     with db.connection() as connection:
-        rows = connection.execute(
-            """SELECT * FROM case_events WHERE blueprint_id=? AND case_key=?
-               ORDER BY COALESCE(recorded_at,''), rowid""",
-            (blueprint_id, case_key),
-        ).fetchall()
+        rows = _in_event_order(
+            connection,
+            connection.execute(
+                """SELECT rowid AS seq, * FROM case_events WHERE blueprint_id=? AND case_key=?""",
+                (blueprint_id, case_key),
+            ).fetchall(),
+        )
+    _backfill_event_lines(db, rows)
     object_links: dict[str, list[dict]] = {}
     if rows:
         placeholders = ",".join("?" for _ in rows)
@@ -2973,6 +3171,11 @@ def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
             "line_start": row["line_start"],
             "line_end": row["line_end"],
             "record_ordinal": row["record_ordinal"],
+            # R6-1: "physical" (a line range, stored or recovered from the immutable
+            # source) or "record_count" (the source could not be matched: the locator
+            # text then counts records, not lines, and the reader must be told).
+            "line_basis": "physical" if row["line_start"] is not None else "record_count",
+            "recorded_instant": row["instant"],
             "ordering": row["ordering"],
             "parent_key": row["parent_key"],
             "object_type": row["object_type"],
@@ -3019,7 +3222,13 @@ def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
     return {
         "case_key": case_key,
         "events": events,
-        "ordering": events[0]["ordering"] if events else "unknown",
+        # A case read across imports is only as certain as its least certain
+        # event: one import's tie or unknown order is not hidden by another's.
+        "ordering": (
+            max((event["ordering"] for event in events), key=("known", "tie", "unknown").index)
+            if events
+            else "unknown"
+        ),
         "complete": any(event["lifecycle"] == "complete" for event in events),
         "parent_key": parent_key,
         "parent_keys": parent_keys,

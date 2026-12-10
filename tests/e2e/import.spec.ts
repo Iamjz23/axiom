@@ -216,3 +216,54 @@ test("a file with no eligible row previews its two issues and cannot be accepted
   await expect(page.locator("#import-accept")).toBeDisabled();
   await expect(page.locator("#import-nothing-eligible")).toBeVisible();
 });
+
+/**
+ * R6-4: a byte-order mark before a QUOTED first header must not turn the first column
+ * name into `"InvoiceNo"` with its quotes, which the mapping then cannot find.
+ * (Written, not run.)
+ */
+test("a quoted header after a byte-order mark offers clean column names and previews", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-import").click();
+  const csv = ['﻿"InvoiceNo","StockCode","Quantity","UnitPrice"', "B1,85123A,1,2.00", "B2,71053,2,3.00"].join("\r\n");
+  await page.locator("#import-text").fill(csv);
+  await page.locator("#import-currency").fill("CAD");
+  await page.locator("#import-case-key").selectOption("InvoiceNo");
+  await page.locator("#import-quantity").selectOption("Quantity");
+  await page.locator("#import-unit-price").selectOption("UnitPrice");
+  await page.locator("#import-preview").click();
+  await expect(page.locator("#import-summary")).toContainText("2 imported");
+  await expect(page.locator("#import-error")).toHaveCount(0);
+});
+
+/**
+ * R6-2: timestamps written day/month/year across a month boundary order by the parsed
+ * instant. As text `10/02/2026` sorts before `9/03/2026`; the observed order must not.
+ * (Written, not run.)
+ */
+test("day-first dates across a month boundary give the observed order by time, not text", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-import").click();
+  const csv = [
+    "InvoiceNo,Step,Quantity,UnitPrice,At",
+    "D1,pack,1,2.00,10/02/2026",
+    "D1,ship,1,2.00,09/03/2026",
+    "D1,open,1,2.00,28/01/2026",
+  ].join("\n");
+  await page.locator("#import-text").fill(csv);
+  await page.locator("#import-currency").fill("CAD");
+  await page.locator("#import-case-key").selectOption("InvoiceNo");
+  await page.locator("#import-quantity").selectOption("Quantity");
+  await page.locator("#import-unit-price").selectOption("UnitPrice");
+  await page.locator("#import-activity").selectOption("Step");
+  await page.locator("#import-timestamp").selectOption("At");
+  await page.locator("#import-time-format").fill("%d/%m/%Y");
+  await page.locator("#import-time-zone").fill("+00:00");
+  await page.locator("#import-preview").click();
+  await page.locator("#import-accept").click();
+  await expect(page.locator("#import-receipt")).toContainText("Committed receipt");
+  const edges = page.locator("#import-sequences-edges");
+  await expect(edges.locator('[data-edge="open>pack"]')).toBeVisible();
+  await expect(edges.locator('[data-edge="pack>ship"]')).toBeVisible();
+  await expect(edges.locator('[data-edge="ship>open"]')).toHaveCount(0);
+});

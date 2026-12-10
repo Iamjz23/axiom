@@ -179,6 +179,11 @@ export type ImportTrace = {
     line_start?: number | null;
     line_end?: number | null;
     record_ordinal?: number | null;
+    /**
+     * R6-1: "physical" when a line range is known (stored, or recovered from the stored
+     * source); "record_count" when it could not be, so the locator counts records.
+     */
+    line_basis?: "physical" | "record_count";
     ordering: string;
     parent_key: string | null;
     object_type: string;
@@ -250,6 +255,17 @@ export type DecisionRun = {
     /** R1-5: "unchecked" when the freeze skipped the stale-fingerprint check. */
     stale_check?: "checked" | "unchecked";
   } | null;
+  /**
+   * R6-5: present only on the answer to a recheck whose differences are all in keys a
+   * later runner version changed. The run's recorded status is unchanged.
+   */
+  recheck?: {
+    outcome: "frozen_under_earlier_runner";
+    recorded_runner: string | null;
+    current_runner: string | null;
+    differing_keys: string[];
+    reason: string;
+  };
   created_at: string;
 };
 

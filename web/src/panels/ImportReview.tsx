@@ -7,7 +7,13 @@ import {
   type ObservedSequences,
 } from "../api/client";
 import { formatMoney } from "../domain/format";
-import { recordLabel, recordText, sourceLines } from "../domain/importLocator";
+import {
+  RECORD_COUNT_CAVEAT,
+  recordLabel,
+  recordRange,
+  recordText,
+  sourceLines,
+} from "../domain/importLocator";
 import { useBlueprint } from "../state/blueprint";
 
 const EMPTY: ImportMapping = {
@@ -24,14 +30,43 @@ const EMPTY: ImportMapping = {
   delimiter: ",",
 };
 
-/** Column names are read from the pasted header so the mapping is a choice, not a guess. */
-function columnsOf(text: string, delimiter: string): string[] {
-  const first = text.split(/\r?\n/).find((line) => line.trim() !== "");
-  if (!first) return [];
-  return first
-    .split(delimiter)
-    .map((name) => name.trim().replace(/^\ufeff/, ""))
-    .filter(Boolean);
+/**
+ * Column names are read from the pasted header so the mapping is a choice, not a guess.
+ * The first record is read the way the server reads it: quotes keep a delimiter inside
+ * one name, a leading byte-order mark is dropped (R6-4), and a lone `\r` ends a line.
+ */
+export function columnsOf(text: string, delimiter: string): string[] {
+  const source = text.replace(/^\ufeff/, "").replace(/\r(?!\n)/g, "\n");
+  const names: string[] = [];
+  let cell = "";
+  let quoted = false;
+  let started = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (quoted) {
+      if (char === '"' && source[index + 1] === '"') {
+        cell += '"';
+        index += 1;
+      } else if (char === '"') {
+        quoted = false;
+      } else {
+        cell += char;
+      }
+    } else if (char === '"' && cell === "") {
+      quoted = true;
+    } else if (char === delimiter) {
+      names.push(cell.trim());
+      cell = "";
+      started = true;
+    } else if (char === "\n" || char === "\r") {
+      if (cell.trim() === "" && !started) continue; // blank leading lines
+      break;
+    } else {
+      cell += char;
+    }
+  }
+  names.push(cell.trim());
+  return names.filter(Boolean);
 }
 
 /**
@@ -55,7 +90,7 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
   // Handbook 5 step 7: "A reviewer can reopen a source or row behind a claim."
   const [reopened, setReopened] = useState<{
     caseKey: string;
-    rows: Array<{ locator: string; activity: string; text: string }>;
+    rows: Array<{ locator: string; activity: string; text: string; recordCount: boolean }>;
     sourceTitle: string;
     sourceVersion: number | null;
     ordering: string;
@@ -83,30 +118,37 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
     setBusy(true);
     try {
       const trace = await api.readImportTrace(blueprintId, caseKey);
-      const first = trace.events[0];
-      let lines: string[] = [];
-      let sourceTitle = "the imported file";
-      let sourceVersion: number | null = null;
-      if (first?.import_id) {
-        const detail = await api.readImportReceipt(blueprintId, first.import_id);
+      // A case can sit in more than one import (a weekly re-export): each event is
+      // read against the file ITS import froze, not the first event's file.
+      const sources = new Map<string, { lines: string[]; title: string; version: number | null }>();
+      for (const importId of new Set(trace.events.map((event) => event.import_id))) {
+        const detail = await api.readImportReceipt(blueprintId, importId);
         if (detail.source) {
-          lines = sourceLines(detail.source.text);
-          sourceTitle = detail.source.title;
-          sourceVersion = detail.source.version;
+          sources.set(importId, {
+            lines: sourceLines(detail.source.text),
+            title: detail.source.title,
+            version: detail.source.version,
+          });
         }
       }
+      const first = sources.get(trace.events[0]?.import_id ?? "");
       setReopened({
         caseKey,
         ordering: trace.ordering,
         parentKey: trace.parent_key,
         siblings: (trace.siblings ?? []).map((sibling) => sibling.case_key),
-        sourceTitle,
-        sourceVersion,
+        sourceTitle:
+          sources.size > 1
+            ? `${sources.size} imported files`
+            : (first?.title ?? "the imported file"),
+        sourceVersion: sources.size > 1 ? null : (first?.version ?? null),
         rows: trace.events.map((event) => ({
           // R5-1: the whole record, which may span several physical lines.
           locator: recordLabel(event),
           activity: event.activity,
-          text: recordText(lines, event),
+          text: recordText(sources.get(event.import_id)?.lines ?? [], event),
+          // R6-1: an event whose line range could not be recovered says so.
+          recordCount: recordRange(event)?.legacy === true,
         })),
       });
     } catch (problem) {
@@ -415,6 +457,12 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
                   {reopened.rows.map((row) => (
                     <li key={`${reopened.caseKey}-${row.locator}-${row.activity}`}>
                       <strong>{row.locator}</strong> · {row.activity} · <code style={{ whiteSpace: "pre-wrap" }}>{row.text}</code>
+                      {row.recordCount && (
+                        <span className="small muted" data-caveat="record-count" role="note">
+                          {" "}
+                          {RECORD_COUNT_CAVEAT}
+                        </span>
+                      )}
                     </li>
                   ))}
                 </ol>

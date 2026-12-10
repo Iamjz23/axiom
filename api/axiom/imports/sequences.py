@@ -38,8 +38,16 @@ def observed_sequences(rows, import_id: str | None = None) -> dict:
     edges: Counter = Counter()
     edge_cases: dict[tuple[str, str], set[str]] = {}
     for case_key in known_cases:
+        # R6-2: the normalized instant, never the raw cell or the locator text
+        # ("line 10" sorts before "line 2" as a string, "10/02/2026" before "9/03/2026").
         events = sorted(
-            by_case[case_key], key=lambda row: (row["recorded_at"] or "", row["row_locator"])
+            by_case[case_key],
+            key=lambda row: (
+                row["instant"] is None,
+                row["instant"] or 0,
+                row["record_ordinal"] or 0,
+                row["seq"],
+            ),
         )
         for first, second in zip(events, events[1:]):
             key = (first["activity"], second["activity"])

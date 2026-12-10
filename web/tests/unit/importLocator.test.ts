@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { recordLabel, recordRange, recordText, sourceLines } from "../../src/domain/importLocator";
+import {
+  RECORD_COUNT_CAVEAT,
+  recordLabel,
+  recordRange,
+  recordText,
+  sourceLines,
+} from "../../src/domain/importLocator";
+import { columnsOf } from "../../src/panels/ImportReview";
 
 const SOURCE =
   'case,activity,qty,note\r\nC1,open,1,plain\r\nC2,open,2,"first\r\nsecond\r\nthird"\r\nC3,open,3,plain\r\n';
@@ -36,5 +43,28 @@ describe("importLocator (R5-1)", () => {
     expect(recordText(lines, { row_locator: "line 99", line_start: 99, line_end: 99 })).toBe(
       "(the line is no longer in the file)",
     );
+  });
+
+  it("labels a locator that counts records as exactly that (R6-1)", () => {
+    expect(recordLabel({ row_locator: "line 3" })).toBe("line 3 (record count, not a line number)");
+    // A server that could not recover the range says so even when a number is present.
+    const unresolved = { row_locator: "line 4", line_start: 4, line_basis: "record_count" as const };
+    expect(recordRange(unresolved)?.legacy).toBe(true);
+    expect(recordLabel(unresolved)).toContain("record count, not a line number");
+    expect(RECORD_COUNT_CAVEAT).toContain("record count, not a line number");
+    // A recovered range reads as a physical line again.
+    const recovered = { row_locator: "line 4", line_start: 3, line_end: 5, record_ordinal: 2, line_basis: "physical" as const };
+    expect(recordLabel(recovered)).toBe("lines 3-5 (record 2)");
+  });
+
+  it("counts a lone carriage return and a BOM the way the server reads them (R6-3, R6-4)", () => {
+    expect(sourceLines("\ufeffa,b\rc,d\r\ne,f\n")).toEqual(["a,b", "c,d", "e,f", ""]);
+  });
+});
+
+describe("columnsOf (R6-4)", () => {
+  it("reads a quoted first header after a byte-order mark and keeps a delimiter inside a name", () => {
+    expect(columnsOf('\ufeff"case","note, long",qty\r\nC1,x,1', ",")).toEqual(["case", "note, long", "qty"]);
+    expect(columnsOf("case;qty\rC1;1", ";")).toEqual(["case", "qty"]);
   });
 });

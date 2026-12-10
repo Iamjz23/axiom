@@ -14,7 +14,15 @@ export type LocatorEvent = {
   line_start?: number | null;
   line_end?: number | null;
   record_ordinal?: number | null;
+  /** R6-1: "record_count" when the server could not recover a physical line range. */
+  line_basis?: "physical" | "record_count";
 };
+
+/** R6-1: shown beside every locator that counts records instead of naming a line. */
+export const RECORD_COUNT_CAVEAT =
+  "This locator is a record count, not a line number: a quoted field that spans lines moves every later line.";
+
+const RECORD_COUNT_LABEL = "record count, not a line number";
 
 export type RecordRange = {
   start: number;
@@ -26,7 +34,11 @@ export type RecordRange = {
 
 /** The physical line range of an event's record, or null when nothing names one. */
 export function recordRange(event: LocatorEvent): RecordRange | null {
-  if (typeof event.line_start === "number" && event.line_start >= 1) {
+  if (
+    event.line_basis !== "record_count" &&
+    typeof event.line_start === "number" &&
+    event.line_start >= 1
+  ) {
     const end =
       typeof event.line_end === "number" && event.line_end >= event.line_start
         ? event.line_end
@@ -40,9 +52,13 @@ export function recordRange(event: LocatorEvent): RecordRange | null {
   return start >= 1 && end >= start ? { start, end, ordinal: null, legacy: true } : null;
 }
 
-/** The source split the way the server counted its lines (`\n`, a trailing `\r` dropped). */
+/**
+ * The source split the way the server counted its lines: `\r\n`, a lone `\r` and `\n`
+ * each end one line (the reader treats a lone `\r` as a line break, R6-3), and a
+ * leading byte-order mark is not part of the first line (R6-4).
+ */
 export function sourceLines(text: string): string[] {
-  return text.split("\n").map((line) => line.replace(/\r$/, ""));
+  return text.replace(/^\ufeff/, "").split(/\r\n|\r|\n/);
 }
 
 /** The whole record, every physical line it occupies, joined with a line break. */
@@ -61,5 +77,6 @@ export function recordLabel(event: LocatorEvent): string {
   const range = recordRange(event);
   if (!range) return event.row_locator;
   const where = range.end > range.start ? `lines ${range.start}-${range.end}` : `line ${range.start}`;
+  if (range.legacy) return `${where} (${RECORD_COUNT_LABEL})`;
   return range.ordinal !== null ? `${where} (record ${range.ordinal})` : where;
 }

@@ -654,6 +654,13 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                         >
                           Replay
                         </button>
+                        {run.recheck?.outcome === "frozen_under_earlier_runner" && (
+                          <p className="small muted" data-recheck="frozen_under_earlier_runner">
+                            Frozen under an earlier replay runner ({run.recheck.recorded_runner ?? "unknown"}
+                            ); the current runner differs only in {run.recheck.differing_keys.join(", ")}.
+                            The recorded status is kept; this is not a mismatch.
+                          </p>
+                        )}
                         <details>
                           <summary>Recorded comparison</summary>
                           {run.output?.sweep ? (

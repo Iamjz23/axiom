@@ -3,7 +3,7 @@
 Handbook DATA-1: the trace consumes the SAME parsed rows as the preview. A row
 that was quarantined for its amount can still be an admissible observation; its
 event says `trace_only` and `amounts_usable=False`, so the economics exclude it
-while the chronology keeps it. An excluded row (no case key) produces no event.
+while the chronology keeps it. An excluded row (no case key) and a ragged record (cells that may be shifted) produce no event.
 
 Ordering certainty is stated, never assumed: equal timestamps are a tie and a
 missing timestamp is unknown for the whole case.
@@ -13,13 +13,15 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 from .csv_reader import read_csv
-from .mapping import Mapping, MappingProblem
+from .mapping import Mapping, MappingProblem, _parse_time
 from .rows import EXCLUDED, ParsedRow, parse_rows
 
 _EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
+_MICROSECOND = timedelta(microseconds=1)
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,11 @@ class CaseEvent:
     role: str | None
     row_locator: str
     ordering: str
+    #: R6-2: the normalized UTC instant of `recorded_at`, in whole microseconds since
+    #: the epoch (a naive value is placed on the UTC axis, see `instant`). `recorded_at`
+    #: is the raw cell, so `10/02/2026` and `9/03/2026` sort wrongly as text; every
+    #: ordering reads this integer instead. None when the row has no usable timestamp.
+    recorded_instant: int | None = None
     #: R5-1: the physical line range of the record and its ordinal among the data
     #: records, kept apart from the human-readable locator.
     line_start: int | None = None
@@ -81,11 +88,42 @@ def instant(value: datetime) -> float:
     return (value - _EPOCH).total_seconds()
 
 
+def instant_us(value: datetime) -> int:
+    """`instant` as exact integer microseconds (no float rounding, sortable in SQL)."""
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return (value - _EPOCH) // _MICROSECOND
+
+
+def instant_of_cell(raw: str | None, time_format: str | None, time_zone: str | None) -> int | None:
+    """The instant of a stored raw timestamp cell, re-read with the mapping's own format.
+
+    Used for events written before `recorded_instant` existed: the mapping that
+    parsed them is stored on the import, so the instant is recomputed rather than
+    guessed from the text. None for an empty, unparseable or format-less cell.
+    """
+    if not raw or not time_format:
+        return None
+    try:
+        return instant_us(
+            _parse_time(raw, SimpleNamespace(time_format=time_format, time_zone=time_zone))
+        )
+    except (MappingProblem, ValueError, OverflowError):
+        return None
+
+
 def events_from(parsed: list[ParsedRow], mapping: Mapping) -> list[CaseEvent]:
     """One event per keyed row, carrying the disposition the preview assigned."""
-    collected: list[tuple[CaseEvent, float | None]] = []
+    collected: list[tuple[CaseEvent, int | None]] = []
     for item in parsed:
         if item.disposition == EXCLUDED or not item.key:
+            continue
+        # A ragged record (more or fewer cells than the header) has its cells under
+        # the wrong names when an unquoted delimiter shifted them, so its "case key"
+        # and "activity" may be fragments of another value. It stays quarantined with
+        # its line in the preview, and it makes no observation under a case it may
+        # not belong to.
+        if "extra_columns" in item.reasons or "missing_columns" in item.reasons:
             continue
         raw_time = (
             (item.raw.get(mapping.timestamp) or "").strip() if mapping.timestamp else ""
@@ -100,6 +138,7 @@ def events_from(parsed: list[ParsedRow], mapping: Mapping) -> list[CaseEvent]:
                     role=item.role,
                     row_locator=row_locator(item.line, item.end_line or item.line),
                     ordering="unknown",
+                    recorded_instant=instant_us(item.timestamp) if item.timestamp else None,
                     line_start=item.line,
                     line_end=item.end_line or item.line,
                     record_ordinal=item.ordinal,
@@ -108,13 +147,13 @@ def events_from(parsed: list[ParsedRow], mapping: Mapping) -> list[CaseEvent]:
                     purpose=item.purpose,
                     amounts_usable=item.amounts_usable,
                 ),
-                instant(item.timestamp) if item.timestamp else None,
+                instant_us(item.timestamp) if item.timestamp else None,
             )
         )
 
     # Ordering certainty is decided per case: a tie is a tie, and a missing
     # timestamp is unknown for the whole case rather than silently "first".
-    by_case: dict[str, list[tuple[CaseEvent, float | None]]] = {}
+    by_case: dict[str, list[tuple[CaseEvent, int | None]]] = {}
     for item in collected:
         by_case.setdefault(item[0].case_key, []).append(item)
     resolved: list[CaseEvent] = []
@@ -128,7 +167,7 @@ def events_from(parsed: list[ParsedRow], mapping: Mapping) -> list[CaseEvent]:
             ordering = "known"
         seen_activities: set[str] = set()
         # Handbook 5 step 6: "Annotate rework rather than deduplicating it away."
-        for event, _ in sorted(entries, key=lambda pair: (pair[1] is None, pair[1] or 0.0)):
+        for event, _ in sorted(entries, key=lambda pair: (pair[1] is None, pair[1] or 0)):
             resolved.append(
                 CaseEvent(
                     case_key=event.case_key,
@@ -140,6 +179,7 @@ def events_from(parsed: list[ParsedRow], mapping: Mapping) -> list[CaseEvent]:
                     role=event.role,
                     row_locator=event.row_locator,
                     ordering=ordering,
+                    recorded_instant=event.recorded_instant,
                     line_start=event.line_start,
                     line_end=event.line_end,
                     record_ordinal=event.record_ordinal,

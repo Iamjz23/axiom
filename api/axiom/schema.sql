@@ -233,7 +233,11 @@ CREATE TABLE case_events (
   -- for an event written before they were stored.
   line_start INTEGER CHECK (line_start IS NULL OR line_start >= 1),
   line_end INTEGER CHECK (line_end IS NULL OR line_end >= 1),
-  record_ordinal INTEGER CHECK (record_ordinal IS NULL OR record_ordinal >= 1)
+  record_ordinal INTEGER CHECK (record_ordinal IS NULL OR record_ordinal >= 1),
+  -- R6-2: the normalized UTC instant of recorded_at (whole microseconds since the
+  -- epoch). recorded_at is the raw cell and does not sort as text; NULL for an
+  -- event stored before 032 (the reader recomputes it from the import's mapping).
+  recorded_instant INTEGER
 ) STRICT;
 
 CREATE INDEX case_events_by_case ON case_events(blueprint_id, case_key);
@@ -2389,5 +2393,5 @@ BEGIN
   SELECT RAISE(ABORT, 'a usability review is append-only');
 END;
 
-PRAGMA user_version = 31;
+PRAGMA user_version = 32;
 COMMIT;

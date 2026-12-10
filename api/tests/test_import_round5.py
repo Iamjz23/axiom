@@ -178,7 +178,9 @@ def test_ragged_rows_are_quarantined_not_truncated_or_padded(tmp_path):
     receipt = commit(database, blueprint_id, text)
     assert receipt["totals"]["quarantined"] == 2
     # A ragged record has no usable case, so it leaves no keyed event.
-    assert store.trace_for_case(database, blueprint_id, "C2")["events"][0]["purpose"] == "trace_only"
+    assert store.trace_for_case(database, blueprint_id, "C2")["events"] == []
+    assert store.trace_for_case(database, blueprint_id, "C3")["events"] == []
+    assert len(store.trace_for_case(database, blueprint_id, "C1")["events"]) == 1
 
 
 # ------------------------------------------------------------------- R5-7

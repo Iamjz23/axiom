@@ -241,8 +241,9 @@ def commit_import(
                                                    event_identity,activity,recorded_at,lifecycle,
                                                    role,row_locator,ordering,parent_key,object_type,
                                                    disposition,purpose,amounts_usable,
-                                                   line_start,line_end,record_ordinal)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                                   line_start,line_end,record_ordinal,
+                                                   recorded_instant)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     # Scoped to the import: two projects can import the same file,
                     # and an id hashed from the row alone collided across them, so
@@ -266,6 +267,7 @@ def commit_import(
                     event.line_start,
                     event.line_end,
                     event.record_ordinal,
+                    event.recorded_instant,
                 ),
             )
             event_id = f"evt_{import_id}_{event.event_identity}"

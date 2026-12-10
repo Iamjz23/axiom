@@ -700,3 +700,173 @@ def test_an_out_of_range_step_freezes_as_an_undetermined_run_that_verifies(tmp_p
     )
     assert run["verification_status"] == "verified"
     assert run["output"]["verdict"] == "undetermined"
+
+
+# --- R6-5: a run frozen under an earlier runner is not a mismatch ----------------
+
+
+def _frozen_under(database, run_id: str, runner_version: str) -> None:
+    """Rewrite the stored evidence as a run frozen under an earlier runner would have it."""
+    import json as _json
+
+    with database.write() as connection:
+        row = connection.execute(
+            "SELECT verification_json FROM decision_runs WHERE id=?", (run_id,)
+        ).fetchone()
+        evidence = _json.loads(row["verification_json"])
+        evidence["runner"] = runner_version
+        connection.execute(
+            "UPDATE decision_runs SET verification_json=? WHERE id=?",
+            (_json.dumps(evidence), run_id),
+        )
+
+
+def _frozen_routed(tmp_path, runner):
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    run = store.create_decision_run(
+        database, blueprint_id, **freeze_arguments(baseline_id, child_id), legacy_unchecked=True
+    )
+    assert run["verification_status"] == "verified"
+    return database, run
+
+
+def test_a_routed_run_frozen_under_runner_2_is_not_a_mismatch_when_only_later_keys_differ(
+    tmp_path, runner
+):
+    database, run = _frozen_routed(tmp_path, runner)
+    _frozen_under(database, run["id"], "axiom-replay/2")
+    # What /3 emits now: a different comparison and tie sentence; nothing else moved.
+    runner.answer = routed_output(
+        comparison={"pool": "reviewer", "basis": "minutes_at_same_completions", "pinned_note": "x"},
+        verdict_reason="ahead at 0-3 exceptions, compared on measure A",
+    )
+    rechecked = store.replay_decision_run(database, run["id"])
+    assert rechecked["verification_status"] == "verified"
+    assert rechecked["recheck"]["outcome"] == "frozen_under_earlier_runner"
+    assert rechecked["recheck"]["recorded_runner"] == "axiom-replay/2"
+    assert rechecked["recheck"]["differing_keys"] == ["comparison", "verdict_reason"]
+    assert "frozen under an earlier replay runner" in rechecked["recheck"]["reason"]
+    # Nothing was written: the verified history is the recorded one.
+    with database.connection() as connection:
+        stored = connection.execute(
+            "SELECT verification_status, verification_json FROM decision_runs WHERE id=?",
+            (run["id"],),
+        ).fetchone()
+    assert stored["verification_status"] == "verified"
+    assert '"history"' not in stored["verification_json"]
+
+
+def test_a_real_difference_is_still_a_mismatch_for_an_older_runner(tmp_path, runner):
+    database, run = _frozen_routed(tmp_path, runner)
+    _frozen_under(database, run["id"], "axiom-replay/2")
+    runner.answer = routed_output(
+        comparison={"pool": "reviewer", "pinned_note": "x"},
+        ledgers={**routed_output()["ledgers"], "old_route": {"completed": 7}},
+    )
+    rechecked = store.replay_decision_run(database, run["id"])
+    assert rechecked["verification_status"] == "mismatch"
+    assert "recheck" not in rechecked
+
+
+def test_a_difference_in_a_key_no_later_runner_changed_is_a_mismatch_even_under_runner_3(
+    tmp_path, runner
+):
+    database, run = _frozen_routed(tmp_path, runner)
+    runner.answer = routed_output(comparison={"pool": "other"})
+    rechecked = store.replay_decision_run(database, run["id"])
+    # The recorded runner IS the current one, so no key is excused.
+    assert rechecked["verification_status"] == "mismatch"
+
+
+# --- R6-6: a recheck is a compare-and-swap and history keeps run statuses --------
+
+
+def test_a_recheck_history_entry_stores_the_runs_status_not_the_evidence_label(tmp_path, runner):
+    database, run = _frozen_routed(tmp_path, runner)
+    runner.answer = routed_output(
+        ledgers={**routed_output()["ledgers"], "old_route": {"completed": 7}}
+    )
+    first = store.replay_decision_run(database, run["id"])
+    assert first["verification_status"] == "mismatch"
+    runner.answer = routed_output()
+    second = store.replay_decision_run(database, run["id"])
+    assert second["verification_status"] == "verified"
+    history = second["verification"]["history"]
+    assert [entry["status"] for entry in history] == ["verified", "mismatch"]
+    # The recorded evidence label never leaks into the status field of an entry.
+    assert {entry["status"] for entry in history} <= {"verified", "mismatch", "historical_unverified"}
+
+
+def test_a_lost_race_rebuilds_the_history_once_and_keeps_the_concurrent_entry(
+    tmp_path, runner, monkeypatch
+):
+    database, run = _frozen_routed(tmp_path, runner)
+    runner.answer = routed_output(
+        ledgers={**routed_output()["ledgers"], "old_route": {"completed": 7}}
+    )
+    real = store._plan_recheck
+    interleaved = {"done": False}
+
+    def racing(row, status, evidence):
+        # Between this recheck's read and its write, another recheck lands.
+        if not interleaved["done"]:
+            interleaved["done"] = True
+            runner.answer, mine = routed_output(), runner.answer
+            store.replay_decision_run(database, run["id"])
+            runner.answer = mine
+        return real(row, status, evidence)
+
+    monkeypatch.setattr(store, "_plan_recheck", racing)
+    final = store.replay_decision_run(database, run["id"])
+    history = final["verification"]["history"]
+    # freeze (verified) -> concurrent recheck (verified again) -> this recheck (mismatch):
+    # the concurrent entry is in the history, not overwritten.
+    assert final["verification_status"] == "mismatch"
+    assert [entry["status"] for entry in history] == ["verified", "verified"]
+
+
+def test_a_second_conflict_is_a_409_and_writes_nothing(tmp_path, runner, monkeypatch):
+    database, run = _frozen_routed(tmp_path, runner)
+    runner.answer = routed_output(
+        ledgers={**routed_output()["ledgers"], "old_route": {"completed": 7}}
+    )
+    real = store._plan_recheck
+
+    def always_racing(row, status, evidence):
+        planned = real(row, status, evidence)
+        with database.write() as connection:  # someone else writes after every plan
+            connection.execute(
+                "UPDATE decision_runs SET verification_json=verification_json || ' ' WHERE id=?",
+                (run["id"],),
+            )
+        return planned
+
+    monkeypatch.setattr(store, "_plan_recheck", always_racing)
+    with pytest.raises(ApiProblem) as raised:
+        store.replay_decision_run(database, run["id"])
+    assert (raised.value.status, raised.value.code) == (409, "recheck_conflict")
+    with database.connection() as connection:
+        status = connection.execute(
+            "SELECT verification_status FROM decision_runs WHERE id=?", (run["id"],)
+        ).fetchone()[0]
+    assert status == "verified"
+
+
+def test_history_names_the_runs_status_when_the_stored_evidence_label_was_unavailable(
+    tmp_path, runner, monkeypatch
+):
+    """A run frozen with no runner is `historical_unverified`, and its evidence label is
+    `unavailable`. The history entry must carry the first, the vocabulary of the column."""
+    database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    with monkeypatch.context() as unbuilt:
+        unbuilt.setattr(replay, "available", lambda: False)
+        run = store.create_decision_run(
+            database, blueprint_id, **freeze_arguments(baseline_id, child_id), legacy_unchecked=True
+        )
+    assert run["verification_status"] == "historical_unverified"
+    assert run["verification"]["status"] == "unavailable"
+    rechecked = store.replay_decision_run(database, run["id"])
+    assert rechecked["verification_status"] == "verified"
+    (entry,) = rechecked["verification"]["history"]
+    assert entry["status"] == "historical_unverified"
+    assert entry["evidence_status"] == "unavailable"

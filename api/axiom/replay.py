@@ -35,6 +35,11 @@ RUNNER_VERSION = "axiom-replay/3"
 MAX_INPUT_BYTES = 4_000_000
 TIMEOUT_SECONDS = 20
 
+#: R6-5: the status a RECHECK reports when the current runner answers differently from
+#: the stored output only in keys that a later runner version changed. It is never
+#: stored as a run's status (the column keeps its three values).
+FROZEN_EARLIER_RUNNER = "frozen_under_earlier_runner"
+
 SERIAL_ENGINE = "serial-week/1"
 ROUTED_ENGINE = "routed-week/1"
 
@@ -85,6 +90,38 @@ ENGINE_SEMANTIC_KEYS: dict[str, tuple[str, ...]] = {
     SERIAL_ENGINE: SEMANTIC_KEYS,
     ROUTED_ENGINE: ROUTED_SEMANTIC_KEYS,
 }
+
+
+#: R6-5: for each engine, the top-level semantic keys whose VALUE a runner version
+#: changed or added (the versions' shapes are pinned in `infra/replay/replay.test.mjs`).
+#: A run frozen under runner N that differs now only in keys listed for a version
+#: above N was not wrong when it was frozen; it was frozen under an earlier runner.
+#: /3 changed what sits under `comparison` (the pinned old-route time, the baseline's
+#: own step time) and the routed tie sentence in `verdict_reason`. A key changed by a
+#: later version hides nothing else: any other differing key is still a mismatch.
+RUNNER_VALUE_CHANGES: dict[str, dict[int, tuple[str, ...]]] = {
+    ROUTED_ENGINE: {3: ("comparison", "verdict_reason")},
+}
+
+
+def runner_number(runner: str | None) -> int | None:
+    """`3` for `axiom-replay/3`; None for anything that is not that shape."""
+    try:
+        return int(str(runner).rsplit("/", 1)[1])
+    except (IndexError, ValueError):
+        return None
+
+
+def keys_changed_since(engine_version: str, recorded_runner: str | None) -> frozenset[str] | None:
+    """Keys a runner newer than `recorded_runner` changed, or None when it is not older."""
+    recorded, current = runner_number(recorded_runner), runner_number(RUNNER_VERSION)
+    if recorded is None or current is None or recorded >= current:
+        return None
+    changed: set[str] = set()
+    for number, keys in RUNNER_VALUE_CHANGES.get(engine_version, {}).items():
+        if recorded < number <= current:
+            changed.update(keys)
+    return frozenset(changed)
 
 
 #: Engines a frozen run may name (handbook "Version boundaries", D-10). The value
@@ -302,8 +339,13 @@ def verify(
     output: dict,
     engine_version: str = SERIAL_ENGINE,
     policy: str | None = None,
+    recorded_runner: str | None = None,
 ) -> tuple[str, dict]:
     """The recorded status and the evidence behind it.
+
+    `recorded_runner` is given only by a RECHECK of a stored run: when the answer
+    differs solely in keys a later runner version changed, the result is
+    `FROZEN_EARLIER_RUNNER` (R6-5) instead of `mismatch`.
 
     `verified` requires a digest match; `mismatch` keeps the disagreement
     inspectable; `historical_unverified` records a FACT that no replay was
@@ -345,6 +387,26 @@ def verify(
     submitted_digest = digest(semantic_output(output, engine_version, policy))
     replay_digest = digest(semantic_output(replayed, engine_version, policy))
     status = "verified" if submitted_digest == replay_digest else "mismatch"
+    differing: list[str] = []
+    if status == "mismatch":
+        submitted_keys = semantic_output(output, engine_version, policy)
+        replayed_keys = semantic_output(replayed, engine_version, policy)
+        differing = sorted(
+            key
+            for key in submitted_keys
+            if canonical(submitted_keys[key]) != canonical(replayed_keys.get(key))
+        )
+        later = keys_changed_since(engine_version, recorded_runner)
+        if later is not None and differing and set(differing) <= later:
+            return FROZEN_EARLIER_RUNNER, {
+                "status": FROZEN_EARLIER_RUNNER,
+                "output_digest": submitted_digest,
+                "replay_digest": replay_digest,
+                "runner": RUNNER_VERSION,
+                "recorded_runner": recorded_runner,
+                "differing_keys": differing,
+                "engine_version": engine_version,
+            }
     evidence = {
         "status": status,
         "output_digest": submitted_digest,
