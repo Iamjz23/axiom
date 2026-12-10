@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
+import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -3722,3 +3724,736 @@ def outward_blockers(db: Database, blueprint_id: str) -> dict:
         "blocked": sorted(blocked),
         "reasons": {key: reasons for key, reasons in sorted(blocked.items())},
     }
+
+
+# --------------------------------------------------------------- W6b / M5.2 loop
+#
+# The failure-seeking loop's durable record (drift D-41, handbook M5.2/AI-2).
+# The client owns the arithmetic — propose, validate, replay, challenge, decide —
+# and this section owns the promises that a reload must not break:
+#
+#   * the run replays against the baseline it recorded, never the live branch;
+#   * a settled proposal is charged once and never re-decided;
+#   * a duplicate semantic fingerprint cannot be replayed inside one run;
+#   * a revision names its parent and the failure it answers;
+#   * a round stays inside the declared limits, and an operator stop is final.
+
+#: What the loop counts as a hard failure, a domination and a stop. A run is only
+#: comparable with a run under the same version.
+LOOP_POLICY_VERSION = "loop-policy/1"
+LOOP_MAX_PROPOSALS = 100
+LOOP_MAX_ROUNDS = 100
+LOOP_MAX_LIST = 200
+LOOP_STATUSES = ("running", "paused", "stopped", "done", "no_acceptable_redesign")
+LOOP_PROPOSAL_STATUSES = (
+    "pending",
+    "accepted",
+    "rejected",
+    "dominated",
+    "unresolved",
+    "blocked_pending_evidence",
+)
+#: A run in one of these states has an outcome; it is a record, not a draft.
+LOOP_TERMINAL_STATUSES = ("stopped", "done", "no_acceptable_redesign")
+
+
+def _canonical_json(value) -> str:
+    """The one encoding used for stored loop payloads and their digests."""
+    return json.dumps(value, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+
+
+def _loop_baseline(baseline: dict) -> tuple[str, str]:
+    """The frozen baseline exactly as it will be read back, and its digest.
+
+    Card positions and container order are not part of the week that was replayed,
+    so they are dropped before hashing: the same frozen week dragged around is the
+    same baseline. Everything else — the counts, the pools, the gates, the case
+    set — is in the digest, because every one of them can change a verdict.
+    """
+    frozen = json.loads(_canonical_json(baseline))
+    if isinstance(frozen.get("nodes"), list):
+        for node in frozen["nodes"]:
+            if isinstance(node, dict):
+                node.pop("position", None)
+        for key in ("nodes", "edges"):
+            if isinstance(frozen.get(key), list):
+                frozen[key] = sorted(
+                    frozen[key],
+                    key=lambda item: str(item.get("id", "")) if isinstance(item, dict) else "",
+                )
+    stored = _canonical_json(frozen)
+    return stored, hashlib.sha256(stored.encode("utf-8")).hexdigest()
+
+
+def _loop_metrics(value) -> dict | None:
+    if value is None:
+        return None
+    if not isinstance(value, dict):
+        raise ApiProblem(422, "validation_error", "Metrics are an object or null.")
+    units = value.get("units")
+    minutes = value.get("minutes")
+    for name, item in (("units", units), ("minutes", minutes)):
+        if item is not None and (isinstance(item, bool) or not isinstance(item, (int, float))):
+            raise ApiProblem(422, "validation_error", f"Metric {name} is a number or null.")
+        if isinstance(item, float) and not math.isfinite(item):
+            raise ApiProblem(422, "validation_error", f"Metric {name} must be finite.")
+        if name == "minutes" and isinstance(item, (int, float)) and item < 0:
+            raise ApiProblem(422, "validation_error", "Metric minutes is never negative.")
+    return {"units": units, "minutes": minutes}
+
+
+def _loop_string_list(value, field: str, limit: int = 40) -> list[str]:
+    if value is None:
+        return []
+    if not isinstance(value, list) or len(value) > limit:
+        raise ApiProblem(422, "validation_error", f"{field} is at most {limit} entries.")
+    for item in value:
+        if not isinstance(item, str) or len(item) > 500:
+            raise ApiProblem(422, "validation_error", f"Each {field} entry is at most 500 characters.")
+    return list(value)
+
+
+def _loop_proposal_values(payload: dict, round_number: int | None = None) -> dict:
+    """Validate one proposal and return the stored column values.
+
+    A revision names both its parent and the failure it answers, or neither: a
+    proposal that points at an earlier one without saying what failed is not a
+    revision, and a failure with no parent has nothing it is revising.
+    """
+    proposal_id = payload.get("proposal_id")
+    if not isinstance(proposal_id, str) or not proposal_id.strip() or len(proposal_id) > 80:
+        raise ApiProblem(422, "validation_error", "A proposal id is 1 to 80 characters.")
+    title = payload.get("title")
+    if not isinstance(title, str) or not title.strip() or len(title) > 200:
+        raise ApiProblem(422, "validation_error", "A proposal title is 1 to 200 characters.")
+    fingerprint = payload.get("semantic_fingerprint")
+    if not isinstance(fingerprint, str) or not fingerprint.strip() or len(fingerprint) > 160:
+        raise ApiProblem(
+            422, "validation_error", "A semantic fingerprint is 1 to 160 characters."
+        )
+    status = payload.get("status", "pending")
+    if status not in LOOP_PROPOSAL_STATUSES:
+        raise ApiProblem(422, "validation_error", "Unknown proposal status.")
+    parent = payload.get("parent_proposal_id")
+    addresses = payload.get("addresses")
+    if parent is not None and (not isinstance(parent, str) or not parent.strip()):
+        raise ApiProblem(422, "validation_error", "A parent proposal id is a non-empty string.")
+    if addresses is not None and (
+        not isinstance(addresses, str) or not addresses.strip() or len(addresses) > 500
+    ):
+        raise ApiProblem(422, "validation_error", "Addressed failure is 1 to 500 characters.")
+    if (parent is None) != (addresses is None):
+        raise ApiProblem(
+            422,
+            "validation_error",
+            "A revised candidate names both the proposal it revises and the failure it answers.",
+        )
+    reason = payload.get("reason", "")
+    if not isinstance(reason, str) or len(reason) > 1000:
+        raise ApiProblem(422, "validation_error", "A proposal reason is at most 1000 characters.")
+    hard_failure = payload.get("hard_failure")
+    if hard_failure is not None and (not isinstance(hard_failure, str) or len(hard_failure) > 1000):
+        raise ApiProblem(422, "validation_error", "A hard failure is at most 1000 characters.")
+    cost = payload.get("cost_minutes", 0)
+    if isinstance(cost, bool) or not isinstance(cost, (int, float)) or not math.isfinite(cost) or cost < 0:
+        raise ApiProblem(422, "validation_error", "The replay cost is zero or more minutes.")
+    # The route sends charged=None when the caller did not say; a settled verdict is
+    # charged by definition, and a pending one has not been replayed yet.
+    charged_value = payload.get("charged")
+    charged = (status != "pending") if charged_value is None else bool(charged_value)
+    if charged and status == "pending":
+        raise ApiProblem(
+            422, "validation_error", "A proposal that is still pending has not been charged."
+        )
+    if status == "blocked_pending_evidence" and charged:
+        raise ApiProblem(
+            422,
+            "validation_error",
+            "A candidate blocked pending evidence was never replayed, so nothing is charged.",
+        )
+    blocked_on = _loop_string_list(payload.get("blocked_on"), "blocked_on", 20)
+    if status == "blocked_pending_evidence" and not blocked_on:
+        raise ApiProblem(
+            422,
+            "validation_error",
+            "A candidate blocked pending evidence names the conditions it is waiting for.",
+        )
+    if status != "blocked_pending_evidence" and blocked_on:
+        raise ApiProblem(
+            422, "validation_error", "Only a blocked candidate names the conditions it waits for."
+        )
+    metrics = _loop_metrics(payload.get("metrics"))
+    return {
+        "proposal_id": proposal_id,
+        "round": round_number if round_number is not None else int(payload.get("round", 1)),
+        "parent_proposal_id": parent,
+        "title": title,
+        "semantic_fingerprint": fingerprint,
+        "addresses": addresses,
+        "status": status,
+        "reason": reason,
+        "hard_failure": hard_failure,
+        "blocked_on": blocked_on,
+        "counterexamples": _loop_string_list(payload.get("counterexamples"), "counterexamples"),
+        "new_costs": _loop_string_list(payload.get("new_costs"), "new_costs"),
+        "metrics": metrics,
+        "cost_minutes": float(cost),
+        "charged": 1 if charged else 0,
+    }
+
+
+def _loop_run_values(payload: dict) -> dict:
+    objective = payload.get("objective")
+    if not isinstance(objective, str) or not objective.strip() or len(objective) > 500:
+        raise ApiProblem(422, "validation_error", "The objective is 1 to 500 characters.")
+    baseline_run_id = payload.get("baseline_run_id")
+    if (
+        not isinstance(baseline_run_id, str)
+        or not baseline_run_id.strip()
+        or len(baseline_run_id) > 120
+    ):
+        raise ApiProblem(422, "validation_error", "A baseline run id is 1 to 120 characters.")
+    policy_version = payload.get("policy_version", LOOP_POLICY_VERSION)
+    if not isinstance(policy_version, str) or not policy_version.strip() or len(policy_version) > 40:
+        raise ApiProblem(422, "validation_error", "A policy version is 1 to 40 characters.")
+    max_proposals = payload.get("max_proposals")
+    if isinstance(max_proposals, bool) or not isinstance(max_proposals, int):
+        raise ApiProblem(422, "validation_error", "Maximum proposals is a whole number.")
+    if not 1 <= max_proposals <= LOOP_MAX_PROPOSALS:
+        raise ApiProblem(
+            422, "validation_error", f"Maximum proposals is 1 to {LOOP_MAX_PROPOSALS}."
+        )
+    max_rounds = payload.get("max_rounds")
+    if isinstance(max_rounds, bool) or not isinstance(max_rounds, int):
+        raise ApiProblem(422, "validation_error", "Maximum rounds is a whole number.")
+    if not 1 <= max_rounds <= LOOP_MAX_ROUNDS:
+        raise ApiProblem(422, "validation_error", f"Maximum rounds is 1 to {LOOP_MAX_ROUNDS}.")
+    budget = payload.get("budget")
+    if not isinstance(budget, dict):
+        raise ApiProblem(422, "validation_error", "A loop run declares its replay budget.")
+    max_replays = budget.get("max_replays")
+    if isinstance(max_replays, bool) or not isinstance(max_replays, int) or not 0 <= max_replays <= 1000:
+        raise ApiProblem(422, "validation_error", "The replay budget is 0 to 1000 replays.")
+    max_minutes = budget.get("max_minutes")
+    if (
+        isinstance(max_minutes, bool)
+        or not isinstance(max_minutes, (int, float))
+        or not math.isfinite(max_minutes)
+        or not 0 <= max_minutes <= 100000
+    ):
+        raise ApiProblem(422, "validation_error", "The minute budget is 0 to 100000 minutes.")
+    baseline = payload.get("baseline")
+    if (
+        not isinstance(baseline, dict)
+        or not isinstance(baseline.get("nodes"), list)
+        or not isinstance(baseline.get("edges"), list)
+    ):
+        raise ApiProblem(
+            422,
+            "validation_error",
+            "A loop run stores the frozen baseline it ran against: its nodes and edges.",
+        )
+    fingerprint = payload.get("semantic_fingerprint")
+    if not isinstance(fingerprint, str) or not fingerprint.strip() or len(fingerprint) > 160:
+        raise ApiProblem(422, "validation_error", "A run fingerprint is 1 to 160 characters.")
+    status = payload.get("status", "running")
+    if status not in LOOP_STATUSES:
+        raise ApiProblem(422, "validation_error", "Unknown loop run status.")
+    stopping_reason = payload.get("stopping_reason")
+    if stopping_reason is not None and (
+        not isinstance(stopping_reason, str) or len(stopping_reason) > 1000
+    ):
+        raise ApiProblem(422, "validation_error", "A stopping reason is at most 1000 characters.")
+    return {
+        "objective": objective,
+        "baseline_run_id": baseline_run_id,
+        "policy_version": policy_version,
+        "max_proposals": max_proposals,
+        "max_rounds": max_rounds,
+        "budget": {"max_replays": max_replays, "max_minutes": float(max_minutes)},
+        "baseline": baseline,
+        "semantic_fingerprint": fingerprint,
+        "status": status,
+        "stopping_reason": stopping_reason,
+    }
+
+
+def _loop_proposal(row) -> dict:
+    return {
+        "proposal_id": row["id"],
+        "round": row["round"],
+        "parent_proposal_id": row["parent_proposal_id"],
+        "title": row["title"],
+        "semantic_fingerprint": row["semantic_fingerprint"],
+        "addresses": row["addresses"],
+        "status": row["status"],
+        "reason": row["reason"],
+        "hard_failure": row["hard_failure"],
+        "blocked_on": _json_or_none(row["blocked_on_json"]) or [],
+        "counterexamples": _json_or_none(row["counterexamples_json"]) or [],
+        "new_costs": _json_or_none(row["new_costs_json"]) or [],
+        "metrics": _json_or_none(row["metrics_json"]),
+        "cost_minutes": row["cost_minutes"],
+        "charged": bool(row["charged"]),
+        "settled_at": row["settled_at"],
+        "created_at": row["created_at"],
+    }
+
+
+def _loop_run(row, proposals: list[dict]) -> dict:
+    replays = sum(1 for proposal in proposals if proposal["charged"])
+    spent = round(sum(proposal["cost_minutes"] for proposal in proposals if proposal["charged"]), 3)
+    return {
+        "id": row["id"],
+        "blueprint_id": row["blueprint_id"],
+        "branch_id": row["branch_id"],
+        "baseline_run_id": row["baseline_run_id"],
+        "baseline_digest": row["baseline_digest"],
+        "baseline": json.loads(row["baseline_json"]),
+        "objective": row["objective"],
+        "policy_version": row["policy_version"],
+        "max_proposals": row["max_proposals"],
+        "max_rounds": row["max_rounds"],
+        "budget": json.loads(row["budget_json"]),
+        "status": row["status"],
+        "rounds": row["rounds"],
+        "parent_proposal_id": row["parent_proposal_id"],
+        "semantic_fingerprint": row["semantic_fingerprint"],
+        "counterexamples": _json_or_none(row["counterexamples_json"]) or [],
+        "new_costs": _json_or_none(row["new_costs_json"]) or [],
+        "unresolved_evidence": _json_or_none(row["unresolved_evidence_json"]) or [],
+        "stopping_reason": row["stopping_reason"],
+        "replays": replays,
+        "spent_minutes": spent,
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        "proposals": proposals,
+    }
+
+
+def _require_branch_of_blueprint(connection, blueprint_id: str, branch_id: str) -> None:
+    found = connection.execute(
+        "SELECT 1 FROM branches WHERE id=? AND blueprint_id=?", (branch_id, blueprint_id)
+    ).fetchone()
+    if found is None:
+        raise ApiProblem(422, "invalid_reference", "That branch is not in this blueprint.")
+
+
+def _require_loop_run(connection, blueprint_id: str, run_id: str):
+    """The run, scoped to its notebook. Another notebook's run is simply not there."""
+    row = connection.execute(
+        "SELECT * FROM loop_runs WHERE id=? AND blueprint_id=?", (run_id, blueprint_id)
+    ).fetchone()
+    if row is None:
+        raise ApiProblem(404, "not_found", "That loop run does not exist in this blueprint.")
+    return row
+
+
+def _loop_proposals_for(connection, run_id: str) -> list[dict]:
+    rows = connection.execute(
+        "SELECT * FROM loop_proposals WHERE loop_run_id=? ORDER BY round, rowid", (run_id,)
+    ).fetchall()
+    return [_loop_proposal(row) for row in rows]
+
+
+def _loop_budget_totals(proposals) -> tuple[int, float]:
+    replays = sum(1 for proposal in proposals if proposal["charged"])
+    minutes = round(sum(proposal["cost_minutes"] for proposal in proposals if proposal["charged"]), 3)
+    return replays, minutes
+
+
+def _loop_budget_refusal(budget: dict, replays: int, minutes: float) -> None:
+    if replays > budget["max_replays"]:
+        raise ApiProblem(
+            409,
+            "loop_budget",
+            f"The replay budget is {budget['max_replays']} replay(s); this round would make "
+            f"{replays}.",
+            {"max_replays": budget["max_replays"], "replays": replays},
+        )
+    if minutes > budget["max_minutes"] + 1e-9:
+        raise ApiProblem(
+            409,
+            "loop_budget",
+            f"The minute budget is {budget['max_minutes']}; this round would spend {minutes}.",
+            {"max_minutes": budget["max_minutes"], "spent_minutes": minutes},
+        )
+
+
+def _insert_loop_proposal(connection, run_id: str, values: dict) -> None:
+    connection.execute(
+        """INSERT INTO loop_proposals(id,loop_run_id,round,parent_proposal_id,title,
+                                      semantic_fingerprint,addresses,status,reason,hard_failure,
+                                      blocked_on_json,counterexamples_json,new_costs_json,
+                                      metrics_json,cost_minutes,charged,settled_at)
+           VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,CASE WHEN ?=1 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END)""",
+        (
+            values["proposal_id"],
+            run_id,
+            values["round"],
+            values["parent_proposal_id"],
+            values["title"],
+            values["semantic_fingerprint"],
+            values["addresses"],
+            values["status"],
+            values["reason"],
+            values["hard_failure"],
+            _encoded(values["blocked_on"]),
+            _encoded(values["counterexamples"]),
+            _encoded(values["new_costs"]),
+            _encoded(values["metrics"]) if values["metrics"] is not None else None,
+            values["cost_minutes"],
+            values["charged"],
+            values["charged"],
+        ),
+    )
+
+
+def _settle_loop_proposal(connection, run_id: str, current, values: dict) -> None:
+    """Move a pending proposal to its settled verdict, charging it exactly once.
+
+    The row is updated only while it is uncharged; a second call with the same
+    verdict is therefore a no-op rather than a second replay, and a different
+    verdict on an already settled row is a conflict, not an edit.
+    """
+    if current["charged"]:
+        same = (
+            current["status"] == values["status"]
+            and current["reason"] == values["reason"]
+            and (current["hard_failure"] or None) == (values["hard_failure"] or None)
+            and round(current["cost_minutes"], 6) == round(values["cost_minutes"], 6)
+        )
+        if not same:
+            raise ApiProblem(
+                409,
+                "loop_settled",
+                f"Proposal {current['id']} was already settled as {current['status']}; "
+                "a settled replay is not re-decided.",
+                {"proposal_id": current["id"], "status": current["status"]},
+            )
+        return
+    updated = connection.execute(
+        """UPDATE loop_proposals
+           SET status=?,reason=?,hard_failure=?,blocked_on_json=?,counterexamples_json=?,
+               new_costs_json=?,metrics_json=?,cost_minutes=?,charged=?,
+               settled_at=CASE WHEN ?=1 THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') ELSE NULL END
+           WHERE loop_run_id=? AND id=? AND charged=0""",
+        (
+            values["status"],
+            values["reason"],
+            values["hard_failure"],
+            _encoded(values["blocked_on"]),
+            _encoded(values["counterexamples"]),
+            _encoded(values["new_costs"]),
+            _encoded(values["metrics"]) if values["metrics"] is not None else None,
+            values["cost_minutes"],
+            values["charged"],
+            values["charged"],
+            run_id,
+            current["id"],
+        ),
+    )
+    if updated.rowcount != 1:
+        raise ApiProblem(
+            409,
+            "loop_settled",
+            f"Proposal {current['id']} was settled by another writer; reload before advancing.",
+            {"proposal_id": current["id"]},
+        )
+
+
+def create_loop_run(db: Database, blueprint_id: str, payload: dict) -> dict:
+    """Record a loop run, its frozen baseline and its first round in one transaction.
+
+    The digest is computed here from the baseline bytes, never accepted from the
+    caller: the run's identity is what was replayed, not what was claimed.
+    """
+    values = _loop_run_values(payload)
+    first_round = int(payload.get("round", 1))
+    if first_round < 1:
+        raise ApiProblem(422, "validation_error", "A round is one or more.")
+    # Each proposal carries the round it was settled in; a create writes a whole run,
+    # not only its first round, so the ledger keeps its history.
+    proposals = [_loop_proposal_values(item, None) for item in payload.get("proposals") or []]
+    if len(proposals) > values["max_proposals"]:
+        raise ApiProblem(
+            409,
+            "loop_limit",
+            f"This run allows {values['max_proposals']} proposal(s); the round has {len(proposals)}.",
+            {"max_proposals": values["max_proposals"], "proposals": len(proposals)},
+        )
+    if first_round > values["max_rounds"]:
+        raise ApiProblem(
+            409,
+            "loop_limit",
+            f"This run allows {values['max_rounds']} round(s); round {first_round} is beyond it.",
+            {"max_rounds": values["max_rounds"], "round": first_round},
+        )
+    stored, digest = _loop_baseline(values["baseline"])
+    with db.write() as connection:
+        _require_blueprint(connection, blueprint_id)
+        _require_branch_of_blueprint(connection, blueprint_id, payload["branch_id"])
+        # An ownership check on the baseline when it names a recorded decision run.
+        recorded = connection.execute(
+            "SELECT blueprint_id FROM decision_runs WHERE id=?", (values["baseline_run_id"],)
+        ).fetchone()
+        if recorded is not None and recorded["blueprint_id"] != blueprint_id:
+            raise ApiProblem(
+                422,
+                "invalid_reference",
+                "That baseline run belongs to another blueprint.",
+            )
+        run_id = payload.get("run_id") or _new("loop")
+        try:
+            connection.execute(
+                """INSERT INTO loop_runs(id,blueprint_id,branch_id,baseline_run_id,baseline_digest,
+                                          baseline_json,objective,policy_version,max_proposals,
+                                          max_rounds,budget_json,status,rounds,parent_proposal_id,
+                                          semantic_fingerprint,counterexamples_json,new_costs_json,
+                                          unresolved_evidence_json,stopping_reason)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    run_id,
+                    blueprint_id,
+                    payload["branch_id"],
+                    values["baseline_run_id"],
+                    digest,
+                    stored,
+                    values["objective"],
+                    values["policy_version"],
+                    values["max_proposals"],
+                    values["max_rounds"],
+                    _encoded(values["budget"]),
+                    values["status"],
+                    # Rounds count settlements, not proposals: a round of pending
+                    # candidates is written first and settles on the next advance.
+                    0,
+                    payload.get("parent_proposal_id"),
+                    values["semantic_fingerprint"],
+                    _encoded(_loop_string_list(payload.get("counterexamples"), "counterexamples")),
+                    _encoded(_loop_string_list(payload.get("new_costs"), "new_costs")),
+                    _encoded(
+                        _loop_string_list(payload.get("unresolved_evidence"), "unresolved_evidence")
+                    ),
+                    values["stopping_reason"],
+                ),
+            )
+        except sqlite3.IntegrityError as problem:
+            if "loop_runs.id" in str(problem) or "UNIQUE constraint failed: loop_runs.id" in str(problem):
+                raise ApiProblem(409, "loop_exists", "That loop run already exists.") from problem
+            raise
+        seen: set[str] = set()
+        for proposal in proposals:
+            if proposal["semantic_fingerprint"] in seen:
+                raise ApiProblem(
+                    409,
+                    "duplicate_fingerprint",
+                    "Two proposals in this round are the same candidate; the second is not "
+                    "replayed.",
+                    {"semantic_fingerprint": proposal["semantic_fingerprint"]},
+                )
+            seen.add(proposal["semantic_fingerprint"])
+            try:
+                _insert_loop_proposal(connection, run_id, proposal)
+            except sqlite3.IntegrityError as problem:
+                if "loop_proposals.loop_run_id, loop_proposals.semantic_fingerprint" in str(problem):
+                    raise ApiProblem(
+                        409,
+                        "duplicate_fingerprint",
+                        "That candidate is already in this run; it is not replayed twice.",
+                        {"semantic_fingerprint": proposal["semantic_fingerprint"]},
+                    ) from problem
+                raise
+        stored_proposals = _loop_proposals_for(connection, run_id)
+        settled_rounds = max(
+            (proposal["round"] for proposal in stored_proposals if proposal["charged"]),
+            default=0,
+        )
+        if settled_rounds:
+            connection.execute(
+                "UPDATE loop_runs SET rounds=? WHERE id=?", (settled_rounds, run_id)
+            )
+        replays, spent = _loop_budget_totals(stored_proposals)
+        _loop_budget_refusal(values["budget"], replays, spent)
+        row = _require_loop_run(connection, blueprint_id, run_id)
+    return _loop_run(row, stored_proposals)
+
+
+def get_loop_run(db: Database, blueprint_id: str, run_id: str) -> dict:
+    with db.connection() as connection:
+        row = _require_loop_run(connection, blueprint_id, run_id)
+        proposals = _loop_proposals_for(connection, run_id)
+    return {"run": _loop_run(row, proposals)}
+
+
+def list_loop_runs(db: Database, blueprint_id: str, limit: int = 50) -> dict:
+    if not 1 <= limit <= LOOP_MAX_LIST:
+        raise ApiProblem(422, "validation_error", f"The limit is 1 to {LOOP_MAX_LIST}.")
+    with db.connection() as connection:
+        _require_blueprint(connection, blueprint_id)
+        rows = connection.execute(
+            "SELECT * FROM loop_runs WHERE blueprint_id=? ORDER BY created_at DESC, rowid DESC LIMIT ?",
+            (blueprint_id, limit),
+        ).fetchall()
+        items = [_loop_run(row, _loop_proposals_for(connection, row["id"])) for row in rows]
+    return {"items": items, "limit": limit}
+
+
+def advance_loop_run(db: Database, blueprint_id: str, run_id: str, payload: dict) -> dict:
+    """Resume or advance one round: settle what is pending, charge each replay once.
+
+    A round is written as a whole. Proposals the caller repeats from the previous
+    round are matched by id: an already settled one must carry the same verdict and
+    costs nothing, a pending one is settled now, and a new one is inserted with its
+    parent and the failure it answers. A different verdict for a settled proposal
+    is refused, so a reloaded client cannot replay a settled candidate twice.
+    """
+    round_number = payload.get("round")
+    if isinstance(round_number, bool) or not isinstance(round_number, int) or round_number < 1:
+        raise ApiProblem(422, "validation_error", "Advancing names the round it writes.")
+    status = payload.get("status")
+    if status not in LOOP_STATUSES:
+        raise ApiProblem(422, "validation_error", "Unknown loop run status.")
+    stopping_reason = payload.get("stopping_reason")
+    if stopping_reason is not None and (
+        not isinstance(stopping_reason, str) or len(stopping_reason) > 1000
+    ):
+        raise ApiProblem(422, "validation_error", "A stopping reason is at most 1000 characters.")
+    incoming = [
+        _loop_proposal_values(item, round_number) for item in payload.get("proposals") or []
+    ]
+    with db.write() as connection:
+        run = _require_loop_run(connection, blueprint_id, run_id)
+        if run["status"] in LOOP_TERMINAL_STATUSES:
+            raise ApiProblem(
+                409,
+                "loop_terminal",
+                f"This run is {run['status']}; it is a record, not a draft. Create a new run.",
+                {"status": run["status"]},
+            )
+        if round_number != run["rounds"] + 1:
+            raise ApiProblem(
+                409,
+                "loop_round_conflict",
+                f"The run is at round {run['rounds']}; the next round is {run['rounds'] + 1}, "
+                f"not {round_number}.",
+                {"rounds": run["rounds"], "round": round_number},
+            )
+        if round_number > run["max_rounds"]:
+            raise ApiProblem(
+                409,
+                "loop_limit",
+                f"This run allows {run['max_rounds']} round(s); round {round_number} is beyond it.",
+                {"max_rounds": run["max_rounds"], "round": round_number},
+            )
+        existing = {row["id"]: row for row in connection.execute(
+            "SELECT * FROM loop_proposals WHERE loop_run_id=?", (run_id,)
+        ).fetchall()}
+        for values in incoming:
+            current = existing.get(values["proposal_id"])
+            parent = values["parent_proposal_id"]
+            if parent is not None and parent not in existing:
+                raise ApiProblem(
+                    422,
+                    "invalid_reference",
+                    "A revised candidate names an earlier proposal of the same run.",
+                    {"parent_proposal_id": parent},
+                )
+            if current is None:
+                if len(existing) + 1 > run["max_proposals"]:
+                    raise ApiProblem(
+                        409,
+                        "loop_limit",
+                        f"This run allows {run['max_proposals']} proposal(s); this round would "
+                        f"make {len(existing) + 1}.",
+                        {"max_proposals": run["max_proposals"], "proposals": len(existing) + 1},
+                    )
+                reused = connection.execute(
+                    "SELECT id FROM loop_proposals WHERE loop_run_id=? AND semantic_fingerprint=?",
+                    (run_id, values["semantic_fingerprint"]),
+                ).fetchone()
+                if reused is not None:
+                    raise ApiProblem(
+                        409,
+                        "duplicate_fingerprint",
+                        f"That candidate is already proposal {reused['id']} in this run; it is not "
+                        "replayed twice.",
+                        {"semantic_fingerprint": values["semantic_fingerprint"]},
+                    )
+                _insert_loop_proposal(connection, run_id, values)
+                existing[values["proposal_id"]] = {"id": values["proposal_id"], "charged": 0}
+            else:
+                _settle_loop_proposal(connection, run_id, current, values)
+        # The budget is checked against the whole ledger, inside the same
+        # transaction, so a rollback leaves no half-charged round.
+        stored_proposals = _loop_proposals_for(connection, run_id)
+        replays, spent = _loop_budget_totals(stored_proposals)
+        _loop_budget_refusal(json.loads(run["budget_json"]), replays, spent)
+        # A round that does not restate the run's identity keeps it: only a round
+        # that names its revision parent or a new fingerprint moves them.
+        parent_value = payload.get("parent_proposal_id") or run["parent_proposal_id"]
+        fingerprint_value = payload.get("semantic_fingerprint") or run["semantic_fingerprint"]
+        connection.execute(
+            """UPDATE loop_runs
+               SET status=?,rounds=?,parent_proposal_id=?,semantic_fingerprint=?,
+                   counterexamples_json=?,new_costs_json=?,unresolved_evidence_json=?,
+                   stopping_reason=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               WHERE id=?""",
+            (
+                status,
+                round_number,
+                parent_value,
+                fingerprint_value,
+                _encoded(
+                    _loop_string_list(
+                        payload.get("counterexamples"), "counterexamples"
+                    )
+                    if payload.get("counterexamples") is not None
+                    else _json_or_none(run["counterexamples_json"]) or []
+                ),
+                _encoded(
+                    _loop_string_list(payload.get("new_costs"), "new_costs")
+                    if payload.get("new_costs") is not None
+                    else _json_or_none(run["new_costs_json"]) or []
+                ),
+                _encoded(
+                    _loop_string_list(
+                        payload.get("unresolved_evidence"), "unresolved_evidence"
+                    )
+                    if payload.get("unresolved_evidence") is not None
+                    else _json_or_none(run["unresolved_evidence_json"]) or []
+                ),
+                stopping_reason,
+                run_id,
+            ),
+        )
+        row = _require_loop_run(connection, blueprint_id, run_id)
+    return _loop_run(row, stored_proposals)
+
+
+def stop_loop_run(db: Database, blueprint_id: str, run_id: str, payload: dict) -> dict:
+    """The operator stops the loop: final, and idempotent for the same stop."""
+    reason = payload.get("reason")
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 300:
+        raise ApiProblem(422, "validation_error", "A stop reason is 1 to 300 characters.")
+    with db.write() as connection:
+        run = _require_loop_run(connection, blueprint_id, run_id)
+        if run["status"] == "stopped":
+            proposals = _loop_proposals_for(connection, run_id)
+            return _loop_run(run, proposals)
+        if run["status"] in ("done", "no_acceptable_redesign"):
+            raise ApiProblem(
+                409,
+                "loop_terminal",
+                f"This run already finished as {run['status']}; its outcome stands.",
+                {"status": run["status"]},
+            )
+        connection.execute(
+            """UPDATE loop_runs
+               SET status='stopped',stopping_reason=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               WHERE id=?""",
+            (reason, run_id),
+        )
+        row = _require_loop_run(connection, blueprint_id, run_id)
+        proposals = _loop_proposals_for(connection, run_id)
+    return _loop_run(row, proposals)

@@ -1234,11 +1234,11 @@ def test_a_rehearsal_receipt_inside_a_real_chain_is_listed_apart_not_cash(tmp_pa
 
 # ----------------------------------------------------- schema and the routes
 def test_the_field_tables_exist_at_schema_30_and_the_triggers_hold_for_a_raw_writer(tmp_path):
-    """Expected: schema 33; a raw writer cannot skip the cohort, the role fit or the consent."""
+    """Expected: schema 34; a raw writer cannot skip the cohort, the role fit or the consent."""
     database, blueprint_id, _, _ = make_db(tmp_path)
     connection = sqlite3.connect(database.path)
     try:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 33
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == 34
         names = {row[0] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
     finally:
         connection.close()
