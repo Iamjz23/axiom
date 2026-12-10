@@ -138,8 +138,8 @@ export const CASES = [
     id: "R53-unsupported-claims",
     why: "a citation the packet never sent must not count as surviving",
     file: "api/axiom/evaluation.py",
-    find: "    unsupported_citations = len(citations) - supported_citations",
-    replace: "    unsupported_citations = 0",
+    find: "    supported_citations = sum(1 for citation in citations if _citation_supported(citation, issued))",
+    replace: "    supported_citations = len(citations)",
     test: "PY api/tests/test_evaluation_measures.py",
   },
   {
@@ -1140,7 +1140,7 @@ export const CASES = [
     why: "an unknown time neither dominates nor is dominated in the loop (R1-6)",
     file: "web/src/domain/loop.ts",
     find: "  if (held.minutes === null || candidate.minutes === null) return false;",
-    replace: "  if (held.minutes === null && candidate.minutes === null) return false;",
+    replace: "  if (held.minutes === null || candidate.minutes === null) return true;",
     test: "WEB tests/unit/loop.test.ts",
   },
   {
@@ -1884,7 +1884,7 @@ export const CASES = [
 export const INTENDED_FAILURE = {
   "R48-digest-canonical": "the shipped digest is the same for a CRLF tree and an LF tree",
   "R49-live-trial-controls": "test_live_trial_controls_match_what_the_store_enforces",
-  "R49-route-import": "test_the_freeze_route_goes_through_the_named_module",
+  "R49-route-import": "test_the_routes_import_the_named_modules",
   "R49-policy-version": "test_the_policy_version_names_the_fingerprint_algorithm",
   "R46-fingerprint-inputs": "test_the_fingerprint_covers_contract_evidence_and_cases",
   "R18-delivery-window": "never softens a recorded delivery fail",
@@ -1918,14 +1918,14 @@ export const INTENDED_FAILURE = {
   "M5.3-attempts": "test_the_summary_keeps_attempt_validation_fallback_and_abstention_apart",
   "M5.2-budget": "terminates on budget and resumes without charging a settled replay twice",
   "M5.2-evidence": "pauses on unknown decisive evidence before any replay",
-  "M5.2-domination": "accepts a decided design and rejects one it dominates",
-  "M5.1-order": "runs versioned patches against one frozen baseline, in order",
+  "M5.2-domination": "accepts a decided design and retires the slower one",
+  "M5.1-order": "runs versioned patches against one frozen baseline, in one fixed order",
   "M5.1-breadth": "counts skipped runs with their breadth reason",
-  "M5.1-applicability": "names an inapplicable patch with its reason",
+  "M5.1-applicability": "names an inapplicable patch with its typed reason",
   "M4.3-compatibility": "compares shapes only under the same payer and paid outcome",
   "M4.3-required-fields": "names what an offer must state",
   "M4.2-authority": "rejects an ownership change the evidence does not grant",
-  "M4.2-retention": "produces three designs with claimants, burdens and provenance",
+  "M4.2-retention": "produces three designs with claimants, burdens, assumptions and provenance",
   "M4.1-local-ratios": "prefills evidence on AP and on the quote case with local numbers",
   "M4.1-reuse-preview": "reuses the named preview and forks only when asked",
   "M4.1-applicability": "refuses a graph where the work cannot move between pools",
@@ -1936,7 +1936,7 @@ export const INTENDED_FAILURE = {
   "W7d-upgrade-guard": "test_a_split_cannot_upgrade_the_baseline_in_place",
   "W4a-edge-arm": "a stale standard_out handle on a non-split card is not an arm",
   "W4a-fixed-costs-headline": "contribution with fixed weekly costs reads as operating profit",
-  "W4a-survivor-selection": "prefers the upstream neighbour when both sides are one wire away",
+  "W4a-survivor-selection": "puts upstream first even when the downstream neighbour has the lower id",
   "M3.3-arm-assignment": "assigns the two arms in order and refuses a third",
   "M3.3-hold-gate": "names a hold that names a gate no card records",
   "M3.2-hold-placement": "a missing authority holds the exceptions, and its placement changes the work",
@@ -2032,14 +2032,14 @@ export const INTENDED_FAILURE = {
   "W2b-claim-list-authoritative": "is not named among the claims",
   "W2b-selection-filter": "does not come back through the selection",
   "W2b-print-release-gate": "surfaces the server's named refusal",
-  "R1-1-routed-eligibility": "refuses a verdict when the cohort differs",
-  "R1-1-routed-undetermined": "refuses a verdict when the cohort differs",
+  "R1-1-routed-eligibility": "refuses a verdict when the perspective differs",
+  "R1-1-routed-undetermined": "refuses a verdict when the perspective differs",
   "R1-2-step-range": "names the step in the compiler",
   "R1-2-engine-net": "names what the engine rejects that the compiler did not check itself",
   "R1-5-fingerprint-required": "test_a_freeze_without_the_fingerprint_is_refused_by_name",
   "R1-5-stale-check-recorded": "test_a_legacy_client_records_that_its_stale_check_was_skipped",
   "R1-6-unknown-pool-total": "totals every pool, and is null when any pool's load is unknown",
-  "R1-6-unknown-never-dominates": "never lets an unknown time dominate or be dominated",
+  "R1-6-unknown-never-dominates": "never lets an unknown measure dominate or be dominated",
   "R1-9-invalid-encoding": "test_a_non_utf8_stage_previews_as_a_named_422",
   "R1-9-release-claim": "test_a_non_utf8_commit_is_a_422_and_leaves_no_claim",
   "R1-10-failed-call-usage": "test_a_failed_call_settles_at_the_usage_it_reported",
@@ -2251,22 +2251,33 @@ function failingLine(output) {
  * suite with a column-zero cross, so the leading whitespace is allowed here;
  * otherwise the suite name would be read as the failing test.
  */
-export function failingTestName(kind, output) {
+export function failingTestNames(kind, output) {
   if (kind === "pytest") {
-    const short = output.match(/^FAILED\s+(\S+?::\S+)/m);
-    if (short) return short[1];
+    // Several tests can fail for one mutation (shared fixtures, a message used in
+    // more than one regression). Credit names any of them; it never trusts a
+    // passing-test line.
+    const names = [...output.matchAll(/^FAILED\s+(\S+?::\S+)/gm)].map((match) => match[1]);
+    if (names.length > 0) return names;
     const header = output.match(/^_{1,}\s+(\S+?)\s+_{1,}$/m);
-    return header ? header[1] : null;
+    return header ? [header[1]] : [];
   }
   if (kind === "vitest") {
-    const fail = output.match(/^\s*FAIL\s+(\S+?)\s+>\s+(.+?)$/m);
-    if (fail) return fail[1] + " > " + fail[2].trim();
-    return null;
+    return [...output.matchAll(/^\s*FAIL\s+(\S+?)\s+>\s+(.+?)$/gm)].map(
+      (match) => match[1] + " > " + match[2].trim(),
+    );
   }
-  const cross = output.match(/^\s*\u2716\s+(.+?)(?:\s+\(\d|\)\s*$)/m);
-  if (cross) return cross[1].trim();
-  const tap = output.match(/^not ok\s+\d+\s+-\s+(.+)$/m);
-  return tap ? tap[1].trim() : null;
+  const names = [
+    ...[...output.matchAll(/^\s*\u2716\s+(.+?)(?:\s+\(\d|\)\s*$)/gm)].map((match) =>
+      match[1].trim(),
+    ),
+    ...[...output.matchAll(/^not ok\s+\d+\s+-\s+(.+)$/gm)].map((match) => match[1].trim()),
+  ];
+  return names;
+}
+
+/** The first failing test, for the receipt; credit uses every failing name. */
+export function failingTestName(kind, output) {
+  return failingTestNames(kind, output)[0] ?? null;
 }
 
 /**
@@ -2278,8 +2289,7 @@ export function failingTestName(kind, output) {
  */
 export function namesIntendedFailure(kind, output, expect) {
   if (!expect) return false;
-  const named = failingTestName(kind, output);
-  return Boolean(named && named.includes(expect));
+  return failingTestNames(kind, output).some((named) => named.includes(expect));
 }
 
 /** Which artifact the mutation edits and which test target exercises it. */
@@ -2483,7 +2493,28 @@ function main() {
     console.error("mutants: --only needs a case id");
     process.exit(2);
   }
-  const selected = only ? CASES.filter((caseSpec) => caseSpec.id === only) : CASES;
+  // A full sweep copies the tree and runs a suite per case. The optional shard
+  // splits the case list so independent processes can cover it in parallel; each
+  // shard writes its own receipt, merged afterwards (see mergeMutationReceipts).
+  const shardIndex = process.argv.indexOf("--shard");
+  let shard = null;
+  if (shardIndex >= 0) {
+    const raw = process.argv[shardIndex + 1] ?? "";
+    const match = /^(\d+)\/(\d+)$/.exec(raw);
+    if (!match) {
+      console.error("mutants: --shard needs <index>/<count>, e.g. 1/4");
+      process.exit(2);
+    }
+    const ordinal = Number(match[1]);
+    const count = Number(match[2]);
+    if (ordinal < 1 || count < 1 || ordinal > count) {
+      console.error("mutants: --shard index must be between 1 and the count");
+      process.exit(2);
+    }
+    shard = { ordinal: ordinal - 1, count };
+  }
+  let selected = only ? CASES.filter((caseSpec) => caseSpec.id === only) : CASES;
+  if (shard) selected = selected.filter((_, index) => index % shard.count === shard.ordinal);
   if (selected.length === 0) {
     // An unknown id used to run nothing and exit 0, which reads as "all caught".
     console.error("mutants: no case named " + (only ?? "(none)"));

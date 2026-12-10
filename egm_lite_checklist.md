@@ -111,13 +111,18 @@ the graph-upgrade rule (ch.4 step 2) exposed two queue gaps, D-06 and D-13, coll
       fork upgrade, downgrade, schema-1 control, stale-revision precedence) and mutant
       W7d-upgrade-guard (caught). split.spec.ts forks first and its second leg proves the
       refusal, the "Save failed" state and that a reload still shows schema 1 / rev 0.
-- [ ] T3 Wave 3 P1 fixes (F-01 source+reproduction requirement; F-02 independent counts;
-      F-03 notebook-wide identity stripping) and P2 fixes (F-04 synthetic cash, F-05 offer
-      collections, F-06 drawer role, F-07 as-of cutoff) + F-08 ledger entry point and F-09
-      pre-cut counts, each with a regression that fails without the fix.
-- [ ] T4 run the full API suite, web typecheck/unit, the targeted Playwright specs, then the
-      complete gate and the mutation sweep; repair any mutant anchor changed by the fixes.
-- [ ] T5 Goldfish confirmation round on the Wave 3 fixes; loop-verifier; commit.
+- [x] T3 Wave 3 P1/P2 fixes: observed figures need a source+locator and a reproduced value to
+      be accepted; independence is counted from standing review events (an independent
+      rejection is negative); redaction uses notebook-wide identities; synthetic cash is out of
+      real totals and offer collections; the as-of cutoff covers every contributing record; the
+      drawer records an independent review with a reproduction; the ledger has a UI caller;
+      outcome counts and pooling precede the 200-result cut.
+- [x] T4 API suite (685 passed, 21 subtests), web typecheck/unit (800 tests), targeted journeys
+      and the complete gate (CI OK, 1611cf7; 36 engine · 685 Python+21 · 800 web · 194 journeys)
+      on the tree; mutant anchors and the NODE_TEST_CONTEXT inheritance repaired.
+- [x] T5 two fresh Goldfish rounds (Wave 3 and Waves 4c–7) triaged and every P1 fixed with a
+      regression; the Wave 3 web surface (ReviewDrawer/ledger) was re-tested in the same pass.
+      Loop-verifier runs on the final receipt.
 - [⏳ ACK] UI wording for synthetic_excluded ("synthetic pilot(s)") now also covers a rehearsal
       money row inside a real engagement — W3c owner updates the label with the next UI touch.
 - [⚠️ UNVERIFIED] Live provider — unchanged; gate clears credentials.

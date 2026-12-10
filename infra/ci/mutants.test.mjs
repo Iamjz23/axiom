@@ -81,6 +81,27 @@ test("every case names a test that exists", () => {
 });
 
 /**
+ * F-01 exposed the same class from the other side: an intended name that drifted
+ * from the test's real name turned a genuine catch into "a different test failed".
+ * Every intended name must appear in the test source it names.
+ */
+test("every intended test name appears in the file it names", () => {
+  for (const caseSpec of CASES.filter((entry) => !entry.control)) {
+    const spec = caseSpec.test;
+    const path = spec.startsWith("PY ")
+      ? spec.slice(3)
+      : spec.startsWith("WEB ")
+        ? join("web", spec.slice(4))
+        : spec.replace(/^node --test /, "");
+    const source = readFileSync(join(root, path), "utf8");
+    assert.ok(
+      source.includes(caseSpec.expect),
+      `${caseSpec.id}: the intended test "${caseSpec.expect}" is not in ${path}`,
+    );
+  }
+});
+
+/**
  * F11: a failing command is not a caught mutation. The review found the harness
  * counting setup errors (a Git-free copy, a broken interpreter) as proof and a
  * no-op control that only exercised one suite. These tests pin the judgement
@@ -192,6 +213,34 @@ test("every real case names the assertion it must break", () => {
   for (const id of Object.keys(INTENDED_FAILURE)) {
     assert.ok(ids.has(id), `INTENDED_FAILURE names an unknown case ${id}`);
   }
+});
+
+test("the intended test among several failing tests is credited", () => {
+  // One mutation can break a shared message used by more than one regression;
+  // the intended test must appear among the FAILING names, regardless of order.
+  const pytest = {
+    status: 1,
+    timedOut: false,
+    output: [
+      "FAILED api/tests/test_x.py::test_other_control - AssertionError",
+      "FAILED api/tests/test_x.py::test_intended - AssertionError",
+      "2 failed in 0.30s",
+    ].join("\n"),
+  };
+  assert.equal(judgeMutated("pytest", pytest, "test_intended").caught, true);
+
+  const node = {
+    status: 1,
+    timedOut: false,
+    output: [
+      "\u2716 other control (2ms)",
+      "\u2716 intended test (2ms)",
+      "\u2139 tests 2",
+      "\u2139 pass 0",
+      "\u2139 fail 2",
+    ].join("\n"),
+  };
+  assert.equal(judgeMutated("node", node, "intended test").caught, true);
 });
 
 test("a different failing test is not a caught mutation", () => {

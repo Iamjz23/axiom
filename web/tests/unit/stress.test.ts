@@ -89,12 +89,13 @@ describe("the stress library", () => {
     expect(report.baselineId).toBe("ap-routed@1");
     expect(report.libraryVersion).toBe(STRESS_LIBRARY_VERSION);
     expect(report.counts.total).toBe(STRESS_PATCHES.length);
-    expect(report.outcomes.map((entry) => entry.patchId)).toEqual(
-      stressOrder().map((patch) => patch.id),
-    );
-    expect(report.outcomes.map((entry) => entry.order)).toEqual(
-      stressOrder().map((_, index) => index),
-    );
+    // The expected order is pinned independently (sorted ids), not derived from
+    // the function under test: comparing stressOrder() to itself passed even when
+    // the order was reversed.
+    const sortedIds = [...STRESS_PATCHES].map((patch) => patch.id).sort();
+    expect(stressOrder().map((patch) => patch.id)).toEqual(sortedIds);
+    expect(report.outcomes.map((entry) => entry.patchId)).toEqual(sortedIds);
+    expect(report.outcomes.map((entry) => entry.order)).toEqual(sortedIds.map((_, index) => index));
     expect(report.statement).toContain("scenarios on ap-routed@1");
     // The report names the frozen baseline it replayed against, by digest.
     expect(report.baselineDigest).toBe(frozenBaselineDigest(frozen()));

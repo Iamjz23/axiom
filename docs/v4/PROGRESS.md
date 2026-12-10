@@ -1,5 +1,41 @@
 # AXIOM v4 — progress against the handbook handoff
 
+## December 10 completion pass (Waves 3–7)
+
+The full-handbook drift audit (`2026-12-09_DRIFT_REPORT.md`) and its work queue
+(`V4-WORK-QUEUE.md`) were executed as seven waves with a fresh-context adversarial review at
+each boundary. The wave evidence pages are dated and the gate receipt, not this page, carries
+the current counts.
+
+- **Wave 3 repair:** the Goldfish round-1 P1s were closed — an observed measurement needs a
+  source and a row locator, accepting a trial measurement requires a reproduced value, and
+  `independently_reviewed` requires a match; UX-12 counts independence from standing review
+  events (an independent rejection is a negative result); outcome patterns strip identities from
+  the whole notebook, not only a linked trial; synthetic cash is excluded from real totals and
+  from offer collections; the as-of cutoff applies to every contributing record. The drawer can
+  record an independent review, and the value ledger has a client caller.
+- **Wave 4:** the W4a main-metric strip, wire inspector, outline search and survivor focus; the
+  W4b intent on every start path plus the return screen and first-visit marker; the W4c outline
+  action bar, named pins, nudge controls and forced-colours/narrow/zoom tests.
+- **Wave 5:** W5a route gestures (drag, click-click, keyboard and the form through one validator;
+  one undo per gesture; pin-filtered insertion); W5b Work/Decision/Money layers, route counts and
+  annotations that leave the semantic digest unchanged; W5c.2 sensitivity picker and worker; and
+  W5c.1/.3/.4 canvas diff, counterfactual states and the 100/200 performance probe.
+- **Wave 6:** W6a six typed operators/five executable presets with real forks, charged retries and
+  handoff, the issuer-forbids rule and a low-tech winner; W6b typed stress patches with a stored
+  frozen baseline and the persisted, resumable loop (schema 34); W6c the skill registry, evaluation
+  corpora, per-action denominators and citation/stage repair.
+- **Wave 7:** W7a per-use dispositions, cancellation netting, second-export preview, object grain
+  and pinned UCI/BPI/O*NET recipes; W7b the three destination artifacts and post-artifact log;
+  W7c release fixtures, interruption and permutation tests, the reproducer catalog, the ticket
+  receipt template and the corrected release dossier.
+
+Two independent reviews of the committed work returned P1s (mutation credit by substring, a
+cancellation netting choice, a budget/baseline resume mismatch, a rubric that was not the
+measured rubric) and they were fixed with regressions before the release record. The remaining
+limits are external: the human operator/buyer/learner sessions, the live hosted provider, and the
+real public datasets.
+
 ## December 9 handbook (M0–M8)
 
 The 8 December handbook opens a new numbered backlog (M0–M8). Its M0 work is

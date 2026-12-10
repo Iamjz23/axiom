@@ -80,10 +80,19 @@ then the evidence model, then the visual redesign, then mechanisms/AI, then rele
 | 1 | committed; Goldfish rounds 1–7 clean (`reviews/waves-1-2-review.md`), nit batch open |
 | 2 | committed; same review rounds clean |
 | 3 | committed (W3a–W3d, schema 26–30); Goldfish round 1 (3 P1 + 4 P2 + 2 P3) fixed with regressions; API suite green |
-| 4 | W4a/W4b committed; W4c implemented (outline actions, named pins, nudge, narrow/forced-colours tests) |
-| 5 | W5a route gestures (drag/click/keyboard, pin-filtered insert menu, one undo) and W5b layers/annotations committed; W5c.2 committed (picker, worker, /4 replay); W5c.1/.3 in progress |
-| 6 | W6a six typed operators/five executable, real fork; W6b stress depth + persisted loop (schema 34, `loop_api`); W6c skill registry, evaluation corpora and stage repair |
-| 7 | W7a import depth, second-export preview and pinned UCI/BPI/O*NET recipes; W7b destination artifacts + post-artifact log; W7c release fixtures, interruption/permutation tests, reproducer catalog, ticket template and the updated dossier |
+| 4 | W4a/W4b/W4c committed; Goldfish and accessibility findings fixed |
+| 5 | W5a route gestures, W5b layers/annotations, W5c.2 sensitivity worker and W5c.1/.3/.4 canvas diff/counterfactual/perf committed |
+| 6 | W6a six typed operators/five executable, real fork; W6b stress depth + persisted loop (schema 34, `loop_api`); W6c skill registry, evaluation corpora and stage repair — all committed |
+| 7 | W7a import depth, second-export preview and pinned UCI/BPI/O*NET recipes; W7b destination artifacts + post-artifact log; W7c release fixtures, interruption/permutation tests, reproducer catalog, ticket template and the updated dossier — all committed |
+
+The independent Goldfish round over the committed Waves 4c–7 found five P1 defects and four
+P2s. All were fixed with regressions: mutation credit now reads the failing test name (not a
+substring); cancellation netting selects a sale with remaining units; a loop resume restates and
+verifies the stored budget and replays the stored baseline, with unknown-evidence re-checks
+overlaying only current gate states; the measured rubric is exactly the registry rubric; split
+insertion and manual gestures share one connection validator; the second-export diff compares
+source fields only; the Decision layer cites attached authority claims only; decline/no-response
+keep their observed date; the release dossier's failed-case scope matches M3.
 
 **W7d landed ahead of its wave** (the two drift items the first queue missed): `/api/health`
 now names release, schema, graph (current 2 + legacy 1), serial and routed engines, the replay
