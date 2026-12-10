@@ -9,7 +9,7 @@ import {
   type CompareSide,
   type Dominance,
 } from "../domain/compare";
-import { branchCurrency } from "../domain/format";
+import { branchCurrency, pluralUnit } from "../domain/format";
 import { historicalRunView, policyDigestsSweep, verificationLabel } from "../domain/historicalRun";
 import { routedCaseCounts } from "../domain/routedProjection";
 import {
@@ -18,9 +18,32 @@ import {
   evaluateRoutedRun,
   type RoutedRunOutput,
 } from "../domain/routedRun";
-import { comparisonSweep, sweepCoverageLine, sweepRecord, sweepSummary } from "../domain/sweep";
+import { routedMinutesAtSameCompletionsSentence } from "../domain/routedComparison";
+import { semanticDigest } from "../domain/semantic";
+import {
+  comparisonSweep,
+  minutesAtSameCompletionsSentence,
+  poolNodeId,
+  sweepCoverageLine,
+  sweepRecord,
+  sweepSummary,
+  type SweepInput,
+  type SweepMetric,
+  type SweepResult,
+  type SweepScope,
+} from "../domain/sweep";
 import { fromGraphPayload } from "../domain/snapshot";
 import { useBlueprint } from "../state/blueprint";
+import {
+  createSweepExecutor,
+  initialSweepJobSnapshot,
+  SweepJob,
+  type SweepJobSnapshot,
+} from "../state/jobs";
+import type { SweepJobRequest } from "../workers/sweep.protocol";
+
+const SWEEP_UNITS_MAX = 10_000;
+const SWEEP_MINUTES_MAX = 1_000_000;
 
 function newRequestKey(): string {
   const random =
@@ -74,6 +97,26 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
       : pack?.mainMetric.kind === "occupied_time"
         ? "review_minutes_released"
         : "weekly_contribution_delta";
+
+  // --- the sensitivity picker (W5c.2, D-33) --------------------------------
+  const [sweepInput, setSweepInput] = useState<
+    "requestedUnits" | "availableMinutes" | "activeMinutes"
+  >("requestedUnits");
+  const [sweepScope, setSweepScope] = useState<SweepScope>("both");
+  const [sweepObjective, setSweepObjective] = useState<SweepMetric>("served");
+  const [sweepPool, setSweepPool] = useState("");
+  const [sweepProcess, setSweepProcess] = useState("");
+  const [sweepRangeMin, setSweepRangeMin] = useState(() => String(Math.max(0, requestedUnits - 10)));
+  const [sweepRangeMax, setSweepRangeMax] = useState(() =>
+    String(Math.min(SWEEP_UNITS_MAX, requestedUnits + 10)),
+  );
+  const [sweepState, setSweepState] = useState<SweepJobSnapshot>(() =>
+    initialSweepJobSnapshot(),
+  );
+  const sweepJob = useRef<SweepJob | null>(null);
+  const digestRef = useRef("");
+  const revisionRef = useRef<number | null>(null);
+  const requestRef = useRef<SweepJobRequest | null>(null);
 
   const loadRuns = async () => {
     if (!blueprintId) return;
@@ -201,6 +244,198 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         requestedUnits,
       )
     : null;
+
+  // The picker's named inputs. Both sides are searched so a pool that exists on
+  // only one branch is still a legal (and disclosed) target; the sweep itself
+  // refuses a scope that names a side without it.
+  const sweepPoolOptions = useMemo(() => {
+    const options = new Map<string, string>();
+    for (const node of [...(left?.nodes ?? []), ...nodes]) {
+      if (node.data.family !== "constraint") continue;
+      options.set(poolNodeId(node), node.data.title || poolNodeId(node));
+    }
+    return [...options].map(([id, label]) => ({ id, label }));
+  }, [left, nodes]);
+  const sweepProcessOptions = useMemo(() => {
+    const options = new Map<string, string>();
+    for (const node of [...(left?.nodes ?? []), ...nodes]) {
+      if (node.data.family !== "process") continue;
+      if (!options.has(node.id)) options.set(node.id, node.data.title || node.id);
+    }
+    return [...options].map(([id, label]) => ({ id, label }));
+  }, [left, nodes]);
+  const namedPool = sweepPoolOptions.some((option) => option.id === sweepPool)
+    ? sweepPool
+    : (left?.bindingPool ?? sweepPoolOptions[0]?.id ?? "");
+  const namedProcess = sweepProcessOptions.some((option) => option.id === sweepProcess)
+    ? sweepProcess
+    : (sweepProcessOptions[0]?.id ?? "");
+  // Positions, selection and annotation wires are not part of the question; the
+  // semantic digest is. A result confirmed for one digest is not "current" for
+  // another, which is exactly what keeps Freeze honest while the worker runs.
+  const sweepDigest = useMemo(() => {
+    if (!left) return "";
+    return [
+      leftId,
+      branchId ?? "",
+      semanticDigest(left.nodes, left.edges),
+      semanticDigest(nodes, edges),
+    ].join("|");
+  }, [left, leftId, branchId, nodes, edges]);
+  digestRef.current = sweepDigest;
+  revisionRef.current = rev ?? null;
+
+  const buildSweepRequest = (): SweepJobRequest | null => {
+    if (!left) return null;
+    const sweepInputValue: SweepInput =
+      sweepInput === "requestedUnits"
+        ? { kind: "requestedUnits" }
+        : sweepInput === "availableMinutes"
+          ? { kind: "availableMinutes", poolId: namedPool }
+          : { kind: "activeMinutes", nodeId: namedProcess };
+    const from = Number(sweepRangeMin);
+    const to = Number(sweepRangeMax);
+    return {
+      left: {
+        name: left.name,
+        nodes: left.nodes,
+        edges: left.edges,
+        requestedUnits: left.requestedUnits,
+      },
+      right: {
+        name: current.name,
+        nodes: current.nodes,
+        edges: current.edges,
+        requestedUnits: current.requestedUnits,
+      },
+      sweep: sweepInputValue,
+      from,
+      to,
+      metric: sweepObjective,
+      scope: sweepScope,
+      ...(sweepInput === "availableMinutes" || sweepObjective === "minutes"
+        ? { poolId: namedPool }
+        : {}),
+    };
+  };
+  requestRef.current = buildSweepRequest();
+
+  useEffect(() => {
+    const executor = createSweepExecutor();
+    const job = new SweepJob({
+      run: executor.run,
+      cancel: executor.cancel,
+      currentDigest: () => digestRef.current,
+      currentRevision: () => revisionRef.current,
+      onChange: setSweepState,
+    });
+    sweepJob.current = job;
+    return () => {
+      job.dispose();
+      executor.dispose();
+      sweepJob.current = null;
+    };
+  }, []);
+
+  // Keep the default range tied to the saved request. The picker can still be
+  // narrowed or widened afterwards; a change of branch starts from the new
+  // branch's own volume rather than the old one's.
+  useEffect(() => {
+    setSweepRangeMin(String(Math.max(0, requestedUnits - 10)));
+    setSweepRangeMax(String(Math.min(SWEEP_UNITS_MAX, requestedUnits + 10)));
+  }, [requestedUnits, leftId]);
+
+  // A new graph, a loaded branch or a new revision supersedes the last sweep.
+  // The job drops the older reply by generation, so this effect cannot race it
+  // into a confirmed result for the wrong cards.
+  useEffect(() => {
+    if (!left || routedMode) return;
+    const job = sweepJob.current;
+    const request = requestRef.current;
+    if (!job || !request) return;
+    job.start(request, sweepDigest, rev ?? null);
+  }, [left, routedMode, sweepDigest, rev]);
+
+  const runSweep = () => {
+    const job = sweepJob.current;
+    const request = buildSweepRequest();
+    if (!job || !request) return;
+    job.start(request, digestRef.current, revisionRef.current);
+  };
+  const cancelSweep = () => {
+    sweepJob.current?.cancel();
+  };
+  const chooseSweepInput = (
+    kind: "requestedUnits" | "availableMinutes" | "activeMinutes",
+  ) => {
+    setSweepInput(kind);
+    if (kind === "requestedUnits") {
+      setSweepRangeMin(String(Math.max(0, requestedUnits - 10)));
+      setSweepRangeMax(String(Math.min(SWEEP_UNITS_MAX, requestedUnits + 10)));
+      return;
+    }
+    const found = [...(left?.nodes ?? []), ...nodes].find((node) =>
+      kind === "availableMinutes"
+        ? node.data.family === "constraint" && poolNodeId(node) === namedPool
+        : node.data.family === "process" && node.id === namedProcess,
+    );
+    const seconds =
+      kind === "availableMinutes"
+        ? found?.data.availableSeconds
+        : found?.data.activeSeconds;
+    const minutes =
+      typeof seconds === "number" && Number.isFinite(seconds) ? seconds / 60 : kind === "availableMinutes" ? 60 : 10;
+    setSweepRangeMin(String(Math.max(0, Math.floor(minutes) - 10)));
+    setSweepRangeMax(String(Math.floor(minutes) + 10));
+  };
+
+  const sweepResult: SweepResult | null =
+    sweepState.result ?? sweepState.confirmed?.result ?? null;
+  const sweepRequest = sweepState.result
+    ? sweepState.request
+    : (sweepState.confirmed?.request ?? null);
+  const sweepCurrent =
+    sweepState.status === "confirmed" &&
+    sweepState.digest === sweepDigest &&
+    sweepState.result !== null;
+  const sweepDemandUnit =
+    [...(left?.nodes ?? []), ...nodes].find((node) => node.data.family === "demand")?.data
+      .unitLabel ?? "order";
+  const sweepUnitLabel =
+    sweepRequest?.sweep.kind === "requestedUnits"
+      ? pluralUnit(sweepDemandUnit)
+      : "minutes";
+  const sweepPoolLabel =
+    sweepPoolOptions.find((option) => option.id === sweepRequest?.poolId)?.label ??
+    (sweepRequest?.poolId || "reviewer");
+  const sweepSentence =
+    sweepRequest?.metric === "minutes" && sweepResult
+      ? minutesAtSameCompletionsSentence(sweepResult, sweepPoolLabel, sweepUnitLabel)
+      : null;
+  const sweepStatusText =
+    sweepState.status === "running"
+      ? "running…"
+      : sweepState.status === "confirmed"
+        ? `confirmed at revision ${sweepState.revision ?? "unknown"}`
+        : sweepState.status === "stale"
+          ? "stale: the graph changed while it ran"
+          : sweepState.status === "cancelled"
+            ? "cancelled"
+            : sweepState.status === "error"
+              ? `failed: ${sweepState.error ?? "unknown error"}`
+              : "no sweep has run";
+  const sweepRangeMaxBound =
+    sweepInput === "requestedUnits" ? SWEEP_UNITS_MAX : SWEEP_MINUTES_MAX;
+  const routedSentence =
+    routedRun?.comparison
+      ? routedMinutesAtSameCompletionsSentence(
+          routedRun.comparison.sweep.map((row) => ({
+            exceptions: row.exceptions,
+            releasedMinutes: row.released_minutes,
+          })),
+          routedRun.comparison.pool,
+        )
+      : null;
 
   /**
    * A published comparison is frozen: both revisions, the metric, the engine
@@ -498,7 +733,12 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                 id="freeze-comparison"
                 type="button"
                 className="button button--quiet"
-                disabled={freezing || rev === undefined}
+                disabled={freezing || rev === undefined || (!routedMode && !sweepCurrent)}
+                title={
+                  !routedMode && !sweepCurrent
+                    ? "Freeze waits until a sweep confirms against the graph on screen."
+                    : undefined
+                }
                 onClick={() => void freeze()}
               >
                 Freeze this comparison
@@ -712,72 +952,226 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
               )}
             </section>
 
-            {sweep && (
-                <section id="sweep-block" aria-label="Sensitivity sweep">
-                  <h3>Where the decision changes</h3>
-                  <p className="small" id="sweep-summary" role="status" aria-live="polite">
-                    {sweepSummary(sweep)}
-                  </p>
-                  <p className="small muted" id="sweep-coverage">
-                    {sweepCoverageLine(sweep)}
-                  </p>
-                  {sweep.jumps.length > 0 && (
-                    <p className="small muted" id="sweep-jumps">
-                      Steps:{" "}
-                      {sweep.jumps
-                        .slice(0, 4)
-                        .map(
-                          (jump) =>
-                            `${jump.side} jumps at ${jump.value} (${jump.fromExact ?? jump.from} to ${jump.toExact ?? jump.to})`,
+            {!routedMode && left && (
+              <section id="sweep-block" aria-label="Sensitivity sweep">
+                <h3>Where the decision changes</h3>
+                <div className="sweep-picker">
+                  <label className="mini-field" htmlFor="sweep-input">
+                    <span>Input</span>
+                    <select
+                      id="sweep-input"
+                      value={sweepInput}
+                      onChange={(event) =>
+                        chooseSweepInput(
+                          event.target.value as
+                            | "requestedUnits"
+                            | "availableMinutes"
+                            | "activeMinutes",
                         )
-                        .join("; ")}
-                    </p>
-                  )}
-                  {sweep.limits.length > 0 && (
-                    <ul className="small muted" id="sweep-limits" aria-label="Sweep limits">
-                      {sweep.limits.map((limit) => (
-                        <li key={limit}>{limit}</li>
-                      ))}
-                    </ul>
-                  )}
-                  <table className="compare-table" id="sweep-table">
-                    <thead>
-                      <tr>
-                        <th scope="col">Requested units</th>
-                        <th scope="col">{left.name}</th>
-                        <th scope="col">{current.name}</th>
-                        <th scope="col">Prefers</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {sweep.points
-                        .filter(
-                          (point, index, all) =>
-                            index === 0 ||
-                            index === all.length - 1 ||
-                            point.preference !== all[index - 1].preference,
-                        )
-                        .map((point) => (
-                          <tr key={point.value} data-at={point.value}>
-                            <th scope="row">{point.value}</th>
-                            <td>{point.leftExact ?? point.left ?? "unknown"}</td>
-                            <td>{point.rightExact ?? point.right ?? "unknown"}</td>
-                            <td>
-                              {point.preference === "equal"
-                                ? "tie"
-                                : point.preference === "unknown"
-                                  ? "unknown"
-                                  : point.preference === "ineligible"
-                                    ? "not comparable"
-                                    : point.preference === "left"
-                                      ? left.name
-                                      : current.name}
-                            </td>
-                          </tr>
+                      }
+                    >
+                      <option value="requestedUnits">Requested volume</option>
+                      <option value="availableMinutes">Pool available minutes</option>
+                      <option value="activeMinutes">Process active minutes</option>
+                    </select>
+                  </label>
+                  <label className="mini-field">
+                    <span>Branch scope</span>
+                    <select
+                      aria-label="Branch scope"
+                      value={sweepScope}
+                      onChange={(event) => setSweepScope(event.target.value as SweepScope)}
+                    >
+                      <option value="both">Both branches</option>
+                      <option value="right">{current.name} only</option>
+                      <option value="left">{left.name} only</option>
+                    </select>
+                  </label>
+                  <label className="mini-field" htmlFor="sweep-objective">
+                    <span>Objective</span>
+                    <select
+                      id="sweep-objective"
+                      value={sweepObjective}
+                      onChange={(event) => setSweepObjective(event.target.value as SweepMetric)}
+                    >
+                      <option value="served">Served units</option>
+                      <option value="contribution">Contribution</option>
+                      <option value="minutes">Reviewer minutes</option>
+                    </select>
+                  </label>
+                  {(sweepInput === "availableMinutes" || sweepObjective === "minutes") && (
+                    <label className="mini-field" htmlFor="sweep-pool">
+                      <span>Named pool</span>
+                      <select
+                        id="sweep-pool"
+                        value={namedPool}
+                        onChange={(event) => setSweepPool(event.target.value)}
+                      >
+                        {sweepPoolOptions.map((option) => (
+                          <option key={option.id} value={option.id}>
+                            {option.label} ({option.id})
+                          </option>
                         ))}
-                    </tbody>
-                  </table>
-                </section>
+                      </select>
+                    </label>
+                  )}
+                  {sweepInput === "activeMinutes" && (
+                    <label className="mini-field">
+                      <span>Process card</span>
+                      <select
+                        aria-label="Process card"
+                        value={namedProcess}
+                        onChange={(event) => setSweepProcess(event.target.value)}
+                      >
+                        {sweepProcessOptions.map((option) => (
+                          <option key={option.id} value={option.id}>
+                            {option.label}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  <label className="mini-field" htmlFor="sweep-range-min">
+                    <span>From</span>
+                    <input
+                      id="sweep-range-min"
+                      type="number"
+                      min={0}
+                      max={sweepRangeMaxBound}
+                      step={1}
+                      value={sweepRangeMin}
+                      onChange={(event) => setSweepRangeMin(event.target.value)}
+                    />
+                  </label>
+                  <label className="mini-field" htmlFor="sweep-range-max">
+                    <span>To</span>
+                    <input
+                      id="sweep-range-max"
+                      type="number"
+                      min={0}
+                      max={sweepRangeMaxBound}
+                      step={1}
+                      value={sweepRangeMax}
+                      onChange={(event) => setSweepRangeMax(event.target.value)}
+                    />
+                  </label>
+                  <button
+                    id="sweep-run"
+                    type="button"
+                    className="button button--quiet small"
+                    onClick={runSweep}
+                  >
+                    Run sweep
+                  </button>
+                  <button
+                    id="sweep-cancel"
+                    type="button"
+                    className="quiet small"
+                    disabled={sweepState.status === "idle"}
+                    onClick={cancelSweep}
+                  >
+                    Cancel sweep
+                  </button>
+                </div>
+                <p className="small muted" data-held-constant={current.cohort ?? "unnamed"}>
+                  Held constant: {current.cohort ?? "unnamed cohort"} ·{" "}
+                  {current.unitOfWork ?? "unnamed unit of work"} · {current.currency}.
+                  {left && (left.cohort ?? "") !== (current.cohort ?? "")
+                    ? " The two branches name different cohorts, so their points are not comparable."
+                    : ""}
+                </p>
+                <p
+                  className="small muted"
+                  id="sweep-generation"
+                  data-status={sweepState.status}
+                  data-generation={sweepState.generation}
+                  role="status"
+                  aria-live="polite"
+                >
+                  Generation {sweepState.generation} · {sweepStatusText}.
+                  {sweepState.confirmed && sweepState.status !== "confirmed"
+                    ? ` Last confirmed generation ${sweepState.confirmed.generation} at revision ${sweepState.confirmed.revision ?? "unknown"}.`
+                    : ""}
+                </p>
+                <p className="small" id="sweep-summary" role="status" aria-live="polite">
+                  {sweepResult
+                    ? sweepSummary(sweepResult)
+                    : sweepState.status === "running"
+                      ? `Sweeping generation ${sweepState.generation}…`
+                      : "No confirmed sweep yet."}
+                </p>
+                <p className="small muted" id="sweep-coverage">
+                  {sweepResult
+                    ? sweepCoverageLine(sweepResult)
+                    : "No coverage interval has confirmed yet."}
+                </p>
+                {sweepSentence && (
+                  <p className="small" data-sentence="minutes-at-same-completions">
+                    {sweepSentence}
+                  </p>
+                )}
+                {sweepResult && sweepResult.jumps.length > 0 && (
+                  <p className="small muted" id="sweep-jumps">
+                    Steps:{" "}
+                    {sweepResult.jumps
+                      .slice(0, 4)
+                      .map(
+                        (jump) =>
+                          `${jump.side} jumps at ${jump.value} (${jump.fromExact ?? jump.from} to ${jump.toExact ?? jump.to})`,
+                      )
+                      .join("; ")}
+                  </p>
+                )}
+                {sweepResult && sweepResult.limits.length > 0 && (
+                  <ul className="small muted" id="sweep-limits" aria-label="Sweep limits">
+                    {sweepResult.limits.map((limit) => (
+                      <li key={limit}>{limit}</li>
+                    ))}
+                  </ul>
+                )}
+                <table className="compare-table" id="sweep-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">{sweepResult?.unit ?? "Value"}</th>
+                      <th scope="col">{left.name}</th>
+                      <th scope="col">{current.name}</th>
+                      <th scope="col">Prefers</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(sweepResult?.points ?? [])
+                      .filter(
+                        (point, index, all) =>
+                          index === 0 ||
+                          index === all.length - 1 ||
+                          point.preference !== all[index - 1].preference,
+                      )
+                      .map((point) => (
+                        <tr key={point.value} data-at={point.value}>
+                          <th scope="row">{point.value}</th>
+                          <td>{point.leftExact ?? point.left ?? "unknown"}</td>
+                          <td>{point.rightExact ?? point.right ?? "unknown"}</td>
+                          <td>
+                            {point.preference === "equal"
+                              ? "tie"
+                              : point.preference === "unknown"
+                                ? "unknown"
+                                : point.preference === "ineligible"
+                                  ? "not comparable"
+                                  : point.preference === "left"
+                                    ? left.name
+                                    : current.name}
+                          </td>
+                        </tr>
+                      ))}
+                  </tbody>
+                </table>
+                <p className="hint">
+                  Freeze waits for a confirmed result on the current graph. The frozen run
+                  records the canonical volume sweep the local replay verifies, not this
+                  exploratory range.
+                </p>
+              </section>
             )}
 
             {routedMode ? (
@@ -799,6 +1193,51 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                   >
                     {routedRun.comparison.pinned_note}
                   </p>
+                )}
+                {routedRun?.comparison && (
+                  <section id="sweep-block" aria-label="Routed sensitivity sweep">
+                    <h3>Where the decision changes</h3>
+                    <p className="small" id="sweep-summary" role="status" aria-live="polite">
+                      {routedRun.comparison.reversal}
+                    </p>
+                    {routedSentence && (
+                      <p className="small" data-sentence="minutes-at-same-completions">
+                        {routedSentence}
+                      </p>
+                    )}
+                    <p className="small muted" id="sweep-coverage">
+                      Routed sweep tested exception counts {routedRun.comparison.coverage.from}–
+                      {routedRun.comparison.coverage.to};{" "}
+                      {routedRun.comparison.coverage.omitted} other exception count(s) omitted.
+                    </p>
+                    <table className="compare-table" id="sweep-table">
+                      <thead>
+                        <tr>
+                          <th scope="col">Exceptions</th>
+                          <th scope="col">{routedRun.comparison.pool} minutes, old</th>
+                          <th scope="col">{routedRun.comparison.pool} minutes, routed</th>
+                          <th scope="col">Verdict</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {routedRun.comparison.sweep
+                          .filter(
+                            (row, index, all) =>
+                              index === 0 ||
+                              index === all.length - 1 ||
+                              row.verdict !== all[index - 1].verdict,
+                          )
+                          .map((row) => (
+                            <tr key={row.exceptions} data-at={row.exceptions}>
+                              <th scope="row">{row.exceptions}</th>
+                              <td>{routedRun.comparison?.old_minutes ?? "unknown"}</td>
+                              <td>{(row.new_seconds / 60).toFixed(1).replace(/\.0$/, "")}</td>
+                              <td>{row.verdict}</td>
+                            </tr>
+                          ))}
+                      </tbody>
+                    </table>
+                  </section>
                 )}
               </>
             ) : (

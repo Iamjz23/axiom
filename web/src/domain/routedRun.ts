@@ -97,6 +97,8 @@ export type RoutedRunOutput = {
       verdict: string;
       new_completed: number;
       new_seconds: number;
+      /** Old minus routed minutes, only at the same completions. */
+      released_minutes: number | null;
     }>;
   } | null;
 };
@@ -475,6 +477,7 @@ export function evaluateRoutedRun(input: {
             verdict: row.verdict,
             new_completed: row.newCompleted,
             new_seconds: row.newSeconds,
+            released_minutes: row.releasedMinutes,
           })),
         }
       : null,

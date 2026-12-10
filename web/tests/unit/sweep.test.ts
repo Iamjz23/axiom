@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { sideOf } from "../../src/domain/compare";
+import { compareEligibility, sideOf } from "../../src/domain/compare";
 import {
   comparisonSweep,
   crossingsIn,
+  minutesAtSameCompletionsSentence,
   sweepCoverage,
   sweepCoverageLine,
   sweepOf,
   sweepRecord,
   sweepSummary,
+  type Preference,
   type SweepResult,
 } from "../../src/domain/sweep";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
@@ -613,5 +615,299 @@ describe("the one comparison sweep and its coverage line", () => {
     expect(sweepCoverage(result).omitted).toBe(5);
     expect(sweepCoverageLine(result)).toContain("5 requested value(s) omitted");
     expect(sweepRecord(result)).toMatchObject({ omitted: 5, from: 9985, to: 10000, requestedTo: 10005 });
+  });
+});
+
+/**
+ * The exhaustive-oracle differential (D-33): enumerate every value on a small
+ * range independently of the sweep, read each side with `sideOf`, derive the
+ * preference from exact BigInt amounts, and check that the sweep's points,
+ * preferences and crossings equal that enumeration. This is not a restatement of
+ * the implementation: the oracle never calls `sweepOf` or `crossingsIn`.
+ */
+function oraclePreference(
+  left: { name: string; nodes: BoardNode[]; edges: typeof seedEdges; requestedUnits: number },
+  right: { name: string; nodes: BoardNode[]; edges: typeof seedEdges; requestedUnits: number },
+  value: number,
+): Preference {
+  const at = sideOf({ ...left, requestedUnits: value });
+  const other = sideOf({ ...right, requestedUnits: value });
+  const eligibility = compareEligibility(at, other);
+  if (!eligibility.comparable) return "ineligible";
+  if (at.contributionCents === null || other.contributionCents === null) return "unknown";
+  const a = BigInt(at.contributionCents);
+  const b = BigInt(other.contributionCents);
+  if (a === b) return "equal";
+  return a > b ? "left" : "right";
+}
+
+function oracleCrossings(preferences: Preference[]): number[] {
+  const crossings: number[] = [];
+  let last: Preference | null = null;
+  preferences.forEach((preference, index) => {
+    if (preference !== "left" && preference !== "right") return;
+    if (last !== null && preference !== last) crossings.push(index);
+    last = preference;
+  });
+  return crossings;
+}
+
+describe("the exhaustive oracle differential on a small range", () => {
+  // A real crossing: the candidate has a lower unit cost but a fixed weekly
+  // charge, so the baseline wins at low volume and the candidate at high volume.
+  function crossover() {
+    const right = seedNodes.map((node) =>
+      node.id === "print"
+        ? { ...node, data: { ...node.data, activeSeconds: 360 } }
+        : node.id === "score"
+          ? { ...node, data: { ...node.data, fixedWeeklyCents: 10_000 } }
+          : node,
+    ) as BoardNode[];
+    return {
+      left: { name: "Baseline", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 },
+      right: { name: "Cheaper at volume", nodes: right, edges: seedEdges, requestedUnits: 6 },
+    };
+  }
+
+  it("matches a full independent enumeration of points, preferences and crossings", () => {
+    const left = { name: "Baseline", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 };
+    const right = { name: "Cheaper at volume", nodes: crossover().right.nodes, edges: seedEdges, requestedUnits: 6 };
+    const from = 0;
+    const to = 40;
+    const result = sweepOf({ left, right, sweep: { kind: "requestedUnits" }, from, to, metric: "contribution" });
+
+    const values = Array.from({ length: to - from + 1 }, (_, index) => from + index);
+    expect(result.points.map((point) => point.value)).toEqual(values);
+    const expected = values.map((value) => oraclePreference(left, right, value));
+    expect(result.points.map((point) => point.preference)).toEqual(expected);
+    // The oracle's crossings are the values where the last decided preference
+    // changed; they must be the sweep's crossings, not a re-derived subset.
+    const expectedCrossings = oracleCrossings(expected).map((index) => values[index]);
+    expect(result.crossings).toEqual(expectedCrossings);
+    expect(result.crossings.length).toBeGreaterThan(0);
+    // Every ranking input is the exact decimal string the engine wrote.
+    for (const point of result.points) {
+      const at = sideOf({ ...left, requestedUnits: point.value });
+      expect(point.leftExact).toBe(at.contributionCents);
+      expect(typeof point.leftExact).toBe("string");
+    }
+  });
+
+  it("reports a tie span as ties and no crossing", () => {
+    const side = { name: "Case", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 };
+    const result = sweepOf({
+      left: side,
+      right: { ...side, name: "Copy" },
+      sweep: { kind: "requestedUnits" },
+      from: 3,
+      to: 7,
+      metric: "served",
+    });
+    expect(result.points.map((point) => point.preference)).toEqual(Array(5).fill("equal"));
+    expect(result.crossings).toEqual([]);
+    expect(result.usable).toBe(5);
+    expect(result.unknown).toBe(0);
+    expect(sweepSummary(result)).toBe("The two sides tie at every comparable value between 3 and 7.");
+  });
+
+  it("does not turn a gap of unknowns into a crossing of its own", () => {
+    const points = [
+      { value: 1, left: 10, right: 8, preference: "left" as const, reason: null },
+      { value: 2, left: null, right: 8, preference: "unknown" as const, reason: "served is unknown on Baseline" },
+      { value: 3, left: null, right: 8, preference: "unknown" as const, reason: "served is unknown on Baseline" },
+      { value: 4, left: 8, right: 10, preference: "right" as const, reason: null },
+    ];
+    // The unknown values are not crossings; the crossing is the first decided
+    // value after the gap, and it stays bracketed by the values around it.
+    expect(crossingsIn(points)).toEqual([4]);
+    const result = {
+      input: { kind: "requestedUnits" as const },
+      from: 1,
+      to: 4,
+      requestedFrom: 1,
+      requestedTo: 4,
+      unit: "requested units",
+      points: points.map((point) => ({ ...point, leftExact: null, rightExact: null })),
+      crossings: [4],
+      jumps: [],
+      usable: 2,
+      unknown: 2,
+      ineligible: 0,
+      limits: [],
+    } satisfies SweepResult;
+    expect(sweepSummary(result)).toContain("between 1 and 4");
+    expect(sweepSummary(result)).toContain("values 2–3 are unknown");
+  });
+
+  it("clips a range to the model's domain and states the omitted values", () => {
+    const side = { name: "Case", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 };
+    const result = sweepOf({
+      left: side,
+      right: side,
+      sweep: { kind: "requestedUnits" },
+      from: 9990,
+      to: 10020,
+      metric: "served",
+    });
+    expect(result.from).toBe(9990);
+    expect(result.to).toBe(10_000);
+    expect(result.points.map((point) => point.value)).toEqual(
+      Array.from({ length: 11 }, (_, index) => 9990 + index),
+    );
+    expect(sweepCoverage(result)).toEqual({ tested: 11, requested: 31, omitted: 20 });
+    expect(sweepCoverageLine(result)).toContain("20 requested value(s) omitted");
+    expect(result.limits.join(" ")).toContain("stops at 10000");
+  });
+
+  it("normalises reverse bounds but keeps the requested interval", () => {
+    const side = { name: "Case", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 };
+    const result = sweepOf({
+      left: side,
+      right: { ...side, name: "Copy" },
+      sweep: { kind: "requestedUnits" },
+      from: 12,
+      to: 4,
+      metric: "served",
+    });
+    expect(result.points.map((point) => point.value)).toEqual([4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect([result.requestedFrom, result.requestedTo]).toEqual([12, 4]);
+    expect(sweepCoverage(result)).toEqual({ tested: 9, requested: 9, omitted: 0 });
+  });
+
+  it("sweeps zero as one tested value", () => {
+    const side = { name: "Case", nodes: seedNodes, edges: seedEdges, requestedUnits: 0 };
+    const result = sweepOf({
+      left: side,
+      right: { ...side, name: "Copy" },
+      sweep: { kind: "requestedUnits" },
+      from: 0,
+      to: 0,
+      metric: "served",
+    });
+    expect(result.points).toHaveLength(1);
+    expect(result.points[0].value).toBe(0);
+    expect(result.from).toBe(0);
+    expect(result.to).toBe(0);
+    expect(sweepCoverage(result)).toEqual({ tested: 1, requested: 1, omitted: 0 });
+  });
+
+  it("keeps exact decimal strings and exact ranking above 2^53 over a multi-point range", () => {
+    const priced = (fixedWeeklyCents: number) =>
+      seedNodes.map((node) =>
+        node.id === "demand"
+          ? { ...node, data: { ...node.data, unitPriceCents: 9_000_000_000_000_000 } }
+          : node.id === "score"
+            ? { ...node, data: { ...node.data, fixedWeeklyCents } }
+            : node,
+      ) as BoardNode[];
+    const left = { name: "Cheaper", nodes: priced(0), edges: seedEdges, requestedUnits: 3 };
+    const right = { name: "One cent dearer", nodes: priced(1), edges: seedEdges, requestedUnits: 3 };
+    const result = sweepOf({
+      left,
+      right,
+      sweep: { kind: "requestedUnits" },
+      from: 3,
+      to: 6,
+      metric: "contribution",
+    });
+    expect(result.points).toHaveLength(4);
+    for (const point of result.points) {
+      expect(point.leftExact).not.toBeNull();
+      expect(point.rightExact).not.toBeNull();
+      expect(Number(point.leftExact)).toBe(Number(point.rightExact));
+      expect(BigInt(point.leftExact as string) - BigInt(point.rightExact as string)).toBe(1n);
+      expect(point.preference).toBe("left");
+    }
+    expect(new Set(result.points.map((point) => point.leftExact)).size).toBe(4);
+  });
+
+  it("applies a scoped sweep to the named branch only", () => {
+    const left = { name: "Baseline", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 };
+    const right = { name: "Candidate", nodes: seedNodes, edges: seedEdges, requestedUnits: 6 };
+    const result = sweepOf({
+      left,
+      right,
+      sweep: { kind: "requestedUnits" },
+      from: 4,
+      to: 5,
+      metric: "served",
+      scope: "right",
+    });
+    const unchangedLeft = sideOf(left);
+    for (const point of result.points) {
+      // The baseline's own request stays at six; only the candidate moves.
+      expect(point.leftExact).toBe(String(unchangedLeft.served));
+      expect(point.rightExact).toBe(String(point.value));
+      expect(point.value).toBeGreaterThanOrEqual(4);
+    }
+    // A scope naming a branch without the input is refused, not silently moved.
+    const missing = sweepOf({
+      left,
+      right: {
+        name: "No pool",
+        nodes: seedNodes.filter((node) => node.id !== "operator-pool") as BoardNode[],
+        edges: seedEdges,
+        requestedUnits: 6,
+      },
+      sweep: { kind: "availableMinutes", poolId: "operator" },
+      from: 60,
+      to: 62,
+      metric: "served",
+      scope: "right",
+    });
+    expect(missing.points).toEqual([]);
+    expect(missing.limits.join(" ")).toContain("scoped to No pool");
+  });
+
+  it("compares reviewer minutes only at the same completions", () => {
+    const faster = seedNodes.map((node) =>
+      node.id === "print" ? { ...node, data: { ...node.data, activeSeconds: 360 } } : node,
+    ) as BoardNode[];
+    const left = { name: "Baseline", nodes: seedNodes, edges: seedEdges, requestedUnits: 8 };
+    const right = { name: "Faster", nodes: faster, edges: seedEdges, requestedUnits: 8 };
+    const result = sweepOf({
+      left,
+      right,
+      sweep: { kind: "requestedUnits" },
+      from: 8,
+      to: 10,
+      metric: "minutes",
+      poolId: "operator",
+    });
+    // At 8 both complete 8 and the candidate uses half the minutes.
+    expect(result.points[0].leftServed).toBe(8);
+    expect(result.points[0].rightServed).toBe(8);
+    expect(result.points[0].preference).toBe("right");
+    // At 9 and 10 the baseline is capped at 8 while the candidate completes
+    // more; occupied minutes are then not the same measure.
+    expect(result.points[1].preference).toBe("unknown");
+    expect(result.points[1].reason).toContain("completions differ");
+    expect(result.points[2].preference).toBe("unknown");
+    expect(result.limits.join(" ")).toContain("same completions");
+  });
+
+  it("states a minutes sentence for same-completion points", () => {
+    const result: SweepResult = {
+      input: { kind: "requestedUnits" },
+      from: 3,
+      to: 5,
+      requestedFrom: 3,
+      requestedTo: 5,
+      unit: "requested units",
+      points: [
+        { value: 3, left: 3600000, right: 600000, leftExact: "3600000", rightExact: "600000", leftServed: 3, rightServed: 3, preference: "right", reason: null },
+        { value: 4, left: 2400000, right: 2400000, leftExact: "2400000", rightExact: "2400000", leftServed: 4, rightServed: 4, preference: "equal", reason: null },
+        { value: 5, left: 600000, right: 3600000, leftExact: "600000", rightExact: "3600000", leftServed: 5, rightServed: 5, preference: "left", reason: null },
+      ],
+      crossings: [5],
+      jumps: [],
+      usable: 3,
+      unknown: 0,
+      ineligible: 0,
+      limits: [],
+    };
+    expect(minutesAtSameCompletionsSentence(result, "reviewer", "exceptions")).toBe(
+      "This redesign saves five reviewer minutes at three exceptions, ties at four, and costs five at five.",
+    );
   });
 });

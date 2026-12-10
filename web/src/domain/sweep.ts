@@ -22,6 +22,17 @@ export type SweepInput =
   | { kind: "requestedUnits" };
 
 /**
+ * Which branch (or branches) the swept value moves. A sensitivity question is
+ * only meaningful when it says whose input changed: the candidate's own step,
+ * the baseline's, or the same input on both. The default keeps the original
+ * behaviour (both), so the frozen comparison sweep and the replay agree.
+ */
+export type SweepScope = "both" | "left" | "right";
+
+/** The three objectives the sensitivity picker offers. */
+export type SweepMetric = "served" | "contribution" | "minutes";
+
+/**
  * Named preference states. `equal` is a tie with both numbers present;
  * `unknown` means one side has no number; `ineligible` means a side has no
  * computed result at all (a broken or incomplete route).
@@ -40,6 +51,12 @@ export type SweepPoint = {
   /** The exact integer, as a decimal string (cents, ticks or a count). */
   leftExact?: string | null;
   rightExact?: string | null;
+  /**
+   * The completions each side reported. Present on a minutes sweep, where
+   * occupied time is only comparable at the same number of completions.
+   */
+  leftServed?: number | null;
+  rightServed?: number | null;
   preference: Preference;
   /** Why this point is not `left`/`right`, when it is not. */
   reason: string | null;
@@ -114,10 +131,12 @@ function applyValue(
   input: SweepInput,
   value: number,
   requestedUnits: number,
+  apply: boolean,
 ): { nodes: BoardNode[]; requestedUnits: number } {
   if (input.kind === "requestedUnits") {
-    return { nodes, requestedUnits: value };
+    return { nodes, requestedUnits: apply ? value : requestedUnits };
   }
+  if (!apply) return { nodes, requestedUnits };
   const next = nodes.map((node) => {
     if (!targets(input, node)) return node;
     if (input.kind === "availableMinutes") {
@@ -135,7 +154,11 @@ function applyValue(
  * are compared as BigInt: `Number()` on a string above 2^53 rounds, so two
  * amounts one cent apart could read as a tie (or as the wrong winner).
  */
-function exactOf(side: CompareSide, metric: "served" | "contribution" | "minutes"): bigint | null {
+function exactOf(
+  side: CompareSide,
+  metric: "served" | "contribution" | "minutes",
+  poolId?: string,
+): bigint | null {
   const asBig = (value: string | number | null | undefined): bigint | null => {
     if (value === null || value === undefined) return null;
     try {
@@ -153,7 +176,10 @@ function exactOf(side: CompareSide, metric: "served" | "contribution" | "minutes
     id: string;
     usedTicks?: string | null;
   }>;
-  const binding = pools.find((pool) => pool.id === side.bindingPool);
+  // The picker may name the pool whose minutes it means. Without a name, the
+  // binding pool is used; a named pool that a side does not have is unknown,
+  // never silently replaced by a different pool.
+  const binding = pools.find((pool) => pool.id === (poolId ?? side.bindingPool));
   return asBig(binding?.usedTicks ?? null);
 }
 
@@ -166,10 +192,15 @@ export function sweepOf(input: {
   sweep: SweepInput;
   from: number;
   to: number;
-  metric?: "served" | "contribution" | "minutes";
+  metric?: SweepMetric;
+  /** Which branch moves; default both, which is what the frozen sweep uses. */
+  scope?: SweepScope;
+  /** The pool whose exact occupied minutes the minutes objective means. */
+  poolId?: string;
 }): SweepResult {
   const metric = input.metric ?? "served";
   const higherIsBetter = metric !== "minutes";
+  const scope = input.scope ?? "both";
   const limits: string[] = [];
   const empty = (reason: string, bounds?: { from: number; to: number }): SweepResult => ({
     input: input.sweep,
@@ -207,6 +238,19 @@ export function sweepOf(input: {
     if (!onLeft && !onRight) {
       const what = input.sweep.kind === "availableMinutes" ? "pool" : "process card";
       return empty(`No ${what} on either side answers to “${named}”, so there was nothing to sweep.`);
+    }
+    // Scope is part of the question: naming the baseline and then moving only the
+    // candidate would answer a different one. Refuse by name rather than sweep a
+    // side that does not hold the input.
+    if (scope === "right" && !onRight) {
+      return empty(
+        `The sweep is scoped to ${input.right.name}, which has no ${input.sweep.kind === "availableMinutes" ? "pool" : "process card"} “${named}”.`,
+      );
+    }
+    if (scope === "left" && !onLeft) {
+      return empty(
+        `The sweep is scoped to ${input.left.name}, which has no ${input.sweep.kind === "availableMinutes" ? "pool" : "process card"} “${named}”.`,
+      );
     }
     const only = onLeft && !onRight ? input.left.name : onRight && !onLeft ? input.right.name : null;
     if (only) {
@@ -248,8 +292,20 @@ export function sweepOf(input: {
   let previousStep: { left: bigint | null; right: bigint | null } | null = null;
 
   for (let value = lowest; value <= stop; value += 1) {
-    const leftApplied = applyValue(input.left.nodes, input.sweep, value, input.left.requestedUnits);
-    const rightApplied = applyValue(input.right.nodes, input.sweep, value, input.right.requestedUnits);
+    const leftApplied = applyValue(
+      input.left.nodes,
+      input.sweep,
+      value,
+      input.left.requestedUnits,
+      scope !== "right",
+    );
+    const rightApplied = applyValue(
+      input.right.nodes,
+      input.sweep,
+      value,
+      input.right.requestedUnits,
+      scope !== "left",
+    );
     const leftSide = sideOf({
       name: input.left.name,
       nodes: leftApplied.nodes,
@@ -262,8 +318,14 @@ export function sweepOf(input: {
       edges: input.right.edges,
       requestedUnits: rightApplied.requestedUnits,
     });
-    const left = exactOf(leftSide, metric);
-    const right = exactOf(rightSide, metric);
+    const left = exactOf(leftSide, metric, input.poolId);
+    const right = exactOf(rightSide, metric, input.poolId);
+    // Minutes are only a measure of the same thing when both sides complete the
+    // same number of cases (D-29). At different completions the point is
+    // unknown, not "the redesign costs twelve minutes" against a side that
+    // served two more orders.
+    const leftServed = metric === "minutes" ? leftSide.served : null;
+    const rightServed = metric === "minutes" ? rightSide.served : null;
     let preference: Preference;
     let reason: string | null = null;
     // The same eligibility test the comparison itself uses (handbook 6.5): an
@@ -278,6 +340,14 @@ export function sweepOf(input: {
         left === null && right === null
           ? `${metric} is unknown on both sides`
           : `${metric} is unknown on ${left === null ? input.left.name : input.right.name}`;
+    } else if (
+      metric === "minutes" &&
+      leftServed !== null &&
+      rightServed !== null &&
+      leftServed !== rightServed
+    ) {
+      preference = "unknown";
+      reason = `the completions differ (${leftServed} vs ${rightServed}), so minutes are not compared`;
     } else if (left === right) {
       preference = "equal";
     } else {
@@ -316,6 +386,7 @@ export function sweepOf(input: {
       right: right === null ? null : Number(right),
       leftExact: left === null ? null : left.toString(),
       rightExact: right === null ? null : right.toString(),
+      ...(metric === "minutes" ? { leftServed, rightServed } : {}),
       preference,
       reason,
     });
@@ -327,6 +398,17 @@ export function sweepOf(input: {
   if (unknown > 0) {
     limits.push(
       `${unknown} of ${points.length} tested values are unknown on at least one side; only comparable values support the summary.`,
+    );
+  }
+  const completionMismatch = points.filter(
+    (point) =>
+      point.preference === "unknown" &&
+      point.reason !== null &&
+      point.reason.startsWith("the completions differ"),
+  ).length;
+  if (completionMismatch > 0) {
+    limits.push(
+      `${completionMismatch} tested value(s) complete a different number of cases on each side; occupied minutes are compared only at the same completions.`,
     );
   }
   if (ineligible > 0) {
@@ -459,6 +541,165 @@ export function sweepSummary(result: SweepResult): string {
     return bracket + missing;
   });
   return `The preferred option changes ${parts.join("; ")}.`;
+}
+
+const WORDS_UNDER_TWENTY = [
+  "zero",
+  "one",
+  "two",
+  "three",
+  "four",
+  "five",
+  "six",
+  "seven",
+  "eight",
+  "nine",
+  "ten",
+  "eleven",
+  "twelve",
+  "thirteen",
+  "fourteen",
+  "fifteen",
+  "sixteen",
+  "seventeen",
+  "eighteen",
+  "nineteen",
+];
+const WORDS_TENS = [
+  "",
+  "",
+  "twenty",
+  "thirty",
+  "forty",
+  "fifty",
+  "sixty",
+  "seventy",
+  "eighty",
+  "ninety",
+];
+
+/** Small integers as words, so a sentence reads like the handbook's prose. */
+export function numberWord(value: number): string {
+  if (!Number.isInteger(value) || value < 0 || value > 99) return String(value);
+  if (value < 20) return WORDS_UNDER_TWENTY[value];
+  const tens = Math.floor(value / 10);
+  const ones = value % 10;
+  return ones === 0 ? WORDS_TENS[tens] : `${WORDS_TENS[tens]}-${WORDS_UNDER_TWENTY[ones]}`;
+}
+
+/** A minute amount as words when whole, as a decimal string otherwise. */
+export function amountWord(value: number): string {
+  const rounded = Math.round(value * 10) / 10;
+  return Number.isInteger(rounded) ? numberWord(rounded) : String(rounded);
+}
+
+export type MinuteDeltaPoint = { value: number; minutes: number };
+
+/**
+ * The sentence the sensitivity contract asks for (D-33): "This redesign saves
+ * five reviewer minutes at three exceptions, ties at four, and costs five at
+ * five." A positive delta is old minus new, so the redesign (the right side)
+ * uses fewer minutes. Only points where both sides complete the same number of
+ * cases reach this function; a minutes comparison at different completions is a
+ * different question, not a saving.
+ */
+export function sameCompletionMinutesSentence(
+  points: MinuteDeltaPoint[],
+  poolLabel: string,
+  unitLabel: string,
+): string | null {
+  const sorted = [...points]
+    .filter((point) => Number.isFinite(point.value) && Number.isFinite(point.minutes))
+    .sort((left, right) => left.value - right.value);
+  if (sorted.length === 0) return null;
+  const described = (amount: number, value: number, verb: string) =>
+    `${verb} ${amountWord(amount)} ${poolLabel} minutes at ${numberWord(value)} ${unitLabel}`;
+  // The canonical form is the three consecutive values around the tie: the last
+  // saving, the tie, and the first extra minute.
+  const triple = sorted.findIndex(
+    (point, index) =>
+      point.minutes === 0 &&
+      index > 0 &&
+      index < sorted.length - 1 &&
+      sorted[index - 1].minutes > 0 &&
+      sorted[index + 1].minutes < 0 &&
+      sorted[index - 1].value + 1 === point.value &&
+      point.value + 1 === sorted[index + 1].value,
+  );
+  if (triple > 0) {
+    const save = sorted[triple - 1];
+    const tie = sorted[triple];
+    const cost = sorted[triple + 1];
+    return (
+      `This redesign saves ${amountWord(save.minutes)} ${poolLabel} minutes at ${numberWord(save.value)} ${unitLabel}, ` +
+      `ties at ${numberWord(tie.value)}, and costs ${amountWord(-cost.minutes)} at ${numberWord(cost.value)}.`
+    );
+  }
+  const save = sorted.find((point) => point.minutes > 0) ?? null;
+  const tie =
+    sorted.find((point) => point.minutes === 0 && (!save || point.value > save.value)) ?? null;
+  const cost =
+    sorted.find(
+      (point) =>
+        point.minutes < 0 && (!save || point.value > save.value) && (!tie || point.value > tie.value),
+    ) ?? null;
+  if (save && tie && cost) {
+    return (
+      `This redesign saves ${amountWord(save.minutes)} ${poolLabel} minutes at ${numberWord(save.value)} ${unitLabel}, ` +
+      `ties at ${numberWord(tie.value)}, and costs ${amountWord(-cost.minutes)} at ${numberWord(cost.value)}.`
+    );
+  }
+  if (save && tie) {
+    return `This redesign ${described(save.minutes, save.value, "saves")}, and ties at ${numberWord(tie.value)}.`;
+  }
+  if (tie && cost) {
+    return `This redesign ties at ${numberWord(tie.value)}, and ${described(-cost.minutes, cost.value, "costs")}.`;
+  }
+  if (save && cost) {
+    return `This redesign ${described(save.minutes, save.value, "saves")}, and ${described(-cost.minutes, cost.value, "costs")}.`;
+  }
+  if (save) return `This redesign ${described(save.minutes, save.value, "saves")}.`;
+  if (cost) return `This redesign ${described(-cost.minutes, cost.value, "costs")}.`;
+  const first = sorted[0];
+  const last = sorted[sorted.length - 1];
+  return first.value === last.value
+    ? `This redesign ties at ${numberWord(first.value)} ${unitLabel}.`
+    : `This redesign ties at every compared ${unitLabel} (${first.value}–${last.value}).`;
+}
+
+/** The same sentence, read from a minutes sweep's same-completion points. */
+export function minutesAtSameCompletionsSentence(
+  result: SweepResult,
+  poolLabel: string,
+  unitLabel: string = result.unit,
+): string | null {
+  const points: MinuteDeltaPoint[] = [];
+  for (const point of result.points) {
+    if (point.leftServed === undefined || point.rightServed === undefined) continue;
+    if (
+      point.leftServed === null ||
+      point.rightServed === null ||
+      point.leftServed !== point.rightServed
+    ) {
+      continue;
+    }
+    if (
+      point.leftExact === null ||
+      point.leftExact === undefined ||
+      point.rightExact === null ||
+      point.rightExact === undefined
+    ) {
+      continue;
+    }
+    let ticks: bigint;
+    try {
+      ticks = BigInt(point.leftExact) - BigInt(point.rightExact);
+    } catch {
+      continue;
+    }
+    points.push({ value: point.value, minutes: Number(ticks) / 600_000 });
+  }
+  return sameCompletionMinutesSentence(points, poolLabel, unitLabel);
 }
 
 export type SweepSide = { name: string; nodes: BoardNode[]; edges: BoardEdge[]; requestedUnits: number };

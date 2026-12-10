@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { simulateRouted } from "../../src/engine/routed.mjs";
-import { compareRouted } from "../../src/domain/routedComparison";
+import { compareRouted, routedMinutesAtSameCompletionsSentence } from "../../src/domain/routedComparison";
 
 /** The handbook fixture: ten cases, 3 old minutes each, 1 standard / 6 exception. */
 function spec(overrides: Record<string, unknown> = {}) {
@@ -74,6 +74,16 @@ describe("the routed comparison", () => {
     expect(sweep.map((row) => row.verdict)).toEqual([
       "ahead", "ahead", "ahead", "ahead", "tie", "behind", "behind", "behind", "behind", "behind", "behind",
     ]);
+  });
+
+  it("states the handbook's minutes-at-same-completions sentence", () => {
+    const comparison = compare();
+    // The handbook sentence: five minutes saved at three exceptions, a tie at
+    // four, five minutes more at five. It is read from the enumerated rows, not
+    // from a closed-form threshold.
+    expect(routedMinutesAtSameCompletionsSentence(comparison.sweep, comparison.pool)).toBe(
+      "This redesign saves five reviewer minutes at three exceptions, ties at four, and costs five at five.",
+    );
   });
 
   it("runs the old route through the same solver: reviewer capacity 19 completes six in 18 minutes", () => {

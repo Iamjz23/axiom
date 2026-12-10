@@ -1,5 +1,6 @@
 import { MISSING_CLASSIFICATION, simulateRouted } from "../engine/routed.mjs";
 import type { RoutedResult, RoutedSpec } from "../engine/routed.mjs";
+import { sameCompletionMinutesSentence } from "./sweep";
 
 /**
  * Old route versus the routed week (handbook M3.4, sensitivity contract).
@@ -100,6 +101,27 @@ function verdictOf(
 
 function span(values: number[]): string {
   return values.length === 1 ? String(values[0]) : values[0] + "–" + values[values.length - 1];
+}
+
+/**
+ * The minutes-at-same-completions sentence (D-33): "This redesign saves five
+ * reviewer minutes at three exceptions, ties at four, and costs five at five."
+ * Rows without equal completions are omitted rather than turned into a saving.
+ */
+export function routedMinutesAtSameCompletionsSentence(
+  rows: Array<{ exceptions: number; releasedMinutes: number | null }>,
+  poolLabel: string,
+): string | null {
+  return sameCompletionMinutesSentence(
+    rows
+      .filter(
+        (row): row is { exceptions: number; releasedMinutes: number } =>
+          row.releasedMinutes !== null && Number.isFinite(row.releasedMinutes),
+      )
+      .map((row) => ({ value: row.exceptions, minutes: row.releasedMinutes })),
+    poolLabel,
+    "exceptions",
+  );
 }
 
 /** Consecutive exception counts with one verdict, as "ahead at 0–3, ties at 4, behind at 5–10". */
