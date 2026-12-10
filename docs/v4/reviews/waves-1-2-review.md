@@ -46,3 +46,19 @@ R1 fixes confirmed real: R1-1..4, R1-6, R1-9..12, R1-14..17. Gate after the veri
 | R2-9 | 🟢 | `deltaCents` via `Number` | FIX: BigInt |
 | R2-10 | 🟢 | print-release timer cleared before the body is read | FIX |
 | R2-11 | 🟢 | routed eligibility inputs weaker than serial (missing baseline demand; uncomputable baseline route) | FIX |
+
+## Round 3 (reviewed at 23e93cc; gate 124/124) — not clean
+
+Every round-2 fix confirmed real and complete; nothing re-opened.
+
+| id | sev | finding | decision |
+|---|---|---|---|
+| R3-1 | 🟡 | `RUNNER_VERSION` not bumped after the runner started emitting `sweep`; the artifact is never version-checked, so a stale `replay.mjs` records every /4 freeze as `mismatch` | FIX: `axiom-replay/2`, runner reports its version, 503 on a mismatched artifact |
+| R3-2 | 🟡 | Trial amendments: `amended_by` optional; authority and threshold fields amendable after data with no mark | FIX: require `amended_by`; amendments to approver/stopper/custodian/threshold/baseline/method after an observation or verdict are flagged "amended after data" everywhere they are shown (refuse threshold/method after a verdict) |
+| R3-3 | 🟢 | amendment order differs between consumers | FIX: `ORDER BY rowid` everywhere |
+| R3-4 | 🟢 | preview refreshes `updated_at` and revives a stale claim | FIX |
+| R3-5 | 🟢 | preview envelope refetches every second under clock skew | FIX: lifetime from `expires_at - issued_at`, backoff |
+| R3-6 | 🟢 | `fetchOutwardEnvelope` has no timeout | FIX |
+| R3-7 | 🟢 | replay drops `verification.policy_version` | FIX |
+| R3-8 | 🟢 | routed tie hides a shift between rejected and held | FIX: state it in the reason |
+| R3-9 | 🟢 | stale "written, not yet run" comment | FIX |
