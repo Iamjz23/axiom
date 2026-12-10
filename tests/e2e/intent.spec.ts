@@ -50,14 +50,12 @@ async function fillIntent(
     owner?: string;
     evidence?: string;
     artifact?: string;
-    mode?: "sample" | "private" | "blank";
   } = {},
 ): Promise<void> {
   await page.locator("#intent-decision").fill(input.decision ?? DECISION);
   await page.locator("#intent-owner").fill(input.owner ?? "AP desk lead");
   await page.locator("#intent-evidence").fill(input.evidence ?? EVIDENCE);
   await page.locator("#intent-artifact").fill(input.artifact ?? "A one-page release rule");
-  await page.locator(`#intent-mode-${input.mode ?? "sample"}`).check();
 }
 
 test("a blank notebook asks each path for a decision and stores the intent with the start", async ({
@@ -83,9 +81,9 @@ test("a blank notebook asks each path for a decision and stores the intent with 
     await expect(page.locator("#intent-owner")).toBeVisible();
     await expect(page.locator("#intent-evidence")).toBeVisible();
     await expect(page.locator("#intent-artifact")).toBeVisible();
-    await expect(page.locator("#intent-mode-sample")).toBeVisible();
-    await expect(page.locator("#intent-mode-private")).toBeVisible();
-    await expect(page.locator("#intent-mode-blank")).toBeVisible();
+    // The start mode is derived from the button pressed, not a radio.
+    await expect(page.locator("#intent-start-mode")).toContainText("set by the button you press");
+    await expect(page.locator('input[name="intent-mode"]')).toHaveCount(0);
   }
 
   // A complete form is attached to the creation of a sample case.
@@ -154,8 +152,11 @@ test("a legacy board invents no intent, and the panel creates one", async ({ pag
   await expect(page.locator("#intent-panel")).toBeVisible();
   await expect(page.locator("#intent-rev")).toContainText("No saved intent yet");
   await expect(page.locator("#intent-path")).toHaveValue("workflow");
+  // A legacy board reads how it began from what it holds: no pack, no source.
+  await expect(page.locator("#intent-start-mode")).toContainText("A blank board");
+  await expect(page.locator('input[name="intent-mode"]')).toHaveCount(0);
   await page.locator("#intent-path").selectOption("offer");
-  await fillIntent(page, { mode: "blank" });
+  await fillIntent(page);
   await page.locator("#intent-save").click();
   await expect(page.locator("#intent-saved")).toContainText("Saved at revision 0");
   await expect(page.locator("#intent-rev")).toContainText("Revision 0");
@@ -275,4 +276,39 @@ test("an incomplete form never blocks a start and never invents a summary", asyn
   const state = await readState(page);
   expect(state.blueprint).not.toBeNull();
   expect(await readIntent(page, state.blueprint!.id)).toEqual({ intent: null, rev: null });
+});
+
+test("a custom-source start from a blank database stores a private start and links the source", async ({
+  page,
+}) => {
+  await clearNotebook(page);
+  await page.goto("/");
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await page.locator("#route-role").click();
+  await fillIntent(page);
+  await page.locator("#custom-word").fill("approvals");
+  await page.locator("#custom-source-title").fill("Synthetic customer note");
+  // Shareable scope must not turn the start into a sample.
+  await page.locator("#custom-source-scope").selectOption("shareable");
+  await page.locator("#custom-source-text").fill("Synthetic note: approvals wait two days.");
+  await page.locator("#start-custom").click();
+  await expect(page.locator("#intent-summary")).toContainText("Start: My private source");
+
+  const state = await readState(page);
+  const blueprintId = state.blueprint!.id;
+  await expect
+    .poll(async () => (await readIntent(page, blueprintId)).intent?.source_id ?? null)
+    .not.toBeNull();
+  const sources = (await (await page.request.get(`/api/blueprints/${blueprintId}/sources`)).json()) as {
+    items: Array<{ id: string; source_type: string }>;
+  };
+  expect(sources.items).toHaveLength(1);
+  const stored = await readIntent(page, blueprintId);
+  expect(stored.intent).toMatchObject({
+    start_mode: "private",
+    source_id: sources.items[0].id,
+    path: "role",
+  });
+  await page.reload();
+  await expect(page.locator("#intent-summary")).toContainText("Start: My private source");
 });

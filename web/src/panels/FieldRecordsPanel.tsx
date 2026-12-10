@@ -4,16 +4,18 @@ import type { FieldOverview } from "../domain/fieldRecords";
 import { useBlueprint } from "../state/blueprint";
 import { FieldDenominators } from "./FieldDenominators";
 import { FieldRoster } from "./FieldRoster";
+import { FieldSessions } from "./FieldSessions";
 import { InterviewRecord } from "./InterviewRecord";
 import { TextField } from "./fieldForm";
 import { UsabilitySession } from "./UsabilitySession";
 
-type Tab = "roster" | "interview" | "usability" | "counts";
+type Tab = "roster" | "interview" | "usability" | "sessions" | "counts";
 
 const TABS: Array<{ key: Tab; label: string }> = [
   { key: "roster", label: "Cohorts and people" },
   { key: "interview", label: "Interview record" },
   { key: "usability", label: "Usability session" },
+  { key: "sessions", label: "First day, return, use, proof" },
   { key: "counts", label: "Counts" },
 ];
 
@@ -111,6 +113,9 @@ export function FieldRecordsPanel({ onClose }: { onClose: () => void }) {
             )}
             {tab === "usability" && (
               <UsabilitySession blueprintId={blueprintId} overview={overview} recorder={recorder} onChange={changed} onError={fail} />
+            )}
+            {tab === "sessions" && (
+              <FieldSessions blueprintId={blueprintId} overview={overview} recorder={recorder} onChange={changed} onError={fail} />
             )}
             {tab === "counts" && <FieldDenominators overview={overview} />}
           </>

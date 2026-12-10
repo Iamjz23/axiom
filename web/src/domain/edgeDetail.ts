@@ -14,7 +14,21 @@ export type EdgeEvidence = {
   quote: string | null;
   review: string;
   sourceTitle: string | null;
+  /** The source version this claim is anchored to, when it has one (UX-04). */
+  sourceId: string | null;
+  sourceStart: number | null;
+  sourceEnd: number | null;
 };
+
+/**
+ * Which cases a wire carries. Only a volume wire carries any: an annotation, a
+ * pool, a claim or an action chip records a relationship and routes nothing, so
+ * it says so instead of offering a cohort that does not exist.
+ */
+export type EdgeCohort =
+  | { kind: "arm"; arm: "standard" | "exception" }
+  | { kind: "whole-route" }
+  | { kind: "none"; reason: string };
 
 export type EdgeDetail = {
   id: string;
@@ -32,6 +46,7 @@ export type EdgeDetail = {
   /** The annotation's own label, so the inspector can edit it without touching the route. */
   contextLabel: ContextLabel | null;
   contract: string;
+  cohort: EdgeCohort;
   /** Claims attached to either end, or the claim itself when this is a claim wire. */
   evidence: EdgeEvidence[];
   summary: string;
@@ -49,7 +64,29 @@ function evidenceOf(node: BoardNode | undefined): EdgeEvidence | null {
     quote: node.data.quote?.trim() ? node.data.quote.trim() : null,
     review: node.data.review ?? "assumed",
     sourceTitle: node.data.sourceTitle?.trim() ? node.data.sourceTitle.trim() : null,
+    sourceId: node.data.sourceId ?? null,
+    sourceStart: node.data.sourceId ? node.data.sourceStart ?? 0 : null,
+    sourceEnd: node.data.sourceId ? node.data.sourceEnd ?? 0 : null,
   };
+}
+
+function cohortOf(relation: BoardEdge["relation"], arm: "standard" | "exception" | null): EdgeCohort {
+  switch (relation) {
+    case "flows_to":
+      return arm ? { kind: "arm", arm } : { kind: "whole-route" };
+    case "context":
+      return {
+        kind: "none",
+        reason:
+          "An annotation records a relationship between two cards. It routes no cases, so it carries no cohort.",
+      };
+    case "uses_resource":
+      return { kind: "none", reason: "A pool wire carries occupied minutes, not cases, so it has no cohort." };
+    case "attaches_evidence":
+      return { kind: "none", reason: "A claim wire carries no cases, so it has no cohort." };
+    default:
+      return { kind: "none", reason: "An action chip points at a card and carries no cases." };
+  }
 }
 
 export function describeEdge(
@@ -129,6 +166,7 @@ export function describeEdge(
     annotation: edge.relation === "context",
     contextLabel: edge.relation === "context" ? edge.contextLabel ?? "information" : null,
     contract,
+    cohort: cohortOf(edge.relation, arm),
     evidence: found,
     summary: `${source.title} → ${target.title} (${relationLabel.toLowerCase()})`,
   };

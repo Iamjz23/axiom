@@ -1,5 +1,5 @@
 import type { EdgeDetail } from "../domain/edgeDetail";
-import { decisionReading, layerContract, moneyChain } from "../domain/layers";
+import { decisionReading, layerContract, moneyChain, routedCountFor } from "../domain/layers";
 import type { Projection } from "../domain/project";
 import type { RoutedSummary } from "../domain/routedSummary";
 import type { BoardEdge, BoardNode, ContextLabel, Layer } from "../domain/types";
@@ -23,6 +23,8 @@ export function EdgeInspector({
   onSelectEnd,
   onDeselect,
   onSetContext,
+  onIsolateCohort,
+  onOpenSource,
 }: {
   detail: EdgeDetail;
   layer: Layer;
@@ -34,10 +36,15 @@ export function EdgeInspector({
   onSelectEnd: (nodeId: string) => void;
   onDeselect: () => void;
   onSetContext: (label: ContextLabel) => void;
+  /** Show the cases this wire's arm carries on the board. */
+  onIsolateCohort: (arm: "standard" | "exception") => void;
+  /** Open the claim's source at its anchored span; the drawer offers the way back. */
+  onOpenSource: (focus: { id: string; start: number; end: number }, invokerId: string) => void;
 }) {
   const edge = edges.find((candidate) => candidate.id === detail.id);
   const reading = edge ? decisionReading(edge, nodes, edges) : null;
   const money = moneyChain(nodes, summary, projection);
+  const armCount = edge && detail.cohort.kind === "arm" ? routedCountFor(edge, nodes, summary) : null;
   return (
     <div
       className="edge-inspector"
@@ -113,6 +120,31 @@ export function EdgeInspector({
             </dd>
           </div>
         ) : null}
+        <dt>Cohort</dt>
+        <dd id="edge-cohort" data-cohort={detail.cohort.kind}>
+          {detail.cohort.kind === "arm" ? (
+            <>
+              <span id="edge-cohort-text">
+                The cases on the {detail.cohort.arm} arm
+                {armCount ? `: ${armCount.count} ${armCount.count === 1 ? "case" : "cases"}` : ""}.
+              </span>{" "}
+              <button
+                id="edge-isolate-cohort"
+                type="button"
+                className="button button--quiet"
+                onClick={() => onIsolateCohort((detail.cohort as { arm: "standard" | "exception" }).arm)}
+              >
+                Isolate this cohort
+              </button>
+            </>
+          ) : detail.cohort.kind === "whole-route" ? (
+            <span id="edge-cohort-text">
+              Every case that reaches “{detail.source.title}”; no split divides it further.
+            </span>
+          ) : (
+            <span id="edge-cohort-text">{detail.cohort.reason}</span>
+          )}
+        </dd>
         <dt>Evidence</dt>
         <dd id="edge-evidence">
           {detail.evidence.length === 0 ? (
@@ -124,6 +156,27 @@ export function EdgeInspector({
                   <strong>{item.title}</strong> · {item.review}
                   {item.sourceTitle ? ` · ${item.sourceTitle}` : ""}
                   {item.quote ? <blockquote className="small">{item.quote}</blockquote> : null}
+                  {item.sourceId ? (
+                    <button
+                      id={`edge-open-source-${item.id}`}
+                      type="button"
+                      className="button button--quiet"
+                      onClick={() =>
+                        onOpenSource(
+                          {
+                            id: item.sourceId as string,
+                            start: item.sourceStart ?? 0,
+                            end: item.sourceEnd ?? 0,
+                          },
+                          `edge-open-source-${item.id}`,
+                        )
+                      }
+                    >
+                      Open source{item.sourceTitle ? `: ${item.sourceTitle}` : ""}
+                    </button>
+                  ) : (
+                    <span className="small muted"> No source is anchored to this claim.</span>
+                  )}
                 </li>
               ))}
             </ul>

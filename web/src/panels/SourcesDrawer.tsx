@@ -10,8 +10,11 @@ import { useBlueprint } from "../state/blueprint";
 export function SourcesDrawer({
   onClose,
   focus = null,
+  returnTo = null,
 }: {
   onClose: () => void;
+  /** UX-04: the connection the reader came from; the button restores its selection. */
+  returnTo?: { label: string; onReturn: () => void } | null;
   /** A claim's anchored version and offsets, so the exact locator reopens. */
   focus?: { id: string; start: number; end: number } | null;
 }) {
@@ -179,6 +182,17 @@ export function SourcesDrawer({
     <div className="drawer" role="dialog" aria-modal="true" aria-label="Sources">
       <header className="drawer__head">
         <h2>Sources</h2>
+        {returnTo ? (
+          <button
+            id="return-to-connection"
+            type="button"
+            className="button button--quiet"
+            onClick={returnTo.onReturn}
+          >
+            Return to this connection
+            <span className="visually-hidden">: {returnTo.label}</span>
+          </button>
+        ) : null}
         <button type="button" className="quiet small" onClick={onClose}>
           Close
         </button>

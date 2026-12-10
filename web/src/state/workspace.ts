@@ -84,6 +84,12 @@ type WorkspaceState = {
    * applying a graph. It is never saved.
    */
   selectedEdgeId: string | null;
+  /**
+   * UX-04: the arm whose case set is isolated on the board. Opened from the
+   * arm's count on the canvas or from the selected wire's inspector.
+   */
+  caseArm: { edgeId: string; arm: "standard" | "exception" } | null;
+  setCaseArm: (arm: { edgeId: string; arm: "standard" | "exception" } | null) => void;
   setSelectedEdge: (id: string | null) => void;
   /**
    * A request to move DOM focus to a card, made when the selected object was
@@ -136,6 +142,8 @@ export const useWorkspace = create<WorkspaceState>((set) => ({
   clearPendingConnection: () =>
     set((state) => (state.pendingConnection ? { pendingConnection: null } : state)),
   selectedEdgeId: null,
+  caseArm: null,
+  setCaseArm: (caseArm) => set({ caseArm }),
   setSelectedEdge: (id) => set((state) => (state.selectedEdgeId === id ? state : { selectedEdgeId: id })),
   focusRequest: null,
   requestNodeFocus: (nodeId) =>

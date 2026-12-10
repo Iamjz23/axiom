@@ -660,10 +660,10 @@ export const CASES = [
     id: "M1.4-paste-scope",
     why: "a pasted company record must reach the store with the scope the author chose",
     file: "web/src/state/blueprint.ts",
-    find: "            share_scope: shareScope,",
-    // Two spaces so the mutated form is not already present at the synthetic
-    // note's own (legitimately shareable) write; the semantics are the old bug.
-    replace: '            share_scope:  "shareable",',
+    find: '          shareScope: source.shareScope ?? "private",',
+    // The pending record is what every write of the source (first attempt and
+    // retry) sends; the semantics are the old bug.
+    replace: '          shareScope: "shareable",',
     test: "WEB tests/unit/pasteScope.test.ts",
   },
   {
@@ -2103,6 +2103,22 @@ export const CASES = [
     replace: "        effective = claimed",
     test: "PY api/tests/test_skills.py",
   },
+  {
+    id: "W8f2-start-mode-from-radio",
+    why: "the intent's start mode comes from the start action, so a pasted private source is never stored as a sample",
+    file: "web/src/state/blueprint.ts",
+    find: '      intent: intent && { ...intent, start_mode: startModeOf({ kind: "source" }) },',
+    replace: "      intent,",
+    test: "WEB tests/unit/startMode.test.ts",
+  },
+  {
+    id: "W8f2-pending-source-not-persisted",
+    why: "a source whose write failed is kept on this device under the project id, so a reload keeps the recoverable text",
+    file: "web/src/state/blueprint.ts",
+    find: "        savePendingSource(pending);",
+    replace: "        void pending;",
+    test: "WEB tests/unit/startMode.test.ts",
+  },
 ];
 
 
@@ -2114,6 +2130,8 @@ export const CASES = [
  * real case has one.
  */
 export const INTENDED_FAILURE = {
+  "W8f2-start-mode-from-radio": "a private pasted source is never stored as a sample and the intent links the source",
+  "W8f2-pending-source-not-persisted": "keeps the text under the project id and says the exact sentence",
   "W8e-legacy-amount-observed": "test_a_legacy_saved_two_thousand_reopens_verbatim_as_a_historical_report",
   "W8e-export-drops-synthetic-label": "the built bytes and the printed view both say so",
   "W8e-unreviewed-column-leaks": "test_a_mixed_scope_file_stays_private_and_its_projection_holds_only_reviewed_columns",

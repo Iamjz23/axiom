@@ -1,0 +1,392 @@
+import { useState } from "react";
+import { api } from "../api/client";
+import {
+  PROOF_OUTCOMES,
+  PROOF_SPEAKER,
+  canRecordSession,
+  proofSupport,
+  type FieldEnrolment,
+  type FieldOverview,
+  type ProofDestination,
+  type ProofOutcome,
+} from "../domain/fieldRecords";
+import { AreaField, CheckField, Fieldset, SelectField, TextField } from "./fieldForm";
+
+type Props = {
+  blueprintId: string;
+  overview: FieldOverview;
+  recorder: string;
+  onChange: (message: string) => void | Promise<void>;
+  onError: (problem: unknown) => void;
+};
+
+function peopleOf(overview: FieldOverview, kinds: string[], roles?: string[]): FieldEnrolment[] {
+  return overview.enrolments.filter((person) => {
+    const cohort = overview.cohorts.find((entry) => entry.id === person.cohort_id);
+    return Boolean(cohort && kinds.includes(cohort.kind)) && (!roles || roles.includes(person.role));
+  });
+}
+
+function personOptions(people: FieldEnrolment[]) {
+  return people.map((person) => ({
+    value: person.id,
+    label: `${person.participant_label} (${person.role.replace("_", " ")})${person.consent === "granted" ? "" : ` - consent ${person.consent.replace("_", " ")}`}`,
+  }));
+}
+
+const orNull = (value: string): string | null => (value.trim() ? value.trim() : null);
+
+/**
+ * The four sessions the runbook names that had no form: a first-day study (M7.2), a
+ * return on a different case (M7.3), a field-use decision (M8.1) and a destination
+ * proof (M8.2). Each one records what a person did or said. A decline, a silence and a
+ * missing answer are first-class outcomes here: none is padded into a pass, and a person
+ * who refused is never offered a session. The server stays the authority on every rule.
+ */
+export function FieldSessions({ blueprintId, overview, recorder, onChange, onError }: Props) {
+  // First day.
+  const learners = peopleOf(overview, ["learning"], ["learner"]);
+  const [fdPerson, setFdPerson] = useState("");
+  const [fdCase, setFdCase] = useState("");
+  const [fdStart, setFdStart] = useState("");
+  const [fdWhole, setFdWhole] = useState("");
+  const [fdExplain, setFdExplain] = useState("");
+  const [fdPractitioner, setFdPractitioner] = useState(true);
+  const [fdHelp, setFdHelp] = useState("");
+  const [fdOmissions, setFdOmissions] = useState("");
+
+  // Return.
+  const [trPerson, setTrPerson] = useState("");
+  const [trFirst, setTrFirst] = useState("");
+  const [trCase, setTrCase] = useState("");
+  const [trAt, setTrAt] = useState("");
+  const [trKey, setTrKey] = useState(false);
+  const [trHints, setTrHints] = useState("");
+  const [trSurface, setTrSurface] = useState("");
+  const [trResource, setTrResource] = useState("");
+  const [trAuthority, setTrAuthority] = useState("");
+  const [trLatency, setTrLatency] = useState("");
+  const [trReasoning, setTrReasoning] = useState("");
+  const [trHold, setTrHold] = useState<"yes" | "no" | "not_applicable">("not_applicable");
+
+  // Use decision.
+  const operators = peopleOf(overview, ["field_use"], ["operator", "lead", "other"]);
+  const [udPerson, setUdPerson] = useState("");
+  const [udOn, setUdOn] = useState("");
+  const [udDecision, setUdDecision] = useState<"bounded_trial" | "declined" | "no_access">("declined");
+  const [udRef, setUdRef] = useState("");
+  const [udCorrections, setUdCorrections] = useState("");
+  const [udTrial, setUdTrial] = useState("");
+  const [udRefusal, setUdRefusal] = useState("");
+  const [udMissing, setUdMissing] = useState("");
+  const [udMissingWhy, setUdMissingWhy] = useState("");
+  const [udHeld, setUdHeld] = useState("");
+
+  // Destination proof.
+  const speakers = peopleOf(overview, ["destination"]);
+  const [dpPerson, setDpPerson] = useState("");
+  const [dpDestination, setDpDestination] = useState<ProofDestination>("pilot");
+  const [dpOutcome, setDpOutcome] = useState<ProofOutcome>("declined");
+  const [dpArtifact, setDpArtifact] = useState("");
+  const [dpMeasurement, setDpMeasurement] = useState("");
+  const [dpOn, setDpOn] = useState("");
+  const [dpNote, setDpNote] = useState("");
+  const [dpScope, setDpScope] = useState("");
+  const [dpBasis, setDpBasis] = useState("");
+  const [dpLocation, setDpLocation] = useState("");
+
+  const firstDays = overview.first_day.filter(
+    (entry) => entry.current && entry.enrolment_id === trPerson,
+  );
+  const support = proofSupport(dpOutcome);
+  const outcomes = PROOF_OUTCOMES[dpDestination];
+
+  const run = async (action: () => Promise<unknown>, message: string) => {
+    try {
+      await action();
+      await onChange(message);
+    } catch (problem) {
+      onError(problem);
+    }
+  };
+
+  const gate = (id: string, pool: FieldEnrolment[]) =>
+    canRecordSession(pool.find((person) => person.id === id));
+
+  const fdGate = gate(fdPerson, learners);
+  const trGate = gate(trPerson, learners);
+  const udGate = gate(udPerson, operators);
+  const dpGate = gate(dpPerson, speakers);
+  const needsRecorder = !recorder.trim();
+
+  return (
+    <div id="field-sessions">
+      <Fieldset id="first-day-form" legend="First-day session (learning cohort)">
+        <SelectField
+          id="fd-person"
+          label="Learner"
+          value={fdPerson}
+          onChange={setFdPerson}
+          options={personOptions(learners)}
+          placeholder="Choose a learner"
+        />
+        {fdPerson && !fdGate.ok && <p className="hint" id="fd-gate">{fdGate.reason}</p>}
+        <TextField id="fd-case" label="Case" value={fdCase} onChange={setFdCase} />
+        <TextField id="fd-started" label="Started on" type="date" value={fdStart} onChange={setFdStart} />
+        <TextField id="fd-whole" label="Whole session (minutes, blank if unknown)" type="number" value={fdWhole} onChange={setFdWhole} />
+        <TextField id="fd-explain" label="Unaided explanation (minutes, blank if unknown)" type="number" value={fdExplain} onChange={setFdExplain} />
+        <CheckField id="fd-practitioner" label="A practitioner prepared the unseen exception" checked={fdPractitioner} onChange={setFdPractitioner} />
+        <TextField id="fd-help" label="Help used (comma separated, blank if none)" value={fdHelp} onChange={setFdHelp} />
+        <AreaField id="fd-omissions" label="What the learner omitted (write 'none observed' if nothing)" value={fdOmissions} onChange={setFdOmissions} />
+        <button
+          id="fd-submit"
+          type="button"
+          className="button"
+          disabled={needsRecorder || !fdGate.ok || !fdCase.trim() || !fdStart || !fdOmissions.trim()}
+          onClick={() =>
+            void run(async () => {
+              await api.recordFirstDay(blueprintId, {
+                enrolment_id: fdPerson,
+                case_key: fdCase.trim(),
+                started_at: fdStart,
+                whole_session_minutes: fdWhole ? Number(fdWhole) : null,
+                explanation_minutes: fdExplain ? Number(fdExplain) : null,
+                practitioner_exception: fdPractitioner,
+                help_used: fdHelp.split(",").map((item) => item.trim()).filter(Boolean),
+                omissions: fdOmissions.trim(),
+                recorded_by: recorder,
+              });
+              setFdCase("");
+              setFdOmissions("");
+            }, "First-day session recorded. Its pass is read from an assessment, not typed here.")
+          }
+        >
+          Record the first day
+        </button>
+      </Fieldset>
+
+      <Fieldset id="transfer-form" legend="Return on a different case (transfer)">
+        <SelectField
+          id="tr-person"
+          label="Learner"
+          value={trPerson}
+          onChange={(value) => {
+            setTrPerson(value);
+            setTrFirst("");
+          }}
+          options={personOptions(learners)}
+          placeholder="Choose a learner"
+        />
+        {trPerson && !trGate.ok && <p className="hint" id="tr-gate">{trGate.reason}</p>}
+        <SelectField
+          id="tr-first"
+          label="Their first-day record"
+          value={trFirst}
+          onChange={setTrFirst}
+          options={firstDays.map((entry) => ({ value: entry.id, label: `${entry.case_key}, ${entry.started_at.slice(0, 10)}` }))}
+          placeholder={trPerson && !firstDays.length ? "No first-day record yet" : "Choose the first day"}
+        />
+        <TextField id="tr-case" label="Transfer case (a different case)" value={trCase} onChange={setTrCase} />
+        <TextField id="tr-at" label="Attempted on" type="date" value={trAt} onChange={setTrAt} />
+        <CheckField id="tr-key" label="The earlier answer key was shown" checked={trKey} onChange={setTrKey} />
+        <TextField id="tr-hints" label="Hints used (blank if none)" value={trHints} onChange={setTrHints} />
+        <TextField id="tr-surface" label="What changed: industry surface" value={trSurface} onChange={setTrSurface} />
+        <TextField id="tr-resource" label="What changed: scarce resource" value={trResource} onChange={setTrResource} />
+        <TextField id="tr-authority" label="What changed: authority" value={trAuthority} onChange={setTrAuthority} />
+        <TextField id="tr-latency" label="Latency (minutes)" type="number" value={trLatency} onChange={setTrLatency} />
+        <AreaField id="tr-reasoning" label="Their reasoning, in their words" value={trReasoning} onChange={setTrReasoning} />
+        <SelectField
+          id="tr-hold"
+          label="Justified hold"
+          value={trHold}
+          onChange={(value) => setTrHold(value as "yes" | "no" | "not_applicable")}
+          options={[
+            { value: "yes", label: "Yes, the hold was justified" },
+            { value: "no", label: "No, the hold was not justified" },
+            { value: "not_applicable", label: "Not applicable" },
+          ]}
+        />
+        <button
+          id="tr-submit"
+          type="button"
+          className="button"
+          disabled={
+            needsRecorder || !trGate.ok || !trFirst || !trCase.trim() || !trAt || !trSurface.trim() ||
+            !trResource.trim() || !trAuthority.trim() || trLatency === "" || !trReasoning.trim()
+          }
+          onClick={() =>
+            void run(async () => {
+              await api.recordTransfer(blueprintId, {
+                enrolment_id: trPerson,
+                first_day_id: trFirst,
+                transfer_case_key: trCase.trim(),
+                attempted_at: trAt,
+                key_shown: trKey,
+                hints_used: orNull(trHints),
+                changed_surface: trSurface.trim(),
+                changed_resource: trResource.trim(),
+                changed_authority: trAuthority.trim(),
+                latency_minutes: Number(trLatency),
+                reasoning: trReasoning.trim(),
+                justified_hold: trHold,
+                recorded_by: recorder,
+              });
+              setTrCase("");
+              setTrReasoning("");
+            }, "Return recorded. A nonreturn stays in the denominator and is recorded as an event, not here.")
+          }
+        >
+          Record the return
+        </button>
+      </Fieldset>
+
+      <Fieldset id="use-decision-form" legend="Field-use decision (operator)">
+        <SelectField
+          id="ud-person"
+          label="Operator"
+          value={udPerson}
+          onChange={setUdPerson}
+          options={personOptions(operators)}
+          placeholder="Choose an operator"
+        />
+        {udPerson && !udGate.ok && <p className="hint" id="ud-gate">{udGate.reason}</p>}
+        <TextField id="ud-on" label="Decided on" type="date" value={udOn} onChange={setUdOn} />
+        <SelectField
+          id="ud-decision"
+          label="Decision"
+          value={udDecision}
+          onChange={(value) => setUdDecision(value as typeof udDecision)}
+          options={[
+            { value: "bounded_trial", label: "Run a bounded trial" },
+            { value: "declined", label: "Declined" },
+            { value: "no_access", label: "No access" },
+          ]}
+        />
+        <TextField id="ud-ref" label="The decision they chose (reference)" value={udRef} onChange={setUdRef} />
+        <AreaField id="ud-corrections" label="How they corrected the model (write 'none' if none)" value={udCorrections} onChange={setUdCorrections} />
+        {udDecision === "bounded_trial" ? (
+          <TextField id="ud-trial" label="The declared trial id" value={udTrial} onChange={setUdTrial} />
+        ) : (
+          <AreaField id="ud-refusal" label="Why not (a refusal with a reason is a valid result)" value={udRefusal} onChange={setUdRefusal} />
+        )}
+        <TextField id="ud-missing" label="The most important missing observation" value={udMissing} onChange={setUdMissing} />
+        <AreaField id="ud-missing-why" label="Why it is missing" value={udMissingWhy} onChange={setUdMissingWhy} />
+        <TextField id="ud-held" label="Where the supporting evidence is held" value={udHeld} onChange={setUdHeld} />
+        <button
+          id="ud-submit"
+          type="button"
+          className="button"
+          disabled={
+            needsRecorder || !udGate.ok || !udOn || !udRef.trim() || !udCorrections.trim() || !udMissing.trim() ||
+            !udMissingWhy.trim() || !udHeld.trim() ||
+            (udDecision === "bounded_trial" ? !udTrial.trim() : !udRefusal.trim())
+          }
+          onClick={() =>
+            void run(async () => {
+              await api.recordUseDecision(blueprintId, {
+                enrolment_id: udPerson,
+                decided_on: udOn,
+                decision: udDecision,
+                decision_ref: udRef.trim(),
+                model_corrections: udCorrections.trim(),
+                trial_id: udDecision === "bounded_trial" ? orNull(udTrial) : null,
+                refusal_reason: udDecision === "bounded_trial" ? null : orNull(udRefusal),
+                missing_observation: udMissing.trim(),
+                missing_observation_reason: udMissingWhy.trim(),
+                evidence_held_at: udHeld.trim(),
+                recorded_by: recorder,
+              });
+              setUdRef("");
+              setUdRefusal("");
+            }, "Field-use decision recorded. A refusal with its reason is kept as the result.")
+          }
+        >
+          Record the decision
+        </button>
+      </Fieldset>
+
+      <Fieldset id="destination-proof-form" legend="Destination proof">
+        <SelectField
+          id="dp-person"
+          label="Who speaks for it"
+          value={dpPerson}
+          onChange={setDpPerson}
+          options={personOptions(speakers)}
+          placeholder="Choose a participant"
+        />
+        {dpPerson && !dpGate.ok && <p className="hint" id="dp-gate">{dpGate.reason}</p>}
+        <SelectField
+          id="dp-destination"
+          label="Destination"
+          value={dpDestination}
+          onChange={(value) => {
+            const next = value as ProofDestination;
+            setDpDestination(next);
+            if (!PROOF_OUTCOMES[next].includes(dpOutcome)) setDpOutcome("declined");
+          }}
+          options={[
+            { value: "pilot", label: "Pilot (spoken for by a buyer)" },
+            { value: "product_transfer", label: "Product transfer (an operator)" },
+            { value: "interview", label: "Interview (a hiring reviewer)" },
+          ]}
+        />
+        <p className="small muted" id="dp-speaker">
+          Only a {PROOF_SPEAKER[dpDestination].replace("_", " ")} speaks for this destination; no record substitutes for another.
+        </p>
+        <SelectField
+          id="dp-outcome"
+          label="Outcome"
+          value={dpOutcome}
+          onChange={(value) => setDpOutcome(value as ProofOutcome)}
+          options={outcomes.map((outcome) => ({ value: outcome, label: outcome.replace("_", " ") }))}
+        />
+        {support === "receipt" && (
+          <TextField id="dp-artifact" label="The buyer or reviewer's own record (id)" value={dpArtifact} onChange={setDpArtifact} />
+        )}
+        {support === "measurement" && (
+          <TextField id="dp-measurement" label="The operator's observed measurement (id)" value={dpMeasurement} onChange={setDpMeasurement} />
+        )}
+        {support === "none" && (
+          <p className="small muted" id="dp-no-record">
+            A decline, no response or a missing answer carries no receipt. It is recorded as that, and the person stays counted.
+          </p>
+        )}
+        <TextField id="dp-on" label="Observed on" type="date" value={dpOn} onChange={setDpOn} />
+        <AreaField id="dp-note" label="Note" value={dpNote} onChange={setDpNote} />
+        <TextField id="dp-scope" label="Approved scope (needed to archive)" value={dpScope} onChange={setDpScope} />
+        <TextField id="dp-basis" label="Retention basis (needed to archive)" value={dpBasis} onChange={setDpBasis} />
+        <TextField id="dp-location" label="Archive location (blank to keep nothing)" value={dpLocation} onChange={setDpLocation} />
+        <button
+          id="dp-submit"
+          type="button"
+          className="button"
+          disabled={
+            needsRecorder || !dpGate.ok || !dpOn ||
+            (support === "receipt" && !dpArtifact.trim()) ||
+            (support === "measurement" && !dpMeasurement.trim())
+          }
+          onClick={() =>
+            void run(async () => {
+              await api.recordDestinationProof(blueprintId, {
+                enrolment_id: dpPerson,
+                destination: dpDestination,
+                outcome: dpOutcome,
+                commercial_artifact_id: support === "receipt" ? orNull(dpArtifact) : null,
+                trial_measurement_id: support === "measurement" ? orNull(dpMeasurement) : null,
+                observed_on: dpOn,
+                note: orNull(dpNote),
+                approved_scope: orNull(dpScope),
+                retention_basis: orNull(dpBasis),
+                archive_location: orNull(dpLocation),
+                recorded_by: recorder,
+              });
+              setDpNote("");
+            }, "Destination proof recorded.")
+          }
+        >
+          Record the proof
+        </button>
+      </Fieldset>
+    </div>
+  );
+}

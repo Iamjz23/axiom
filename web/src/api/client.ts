@@ -3,8 +3,12 @@ import type { GraphPayload } from "../domain/snapshot";
 import type { OutcomeSearchResult } from "../domain/outcomeSearch";
 import type { DrawerRival, DrawerWithdrawal, ReviewDrawerView } from "../domain/reviewDrawer";
 import type {
+  DestinationProofInput,
   FieldCohort,
   FieldDenominators,
+  FirstDayInput,
+  TransferInput,
+  UseDecisionInput,
   FieldEnrolment,
   FieldInterview,
   FieldOverview,
@@ -1103,6 +1107,7 @@ export const api = {
       url?: string | null;
       share_scope?: "private" | "shareable";
       source_key?: string | null;
+      source_id?: string | null;
       purpose?: string | null;
       region?: string | null;
       applicable_period?: string | null;
@@ -1664,6 +1669,48 @@ export const api = {
 
   recordAccountDisagreement: (blueprintId: string, body: Record<string, unknown>) =>
     request<{ id: string }>(`/api/blueprints/${blueprintId}/field/account-disagreements`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  /** M7.2: a first-day session. The pass is read from an assessment, never typed here. */
+  recordFirstDay: (blueprintId: string, body: FirstDayInput) =>
+    request<{ id: string }>(`/api/blueprints/${blueprintId}/field/first-day`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  /** M7.3: a return attempt on a different case, graded separately. */
+  recordTransfer: (blueprintId: string, body: TransferInput) =>
+    request<{ id: string }>(`/api/blueprints/${blueprintId}/field/transfers`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  /** What changed after one failed transfer: a hint, a retry, teaching, a model change or nothing. */
+  recordTransferChange: (
+    transferId: string,
+    body: {
+      change_kind: "hint" | "retry" | "teaching" | "model_change" | "none";
+      what_changed: string;
+      recorded_by: string;
+    },
+  ) =>
+    request<{ id: string }>(`/api/field/transfers/${transferId}/changes`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  /** M8.1: a field-use decision; a refusal or no access with its reason is a valid result. */
+  recordUseDecision: (blueprintId: string, body: UseDecisionInput) =>
+    request<{ id: string }>(`/api/blueprints/${blueprintId}/field/use-decisions`, {
+      method: "POST",
+      body: JSON.stringify(body),
+    }),
+
+  /** M8.2: a destination proof. Declined, no response and missing are outcomes, not gaps. */
+  recordDestinationProof: (blueprintId: string, body: DestinationProofInput) =>
+    request<{ id: string }>(`/api/blueprints/${blueprintId}/field/destination-proofs`, {
       method: "POST",
       body: JSON.stringify(body),
     }),

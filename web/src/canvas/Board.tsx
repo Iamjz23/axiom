@@ -168,7 +168,8 @@ export function Board({
 
   const [insertEdgeId, setInsertEdgeId] = useState<string | null>(null);
   const [insertKind, setInsertKind] = useState<InsertKind | null>(null);
-  const [caseArm, setCaseArm] = useState<{ edgeId: string; arm: RouteArm } | null>(null);
+  const caseArm = useWorkspace((state) => state.caseArm);
+  const setCaseArm = useWorkspace((state) => state.setCaseArm);
 
   const onInsert = useCallback((edgeId: string) => {
     setInsertEdgeId(edgeId);

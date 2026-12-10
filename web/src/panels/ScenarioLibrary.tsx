@@ -1,8 +1,10 @@
-import { useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { ENTRY_ROUTES, packsForRoute, routeSpec, type EntryRoute } from "../domain/entryRoutes";
 import {
   emptyIntentDraft,
   intentFieldsOf,
+  startModeOf,
+  type StartAction,
   validateDraft,
   type IntentDraft,
   type IntentFields,
@@ -10,7 +12,26 @@ import {
 import { listPacks, searchPacks } from "../domain/packs";
 import type { Metric, ScenarioPack } from "../domain/packs/manifest";
 import { useBlueprint } from "../state/blueprint";
+import { readLibraryDraft, saveLibraryDraft } from "../state/pendingSource";
 import { IntentForm } from "./IntentForm";
+
+function subscribeOnline(callback: () => void): () => void {
+  window.addEventListener("online", callback);
+  window.addEventListener("offline", callback);
+  return () => {
+    window.removeEventListener("online", callback);
+    window.removeEventListener("offline", callback);
+  };
+}
+
+/** UX-06: the browser's own connectivity signal, read live. */
+function useOnline(): boolean {
+  return useSyncExternalStore(
+    subscribeOnline,
+    () => navigator.onLine,
+    () => true,
+  );
+}
 
 function metricLabel(metric: Metric): string {
   if (metric.kind === "contribution") return `weekly contribution (${metric.currency})`;
@@ -46,20 +67,40 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
     const path = routeSpec(entry).intentPath;
     setDraft((current) => (current.path === path ? current : { ...current, path }));
   };
-  const [word, setWord] = useState("");
-  const [sourceTitle, setSourceTitle] = useState("");
-  const [sourceText, setSourceText] = useState("");
+  // The form's draft survives a reload and a lost connection (UX-06); it is
+  // cleared when a case starts, and it never leaves this device.
+  const [restored] = useState(() => readLibraryDraft());
+  const [word, setWord] = useState(restored?.word ?? "");
+  const [sourceTitle, setSourceTitle] = useState(restored?.sourceTitle ?? "");
+  const [sourceText, setSourceText] = useState(restored?.sourceText ?? "");
   // Company material starts private; sharing is an explicit choice.
-  const [sourceScope, setSourceScope] = useState<"private" | "shareable">("private");
+  const [sourceScope, setSourceScope] = useState<"private" | "shareable">(
+    restored?.sourceScope ?? "private",
+  );
+  // Origin and permission are two questions: where the text came from, and who
+  // may read it. A public attribution is not permission to share annotations.
+  const [origin, setOrigin] = useState<"own" | "public">(restored?.origin ?? "own");
+  const [author, setAuthor] = useState(restored?.author ?? "");
+  const [url, setUrl] = useState(restored?.url ?? "");
+  const online = useOnline();
+  useEffect(() => {
+    saveLibraryDraft({ word, sourceTitle, sourceText, sourceScope, origin, author, url });
+  }, [word, sourceTitle, sourceText, sourceScope, origin, author, url]);
 
   /**
    * A complete form travels with whichever start is clicked. An incomplete one
    * is not a blocker: a learner may explore, and the board then says there is no
    * intent yet.
    */
-  const pendingIntent = (extras: { pack_id?: string | null } = {}): IntentFields | undefined =>
+  const pendingIntent = (
+    action: StartAction,
+    extras: { pack_id?: string | null } = {},
+  ): IntentFields | undefined =>
     validateDraft(draft).ok
-      ? intentFieldsOf({ ...draft, path: spec.intentPath }, extras)
+      ? intentFieldsOf(
+          { ...draft, path: spec.intentPath, start_mode: startModeOf(action) },
+          extras,
+        )
       : undefined;
   const sourceForm = (
     <div id="source-route">
@@ -81,8 +122,46 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
           onChange={(event) => setSourceTitle(event.target.value)}
         />
       </label>
+      <label className="mini-field" htmlFor="custom-source-origin">
+        <span>Where did this text come from?</span>
+        <select
+          id="custom-source-origin"
+          value={origin}
+          onChange={(event) => setOrigin(event.target.value as "own" | "public")}
+        >
+          <option value="own">My own or my employer's material (a note, record or message)</option>
+          <option value="public">A public document or posting</option>
+        </select>
+      </label>
+      {origin === "public" && (
+        <fieldset className="mini-field" id="custom-source-attribution">
+          <legend>Attribution for the public source</legend>
+          <label className="mini-field" htmlFor="custom-source-author">
+            <span>Publisher or author</span>
+            <input
+              id="custom-source-author"
+              type="text"
+              value={author}
+              onChange={(event) => setAuthor(event.target.value)}
+            />
+          </label>
+          <label className="mini-field" htmlFor="custom-source-url">
+            <span>Link to the original</span>
+            <input
+              id="custom-source-url"
+              type="text"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+            />
+          </label>
+          <p className="hint" id="source-attribution-hint">
+            Crediting a public source says where it came from. It does not give you or anyone
+            else permission to share your own annotations on it; that is the setting below.
+          </p>
+        </fieldset>
+      )}
       <label className="mini-field" htmlFor="custom-source-scope">
-        <span>Who can read this source?</span>
+        <span>Who can read this source and your notes on it?</span>
         <select
           id="custom-source-scope"
           value={sourceScope}
@@ -106,6 +185,12 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
           onChange={(event) => setSourceText(event.target.value)}
         />
       </label>
+      {!online && (
+        <p role="status" id="offline-notice" className="hint">
+          You are offline. Your draft is kept on this device. Starting a case needs the local
+          AXIOM server, so nothing is saved until the connection returns.
+        </p>
+      )}
       <p className="hint" id="source-limit-hint">
         Up to 200,000 characters are stored; if the text is longer the app says so after saving.
       </p>
@@ -121,11 +206,13 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
               sourceTitle,
               text: sourceText,
               shareScope: sourceScope,
+              origin,
+              author,
+              url,
             },
-            // The source row is created after the board, so an intent attached
-            // to this creation names no source_id; the declaration itself still
-            // travels with the same call.
-            pendingIntent(),
+            // The source row is created after the board, so the intent names no
+            // source_id at creation; the store links it once the source exists.
+            pendingIntent({ kind: "source" }),
           );
           onClose?.();
         }}
@@ -202,7 +289,7 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
               type="button"
               className="button"
               onClick={() => {
-                void startPack(pack.id, pendingIntent({ pack_id: pack.id }));
+                void startPack(pack.id, pendingIntent({ kind: "pack" }, { pack_id: pack.id }));
                 onClose?.();
               }}
             >
@@ -223,7 +310,7 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
           id="start-seed"
           type="button"
           className="button button--quiet"
-          onClick={() => void startSeed("shelf", undefined, pendingIntent())}
+          onClick={() => void startSeed("shelf", undefined, pendingIntent({ kind: "seed", seed: "shelf" }))}
         >
           Try the shelf-label seed
         </button>
@@ -231,7 +318,7 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
           id="start-accounting"
           type="button"
           className="button button--quiet"
-          onClick={() => void startSeed("accounting", undefined, pendingIntent())}
+          onClick={() => void startSeed("accounting", undefined, pendingIntent({ kind: "seed", seed: "accounting" }))}
         >
           Trace a bookkeeping packet
         </button>
@@ -239,7 +326,7 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
           id="start-blank"
           type="button"
           className="button button--quiet"
-          onClick={() => void startSeed("blank", word, pendingIntent())}
+          onClick={() => void startSeed("blank", word, pendingIntent({ kind: "blank" }))}
         >
           Start from one word
         </button>

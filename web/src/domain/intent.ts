@@ -37,6 +37,45 @@ export const START_MODE_CONSEQUENCE: Record<StartMode, string> = {
   blank: "The board starts empty, and every card is yours to name.",
 };
 
+/**
+ * The start action the person actually took. `start_mode` is derived from it,
+ * never chosen separately: a free choice let a pasted private source be stored
+ * as "sample" (handbook section 6, UX-01).
+ */
+export type StartAction =
+  | { kind: "pack" }
+  | { kind: "seed"; seed: "shelf" | "accounting" }
+  | { kind: "blank" }
+  | { kind: "source" };
+
+export function startModeOf(action: StartAction): StartMode {
+  switch (action.kind) {
+    case "pack":
+    case "seed":
+      return "sample";
+    case "source":
+      // A pasted record is the person's own material whatever scope it is
+      // later given; it is never a sample.
+      return "private";
+    case "blank":
+      return "blank";
+  }
+}
+
+/**
+ * For a board that began before intents existed: read how it began from what it
+ * holds. A catalog pack is a sample, any non-synthetic source is the reader's
+ * own, anything else is a blank board.
+ */
+export function startModeOfBoard(input: {
+  hasPack: boolean;
+  sourceTypes: string[];
+}): StartMode {
+  if (input.sourceTypes.some((type) => type !== "synthetic")) return "private";
+  if (input.hasPack) return "sample";
+  return "blank";
+}
+
 export const INTENT_LIMITS = {
   decision: 500,
   decision_owner: 120,

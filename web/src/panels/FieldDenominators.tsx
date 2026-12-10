@@ -102,8 +102,8 @@ export function FieldDenominators({ overview }: { overview: FieldOverview }) {
           ))}
         </ul>
         <p className="small muted">
-          First-day and return sessions, field-use decisions and destination proofs are recorded through the API (the field
-          protocol and trial panels hold the room work); this list is what the notebook holds.
+          First-day and return sessions, field-use decisions and destination proofs are recorded in the "First day, return,
+          use, proof" tab; this list is what the notebook holds.
         </p>
       </section>
 

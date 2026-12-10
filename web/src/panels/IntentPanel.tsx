@@ -3,6 +3,7 @@ import {
   INTENT_PATHS,
   INTENT_PATH_LABEL,
   intentDraftOf,
+  startModeOfBoard,
   type IntentDraft,
   type IntentFields,
   type IntentPath,
@@ -24,7 +25,17 @@ export function IntentPanel({ onClose }: { onClose: () => void }) {
   const intentRev = useBlueprint((state) => state.intentRev);
   const saveIntent = useBlueprint((state) => state.saveIntent);
   const refreshIntent = useBlueprint((state) => state.refreshIntent);
-  const [draft, setDraft] = useState<IntentDraft>(() => intentDraftOf(intent));
+  const pack = useBlueprint((state) => state.pack);
+  const sources = useBlueprint((state) => state.sources);
+  // A stored intent keeps its mode; a legacy board reads how it began from what
+  // it holds. Neither is a choice.
+  const boardMode = intent
+    ? intent.start_mode
+    : startModeOfBoard({ hasPack: pack !== null, sourceTypes: sources.map((s) => s.source_type) });
+  const [draft, setDraft] = useState<IntentDraft>(() => ({
+    ...intentDraftOf(intent),
+    start_mode: boardMode,
+  }));
 
   const save = (fields: IntentFields) =>
     saveIntent(
@@ -33,6 +44,7 @@ export function IntentPanel({ onClose }: { onClose: () => void }) {
         // A declaration edit does not re-guess the case it began from.
         pack_id: intent?.pack_id ?? null,
         source_id: intent?.source_id ?? null,
+        start_mode: boardMode,
       },
       intentRev,
     );
@@ -82,7 +94,13 @@ export function IntentPanel({ onClose }: { onClose: () => void }) {
             <p id="intent-rev" className="small muted">
               {intentRev === null ? "No saved intent yet" : "Revision " + intentRev}
             </p>
-            <IntentForm draft={draft} onChange={setDraft} onSave={save} onReload={reload} />
+            <IntentForm
+              draft={draft}
+              onChange={setDraft}
+              onSave={save}
+              onReload={reload}
+              startMode={boardMode}
+            />
           </>
         )}
       </section>

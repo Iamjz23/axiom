@@ -121,3 +121,31 @@ describe("describeEdge", () => {
     expect(describeEdge("e-ghost", nodes, edges)).toBeNull();
   });
 });
+
+describe("UX-04 cohort and source on a selected wire", () => {
+  it("states that an annotation carries no cohort and a route arm carries its own", () => {
+    expect(describeEdge("e-ctx", nodes, edges)?.cohort).toMatchObject({ kind: "none" });
+    expect((describeEdge("e-ctx", nodes, edges)?.cohort as { reason: string }).reason).toContain(
+      "carries no cohort",
+    );
+    expect(describeEdge("e-exc", nodes, edges)?.cohort).toEqual({ kind: "arm", arm: "exception" });
+    expect(describeEdge("e-std", nodes, edges)?.cohort).toEqual({ kind: "arm", arm: "standard" });
+    expect(describeEdge("e-vol", nodes, edges)?.cohort).toEqual({ kind: "whole-route" });
+    expect(describeEdge("e-min", nodes, edges)?.cohort.kind).toBe("none");
+  });
+
+  it("offers the attached claim's source and anchor, and none for an unanchored claim", () => {
+    const anchored = nodes.map((candidate) =>
+      candidate.id === "ev"
+        ? ({
+            ...candidate,
+            data: { ...candidate.data, sourceId: "src_1", sourceStart: 4, sourceEnd: 20 },
+          } as BoardNode)
+        : candidate,
+    );
+    const withSource = describeEdge("e-ctx", anchored, edges)?.evidence[0];
+    expect(withSource).toMatchObject({ sourceId: "src_1", sourceStart: 4, sourceEnd: 20 });
+    const withoutSource = describeEdge("e-ctx", nodes, edges)?.evidence[0];
+    expect(withoutSource).toMatchObject({ sourceId: null, sourceStart: null, sourceEnd: null });
+  });
+});

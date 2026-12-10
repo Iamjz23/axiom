@@ -237,3 +237,15 @@ table.
   - Undo: one `record()` per gesture.
   - Drag-frame re-projection: memoise on the semantic digest.
   - The async sweep: guard Freeze on the digest.
+
+## 2026-12-10 — W8f2: UX-04 source and cohort from a selected wire
+
+A selected wire now states its cohort: a route arm shows its case count and "Isolate this cohort"
+(the same case set the canvas count opens; its state moved to the workspace store), a whole-route
+volume wire says it carries every case reaching its source, and an annotation, pool, claim or action
+wire says it carries no cohort. Each attached claim with an anchored source offers "Open source",
+which opens the drawer at the claim's span; "Return to this connection" in the drawer restores the
+same wire selection and announces it, or says the wire is gone. Two annotations between the same
+role and process (approval, material) differ by text label and line pattern as well as colour.
+Tests: `tests/e2e/edge-source-return.spec.ts` (2), `web/tests/unit/edgeDetail.test.ts` (cohort and
+source cases).

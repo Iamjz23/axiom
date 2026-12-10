@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
+  PROOF_OUTCOMES,
+  PROOF_SPEAKER,
   canRecordSession,
+  proofSupport,
   cohortLines,
   rateLine,
   usabilityOutcomeCheck,
@@ -144,5 +147,53 @@ describe("the counts keep everyone in view", () => {
     expect(lines.non_returns).toBe("1 did not return; 1 overdue and unrecorded");
     expect(lines.retention_passes).toBe("return passes: 1 of 3 (33%) of due");
     expect(lines.rehearsal).toContain("counted nowhere");
+  });
+});
+
+describe("M7.2 to M8.2 session forms keep declines, silence and missing answers", () => {
+  it("lets every destination state a decline, no response and missing without a receipt", () => {
+    for (const destination of ["pilot", "product_transfer", "interview"] as const) {
+      for (const outcome of ["declined", "no_response", "missing"] as const) {
+        expect(PROOF_OUTCOMES[destination]).toContain(outcome);
+        expect(proofSupport(outcome)).toBe("none");
+      }
+    }
+    expect(proofSupport("paid")).toBe("receipt");
+    expect(proofSupport("refunded")).toBe("receipt");
+    expect(proofSupport("assessed")).toBe("receipt");
+    expect(proofSupport("measured")).toBe("measurement");
+    expect(PROOF_OUTCOMES.pilot).not.toContain("measured");
+    expect(PROOF_SPEAKER).toEqual({ pilot: "buyer", product_transfer: "operator", interview: "hiring_reviewer" });
+  });
+
+  it("counts field-use decisions and destination proofs by cohort with the unrecorded alongside", () => {
+    const base = {
+      cohort: { id: "c", kind: "field_use", name: "n" },
+      approached: 1,
+      consented: 1,
+      refused: 0,
+      consent_not_recorded: 0,
+      ineligible: 0,
+      eligibility_unknown: 0,
+      enrolled: 2,
+      withdrew: 0,
+      no_show: 0,
+      rehearsal_excluded: 0,
+      as_of: "2026-12-10",
+    } as unknown as CohortReport;
+    const use = cohortLines({
+      ...base,
+      field_use: { decisions: 1, bounded_trial: 0, declined: 1, no_access: 0, enrolled_without_decision: 1 },
+    });
+    expect(use.find((line) => line.key === "field_use")?.text).toBe(
+      "1 field-use decision(s): 0 bounded trial, 1 declined, 0 no access; 1 enrolled without a decision",
+    );
+    const dest = cohortLines({
+      ...base,
+      destination: { proofs: 2, outcomes: { "pilot:no_response": 1, "pilot:declined": 1 }, enrolled_without_proof: 0 },
+    });
+    expect(dest.find((line) => line.key === "destination")?.text).toBe(
+      "2 destination proof(s) (pilot declined 1, pilot no response 1); 0 enrolled without a proof",
+    );
   });
 });

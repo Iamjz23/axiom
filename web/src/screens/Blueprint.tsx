@@ -234,6 +234,8 @@ export function BlueprintScreen() {
   const [sourceHandle, setSourceHandle] = useState("");
   const [forkName, setForkName] = useState("");
   const [sourceFocus, setSourceFocus] = useState<{ id: string; start: number; end: number } | null>(null);
+  // UX-04: the connection a source was opened from, so the reader can come back.
+  const [sourceReturnEdge, setSourceReturnEdge] = useState<{ id: string; label: string } | null>(null);
   // R1-3: the export drawer's preview is rendered from the same authorization
   // envelope the download and the print are composed from, never from the
   // client's own copy of the sharing state (which cannot see the dependency graph).
@@ -262,6 +264,13 @@ export function BlueprintScreen() {
   // The sequence is what makes the same sentence twice a new event (W4c).
   const announcementSeq = useWorkspace((state) => state.announcementSeq);
   const exportOpen = useWorkspace((state) => state.panel?.type === "export");
+  const sourcesOpen = useWorkspace((state) => state.panel?.type === "sources");
+  // Escape or any other close of the drawer ends the way-back offer with it.
+  useEffect(() => {
+    if (!sourcesOpen) {
+      setSourceReturnEdge(null);
+    }
+  }, [sourcesOpen]);
   // W5c.1/W5c.3: the trial on the canvas. It is UI state only; the branch and its
   // revision are the graph store's.
   const trial = useWorkspace((state) => state.trial);
@@ -1175,6 +1184,18 @@ export function BlueprintScreen() {
                 Retry saving the source
               </button>
             )}
+            {pendingSource && (
+              <details id="pending-source-details">
+                <summary>Show the text that is waiting to be saved</summary>
+                <label className="mini-field" htmlFor="pending-source-text">
+                  <span>
+                    Unsaved source “{pendingSource.title}” ({pendingSource.shareScope}); kept only on
+                    this device
+                  </span>
+                  <textarea id="pending-source-text" readOnly rows={5} value={pendingSource.text} />
+                </label>
+              </details>
+            )}
             <button
               id="dismiss-source-notice"
               type="button"
@@ -1988,6 +2009,14 @@ export function BlueprintScreen() {
                 onSetContext={(label) =>
                   useBlueprint.getState().setEdgeContextLabel(selectedEdge.id, label)
                 }
+                onIsolateCohort={(arm) =>
+                  useWorkspace.getState().setCaseArm({ edgeId: selectedEdge.id, arm })
+                }
+                onOpenSource={(focus, invokerId) => {
+                  setSourceReturnEdge({ id: selectedEdge.id, label: selectedEdge.summary });
+                  setSourceFocus(focus);
+                  openPanel("sources", { invokerId });
+                }}
               />
             ) : (
               <div className="inspector__empty">
@@ -2064,9 +2093,38 @@ export function BlueprintScreen() {
               return (
                 <SourcesDrawer
                   focus={sourceFocus}
+                  returnTo={
+                    sourceReturnEdge
+                      ? {
+                          label: sourceReturnEdge.label,
+                          onReturn: () => {
+                            const edgeId = sourceReturnEdge.id;
+                            closePanel("sources");
+                            setSourceFocus(null);
+                            setSourceReturnEdge(null);
+                            const stillThere = useBlueprint
+                              .getState()
+                              .edges.some((candidate) => candidate.id === edgeId);
+                            if (stillThere) {
+                              useBlueprint.getState().selectEdge(edgeId);
+                              useWorkspace
+                                .getState()
+                                .setPendingAnnouncement(`Back on the connection ${sourceReturnEdge.label}.`);
+                            } else {
+                              useWorkspace
+                                .getState()
+                                .setPendingAnnouncement(
+                                  "That connection is no longer on the board, so the selection was not restored.",
+                                );
+                            }
+                          },
+                        }
+                      : null
+                  }
                   onClose={() => {
                     closePanel("sources");
                     setSourceFocus(null);
+                    setSourceReturnEdge(null);
                   }}
                 />
               );

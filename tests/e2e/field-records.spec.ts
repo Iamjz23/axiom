@@ -245,3 +245,89 @@ test("the counts keep a refusal, a non-return and an overdue learner in the deno
   expect(counts.cash_period_basis).toContain("event happened");
   expect(counts.cash_event_date_unknown).toBe(0);
 });
+
+test("a first day, a return, a use decision and a destination proof are recorded in the panel and counted after a reload", async ({
+  page,
+}) => {
+  const blueprintId = await openField(page);
+  await fixCohort(page, "learning", "December first day", "7");
+  await enrol(page, "December first day", "learner", "L1");
+  await fixCohort(page, "field_use", "Field use");
+  await enrol(page, "Field use", "operator", "OP");
+  await fixCohort(page, "destination", "Pilots");
+  await enrol(page, "Pilots", "buyer", "BY");
+
+  await page.locator("#field-tab-sessions").click();
+
+  await page.locator("#fd-person").selectOption({ label: "L1 (learner)" });
+  await page.locator("#fd-case").fill("case-a");
+  await page.locator("#fd-started").fill("2026-12-01");
+  await page.locator("#fd-omissions").fill("Skipped the cost step");
+  await page.locator("#fd-submit").click();
+  await expect(page.locator("#field-notice")).toContainText("First-day session recorded");
+
+  await page.locator("#tr-person").selectOption({ label: "L1 (learner)" });
+  await page.locator("#tr-first").selectOption({ index: 1 });
+  await page.locator("#tr-case").fill("case-b");
+  await page.locator("#tr-at").fill("2026-12-09");
+  await page.locator("#tr-surface").fill("Retail returns instead of AP");
+  await page.locator("#tr-resource").fill("Inspector minutes instead of reviewer minutes");
+  await page.locator("#tr-authority").fill("Store manager instead of AP lead");
+  await page.locator("#tr-latency").fill("14");
+  await page.locator("#tr-reasoning").fill("Held it: the inspector pool was already full.");
+  await page.locator("#tr-submit").click();
+  await expect(page.locator("#field-notice")).toContainText("Return recorded");
+
+  // A decline with its reason is a result, not a gap.
+  await page.locator("#ud-person").selectOption({ label: "OP (operator)" });
+  await page.locator("#ud-on").fill("2026-12-05");
+  await page.locator("#ud-decision").selectOption("declined");
+  await page.locator("#ud-ref").fill("Whether to hold unmatched invoices");
+  await page.locator("#ud-corrections").fill("Raised the match time from 12 to 20 minutes");
+  await page.locator("#ud-refusal").fill("Legal will not allow a trial this quarter");
+  await page.locator("#ud-missing").fill("Two weeks of real hold times");
+  await page.locator("#ud-missing-why").fill("No access to the AP system");
+  await page.locator("#ud-held").fill("Operator's notes, shared drive");
+  await page.locator("#ud-submit").click();
+  await expect(page.locator("#field-notice")).toContainText("Field-use decision recorded");
+
+  // A pilot with no response carries no receipt and is still a recorded outcome.
+  await page.locator("#dp-person").selectOption({ label: "BY (buyer)" });
+  await page.locator("#dp-destination").selectOption("pilot");
+  await page.locator("#dp-outcome").selectOption("no_response");
+  await expect(page.locator("#dp-no-record")).toContainText("carries no receipt");
+  await expect(page.locator("#dp-artifact")).toHaveCount(0);
+  await page.locator("#dp-on").fill("2026-12-08");
+  await page.locator("#dp-submit").click();
+  await expect(page.locator("#field-notice")).toContainText("Destination proof recorded");
+
+  // A paid outcome without the buyer's receipt is not submittable.
+  await page.locator("#dp-outcome").selectOption("paid");
+  await expect(page.locator("#dp-submit")).toBeDisabled();
+
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await page.locator("#open-field-records").click();
+  await page.locator("#field-tab-counts").click();
+  await expect(page.locator("[data-first-day]")).toHaveCount(1);
+  await expect(page.locator("[data-transfer]")).toHaveCount(1);
+  await expect(page.locator('[data-use-decision]')).toHaveCount(1);
+  await expect(page.locator('[data-proof][data-outcome="no_response"]')).toHaveCount(1);
+  const reports = page.locator("[data-cohort-report]");
+  await expect(reports.filter({ hasText: "December first day" }).locator('[data-line="first_day_recorded"]')).toHaveText(
+    "1 first-day session(s) recorded",
+  );
+  await expect(reports.filter({ hasText: "December first day" }).locator('[data-line="returned"]')).toContainText("1 returned");
+  await expect(reports.filter({ hasText: "Field use" }).locator('[data-line="field_use"]')).toContainText(
+    "1 field-use decision(s): 0 bounded trial, 1 declined",
+  );
+  await expect(reports.filter({ hasText: "Pilots" }).locator('[data-line="destination"]')).toContainText(
+    "1 destination proof(s) (pilot no response 1)",
+  );
+
+  const field = await (await page.request.get(`/api/blueprints/${blueprintId}/field`)).json();
+  expect(field.first_day).toHaveLength(1);
+  expect(field.transfers).toHaveLength(1);
+  expect(field.use_decisions[0].decision).toBe("declined");
+  expect(field.destination_proofs[0].outcome).toBe("no_response");
+});

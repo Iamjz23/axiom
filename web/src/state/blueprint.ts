@@ -11,7 +11,16 @@ import { convertQuantity, isQuantity } from "../domain/fieldlog";
 import { freezePrediction, type PredictionCase, type PredictionKey } from "../domain/predict";
 import { applyPreview, previewMechanism } from "../domain/mechanisms";
 import { seedEdges, seedNodes } from "../domain/seed";
-import type { Intent, IntentFields, IntentSaveResult } from "../domain/intent";
+import { startModeOf, type Intent, type IntentFields, type IntentSaveResult } from "../domain/intent";
+import {
+  PENDING_SOURCE_NOTICE,
+  clearLibraryDraft,
+  clearPendingSource,
+  newSourceIdentity,
+  pendingStateFor,
+  savePendingSource,
+  type PendingSource,
+} from "./pendingSource";
 import { detectPack, packRef } from "../domain/packs";
 import type { PackRef } from "../domain/packs/manifest";
 import { seedFor, seedFromPack, type Seed, type SeedKind } from "../domain/seeds";
@@ -118,6 +127,59 @@ let lastSaved = "";
 let saveEpoch = 0;
 /** Resolves flushSave as soon as the current write lands, however long it takes. */
 let saveWaiters: Array<() => void> = [];
+
+/**
+ * One write of a pending source. The id and key were chosen before the first
+ * attempt, so a retry after a lost response finds the row already there (409
+ * `exists`) and counts it as saved instead of storing the text twice.
+ */
+async function writePendingSource(pending: PendingSource): Promise<void> {
+  try {
+    await api.addSource(pending.blueprintId, {
+      title: pending.title,
+      text: pending.text,
+      source_type: pending.sourceType,
+      share_scope: pending.shareScope,
+      source_id: pending.sourceId,
+      source_key: pending.sourceKey,
+      author: pending.author,
+      url: pending.url,
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "exists") return;
+    throw error;
+  }
+}
+
+/**
+ * UX-01: the intent names the source the board began from. The source row is
+ * written after the board, so the link is a second, compare-and-swap write; a
+ * failure leaves the intent as declared rather than failing the start.
+ */
+async function linkIntentToSource(blueprintId: string, sourceId: string): Promise<void> {
+  try {
+    const stored = await api.readIntent(blueprintId);
+    const current = stored.intent;
+    if (!current || stored.rev === null || current.source_id) return;
+    if (current.start_mode !== "private") return;
+    const saved = await api.saveIntent(blueprintId, {
+      path: current.path,
+      decision: current.decision,
+      decision_owner: current.decision_owner,
+      evidence: current.evidence,
+      day_end_artifact: current.day_end_artifact,
+      start_mode: current.start_mode,
+      pack_id: current.pack_id,
+      source_id: sourceId,
+      base_rev: stored.rev,
+    });
+    if (useBlueprint.getState().blueprintId === blueprintId) {
+      useBlueprint.setState({ intent: saved.intent, intentRev: saved.rev });
+    }
+  } catch {
+    // The declaration stays valid without the link.
+  }
+}
 
 const RECENTS_KEY = "axiom:recents";
 
@@ -452,13 +514,7 @@ type BlueprintState = {
   saveState: SaveState;
   saveError: string | null;
   /** A pasted source that failed to save after its project was created (M1.4). */
-  pendingSource: {
-    blueprintId: string;
-    title: string;
-    text: string;
-    shareScope: "private" | "shareable";
-    truncated: boolean;
-  } | null;
+  pendingSource: PendingSource | null;
   sourceNotice: string | null;
   sources: SourceSummary[];
   logs: FieldLog[];
@@ -486,6 +542,10 @@ type BlueprintState = {
       sourceTitle: string;
       text: string;
       shareScope: "private" | "shareable";
+      /** Where the text came from; a public document carries its attribution. */
+      origin?: "own" | "public";
+      author?: string;
+      url?: string;
     },
     intent?: IntentFields,
   ) => Promise<void>;
@@ -494,7 +554,14 @@ type BlueprintState = {
     word: string;
     title: string;
     synthetic: string[];
-    source?: { title: string; text: string; shareScope: "private" | "shareable" };
+    source?: {
+      title: string;
+      text: string;
+      shareScope: "private" | "shareable";
+      origin?: "own" | "public";
+      author?: string;
+      url?: string;
+    };
     /** Attached to the creation call, in the same transaction as the board. */
     intent?: IntentFields;
   }) => Promise<void>;
@@ -771,6 +838,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         intent: null,
         intentRev: null,
         latestRun: null,
+        ...pendingStateFor(state.blueprint.id),
       });
       const detail = await api.readBlueprint(state.blueprint.id);
       set({ branches: detail.branches });
@@ -808,7 +876,14 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       word: kind === "blank" ? trimmedWord : "",
       title,
       synthetic,
-      intent,
+      // The mode comes from the start action, never from the form.
+      intent:
+        intent && {
+          ...intent,
+          start_mode: startModeOf(
+            kind === "blank" ? { kind: "blank" } : { kind: "seed", seed: kind },
+          ),
+        },
     });
   },
 
@@ -823,11 +898,11 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       word: "",
       title: seed.title,
       synthetic: [],
-      intent,
+      intent: intent && { ...intent, start_mode: startModeOf({ kind: "pack" }) },
     });
   },
 
-  startCustomCase: async ({ word, sourceTitle, text, shareScope }, intent) => {
+  startCustomCase: async ({ word, sourceTitle, text, shareScope, origin, author, url }, intent) => {
     const trimmed = word.trim();
     await get().createProject({
       seed: seedFor("blank"),
@@ -839,8 +914,12 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         title: sourceTitle.trim() || "My source",
         text: text.trim(),
         shareScope,
+        origin,
+        author,
+        url,
       },
-      intent,
+      // A pasted source is the person's own material: never stored as "sample".
+      intent: intent && { ...intent, start_mode: startModeOf({ kind: "source" }) },
     });
   },
 
@@ -851,7 +930,11 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
    */
   createProject: async ({ seed, word, title, synthetic, source, intent }) => {
     await get().flushSave();
-    if (get().saveState === "conflict" || get().saveState === "error") return;
+    // A refused save on an open board blocks a new start; a failed first
+    // creation (offline, server down) must not, or the retry would do nothing.
+    if (get().blueprintId && (get().saveState === "conflict" || get().saveState === "error")) {
+      return;
+    }
     const seedGraphNodes =
       seed.pack || !word
         ? seed.nodes
@@ -913,9 +996,12 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         intent: null,
         intentRev: null,
         latestRun: null,
+        pendingSource: null,
+        sourceNotice: null,
         saveState: "saved",
         saveError: null,
       });
+      clearLibraryDraft();
       if (intent) {
         // The creation response carries no intent, so the stored row is read
         // back: the server, not this render, is the authority on what was saved.
@@ -958,14 +1044,30 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         const limit = 200_000;
         const text = source.text.slice(0, limit);
         const truncated = source.text.length > limit;
-        const shareScope = source.shareScope ?? "private";
+        const pending: PendingSource = {
+          blueprintId: created.blueprint.id,
+          ...newSourceIdentity(),
+          title: source.title.slice(0, 200),
+          text,
+          shareScope: source.shareScope ?? "private",
+          sourceType: source.origin === "public" ? "public_document" : "pasted",
+          author:
+            source.origin === "public" && source.author?.trim()
+              ? source.author.trim().slice(0, 120)
+              : null,
+          url:
+            source.origin === "public" && source.url?.trim()
+              ? source.url.trim().slice(0, 2000)
+              : null,
+          truncated,
+        };
+        // Written before the first attempt: a reload or a crash in the middle of
+        // the request still finds the text. Cleared only when the write lands.
+        savePendingSource(pending);
         try {
-          await api.addSource(created.blueprint.id, {
-            title: source.title.slice(0, 200),
-            text,
-            source_type: "pasted",
-            share_scope: shareScope,
-          });
+          await writePendingSource(pending);
+          clearPendingSource(pending.blueprintId);
+          await linkIntentToSource(pending.blueprintId, pending.sourceId);
           if (truncated) {
             set({
               sourceNotice:
@@ -973,21 +1075,18 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
             });
           }
         } catch {
-          set({
-            pendingSource: {
-              blueprintId: created.blueprint.id,
-              title: source.title.slice(0, 200),
-              text,
-              shareScope,
-              truncated,
-            },
-            sourceNotice: "Project saved. Retry saving the source.",
-          });
+          set({ pendingSource: pending, sourceNotice: PENDING_SOURCE_NOTICE });
         }
       }
       if (synthetic.length > 0 || source) await get().refreshSources();
     } catch (error) {
-      set({ saveState: "error", saveError: message(error) });
+      set({
+        saveState: "error",
+        saveError:
+          typeof navigator !== "undefined" && navigator.onLine === false
+            ? "You are offline. Nothing was saved; your draft is kept on this device and can be started again when the connection returns."
+            : message(error),
+      });
     }
   },
 
@@ -1098,6 +1197,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         intent: null,
         intentRev: null,
         latestRun: null,
+        ...pendingStateFor(id),
       });
       await get().refreshIntent();
       await get().refreshLatestRun();
@@ -1527,12 +1627,9 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     const pending = get().pendingSource;
     if (!pending) return false;
     try {
-      await api.addSource(pending.blueprintId, {
-        title: pending.title,
-        text: pending.text,
-        source_type: "pasted",
-        share_scope: pending.shareScope,
-      });
+      await writePendingSource(pending);
+      clearPendingSource(pending.blueprintId);
+      await linkIntentToSource(pending.blueprintId, pending.sourceId);
       await get().refreshSources();
       set({
         pendingSource: null,
@@ -1544,7 +1641,9 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     } catch {
       set({
         sourceNotice:
-          "The source still could not be saved. The project is safe and your text is kept here for another retry.",
+          typeof navigator !== "undefined" && navigator.onLine === false
+            ? "You are offline. The project is safe and your text is kept on this device for another retry."
+            : "The source still could not be saved. The project is safe and your text is kept here for another retry.",
       });
       return false;
     }

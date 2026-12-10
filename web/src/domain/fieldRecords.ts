@@ -225,7 +225,13 @@ export type CohortReport = {
     completed_over_enrolled: Rate;
   };
   interview?: { interviews: number; enrolled_without_interview: number };
-  field_use?: { decisions: number; enrolled_without_decision: number };
+  field_use?: {
+    decisions: number;
+    bounded_trial?: number;
+    declined?: number;
+    no_access?: number;
+    enrolled_without_decision: number;
+  };
   destination?: { proofs: number; outcomes: Record<string, number>; enrolled_without_proof: number };
 };
 
@@ -332,6 +338,108 @@ export type FieldOverview = {
   denominators: FieldDenominators;
 };
 
+/** The destinations and the outcomes each may state; mirrors the server's table. */
+export type ProofDestination = "pilot" | "product_transfer" | "interview";
+export type ProofOutcome =
+  | "paid"
+  | "declined"
+  | "refunded"
+  | "no_response"
+  | "missing"
+  | "measured"
+  | "assessed";
+
+export const PROOF_OUTCOMES: Record<ProofDestination, ProofOutcome[]> = {
+  pilot: ["paid", "declined", "refunded", "no_response", "missing"],
+  product_transfer: ["measured", "declined", "no_response", "missing"],
+  interview: ["assessed", "declined", "no_response", "missing"],
+};
+
+/** The role that may speak for a destination; no record substitutes for another's. */
+export const PROOF_SPEAKER: Record<ProofDestination, EnrolmentRole> = {
+  pilot: "buyer",
+  product_transfer: "operator",
+  interview: "hiring_reviewer",
+};
+
+/**
+ * Which supporting record an outcome needs. A decline, a silence and a missing
+ * answer carry none: they are valid results, never padded into a receipt.
+ */
+export function proofSupport(outcome: ProofOutcome): "receipt" | "measurement" | "none" {
+  if (outcome === "paid" || outcome === "refunded" || outcome === "assessed") return "receipt";
+  if (outcome === "measured") return "measurement";
+  return "none";
+}
+
+export type FirstDayInput = {
+  enrolment_id: string;
+  case_key: string;
+  started_at: string;
+  whole_session_minutes?: number | null;
+  explanation_minutes?: number | null;
+  pretest_assessment_id?: string | null;
+  protocol_assessment_id?: string | null;
+  frozen_run_id?: string | null;
+  practitioner_exception: boolean;
+  help_used?: string[];
+  omissions: string;
+  supersedes_id?: string | null;
+  correction_reason?: string | null;
+  recorded_by: string;
+};
+
+export type TransferInput = {
+  enrolment_id: string;
+  first_day_id: string;
+  transfer_case_key: string;
+  attempted_at: string;
+  key_shown: boolean;
+  hints_used?: string | null;
+  changed_surface: string;
+  changed_resource: string;
+  changed_authority: string;
+  latency_minutes: number;
+  reasoning: string;
+  justified_hold: "yes" | "no" | "not_applicable";
+  protocol_assessment_id?: string | null;
+  supersedes_id?: string | null;
+  correction_reason?: string | null;
+  recorded_by: string;
+};
+
+export type UseDecisionInput = {
+  enrolment_id: string;
+  decided_on: string;
+  decision: "bounded_trial" | "declined" | "no_access";
+  decision_ref: string;
+  model_corrections: string;
+  trial_id?: string | null;
+  refusal_reason?: string | null;
+  missing_observation: string;
+  missing_observation_reason: string;
+  evidence_held_at: string;
+  supersedes_id?: string | null;
+  correction_reason?: string | null;
+  recorded_by: string;
+};
+
+export type DestinationProofInput = {
+  enrolment_id: string;
+  destination: ProofDestination;
+  outcome: ProofOutcome;
+  commercial_artifact_id?: string | null;
+  trial_measurement_id?: string | null;
+  observed_on: string;
+  note?: string | null;
+  approved_scope?: string | null;
+  retention_basis?: string | null;
+  archive_location?: string | null;
+  supersedes_id?: string | null;
+  correction_reason?: string | null;
+  recorded_by: string;
+};
+
 /** Whether a session may be recorded for this person, and the reason when it may not. */
 export function canRecordSession(person: FieldEnrolment | undefined | null): {
   ok: boolean;
@@ -410,6 +518,7 @@ export function cohortLines(report: CohortReport): Array<{ key: string; text: st
   if (report.first_day) {
     const first = report.first_day;
     lines.push(
+      { key: "first_day_recorded", text: `${first.recorded} first-day session(s) recorded` },
       { key: "assessed", text: `${first.assessed} assessed on the first day` },
       { key: "first_day_passes", text: `unaided passes: ${rateLine(first.passes_over_enrolled)} of enrolled` },
       { key: "first_day_passes_assessed", text: `unaided passes: ${rateLine(first.passes_over_assessed)} of assessed` },
@@ -418,11 +527,36 @@ export function cohortLines(report: CohortReport): Array<{ key: string; text: st
   if (report.retention) {
     const back = report.retention;
     lines.push(
+      { key: "returned", text: `${back.returned} returned` },
       { key: "due", text: `${back.due} due for return (${back.not_yet_due} not yet due)` },
       { key: "non_returns", text: `${back.non_returns} did not return; ${back.due_open} overdue and unrecorded` },
       { key: "retention_passes", text: `return passes: ${rateLine(back.passes_over_due)} of due` },
       { key: "retention_passes_assessed", text: `return passes: ${rateLine(back.passes_over_assessed)} of assessed` },
     );
+  }
+  if (report.interview) {
+    lines.push({
+      key: "interviews",
+      text: `${report.interview.interviews} interviews; ${report.interview.enrolled_without_interview} enrolled without an interview`,
+    });
+  }
+  if (report.field_use) {
+    const use = report.field_use;
+    lines.push({
+      key: "field_use",
+      text: `${use.decisions} field-use decision(s): ${use.bounded_trial ?? 0} bounded trial, ${use.declined ?? 0} declined, ${use.no_access ?? 0} no access; ${use.enrolled_without_decision} enrolled without a decision`,
+    });
+  }
+  if (report.destination) {
+    const proof = report.destination;
+    const outcomes = Object.entries(proof.outcomes)
+      .sort(([left], [right]) => left.localeCompare(right))
+      .map(([key, count]) => `${key.replace(/[_:]/g, " ")} ${count}`)
+      .join(", ");
+    lines.push({
+      key: "destination",
+      text: `${proof.proofs} destination proof(s)${outcomes ? ` (${outcomes})` : ""}; ${proof.enrolled_without_proof} enrolled without a proof`,
+    });
   }
   if (report.usability) {
     lines.push({

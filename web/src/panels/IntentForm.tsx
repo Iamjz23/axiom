@@ -12,8 +12,6 @@ import {
   type StartMode,
 } from "../domain/intent";
 
-const MODES: StartMode[] = ["sample", "private", "blank"];
-
 export type IntentFormProps = {
   draft: IntentDraft;
   onChange: (draft: IntentDraft) => void;
@@ -24,6 +22,8 @@ export type IntentFormProps = {
    */
   onReload?: () => void | Promise<void>;
   saveLabel?: string;
+  /** The mode of a board that already exists; the library passes none. */
+  startMode?: StartMode;
 };
 
 /**
@@ -41,6 +41,7 @@ export function IntentForm({
   onSave,
   onReload,
   saveLabel = "Save intent",
+  startMode,
 }: IntentFormProps) {
   const [saved, setSaved] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -144,34 +145,17 @@ export function IntentForm({
       </label>
       <p className="hint">At most {INTENT_LIMITS.day_end_artifact} characters.</p>
 
-      <fieldset className="intent-modes" id="intent-modes">
-        <legend>How does the board start?</legend>
-        {/* A sample and a private source sit side by side; the blank board is a
-            third choice beside them. Each carries its own consequence. */}
-        <div className="intent-modes__options">
-          {MODES.map((mode) => (
-            <label
-              key={mode}
-              className="intent-modes__option"
-              htmlFor={`intent-mode-${mode}`}
-              data-mode={mode}
-            >
-              <input
-                id={`intent-mode-${mode}`}
-                type="radio"
-                name="intent-mode"
-                value={mode}
-                checked={draft.start_mode === mode}
-                onChange={() => edit({ start_mode: mode })}
-              />
-              <span className="intent-modes__text">
-                <strong>{START_MODE_LABEL[mode]}</strong>
-                <span className="hint">{START_MODE_CONSEQUENCE[mode]}</span>
-              </span>
-            </label>
-          ))}
-        </div>
-      </fieldset>
+      {/* The start mode is derived from the start action, never chosen: a free
+          radio let a private pasted source be stored as a sample. */}
+      <div className="intent-modes" id="intent-modes">
+        <p id="intent-start-mode">
+          <strong>How the board starts</strong>
+          {": "}
+          {startMode
+            ? `${START_MODE_LABEL[startMode]}. ${START_MODE_CONSEQUENCE[startMode]}`
+            : "set by the button you press. A catalog case or training seed is a sample, a pasted source is private, and one word is a blank board."}
+        </p>
+      </div>
 
       <div className="intent-form__actions">
         <button
