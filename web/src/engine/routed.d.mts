@@ -20,6 +20,24 @@ export type RoutedMissingRule = {
   reason?: string;
 };
 
+/** One observed eligible case. `unknown` follows the declared missing-data disposition. */
+export type RoutedObservedCase = {
+  id: string;
+  route: "standard" | "exception" | "unknown";
+  /** Where the observation came from (a document, export row or reviewer note). */
+  source?: string | null;
+};
+
+/**
+ * Observed mode (handbook step 3): a bounded (at most MAX_OBSERVED_CASES), ordered
+ * list of eligible cases. The list order is the arrival order; `order` is not
+ * accepted. `requestedUnits` must equal the list length.
+ */
+export type RoutedObservedSpec = Omit<RoutedSpec, "cases" | "order"> & {
+  cases: RoutedObservedCase[];
+  order?: "observed";
+};
+
 export type RoutedSpec = {
   engineVersion?: string;
   currency: "CAD" | "USD";
@@ -62,6 +80,10 @@ export type RoutedDisposition =
 
 export type RoutedCaseTrace = {
   id: string;
+  /** Where the case came from: an observed list entry or a declared (assumed) class count. */
+  basis: "observed" | "scenario";
+  /** The observed source reference, when one was given. */
+  source: string | null;
   /** The arm taken; "hold" for a missing-classification case sent to the hold terminal. */
   route: "standard" | "exception" | "hold";
   /** What the evidence said: a missing case may still be routed to the exception arm. */
@@ -82,11 +104,16 @@ export type RoutedResult = {
     units: number;
     cases: { standard: number; exception: number; missing: number };
     order: string;
+    /** Present only for an observed list; absent means an assumed (scenario) mix. */
+    basis?: "observed";
     pools: RoutedPoolResult[];
     status: "pass" | "blocked" | "unknown";
   };
   feasible: { units: number; status: "pass" | "blocked" | "unknown" };
   ledger: {
+    /** Present only for an observed list; absent means an assumed (scenario) mix. */
+    basis?: "observed";
+    observed?: { cases: number; standard: number; exception: number; unknown: number; sourced: number };
     arrived: number;
     completed: number;
     held: number;
@@ -124,5 +151,6 @@ export type RoutedResult = {
 
 export const ROUTED_ENGINE_VERSION: string;
 export const MISSING_CLASSIFICATION: string;
-export function compileRouted(spec: RoutedSpec): unknown;
-export function simulateRouted(spec: RoutedSpec): RoutedResult;
+export const MAX_OBSERVED_CASES: number;
+export function compileRouted(spec: RoutedSpec | RoutedObservedSpec): unknown;
+export function simulateRouted(spec: RoutedSpec | RoutedObservedSpec): RoutedResult;

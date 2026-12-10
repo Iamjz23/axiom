@@ -34,7 +34,11 @@ export function RoutedStatus({
         <strong id="requested-load">
           {masked
             ? "•••"
-            : summary.standard + " standard + " + summary.exception + " exception"}
+            : summary.standard +
+              " standard + " +
+              summary.exception +
+              " exception" +
+              ((summary.unclassified ?? 0) > 0 ? " + " + summary.unclassified + " unclassified" : "")}
         </strong>
         {/* The badge class colours the answer, so a masked strip must drop it too. */}
         <span
@@ -96,9 +100,9 @@ export function RoutedStatus({
           <div className="route-map" id="route-map-old">
             <span className="route-map__label">Old route</span>
             <div className="route-map__row">
-              <span className="route-box">Demand {summary.standard + summary.exception}</span>
+              <span className="route-box">Demand {summary.standard + summary.exception + (summary.unclassified ?? 0)}</span>
               <button type="button" className="route-box route-box--changed" id="map-old-step">
-                One path · {summary.standard + summary.exception} cases
+                One path · {summary.standard + summary.exception + (summary.unclassified ?? 0)} cases
               </button>
               <span className="route-box">Outcome</span>
             </div>
@@ -106,7 +110,7 @@ export function RoutedStatus({
           <div className="route-map" id="route-map-new">
             <span className="route-map__label">Routed week</span>
             <div className="route-map__row">
-              <span className="route-box">Demand {summary.standard + summary.exception}</span>
+              <span className="route-box">Demand {summary.standard + summary.exception + (summary.unclassified ?? 0)}</span>
               <button type="button" className="route-box route-box--changed" id="map-new-split">
                 Split {summary.standard}/{summary.exception}
               </button>

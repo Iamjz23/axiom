@@ -168,3 +168,14 @@ export function dealClasses(counts, order) {
   for (let i = 0; i < counts.missing; i += 1) dealt.push("M");
   return dealt;
 }
+
+/**
+ * Observed mode (handbook step 3): the arrival sequence is the observed list, in
+ * list order. An unknown observation is a missing classification ("M"): it is never
+ * dealt as a standard case.
+ */
+export function observedClasses(observed) {
+  return observed.map((entry) =>
+    entry.route === "standard" ? "S" : entry.route === "exception" ? "E" : "M",
+  );
+}

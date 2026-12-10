@@ -282,10 +282,12 @@ export function compareRouted(
         availableMinutes: minutes(overloadedPool.availableSeconds ?? 0),
       }
     : null;
-  const stopper: RoutedComparison["stopper"] = heldGate
-    ? { gate: heldGate[0], count: heldGate[1], kind: "held" }
-    : refusedGate
-      ? { gate: refusedGate[0], count: refusedGate[1], kind: "rejected" }
+  // A refusal is a definite answer and outranks a wait (contract: among several
+  // non-passing release gates a refusal wins), so it names the stopper.
+  const stopper: RoutedComparison["stopper"] = refusedGate
+    ? { gate: refusedGate[0], count: refusedGate[1], kind: "rejected" }
+    : heldGate
+      ? { gate: heldGate[0], count: heldGate[1], kind: "held" }
       : null;
 
   const changes: RoutedComparison["changes"] = [];

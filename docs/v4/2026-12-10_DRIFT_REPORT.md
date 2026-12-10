@@ -67,3 +67,34 @@ The human gates are unchanged: M2.1/M2.4 operator session, M7.2/M7.3 learner
 studies, M8.1/M8.2 buyer/hiring evidence, a screen-reader user, a live hosted
 model and the real UCI/BPI/O*NET files. The engineering tree does not close them,
 and the release record says so.
+---
+
+# Verification pass — 2026-12-10 (second session)
+
+The full gate was rerun on this machine at `e661f3f`: **CI OK**, `dirty=false`, 499 inputs,
+digest `d105cb14…` (identical to the checked-in receipt), 196/196 journeys. Three fresh-context
+auditors then checked every ticket against the handbook without trusting the repo's records
+(`reviews/drift-2026-12-10-verify-{a,b,c}.md`). Every numeric oracle reproduces, and no wrong
+number reaches an output today. However, the claim that "every engineering wave is closed"
+overstates the tree. These gaps are confirmed:
+
+## P1
+
+- UX-12: cash by period is bucketed by record-entry month (`field.py` `created_at[:7]`), not
+  event date; `commercial_artifacts` has no event-date column. Latent (no field data yet).
+
+## P2 — fix queue (W8)
+
+| Ticket | Gap | Handbook |
+|---|---|---|
+| W8a | Decision-run evidence manifest is client-asserted, never resolved/version-checked on the server | M1.3, freeze exchange |
+| W8b | Routed projection ignores `requiredGates`; `missingCases` has no UI or journey; observed routing mode refused | M3.2/M3.3, split steps 3 & 7 |
+| W8c | Protocol drawer lacks assistance/observer/consent/evidence links/finalize/amend/autosave; assessor decision not recordable; no elapsed/active time | F09, M7.1, UX-09, line 496 |
+| W8d | `budget_refusal`/`incumbent_response` stress patches are observe-only and report "passed"; LoopPanel never passes `hardScenarios`/`decisiveEvidence`, so retirement with an exact counterexample is test-only; no underdetermined-demand case | M5.1, AI-2 |
+| W8e | PROOF-2 legacy "saved $2,000" historical state; synthetic label in every export; DATA-2 shareable column projection; AI-1 Audit and Stress skill outputs | PROOF-2, DATA-2, AI-1 |
+| W8f | UX-12 event-date period; human-gate record client methods; friction step 1 and deferred probabilities; UX-01 start_mode derived from action; UX-04 edge→source→return; UX-06 persisted pending source + exact retry sentence | UX-12, UX-01/04/06, friction 1–5 |
+| W8g | Restore drill steps 3 (shadow projection) and 6 (close in UI), `axiom backup` command; UX-08 probe 200 edges, keyboard/drag/commit/paint split | drill, UX-08 |
+| W8h | Records: EVALUATION-MEASURES denominators, paired eval coverage, HUMAN-STUDY-RUNBOOK commit pin, stale counts (225/228/236), M8-EVIDENCE drill text, V4-WORK-QUEUE closure claim | M5.3, records |
+
+Still external, unchanged: M2.1/M2.4, M7.2/M7.3, M8.1/M8.2, UX-11, screen-reader user, live
+provider, real UCI/BPI/O*NET files, blinded human reviewers, weight tuning.

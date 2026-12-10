@@ -835,9 +835,35 @@ export function NodeInspector({
             step={1}
             onChange={(value) => update(node.id, { exceptionCases: value })}
           />
+          <NumberField
+            id="field-split-missing-cases"
+            label="Cases with no classification"
+            value={data.missingCases ?? null}
+            scale={1}
+            suffix="cases of the requested volume"
+            step={1}
+            onChange={(value) => update(node.id, { missingCases: value })}
+          />
+          <p id="field-split-missing-note" className="hint">
+            Cases whose triage attribute was not observed. They follow the “If the attribute is
+            missing” choice above and are never counted as standard.
+            {(() => {
+              const counted =
+                (data.standardCases ?? 0) + (data.exceptionCases ?? 0) + (data.missingCases ?? 0);
+              return (
+                " Declared: " +
+                counted +
+                " of " +
+                requestedUnits +
+                " requested" +
+                (counted === requestedUnits ? "." : "; the classes must add up to the requested volume.")
+              );
+            })()}
+          </p>
           <p className="hint">
-            Every case takes exactly one arm. The two counts must add up to the demand&apos;s
-            requested units; a step on both arms is outside this version&apos;s contract.
+            Every case takes exactly one arm. The standard, exception and missing counts must add up
+            to the demand&apos;s requested units; a step on both arms is outside this version&apos;s
+            contract.
           </p>
         </>
       )}

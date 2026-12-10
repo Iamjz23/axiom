@@ -43,7 +43,8 @@ function linesOf(data: CardData): string[] {
       ];
     case "decision":
       return [
-        `${data.standardCases ?? "?"} standard · ${data.exceptionCases ?? "?"} exception`,
+        `${data.standardCases ?? "?"} standard · ${data.exceptionCases ?? "?"} exception` +
+          (data.missingCases ? ` · ${data.missingCases} unclassified` : ""),
       ];
     case "economics":
       return [data.perspective ? `${data.perspective} perspective` : "no perspective"];

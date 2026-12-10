@@ -11,6 +11,8 @@ import type { RoutedResult, RoutedSpec } from "../engine/routed.mjs";
 export type RoutedSummary = {
   standard: number;
   exception: number;
+  /** Cases with no usable classification; they follow the split's missing-data rule. */
+  unclassified?: number;
   requestedStatus: "pass" | "blocked" | "unknown";
   completed: number;
   held: number;
@@ -82,6 +84,14 @@ export function summariseRouted(result: RoutedResult, spec: RoutedSpec): RoutedS
         left.demandMinutes / Math.max(left.availableMinutes ?? Infinity, 1),
     )[0];
 
+  // Cases with no usable classification are named, never folded into "standard".
+  const unclassified = spec.cases.missing ?? 0;
+  const mix =
+    spec.cases.standard +
+    " standard + " +
+    spec.cases.exception +
+    " exception" +
+    (unclassified > 0 ? " + " + unclassified + " unclassified" : "");
   const refusedReasons = Object.entries(result.ledger.rejectedByReason)
     .map(([gate, count]) => gate + " " + count)
     .join(", ");
@@ -108,10 +118,8 @@ export function summariseRouted(result: RoutedResult, spec: RoutedSpec): RoutedS
   const note =
     result.requested.status === "blocked"
       ? "At " +
-        spec.cases.standard +
-        " standard + " +
-        spec.cases.exception +
-        " exception, " +
+        mix +
+        ", " +
         binding.id +
         " asks " +
         binding.demandMinutes +
@@ -127,6 +135,7 @@ export function summariseRouted(result: RoutedResult, spec: RoutedSpec): RoutedS
   return {
     standard: spec.cases.standard,
     exception: spec.cases.exception,
+    unclassified,
     requestedStatus: result.requested.status,
     completed: result.ledger.completed,
     held: result.ledger.held,
@@ -142,10 +151,8 @@ export function summariseRouted(result: RoutedResult, spec: RoutedSpec): RoutedS
       binding.id +
       (binding.state === "pass" ? "" : " (" + STATUS_WORD[binding.state].toLowerCase() + ")"),
     driver:
-      spec.cases.standard +
-      " standard + " +
-      spec.cases.exception +
-      " exception, " +
+      mix +
+      ", " +
       (result.requested.status === "pass" ? "fits" : STATUS_WORD[result.requested.status].toLowerCase()),
     pools,
   };

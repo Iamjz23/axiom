@@ -269,16 +269,35 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
     return fail("missing_pool", "The intake step draws on a pool with no capacity card.");
   }
 
+  // A gate id may sit on several cards. The merge is the serial projection's rule,
+  // conservative and independent of card order: fail beats unknown beats pass. A
+  // recorded refusal must never soften into "unknown" (and a refusal on one card
+  // must not be hidden by an approval on another).
+  const GATE_RANK = { pass: 0, unknown: 1, fail: 2 } as const;
   const gateStates = new Map<string, "pass" | "fail" | "unknown">();
+  const gateOwners = new Map<string, string[]>();
   for (const node of nodes) {
     for (const gate of node.data.gates ?? []) {
-      const existing = gateStates.get(gate.id);
-      if (!existing) {
+      const prior = gateStates.get(gate.id);
+      if (prior === undefined) {
         gateStates.set(gate.id, gate.state);
-      } else if (existing !== gate.state && (existing !== "unknown" || gate.state !== "unknown")) {
-        gateStates.set(gate.id, "unknown");
-        note("gate_conflict", "One gate is recorded twice with different states; it is unknown.");
+        gateOwners.set(gate.id, [node.data.title]);
+        continue;
       }
+      const owners = gateOwners.get(gate.id) ?? [];
+      if (!owners.includes(node.data.title)) owners.push(node.data.title);
+      gateOwners.set(gate.id, owners);
+      if (gate.state === prior) continue;
+      const merged =
+        (GATE_RANK[gate.state] ?? GATE_RANK.unknown) > (GATE_RANK[prior] ?? GATE_RANK.unknown)
+          ? gate.state
+          : prior;
+      gateStates.set(gate.id, merged);
+      note(
+        "gate_conflict",
+        "Gate " + gate.id + " is recorded as " + prior + " and " + gate.state + " on " +
+          owners.join(", ") + ". The stricter state (" + merged + ") is used.",
+      );
     }
   }
   let hold: RoutedSpec["hold"] = null;
@@ -295,6 +314,16 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
       reason: "authority not confirmed",
     };
   }
+
+  // Release gates (handbook: "every release has its required gate receipt"; "a
+  // blocked approval prevents release"). Every gate a card records on this board
+  // gates the release of every arm, as it does on the serial projection, except the
+  // split's own hold gate: that one is the exception arm's authority check, with its
+  // own placement, and the standard arm does not wait for it. A failed gate refuses
+  // the case, an unknown or unrecorded one holds it; neither can pass by default.
+  const requiredGates = [...gateStates.keys()]
+    .filter((id) => id !== hold?.gateId)
+    .sort((left, right) => (left < right ? -1 : left > right ? 1 : 0));
 
   const variable = resolveVariableCost(economics.data);
   if (variable.diagnostic) {
@@ -328,6 +357,7 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
       .map(([id, state]) => ({ id, state }))
       .sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)),
     hold,
+    requiredGates,
   };
   // The engine is the authority on what it accepts. Anything it refuses that the
   // checks above did not name (a count, a capacity or a price outside its range)

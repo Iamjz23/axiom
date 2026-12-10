@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { ROUTED_ENGINE_VERSION, compileRouted, simulateRouted } from "../../src/engine/routed.mjs";
-import { dealClasses, referenceEvaluate } from "./routedReference.mjs";
+import { MAX_OBSERVED_CASES, ROUTED_ENGINE_VERSION, compileRouted, simulateRouted } from "../../src/engine/routed.mjs";
+import { dealClasses, observedClasses, referenceEvaluate } from "./routedReference.mjs";
 
 /**
  * Handbook M3.2: ten eligible cases, one clerk minute of intake each, 20 clerk
@@ -668,4 +668,213 @@ test("the engine agrees with the independent reference over 0-6 arrivals, mixes,
   // 84 count triples x 3 orders, a second missing rule where cases are missing,
   // x 6 capacity pairs x 3 authority states x 2 placements x 3 release states.
   assert.ok(scenarios > 40_000, "enumerated " + scenarios);
+});
+
+// ---------------------------------------------------------------------------
+// G3: observed mode (handbook step 3). A bounded, ordered list of eligible case
+// ids with the route observed for each; unknown follows the declared missing-data
+// disposition; the list order is the arrival order.
+// ---------------------------------------------------------------------------
+
+function observedSpec(list, overrides = {}) {
+  return spec({
+    requestedUnits: list.length,
+    cases: list,
+    order: undefined,
+    ...overrides,
+  });
+}
+
+/** Ten invoices: seven standard, two exception, one with an unknown route. */
+const TEN_OBSERVED = [
+  { id: "INV-01", route: "standard", source: "export row 2" },
+  { id: "INV-02", route: "standard", source: "export row 3" },
+  { id: "INV-03", route: "exception", source: "export row 4" },
+  { id: "INV-04", route: "standard" },
+  { id: "INV-05", route: "unknown", source: "reviewer note" },
+  { id: "INV-06", route: "standard" },
+  { id: "INV-07", route: "standard" },
+  { id: "INV-08", route: "exception" },
+  { id: "INV-09", route: "standard" },
+  { id: "INV-10", route: "standard" },
+];
+
+test("observed mode: 7 standard, 2 exception, 1 unknown held, by hand", () => {
+  // Hand calculation, no engine: reviewer 60 minutes. Standard 7 x 1 = 7 minutes,
+  // exception 2 x 6 = 12 minutes, the unknown case is held after intake and is
+  // never reviewed. 9 complete, 1 held, clerk 10 x 1 = 10 minutes.
+  const result = simulateRouted(observedSpec(TEN_OBSERVED, { missing: { disposition: "hold" } }));
+  assert.equal(result.ledger.arrived, 10);
+  assert.equal(result.ledger.completed, 9);
+  assert.equal(result.ledger.held, 1);
+  assert.deepEqual(result.ledger.heldByReason, { missing_classification: 1 });
+  assert.equal(result.ledger.released.standard, 7);
+  assert.equal(result.ledger.released.exception, 2);
+  assert.equal(pool(result, "clerk").usedSeconds / 60, 10);
+  assert.equal(reviewerMinutes(result), 7 + 12);
+  assert.equal(result.ledger.deferred + result.ledger.rejected + result.ledger.capacityUnknown, 0);
+  assert.deepEqual(result.requested.cases, { standard: 7, exception: 2, missing: 1 });
+  // The held case is INV-05 and nothing else; it paid its intake minute only.
+  const held = result.trace.filter((entry) => entry.disposition === "held");
+  assert.deepEqual(held.map((entry) => entry.id), ["INV-05"]);
+  assert.deepEqual(held[0].charged, { clerk: 60 });
+  assert.equal(held[0].source, "reviewer note");
+  // The requested overlay counts the cases the list declares: 7 + 12 reviewer minutes.
+  assert.equal(pool(result, "reviewer").demandSeconds / 60, 19);
+});
+
+test("observed mode: the list order is the arrival order", () => {
+  // Reviewer 19 minutes. Exceptions first: 6 + 6 = 12, then seven standards use the
+  // remaining 7 minutes; the eighth standard cannot acquire its minute. The same
+  // counts dealt standard-first in scenario mode defer an exception instead.
+  const list = [
+    { id: "E1", route: "exception" },
+    { id: "E2", route: "exception" },
+    ...Array.from({ length: 8 }, (_, index) => ({ id: "S" + (index + 1), route: "standard" })),
+  ];
+  const pools = [
+    { id: "clerk", availableSeconds: 20 * 60, rateCentsPerHour: 0 },
+    { id: "reviewer", availableSeconds: 19 * 60, rateCentsPerHour: 0 },
+  ];
+  const observed = simulateRouted(observedSpec(list, { pools }));
+  assert.equal(observed.ledger.completed, 9);
+  assert.deepEqual(idsOf(observed, "deferred"), ["S8"]);
+  assert.equal(reviewerMinutes(observed), 19);
+  assert.equal(observed.requested.order, "observed");
+
+  const assumed = simulateRouted(spec({ pools, cases: { standard: 8, exception: 2 } }));
+  assert.equal(assumed.ledger.completed, 9);
+  assert.deepEqual(idsOf(assumed, "deferred"), ["case-10"]);
+  assert.equal(assumed.trace[9].route, "exception");
+
+  // Reordering the same observations changes who is deferred, not how many arrive.
+  const reversed = simulateRouted(observedSpec([...list].reverse(), { pools }));
+  assert.equal(reversed.ledger.arrived, 10);
+  assert.deepEqual(idsOf(reversed, "deferred"), ["E1"]);
+});
+
+test("observed mode: an unknown route follows the declared disposition and is never standard", () => {
+  const list = [
+    { id: "A", route: "unknown" },
+    { id: "B", route: "standard" },
+  ];
+  // Disposition hold: A stops after intake, B is reviewed for 1 minute.
+  const held = simulateRouted(observedSpec(list, { missing: { disposition: "hold" } }));
+  assert.equal(held.ledger.completed, 1);
+  assert.equal(held.ledger.released.standard, 1);
+  assert.equal(held.trace[0].route, "hold");
+  assert.equal(reviewerMinutes(held), 1);
+  // Disposition exception: A takes the exception arm (6 minutes), traced as missing.
+  const asException = simulateRouted(observedSpec(list, { missing: { disposition: "exception" } }));
+  assert.equal(asException.ledger.completed, 2);
+  assert.equal(asException.ledger.released.exception, 1);
+  assert.equal(asException.trace[0].route, "exception");
+  assert.equal(asException.trace[0].classification, "missing");
+  assert.equal(reviewerMinutes(asException), 7);
+  // With no declared disposition the compiler refuses by name.
+  assert.throws(() => compileRouted(observedSpec(list)), /explicit disposition/);
+});
+
+test("observed mode: the list is bounded and malformed observations are named", () => {
+  const many = (count) =>
+    Array.from({ length: count }, (_, index) => ({ id: "C" + index, route: "standard" }));
+  assert.ok(compileRouted(observedSpec(many(MAX_OBSERVED_CASES))));
+  assert.throws(() => compileRouted(observedSpec(many(MAX_OBSERVED_CASES + 1))), /bounded at 10000 cases/);
+  assert.throws(
+    () => compileRouted(observedSpec([{ id: "A", route: "standard" }, { id: "A", route: "exception" }])),
+    /appears twice/,
+  );
+  assert.throws(() => compileRouted(observedSpec([{ id: "A", route: "maybe" }])), /not supported/);
+  assert.throws(() => compileRouted(observedSpec([{ id: "", route: "standard" }])), /needs an id/);
+  assert.throws(
+    () => compileRouted(observedSpec([{ id: "A", route: "standard", colour: "red" }])),
+    /not supported/,
+  );
+  assert.throws(
+    () => compileRouted(observedSpec([{ id: "A", route: "standard" }], { order: "interleaved" })),
+    /list order/,
+  );
+  // The requested volume must be the list: no silent resizing of the denominator.
+  assert.throws(
+    () => compileRouted(observedSpec([{ id: "A", route: "standard" }], { requestedUnits: 3 })),
+    /do not add up/,
+  );
+  // An empty list is an empty cohort, a result and not a crash.
+  const empty = simulateRouted(observedSpec([], { requestedUnits: 0 }));
+  assert.equal(empty.ledger.emptyCohort, true);
+  assert.equal(empty.ledger.basis, "observed");
+});
+
+test("observed and assumed cases stay distinct in the ledger and the trace", () => {
+  const observed = simulateRouted(observedSpec(TEN_OBSERVED, { missing: { disposition: "hold" } }));
+  assert.equal(observed.ledger.basis, "observed");
+  assert.equal(observed.requested.basis, "observed");
+  assert.deepEqual(observed.ledger.observed, {
+    cases: 10, standard: 7, exception: 2, unknown: 1, sourced: 4,
+  });
+  assert.ok(observed.trace.every((entry) => entry.basis === "observed"));
+  assert.deepEqual(observed.trace.map((entry) => entry.id), TEN_OBSERVED.map((entry) => entry.id));
+  assert.equal(observed.trace[0].source, "export row 2");
+  assert.equal(observed.trace[3].source, null);
+  // An assumed mix never claims to be observed, and its ledger is unchanged: no
+  // basis key, so a ledger recorded before observed mode keeps its digest.
+  const assumed = simulateRouted(spec({ cases: { standard: 7, exception: 3 } }));
+  assert.equal("basis" in assumed.ledger, false);
+  assert.equal("basis" in assumed.requested, false);
+  assert.equal("observed" in assumed.ledger, false);
+  assert.ok(assumed.trace.every((entry) => entry.basis === "scenario" && entry.source === null));
+});
+
+test("observed mode agrees with the independent reference over generated lists", () => {
+  let seed = 7_321_001;
+  const next = (bound) => {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return Math.floor((seed / 4294967296) * bound);
+  };
+  const routes = ["standard", "exception", "unknown"];
+  let checked = 0;
+  for (let round = 0; round < 300; round += 1) {
+    const length = next(13);
+    const list = Array.from({ length }, (_, index) => ({ id: "X" + index, route: routes[next(3)] }));
+    const missingMode = next(2) === 0 ? "hold" : "exception";
+    const reviewerSeconds = [0, 5 * 60, 19 * 60, 60 * 60][next(4)];
+    const authority = GATE_STATES[next(3)];
+    const placement = next(2) === 0 ? "before" : "after";
+    const capacity = { clerk: 20 * 60, reviewer: reviewerSeconds };
+    const result = simulateRouted(
+      observedSpec(list, {
+        pools: [
+          { id: "clerk", availableSeconds: capacity.clerk, rateCentsPerHour: 0 },
+          { id: "reviewer", availableSeconds: capacity.reviewer, rateCentsPerHour: 0 },
+        ],
+        missing: list.some((entry) => entry.route === "unknown") ? { disposition: missingMode } : null,
+        gates: [{ id: "authorized_release", state: authority }],
+        hold: { gateId: "authorized_release", placement: placement + "_exception" },
+      }),
+    );
+    const reference = referenceEvaluate({
+      classes: observedClasses(list),
+      intake: { pool: "clerk", seconds: 60 },
+      standard: [{ pool: "reviewer", seconds: 60 }],
+      exception: [{ pool: "reviewer", seconds: 360 }],
+      capacity,
+      rateCentsPerHour: { clerk: 0, reviewer: 0 },
+      authority: { state: authority, placement },
+      release: "pass",
+      missing: list.some((entry) => entry.route === "unknown") ? missingMode : null,
+      priceCents: null,
+      fixedCents: 0,
+      variableCents: 0,
+    });
+    const label = JSON.stringify({ list, missingMode, reviewerSeconds, authority, placement });
+    assert.deepEqual(idsOf(result, "completed"), reference.completed.map((id) => list[Number(id.slice(5)) - 1].id), label);
+    assert.deepEqual(idsOf(result, "held"), reference.held.map((id) => list[Number(id.slice(5)) - 1].id), label);
+    assert.deepEqual(idsOf(result, "rejected"), reference.rejected.map((id) => list[Number(id.slice(5)) - 1].id), label);
+    assert.deepEqual(idsOf(result, "deferred"), reference.deferred.map((id) => list[Number(id.slice(5)) - 1].id), label);
+    for (const id of ["clerk", "reviewer"]) {
+      assert.equal(pool(result, id).usedSeconds, reference.spent[id], label + id);
+    }
+    checked += 1;
+  }
+  assert.equal(checked, 300);
 });

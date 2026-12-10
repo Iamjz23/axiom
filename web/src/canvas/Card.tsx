@@ -43,7 +43,8 @@ function metrics(data: CardData, currency: "CAD" | "USD"): string[] {
       ].filter(Boolean);
     case "decision":
       return [
-        `${data.standardCases ?? "?"} standard · ${data.exceptionCases ?? "?"} exception`,
+        `${data.standardCases ?? "?"} standard · ${data.exceptionCases ?? "?"} exception` +
+          (data.missingCases ? ` · ${data.missingCases} unclassified` : ""),
         `on ${data.attribute || "an unnamed attribute"} = ${data.standardWhen || "?"}`,
       ];
     case "constraint":

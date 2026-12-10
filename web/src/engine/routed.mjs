@@ -26,6 +26,12 @@ const MISSING_DISPOSITIONS = new Set(["hold", "exception"]);
 /** The pseudo gate id under which a missing-classification hold is counted. */
 export const MISSING_CLASSIFICATION = "missing_classification";
 const STEP_KEYS = new Set(["id", "poolId", "seconds", "title"]);
+/** What an observation may say about a case's route. */
+const OBSERVED_ROUTES = new Set(["standard", "exception", "unknown"]);
+const OBSERVED_KEYS = new Set(["id", "route", "source"]);
+/** The bound on an observed case list (handbook step 3: a bounded ordered list). */
+export const MAX_OBSERVED_CASES = 10_000;
+const MAX_OBSERVED_SOURCE_LENGTH = 200;
 
 function fail(message) {
   throw new Error(message);
@@ -66,6 +72,65 @@ function stepsOf(arm, label, poolIds, seen) {
 }
 
 /**
+ * Validate an observed case list: a bounded, ordered list of eligible case ids,
+ * each with the route that was observed (standard, exception or unknown) and an
+ * optional source reference. An unknown route is not a standard one: it follows
+ * the declared missing-data disposition. The list order is the arrival order, so
+ * nothing about it is synthesized or re-sorted.
+ */
+function observedList(entries, declaredOrder) {
+  if (declaredOrder !== undefined && declaredOrder !== null && declaredOrder !== "observed") {
+    fail(
+      "An observed case list arrives in list order; the declared order “" + declaredOrder +
+        "” applies to an assumed mix only and is not supported here",
+    );
+  }
+  if (entries.length > MAX_OBSERVED_CASES) {
+    fail(
+      "An observed case list is bounded at " + MAX_OBSERVED_CASES + " cases; this one has " +
+        entries.length + ". Split the cohort or use declared class counts",
+    );
+  }
+  const ids = new Set();
+  const counts = { standard: 0, exception: 0, missing: 0 };
+  const list = entries.map((entry, index) => {
+    if (!entry || typeof entry !== "object" || Array.isArray(entry)) {
+      fail("Observed case " + (index + 1) + " is not an object; this is not supported");
+    }
+    for (const key of Object.keys(entry)) {
+      if (!OBSERVED_KEYS.has(key)) {
+        fail("Observed case " + (entry.id ?? index + 1) + " uses “" + key + "”, which is not supported");
+      }
+    }
+    if (typeof entry.id !== "string" || !entry.id.trim()) {
+      fail("Observed case " + (index + 1) + " needs an id");
+    }
+    if (ids.has(entry.id)) fail("Observed case id " + entry.id + " appears twice; each eligible case is counted once");
+    ids.add(entry.id);
+    if (!OBSERVED_ROUTES.has(entry.route)) {
+      fail(
+        "Observed case " + entry.id + " records the route “" + String(entry.route) +
+          "”, which is not supported; observe standard, exception or unknown",
+      );
+    }
+    let source = null;
+    if (entry.source !== undefined && entry.source !== null) {
+      if (typeof entry.source !== "string" || entry.source.length > MAX_OBSERVED_SOURCE_LENGTH) {
+        fail(
+          "The source reference of observed case " + entry.id + " must be text of at most " +
+            MAX_OBSERVED_SOURCE_LENGTH + " characters",
+        );
+      }
+      source = entry.source.trim() ? entry.source : null;
+    }
+    if (entry.route === "unknown") counts.missing += 1;
+    else counts[entry.route] += 1;
+    return { id: entry.id, route: entry.route, source };
+  });
+  return { list, counts };
+}
+
+/**
  * Validate and normalize the plan. Called once per semantic edit; throws on an
  * unsupported or contradictory plan with the reason a person can act on.
  */
@@ -74,14 +139,12 @@ export function compileRouted(spec) {
   const version = spec.engineVersion ?? ROUTED_ENGINE_VERSION;
   if (version !== ROUTED_ENGINE_VERSION) fail("Unsupported routed engine version " + version);
   if (!CURRENCIES.has(spec.currency)) fail("Select CAD or USD for this model");
+  // Two modes, never mixed. Scenario mode takes integer class counts and a declared
+  // order (an assumed mix). Observed mode takes a bounded ordered list of case ids,
+  // each with the route that was observed for it; its arrival order is the list.
+  const observed = Array.isArray(spec.cases) ? observedList(spec.cases, spec.order) : null;
   const requestedUnits = integer(spec.requestedUnits, "requestedUnits", { max: 10_000 });
-  if (spec.cases && Array.isArray(spec.cases)) {
-    fail(
-      "Observed routed cases are not supported by routed-week/1 yet; state integer class counts " +
-        "and a declared order instead of turning a synthetic ordering into an observation"
-    );
-  }
-  const cases = spec.cases ?? {};
+  const cases = observed ? observed.counts : (spec.cases ?? {});
   const standard = integer(cases.standard ?? 0, "standard cases", { max: 10_000 });
   const exception = integer(cases.exception ?? 0, "exception cases", { max: 10_000 });
   const missing = integer(cases.missing ?? 0, "cases with a missing attribute", { max: 10_000 });
@@ -111,8 +174,8 @@ export function compileRouted(spec) {
         "the " + requestedUnits + " requested cases"
     );
   }
-  const order = spec.order ?? "standard_first";
-  if (!ORDERS.has(order)) fail("Unknown arrival order " + order);
+  const order = observed ? "observed" : (spec.order ?? "standard_first");
+  if (!observed && !ORDERS.has(order)) fail("Unknown arrival order " + order);
 
   if (!Array.isArray(spec.pools) || spec.pools.length === 0) fail("At least one pool is required");
   const pools = new Map();
@@ -199,6 +262,8 @@ export function compileRouted(spec) {
     intake,
     arms: normalizedArms,
     cases: { standard, exception, missing },
+    /** The ordered observed cases, or null for an assumed (scenario) mix. */
+    observed: observed ? observed.list : null,
     missing: missingRule,
     order,
     gates: [...gateStates.entries()].map(([id, state]) => ({ id, state })),
@@ -221,6 +286,10 @@ function roundRatio(numerator, denominator) {
  * with no usable evidence cannot take intake capacity from a classified one).
  */
 function arrivalOrder(plan) {
+  // An observed list is its own order: no stable sort, no regrouping by class.
+  if (plan.observed) {
+    return plan.observed.map((entry) => (entry.route === "unknown" ? "missing" : entry.route));
+  }
   const list = [];
   if (plan.order === "exception_first") {
     for (let i = 0; i < plan.cases.exception; i += 1) list.push("exception");
@@ -351,7 +420,8 @@ export function simulateRouted(spec) {
 
   const order = arrivalOrder(plan);
   order.forEach((classification, index) => {
-    const id = "case-" + String(index + 1);
+    const observedCase = plan.observed ? plan.observed[index] : null;
+    const id = observedCase ? observedCase.id : "case-" + String(index + 1);
     const route =
       classification === "missing"
         ? plan.missing.disposition === "exception"
@@ -362,6 +432,8 @@ export function simulateRouted(spec) {
     ledger.routeVisits[route] += 1;
     const caseTrace = {
       id,
+      basis: observedCase ? "observed" : "scenario",
+      source: observedCase ? observedCase.source : null,
       route,
       classification,
       disposition: "completed",
@@ -504,6 +576,7 @@ export function simulateRouted(spec) {
       units: plan.requestedUnits,
       cases: plan.cases,
       order: plan.order,
+      ...(plan.observed ? { basis: "observed" } : {}),
       pools: overlay,
       status: overlay.some((pool) => pool.state === "blocked")
         ? "blocked"
@@ -522,6 +595,20 @@ export function simulateRouted(spec) {
     },
     ledger: {
       ...ledger,
+      // Present only for an observed list. An assumed (scenario) mix carries no
+      // basis key, so ledgers recorded before observed mode keep their digests.
+      ...(plan.observed
+        ? {
+            basis: "observed",
+            observed: {
+              cases: plan.observed.length,
+              standard: plan.cases.standard,
+              exception: plan.cases.exception,
+              unknown: plan.cases.missing,
+              sourced: plan.observed.filter((entry) => entry.source !== null).length,
+            },
+          }
+        : {}),
       /** False when a pool with no recorded capacity left some cases unresolved. */
       completedKnown,
       /** Completions that are certain, and the most that unresolved cases could add. */

@@ -86,4 +86,23 @@ describe("the routed summary", () => {
     expect(summary.held).toBe(0);
     expect(summary.note).toContain("2 rejected (authorized_release 2)");
   });
+  it("names cases with no classification apart from standard and holds them", () => {
+    // 6 standard + 2 exception + 2 unclassified, reviewer 19 minutes, the authority
+    // unrecorded: the two exceptions hold at the gate, the two unclassified hold
+    // after intake. Six release.
+    const plan = spec({
+      cases: { standard: 6, exception: 2, missing: 2 },
+      missing: { disposition: "hold" },
+      pools: [
+        { id: "clerk", availableSeconds: 1200, rateCentsPerHour: 0 },
+        { id: "reviewer", availableSeconds: 1140, rateCentsPerHour: 0 },
+      ],
+    }) as never;
+    const summary = summariseRouted(simulateRouted(plan), plan);
+    expect(summary.unclassified).toBe(2);
+    expect(summary.completed).toBe(6);
+    expect(summary.held).toBe(4);
+    expect(summary.note).toContain("missing_classification 2");
+    expect(summary.driver).toContain("6 standard + 2 exception + 2 unclassified");
+  });
 });

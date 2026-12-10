@@ -772,6 +772,36 @@ def test_a_routed_graph_round_trips_as_schema_two(tmp_path: Path) -> None:
     assert split["data"]["holdGate"] == "authorized_release"
 
 
+def test_a_missing_case_count_is_a_whole_bounded_number(tmp_path: Path) -> None:
+    """G2: the inspector's missing-observation count is validated on the server too."""
+    client = make_client(tmp_path)
+    created = create(client)
+    fork = client.post(
+        f"/api/branches/{created['branch_id']}/fork",
+        json={"child_id": "br_missing", "name": "Missing", "base_rev": 0},
+    )
+    assert fork.status_code == 201, fork.text
+    for refused in (-1, 2.5, 10_001, "many"):
+        graph = routed_graph()
+        next(n for n in graph["nodes"] if n["data"]["family"] == "decision")["data"][
+            "missingCases"
+        ] = refused
+        response = client.put("/api/branches/br_missing", json={"base_rev": 0, "graph": graph})
+        assert response.status_code == 422, (refused, response.text)
+    # Zero and an unrecorded count are both kept as stated.
+    for kept in (0, None):
+        graph = routed_graph()
+        next(n for n in graph["nodes"] if n["data"]["family"] == "decision")["data"][
+            "missingCases"
+        ] = kept
+        rev = client.get("/api/branches/br_missing").json()["rev"]
+        response = client.put("/api/branches/br_missing", json={"base_rev": rev, "graph": graph})
+        assert response.status_code in (200, 201), response.text
+        saved = client.get("/api/branches/br_missing").json()["graph"]
+        split = next(n for n in saved["nodes"] if n["data"]["family"] == "decision")
+        assert split["data"].get("missingCases") == kept
+
+
 def test_a_decision_needs_schema_two_and_its_own_ports(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     created = create(client)

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { simulateRouted } from "../../src/engine/routed.mjs";
 import { projectRouted } from "../../src/domain/routedProjection";
+import { compareRouted } from "../../src/domain/routedComparison";
 import type { BoardEdge, BoardNode } from "../../src/domain/types";
 
 /**
@@ -28,6 +29,10 @@ type Overrides = {
   /** Labour rates, by process card; absent means the card records none. */
   rates?: { intake?: number; std?: number; exc?: number };
   order?: "standard_first" | "exception_first" | "interleaved";
+  /** Extra release gates, recorded on the outcome card (and optionally a second card). */
+  releaseGates?: Array<{ id: string; state: "pass" | "fail" | "unknown" }>;
+  /** The same gate ids recorded again on the clerk's intake card, to test merging. */
+  repeatedOnIntake?: Array<{ id: string; state: "pass" | "fail" | "unknown" }>;
 };
 
 function graph(overrides: Overrides = {}) {
@@ -37,7 +42,7 @@ function graph(overrides: Overrides = {}) {
       : {};
   const nodes: BoardNode[] = [
     node("demand", { family: "demand", requestedUnits: 10, unitPriceCents: overrides.price ?? null } as never, 0),
-    node("intake", { family: "process", activeSeconds: 60, resourceId: "clerk", ...rate("intake") } as never, 100),
+    node("intake", { family: "process", activeSeconds: 60, resourceId: "clerk", ...rate("intake"), ...(overrides.repeatedOnIntake ? { gates: overrides.repeatedOnIntake } : {}) } as never, 100),
     node(
       "split",
       {
@@ -79,7 +84,7 @@ function graph(overrides: Overrides = {}) {
     ),
     node("clerk", { family: "constraint", resourceId: "clerk", availableSeconds: 1200 } as never, 500),
     node("reviewer", { family: "constraint", resourceId: "reviewer", availableSeconds: 1140 } as never, 600),
-    node("score", { family: "economics", currency: "CAD", fixedWeeklyCents: 0, variableCentsPerUnit: 0, variableBasis: "known" } as never, 700),
+    node("score", { family: "economics", currency: "CAD", fixedWeeklyCents: 0, variableCentsPerUnit: 0, variableBasis: "known", ...(overrides.releaseGates ? { gates: overrides.releaseGates } : {}) } as never, 700),
   ];
   const edges: BoardEdge[] = [
     edge("e1", "demand", "intake"),
@@ -258,5 +263,91 @@ describe("the routed projection", () => {
       const moved = projectRouted(nodes, edges);
       expect(JSON.stringify({ reference: moved, result: simulateRouted(moved.spec!) }), "round " + round).toBe(expected);
     }
+  });
+});
+
+/**
+ * G1: a gate card recorded on a routed board gates the release of every arm, as it
+ * does on the serial projection. The split's own hold gate is the exception arm's
+ * authority check and is not a release gate.
+ */
+describe("release gates on a routed board", () => {
+  const project = (overrides: Overrides) => {
+    const { nodes, edges } = graph({ rates: { intake: 0, std: 0, exc: 0 }, ...overrides });
+    const compiled = projectRouted(nodes, edges);
+    expect(compiled.diagnostics.filter((item) => item.severity === "error")).toEqual([]);
+    return { compiled, result: simulateRouted(compiled.spec!) };
+  };
+
+  it("keeps the hold gate out of the release gates and releases as before when the gate passes", () => {
+    const plain = project({});
+    expect(plain.compiled.spec!.requiredGates).toEqual([]);
+    const passing = project({ releaseGates: [{ id: "ap_signoff", state: "pass" }] });
+    expect(passing.compiled.spec!.requiredGates).toEqual(["ap_signoff"]);
+    expect(passing.result.ledger.completed).toBe(8);
+    expect(passing.result.ledger.held).toBe(2);
+    expect(passing.result.ledger.rejected).toBe(0);
+    expect(passing.result.ledger.heldByReason).toEqual({ authorized_release: 2 });
+    expect(passing.result.ledger.pools.find((pool) => pool.id === "reviewer")!.usedSeconds).toBe(8 * 60);
+  });
+
+  it("a failed release gate releases nothing and names the gate that refused", () => {
+    const { result } = project({ releaseGates: [{ id: "ap_signoff", state: "fail" }] });
+    // Hand count: the eight standard cases are reviewed (8 reviewer minutes) and then
+    // refused by the failed gate; the two exceptions stop at the authority check first.
+    expect(result.ledger.completed).toBe(0);
+    expect(result.ledger.rejected).toBe(8);
+    expect(result.ledger.rejectedByReason).toEqual({ ap_signoff: 8 });
+    expect(result.ledger.held).toBe(2);
+    expect(result.ledger.revenueCents).toBeNull();
+    expect(result.ledger.pools.find((pool) => pool.id === "reviewer")!.usedSeconds).toBe(8 * 60);
+  });
+
+  it("an unknown release gate is a wait, distinct from both a pass and a refusal", () => {
+    const { result } = project({ releaseGates: [{ id: "ap_signoff", state: "unknown" }] });
+    expect(result.ledger.completed).toBe(0);
+    expect(result.ledger.rejected).toBe(0);
+    expect(result.ledger.held).toBe(10);
+    expect(result.ledger.heldByReason).toEqual({ ap_signoff: 8, authorized_release: 2 });
+    expect(result.trace.filter((entry) => entry.disposition === "held" && entry.heldAt === "ap_signoff")).toHaveLength(8);
+  });
+
+  it("a recorded refusal never softens into unknown, whichever card is read first", () => {
+    for (const [first, second] of [["fail", "pass"], ["pass", "fail"], ["fail", "unknown"], ["unknown", "fail"]] as const) {
+      const { compiled, result } = project({
+        releaseGates: [{ id: "ap_signoff", state: first }],
+        repeatedOnIntake: [{ id: "ap_signoff", state: second }],
+      });
+      expect(compiled.spec!.gates!.find((gate) => gate.id === "ap_signoff")!.state, first + "/" + second).toBe("fail");
+      expect(compiled.diagnostics.some((item) => item.code === "gate_conflict")).toBe(true);
+      expect(result.ledger.completed).toBe(0);
+      expect(result.ledger.rejectedByReason).toEqual({ ap_signoff: 8 });
+    }
+    // pass and unknown merge to the stricter unknown, never to pass.
+    const { compiled } = project({
+      releaseGates: [{ id: "ap_signoff", state: "pass" }],
+      repeatedOnIntake: [{ id: "ap_signoff", state: "unknown" }],
+    });
+    expect(compiled.spec!.gates!.find((gate) => gate.id === "ap_signoff")!.state).toBe("unknown");
+  });
+
+  it("the comparison names the gate that stops release, and a refusal outranks a wait", () => {
+    const comparisonFor = (state: "pass" | "fail" | "unknown") => {
+      const { compiled, result } = project({ releaseGates: [{ id: "ap_signoff", state }] });
+      return { comparison: compareRouted(compiled.spec!, result, 180)!, result };
+    };
+    expect(comparisonFor("pass").comparison.stopper).toEqual({ gate: "authorized_release", count: 2, kind: "held" });
+    const unknown = comparisonFor("unknown");
+    expect(unknown.comparison.stopper).toEqual({ gate: "ap_signoff", count: 8, kind: "held" });
+    expect(unknown.comparison.newUnits).toBe(0);
+    expect(unknown.comparison.changes.find((change) => change.id === "hold")!.text).toContain("ap_signoff holds 8");
+    const failed = comparisonFor("fail");
+    expect(failed.comparison.stopper).toEqual({ gate: "ap_signoff", count: 8, kind: "rejected" });
+    expect(failed.comparison.newUnits).toBe(0);
+    expect(failed.comparison.changes.find((change) => change.id === "hold")!.text).toContain("ap_signoff refuses 8");
+    // The old route is run under the same release gate: it cannot release what the gate stops.
+    expect(failed.comparison.oldUnits).toBe(0);
+    expect(unknown.comparison.oldUnits).toBe(0);
+    expect(comparisonFor("pass").comparison.oldUnits).toBe(6);
   });
 });

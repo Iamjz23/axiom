@@ -57,6 +57,20 @@ reported as a refusal and a refusal never as a wait. Among several non-passing
 release gates a refusal outranks an unknown one. Required release gates apply to
 every arm after review, with the same table.
 
+**Observed mode (step 3).** Instead of class counts and a declared order, `cases`
+may be a bounded (at most 10 000) ordered list of `{ id, route, source? }` with
+`route` one of `standard`, `exception`, `unknown`. The list order is the arrival
+order; an `unknown` route follows the declared `missing` disposition exactly as a
+missing attribute does and is never standard; ids are unique; `requestedUnits` is the
+list length. The ledger and the requested overlay then carry `basis: "observed"`,
+the ledger an `observed` count summary, and each trace entry its `basis` and
+`source`. A scenario ledger has no `basis` key (absent means an assumed mix). The
+board projection compiles scenario counts only.
+
+**Release gates on a board.** Every gate a card records, except the split's hold
+gate, is a required release gate for every arm; duplicate ids merge fail over
+unknown over pass.
+
 ## Explicitly unsupported in v1
 
 Unrestricted parallel fan-out, split shipments, batch assembly, many-to-many
