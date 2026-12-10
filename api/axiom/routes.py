@@ -311,6 +311,10 @@ class DecisionRunIn(StrictModel):
     # The contract, the case set and the evidence manifest are frozen alongside
     # the arithmetic so the run can be re-read without the live branches.
     contract: dict[str, Any] | None = None
+    # M1.3-gap: a list of `evidence.EvidenceEntry` ({kind: source|field_log|
+    # evidence_card, id, version?, sha256?}). The server resolves each against its
+    # own records and stores ITS list; an older free-form list is kept as
+    # submitted and can never be labelled verified. Parsed in `evidence.parse_manifest`.
     evidence_manifest: list[Any] | None = None
     case_set: list[int] | None = None
     # M1.3: the fingerprint the displayed screen actually showed, and a retry

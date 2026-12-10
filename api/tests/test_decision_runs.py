@@ -193,6 +193,12 @@ def test_the_fingerprint_covers_contract_evidence_and_cases(tmp_path):
     manifest or case set differ can reach different verdicts, so they are not the
     same comparison and must not share a fingerprint."""
     database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
+    # Real sources: the manifest is resolved against the notebook's own records.
+    first = store.add_source(database, blueprint_id, title="Note one", text="one", source_key="k1")
+    second = store.add_source(database, blueprint_id, title="Note two", text="two", source_key="k2")
+
+    def pin(source: dict) -> list[dict]:
+        return [{"kind": "source", "id": source["id"], "version": source["version"]}]
 
     def freeze(**overrides):
         payload = dict(
@@ -204,7 +210,7 @@ def test_the_fingerprint_covers_contract_evidence_and_cases(tmp_path):
             engine_version="serial-week/1",
             output={"verdict": "check_first"},
             contract={"owner": "Shop owner", "stop": "late delivery"},
-            evidence_manifest=["src-1"],
+            evidence_manifest=pin(first),
             case_set=[6, 8, 10],
         )
         payload.update(overrides)
@@ -213,7 +219,7 @@ def test_the_fingerprint_covers_contract_evidence_and_cases(tmp_path):
     base = freeze()
     assert freeze()["input_fingerprint"] == base["input_fingerprint"]
     assert freeze(contract={"owner": "AP lead", "stop": "late delivery"})["input_fingerprint"] != base["input_fingerprint"]
-    assert freeze(evidence_manifest=["src-2"])["input_fingerprint"] != base["input_fingerprint"]
+    assert freeze(evidence_manifest=pin(second))["input_fingerprint"] != base["input_fingerprint"]
     assert freeze(case_set=[6, 8, 12])["input_fingerprint"] != base["input_fingerprint"]
     assert freeze(metric="throughput")["input_fingerprint"] != base["input_fingerprint"]
 
@@ -619,7 +625,11 @@ def test_a_retry_after_a_later_save_returns_the_recorded_run(tmp_path, monkeypat
     assert len(store.list_decision_runs(database, blueprint_id)["items"]) == 1
 
 def test_a_source_version_changes_the_evidence_fingerprint(tmp_path):
-    """M1.3: which source versions enter the calculation is a frozen input."""
+    """M1.3: which source versions enter the calculation is a frozen input.
+
+    Both versions are real rows added through the store (the same operation the
+    sources route calls), so the digest is of what the server resolved.
+    """
     database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
     common = dict(
         baseline_branch_id=baseline_id,
@@ -630,23 +640,38 @@ def test_a_source_version_changes_the_evidence_fingerprint(tmp_path):
         engine_version="serial-week/1",
         case_set=[6],
     )
-    version_one = store.preview_decision_run(
+    version_one = store.add_source(
+        database, blueprint_id, title="Supplier", text="v1 text", source_key="supplier"
+    )
+    assert version_one["version"] == 1
+    fingerprint_one = store.preview_decision_run(
         database,
         blueprint_id,
-        evidence_manifest=[
-            {"id": "e1", "source_id": "src-1", "source_version": 1, "source_sha256": "a" * 64}
-        ],
+        evidence_manifest=[{"kind": "source", "id": version_one["id"], "version": 1}],
         **common,
+    )["input_fingerprint"]
+
+    version_two = store.add_source(
+        database, blueprint_id, title="Supplier", text="v2 text", source_key="supplier"
     )
-    version_two = store.preview_decision_run(
+    assert version_two["version"] == 2
+    fingerprint_two = store.preview_decision_run(
         database,
         blueprint_id,
-        evidence_manifest=[
-            {"id": "e1", "source_id": "src-1", "source_version": 2, "source_sha256": "a" * 64}
-        ],
+        evidence_manifest=[{"kind": "source", "id": version_two["id"], "version": 2}],
         **common,
-    )
-    assert version_one["input_fingerprint"] != version_two["input_fingerprint"]
+    )["input_fingerprint"]
+    assert fingerprint_one != fingerprint_two
+
+    # The old pin is no longer current: the server says so instead of hashing it.
+    with pytest.raises(ApiProblem) as stale:
+        store.preview_decision_run(
+            database,
+            blueprint_id,
+            evidence_manifest=[{"kind": "source", "id": version_one["id"], "version": 1}],
+            **common,
+        )
+    assert (stale.value.status, stale.value.code) == (409, "evidence_stale")
 
 
 # --- D-02 (R1-5): the stale check is required unless a legacy client says otherwise ---

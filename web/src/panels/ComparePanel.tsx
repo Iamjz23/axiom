@@ -1,5 +1,5 @@
 import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { api, type DecisionRun } from "../api/client";
+import { api, ApiError, type DecisionRun } from "../api/client";
 import {
   compareSides,
   dominance,
@@ -9,6 +9,7 @@ import {
   type CompareSide,
   type Dominance,
 } from "../domain/compare";
+import { buildEvidenceManifest } from "../domain/evidenceManifest";
 import { branchCurrency, pluralUnit } from "../domain/format";
 import { historicalRunView, policyDigestsSweep, verificationLabel } from "../domain/historicalRun";
 import { routedCaseCounts } from "../domain/routedProjection";
@@ -508,24 +509,10 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         comparable: comparison.comparable,
         reasons: comparison.reasons,
       };
-      // The manifest is part of the fingerprint, so it names the source VERSION
-      // and the bound span, not only the evidence card: a source re-version
-      // changes what the comparison was evaluated against.
-      const evidenceManifest = nodes
-        .filter((node) => node.data.family === "evidence")
-        .map((node) => {
-          const source = sources.find((entry) => entry.id === node.data.sourceId);
-          return {
-            id: node.id,
-            review: node.data.review ?? "assumed",
-            claim_id: node.data.claimId ?? null,
-            source_id: node.data.sourceId ?? null,
-            source_version: source?.version ?? null,
-            source_sha256: source?.sha256 ?? null,
-            start: node.data.sourceStart ?? null,
-            end: node.data.sourceEnd ?? null,
-          };
-        });
+      // The manifest is part of the fingerprint, so it pins each evidence card and
+      // the source VERSION it is bound to. The server resolves every entry against
+      // its own records and refuses one that moved since this screen showed it.
+      const evidenceManifest = buildEvidenceManifest(nodes, sources);
 
       // 1. Resolve the exact pair the server will freeze. A preview rejects a
       //    branch that moved since this panel loaded.
@@ -647,7 +634,16 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     } catch (problem) {
       const message = problem instanceof Error ? problem.message : "The run did not freeze.";
       setFreezeError(message);
-      if (/revision|Recompute/i.test(message)) {
+      if (problem instanceof ApiError && problem.code.startsWith("evidence_")) {
+        // The evidence the screen showed is not what the server holds (a source
+        // re-versioned, a log re-read). Nothing was frozen; reload the records so
+        // the next attempt pins what is current, and say what the server found.
+        setRecomputed(
+          "The evidence changed or could not be resolved, so nothing was frozen. " +
+            "The sources were reloaded; check the evidence cards and freeze again.",
+        );
+        void useBlueprint.getState().refreshSources();
+      } else if (/revision|Recompute/i.test(message)) {
         setRecomputed(
           "The branches moved while this panel was open; reloading the saved revisions. " +
             "Freeze again when the comparison is stable.",

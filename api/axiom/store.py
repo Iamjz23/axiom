@@ -24,7 +24,7 @@ from .trial_controls import (
     LIVE_TRIAL_CONTROLS,
     PREREGISTRATION_FIELDS,
 )
-from . import friction, replay
+from . import evidence, friction, replay
 from .errors import ApiProblem
 from .graph import GraphIn, dump_graph, load_graph
 
@@ -1384,6 +1384,57 @@ def _revisions_for(
     return graphs[baseline_branch_id], graphs[candidate_branch_id]
 
 
+def _recorded_manifest_status(row) -> str | None:
+    return ((_json_or_none(row["verification_json"]) or {}).get("evidence_manifest") or {}).get(
+        "status"
+    )
+
+
+def _same_manifest(row, evidence_manifest: list | None) -> bool:
+    """Whether a retry names the evidence the recorded run was resolved from.
+
+    A resolved run stores the SERVER's list, not the caller's, so a retry is the
+    same request when every pin it sends still describes the stored record and it
+    names the same sources and field logs. An older-shape run stores the caller's
+    list verbatim and is compared as before.
+    """
+    stored = _json_or_none(row["evidence_manifest_json"])
+    if _recorded_manifest_status(row) != evidence.RESOLVED:
+        return stored == evidence_manifest
+    kind, entries = evidence.parse_manifest(evidence_manifest)
+    if kind != "typed":
+        return False
+    return evidence.pins_match(stored or [], entries)
+
+
+def _resolve_evidence(
+    connection, blueprint_id: str, evidence_manifest: list | None, candidate_graph: str
+) -> tuple[str, list | None, dict]:
+    """The manifest as the server stands behind it: (kind, list to hash and store, summary).
+
+    `typed`: the server-resolved records. `legacy`: the caller's untouched list,
+    which nothing resolves, so the summary says so. `absent`: no claim was made.
+    """
+    kind, parsed = evidence.parse_manifest(evidence_manifest)
+    if kind == "typed":
+        resolved = evidence.resolve_manifest(
+            connection, blueprint_id, parsed, _stored_graph(candidate_graph)
+        )
+        return kind, resolved, evidence.manifest_summary(resolved)
+    if kind == "legacy":
+        return (
+            kind,
+            evidence_manifest,
+            {
+                "status": evidence.UNVERIFIED_LEGACY,
+                "reason": "the manifest is in an older free-form shape; the server cannot resolve "
+                "it against its records, so it is stored as submitted and the run cannot be "
+                "verified on its strength",
+            },
+        )
+    return kind, None, {"status": evidence.NOT_SUPPLIED}
+
+
 def _same_request(
     row,
     engine_version: str,
@@ -1417,7 +1468,7 @@ def _same_request(
         return False
     if row["engine_version"] != engine_version or row["metric"] != metric:
         return False
-    if _json_or_none(row["evidence_manifest_json"]) != evidence_manifest:
+    if not _same_manifest(row, evidence_manifest):
         return False
     stored_contract = _json_or_none(row["contract_json"])
     stored_cases = _json_or_none(row["case_set_json"])
@@ -1454,7 +1505,11 @@ def preview_decision_run(
     revision cannot record output against a newer baseline.
     """
     validate_run_request(engine_version, contract=contract, case_set=case_set)
+    evidence.parse_manifest(evidence_manifest)  # a malformed manifest is a 422 before any read
     with db.connection() as connection:
+        # One consistent read: both boards and every evidence record the manifest
+        # names are resolved from the same snapshot of the file.
+        connection.execute("BEGIN")
         blueprint = connection.execute(
             "SELECT id FROM blueprints WHERE id=?", (blueprint_id,)
         ).fetchone()
@@ -1467,6 +1522,9 @@ def preview_decision_run(
             baseline_rev,
             candidate_branch_id,
             candidate_rev,
+        )
+        manifest_kind, manifest, manifest_check = _resolve_evidence(
+            connection, blueprint_id, evidence_manifest, candidate_graph
         )
     check_engine_matches_boards(engine_version, baseline_graph, candidate_graph)
     contract, case_set, resolution = resolve_contract_and_cases(
@@ -1484,11 +1542,15 @@ def preview_decision_run(
         candidate_graph,
         metric=metric,
         contract=contract,
-        evidence_manifest=evidence_manifest,
+        evidence_manifest=manifest,
         case_set=case_set,
     )
     return {
         "input_fingerprint": fingerprint,
+        # What the server resolved from the manifest (the records the fingerprint
+        # covers), so a client can pin exactly these on the freeze.
+        "evidence_manifest": manifest,
+        "evidence_check": manifest_check,
         "policy_version": POLICY_VERSION,
         "policy_identity": policy_identity(engine_version),
         "engine_version": engine_version,
@@ -1562,6 +1624,34 @@ def _verify_or_refuse(
             "makes the retry safe.",
             {"retryable": True, "reason": str(problem)[:300]},
         ) from problem
+
+
+def _recheck_evidence(
+    connection, blueprint_id: str, evidence_manifest: list, candidate_graph: str, resolved: list
+) -> None:
+    """Re-resolve the manifest on the write connection and refuse if anything moved."""
+    again = evidence.resolve_manifest(
+        connection,
+        blueprint_id,
+        evidence.parse_manifest(evidence_manifest)[1],
+        _stored_graph(candidate_graph),
+    )
+    if evidence.manifest_digest(again) == evidence.manifest_digest(resolved):
+        return
+    before = {(item["kind"], item["id"]): item for item in resolved}
+    changes = [
+        {"kind": item["kind"], "id": item["id"], "was": before.get((item["kind"], item["id"])), "now": item}
+        for item in again
+        if before.get((item["kind"], item["id"])) != item
+    ]
+    raise ApiProblem(
+        409,
+        "evidence_stale",
+        "The evidence changed while the run was being verified ("
+        + ", ".join(f"{change['kind']} {change['id']}" for change in changes)
+        + "). Recompute the comparison, then freeze the new result.",
+        {"changes": changes},
+    )
 
 
 def create_decision_run(
@@ -1646,6 +1736,9 @@ def create_decision_run(
     #    spawns a local process (up to 20 s); holding BEGIN IMMEDIATE across it
     #    made every concurrent save wait past the 5 s busy timeout and fail.
     with db.connection() as connection:
+        # One consistent read of both boards and of every evidence record the
+        # manifest names (handbook freeze step 1).
+        connection.execute("BEGIN")
         blueprint = connection.execute(
             "SELECT id FROM blueprints WHERE id=?", (blueprint_id,)
         ).fetchone()
@@ -1658,6 +1751,9 @@ def create_decision_run(
             baseline_rev,
             candidate_branch_id,
             candidate_rev,
+        )
+        manifest_kind, manifest, manifest_check = _resolve_evidence(
+            connection, blueprint_id, evidence_manifest, candidate_graph
         )
     check_engine_matches_boards(engine_version, baseline_graph, candidate_graph)
     # The contract and case set are facts about the saved board; resolve them here
@@ -1687,7 +1783,7 @@ def create_decision_run(
         candidate_graph,
         metric=metric,
         contract=contract,
-        evidence_manifest=evidence_manifest,
+        evidence_manifest=manifest,
         case_set=case_set,
         policy=started_under["policy_version"],
     )
@@ -1707,11 +1803,18 @@ def create_decision_run(
         engine_version,
         started_under["policy_version"],
     )
+    if manifest_kind == "legacy" and verification_status == "verified":
+        # A manifest the server cannot resolve is a caller's claim: the arithmetic
+        # may agree, but the evidence behind it is not something the server stands
+        # behind, so the run is not labelled verified on that strength.
+        verification_status = "historical_unverified"
+        verification = {**verification, "status": "unverified_manifest"}
     verification = {
         **verification,
         "policy_version": started_under["policy_version"],
         "contract_resolution": resolution,
         "stale_check": "checked" if expected_input_fingerprint is not None else "unchecked",
+        "evidence_manifest": manifest_check,
     }
 
     # 2. Short write transaction: retry lookup, a fresh revision check against
@@ -1770,6 +1873,13 @@ def create_decision_run(
                 "A compared branch changed while the run was being verified. "
                 "Recompute the comparison before freezing it.",
             )
+        if manifest_kind == "typed":
+            # Freeze step 3: the evidence is rechecked here, in the transaction that
+            # writes the row. A source version added or a field log edited while the
+            # runner ran is refused by name instead of being stored as verified.
+            _recheck_evidence(
+                connection, blueprint_id, evidence_manifest, current_candidate, manifest
+            )
         # Policy identity at commit (D-09). The graphs are unchanged, so the only
         # way the digest could now differ is a different policy, engine or runner
         # than the freeze started under; the row records POLICY_VERSION, so a run
@@ -1782,7 +1892,7 @@ def create_decision_run(
             current_candidate,
             metric=metric,
             contract=contract,
-            evidence_manifest=evidence_manifest,
+            evidence_manifest=manifest,
             case_set=case_set,
             policy=POLICY_VERSION,
         )
@@ -1815,7 +1925,7 @@ def create_decision_run(
                 baseline_graph,
                 candidate_graph,
                 _encoded(contract) if contract is not None else None,
-                _encoded(evidence_manifest) if evidence_manifest is not None else None,
+                _encoded(manifest) if manifest is not None else None,
                 _encoded(case_set) if case_set is not None else None,
                 fingerprint,
                 POLICY_VERSION,
@@ -1916,7 +2026,7 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
     )
 
 
-def _plan_recheck(row, status: str, evidence: dict):
+def _plan_recheck(row, status: str, replayed: dict):
     """What a recheck does to `row`: return it as recorded, or write a new status.
 
     Pure over the row it is given, so a retry after a lost compare-and-swap plans
@@ -1926,6 +2036,14 @@ def _plan_recheck(row, status: str, evidence: dict):
     # snapshots under the policy the run recorded (None: cannot be checked).
     recomputed = recompute_run_fingerprint(row)
     previous = _json_or_none(row["verification_json"]) or {}
+    if (
+        status == "verified"
+        and (previous.get("evidence_manifest") or {}).get("status") == evidence.UNVERIFIED_LEGACY
+    ):
+        # The arithmetic agrees, but this run was frozen on a manifest the server
+        # could not resolve; a recheck never promotes it.
+        status = "historical_unverified"
+        replayed = {**replayed, "status": "unverified_manifest"}
     if status == "historical_unverified" and row["verification_status"] != status:
         # R4-1: "no replay was possible" is a fact about the engine, not a result,
         # and never replaces a status a replay earned (handbook: without rewriting
@@ -1939,21 +2057,21 @@ def _plan_recheck(row, status: str, evidence: dict):
         shown = _run(row)
         shown["recheck"] = {
             "outcome": "frozen_under_earlier_runner",
-            "recorded_runner": evidence.get("recorded_runner"),
-            "current_runner": evidence.get("runner"),
-            "differing_keys": evidence.get("differing_keys", []),
-            "replay_digest": evidence.get("replay_digest"),
+            "recorded_runner": replayed.get("recorded_runner"),
+            "current_runner": replayed.get("runner"),
+            "differing_keys": replayed.get("differing_keys", []),
+            "replay_digest": replayed.get("replay_digest"),
             "reason": (
                 "This run was frozen under an earlier replay runner. The current runner "
                 "answers differently only in "
-                + ", ".join(evidence.get("differing_keys", []))
+                + ", ".join(replayed.get("differing_keys", []))
                 + ", which a later runner version changed, so the recorded status "
                 f"({row['verification_status']}) is kept and no mismatch is claimed."
             ),
         }
         return ("as_recorded", shown)
     verification = {
-        **evidence,
+        **replayed,
         "input_fingerprint_matches": (
             None if recomputed is None else recomputed == row["input_fingerprint"]
         ),
@@ -1966,6 +2084,11 @@ def _plan_recheck(row, status: str, evidence: dict):
             else {}
         ),
         **({"stale_check": previous["stale_check"]} if "stale_check" in previous else {}),
+        **(
+            {"evidence_manifest": previous["evidence_manifest"]}
+            if "evidence_manifest" in previous
+            else {}
+        ),
         **(
             {"policy_version": previous["policy_version"]}
             if "policy_version" in previous

@@ -33,6 +33,16 @@ export type SourceSummary = {
   refresh_policy?: string | null;
 };
 export type SourceDetail = SourceSummary & { text: string };
+/**
+ * One reference in a decision run's evidence manifest (M1.3). The server resolves
+ * every entry against its own records, stores ITS list, and refuses an unknown id
+ * (404 `evidence_not_found`), a wrong version (409 `evidence_version_mismatch`) or
+ * a record that moved since it was displayed (409 `evidence_stale`).
+ */
+export type EvidenceEntryIn =
+  | { kind: "source"; id: string; version: number; sha256?: string }
+  | { kind: "field_log"; id: string; sha256?: string }
+  | { kind: "evidence_card"; id: string };
 export type Branch = {
   id: string;
   blueprint_id: string;
@@ -648,8 +658,81 @@ export type ProtocolSession = {
   record_stale: boolean;
   record_digest: string | null;
   rubric_version: string;
+  /** UX-09: the draft's practice context, its state and its autosave stamp. */
+  draft_state?: "open" | "cancelled";
+  context?: ProtocolContext;
+  autosaved_at?: string | null;
+  autosave?: "saved" | "not_autosaved" | "cancelled";
   created_at: string;
   updated_at: string;
+};
+
+export type ProtocolReviewerRole = "self" | "operator" | "independent" | "practitioner";
+export type ProtocolConsent = "granted" | "not_granted" | "not_recorded";
+export type ProtocolVisibility = "private" | "shareable" | "unknown";
+
+/** The keys the API accepts on a draft's context (api/axiom/protocol.py CONTEXT_KEYS). */
+export type ProtocolContext = {
+  reviewer_role?: ProtocolReviewerRole;
+  observed_at?: string;
+  consent?: ProtocolConsent;
+  evidence_visibility?: ProtocolVisibility;
+  case_key?: string;
+  decision_run_id?: string | null;
+};
+
+/** One finalized, dated, append-only protocol assessment (UX-09). */
+export type ProtocolAssessment = {
+  id: string;
+  blueprint_id: string;
+  protocol_session_id: string;
+  session_id: string;
+  branch_id: string | null;
+  branch_revision: number | null;
+  decision_run_id: string | null;
+  case_key: string;
+  reviewer_role: ProtocolReviewerRole;
+  observed_at: string;
+  prompts: string[];
+  rubric_version: string;
+  consent: ProtocolConsent;
+  evidence_visibility: ProtocolVisibility;
+  answers: Record<string, string>;
+  marks: Record<string, boolean>;
+  notes: Record<string, string>;
+  unanswered: string;
+  next_evidence: string;
+  outcome: string;
+  record: Record<string, unknown>;
+  record_digest: string | null;
+  supersedes_id: string | null;
+  superseded_by: string | null;
+  current: boolean;
+  request_key: string | null;
+  recorded_by: string | null;
+  recorded_at: string;
+  trial_ids: string[];
+};
+
+export type ProtocolTrialLink = {
+  id: string;
+  protocol_assessment_id: string;
+  trial_id: string;
+  practice_context: Record<string, unknown>;
+  joined_by: string | null;
+  joined_at: string;
+};
+
+export type AssessorDecisionRecord = {
+  id: string;
+  assessment_version: number;
+  assessor: string;
+  assessor_ref: string | null;
+  decision: "accepted" | "revised" | "rejected";
+  note: string | null;
+  independence: "checked" | "learner_unrecorded";
+  supersedes_decision_id: string | null;
+  recorded_at: string;
 };
 
 export type Assessment = {
@@ -676,6 +759,10 @@ export type Assessment = {
   assessor_decision: "accepted" | "revised" | "rejected" | null;
   assessor_note: string | null;
   assessor_at: string | null;
+  /** D-46: who answered; null when the learner was not recorded. */
+  learner?: string | null;
+  /** Every independent decision, oldest first; the last one stands. */
+  decisions?: AssessorDecisionRecord[];
   created_at: string;
   updated_at: string;
 };
@@ -1081,7 +1168,7 @@ export const api = {
       output: Record<string, unknown>;
       /** Frozen alongside the arithmetic so the run re-reads without the branches. */
       contract?: Record<string, unknown>;
-      evidence_manifest?: Array<Record<string, unknown>>;
+      evidence_manifest?: EvidenceEntryIn[];
       case_set?: number[];
       /** The fingerprint the screen displayed (M1.3). */
       expected_input_fingerprint: string;
@@ -1121,7 +1208,7 @@ export const api = {
       metric: string;
       engine_version: string;
       contract?: Record<string, unknown>;
-      evidence_manifest?: Array<Record<string, unknown>>;
+      evidence_manifest?: EvidenceEntryIn[];
       case_set?: number[];
     },
   ) =>
@@ -1199,6 +1286,9 @@ export const api = {
       revision?: number;
       help_used?: string[];
       follow_up?: "pending" | "returned" | "expired" | "absent";
+      /** D-46: who answered, so an assessor can be checked against the learner. */
+      learner?: string | null;
+      learner_ref?: string | null;
     },
   ) =>
     request<Assessment>(`/api/blueprints/${blueprintId}/assessments`, {
@@ -1241,7 +1331,13 @@ export const api = {
 
   assessAssessment: (
     assessmentId: string,
-    input: { assessor: string; decision: "accepted" | "revised" | "rejected"; note?: string | null },
+    input: {
+      assessor: string;
+      assessor_ref?: string | null;
+      assessment_version?: number;
+      decision: "accepted" | "revised" | "rejected";
+      note?: string | null;
+    },
   ) =>
     request<Assessment>(`/api/assessments/${assessmentId}/assessor`, {
       method: "POST",
@@ -1267,10 +1363,70 @@ export const api = {
       record?: Record<string, unknown> | null;
       expected_version?: number;
       rubric_version?: string;
+      context?: ProtocolContext | null;
+      autosave?: boolean;
     },
   ) =>
     request<ProtocolSession>(`/api/blueprints/${blueprintId}/protocol-session`, {
       method: "PUT",
+      body: JSON.stringify(input),
+    }),
+
+  /** UX-09: discard the private draft. Finalized assessments are untouched. */
+  cancelProtocolDraft: (blueprintId: string, sessionId: string) =>
+    request<ProtocolSession>(`/api/blueprints/${blueprintId}/protocol-session/cancel`, {
+      method: "POST",
+      body: JSON.stringify({ session_id: sessionId }),
+    }),
+
+  /**
+   * UX-09: append a dated assessment from the scored draft. The same
+   * `request_key` returns the one durable record, so a retry after an
+   * interrupted response cannot duplicate it.
+   */
+  finalizeProtocolAssessment: (
+    blueprintId: string,
+    input: {
+      session_id: string;
+      case_key: string;
+      branch_id?: string | null;
+      decision_run_id?: string | null;
+      reviewer_role: ProtocolReviewerRole;
+      observed_at: string;
+      consent: ProtocolConsent;
+      evidence_visibility: ProtocolVisibility;
+      prompts?: string[];
+      expected_version?: number;
+      request_key?: string;
+      supersedes_id?: string | null;
+      recorded_by?: string | null;
+    },
+  ) =>
+    request<ProtocolAssessment>(`/api/blueprints/${blueprintId}/protocol-assessments`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  listProtocolAssessments: (
+    blueprintId: string,
+    params: { session_id?: string; case_key?: string } = {},
+  ) => {
+    const query = new URLSearchParams();
+    if (params.session_id) query.set("session_id", params.session_id);
+    if (params.case_key) query.set("case_key", params.case_key);
+    const suffix = query.toString() ? "?" + query.toString() : "";
+    return request<{ items: ProtocolAssessment[] }>(
+      `/api/blueprints/${blueprintId}/protocol-assessments${suffix}`,
+    );
+  },
+
+  /** Join the latest assessment of a case to a trial, freezing its practice context. */
+  joinProtocolAssessmentToTrial: (
+    assessmentId: string,
+    input: { trial_id: string; joined_by?: string | null },
+  ) =>
+    request<ProtocolTrialLink>(`/api/protocol-assessments/${assessmentId}/trial-links`, {
+      method: "POST",
       body: JSON.stringify(input),
     }),
 
