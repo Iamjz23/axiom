@@ -1,18 +1,27 @@
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, writeFileSync } from "node:fs";
+import { cpus, platform as osPlatform, release as osRelease, totalmem } from "node:os";
 import { dirname, resolve } from "node:path";
 
 /**
- * W5c.4 / UX-08 (D-67): the performance probe.
+ * W5c.4 / UX-08 (D-67), W8g: the performance probe.
  *
  * The serial engine refuses more than forty cards ("Invalid nodes"), so the
  * 100-card, 200-edge case is a routed week — the shape the product actually
- * computes at that size. It measures a cold and a warm start, one hundred marked
- * edits from one card field to the visible released total, a rapid-edit plus
- * viewport sequence with the trial overlay open, and the overlay's generation.
- * The 400-point sensitivity sweep is measured on the largest computable serial
- * case (the forty-card fixture), because on a hundred-card serial board the sweep
- * only exercises the engine's refusal path.
+ * computes at that size. Its counts are read from the graph the probe built, not
+ * from constants. Handbook UX-08 asks for opening, dragging, committing a field,
+ * keyboard navigation, worker evaluation and result paint to be profiled
+ * separately, with long tasks and dropped frames; each has its own section and its
+ * own budget. Every distribution has at least twenty samples.
+ *
+ * Case A (100 cards / 200 edges, routed): cold and warm open, a drag, a field
+ * commit, keyboard navigation, one hundred marked edits to the visible total, and
+ * a rapid-edit plus viewport sequence with the trial overlay open.
+ * Case B (the handbook's representative graph: 30 steps, four shared pools):
+ * the same sweep, edit, commit and keyboard measures.
+ * The 400-point sensitivity sweep is also measured on the largest computable
+ * serial case (the forty-card fixture), because on a hundred-card serial board the
+ * sweep only exercises the engine's refusal path.
  *
  * Raw samples are written to `test-results/perf-baseline.json` (ignored) unless
  * `AXIOM_PERF_BASELINE=docs/v4/perf-baseline.json` asks for a refreshed, committed
@@ -20,14 +29,29 @@ import { dirname, resolve } from "node:path";
  */
 
 const BUDGET = {
-  /** A simple card-to-visible-total edit. */
+  /** A simple card-to-visible-total edit (handbook proposal). */
   editP95Ms: 100,
-  /** A 400-point sweep, off the interaction thread. */
+  /** A 400-point sweep, off the interaction thread (handbook proposal). */
   sweepMs: 1_000,
   /** The longest main-thread task while the sweep runs in its worker. */
   sweepMainThreadMs: 100,
   /** Overlay elements whose generation disagrees with the board after rapid edits. */
   staleOverlays: 0,
+  // UX-08: "Set allowable p95 budgets from the baseline before implementing an
+  // optimization." The rest are set from the committed baseline
+  // (docs/v4/perf-baseline.json, Chromium 159 on a 20-core Windows desktop): twice the
+  // baseline p95 rounded up to 5 ms (warm open 345 -> 700, drag 17.1 -> 35, commit
+  // 574 -> 1150 because it includes the autosave debounce, keyboard 22.5 -> 45), and
+  // for counts the baseline plus one with a floor of two (dropped frames 0/1 -> 2).
+  // The rapid-edit long task is the 31-event burst itself, run as one synchronous
+  // task (751 ms in the baseline, 1505 allowed).
+  openWarmP95Ms: 700,
+  dragP95Ms: 35,
+  dragDroppedFrames: 2,
+  commitP95Ms: 1_150,
+  keyboardP95Ms: 45,
+  longestTaskMs: 1_505,
+  rapidDroppedFrames: 2,
 };
 
 const REVIEWER_A_SECONDS = 22_560; // 376 min
@@ -181,7 +205,7 @@ function routedGraph100() {
     );
   }
   resource("pool-exception", "reviewer-a", "exception");
-  for (let index = 1; index <= 8; index += 1) {
+  for (let index = 1; index <= 9; index += 1) {
     edges.push({
       id: `context-demand-${index}`,
       source: "demand",
@@ -255,17 +279,107 @@ function serialGraph40() {
   return { schema_version: 1, nodes, edges };
 }
 
+/**
+ * The handbook's representative graph (engine UI/performance row): thirty steps
+ * drawing on four shared pools, each pool a card wired to the steps it serves, one
+ * demand and one result card. The 400-value sweep and the rapid edits run here.
+ */
+function representativeGraph30() {
+  const nodes: Array<Record<string, unknown>> = [
+    {
+      id: "demand",
+      type: "card",
+      position: { x: 40, y: 40 },
+      data: {
+        family: "demand",
+        title: "Representative week",
+        requestedUnits: 6,
+        unitPriceCents: 4800,
+        promisedDays: 2,
+        buyerMaxDays: 5,
+        actor: "Buyer",
+      },
+    },
+  ];
+  const pools = ["pool-a", "pool-b", "pool-c", "pool-d"];
+  pools.forEach((pool, index) => {
+    nodes.push({
+      id: pool,
+      type: "card",
+      position: { x: 40 + index * 260, y: 200 },
+      data: {
+        family: "constraint",
+        title: `Shared pool ${pool.slice(-1).toUpperCase()}`,
+        resourceId: pool,
+        availableSeconds: 1800,
+      },
+    });
+  });
+  const edges: Array<Record<string, unknown>> = [];
+  let previous = "demand";
+  for (let index = 1; index <= 30; index += 1) {
+    const id = `step-${index}`;
+    const pool = pools[index % 4];
+    nodes.push({
+      id,
+      type: "card",
+      position: { x: 120 + ((index - 1) % 6) * 210, y: 360 + Math.floor((index - 1) / 6) * 150 },
+      data: {
+        family: "process",
+        title: `Step ${index}`,
+        resourceId: pool,
+        batchSize: 1,
+        activeSeconds: 24,
+        setupSeconds: 0,
+        rateCentsPerHour: 0,
+        reworkBps: 0,
+        unitCents: 0,
+        repeatCents: 0,
+        setupCents: 0,
+      },
+    });
+    edges.push({ id: `flow-${previous}-${id}`, source: previous, target: id, sourceHandle: "volume_out", targetHandle: "volume_in", relation: "flows_to" });
+    edges.push({ id: `pool-${id}`, source: pool, target: id, sourceHandle: "resource_out", targetHandle: "resource_in", relation: "uses_resource" });
+    previous = id;
+  }
+  nodes.push({
+    id: "score",
+    type: "card",
+    position: { x: 1500, y: 40 },
+    data: { family: "economics", title: "Contribution", currency: "CAD", perspective: "shop", fixedWeeklyCents: 0 },
+  });
+  edges.push({ id: `flow-${previous}-score`, source: previous, target: "score", sourceHandle: "volume_out", targetHandle: "volume_in", relation: "flows_to" });
+  return { schema_version: 1, nodes, edges };
+}
+
 function statsOf(values: number[]) {
   const ordered = [...values].sort((left, right) => left - right);
   const at = (p: number) => ordered[Math.max(0, Math.ceil(p * ordered.length) - 1)] ?? 0;
   return { n: ordered.length, p50: at(0.5), p95: at(0.95), max: ordered[ordered.length - 1] ?? 0 };
 }
 
-type PerfWindow = { longtasks: number[]; frames: number[]; running: boolean };
+const round = (value: number) => Number(value.toFixed(2));
+const summary = (values: number[]) => {
+  const stats = statsOf(values);
+  return { n: stats.n, p50Ms: round(stats.p50), p95Ms: round(stats.p95), maxMs: round(stats.max) };
+};
+
+/**
+ * Input events are timed from the event's own timestamp to the first moment after
+ * the next frame was presented (a message posted from the animation frame callback
+ * runs after that frame's paint), so the number is "input to visible", not "handler
+ * duration".
+ */
+type PerfWindow = {
+  longtasks: number[];
+  frames: number[];
+  running: boolean;
+  input: Record<string, number[]>;
+};
 
 async function startPerf(page: Page): Promise<void> {
   await page.evaluate(() => {
-    const state: PerfWindow = { longtasks: [], frames: [], running: true };
+    const state: PerfWindow = { longtasks: [], frames: [], running: true, input: {} };
     (window as unknown as { __perf: PerfWindow }).__perf = state;
     if (typeof PerformanceObserver !== "undefined") {
       try {
@@ -284,13 +398,31 @@ async function startPerf(page: Page): Promise<void> {
       if (state.running) requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
+    const channel = new MessageChannel();
+    const pending: Array<{ kind: string; at: number }> = [];
+    channel.port1.onmessage = () => {
+      const done = performance.now();
+      for (const item of pending.splice(0)) {
+        (state.input[item.kind] ??= []).push(done - item.at);
+      }
+    };
+    const record = (event: Event) => {
+      if (!state.running) return;
+      pending.push({ kind: event.type, at: event.timeStamp });
+      requestAnimationFrame(() => channel.port2.postMessage(0));
+    };
+    for (const kind of ["keydown", "pointermove", "input"]) {
+      window.addEventListener(kind, record, { capture: true, passive: true });
+    }
   });
 }
 
 async function stopPerf(page: Page): Promise<PerfWindow> {
-  return page.evaluate(() => {
+  return page.evaluate(async () => {
     const state = (window as unknown as { __perf?: PerfWindow }).__perf;
-    if (!state) return { longtasks: [], frames: [], running: false };
+    if (!state) return { longtasks: [], frames: [], running: false, input: {} };
+    // Let the last posted message deliver before the window closes.
+    await new Promise((finish) => setTimeout(finish, 50));
     state.running = false;
     return state;
   });
@@ -314,31 +446,209 @@ function writeBaseline(payload: unknown): string {
   return target;
 }
 
-test("the 100-card probe records the interaction budget, the sweep and the overlay generation", async ({
-  page,
-}) => {
-  test.setTimeout(240_000);
+/** Cold open once, then ten warm reloads; each is "navigation to cards drawn and a result". */
+async function measureOpen(
+  page: Page,
+  title: string,
+  graph: { nodes: unknown[]; edges: unknown[] },
+  settle: () => Promise<void>,
+) {
   await page.goto("/");
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   const created = await page.request.post("/api/blueprints", {
-    data: { title: "Perf probe 100 routed", mode: "business", graph: routedGraph100() },
+    data: { title, mode: "business", graph },
   });
   expect(created.ok()).toBeTruthy();
-
-  const coldStarted = Date.now();
+  const cold = Date.now();
   await page.reload();
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
-  await expect(page.locator(".react-flow__node")).toHaveCount(100);
-  await expect(page.locator("#requested-load")).toContainText("8 standard + 2 exception");
-  await expect(page.locator("#feasible-units")).toContainText("released");
-  const coldStartMs = Date.now() - coldStarted;
+  await expect(page.locator(".react-flow__node")).toHaveCount(graph.nodes.length);
+  await settle();
+  const coldMs = Date.now() - cold;
+  const warm: number[] = [];
+  for (let index = 0; index < 10; index += 1) {
+    const started = Date.now();
+    await page.reload();
+    await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+    await expect(page.locator(".react-flow__node")).toHaveCount(graph.nodes.length);
+    await settle();
+    warm.push(Date.now() - started);
+  }
+  return { coldMs, warm };
+}
 
-  const warmStarted = Date.now();
-  await page.reload();
-  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
-  await expect(page.locator(".react-flow__node")).toHaveCount(100);
-  const warmStartMs = Date.now() - warmStarted;
+/** Input to the visible total, for edits to one card field. */
+async function measureEdits(page: Page, field: string, total: string, samples: number) {
+  return page.evaluate(
+    async ({ field, total, samples }) => {
+      const input = document.querySelector(field) as HTMLInputElement | null;
+      const row = document.querySelector(total);
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+      if (!input || !row || !setter) return [] as number[];
+      const marks: number[] = [];
+      for (let index = 0; index < samples + 10; index += 1) {
+        const value = String(index % 2 === 0 ? 2 : 1);
+        const before = row.textContent;
+        const start = performance.now();
+        setter.call(input, value);
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        await new Promise<void>((finish, fail) => {
+          let frames = 0;
+          const check = () => {
+            if (row.textContent !== before) {
+              finish();
+              return;
+            }
+            frames += 1;
+            if (frames > 40) {
+              fail(new Error("the visible total did not change"));
+              return;
+            }
+            requestAnimationFrame(check);
+          };
+          requestAnimationFrame(check);
+        });
+        if (index >= 10) marks.push(performance.now() - start);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      }
+      return marks;
+    },
+    { field, total, samples },
+  );
+}
 
+/** Commit: the edit to the board's own "Saved" state, which is the persisted write. */
+async function measureCommits(page: Page, field: string, samples: number) {
+  return page.evaluate(
+    async ({ field, samples }) => {
+      const input = document.querySelector(field) as HTMLInputElement | null;
+      const state = document.querySelector("#save-state");
+      const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
+      if (!input || !state || !setter) return [] as number[];
+      const marks: number[] = [];
+      for (let index = 0; index < samples; index += 1) {
+        const start = performance.now();
+        setter.call(input, String(index % 2 === 0 ? 3 : 2));
+        input.dispatchEvent(new Event("input", { bubbles: true }));
+        input.dispatchEvent(new Event("change", { bubbles: true }));
+        let sawPending = false;
+        await new Promise<void>((finish, fail) => {
+          const check = () => {
+            const text = state.textContent ?? "";
+            if (text !== "Saved") sawPending = true;
+            if (sawPending && text === "Saved") {
+              finish();
+              return;
+            }
+            if (performance.now() - start > 5_000) {
+              fail(new Error("the edit was never reported saved"));
+              return;
+            }
+            requestAnimationFrame(check);
+          };
+          requestAnimationFrame(check);
+        });
+        marks.push(performance.now() - start);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+      return marks;
+    },
+    { field, samples },
+  );
+}
+
+/** Tab through the page, timing each keydown to the next presented frame. */
+async function measureKeyboard(page: Page, presses: number) {
+  await page.locator("body").click({ position: { x: 2, y: 2 } });
+  await startPerf(page);
+  let moved = 0;
+  let last = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80) ?? "");
+  for (let index = 0; index < presses; index += 1) {
+    await page.keyboard.press("Tab");
+    const now = await page.evaluate(() => document.activeElement?.outerHTML.slice(0, 80) ?? "");
+    if (now !== last) moved += 1;
+    last = now;
+  }
+  const result = await stopPerf(page);
+  return { moved, perf: result, samples: result.input.keydown ?? [] };
+}
+
+/**
+ * Sweep runs, each from the click to the confirmed generation (the worker's
+ * evaluation, including its message back) and from there to the presented paint.
+ */
+async function measureSweeps(page: Page, samples: number) {
+  return page.evaluate(
+    async ({ samples }) => {
+      const run = document.querySelector("#sweep-run") as HTMLButtonElement | null;
+      const marker = document.querySelector("#sweep-generation");
+      if (!run || !marker) return null;
+      const evaluation: number[] = [];
+      const paint: number[] = [];
+      const total: number[] = [];
+      for (let index = 0; index < samples; index += 1) {
+        const before = marker.getAttribute("data-generation");
+        const started = performance.now();
+        run.click();
+        const confirmed = await new Promise<number>((finish, fail) => {
+          const check = () => {
+            if (
+              marker.getAttribute("data-status") === "confirmed" &&
+              marker.getAttribute("data-generation") !== before
+            ) {
+              finish(performance.now());
+              return;
+            }
+            if (performance.now() - started > 30_000) {
+              fail(new Error("the sweep never confirmed"));
+              return;
+            }
+            setTimeout(check, 0);
+          };
+          check();
+        });
+        const painted = await new Promise<number>((finish) => {
+          const channel = new MessageChannel();
+          channel.port1.onmessage = () => finish(performance.now());
+          requestAnimationFrame(() => channel.port2.postMessage(0));
+        });
+        evaluation.push(confirmed - started);
+        paint.push(painted - confirmed);
+        total.push(painted - started);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      }
+      return { evaluation, paint, total };
+    },
+    { samples },
+  );
+}
+
+function rangeText(stats: { n: number; p95: number }) {
+  return `n=${stats.n}, p95 ${stats.p95.toFixed(1)} ms`;
+}
+
+test("the 100-card probe records the interaction budget, the sweep and the overlay generation", async ({
+  page,
+  browser,
+}) => {
+  test.setTimeout(420_000);
+  const SAMPLES = 20;
+  const t0 = Date.now();
+  const lap = (name: string) => console.log(`lap ${name} ${((Date.now() - t0) / 1000).toFixed(1)}s`);
+
+  // ---------------------------------------------------------------- case A
+  const routed = routedGraph100();
+  // Counts come from the graph that was built, never from a constant beside it.
+  const cardsBuilt = routed.nodes.length;
+  const edgesBuilt = routed.edges.length;
+  expect(cardsBuilt).toBe(100);
+  expect(edgesBuilt).toBe(200);
+
+  const open = await measureOpen(page, "Perf probe 100 routed", routed, async () => {
+    await expect(page.locator("#requested-load")).toContainText("8 standard + 2 exception");
+    await expect(page.locator("#feasible-units")).toContainText("released");
+  });
+  lap("opened");
   const hardware = await page.evaluate(() => ({
     userAgent: navigator.userAgent,
     platform: navigator.platform,
@@ -349,56 +659,58 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
   }));
   expect(hardware.cores).toBeGreaterThan(0);
 
-  // One card field to the visible released total: 100 marked edits.
+  // Field commit and edit-to-total on the routed board.
   await clickCard(page, "step-1");
   await expect(page.locator("#field-active-minutes")).toBeVisible();
-  const measureEdits = () => page.evaluate(async () => {
-    const input = document.querySelector("#field-active-minutes") as HTMLInputElement | null;
-    // The pool row is the visible total this edit moves: the released count is
-    // set by the gate mix, not by one standard step's minutes.
-    const total = document.querySelector("#pool-row-reviewer-a");
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
-    if (!input || !total || !setter) return [] as number[];
-    const marks: number[] = [];
-    for (let index = 0; index < 110; index += 1) {
-      // Start at 2: the card is saved at 1, so the first edit is a real change.
-      const value = String(index % 2 === 0 ? 2 : 1);
-      const before = total.textContent;
-      const start = performance.now();
-      setter.call(input, value);
-      input.dispatchEvent(new Event("input", { bubbles: true }));
-      await new Promise<void>((finish, fail) => {
-        let frames = 0;
-        const check = () => {
-          if (total.textContent !== before) {
-            finish();
-            return;
-          }
-          frames += 1;
-          if (frames > 40) {
-            fail(new Error("the visible total did not change"));
-            return;
-          }
-          requestAnimationFrame(check);
-        };
-        requestAnimationFrame(check);
-      });
-      if (index >= 10) marks.push(performance.now() - start);
-      await new Promise((resolve) => setTimeout(resolve, 0));
-    }
-    return marks;
-  });
   // The target is a hard 100 ms p95. A shared machine can add a scheduling pass,
   // so the probe takes one confirmation run and keeps the better p95; a genuine
   // regression fails both.
-  let editSamples = await measureEdits();
+  let editSamples = await measureEdits(page, "#field-active-minutes", "#pool-row-reviewer-a", 100);
   if (statsOf(editSamples).p95 > BUDGET.editP95Ms) {
-    const confirmation = await measureEdits();
+    const confirmation = await measureEdits(page, "#field-active-minutes", "#pool-row-reviewer-a", 100);
     if (statsOf(confirmation).p95 < statsOf(editSamples).p95) editSamples = confirmation;
   }
+  lap("edits");
   expect(editSamples.length).toBe(100);
   const editStats = statsOf(editSamples);
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+  lap("pre-commit");
+  const commitSamples = await measureCommits(page, "#field-active-minutes", SAMPLES);
+  expect(commitSamples.length).toBe(SAMPLES);
+  // Put the field back where the later sequences expect it (one minute).
+  await page.locator("#field-active-minutes").fill("1");
+  await expect(page.locator("#save-state")).toHaveText("Saved");
 
+  lap("commits");
+  // Drag: twenty drags of one card, timed per pointer move to the presented frame.
+  const card = page.locator('.react-flow__node[data-id="step-3"]');
+  await card.scrollIntoViewIfNeeded();
+  await startPerf(page);
+  for (let drag = 0; drag < SAMPLES; drag += 1) {
+    const at = await card.boundingBox();
+    expect(at).not.toBeNull();
+    const origin = at as { x: number; y: number; width: number; height: number };
+    const x = origin.x + origin.width / 2;
+    const y = origin.y + 12;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let step = 1; step <= 8; step += 1) {
+      await page.mouse.move(x + (drag % 2 === 0 ? step * 6 : -step * 6), y + step * 3, { steps: 1 });
+    }
+    await page.mouse.up();
+  }
+  const dragPerf = await stopPerf(page);
+  const dragMoves = dragPerf.input.pointermove ?? [];
+  expect(dragMoves.length).toBeGreaterThanOrEqual(SAMPLES);
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+
+  lap("drag");
+  // Keyboard navigation: thirty Tab presses over the 100-card board.
+  const keyboard = await measureKeyboard(page, 30);
+  expect(keyboard.moved).toBeGreaterThanOrEqual(20);
+  expect(keyboard.samples.length).toBeGreaterThanOrEqual(20);
+
+  lap("keyboard");
   // Open the trial on the binding node, then edit and move the viewport fast.
   // The marked edits end at one minute, so reviewer B is the tighter pool and the
   // binding node; the rapid edits below push reviewer A over and it takes over.
@@ -454,77 +766,190 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
   expect(staleOverlays).toBe(BUDGET.staleOverlays);
   expect(boardChanged).toBe(1);
 
-  // The 400-point sweep on the largest computable serial case. The hundred-card
-  // serial board would only exercise the engine's forty-card refusal path, so the
-  // sweep budget is measured where both sides actually project.
-  const serial = await page.request.post("/api/blueprints", {
-    data: { title: "Perf probe 40 sweep", mode: "business", graph: serialGraph40() },
+  lap("rapid");
+  const dragFrames = statsOf(dragPerf.frames.filter((gap) => gap > 0));
+  const dragStats = statsOf(dragMoves);
+  const keyboardStats = statsOf(keyboard.samples);
+  const openWarm = statsOf(open.warm);
+  const commitStats = statsOf(commitSamples);
+
+  // ---------------------------------------------------------------- case B and the 40-card sweep
+  type Sweep = NonNullable<Awaited<ReturnType<typeof measureSweeps>>>;
+  const sweepCase = async (
+    title: string,
+    graph: { nodes: unknown[]; edges: unknown[] },
+    loadText: string,
+  ) => {
+    const created = await page.request.post("/api/blueprints", {
+      data: { title, mode: "business", graph },
+    });
+    expect(created.ok()).toBeTruthy();
+    const warmStarted = Date.now();
+    await page.reload();
+    await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+    await expect(page.locator(".react-flow__node")).toHaveCount(graph.nodes.length);
+    await expect(page.locator("#requested-load")).toContainText(loadText);
+    const openMs = Date.now() - warmStarted;
+    await page.locator("#compare-button").click();
+    await expect(page.locator("#compare-panel")).toBeVisible();
+    await expect(page.locator("#sweep-block")).toBeVisible();
+    await page.locator("#sweep-range-min").fill("0");
+    await page.locator("#sweep-range-max").fill("900");
+    await expect(page.locator("#sweep-coverage")).toBeVisible();
+    await startPerf(page);
+    const sweeps = (await measureSweeps(page, SAMPLES)) as Sweep;
+    const perf = await stopPerf(page);
+    expect(sweeps.total.length).toBe(SAMPLES);
+    await expect(page.locator("#sweep-coverage")).toContainText("0–399");
+    const generation = await page.locator("#sweep-generation").getAttribute("data-generation");
+    return { openMs, sweeps, perf, generation };
+  };
+
+  lap("prep-forty");
+  const forty = await sweepCase("Perf probe 40 sweep", serialGraph40(), "74 of 100 min");
+  const fortyShape = { cards: serialGraph40().nodes.length, edges: serialGraph40().edges.length };
+
+  lap("forty");
+  const representativeBuilt = representativeGraph30();
+  const representativeShape = {
+    cards: representativeBuilt.nodes.length,
+    edges: representativeBuilt.edges.length,
+    steps: representativeBuilt.nodes.filter(
+      (node) => (node as { data: { family: string } }).data.family === "process",
+    ).length,
+    sharedPools: representativeBuilt.nodes.filter(
+      (node) => (node as { data: { family: string } }).data.family === "constraint",
+    ).length,
+  };
+  expect(representativeShape.steps).toBe(30);
+  expect(representativeShape.sharedPools).toBe(4);
+  await page.goto("/");
+  const representative = await sweepCase(
+    "Perf probe representative 30 steps 4 pools",
+    representativeBuilt,
+    " of ",
+  );
+  // The visible total, a persisted commit and keyboard travel on the representative
+  // board. Step 4 draws on the pool the load line reports, so its edits move that line.
+  await page.getByRole("button", { name: "Close" }).first().click();
+  await expect(page.locator("#compare-panel")).toHaveCount(0);
+  await clickCard(page, "step-4");
+  await expect(page.locator("#field-active-minutes")).toBeVisible();
+  lap("representative-sweep");
+  const representativeEdit = await measureEdits(page, "#field-active-minutes", "#requested-load", 40);
+  const representativeCommit = await measureCommits(page, "#field-active-minutes", SAMPLES);
+  const representativeKeyboard = await measureKeyboard(page, 30);
+
+  lap("representative-done");
+  const sweepSummary = (value: Sweep) => ({
+    samples: value.total.length,
+    evaluation: summary(value.evaluation),
+    paint: summary(value.paint),
+    total: summary(value.total),
   });
-  expect(serial.ok()).toBeTruthy();
-  await page.reload();
-  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
-  await expect(page.locator(".react-flow__node")).toHaveCount(40);
-  await expect(page.locator("#requested-load")).toContainText("74 of 100 min");
-  await page.locator("#compare-button").click();
-  await expect(page.locator("#compare-panel")).toBeVisible();
-  await expect(page.locator("#sweep-block")).toBeVisible();
-  await page.locator("#sweep-range-min").fill("0");
-  await page.locator("#sweep-range-max").fill("900");
-  await expect(page.locator("#sweep-coverage")).toBeVisible();
-  const sweepBefore = await page.locator("#sweep-generation").getAttribute("data-generation");
-  await startPerf(page);
-  const sweepStarted = Date.now();
-  await page.locator("#sweep-run").click();
-  await expect
-    .poll(
-      async () => {
-        const status = await page.locator("#sweep-generation").getAttribute("data-status");
-        const generation = await page.locator("#sweep-generation").getAttribute("data-generation");
-        return status === "confirmed" && generation !== sweepBefore
-          ? `confirmed:${generation ?? ""}`
-          : "waiting";
-      },
-      { timeout: 60_000 },
-    )
-    .not.toBe("waiting");
-  const sweepWallMs = Date.now() - sweepStarted;
-  const sweepPerf = await stopPerf(page);
-  const sweepMainThread = statsOf(sweepPerf.longtasks);
-  await expect(page.locator("#sweep-coverage")).toContainText("0–399");
-  const sweepGeneration = await page.locator("#sweep-generation").getAttribute("data-generation");
 
   const payload = {
     generatedAt: new Date().toISOString(),
     hardware,
-    dataShape: {
-      interaction: { cards: 100, edges: 200, routed: true, standardSteps: 92, exceptionSteps: 1 },
-      sweep: { cards: 40, edges: 43, routed: false },
-      note:
-        "The serial engine refuses more than forty cards (Invalid nodes); the 100-card case is a routed week, the shape that computes at that size.",
+    environment: {
+      browser: `${browser.browserType().name()} ${browser.version()}`,
+      node: process.version,
+      os: `${osPlatform()} ${osRelease()}`,
+      cpu: cpus()[0]?.model ?? null,
+      totalMemoryGb: Math.round(totalmem() / 1024 ** 3),
+      app: "AXIOM 4.0.0 (built client, local server)",
+      sampleCountPerMetric: SAMPLES,
     },
-    coldStartMs,
-    warmStartMs,
+    dataShape: {
+      interaction: {
+        cards: cardsBuilt,
+        edges: edgesBuilt,
+        routed: true,
+        standardSteps: 92,
+        exceptionSteps: 1,
+      },
+      sweep: { ...fortyShape, routed: false },
+      representative: { ...representativeShape, routed: false, sweepValues: 400 },
+      note:
+        "Counts are read from the graphs the probe built. The serial engine refuses more than forty cards (Invalid nodes); the 100-card case is a routed week, the shape that computes at that size. The representative case is the handbook's graph: 30 steps, four shared pools, a 400-value sweep.",
+    },
+    coldStartMs: open.coldMs,
+    warmStartMs: round(openWarm.p50),
+    open: {
+      description: "navigation to every card drawn and a visible result, 100-card routed case",
+      cold: { n: 1, ms: open.coldMs },
+      warm: { n: openWarm.n, p50Ms: round(openWarm.p50), p95Ms: round(openWarm.p95), maxMs: round(openWarm.max) },
+      budgetWarmP95Ms: BUDGET.openWarmP95Ms,
+      passed: openWarm.p95 <= BUDGET.openWarmP95Ms,
+    },
+    drag: {
+      description: `${SAMPLES} drags of one card, 8 pointer moves each: pointer event to the next presented frame, 100-card routed case`,
+      moves: dragStats.n,
+      p50Ms: round(dragStats.p50),
+      p95Ms: round(dragStats.p95),
+      maxMs: round(dragStats.max),
+      frames: dragFrames.n,
+      p95FrameMs: round(dragFrames.p95),
+      droppedFrames: dragPerf.frames.filter((gap) => gap > 50).length,
+      longTasks: dragPerf.longtasks.length,
+      longestTaskMs: round(dragPerf.longtasks.length ? Math.max(...dragPerf.longtasks) : 0),
+      budgetP95Ms: BUDGET.dragP95Ms,
+      budgetDroppedFrames: BUDGET.dragDroppedFrames,
+      budgetLongestTaskMs: BUDGET.longestTaskMs,
+      passed:
+        dragStats.p95 <= BUDGET.dragP95Ms &&
+        dragPerf.frames.filter((gap) => gap > 50).length <= BUDGET.dragDroppedFrames &&
+        Math.max(0, ...dragPerf.longtasks) <= BUDGET.longestTaskMs,
+    },
+    commit: {
+      description: `${SAMPLES} edits of one card field, input to the board reporting Saved (the persisted write), 100-card routed case`,
+      n: commitStats.n,
+      p50Ms: round(commitStats.p50),
+      p95Ms: round(commitStats.p95),
+      maxMs: round(commitStats.max),
+      budgetP95Ms: BUDGET.commitP95Ms,
+      passed: commitStats.p95 <= BUDGET.commitP95Ms,
+      samplesMs: commitSamples.map(round),
+    },
+    keyboard: {
+      description: "30 Tab presses over the 100-card board: keydown to the next presented frame",
+      n: keyboardStats.n,
+      focusMoved: keyboard.moved,
+      p50Ms: round(keyboardStats.p50),
+      p95Ms: round(keyboardStats.p95),
+      maxMs: round(keyboardStats.max),
+      longTasks: keyboard.perf.longtasks.length,
+      budgetP95Ms: BUDGET.keyboardP95Ms,
+      passed: keyboardStats.p95 <= BUDGET.keyboardP95Ms,
+    },
     edit: {
       description: "step-1 active minutes field to the reviewer-a pool total row, 100 marked edits, 100-card routed case",
       n: editStats.n,
-      p50Ms: Number(editStats.p50.toFixed(2)),
-      p95Ms: Number(editStats.p95.toFixed(2)),
-      maxMs: Number(editStats.max.toFixed(2)),
+      p50Ms: round(editStats.p50),
+      p95Ms: round(editStats.p95),
+      maxMs: round(editStats.max),
       budgetMs: BUDGET.editP95Ms,
       passed: editStats.p95 <= BUDGET.editP95Ms,
-      samplesMs: editSamples.map((value) => Number(value.toFixed(2))),
+      samplesMs: editSamples.map(round),
     },
     rapidEditViewport: {
       description:
         "31 unthrottled edits with the trial overlay open, then a 24-step canvas drag, on the 100-card routed case",
       frames: frameStats.n,
-      p95FrameMs: Number(frameStats.p95.toFixed(2)),
-      worstFrameMs: Number(frameStats.max.toFixed(2)),
+      p95FrameMs: round(frameStats.p95),
+      worstFrameMs: round(frameStats.max),
       droppedFrames,
       longTasks: sequence.longtasks.length,
-      longestTaskMs: Number((sequence.longtasks.length ? Math.max(...sequence.longtasks) : 0).toFixed(2)),
+      longestTaskMs: round(sequence.longtasks.length ? Math.max(...sequence.longtasks) : 0),
+      inputToPaint: summary(sequence.input.input ?? []),
       staleOverlays,
       budgetStaleOverlays: BUDGET.staleOverlays,
+      budgetDroppedFrames: BUDGET.rapidDroppedFrames,
+      budgetLongestTaskMs: BUDGET.longestTaskMs,
+      passed:
+        staleOverlays === BUDGET.staleOverlays &&
+        droppedFrames <= BUDGET.rapidDroppedFrames &&
+        Math.max(0, ...sequence.longtasks) <= BUDGET.longestTaskMs,
       boardGeneration,
       panelGeneration,
       boardChanged,
@@ -533,33 +958,77 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
     },
     sweep: {
       description:
-        "Compare's sensitivity worker on the forty-card computable serial case, requested units 0-399 (400 points)",
+        "Compare's sensitivity worker on the forty-card computable serial case, requested units 0-399 (400 points), run repeatedly: click to confirmed generation (worker evaluation) and confirmed to presented paint",
       points: 400,
-      wallMs: sweepWallMs,
+      ...sweepSummary(forty.sweeps),
+      wallMs: round(statsOf(forty.sweeps.total).p95),
       budgetMs: BUDGET.sweepMs,
-      passed: sweepWallMs <= BUDGET.sweepMs,
+      passed: statsOf(forty.sweeps.total).p95 <= BUDGET.sweepMs,
       mainThread: {
-        longTasks: sweepPerf.longtasks.length,
-        longestTaskMs: Number(sweepMainThread.max.toFixed(2)),
-        p95TaskMs: Number(sweepMainThread.p95.toFixed(2)),
+        longTasks: forty.perf.longtasks.length,
+        longestTaskMs: round(forty.perf.longtasks.length ? Math.max(...forty.perf.longtasks) : 0),
         budgetMs: BUDGET.sweepMainThreadMs,
-        passed: sweepMainThread.max <= BUDGET.sweepMainThreadMs,
+        passed: Math.max(0, ...forty.perf.longtasks) <= BUDGET.sweepMainThreadMs,
       },
-      frames: statsOf(sweepPerf.frames.filter((gap) => gap > 0)).n,
-      worstFrameMs: Number((sweepPerf.frames.length ? Math.max(...sweepPerf.frames) : 0).toFixed(2)),
-      generation: sweepGeneration,
+      droppedFrames: forty.perf.frames.filter((gap) => gap > 50).length,
+      worstFrameMs: round(forty.perf.frames.length ? Math.max(...forty.perf.frames) : 0),
+      generation: forty.generation,
       status: "confirmed",
     },
+    representative: {
+      description:
+        "The handbook's representative graph: 30 steps, four shared pools, 400 sweep values, rapid edits",
+      shape: { ...representativeShape, sweepValues: 400 },
+      openMs: representative.openMs,
+      sweep: {
+        ...sweepSummary(representative.sweeps),
+        budgetMs: BUDGET.sweepMs,
+        passed: statsOf(representative.sweeps.total).p95 <= BUDGET.sweepMs,
+        mainThread: {
+          longTasks: representative.perf.longtasks.length,
+          longestTaskMs: round(
+            representative.perf.longtasks.length ? Math.max(...representative.perf.longtasks) : 0,
+          ),
+          budgetMs: BUDGET.sweepMainThreadMs,
+          passed: Math.max(0, ...representative.perf.longtasks) <= BUDGET.sweepMainThreadMs,
+        },
+        droppedFrames: representative.perf.frames.filter((gap) => gap > 50).length,
+        generation: representative.generation,
+      },
+      edit: { ...summary(representativeEdit), budgetMs: BUDGET.editP95Ms, passed: statsOf(representativeEdit).p95 <= BUDGET.editP95Ms },
+      commit: {
+        ...summary(representativeCommit),
+        budgetMs: BUDGET.commitP95Ms,
+        passed: statsOf(representativeCommit).p95 <= BUDGET.commitP95Ms,
+      },
+      keyboard: {
+        ...summary(representativeKeyboard.samples),
+        focusMoved: representativeKeyboard.moved,
+        budgetMs: BUDGET.keyboardP95Ms,
+        passed: statsOf(representativeKeyboard.samples).p95 <= BUDGET.keyboardP95Ms,
+      },
+    },
     budgets: BUDGET,
+    budgetBasis:
+      "Handbook proposals where stated (edit p95 100 ms, 400-point sweep p95 1 s, zero stale overlays); every other budget is twice the p95 of the baseline recorded here, rounded up to 5 ms (counts: baseline plus one, minimum two), so a regression of that size fails while machine noise does not. Revisit when the target laptop is measured.",
   };
   const written = writeBaseline(payload);
   console.log(`perf baseline written to ${written}`);
   console.log(
-    `100/200 routed — cold ${coldStartMs} ms, warm ${warmStartMs} ms · edit p50 ${payload.edit.p50Ms} / p95 ${payload.edit.p95Ms} ms · 400-point sweep ${sweepWallMs} ms (main-thread longest ${payload.sweep.mainThread.longestTaskMs} ms) · dropped frames ${droppedFrames}`,
+    `100/200 routed — cold ${open.coldMs} ms, warm p95 ${rangeText(openWarm)} · drag ${rangeText(dragStats)} · commit ${rangeText(commitStats)} · keyboard ${rangeText(keyboardStats)} · edit ${rangeText(editStats)} · sweep(40) ${rangeText(statsOf(forty.sweeps.total))} · sweep(30/4) ${rangeText(statsOf(representative.sweeps.total))} · dropped frames ${droppedFrames}`,
   );
 
   expect(editStats.p95).toBeLessThanOrEqual(BUDGET.editP95Ms);
-  expect(sweepWallMs).toBeLessThanOrEqual(BUDGET.sweepMs);
-  expect(sweepMainThread.max).toBeLessThanOrEqual(BUDGET.sweepMainThreadMs);
+  expect(openWarm.p95).toBeLessThanOrEqual(BUDGET.openWarmP95Ms);
+  expect(dragStats.p95).toBeLessThanOrEqual(BUDGET.dragP95Ms);
+  expect(payload.drag.droppedFrames).toBeLessThanOrEqual(BUDGET.dragDroppedFrames);
+  expect(commitStats.p95).toBeLessThanOrEqual(BUDGET.commitP95Ms);
+  expect(keyboardStats.p95).toBeLessThanOrEqual(BUDGET.keyboardP95Ms);
+  expect(statsOf(forty.sweeps.total).p95).toBeLessThanOrEqual(BUDGET.sweepMs);
+  expect(statsOf(representative.sweeps.total).p95).toBeLessThanOrEqual(BUDGET.sweepMs);
+  expect(Math.max(0, ...forty.perf.longtasks)).toBeLessThanOrEqual(BUDGET.sweepMainThreadMs);
+  expect(Math.max(0, ...representative.perf.longtasks)).toBeLessThanOrEqual(BUDGET.sweepMainThreadMs);
+  expect(droppedFrames).toBeLessThanOrEqual(BUDGET.rapidDroppedFrames);
+  expect(Math.max(0, ...sequence.longtasks)).toBeLessThanOrEqual(BUDGET.longestTaskMs);
   expect(staleOverlays).toBe(0);
 });

@@ -1,0 +1,20 @@
+{
+  "recorded_at": "2026-12-10T23:04:32.760Z",
+  "observed_ms": 1948,
+  "data_cutoff": "2026-12-10T23:04:29Z",
+  "edits": {
+    "lost": 1,
+    "reconciled": 0,
+    "note": "one fork save made on the live file after the backup is absent from the restore; it is kept in the separate post-upgrade copy for deliberate replay and was not reconciled"
+  },
+  "steps": {
+    "open_project": true,
+    "trace_original_case": true,
+    "edit_fork": true,
+    "reproduce_known_run": true,
+    "withheld_export_stays_withheld": true,
+    "reopen_protocol_session": true
+  },
+  "browser": "chromium 159.0.8154.6",
+  "restored_schema_note": "saved schema-13 release fixture, migrated, seeded, backed up and restored"
+}

@@ -2119,6 +2119,14 @@ export const CASES = [
     replace: "        void pending;",
     test: "WEB tests/unit/startMode.test.ts",
   },
+  {
+    id: "W8g-drill-accepts-unexplained-shadow",
+    why: "the restore drill's shadow projection fails on any difference nobody classified as a policy change or a repaired defect",
+    file: "api/axiom/drills.py",
+    find: '                        "class": matched["class"] if matched else UNEXPLAINED,',
+    replace: '                        "class": matched["class"] if matched else "policy_change",',
+    test: "PY api/tests/test_drills.py",
+  },
 ];
 
 
@@ -2130,6 +2138,7 @@ export const CASES = [
  * real case has one.
  */
 export const INTENDED_FAILURE = {
+  "W8g-drill-accepts-unexplained-shadow": "test_an_unexplained_shadow_difference_fails_the_drill",
   "W8f2-start-mode-from-radio": "a private pasted source is never stored as a sample and the intent links the source",
   "W8f2-pending-source-not-persisted": "keeps the text under the project id and says the exact sentence",
   "W8e-legacy-amount-observed": "test_a_legacy_saved_two_thousand_reopens_verbatim_as_a_historical_report",
