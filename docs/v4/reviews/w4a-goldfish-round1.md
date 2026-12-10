@@ -1,55 +1,53 @@
 # W4a Goldfish review — round 1
 
-**Verdict: REJECT.** The slice is largely built and the new unit and e2e legs mostly assert what the checklist claims, but the Predict-masked routed strip still leaks the requested status through the badge's status class — the very class of defect this round claims to have closed. Two independent focus/announcement owners also compete when a selected wire is removed, the refresh path UX-02 names still replaces the board silently, and the W4a.6 rescue is wired to React-Flow removal events the current canvas cannot produce. All of it is fixable in one pass; none needs redesign.
-
-Reviewed tree: `2f13762` plus the working tree as of 2026-12-10 00:39. Files were being edited during the review; line numbers are from that snapshot.
+**Verdict: NOT READY.** The masked strip now withholds the status text *and* its colour class, the selected-wire removal has one announcement owner, the rescue selector is scoped and CSS.escape'd, and the outline has one tab stop in code. But the wire-selection invariant still breaks on every programmatic node add, a refresh drops a selected wire with no rescue, and three tests assert around their rules rather than through them. No duplicate-announcement or event-handler loop was found on this tree. Reviewed at HEAD `96b93bf` / working tree 00:44 (files changed during the review); read-only, no tests run.
 
 ## Findings
 
-### F-01 · P1 · Predict-masked strip still leaks the requested status
-Refs: [RoutedStatus.tsx:39](web/src/panels/RoutedStatus.tsx#L39-L41), [app.css:944](web/src/styles/app.css#L944-L946), [ResultStrip.tsx:165](web/src/panels/ResultStrip.tsx#L165-L167), [w4a-shell.spec.ts:24](tests/e2e/w4a-shell.spec.ts#L24-L32)
+### F-01 · P1 · stale wire selection survives every programmatic node selection
+`web/src/state/blueprint.ts:1469,1565,1693,1764` (`addEvidence`, `addProcess`, `insertSplit`, `addQuestionCard`), `:1837` (`connect`), `:22`
 
-When `masked`, the text is replaced but the class is not: `className={"badge badge--" + summary.requestedStatus}` still applies `badge--blocked`/`--pass`/`--unknown`, and those rules colour the badge border and text. For the AP routed pack the requested status is *blocked*, and the Predict question is the binary "At 10 exceptions, can this saved route serve them?" ([predict.ts:51](web/src/domain/predict.ts#L51)) whose key is *short* — so a red badge while "masked" answers the question. The mask word is also "hidden" rather than the "•••" used by every other value, and the new e2e leg never asserts `#requested-state`. The same pattern exists in the serial strip.
-**Fix:** when `masked`, render the badge with a neutral class only (no `badge--<status>`) and "•••" text; assert `#requested-state` and its class in the masked leg.
+These actions set `selectedId` directly and never clear the workspace wire. The comment at :22 says "any change of board or edit drops it", but with a wire selected, adding a card selects the new card while `selectedEdgeId` remains: the wire row keeps `data-selected`, its Inspect button keeps `aria-current`, the canvas edge stays thick, and the inspector silently switches to the node. `connect` leaves a prior selected wire in place too.
+**Fix:** make every node selection go through one helper that also clears `selectedEdgeId` (or subscribe to `selectedId` becoming non-null and clear the wire), and test select-wire → add-process → no selected row / inspector is the node.
 
-### F-02 · P2 · Two focus/announcement owners for a removed selected wire
-Refs: [Blueprint.tsx:1270](web/src/screens/Blueprint.tsx#L1270-L1281), [blueprint.ts:1792](web/src/state/blueprint.ts#L1792-L1810)
+### F-02 · P2 · refresh drops a selected wire silently
+`web/src/state/blueprint.ts:1055-1070`
 
-The list's Remove handler announces "Wire removed." and, on a 0 ms timer, focuses the next wire's Inspect button. If that wire is selected, `deleteEdge` also runs the survivor rescue, which sets a different announcement and a `focusRequest` for the survivor card. Both are scheduled in the same tick (the rescue via the 30 ms `announce` timer in [Blueprint.tsx:228](web/src/screens/Blueprint.tsx#L228-L231)); which focus lands last, and which message the live region ends with, is timing-dependent. The new leg at [w4a-shell.spec.ts:54](tests/e2e/w4a-shell.spec.ts#L54-L67) only removes an *unselected* wire, so the contested path is untested.
-**Fix:** give one owner to focus and text (e.g. let `deleteEdge` own both for a selected wire, and have the list handler defer to it), then add a leg that removes the selected wire and asserts a single, stable message and focus target.
+`reloadSaved` calls `clearSelectedEdge()` and then passes `prevSelectedEdgeId: null`. `rescueSelection` returns at :45 when the pre-refresh selection was a wire, so the survivor message and focus are never produced; the edge branch of `survivorMessage` is unreachable from this caller, despite the comment promising the same rescue as a delete.
+**Fix:** read `useWorkspace.getState().selectedEdgeId` before clearing and pass it; include removed edge ids in the message input. Add a reload-a-selected-wire leg.
 
-### F-03 · P2 · A refresh that drops the selection says nothing
-Refs: [blueprint.ts:1028](web/src/state/blueprint.ts#L1028-L1052)
+### F-03 · P2 · survivor focus removes the card's tab stop
+`web/src/screens/Blueprint.tsx:391-394`; `web/src/canvas/Card.tsx:124`
 
-`reloadSaved` replaces the whole graph and sets `selectedId: null` with no `rescueSelection`, no survivor focus and no message. UX-02 requires exactly this case: "When an object disappears during refresh, return focus to the nearest surviving object and explain what changed." The same gap exists in the retry-after-conflict path that calls it.
-**Fix:** run the same rescue against the pre-reload graph when the previous selection is absent from the reloaded one, and let the existing live region carry the message.
+The rescue writes `tabindex="-1"` onto a card that already renders `tabIndex={0}`. React sees the prop unchanged and never restores it, so the survivor is no longer reachable by Tab after one rescue.
+**Fix:** drop the `setAttribute` (a tabIndex 0 element can be focused) or restore it in cleanup; assert the survivor's `tabIndex` after focus.
 
-### F-04 · P2 · The outline discloses less than UX-07 requires
-Refs: [Blueprint.tsx:1218](web/src/screens/Blueprint.tsx#L1218-L1235), [outline.ts:37](web/src/domain/outline.ts#L37-L62)
+### F-04 · P2 · occupied-time lead number is still duplicated
+`web/src/panels/ResultStrip.tsx:26-38,162-163`; `web/src/domain/resultStrip.ts:127-133`
 
-Each row renders only the ordinal, the label and the first issue. `OutlineRow` already carries `unit`, `incoming`, `outgoing`, `neighbours` and a full `description`, but none of it is rendered, and there are no "go to upstream", "go to downstream", "go to attached source" or "return to step" actions. UX-07 asks for a row that names unit and in/out routes and provides those jumps, so the outline is not useful on its own yet.
-**Fix:** render the unit and the volume in/out summaries plus four jump controls per row (or a disclosure inside the row), keeping the single roving tab stop.
+`MetricValue` claims occupied time "has no other line of its own", but `#requested-load` already prints `${usedMinutes} of ${availableMinutes} min`; for an occupied-time main metric the same used-minutes number is then printed again by `MetricValue`. The round-1 a11y F-05 duplicate is only fixed for throughput and contribution.
+**Fix:** suppress `MetricValue` for occupied_time (the headline and requested line already carry it) or remove the used-minutes half of `#requested-load` when occupied leads; add a DOM assertion.
 
-### F-05 · P2 · The React-Flow removal handling is unreachable
-Refs: [Board.tsx:100](web/src/canvas/Board.tsx#L100), [blueprint.ts:1266](web/src/state/blueprint.ts#L1266-L1275), [blueprint.ts:1290](web/src/state/blueprint.ts#L1290-L1292)
+### F-05 · P2 · the undo/redo wire-selection test is vacuous
+`tests/e2e/w4a-shell.spec.ts:85-91`
 
-`deleteKeyCode={null}` disables the only built-in producer of React-Flow `remove` changes, and no other caller dispatches one (grep: only Board passes `onNodesChange`/`onEdgesChange`). The rescue/clear branches added for "node/edge remove changes" in T5 therefore cannot execute, cannot be tested, and falsely suggest that path is guarded.
-**Fix:** delete the unreachable branches and cover only the store actions, or add an explicit canvas delete path and a test that exercises it.
+The leg removes the selected wire first; removal already clears `selectedEdgeId`. The "inspector must stay closed" assertions after undo and redo are therefore trivially true and cannot catch `undo`/`redo` forgetting `clearSelectedEdge`. `applyGraph` is not covered at all.
+**Fix:** with a wire selected, perform an unrelated undoable edit (connect a wire or add a step), assert the wire is still selected, then undo/redo and assert the inspector closes; add `applyGraph`.
 
-### F-06 · P3 · Dead fallback invents the family the module says it will not invent
-Refs: [edgeDetail.ts:38](web/src/domain/edgeDetail.ts#L38-L41), [edgeDetail.ts:63](web/src/domain/edgeDetail.ts#L63-L65)
+### F-06 · P2 · the outline roving tab stop is untested
+`tests/e2e/w4a-shell.spec.ts:109-120`
 
-`endOf` defaults a missing node to `family: "process"` and the id to the title, but `describeEdge` returns null before calling it whenever either end is missing, so the fallback is unreachable — and it contradicts the comment three lines above it that says the module must not invent a title or family.
-**Fix:** pass a non-optional `BoardNode` into `endOf`, or drop the `??` fallbacks.
+The leg checks `aria-current` after a click but never the "one roving tab stop": no count of `[data-outline-id][tabindex="0"]`, no ArrowDown/ArrowUp. An implementation that leaves every row tabbable, or drops the key handler, still passes.
+**Fix:** assert exactly one tab stop, ArrowDown/ArrowUp move focus and the 0, and the tab stop recovers when filtering hides the active row.
 
-### F-07 · P3 · Hand-oracle comment contradicts the assertion it introduces
-Refs: [edgeDetail.test.ts:60](web/tests/unit/edgeDetail.test.ts#L60-L63)
+### F-07 · P3 · aria-current is used as a selection state
+`web/src/canvas/Card.tsx:122`; `web/src/screens/Blueprint.tsx:1259`
 
-The comment reasons that "exactly [ev] would be wrong here" and then asserts `["ev"]` on the next line. As written, a reader cannot tell whether the oracle was changed and the comment left behind, which defeats the point of a hand-computed expectation.
-**Fix:** state the rule once ("ends are d and s; ev attaches to d, so [ev]") and assert it.
+`aria-current={selected}` on an `<article>` announces "current", not "selected", and does not give AT a selection state. This is not the aria-selected/option fix round-1 a11y F-14 asked for; the same attribute is also overloaded on Inspect buttons.
+**Fix:** use `role="option"` + `aria-selected` in a listbox/grid (or announce selection in the live region) and keep `aria-current` only for the outline's current step.
 
-### F-08 · P3 · The undo/redo wire-clear claim has no assertion
-Refs: [w4a-shell.spec.ts:82](tests/e2e/w4a-shell.spec.ts#L82-L85)
+### F-08 · P3 · the "deduped" evidence test cannot exercise deduplication
+`web/tests/unit/edgeDetail.test.ts:48,60-63`
 
-T1/T5 claim "edge selection still cleared on undo/redo/applyGraph". The wire leg checks the `#delete-<edge>` row before and after undo/redo, but never checks the inspector or the selection, and `applyGraph` is not covered at all. A store bug that left `selectedEdgeId` set would pass this test.
-**Fix:** assert `getByTestId("edge-inspector")` has count 0 after undo and after redo, and add a store-level test for `applyGraph`.
+Only one evidence card (`ev`) is reachable from `e-vol`'s ends, so removing the `found.some` dedupe leaves the assertion green. The comment also reasons that `["ev"]` "would be wrong here" and then asserts `["ev"]`.
+**Fix:** attach `ev` to both ends (or a second evidence card) and assert one entry; rewrite the oracle comment to state the rule once.

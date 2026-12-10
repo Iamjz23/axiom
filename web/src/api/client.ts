@@ -1,3 +1,4 @@
+import type { Intent, IntentFields } from "../domain/intent";
 import type { GraphPayload } from "../domain/snapshot";
 import type { OutcomeSearchResult } from "../domain/outcomeSearch";
 import type { DrawerRival, DrawerWithdrawal, ReviewDrawerView } from "../domain/reviewDrawer";
@@ -503,11 +504,37 @@ export const api = {
     graph: GraphPayload;
     blueprint_id?: string;
     branch_id?: string;
+    /** UX-01: declared with the creation, in the same transaction. */
+    intent?: IntentFields;
   }) =>
     request<{ blueprint: BlueprintSummary; branch_id: string; rev: number }>("/api/blueprints", {
       method: "POST",
       body: JSON.stringify({ mode: "business", ...input }),
     }),
+
+  /** UX-01: the stored intent, or two nulls for a board saved before it existed. */
+  readIntent: (blueprintId: string) =>
+    request<{ intent: Intent | null; rev: number | null }>(
+      `/api/blueprints/${blueprintId}/intent`,
+    ),
+
+  saveIntent: (
+    blueprintId: string,
+    input: IntentFields & { base_rev: number | null },
+  ) =>
+    request<{ intent: Intent; rev: number }>(`/api/blueprints/${blueprintId}/intent`, {
+      method: "PUT",
+      body: JSON.stringify(input),
+    }),
+
+  markIntentSeen: (
+    blueprintId: string,
+    input: { branch_id: string; rev: number; run_id?: string | null },
+  ) =>
+    request<{ intent: Intent; rev: number }>(
+      `/api/blueprints/${blueprintId}/intent/seen`,
+      { method: "PUT", body: JSON.stringify(input) },
+    ),
 
   readBranch: (branchId: string) => request<Branch>(`/api/branches/${branchId}`),
 
@@ -955,8 +982,14 @@ export const api = {
       proposed_verdict: string;
       reviewer_role: "operator" | "independent";
       reviewer: string;
+      /** F-06: an optional stable reference, so a name change is not a new person. */
+      reviewer_ref?: string;
       signed_off_scope: string;
       rationale: string;
+      /** F-01: the figure the reviewer got. The server compares it with the original. */
+      reproduced_quantity?: string;
+      /** F-01: evidence that cuts against the figure. */
+      contrary_evidence?: string;
       decision: "accepted" | "rejected" | "inconclusive";
     },
   ) =>

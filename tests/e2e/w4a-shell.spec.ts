@@ -114,6 +114,17 @@ test("outline search filters rows and a row click selects the card", async ({ pa
   await page.locator("#outline-search").fill("zzz-no-match");
   await expect(page.locator("#outline-empty")).toBeVisible();
   await page.locator("#outline-search").fill("");
+  // One roving tab stop, and ArrowDown moves it to the next row (UX-07).
+  expect(await page.locator("#graph-outline [data-outline-id][tabindex=\"0\"]").count()).toBe(1);
+  const outlineIds = await page
+    .locator("#graph-outline [data-outline-id]")
+    .evaluateAll((rows) => rows.map((row) => row.getAttribute("data-outline-id") ?? ""));
+  expect(outlineIds.length).toBeGreaterThan(1);
+  await page.locator("#outline-" + outlineIds[0]).focus();
+  await page.keyboard.press("ArrowDown");
+  expect(await page.evaluate(() => document.activeElement?.getAttribute("data-outline-id"))).toBe(
+    outlineIds[1],
+  );
   await page.locator("#outline-print").click();
   await expect(page.locator("#outline-print")).toHaveAttribute("aria-current", "true");
   await expect(page.locator("#field-active-minutes")).toHaveValue("12");

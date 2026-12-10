@@ -23,21 +23,6 @@ export function StripMeta({ model }: { model: StripModel }) {
   );
 }
 
-/**
- * Occupied minutes has no other line of its own: `#feasible-units` counts
- * served cases, not minutes. Throughput already reads "N released/served" on
- * that same line and contribution reads `#contribution`, so repeating them here
- * would print the same number twice under two different nouns.
- */
-export function MetricValue({ model, masked }: { model: StripModel; masked: boolean }) {
-  if (model.metric !== "occupied_time") return null;
-  return (
-    <strong id="metric-value" data-bound={model.bound}>
-      {masked ? "•••" : model.valueWithUnit}
-    </strong>
-  );
-}
-
 export function ScoreBar({
   projection,
   route,
@@ -174,7 +159,6 @@ export function ScoreBar({
         <span className="scorebar__label" id="strip-headline">
           {model.headline}
         </span>
-        <MetricValue model={model} masked={masked} />
         <strong id="feasible-units">
           {masked ? "•••" : feasible ? `${feasible.units} served` : "unknown"}
         </strong>

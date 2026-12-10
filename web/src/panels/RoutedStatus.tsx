@@ -1,7 +1,7 @@
 import type { RoutedSummary } from "../domain/routedSummary";
 import { pinnedRouteText, type RoutedComparison } from "../domain/routedComparison";
 import type { StripModel } from "../domain/resultStrip";
-import { MetricValue, StripMeta } from "./ResultStrip";
+import { StripMeta } from "./ResultStrip";
 
 const STATUS_WORD: Record<string, string> = {
   pass: "Fits",
@@ -48,7 +48,6 @@ export function RoutedStatus({
         <span className="scorebar__label" id="strip-headline">
           {model.headline}
         </span>
-        <MetricValue model={model} masked={masked} />
         <strong id="feasible-units">
           {masked
             ? "•••"

@@ -83,16 +83,41 @@ verify with the full gate plus an independent verifier.
 
 - [x] T0 checklist section appended to disk (round1/2 P0 was a failed edit anchor; verified by line count after append).
 - [x] T1 fix diff-review findings: P1 RoutedStatus masked leak (badge text AND colour class; diagnostics hidden; serial strip too); P2 stale selectedEdgeId cleared on reloadSaved/applyPreview/graph replace; P2 routed strip fixedCosts headline; P3 arm only for decision-family source, ghost endpoint -> null, conditional attaches_evidence contract, occupied format parity, EDGE_INTERACTION_WIDTH private.
-- [x] T2 unit: web/tests/unit/edgeDetail.test.ts (9 hand oracles); resultStrip fixed-costs headline; survivor refresh wording; reloadRescue (2). 646 unit tests pass in 60 files.
+- [x] T2 unit: web/tests/unit/edgeDetail.test.ts (9 hand oracles); resultStrip fixed-costs headline; survivor refresh wording; reloadRescue (2); selection across undo/redo/applyGraph (4). 654 unit tests pass in 62 files.
 - [x] T3 e2e tests/e2e/w4a-shell.spec.ts (7 legs): (a) routed AP throughput data-metric + headline, retail contribution, accounting #contribution unknown; (b) Predict-masked routed strip: no #routed-comparison, no pool minutes, requested/state/contribution "•••", no badge-- class; (c) Inspect wire -> inspector -> node-select clears it -> Remove wire -> undo restores wire with no selection -> redo clears again; (d) outline search filters, row click selects, keyboard-session 1366/900 pass (200-tab budget); (e) delete selected node -> survivor selected, focused article, announcement; (f) removing a selected wire from the list has one survivor message; (g) removing an unselected wire keeps focus on the nearest wire. Typecheck + build clean.
 - [x] T4 W4a.4 rail outline/search with one roving tab stop, aria-current, unit/route disclosure deferred to W4c (UX-07).
 - [x] T5 W4a.6 survivor rescue at store seam: deleteNode/deleteEdge/undo/redo/reloadSaved; workspace focusRequest + pendingAnnouncement; Blueprint focuses the card's <article> via CSS.escape; unreachable React-Flow remove branches deleted. Edge selection cleared on card select, undo, redo, applyGraph, reloadSaved.
 - [ ] T6 full gate, mutation sweep; receipts (three W4a mutants added: edge-arm, fixed-costs headline, survivor tie-break).
-- [ ] T7 Goldfish diff round + a11y round + loop-verifier; fix P0/P1. Round 1: 8 findings, all fixed or explicitly routed (outline disclosure -> W4c). A11y round: F-01 fixed, F-02/03/04/07/08/09/12 fixed, F-10/11/13/14 -> W4c.
-- [ ] T8 records only: update V4-WORK-QUEUE status + follow-ups; commit W4a.
-- [ ] T8 records only (not W4a exit criteria): update V4-WORK-QUEUE status + follow-ups (UX-11 human, UX-12 denominator report, M3.2 observed mode, M5.2 durable resume, M6.3 UI creation, DATA-3 shipment grain, M2.3 adapters); commit W4a.
+- [x] T7 Goldfish diff rounds + a11y round. Round 1: 8 findings; round 2 (independent, committed tree): 1 P1 + 5 P2 + 2 P3. Fixed since: P1 node-creation actions now clear the wire selection; refresh rescue covers a dropped wire; the survivor card keeps its real Tab stop; the duplicate occupied-minutes value is gone; undo/redo/applyGraph selection now has store tests; the outline roving tab stop and ArrowDown are asserted; the evidence-dedupe oracle has two reachable claims. Routed to W4c: outline disclosure/go-to actions, empty-outline announcement, <=960 px order, card Enter/Space announcement (UX-07). Loop-verifier: pending the clean gate.
+- [ ] T8 records only (not W4a exit criteria): update V4-WORK-QUEUE status + follow-ups (UX-11 human, UX-12 denominator report, M3.2 observed mode, M5.2 durable resume, M6.3 UI creation, DATA-3 shipment grain, M2.3 adapters); commit W4a follow-ups.
 
 Period source DECISION (queue follow-up W4a.3): demand card period, as already documented in resultStrip.ts StripInput.period — pack cadence is always "week" and cannot distinguish cases.
 - [⏳ ACK] React Flow card focusable by selector — T3(e) focus assertion is the empirical test.
 - [⚠️ UNVERIFIED] Live provider — gate clears credentials; fixture path is the contract.
 
+
+---
+
+## Wave 3 repair + W7d round (automatic authorization 2026-12-09)
+
+**Baseline:** v4-completion @79d66c2 (W4a, W4b.1 API and Wave 3 review recorded). The Wave 3
+Goldfish round 1 returned 3 P1 + 4 P2 + 2 P3; the v4 handbook's version-boundary line (ch.2) and
+the graph-upgrade rule (ch.4 step 2) exposed two queue gaps, D-06 and D-13, collected as W7d.
+
+- [x] T1 W7d code: /api/health names release, schema, graph (current 2 + legacy 1), serial and
+      routed engines, replay runner and decision policy separately; save_branch refuses a
+      schema-1 -> 2 upgrade on a parentless baseline and a 2 -> 1 downgrade on any branch.
+- [x] T2 W7d tests: api/tests/test_release_dimensions.py (6: dimensions, baseline refusal,
+      fork upgrade, downgrade, schema-1 control, stale-revision precedence) and mutant
+      W7d-upgrade-guard (caught). split.spec.ts forks first and its second leg proves the
+      refusal, the "Save failed" state and that a reload still shows schema 1 / rev 0.
+- [ ] T3 Wave 3 P1 fixes (F-01 source+reproduction requirement; F-02 independent counts;
+      F-03 notebook-wide identity stripping) and P2 fixes (F-04 synthetic cash, F-05 offer
+      collections, F-06 drawer role, F-07 as-of cutoff) + F-08 ledger entry point and F-09
+      pre-cut counts, each with a regression that fails without the fix.
+- [ ] T4 run the full API suite, web typecheck/unit, the targeted Playwright specs, then the
+      complete gate and the mutation sweep; repair any mutant anchor changed by the fixes.
+- [ ] T5 Goldfish confirmation round on the Wave 3 fixes; loop-verifier; commit.
+- [⏳ ACK] UI wording for synthetic_excluded ("synthetic pilot(s)") now also covers a rehearsal
+      money row inside a real engagement — W3c owner updates the label with the next UI touch.
+- [⚠️ UNVERIFIED] Live provider — unchanged; gate clears credentials.

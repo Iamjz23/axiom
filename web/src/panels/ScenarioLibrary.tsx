@@ -1,8 +1,16 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ENTRY_ROUTES, packsForRoute, routeSpec, type EntryRoute } from "../domain/entryRoutes";
+import {
+  emptyIntentDraft,
+  intentFieldsOf,
+  validateDraft,
+  type IntentDraft,
+  type IntentFields,
+} from "../domain/intent";
 import { listPacks, searchPacks } from "../domain/packs";
 import type { Metric, ScenarioPack } from "../domain/packs/manifest";
 import { useBlueprint } from "../state/blueprint";
+import { IntentForm } from "./IntentForm";
 
 function metricLabel(metric: Metric): string {
   if (metric.kind === "contribution") return `weekly contribution (${metric.currency})`;
@@ -26,13 +34,28 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
   const projects = useBlueprint((state) => state.projects);
   const [query, setQuery] = useState("");
   const [route, setRoute] = useState<EntryRoute>("operation");
+  const spec = routeSpec(route);
+  // UX-01: the intent is declared with the route. Switching the route rewrites
+  // the path only; every value the reader typed is kept.
+  const [draft, setDraft] = useState<IntentDraft>(() => emptyIntentDraft(spec.intentPath));
+  useEffect(() => {
+    setDraft((current) =>
+      current.path === spec.intentPath ? current : { ...current, path: spec.intentPath },
+    );
+  }, [spec.intentPath]);
   const [word, setWord] = useState("");
   const [sourceTitle, setSourceTitle] = useState("");
   const [sourceText, setSourceText] = useState("");
   // Company material starts private; sharing is an explicit choice.
   const [sourceScope, setSourceScope] = useState<"private" | "shareable">("private");
 
-  const spec = routeSpec(route);
+  /**
+   * A complete form travels with whichever start is clicked. An incomplete one
+   * is not a blocker: a learner may explore, and the board then says there is no
+   * intent yet.
+   */
+  const pendingIntent = (extras: { pack_id?: string | null } = {}): IntentFields | undefined =>
+    validateDraft(draft).ok ? intentFieldsOf(draft, extras) : undefined;
   const sourceForm = (
     <div id="source-route">
       <h3>Use my source</h3>
@@ -87,12 +110,18 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
         className="button"
         disabled={!word.trim()}
         onClick={() => {
-          void startCustomCase({
-            word,
-            sourceTitle,
-            text: sourceText,
-            shareScope: sourceScope,
-          });
+          void startCustomCase(
+            {
+              word,
+              sourceTitle,
+              text: sourceText,
+              shareScope: sourceScope,
+            },
+            // The source row is created after the board, so an intent attached
+            // to this creation names no source_id; the declaration itself still
+            // travels with the same call.
+            pendingIntent(),
+          );
           onClose?.();
         }}
       >
@@ -125,6 +154,17 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
       <p id="route-hint" className="hint">
         {spec.hint}
       </p>
+      <p id="route-promise" className="small">
+        {spec.promise}
+      </p>
+      <IntentForm
+        draft={draft}
+        onChange={setDraft}
+        onSave={async () => ({
+          ok: true,
+          message: "Intent ready — it is attached when you start a case.",
+        })}
+      />
       {route === "role" && sourceForm}
 
       <label className="mini-field" htmlFor="library-search">
@@ -157,7 +197,7 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
               type="button"
               className="button"
               onClick={() => {
-                void startPack(pack.id);
+                void startPack(pack.id, pendingIntent({ pack_id: pack.id }));
                 onClose?.();
               }}
             >
@@ -174,14 +214,19 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
 
       <h3>Training cases</h3>
       <div className="start-choices">
-        <button id="start-seed" type="button" className="button button--quiet" onClick={() => void startSeed("shelf")}>
+        <button
+          id="start-seed"
+          type="button"
+          className="button button--quiet"
+          onClick={() => void startSeed("shelf", undefined, pendingIntent())}
+        >
           Try the shelf-label seed
         </button>
         <button
           id="start-accounting"
           type="button"
           className="button button--quiet"
-          onClick={() => void startSeed("accounting")}
+          onClick={() => void startSeed("accounting", undefined, pendingIntent())}
         >
           Trace a bookkeeping packet
         </button>
@@ -189,7 +234,7 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
           id="start-blank"
           type="button"
           className="button button--quiet"
-          onClick={() => void startSeed("blank", word)}
+          onClick={() => void startSeed("blank", word, pendingIntent())}
         >
           Start from one word
         </button>

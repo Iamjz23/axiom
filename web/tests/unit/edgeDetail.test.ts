@@ -37,6 +37,7 @@ const edges: BoardEdge[] = [
   edge("e-min", "p", "pool", "uses_resource"),
   edge("e-claim", "ev", "p", "attaches_evidence"),
   edge("e-claim2", "ev", "d", "attaches_evidence"),
+  edge("e-claim3", "ev", "s", "attaches_evidence"),
   edge("e-ctx", "d", "p", "context", { contextLabel: "money" }),
   edge("e-ctx2", "p", "pool", "context"),
   edge("e-act", "act", "p", "targets"),
@@ -57,10 +58,11 @@ describe("describeEdge", () => {
       source: { id: "d", title: "Orders", family: "demand" },
       target: { id: "s", title: "Route", family: "decision" },
     });
-    // Rule: evidence is collected from either end of the selected wire. The
-    // ends are d and s; ev attaches to d (e-claim2), so the set is [ev]. (e-claim
-    // attaches to p, which is not an end of e-vol.)
+    // Rule: evidence is collected from either end and deduplicated by id. The
+    // ends of e-vol are d and s; ev attaches to BOTH (e-claim2 to d, e-claim3 to
+    // s), so a missing dedupe would return [ev, ev].
     expect(detail?.evidence.map((item) => item.id)).toEqual(["ev"]);
+    expect(detail?.evidence).toHaveLength(1);
     expect(detail?.evidence[0]).toMatchObject({ quote: "signed proof", review: "supported", sourceTitle: "Shop log" });
     expect(detail?.summary).toBe("Orders → Route (volume)");
   });

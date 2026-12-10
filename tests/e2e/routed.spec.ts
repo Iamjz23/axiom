@@ -7,6 +7,11 @@ import { openSeed } from "./open";
  */
 test("a split renders its routed result and survives a reload", async ({ page }) => {
   await openSeed(page);
+  // D-06: the baseline stays schema 1; the split is saved on a fork.
+  await page.locator("#fork-name").fill("Routed trial");
+  await page.locator("#fork-button").click();
+  await expect(page.locator(".branchbar")).toContainText("child of baseline");
+  await expect(page.locator("#save-state")).toHaveText("Saved");
   await page.getByRole("article", { name: /Process: Print labels/ }).click();
   await page.locator("#add-decision").click();
 

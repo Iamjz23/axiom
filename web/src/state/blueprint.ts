@@ -5,12 +5,13 @@ import {
   type EdgeChange,
   type NodeChange,
 } from "@xyflow/react";
-import { api, ApiError, type BranchMeta, type BlueprintListItem, type DrillAttempt, type FieldLog, type SourceSummary } from "../api/client";
+import { api, ApiError, type BranchMeta, type BlueprintListItem, type DecisionRun, type DrillAttempt, type FieldLog, type SourceSummary } from "../api/client";
 import { relationForHandles, validateConnection } from "../domain/connections";
 import { convertQuantity, isQuantity } from "../domain/fieldlog";
 import { freezePrediction, type PredictionCase, type PredictionKey } from "../domain/predict";
 import { applyPreview, previewMechanism } from "../domain/mechanisms";
 import { seedEdges, seedNodes } from "../domain/seed";
+import type { Intent, IntentFields, IntentSaveResult } from "../domain/intent";
 import { detectPack, packRef } from "../domain/packs";
 import type { PackRef } from "../domain/packs/manifest";
 import { seedFor, seedFromPack, type Seed, type SeedKind } from "../domain/seeds";
@@ -159,6 +160,9 @@ function emptyProjectState() {
     privateLogCount: 0,
     history: [],
     future: [],
+    intent: null,
+    intentRev: null,
+    latestRun: null,
     saveState: "idle" as const,
     saveError: null,
   };
@@ -237,23 +241,38 @@ type BlueprintState = {
   projects: BlueprintListItem[];
   /** The catalog case this project came from, when it came from one. */
   pack: PackRef | null;
+  /** UX-01: the promise the board was started for, or null on a legacy board. */
+  intent: Intent | null;
+  /** The intent revision last read; the base for the next compare-and-swap. */
+  intentRev: number | null;
+  /** The latest frozen decision run, for the return banner and screen. */
+  latestRun: DecisionRun | null;
 
   hydrate: () => Promise<void>;
-  startSeed: (kind?: SeedKind, word?: string) => Promise<void>;
-  startPack: (packId: string) => Promise<void>;
-  startCustomCase: (input: {
-    word: string;
-    sourceTitle: string;
-    text: string;
-    shareScope: "private" | "shareable";
-  }) => Promise<void>;
+  startSeed: (kind?: SeedKind, word?: string, intent?: IntentFields) => Promise<void>;
+  startPack: (packId: string, intent?: IntentFields) => Promise<void>;
+  startCustomCase: (
+    input: {
+      word: string;
+      sourceTitle: string;
+      text: string;
+      shareScope: "private" | "shareable";
+    },
+    intent?: IntentFields,
+  ) => Promise<void>;
   createProject: (input: {
     seed: Seed;
     word: string;
     title: string;
     synthetic: string[];
     source?: { title: string; text: string; shareScope: "private" | "shareable" };
+    /** Attached to the creation call, in the same transaction as the board. */
+    intent?: IntentFields;
   }) => Promise<void>;
+  refreshIntent: () => Promise<void>;
+  saveIntent: (fields: IntentFields, baseRev: number | null) => Promise<IntentSaveResult>;
+  markIntentSeen: () => Promise<boolean>;
+  refreshLatestRun: () => Promise<void>;
   retryPendingSource: () => Promise<boolean>;
   dismissSourceNotice: () => void;
   refreshProjects: () => Promise<void>;
@@ -430,6 +449,9 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   parentId: null,
   projects: [],
   pack: null,
+  intent: null,
+  intentRev: null,
+  latestRun: null,
 
   hydrate: async () => {
     try {
@@ -446,7 +468,15 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       }
       const state = await api.state();
       if (!state.blueprint || !state.branch) {
-        set({ hydrated: true, blueprintId: null, branchId: null, saveState: "idle" });
+        set({
+          hydrated: true,
+          blueprintId: null,
+          branchId: null,
+          intent: null,
+          intentRev: null,
+          latestRun: null,
+          saveState: "idle",
+        });
         return;
       }
       let branch = state.branch;
@@ -488,9 +518,14 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         parentId: branch.parent_id,
         branches: [],
         pack: packRefOf(graph.nodes),
+        intent: null,
+        intentRev: null,
+        latestRun: null,
       });
       const detail = await api.readBlueprint(state.blueprint.id);
       set({ branches: detail.branches });
+      await get().refreshIntent();
+      await get().refreshLatestRun();
       await get().refreshLogs();
       await get().refreshDrills();
       await get().refreshProjects();
@@ -499,7 +534,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     }
   },
 
-  startSeed: async (kind = "shelf", word) => {
+  startSeed: async (kind = "shelf", word, intent) => {
     const seed = seedFor(kind);
     const trimmedWord = word?.trim() ?? "";
     // Handbook 723: three short synthetic source texts the learner can select,
@@ -518,19 +553,31 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
           ? `${trimmedWord} — one week`
           : "One-word start"
         : seed.title;
-    await get().createProject({ seed, word: kind === "blank" ? trimmedWord : "", title, synthetic });
+    await get().createProject({
+      seed,
+      word: kind === "blank" ? trimmedWord : "",
+      title,
+      synthetic,
+      intent,
+    });
   },
 
-  startPack: async (packId) => {
+  startPack: async (packId, intent) => {
     const seed = seedFromPack(packId);
     if (!seed) {
       set({ saveState: "error", saveError: "That case is not in this release of the catalog." });
       return;
     }
-    await get().createProject({ seed, word: "", title: seed.title, synthetic: [] });
+    await get().createProject({
+      seed,
+      word: "",
+      title: seed.title,
+      synthetic: [],
+      intent,
+    });
   },
 
-  startCustomCase: async ({ word, sourceTitle, text, shareScope }) => {
+  startCustomCase: async ({ word, sourceTitle, text, shareScope }, intent) => {
     const trimmed = word.trim();
     await get().createProject({
       seed: seedFor("blank"),
@@ -543,6 +590,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         text: text.trim(),
         shareScope,
       },
+      intent,
     });
   },
 
@@ -551,7 +599,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
    * or a pasted source. The demand title keeps the person's own wording, and a
    * pasted source is stored as a shareable version so the reader can bind spans.
    */
-  createProject: async ({ seed, word, title, synthetic, source }) => {
+  createProject: async ({ seed, word, title, synthetic, source, intent }) => {
     await get().flushSave();
     if (get().saveState === "conflict" || get().saveState === "error") return;
     const seedGraphNodes =
@@ -568,7 +616,14 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     const payload = toGraphPayload(seedGraphNodes, seed.edges);
     const demand = seedGraphNodes.find((node) => node.data.family === "demand");
     try {
-      const created = await api.createBlueprint({ title, mode: seed.mode, graph: payload });
+      // UX-01: a complete intent travels with the creation call, in the same
+      // transaction. An incomplete form starts anyway; the board then says so.
+      const created = await api.createBlueprint({
+        title,
+        mode: seed.mode,
+        graph: payload,
+        ...(intent ? { intent } : {}),
+      });
       lastSaved = JSON.stringify(payload);
       rememberProject(created.blueprint.id);
       clearSaveTimer();
@@ -605,9 +660,34 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         ],
         branchName: "Baseline",
         parentId: null,
+        intent: null,
+        intentRev: null,
+        latestRun: null,
         saveState: "saved",
         saveError: null,
       });
+      if (intent) {
+        // The creation response carries no intent, so the stored row is read
+        // back: the server, not this render, is the authority on what was saved.
+        try {
+          const stored = await api.readIntent(created.blueprint.id);
+          set({ intent: stored.intent, intentRev: stored.rev });
+        } catch {
+          // A read that failed still leaves the declaration this call sent.
+          set({
+            intent: {
+              ...intent,
+              created_at: "",
+              updated_at: "",
+              seen_branch_id: null,
+              seen_rev: null,
+              seen_run_id: null,
+              seen_at: null,
+            },
+            intentRev: 0,
+          });
+        }
+      }
       void get().refreshProjects();
       for (const [index, body] of synthetic.entries()) {
         try {
@@ -765,7 +845,12 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         predictCase: null,
         connectError: null,
         pack: packRefOf(graph.nodes),
+        intent: null,
+        intentRev: null,
+        latestRun: null,
       });
+      await get().refreshIntent();
+      await get().refreshLatestRun();
       await get().refreshLogs();
       await get().refreshDrills();
       await get().refreshProjects();
@@ -773,6 +858,75 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     } catch (error) {
       set({ hydrated: true, saveState: "error", saveError: message(error) });
       return false;
+    }
+  },
+
+  refreshIntent: async () => {
+    const blueprintId = get().blueprintId;
+    if (!blueprintId) {
+      set({ intent: null, intentRev: null });
+      return;
+    }
+    try {
+      const stored = await api.readIntent(blueprintId);
+      set({ intent: stored.intent, intentRev: stored.rev });
+    } catch {
+      // A failed read keeps what the board already shows; a save is authority.
+    }
+  },
+
+  saveIntent: async (fields, baseRev) => {
+    const blueprintId = get().blueprintId;
+    if (!blueprintId) {
+      return { ok: false, message: "Open a case before saving an intent." };
+    }
+    try {
+      const stored = await api.saveIntent(blueprintId, { ...fields, base_rev: baseRev });
+      set({ intent: stored.intent, intentRev: stored.rev });
+      return { ok: true, message: "Saved at revision " + stored.rev + "." };
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "intent_conflict") {
+        // The caller read a revision the server has moved past. Show it and
+        // offer a reload; never write over the newer declaration.
+        const details = error.body.details as { current?: number | null } | undefined;
+        return {
+          ok: false,
+          conflict: true,
+          current: details?.current ?? null,
+          message: error.message,
+        };
+      }
+      return { ok: false, message: message(error) };
+    }
+  },
+
+  markIntentSeen: async () => {
+    const { blueprintId, branchId, rev, latestRun } = get();
+    if (!blueprintId || !branchId) return false;
+    try {
+      const stored = await api.markIntentSeen(blueprintId, {
+        branch_id: branchId,
+        rev,
+        run_id: latestRun?.id ?? null,
+      });
+      set({ intent: stored.intent, intentRev: stored.rev });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  refreshLatestRun: async () => {
+    const blueprintId = get().blueprintId;
+    if (!blueprintId) {
+      set({ latestRun: null });
+      return;
+    }
+    try {
+      const runs = await api.listDecisionRuns(blueprintId);
+      set({ latestRun: runs.items[0] ?? null });
+    } catch {
+      // No frozen run is knowable from a failed read; the banner stays quiet.
     }
   },
 
@@ -976,7 +1130,10 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         pendingSave = false;
         return;
       }
-      if (error instanceof ApiError && error.status === 409) {
+      // Only a moved branch is a conflict. A refused upgrade (D-06) needs the
+      // operator to fork, and calling that a conflict would suggest a reload
+      // resolves it.
+      if (error instanceof ApiError && error.status === 409 && error.code === "revision_conflict") {
         set({ saveState: "conflict", saveError: error.message });
       } else {
         set({ saveState: "error", saveError: message(error) });
@@ -1035,6 +1192,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
   reloadSaved: async () => {
     const state = get();
     if (!state.branchId) return;
+    const prevEdgeId = useWorkspace.getState().selectedEdgeId;
     try {
       const branch = await api.readBranch(state.branchId);
       const graph = fromGraphPayload(branch.graph);
@@ -1062,7 +1220,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         prevNodes: state.nodes,
         prevEdges: state.edges,
         prevSelectedId: state.selectedId,
-        prevSelectedEdgeId: null,
+        prevSelectedEdgeId: prevEdgeId,
         removedIds: removed,
         nextNodes: graph.nodes,
         nextEdges: graph.edges,
@@ -1469,6 +1627,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       selectedId: id,
       connectError: null,
     });
+    clearSelectedEdge();
     get().touch();
     return id;
   },
@@ -1567,6 +1726,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         connectError: null,
       };
     });
+    clearSelectedEdge();
     get().touch();
     return id;
   },
@@ -1695,6 +1855,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
         connectError: null,
       };
     });
+    clearSelectedEdge();
     get().touch();
     return splitId;
   },
@@ -1764,6 +1925,7 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
       selectedId: id,
       connectError: null,
     });
+    clearSelectedEdge();
     get().touch();
     return id;
   },

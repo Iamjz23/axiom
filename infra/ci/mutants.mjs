@@ -456,6 +456,14 @@ export const CASES = [
     test: "WEB tests/unit/routedDocument.test.ts",
   },
   {
+    id: "W7d-upgrade-guard",
+    why: "a schema-1 baseline cannot be upgraded to a split in place; the fork is the seam",
+    file: "api/axiom/store.py",
+    find: '        if graph.schema_version > stored_schema and current["parent_id"] is None:',
+    replace: "        if False:",
+    test: "PY api/tests/test_release_dimensions.py",
+  },
+  {
     id: "W4a-edge-arm",
     why: "only a split's own handle names an arm; a stale handle on another card must not",
     file: "web/src/domain/edgeDetail.ts",
@@ -1467,8 +1475,8 @@ export const CASES = [
     id: "W3b-fee-adds-zero",
     why: "a proposed fee adds nothing to recorded collections; only cash and refund rows do (D-39)",
     file: "api/axiom/offers.py",
-    find: "            \"WHERE engagement_id=? AND kind IN ('cash_receipt','refund')\",",
-    replace: "            \"WHERE engagement_id=? AND kind IN ('cash_receipt','refund','invoice')\",",
+    find: "            \"WHERE engagement_id=? AND kind IN ('cash_receipt','refund') AND synthetic = 0\",",
+    replace: "            \"WHERE engagement_id=? AND kind IN ('cash_receipt','refund','invoice') AND synthetic = 0\",",
     test: "PY api/tests/test_value_ledger.py",
   },
   {
@@ -1925,6 +1933,7 @@ export const INTENDED_FAILURE = {
   "M3.4-reversal-threshold": "draws the old route from the recorded baseline and finds where it reverses",
   "M3.4-stopper": "names the gate that stops release, with its count",
   "M3.4-served-verb": "states released and held from the same routed result",
+  "W7d-upgrade-guard": "test_a_split_cannot_upgrade_the_baseline_in_place",
   "W4a-edge-arm": "a stale standard_out handle on a non-split card is not an arm",
   "W4a-fixed-costs-headline": "contribution with fixed weekly costs reads as operating profit",
   "W4a-survivor-selection": "prefers the upstream neighbour when both sides are one wire away",

@@ -83,6 +83,14 @@ then the evidence model, then the visual redesign, then mechanisms/AI, then rele
 | 4 | W4a.1–.6 committed; Goldfish/a11y round 1 findings fixed; W4b.1 intent API landed (schema 33); W4b UI and W4c queued |
 | 5–7 | queued |
 
+**W7d landed ahead of its wave** (the two drift items the first queue missed): `/api/health`
+now names release, schema, graph (current 2 + legacy 1), serial and routed engines, the replay
+runner and the decision policy as separate dimensions; `save_branch` refuses a schema-1 → 2
+upgrade on a parentless baseline with `graph_upgrade_requires_fork` (and a 2 → 1 downgrade with
+`graph_downgrade_unsupported`), while a fork may upgrade. Tests:
+`api/tests/test_release_dimensions.py` (6) and the mutant `W7d-upgrade-guard`; `split.spec.ts`
+forks first and has a baseline-refusal leg.
+
 ### Drift items not in the original wave map
 
 - D-06 (a split upgrades a schema-1 board in place, not on a fork) and D-13 (/api/health omits

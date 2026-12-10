@@ -17,6 +17,8 @@ import { ComparePanel } from "../panels/ComparePanel";
 import { DrillPanel } from "../panels/DrillPanel";
 import { TracePanel } from "../panels/TracePanel";
 import { ReturnVisitPanel } from "../panels/ReturnVisitPanel";
+import { ReturnScreen } from "../panels/ReturnScreen";
+import { IntentPanel } from "../panels/IntentPanel";
 import { RegisterPanel } from "../panels/RegisterPanel";
 import { ExportPanel } from "../panels/ExportPanel";
 import { OpportunityPanel } from "../panels/OpportunityPanel";
@@ -43,6 +45,7 @@ import { useDerived } from "../state/derived";
 import { useWorkspace } from "../state/workspace";
 import { PanelHost } from "../shell/PanelHost";
 import { caseTrailOf, comparable, denominatorSentence } from "../domain/caseTrail";
+import { intentSummary, returnDelta, returnSummary } from "../domain/intent";
 import { packById } from "../domain/packs";
 
 type Health = { ok: boolean; version: string; mode: string; provider?: string };
@@ -94,6 +97,8 @@ export function BlueprintScreen() {
   const logs = useBlueprint((state) => state.logs);
   const privateLogCount = useBlueprint((state) => state.privateLogCount);
   const rev = useBlueprint((state) => state.rev);
+  const intent = useBlueprint((state) => state.intent);
+  const latestRun = useBlueprint((state) => state.latestRun);
   const hydrate = useBlueprint((state) => state.hydrate);
   const startSeed = useBlueprint((state) => state.startSeed);
   const addDecision = useBlueprint((state) => state.addDecision);
@@ -356,6 +361,16 @@ export function BlueprintScreen() {
   }, []);
 
   const { routedRun, routedSummary, projection } = useDerived(nodes, edges, requestedUnits);
+  // UX-01: the return delta is what moved since the stored marker; a board with
+  // no marker has no return state and never shows a banner.
+  const returnState = useMemo(
+    () => returnDelta({ intent, branchId, rev, runId: latestRun?.id ?? null }),
+    [intent, branchId, rev, latestRun],
+  );
+  // First visit: an intent exists but no return marker has been written yet, so
+  // the only way to start the return history is the panel reachable from here.
+  const firstVisit = Boolean(intent) && !intent?.seen_at;
+  const showReturnBanner = Boolean(intent) && (firstVisit || returnState.changed);
   useEffect(() => {
     if (!announcePending) return;
     setAnnouncePending(false);
@@ -388,11 +403,10 @@ export function BlueprintScreen() {
       // Card.tsx renders an <article>; [role="article"] does not match an
       // implicit role, so querying the attribute would silently focus the
       // wrapper instead of the named card.
+      // The card is already tabIndex 0; only the wrapper fallback needs a
+      // programmatic stop. Never overwrite the card's real Tab stop.
       const target = (wrapper?.querySelector("article") ?? wrapper) as HTMLElement | null;
-      if (target) {
-        target.setAttribute("tabindex", "-1");
-        target.focus();
-      }
+      target?.focus();
       workspace.clearFocusRequest(focusRequest.seq);
     }
   }, [focusRequest, pendingAnnouncement]);
@@ -735,6 +749,11 @@ export function BlueprintScreen() {
             <button id="open-return" type="button" className="button button--quiet" onClick={() => openPanel("return", { invokerId: "open-return" })}>
               Return visit
             </button>
+            {blueprintId && (
+              <button id="open-intent" type="button" className="button button--quiet" onClick={() => openPanel("intent", { invokerId: "open-intent" })}>
+                Intent
+              </button>
+            )}
             <button id="open-register" type="button" className="button button--quiet" onClick={() => openPanel("register", { invokerId: "open-register" })}>
               Register
             </button>
@@ -831,6 +850,24 @@ export function BlueprintScreen() {
             </button>
           </div>
         </header>
+
+        {showReturnBanner && (
+          <div className="save-banner save-banner--return" role="status" id="return-banner">
+            <span>
+              {firstVisit
+                ? "This case has no return marker yet. Open the return screen to record where you are."
+                : `Welcome back. ${returnSummary(returnState)}`}
+            </span>
+            <button
+              id="open-return-screen"
+              type="button"
+              className="button button--quiet"
+              onClick={() => openPanel("returnScreen", { invokerId: "open-return-screen" })}
+            >
+              Open the return screen
+            </button>
+          </div>
+        )}
 
         {sourceNotice && (
           <div className="save-banner" role="status" id="source-notice">
@@ -946,6 +983,15 @@ export function BlueprintScreen() {
               );
             })()}
             </details>
+          </div>
+        )}
+
+        {blueprintId && (
+          <div className="case-brief case-brief--intent" id="case-intent">
+            <span className="chip chip--fixture">Intent</span>
+            <p id="intent-summary" className="small">
+              {intentSummary(intent)}
+            </p>
           </div>
         )}
 
@@ -1566,6 +1612,17 @@ export function BlueprintScreen() {
               return <ComparePanel onClose={() => closePanel("compare")} />;
             case "return":
               return <ReturnVisitPanel onClose={() => closePanel("return")} />;
+            case "intent":
+              return <IntentPanel onClose={() => closePanel("intent")} />;
+            case "returnScreen":
+              return (
+                <ReturnScreen
+                  nodes={nodes}
+                  edges={edges}
+                  requestedUnits={requestedUnits}
+                  onClose={() => closePanel("returnScreen")}
+                />
+              );
             case "register":
               return <RegisterPanel nodes={nodes} onClose={() => closePanel("register")} />;
             case "trace":

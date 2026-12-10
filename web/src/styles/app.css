@@ -1151,3 +1151,51 @@
 .field-record-set legend { font-size: 0.78rem; font-weight: 600; padding: 0 0.3rem; }
 .field-tabs { display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.6rem; }
 .field-tabs button[aria-pressed="true"] { font-weight: 700; border-color: var(--graphite-strong); }
+
+/* W4b / UX-01: the intent form and the return bar. */
+.case-brief--intent { background: var(--paper-deep); }
+.case-brief--intent #intent-summary { margin: 0; }
+.intent-form {
+  margin: 0.6rem 0 1rem;
+  padding: 0.7rem 0.85rem;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fffdf8;
+}
+.intent-form h3 { margin: 0 0 0.25rem; font-size: 0.9rem; }
+.intent-form .mini-field { margin-top: 0.45rem; }
+.intent-modes {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  margin: 0.7rem 0 0;
+  padding: 0.5rem 0.7rem 0.7rem;
+}
+.intent-modes__options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem;
+}
+.intent-modes legend {
+  font-size: 0.72rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--graphite);
+  padding: 0 0.3rem;
+}
+.intent-modes__option {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+  flex: 1 1 170px;
+}
+.intent-modes__option input { margin-top: 0.2rem; }
+.intent-modes__text { display: flex; flex-direction: column; gap: 0.1rem; }
+.intent-modes__text .hint { margin: 0; }
+.intent-form__actions { display: flex; gap: 0.5rem; margin-top: 0.7rem; }
+#intent-saved:empty, #intent-error:empty, #return-seen:empty { display: none; }
+.save-banner--return {
+  background: #eef4ea;
+  border-bottom-color: var(--good);
+  color: var(--good);
+}
+
