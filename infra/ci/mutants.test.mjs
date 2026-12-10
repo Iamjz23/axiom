@@ -16,10 +16,14 @@ import {
   CASES,
   INTENDED_FAILURE,
   countsIn,
+  expectedFailureOf,
+  failingTestName,
+  fixtureOf,
   inLineEndingsOf,
   judgeClean,
   judgeMutated,
   looksLikeSetupError,
+  receiptEntry,
 } from "./mutants.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -83,6 +87,8 @@ test("every case names a test that exists", () => {
  * functions and the CLI's refusal to run nothing.
  */
 import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 
 test("a passing target is not a caught mutation", () => {
   const run = { status: 0, timedOut: false, output: "5 passed in 0.21s" };
@@ -214,4 +220,125 @@ test("a multi-line anchor matches a CRLF checkout as well as an LF one", () => {
   assert.equal(inLineEndingsOf(lf, "a\n  b"), "a\n  b");
   assert.equal(inLineEndingsOf(crlf, "a\n  b"), "a\r\n  b");
   assert.ok(crlf.includes(inLineEndingsOf(crlf, "a\n  b")));
+});
+/**
+ * D-18: a receipt entry is not the word "caught". It carries the policy the
+ * mutation removes, the file and test target it edits, the intended test, the
+ * expected failure and what the runner actually reported.
+ */
+test("a receipt entry records the policy, fixture, intended test and expected failure", () => {
+  const caseSpec = CASES.find((entry) => entry.id === "R49-policy-version");
+  const output = [
+    "FAILED api/tests/test_decision_runs.py::test_the_policy_version_names_the_fingerprint_algorithm - AssertionError",
+    "1 failed, 5 passed in 0.21s",
+  ].join("\n");
+  const entry = receiptEntry(caseSpec, {
+    status: "caught",
+    detail: "FAILED api/tests/test_decision_runs.py::test_the_policy_version_names_the_fingerprint_algorithm",
+    run: { status: 1, timedOut: false, output },
+    clean: "6 passed",
+    restored: "6 passed",
+  });
+  assert.equal(entry.id, "R49-policy-version");
+  assert.equal(entry.status, "caught");
+  assert.equal(entry.policy, caseSpec.why);
+  assert.deepEqual(entry.fixture, {
+    mutation_file: "api/axiom/store.py",
+    test_target: "api/tests/test_decision_runs.py",
+  });
+  assert.equal(entry.intended_test, INTENDED_FAILURE["R49-policy-version"]);
+  assert.match(entry.expected_failure, /makes the named test fail/);
+  assert.match(entry.expected_failure, /axiom-run-policy\/4|fingerprint algorithm/);
+  assert.equal(entry.observed.names_the_intended_test, true);
+  assert.equal(
+    entry.observed.failing_test,
+    "api/tests/test_decision_runs.py::test_the_policy_version_names_the_fingerprint_algorithm",
+  );
+  assert.equal(entry.observed.counts.failed, 1);
+  assert.equal(entry.observed.counts.passed, 5);
+  assert.equal(entry.observed.exit, 1);
+  assert.equal(entry.observed.timed_out, false);
+});
+
+test("a receipt entry for a miss records the test that actually failed", () => {
+  const caseSpec = CASES.find((entry) => entry.id === "R49-policy-version");
+  const output = [
+    "FAILED api/tests/test_decision_runs.py::test_a_retry_after_a_later_save_returns_the_recorded_run - AssertionError",
+    "1 failed, 5 passed in 0.21s",
+  ].join("\n");
+  const run = { status: 1, timedOut: false, output };
+  const verdict = judgeMutated("pytest", run, caseSpec.expect);
+  assert.equal(verdict.caught, false);
+  const entry = receiptEntry(caseSpec, { status: "NOT CAUGHT", detail: verdict.reason, run });
+  assert.equal(entry.observed.names_the_intended_test, false);
+  assert.equal(
+    entry.observed.failing_test,
+    "api/tests/test_decision_runs.py::test_a_retry_after_a_later_save_returns_the_recorded_run",
+  );
+  assert.match(entry.detail, /different test failed/);
+});
+
+test("every case can be written as a receipt entry with its own policy and fixture", () => {
+  for (const caseSpec of CASES) {
+    const entry = receiptEntry(caseSpec, { status: "caught" });
+    assert.ok(entry.policy && entry.policy.length > 10, caseSpec.id + " has no policy sentence");
+    assert.ok(entry.fixture.mutation_file, caseSpec.id + " names no mutation file");
+    assert.ok(entry.fixture.test_target, caseSpec.id + " names no test target");
+    assert.ok(entry.expected_failure.length > 10, caseSpec.id + " has no expected failure");
+    assert.equal(entry.observed, null, caseSpec.id + " invented an observation");
+    if (caseSpec.control) {
+      assert.equal(entry.intended_test, null, caseSpec.id + " is a control with an intended test");
+      assert.match(entry.expected_failure, /never caught/);
+    } else {
+      assert.equal(entry.intended_test, INTENDED_FAILURE[caseSpec.id], caseSpec.id);
+    }
+  }
+});
+
+test("the three runners' failing test names are parsed from their own output", () => {
+  assert.equal(
+    failingTestName("pytest", "FAILED api/tests/test_x.py::test_y - AssertionError\n1 failed, 2 passed"),
+    "api/tests/test_x.py::test_y",
+  );
+  assert.equal(
+    failingTestName("pytest", "_______________ test_alone _______________\n1 failed"),
+    "test_alone",
+  );
+  assert.equal(
+    failingTestName("vitest", " FAIL  tests/unit/x.test.ts > names the rule\n Tests  1 failed | 5 passed (6)"),
+    "tests/unit/x.test.ts > names the rule",
+  );
+  assert.equal(failingTestName("node", "\u2716 the digest is the same (2ms)\n\u2139 fail 1"), "the digest is the same");
+  assert.equal(failingTestName("node", "not ok 3 - the digest is the same"), "the digest is the same");
+  assert.equal(failingTestName("pytest", "no tests ran in 0.01s"), null);
+});
+
+test("the CLI writes the extended entry, not a bare status", () => {
+  const directory = mkdtempSync(join(tmpdir(), "axiom-mutants-receipt-"));
+  const receiptPath = join(directory, "receipt.json");
+  try {
+    execFileSync(
+      process.execPath,
+      [join(root, "infra", "ci", "mutants.mjs"), "--only", "CONTROL-no-op", "--json", receiptPath],
+      { cwd: root, encoding: "utf8", stdio: "pipe" },
+    );
+    const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
+    assert.equal(receipt.real, 0);
+    assert.equal(receipt.cases.length, 1);
+    const entry = receipt.cases[0];
+    assert.equal(entry.id, "CONTROL-no-op");
+    assert.ok(entry.policy, "the receipt has no policy sentence");
+    assert.equal(entry.fixture.mutation_file, "infra/ci/packs.mjs");
+    assert.equal(entry.expected_failure, expectedFailureOf({ ...CASES[0], control: true }));
+    // A no-op control is never credited. It normally reports NOT CAUGHT with a
+    // passing baseline; a tree another worker is mid-edit can make the baseline
+    // fail, which is recorded as BASELINE-FAILED and is still not a catch.
+    assert.notEqual(entry.status, "caught");
+    assert.ok(entry.observed, "the control recorded no observation");
+    assert.equal(entry.observed.names_the_intended_test, false);
+    assert.ok(entry.observed.counts, "the control recorded no counts");
+    assert.ok(receipt.contract.per_case.includes("observed.failing_test"));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
 });

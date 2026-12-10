@@ -1,4 +1,4 @@
-# AXIOM v4 — qualification, scope and open claims (2026-12-09)
+# AXIOM v4 — qualification, scope and open claims (2026-12-10)
 
 This page separates four things the handbook insists on: an **offline gate pass**,
 a **public-dataset qualification**, a **live-model qualification** and **field
@@ -18,7 +18,12 @@ cannot close it.
 | Trials and observations | passed (store + journeys) | synthetic and operator-replay rows | not applicable | **live trial: not run** |
 | Outcomes lookup / transfer | passed (store) | synthetic patterns | not applicable | cross-company use: not run |
 | Assessments and return visits | passed (store + journey) | synthetic | not applicable | first-day study and retention: **not run** |
-| Release drills | passed: restore drill in the gate (v3 → current, backup → restore, pre-upgrade rollback), replay contract, migration tests | — | — | a new worker can rerun the gate commands |
+| Release drills | passed: restore drill in the gate (v3 → current, backup → restore, pre-upgrade rollback), replay contract, migration and interruption tests, release fixtures | — | — | a new worker can rerun the gate commands |
+| Intent and return screen (UX-01) | passed (API + journeys) | synthetic | not applicable | operator first-day use: not run |
+| Assistive navigation (UX-07) | passed: keyboard, 360/900/1366 px, 200% zoom, forced colours and reduced motion | — | — | screen-reader user: **not run** |
+| Destination artifacts (UX-10) | passed (unit + download/print journeys) | synthetic | not applicable | buyer/interviewer review: not run |
+| Import depth and object grain (DATA-1/3) | passed (Python + journeys) | UCI/BPI/ONET recipes are pinned scripts; the real datasets are not in the workspace | not applicable | operator file refresh: not run |
+| Skill registry and evaluation corpora (AI-1/EVAL) | passed (fixture + offline template, paired table) | held-out fixture corpus | **hosted smoke not run** | independent human review: not run |
 
 ## Open claims
 
@@ -50,6 +55,7 @@ cannot close it.
 
 | Ticket | What it needs |
 |---|---|
+| M2.1 / M2.4 decision interview | an AP operator’s ordinary release, difficult hold, override owner, artifacts and a contrary case; two accounts of one exception |
 | M8.1 field-use qualification | a dated operator decision on a real case, including a refusal |
 | M8.2 destination-specific proof | buyer receipt, operator measurement or hiring reviewer evidence |
 | M7.2 first-day study | a practitioner-prepared unseen exception and an unaided explanation |

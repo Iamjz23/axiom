@@ -1,0 +1,336 @@
+{
+  "fixture": "fee-variants",
+  "version": 1,
+  "checked_at": "2026-12-10",
+  "synthetic": true,
+  "note": "The new-format per-unit fee intents (M1.1). Each graph round-trips through the API and is read by web/src/domain/variableCost.ts. A change to a reading is a release decision.",
+  "variants": [
+    {
+      "id": "new-unknown",
+      "note": "someone stated that the per-unit cost is not known; no amount is in force",
+      "graph": {
+        "schema_version": 1,
+        "nodes": [
+          {
+            "id": "demand-quotes",
+            "type": "card",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "data": {
+              "family": "demand",
+              "title": "Quotes",
+              "requestedUnits": 10,
+              "unitLabel": "quote",
+              "unitPriceCents": 5000,
+              "period": "week",
+              "outcomeDefinition": "quote issued"
+            }
+          },
+          {
+            "id": "process-quote",
+            "type": "card",
+            "position": {
+              "x": 240,
+              "y": 0
+            },
+            "data": {
+              "family": "process",
+              "title": "Quote",
+              "artifactIn": "request",
+              "artifactOut": "quote",
+              "owner": "Estimator",
+              "activeSeconds": 300,
+              "resourceId": "pool-quote",
+              "batchSize": 1
+            }
+          },
+          {
+            "id": "constraint-desk",
+            "type": "card",
+            "position": {
+              "x": 240,
+              "y": 240
+            },
+            "data": {
+              "family": "constraint",
+              "title": "Desk",
+              "resourceId": "pool-quote",
+              "resourceLabel": "Estimator desk",
+              "availableSeconds": 36000
+            }
+          },
+          {
+            "id": "econ-quote",
+            "type": "card",
+            "position": {
+              "x": 480,
+              "y": 0
+            },
+            "data": {
+              "family": "economics",
+              "title": "Quote outcome",
+              "currency": "CAD",
+              "fixedWeeklyCents": 0,
+              "perspective": "seller",
+              "variableCentsPerUnit": null,
+              "variableBasis": "unknown"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e-demand",
+            "source": "demand-quotes",
+            "target": "process-quote",
+            "relation": "flows_to",
+            "sourceHandle": "volume_out",
+            "targetHandle": "volume_in"
+          },
+          {
+            "id": "e-cons",
+            "source": "constraint-desk",
+            "target": "process-quote",
+            "relation": "uses_resource",
+            "sourceHandle": "resource_out",
+            "targetHandle": "resource_in"
+          },
+          {
+            "id": "e-econ",
+            "source": "process-quote",
+            "target": "econ-quote",
+            "relation": "flows_to",
+            "sourceHandle": "volume_out",
+            "targetHandle": "volume_in"
+          }
+        ]
+      },
+      "expected": {
+        "basis": "unknown",
+        "cents": null,
+        "engine_value": "null: the cost is unknown, so money is withheld",
+        "money": "withheld",
+        "round_trip": "saving and reopening the branch keeps the basis, the amount and the reading"
+      }
+    },
+    {
+      "id": "new-excluded",
+      "note": "someone stated that no per-unit cost applies; no amount is in force",
+      "graph": {
+        "schema_version": 1,
+        "nodes": [
+          {
+            "id": "demand-quotes",
+            "type": "card",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "data": {
+              "family": "demand",
+              "title": "Quotes",
+              "requestedUnits": 10,
+              "unitLabel": "quote",
+              "unitPriceCents": 5000,
+              "period": "week",
+              "outcomeDefinition": "quote issued"
+            }
+          },
+          {
+            "id": "process-quote",
+            "type": "card",
+            "position": {
+              "x": 240,
+              "y": 0
+            },
+            "data": {
+              "family": "process",
+              "title": "Quote",
+              "artifactIn": "request",
+              "artifactOut": "quote",
+              "owner": "Estimator",
+              "activeSeconds": 300,
+              "resourceId": "pool-quote",
+              "batchSize": 1
+            }
+          },
+          {
+            "id": "constraint-desk",
+            "type": "card",
+            "position": {
+              "x": 240,
+              "y": 240
+            },
+            "data": {
+              "family": "constraint",
+              "title": "Desk",
+              "resourceId": "pool-quote",
+              "resourceLabel": "Estimator desk",
+              "availableSeconds": 36000
+            }
+          },
+          {
+            "id": "econ-quote",
+            "type": "card",
+            "position": {
+              "x": 480,
+              "y": 0
+            },
+            "data": {
+              "family": "economics",
+              "title": "Quote outcome",
+              "currency": "CAD",
+              "fixedWeeklyCents": 0,
+              "perspective": "seller",
+              "variableCentsPerUnit": null,
+              "variableBasis": "excluded"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e-demand",
+            "source": "demand-quotes",
+            "target": "process-quote",
+            "relation": "flows_to",
+            "sourceHandle": "volume_out",
+            "targetHandle": "volume_in"
+          },
+          {
+            "id": "e-cons",
+            "source": "constraint-desk",
+            "target": "process-quote",
+            "relation": "uses_resource",
+            "sourceHandle": "resource_out",
+            "targetHandle": "resource_in"
+          },
+          {
+            "id": "e-econ",
+            "source": "process-quote",
+            "target": "econ-quote",
+            "relation": "flows_to",
+            "sourceHandle": "volume_out",
+            "targetHandle": "volume_in"
+          }
+        ]
+      },
+      "expected": {
+        "basis": "excluded",
+        "cents": null,
+        "engine_value": "absent: no charge applies",
+        "money": "known",
+        "round_trip": "saving and reopening the branch keeps the basis, the amount and the reading"
+      }
+    },
+    {
+      "id": "new-known-zero",
+      "note": "a known charge of exactly zero, not an absent charge",
+      "graph": {
+        "schema_version": 1,
+        "nodes": [
+          {
+            "id": "demand-quotes",
+            "type": "card",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "data": {
+              "family": "demand",
+              "title": "Quotes",
+              "requestedUnits": 10,
+              "unitLabel": "quote",
+              "unitPriceCents": 5000,
+              "period": "week",
+              "outcomeDefinition": "quote issued"
+            }
+          },
+          {
+            "id": "process-quote",
+            "type": "card",
+            "position": {
+              "x": 240,
+              "y": 0
+            },
+            "data": {
+              "family": "process",
+              "title": "Quote",
+              "artifactIn": "request",
+              "artifactOut": "quote",
+              "owner": "Estimator",
+              "activeSeconds": 300,
+              "resourceId": "pool-quote",
+              "batchSize": 1
+            }
+          },
+          {
+            "id": "constraint-desk",
+            "type": "card",
+            "position": {
+              "x": 240,
+              "y": 240
+            },
+            "data": {
+              "family": "constraint",
+              "title": "Desk",
+              "resourceId": "pool-quote",
+              "resourceLabel": "Estimator desk",
+              "availableSeconds": 36000
+            }
+          },
+          {
+            "id": "econ-quote",
+            "type": "card",
+            "position": {
+              "x": 480,
+              "y": 0
+            },
+            "data": {
+              "family": "economics",
+              "title": "Quote outcome",
+              "currency": "CAD",
+              "fixedWeeklyCents": 0,
+              "perspective": "seller",
+              "variableCentsPerUnit": 0,
+              "variableBasis": "known"
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "e-demand",
+            "source": "demand-quotes",
+            "target": "process-quote",
+            "relation": "flows_to",
+            "sourceHandle": "volume_out",
+            "targetHandle": "volume_in"
+          },
+          {
+            "id": "e-cons",
+            "source": "constraint-desk",
+            "target": "process-quote",
+            "relation": "uses_resource",
+            "sourceHandle": "resource_out",
+            "targetHandle": "resource_in"
+          },
+          {
+            "id": "e-econ",
+            "source": "process-quote",
+            "target": "econ-quote",
+            "relation": "flows_to",
+            "sourceHandle": "volume_out",
+            "targetHandle": "volume_in"
+          }
+        ]
+      },
+      "expected": {
+        "basis": "known",
+        "cents": 0,
+        "engine_value": "0: a known charge of zero",
+        "money": "known",
+        "round_trip": "saving and reopening the branch keeps the basis, the amount and the reading"
+      }
+    }
+  ]
+}

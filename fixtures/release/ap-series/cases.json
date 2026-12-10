@@ -1,0 +1,245 @@
+{
+  "fixture": "ap-duplicate-lane-series",
+  "version": 1,
+  "checked_at": "2026-12-10",
+  "synthetic": true,
+  "attribution": "AXIOM training fixture (synthetic). Every case key, date, objection and disposition was written for the test suite; no ledger, supplier, controller or buyer was inspected.",
+  "licence": "repo licence (synthetic test data)",
+  "geography": "none; amounts are not modeled, so no currency/locale claim is made",
+  "register": {
+    "unit": "invoice exception",
+    "period": "2026-W49",
+    "source": "synthetic register written for this fixture",
+    "cases": [
+      {
+        "id": "AP-2401",
+        "received": "2026-12-07",
+        "lane": "standard",
+        "attribute": "matched",
+        "approval": "recorded",
+        "disposition": "released",
+        "note": "receipt matched on the first pass"
+      },
+      {
+        "id": "AP-2402",
+        "received": "2026-12-07",
+        "lane": "standard",
+        "attribute": "matched",
+        "approval": "recorded",
+        "disposition": "released",
+        "note": "second invoice on the same purchase order"
+      },
+      {
+        "id": "AP-2403",
+        "received": "2026-12-07",
+        "lane": "exception",
+        "attribute": "ambiguous",
+        "approval": "recorded",
+        "disposition": "released",
+        "note": "two receipts cover one line; the reviewer names the matching one"
+      },
+      {
+        "id": "AP-2404",
+        "received": "2026-12-08",
+        "lane": "standard",
+        "attribute": "matched",
+        "approval": "recorded",
+        "disposition": "released",
+        "note": "control case"
+      },
+      {
+        "id": "AP-2405",
+        "received": "2026-12-08",
+        "lane": "standard",
+        "attribute": "matched",
+        "approval": "recorded",
+        "disposition": "released",
+        "note": "control case"
+      },
+      {
+        "id": "AP-2406",
+        "received": "2026-12-08",
+        "lane": null,
+        "attribute": "unclassified",
+        "approval": "missing",
+        "disposition": "held",
+        "note": "no approval record on the case; it may not be classified by guessing"
+      },
+      {
+        "id": "AP-2407",
+        "received": "2026-12-09",
+        "lane": "standard",
+        "attribute": "matched",
+        "approval": "recorded",
+        "disposition": "released",
+        "note": "control case"
+      },
+      {
+        "id": "AP-2408",
+        "received": "2026-12-09",
+        "lane": "standard",
+        "attribute": "matched",
+        "approval": "recorded",
+        "disposition": "released",
+        "note": "control case"
+      },
+      {
+        "id": "AP-2409",
+        "received": "2026-12-09",
+        "lane": "exception",
+        "attribute": "ambiguous",
+        "approval": "recorded",
+        "disposition": "released",
+        "note": "duplicate-flagged; the buyer objected to releasing it before the approval gate",
+        "objection": "Our controller will not accept a route that releases a duplicate-flagged exception before the approval gate is checked."
+      },
+      {
+        "id": "AP-2410",
+        "received": "2026-12-09",
+        "lane": "standard",
+        "attribute": "matched",
+        "approval": "recorded",
+        "disposition": "released",
+        "note": "control case"
+      }
+    ]
+  },
+  "model": {
+    "engine": "routed-week/1",
+    "currency": "CAD",
+    "requestedUnits": 10,
+    "pools": [
+      {
+        "id": "pool-clerk",
+        "availableSeconds": 36000,
+        "rateCentsPerHour": 3600
+      },
+      {
+        "id": "pool-reviewer",
+        "availableSeconds": 36000,
+        "rateCentsPerHour": 7200
+      }
+    ],
+    "intake": {
+      "poolId": "pool-clerk",
+      "seconds": 120
+    },
+    "arms": {
+      "standard": [
+        {
+          "id": "std-match",
+          "poolId": "pool-reviewer",
+          "seconds": 360,
+          "title": "Match the receipt"
+        }
+      ],
+      "exception": [
+        {
+          "id": "exc-investigate",
+          "poolId": "pool-reviewer",
+          "seconds": 900,
+          "title": "Investigate and approve"
+        }
+      ]
+    },
+    "gates": [
+      {
+        "id": "approval",
+        "state": "pass"
+      }
+    ],
+    "missing": {
+      "disposition": "hold",
+      "reason": "AP-2406 has no recorded approval, so the split may not classify it"
+    },
+    "order": "standard_first",
+    "baselineSecondsPerCase": 480,
+    "note": "The register is the evidence; routed-week/1 runs on declared class counts, so the test derives the counts from the register and never turns a synthetic ordering into an observation."
+  },
+  "alternatives": [
+    {
+      "id": "prefill-evidence",
+      "change": {
+        "arm": "standard",
+        "stepId": "std-match",
+        "seconds": 300
+      },
+      "why": "collect the receipt before the case is opened; the standard check gets shorter",
+      "expected": {
+        "reviewerSeconds": 3900,
+        "verdict": "wins",
+        "statement": "65 reviewer minutes against the 72-minute old route, with the same nine releases"
+      }
+    },
+    {
+      "id": "added-review",
+      "change": {
+        "arm": "exception",
+        "stepId": "exc-investigate",
+        "seconds": 1080
+      },
+      "why": "add a second reviewer to every exception; the objection asks for more checking, not less",
+      "expected": {
+        "reviewerSeconds": 4680,
+        "verdict": "loses",
+        "statement": "78 reviewer minutes against the 72-minute old route: the expected losing candidate"
+      }
+    }
+  ],
+  "expected": {
+    "counts": {
+      "standard": 7,
+      "exception": 2,
+      "missing": 1
+    },
+    "ledger": {
+      "arrived": 10,
+      "completed": 9,
+      "held": 1,
+      "rejected": 0,
+      "deferred": 0,
+      "capacityUnknown": 0,
+      "released": {
+        "standard": 7,
+        "exception": 2
+      },
+      "reviewerSeconds": 4320,
+      "clerkSeconds": 1200,
+      "heldByReason": {
+        "missing_classification": 1
+      }
+    },
+    "held": {
+      "case": "AP-2406",
+      "gate": "missing_classification",
+      "reason_contains": "no recorded approval",
+      "statement": "one missing approval is held, never silently standard and never released"
+    },
+    "tie": {
+      "cohort": {
+        "standard": 7,
+        "exception": 2,
+        "missing": 1
+      },
+      "reviewerSeconds": 4320,
+      "baselineSeconds": 4320,
+      "statement": "at this cohort the routed week ties the old route exactly: 72 reviewer minutes either way"
+    },
+    "reversal": {
+      "cohort": {
+        "standard": 6,
+        "exception": 3,
+        "missing": 1
+      },
+      "reviewerSeconds": 4860,
+      "baselineSeconds": 4320,
+      "statement": "one more exception makes the old route cheaper, so the tie above is not a general win"
+    },
+    "objection": {
+      "case": "AP-2409",
+      "text": "Our controller will not accept a route that releases a duplicate-flagged exception before the approval gate is checked.",
+      "effect": "the register keeps the objection with its case; the fixture's missing-approval case is held, so the objection is answered by behaviour rather than by a note"
+    },
+    "losingCandidate": "added-review"
+  }
+}

@@ -1,0 +1,223 @@
+{
+  "fixture": "duplicate-title-board",
+  "version": 1,
+  "checked_at": "2026-12-10",
+  "synthetic": true,
+  "attribution": "AXIOM training fixture (synthetic). Both memos and both cards were written for the test suite; no employer, desk or approval record was inspected.",
+  "licence": "repo licence (synthetic test data)",
+  "geography": "none",
+  "purpose": "Two cards share a title and have distinct ids. Every code path the fixture exercises must resolve a card by id; a path that resolves by title is named as an open route rather than tested as if it were safe.",
+  "graph": {
+    "schema_version": 1,
+    "nodes": [
+      {
+        "id": "demand-renewals",
+        "type": "card",
+        "position": {
+          "x": 40,
+          "y": 100
+        },
+        "data": {
+          "family": "demand",
+          "title": "Renewal quotes",
+          "requestedUnits": 6,
+          "unitLabel": "quote",
+          "unitPriceCents": 9000,
+          "period": "week",
+          "outcomeDefinition": "quote issued"
+        }
+      },
+      {
+        "id": "process-approval-a",
+        "type": "card",
+        "position": {
+          "x": 300,
+          "y": 100
+        },
+        "data": {
+          "family": "process",
+          "title": "Approval check",
+          "artifactIn": "quote draft",
+          "artifactOut": "checked quote",
+          "owner": "Desk A",
+          "activeSeconds": 600,
+          "resourceId": "pool-reviewer",
+          "batchSize": 1
+        }
+      },
+      {
+        "id": "process-approval-b",
+        "type": "card",
+        "position": {
+          "x": 560,
+          "y": 100
+        },
+        "data": {
+          "family": "process",
+          "title": "Approval check",
+          "artifactIn": "checked quote",
+          "artifactOut": "approved quote",
+          "owner": "Desk B",
+          "activeSeconds": 600,
+          "resourceId": "pool-reviewer",
+          "batchSize": 1
+        }
+      },
+      {
+        "id": "constraint-reviewer",
+        "type": "card",
+        "position": {
+          "x": 300,
+          "y": 340
+        },
+        "data": {
+          "family": "constraint",
+          "title": "Reviewer desk",
+          "resourceId": "pool-reviewer",
+          "resourceLabel": "Reviewer desk",
+          "availableSeconds": 36000
+        }
+      },
+      {
+        "id": "econ-renewal",
+        "type": "card",
+        "position": {
+          "x": 820,
+          "y": 100
+        },
+        "data": {
+          "family": "economics",
+          "title": "Renewal outcome",
+          "currency": "CAD",
+          "fixedWeeklyCents": 0,
+          "perspective": "seller"
+        }
+      },
+      {
+        "id": "ev-approval-a",
+        "type": "card",
+        "position": {
+          "x": 300,
+          "y": 520
+        },
+        "data": {
+          "family": "evidence",
+          "title": "Approval record",
+          "review": "supported",
+          "sourceId": "src-memo-a",
+          "sourceTitle": "Desk A memo (synthetic)",
+          "sourceStart": 0,
+          "sourceEnd": 44,
+          "reviewer": "Desk lead",
+          "quote": "The first desk recorded the approval on Monday.",
+          "subject": "approval",
+          "period": "2026-W49",
+          "units": "one quote",
+          "direction": "recorded"
+        }
+      },
+      {
+        "id": "ev-approval-b",
+        "type": "card",
+        "position": {
+          "x": 560,
+          "y": 520
+        },
+        "data": {
+          "family": "evidence",
+          "title": "Approval record",
+          "review": "supported",
+          "sourceId": "src-memo-b",
+          "sourceTitle": "Desk B memo (synthetic)",
+          "sourceStart": 0,
+          "sourceEnd": 45,
+          "reviewer": "Desk lead",
+          "quote": "The second desk recorded the approval on Tuesday.",
+          "subject": "approval",
+          "period": "2026-W49",
+          "units": "one quote",
+          "direction": "recorded"
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "e-demand-a",
+        "source": "demand-renewals",
+        "target": "process-approval-a",
+        "relation": "flows_to",
+        "sourceHandle": "volume_out",
+        "targetHandle": "volume_in"
+      },
+      {
+        "id": "e-a-b",
+        "source": "process-approval-a",
+        "target": "process-approval-b",
+        "relation": "flows_to",
+        "sourceHandle": "volume_out",
+        "targetHandle": "volume_in"
+      },
+      {
+        "id": "e-b-econ",
+        "source": "process-approval-b",
+        "target": "econ-renewal",
+        "relation": "flows_to",
+        "sourceHandle": "volume_out",
+        "targetHandle": "volume_in"
+      },
+      {
+        "id": "e-cons-a",
+        "source": "constraint-reviewer",
+        "target": "process-approval-a",
+        "relation": "uses_resource",
+        "sourceHandle": "resource_out",
+        "targetHandle": "resource_in"
+      },
+      {
+        "id": "e-ev-a",
+        "source": "ev-approval-a",
+        "target": "process-approval-a",
+        "relation": "attaches_evidence",
+        "sourceHandle": "evidence_out",
+        "targetHandle": "evidence_in"
+      },
+      {
+        "id": "e-ev-b",
+        "source": "ev-approval-b",
+        "target": "process-approval-b",
+        "relation": "attaches_evidence",
+        "sourceHandle": "evidence_out",
+        "targetHandle": "evidence_in"
+      }
+    ]
+  },
+  "repeated_titles": {
+    "Approval check": [
+      "process-approval-a",
+      "process-approval-b"
+    ],
+    "Approval record": [
+      "ev-approval-a",
+      "ev-approval-b"
+    ]
+  },
+  "id_only_paths": [
+    "storage and the API: a branch stores and returns both cards, and no server module looks a node up by title",
+    "web/src/domain/hydrate.ts: a step with retain_id continues that card and no other",
+    "web/src/domain/permittedFacts.ts: claimVisible takes the node, so a claim's source is read by id"
+  ],
+  "open_routes": [
+    {
+      "file": "web/src/panels/ActionPanel.tsx",
+      "line": 184,
+      "what": "a preview step without retain_id is mapped to the first unused same-titled process card, so two same-titled cards make the default mapping ambiguous",
+      "owner": "W7c report (web/src is another worker's scope)"
+    },
+    {
+      "file": "web/src/domain/documents.ts",
+      "line": 153,
+      "what": "localSelection returns claim titles, so a document cannot name which of two same-titled claims it selected",
+      "owner": "W7c report (web/src is another worker's scope)"
+    }
+  ]
+}

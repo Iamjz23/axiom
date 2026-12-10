@@ -2244,6 +2244,81 @@ function failingLine(output) {
 }
 
 /**
+ * The test the runner actually reported failing, parsed from its own output.
+ * D-18: the receipt must say which test failed, not only that something did.
+ */
+export function failingTestName(kind, output) {
+  if (kind === "pytest") {
+    const short = output.match(/^FAILED\s+(\S+?::\S+)/m);
+    if (short) return short[1];
+    const header = output.match(/^_{1,}\s+(\S+?)\s+_{1,}$/m);
+    return header ? header[1] : null;
+  }
+  if (kind === "vitest") {
+    const fail = output.match(/^\s*FAIL\s+(\S+?)\s+>\s+(.+?)$/m);
+    if (fail) return fail[1] + " > " + fail[2].trim();
+    return null;
+  }
+  const cross = output.match(/^\u2716\s+(.+?)(?:\s+\(\d|\)\s*$)/m);
+  if (cross) return cross[1].trim();
+  const tap = output.match(/^not ok\s+\d+\s+-\s+(.+)$/m);
+  return tap ? tap[1].trim() : null;
+}
+
+/** Which artifact the mutation edits and which test target exercises it. */
+export function fixtureOf(caseSpec) {
+  const target = caseSpec.test.startsWith("PY ")
+    ? caseSpec.test.slice(3)
+    : caseSpec.test.startsWith("WEB ")
+      ? "web/" + caseSpec.test.slice(4)
+      : caseSpec.test.replace(/^node --test /, "");
+  return { mutation_file: caseSpec.file, test_target: target };
+}
+
+/** What the case declares must happen, in one machine-readable sentence. */
+export function expectedFailureOf(caseSpec) {
+  if (caseSpec.control) return "the unchanged target still passes; a no-op is never caught";
+  return (
+    'undoing the rule "' +
+    caseSpec.why +
+    '" makes the named test fail, and the failing output contains "' +
+    caseSpec.expect +
+    '"'
+  );
+}
+
+/**
+ * One receipt entry (D-18). A bare "caught" is not evidence: the record carries
+ * the policy the mutation removes, the fixture it edits, the intended test, the
+ * expected failure, and what the runner actually reported.
+ */
+export function receiptEntry(caseSpec, { status, detail = null, run = null, clean = null, restored = null }) {
+  const kind = kindOf(caseSpec);
+  const counts = run ? countsIn(kind, run.output) : null;
+  return {
+    id: caseSpec.id,
+    status,
+    policy: caseSpec.why ?? null,
+    fixture: fixtureOf(caseSpec),
+    intended_test: caseSpec.expect ?? null,
+    expected_failure: expectedFailureOf(caseSpec),
+    observed: run
+      ? {
+          failing_test: failingTestName(kind, run.output),
+          failure_line: failingLine(run.output),
+          counts,
+          exit: run.status,
+          timed_out: Boolean(run.timedOut),
+          names_the_intended_test: Boolean(caseSpec.expect && run.output.includes(caseSpec.expect)),
+        }
+      : null,
+    detail,
+    clean,
+    restored,
+  };
+}
+
+/**
  * The unchanged target must pass before a mutation means anything. Returns
  * {ok, reason}; "could not run" and "ran but failed" are different failures.
  */
@@ -2316,7 +2391,7 @@ function runCase(caseSpec) {
     const find = inLineEndingsOf(original, caseSpec.find);
     const replace = inLineEndingsOf(original, caseSpec.replace);
     if (!original.includes(find)) {
-      return { id: caseSpec.id, why: caseSpec.why, status: "ANCHOR-MISSING" };
+      return receiptEntry(caseSpec, { status: "ANCHOR-MISSING" });
     }
     const kind = kindOf(caseSpec);
     const command = commandFor(caseSpec, tree);
@@ -2325,19 +2400,23 @@ function runCase(caseSpec) {
     const cleanVerdict = judgeClean(kind, clean);
     const cleanEvidence = countsIn(kind, clean.output).passed + " passed";
     if (!cleanVerdict.ok) {
-      return {
-        id: caseSpec.id,
-        why: caseSpec.why,
+      return receiptEntry(caseSpec, {
         status: looksLikeSetupError(clean.output) ? "SETUP-ERROR" : "BASELINE-FAILED",
         detail: cleanVerdict.reason,
-      };
+        run: clean,
+      });
     }
 
     writeFileSync(target, original.replace(find, () => replace), "utf8");
     const mutated = execute(command, tree);
     const mutatedVerdict = judgeMutated(kind, mutated, caseSpec.expect ?? null);
     if (!mutatedVerdict.caught) {
-      return { id: caseSpec.id, why: caseSpec.why, status: "NOT CAUGHT", detail: mutatedVerdict.reason };
+      return receiptEntry(caseSpec, {
+        status: "NOT CAUGHT",
+        detail: mutatedVerdict.reason,
+        run: mutated,
+        clean: cleanEvidence,
+      });
     }
 
     writeFileSync(target, original, "utf8");
@@ -2345,16 +2424,21 @@ function runCase(caseSpec) {
     const restoredVerdict = judgeClean(kind, restored);
     const restoredEvidence = countsIn(kind, restored.output).passed + " passed";
     if (!restoredVerdict.ok) {
-      return { id: caseSpec.id, why: caseSpec.why, status: "RESTORE-FAILED", detail: restoredVerdict.reason };
+      return receiptEntry(caseSpec, {
+        status: "RESTORE-FAILED",
+        detail: restoredVerdict.reason,
+        run: mutated,
+        clean: cleanEvidence,
+        restored: restoredEvidence,
+      });
     }
-    return {
-      id: caseSpec.id,
-      why: caseSpec.why,
+    return receiptEntry(caseSpec, {
       status: "caught",
       detail: mutatedVerdict.detail,
+      run: mutated,
       clean: cleanEvidence,
       restored: restoredEvidence,
-    };
+    });
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -2385,11 +2469,14 @@ function main() {
 
   for (const result of results) {
     console.log(result.status.padEnd(15) + " " + result.id);
-    if (result.why) console.log("                " + result.why);
+    if (result.policy) console.log("                " + result.policy);
     if (result.clean) {
       console.log("                baseline: " + result.clean + " · restored: " + result.restored);
     }
     if (result.detail) console.log("                " + result.detail.trim().slice(0, 200));
+    if (result.observed?.failing_test) {
+      console.log("                reported failing: " + result.observed.failing_test);
+    }
   }
   const controls = results.filter((result) => result.id.startsWith("CONTROL-"));
   const real = results.filter((result) => !result.id.startsWith("CONTROL-"));
@@ -2425,6 +2512,22 @@ function main() {
       commit,
       caught,
       real: real.length,
+      // D-18: every case carries what was expected and what was observed, so a
+      // reader can audit the case without the console transcript.
+      contract: {
+        per_case: [
+          "policy",
+          "fixture.mutation_file",
+          "fixture.test_target",
+          "intended_test",
+          "expected_failure",
+          "observed.failing_test",
+          "observed.failure_line",
+          "observed.counts",
+          "observed.names_the_intended_test",
+        ],
+        credit: "a real case is caught only when the mutated run reports a failing test and its output contains the intended test name",
+      },
       controls: controls.map((control) => ({ id: control.id, status: control.status })),
       cases: results,
     };

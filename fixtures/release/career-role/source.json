@@ -1,0 +1,43 @@
+{
+  "fixture": "career-role-ifca-member",
+  "version": 1,
+  "kind": "real dated public posting",
+  "role": {
+    "title": "IFCA General Member (public appointment)",
+    "organisation": "Marine Management Organisation",
+    "unit": "one appointment (voluntary)",
+    "commitment": "unpaid; applications reviewed quarterly; a reserve list may hold a candidate for up to two years",
+    "decisions": [
+      "weigh commercial, recreational and conservation interests in local fisheries decisions",
+      "contribute local coastal knowledge to byelaw and marine protected area decisions",
+      "sit on one Inshore Fisheries and Conservation Authority committee"
+    ],
+    "evidence_expected": [
+      "local knowledge of the IFCA district",
+      "the ability to consider different viewpoints and contribute to balanced decision-making"
+    ],
+    "geography": "England, inshore waters out to six nautical miles; appointments administered from Newcastle upon Tyne"
+  },
+  "source": {
+    "title": "Shaping Our Seas: Public Appointments to Inshore Fisheries and Conservation Authorities",
+    "publisher": "Marine Management Organisation (GOV.UK)",
+    "url": "https://www.gov.uk/guidance/shaping-our-seas-public-appointments-to-inshore-fisheries-and-conservation-authorities",
+    "published": "2026-07-01",
+    "retrieved_at": "2026-12-10",
+    "licence": "Open Government Licence v3.0",
+    "licence_url": "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+    "copyright": "© Crown copyright",
+    "permission": "Public and openly licensed. OGL v3.0 permits copying, publishing, adapting and commercial use with attribution; this repository commits an attributed excerpt only, never the full page.",
+    "geography": "England (United Kingdom); the posting names England's inshore waters and a Newcastle upon Tyne office"
+  },
+  "excerpt": {
+    "file": "excerpt.md",
+    "words": 74,
+    "form": "verbatim sentences, attributed, with the source URL, publication date and licence",
+    "note": "An excerpt is enough for the fixture: the role, its decisions, its commitment and its geography are what the test needs. The full page is not copied into the repository."
+  },
+  "ci_fallback": {
+    "file": "synthetic-fallback.json",
+    "why": "CI must never depend on the network or on third-party text; the fallback has the same shape and is marked synthetic"
+  }
+}

@@ -1,0 +1,34 @@
+{
+  "fixture": "career-role-synthetic-fallback",
+  "version": 1,
+  "synthetic": true,
+  "kind": "synthetic CI fallback",
+  "why": "The real posting is quoted, not fetched. CI reads this file so a network failure or a changed GOV.UK page cannot change a release result, and so no third-party text is required to run the suite.",
+  "role": {
+    "title": "Dispatch coordinator (synthetic)",
+    "organisation": "Synthetic freight desk",
+    "unit": "one shift",
+    "commitment": "40 hours a week, two weekend shifts a month (all synthetic)",
+    "decisions": [
+      "choose which late load to hold and which carrier to reassign",
+      "decide when a damaged pallet needs a re-pack before release"
+    ],
+    "evidence_expected": [
+      "a counts-based record of yesterday's late loads",
+      "the carrier's stated cut-off, recorded as an assumption when it is not written down"
+    ],
+    "geography": "not applicable (synthetic)"
+  },
+  "source": {
+    "title": "written for the test suite",
+    "publisher": "AXIOM test fixture",
+    "url": null,
+    "published": null,
+    "retrieved_at": null,
+    "licence": "repo licence (synthetic test data)",
+    "licence_url": null,
+    "copyright": "none",
+    "permission": "synthetic; no third-party text",
+    "geography": "not applicable (synthetic)"
+  }
+}
