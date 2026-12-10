@@ -174,3 +174,34 @@ was recovered and each finding re-tested from the ordinary entry point.
       4 P2) triaged and fixed with regressions before the gate; the release dossier names the
       failed AP case and its flipping constraint. Loop-verifier runs on this final tip.
 - [⏳ ACK] Screen-reader user and live hosted provider remain external (qualification page).
+
+---
+
+## Post-completion drift pass (2026-12-10)
+
+- [x] Three fresh-context handbook audits (lines 24–260, 260–351 + 445–560,
+      352–445 + 560–666); findings in `docs/v4/reviews/drift-2026-12-10-{a,b,c}.md`
+      and consolidated in `docs/v4/2026-12-10_DRIFT_REPORT.md`.
+- [x] Restore drill expanded to the six-step rehearsal (populated v1/v13, graph
+      hash, source version+quote, field observation, drill attempt, interrupted
+      migration, newer-than-supported refusal, row-for-row restore, rollback).
+- [x] Unscoped `POST /case-events/{id}/objects` replaced by the notebook-scoped
+      route; a foreign event is 404 and no link is written.
+- [x] Authority claims require attachment to the release step and a non-denying
+      sentence; a branch-wide or "may not release" claim no longer moves ownership.
+- [x] Flow handles normalised on write; declared routed arrival order reachable in
+      the inspector and replayed by the projection; incomplete Compare minutes read
+      "unknown"; Decision layer names its reversal; Work layer names unit, cohort,
+      artifacts, pool and denominator.
+- [x] Held-out measures carry `validated` (6/5, not 0/0); conflicting-source case
+      asks for the effective date and cites both quotes; every condition occurrence
+      counted, contradictions recorded apart from omissions.
+- [x] Sealed industry removed from development corpora and exclusion covers both;
+      paired evaluation runs the validation corpus through template baseline and
+      fixture candidate with recorded terms.
+- [x] Skills registry panel (`#skills-panel`, eight contracts, no model call) and
+      D-72 friction record surface (schema 35, permission gate, ranked purchases,
+      three alternatives, e2e).
+- [x] Gate `CI OK` at `9d75507` (dirty=false, 499 inputs, digest `117991b2…`):
+      36 engine · 710 Python + 21 subtests · 804 web unit · 196 journeys; schema 35.
+      Mutation sweep rerun on this tree; receipt committed.

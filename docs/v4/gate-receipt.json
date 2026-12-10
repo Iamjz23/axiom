@@ -1,6 +1,6 @@
 {
   "receipt_version": 2,
-  "generated_at": "2026-12-10T11:44:09.090Z",
+  "generated_at": "2026-12-10T13:09:31.540Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "reasons": [],
@@ -8,7 +8,7 @@
     "exit_code": 0,
     "log": "docs/v4/gate-latest.log"
   },
-  "elapsed_seconds": 467,
+  "elapsed_seconds": 480,
   "versions": {
     "release": "4.0.0",
     "manifests": {
@@ -16,7 +16,7 @@
       "web/package.json": "4.0.0",
       "api/pyproject.toml": "4.0.0"
     },
-    "schema": 34,
+    "schema": 35,
     "engine": "serial-week/1",
     "consistent": true,
     "reasons": []
@@ -28,7 +28,7 @@
   },
   "code": {
     "branch": "v4-completion",
-    "commit": "978daea0465a81ba196a1b2cd9372ed79165fa71",
+    "commit": "9d75507e7d2197d60754a0d775da88842281c080",
     "dirty": false,
     "changed_files": 0,
     "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
@@ -58,9 +58,9 @@
     "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
   },
   "inputs": {
-    "digest_sha256": "697835c28219dd709b60aa24af13ddcdfd415d8878567d7d80fafa5b764e21b6",
+    "digest_sha256": "117991b2a0be74725b2f9f0243f2df4b62ceb502b012e31f0a328cbe55931fba",
     "missing": [],
-    "file_count": 490,
+    "file_count": 499,
     "scope": [
       "web/src",
       "web/tests",
@@ -85,16 +85,16 @@
   },
   "tests": {
     "engine": 36,
-    "python": 685,
+    "python": 710,
     "python_subtests": 21,
-    "web_unit": 801,
-    "browser_journeys": 194,
+    "web_unit": 804,
+    "browser_journeys": 196,
     "failed": 0
   },
   "build": {
     "tool": "vite",
-    "bundle_kb": 1210.33,
-    "bundle_gzip_kb": 353.86
+    "bundle_kb": 1228.61,
+    "bundle_gzip_kb": 358.75
   },
   "browser": {
     "engine": "chromium",
@@ -107,18 +107,18 @@
     "marked_edits": {
       "n": 100,
       "p50_ms": 16.7,
-      "p95_ms": 18
+      "p95_ms": 17.8
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 11.1,
-        "p95_ms": 15.1,
-        "max_ms": 24.3
+        "p50_ms": 11.2,
+        "p95_ms": 13.5,
+        "max_ms": 20.5
       },
       "first_painted_frame": {
-        "p50_ms": 14.2,
-        "p95_ms": 18.5,
-        "max_ms": 31.4,
+        "p50_ms": 14.5,
+        "p95_ms": 17,
+        "max_ms": 22.9,
         "overruns": 0
       }
     },
@@ -126,10 +126,10 @@
       "input_events": 41,
       "painted": {
         "p50_ms": 8,
-        "p95_ms": 10,
-        "max_ms": 10.4
+        "p95_ms": 8.9,
+        "max_ms": 10.9
       },
-      "worst_frame_gap_ms": 26.8
+      "worst_frame_gap_ms": 27
     }
   },
   "omissions": [

@@ -23,7 +23,7 @@ the current counts.
   W5c.1/.3/.4 canvas diff, counterfactual states and the 100/200 performance probe.
 - **Wave 6:** W6a six typed operators/five executable presets with real forks, charged retries and
   handoff, the issuer-forbids rule and a low-tech winner; W6b typed stress patches with a stored
-  frozen baseline and the persisted, resumable loop (schema 34); W6c the skill registry, evaluation
+  frozen baseline and the persisted, resumable loop (schema 35); W6c the skill registry, evaluation
   corpora, per-action denominators and citation/stage repair.
 - **Wave 7:** W7a per-use dispositions, cancellation netting, second-export preview, object grain
   and pinned UCI/BPI/O*NET recipes; W7b the three destination artifacts and post-artifact log;
