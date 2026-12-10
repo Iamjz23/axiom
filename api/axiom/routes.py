@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Request
 from pydantic import Field
@@ -34,12 +34,43 @@ def _db(request: Request):
     return request.app.state.database
 
 
+class IntentFields(StrictModel):
+    """UX-01: what a board is for, declared before the work starts.
+
+    The length bounds live here and again in the store, because the store is
+    callable without FastAPI. Evidence is at most eight short entries; a board
+    that has more than that to show should be split, not pasted.
+    """
+
+    path: Literal["role", "workflow", "offer"]
+    decision: str = Field(min_length=1, max_length=500)
+    decision_owner: str = Field(min_length=1, max_length=120)
+    evidence: list[Annotated[str, Field(max_length=500)]] = Field(default_factory=list, max_length=8)
+    day_end_artifact: str = Field(min_length=1, max_length=300)
+    start_mode: Literal["sample", "private", "blank"]
+    pack_id: str | None = Field(default=None, max_length=64)
+    source_id: str | None = Field(default=None, max_length=80)
+
+
 class BlueprintIn(StrictModel):
     title: str = Field(min_length=1, max_length=120)
     mode: Literal["business", "career", "workflow"] = "business"
     graph: GraphIn | None = None
     blueprint_id: str | None = Field(default=None, max_length=64)
     branch_id: str | None = Field(default=None, max_length=64)
+    # Optional: a legacy payload without it still creates a board with no intent.
+    intent: IntentFields | None = None
+
+
+class IntentIn(IntentFields):
+    # The revision the caller read; null when no intent exists yet.
+    base_rev: int | None = None
+
+
+class IntentSeenIn(StrictModel):
+    branch_id: str = Field(min_length=1, max_length=64)
+    rev: int = Field(ge=0)
+    run_id: str | None = Field(default=None, max_length=64)
 
 
 class BranchSaveIn(StrictModel):
@@ -210,6 +241,7 @@ def create_blueprint(payload: BlueprintIn, request: Request) -> dict:
         graph=payload.graph or GraphIn(),
         blueprint_id=payload.blueprint_id,
         branch_id=payload.branch_id,
+        intent=payload.intent.model_dump() if payload.intent is not None else None,
     )
 
 
@@ -229,6 +261,21 @@ def rename_blueprint(
 def delete_blueprint(blueprint_id: str, request: Request) -> dict:
     store.delete_blueprint(_db(request), blueprint_id)
     return {"deleted": blueprint_id}
+
+
+@router.get("/blueprints/{blueprint_id}/intent")
+def read_intent(blueprint_id: str, request: Request) -> dict:
+    return store.get_intent(_db(request), blueprint_id)
+
+
+@router.put("/blueprints/{blueprint_id}/intent")
+def save_intent(blueprint_id: str, payload: IntentIn, request: Request) -> dict:
+    return store.save_intent(_db(request), blueprint_id, payload.model_dump())
+
+
+@router.put("/blueprints/{blueprint_id}/intent/seen")
+def mark_intent_seen(blueprint_id: str, payload: IntentSeenIn, request: Request) -> dict:
+    return store.mark_intent_seen(_db(request), blueprint_id, payload.model_dump())
 
 
 class DecisionRunIn(StrictModel):

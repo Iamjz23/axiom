@@ -99,6 +99,110 @@ def _log(row) -> dict:
     }
 
 
+INTENT_EVIDENCE_MAX = 8
+
+
+def _intent(row) -> dict:
+    return {
+        "path": row["path"],
+        "decision": row["decision"],
+        "decision_owner": row["decision_owner"],
+        "evidence": _json_or_none(row["evidence_json"]) or [],
+        "day_end_artifact": row["day_end_artifact"],
+        "start_mode": row["start_mode"],
+        "pack_id": row["pack_id"],
+        "source_id": row["source_id"],
+        "created_at": row["created_at"],
+        "updated_at": row["updated_at"],
+        # The return-screen marker: what was last seen, not part of the declaration,
+        # and never a reason to advance the intent's own revision.
+        "seen_branch_id": row["seen_branch_id"],
+        "seen_rev": row["seen_rev"],
+        "seen_run_id": row["seen_run_id"],
+        "seen_at": row["seen_at"],
+    }
+
+
+def _intent_values(payload: dict) -> tuple:
+    """Validate the bounded intent fields and return the stored column values.
+
+    The route's StrictModel applies the same bounds; the store repeats them because
+    drills, imports and tests call the store without FastAPI. Evidence is encoded
+    compactly so the same eight strings always produce the same bytes.
+    """
+    if payload.get("path") not in {"role", "workflow", "offer"}:
+        raise ApiProblem(422, "validation_error", "The path must be role, workflow or offer.")
+    if payload.get("start_mode") not in {"sample", "private", "blank"}:
+        raise ApiProblem(
+            422, "validation_error", "The start mode must be sample, private or blank."
+        )
+    for field, limit in (
+        ("decision", 500),
+        ("decision_owner", 120),
+        ("day_end_artifact", 300),
+    ):
+        value = payload.get(field)
+        if not isinstance(value, str) or not value.strip() or len(value) > limit:
+            raise ApiProblem(
+                422,
+                "validation_error",
+                f"{field.replace('_', ' ').capitalize()} is 1 to {limit} characters.",
+            )
+    evidence = payload.get("evidence") or []
+    if not isinstance(evidence, list) or len(evidence) > INTENT_EVIDENCE_MAX:
+        raise ApiProblem(422, "validation_error", "Evidence is at most eight entries.")
+    if any(not isinstance(item, str) or len(item) > 500 for item in evidence):
+        raise ApiProblem(422, "validation_error", "Each evidence entry is at most 500 characters.")
+    for field, limit in (("pack_id", 64), ("source_id", 80)):
+        value = payload.get(field)
+        if value is not None and (
+            not isinstance(value, str) or not value.strip() or len(value) > limit
+        ):
+            raise ApiProblem(
+                422,
+                "validation_error",
+                f"{field.replace('_', ' ').capitalize()} is at most {limit} characters.",
+            )
+    return (
+        payload["path"],
+        payload["decision"],
+        payload["decision_owner"],
+        _encoded(evidence),
+        payload["day_end_artifact"],
+        payload["start_mode"],
+        payload.get("pack_id"),
+        payload.get("source_id"),
+    )
+
+
+def _require_blueprint(connection, blueprint_id: str) -> None:
+    found = connection.execute("SELECT 1 FROM blueprints WHERE id=?", (blueprint_id,)).fetchone()
+    if found is None:
+        raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+
+
+def _require_source_of_blueprint(connection, blueprint_id: str, source_id: str | None) -> None:
+    if source_id is None:
+        return
+    found = connection.execute(
+        "SELECT 1 FROM sources WHERE id=? AND blueprint_id=?", (source_id, blueprint_id)
+    ).fetchone()
+    if found is None:
+        raise ApiProblem(422, "invalid_reference", "That source is not in this blueprint.")
+
+
+def _insert_intent(connection, blueprint_id: str, payload: dict) -> None:
+    values = _intent_values(payload)
+    _require_source_of_blueprint(connection, blueprint_id, values[7])
+    connection.execute(
+        """INSERT INTO investigation_intents(blueprint_id,path,decision,decision_owner,
+                                              evidence_json,day_end_artifact,start_mode,
+                                              pack_id,source_id)
+           VALUES(?,?,?,?,?,?,?,?,?)""",
+        (blueprint_id, *values),
+    )
+
+
 def create_blueprint(
     db: Database,
     *,
@@ -107,6 +211,7 @@ def create_blueprint(
     graph: GraphIn,
     blueprint_id: str | None = None,
     branch_id: str | None = None,
+    intent: dict | None = None,
 ) -> dict:
     blueprint_id = blueprint_id or _new("bp")
     branch_id = branch_id or _new("br")
@@ -121,6 +226,10 @@ def create_blueprint(
                 "INSERT INTO branches(id,blueprint_id,name,rev,graph_json) VALUES(?,?,?,0,?)",
                 (branch_id, blueprint_id, "Baseline", graph_json),
             )
+            if intent is not None:
+                # Same transaction: a refused intent leaves neither a blueprint
+                # nor a baseline branch behind.
+                _insert_intent(connection, blueprint_id, intent)
     except Exception as error:
         if "UNIQUE" in str(error):
             raise ApiProblem(409, "exists", "That blueprint or branch id already exists.") from error
@@ -268,6 +377,106 @@ def get_blueprint(db: Database, blueprint_id: str) -> dict:
         "sources": [_source_meta(source) for source in sources],
         "private_logs": private_logs,
     }
+
+
+def get_intent(db: Database, blueprint_id: str) -> dict:
+    """The declared intent, or null for a board saved before schema 33.
+
+    A legacy board must never be given an invented intent, so the absence is
+    reported as two nulls rather than a default object.
+    """
+    with db.connection() as connection:
+        _require_blueprint(connection, blueprint_id)
+        row = connection.execute(
+            "SELECT * FROM investigation_intents WHERE blueprint_id=?", (blueprint_id,)
+        ).fetchone()
+    if row is None:
+        return {"intent": None, "rev": None}
+    return {"intent": _intent(row), "rev": row["rev"]}
+
+
+def save_intent(db: Database, blueprint_id: str, payload: dict) -> dict:
+    """Create or replace the intent under a revision compare-and-swap.
+
+    base_rev is the revision the caller read: null when there is no intent yet,
+    otherwise the current one. The read, the insert or update and the revision
+    increment all happen inside one BEGIN IMMEDIATE transaction, so two tabs
+    cannot both win.
+    """
+    values = _intent_values(payload)
+    with db.write() as connection:
+        _require_blueprint(connection, blueprint_id)
+        _require_source_of_blueprint(connection, blueprint_id, values[7])
+        row = connection.execute(
+            "SELECT rev FROM investigation_intents WHERE blueprint_id=?", (blueprint_id,)
+        ).fetchone()
+        current = None if row is None else row["rev"]
+        base_rev = payload.get("base_rev")
+        if base_rev != current:
+            raise ApiProblem(
+                409,
+                "intent_conflict",
+                f"The intent is at revision {current}, not {base_rev}. Reload before saving.",
+                {"current": current},
+            )
+        if row is None:
+            connection.execute(
+                """INSERT INTO investigation_intents(blueprint_id,path,decision,decision_owner,
+                                                      evidence_json,day_end_artifact,start_mode,
+                                                      pack_id,source_id)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
+                (blueprint_id, *values),
+            )
+        else:
+            connection.execute(
+                """UPDATE investigation_intents
+                   SET path=?,decision=?,decision_owner=?,evidence_json=?,day_end_artifact=?,
+                       start_mode=?,pack_id=?,source_id=?,rev=rev+1,
+                       updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                   WHERE blueprint_id=? AND rev=?""",
+                (*values, blueprint_id, current),
+            )
+        stored = connection.execute(
+            "SELECT * FROM investigation_intents WHERE blueprint_id=?", (blueprint_id,)
+        ).fetchone()
+    return {"intent": _intent(stored), "rev": stored["rev"]}
+
+
+def mark_intent_seen(db: Database, blueprint_id: str, payload: dict) -> dict:
+    """Record the branch and revision the operator last saw.
+
+    The marker is separate from the declaration: it changes no intent content and
+    does not advance the intent revision, so returning to the board is not an edit.
+    """
+    rev = payload.get("rev")
+    if not isinstance(rev, int) or rev < 0:
+        raise ApiProblem(422, "validation_error", "The seen revision must be zero or more.")
+    branch_id = payload["branch_id"]
+    with db.write() as connection:
+        _require_blueprint(connection, blueprint_id)
+        branch = connection.execute(
+            "SELECT 1 FROM branches WHERE id=? AND blueprint_id=?", (branch_id, blueprint_id)
+        ).fetchone()
+        if branch is None:
+            raise ApiProblem(422, "invalid_reference", "That branch is not in this blueprint.")
+        intent = connection.execute(
+            "SELECT rev FROM investigation_intents WHERE blueprint_id=?", (blueprint_id,)
+        ).fetchone()
+        if intent is None:
+            raise ApiProblem(
+                404, "intent_missing", "This blueprint has no investigation intent to mark."
+            )
+        connection.execute(
+            """UPDATE investigation_intents
+               SET seen_branch_id=?,seen_rev=?,seen_run_id=?,
+                   seen_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+               WHERE blueprint_id=?""",
+            (branch_id, rev, payload.get("run_id"), blueprint_id),
+        )
+        stored = connection.execute(
+            "SELECT * FROM investigation_intents WHERE blueprint_id=?", (blueprint_id,)
+        ).fetchone()
+    return {"intent": _intent(stored), "rev": stored["rev"]}
 
 
 def save_branch(db: Database, branch_id: str, base_rev: int, graph: GraphIn) -> dict:
