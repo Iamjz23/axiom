@@ -116,7 +116,7 @@ def test_a_v30_event_after_a_multiline_field_is_given_its_physical_lines_on_open
     connection.close()
     database = Database(path)
     database.initialize()
-    assert SCHEMA_VERSION == 33
+    assert SCHEMA_VERSION == 34
     with database.connection() as read:
         assert read.execute(
             "SELECT line_start, line_end, record_ordinal FROM case_events WHERE case_key='C3'"
@@ -260,7 +260,7 @@ def test_migration_032_adds_one_nullable_instant_column_and_keeps_old_rows(tmp_p
     connection.close()
     db_module.initialize(path)
     with Database(path).connection() as read:
-        assert read.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 33
+        assert read.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 34
         columns = {row[1]: row for row in read.execute("PRAGMA table_info(case_events)")}
         assert columns["recorded_instant"][2] == "INTEGER" and columns["recorded_instant"][3] == 0
         assert read.execute("SELECT recorded_instant FROM case_events").fetchone()[0] is None
