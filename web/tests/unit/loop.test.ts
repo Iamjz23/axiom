@@ -2,11 +2,15 @@ import { describe, expect, it } from "vitest";
 import { packById } from "../../src/domain/packs";
 import { instantiatePack } from "../../src/domain/packs/instantiate";
 import {
+  HARD_STRESS_SCENARIOS,
   LOOP_POLICY_VERSION,
   addCandidate,
   advanceLoop,
   assumptionsCover,
   candidateFingerprint,
+  counterexampleLines,
+  declaredDecisiveEvidence,
+  declaredHardScenarios,
   dominatesMetrics,
   loopStatement,
   restoreLoopRun,
@@ -19,6 +23,9 @@ import {
   type LoopRequest,
 } from "../../src/domain/loop";
 import { previewMechanism, type MechanismPreview } from "../../src/domain/mechanisms";
+import { projectRouted } from "../../src/domain/routedProjection";
+import { BUYER_FEE_GATE, replayStressInputs } from "../../src/domain/stress";
+import type { BoardNode } from "../../src/domain/types";
 
 /**
  * Handbook M5.2 / AI-2, drift D-41: propose -> validate -> replay -> challenge ->
@@ -610,5 +617,252 @@ describe("the failure-seeking loop", () => {
     });
     expect(state.proposals[0].status).toBe("accepted");
     expect(state.proposals[1].status).toBe("dominated");
+  });
+});
+
+/**
+ * Handbook M5.2 / AI-2 acceptance: a known losing redesign is retired with a
+ * reproducible counterexample; an underdetermined customer demand case stays
+ * open; a restart cannot charge a settled replay twice.
+ *
+ * The routed AP week (pack ap-routed, ten cases, every gate decided): clerk pool
+ * 1200 s, reviewer pool 1140 s, intake 60 s on the clerk, the standard step 60 s
+ * and the exception step 360 s on the reviewer. Hand arithmetic for a fee that
+ * the buyer has refused: all ten cases take 60 s of intake (600 s); the eight
+ * standard cases take 480 s; the first exception brings the reviewer to 840 s and
+ * the second would need 1200 s of 1140 s, so it is deferred; the nine cases that
+ * finished their steps are all rejected at the buyer's gate. 0 released, 9
+ * rejected, 1 deferred, (600 + 840) / 60 = 24 occupied minutes.
+ */
+function routedRequest(overrides: Partial<LoopRequest> = {}): LoopRequest {
+  const seed = instantiatePack(packById("ap-routed")!);
+  const nodes = seed.nodes.map((node) =>
+    node.data.gates
+      ? { ...node, data: { ...node.data, gates: node.data.gates.map((gate) => ({ ...gate, state: "pass" as const })) } }
+      : node,
+  );
+  return {
+    baselineId: "ap-routed@1",
+    baselineDigest: "digest-ap-routed-1",
+    objective: "Serve the routed AP week without hiding a failure.",
+    nodes,
+    edges: seed.edges,
+    requestedUnits: 10,
+    candidates: [],
+    budget: { maxReplays: 4, maxMinutes: 10 },
+    hardScenarios: ["budget_refusal"],
+    ...overrides,
+  };
+}
+
+const DEMAND = "apr-apr-demand";
+
+/** A redesign made of explicit card edits, so its route can be rebuilt by hand. */
+function redesign(
+  base: LoopRequest,
+  previewId: string,
+  patches: Array<{ nodeId: string; field: string; before: unknown; after: unknown }>,
+): MechanismPreview {
+  const preview = previewMechanism(base.nodes, base.edges, "collect_earlier")!;
+  return {
+    ...preview,
+    previewId,
+    title: previewId,
+    patches: patches.map((patch) => ({ ...patch, label: patch.field + " on " + patch.nodeId })) as MechanismPreview["patches"],
+    addedBurden: "none declared",
+  };
+}
+
+function patchedNodes(base: LoopRequest, preview: MechanismPreview): BoardNode[] {
+  return base.nodes.map((node) => {
+    const own = preview.patches.filter((patch) => patch.nodeId === node.id);
+    if (own.length === 0) return node;
+    const data = { ...node.data } as Record<string, unknown>;
+    for (const patch of own) data[patch.field] = patch.after;
+    return { ...node, data: data as BoardNode["data"] };
+  });
+}
+
+/** The same fee, with the buyer's refusal on record. */
+function feeRefused(base: LoopRequest) {
+  return redesign(base, "charge-a-fee-refused", [
+    { nodeId: DEMAND, field: "unitPriceCents", before: null, after: 5000 },
+    { nodeId: DEMAND, field: "gates", before: undefined, after: [{ id: BUYER_FEE_GATE, state: "fail" }] },
+  ]);
+}
+
+/** The same fee, with nothing known about whether the buyer will pay it. */
+function feeUntested(base: LoopRequest) {
+  return redesign(base, "charge-a-fee-untested", [
+    { nodeId: DEMAND, field: "unitPriceCents", before: null, after: 5000 },
+  ]);
+}
+
+describe("the loop's hard stress scenarios", () => {
+  it("retires a known losing redesign with an exact counterexample the solver reproduces", () => {
+    const base = routedRequest();
+    const losing = feeRefused(base);
+    const state = runLoop({ ...base, candidates: [{ kind: "preview", preview: losing }] });
+    const proposal = state.proposals[0];
+    expect(proposal.status).toBe("rejected");
+    expect(proposal.charged).toBe(true);
+    expect(proposal.hardFailure).toContain("Budget refusal");
+    expect(proposal.reason).toContain("buyer_accepts_fee = fail");
+    expect(state.status).toBe("done");
+    expect(state.stoppingReason).toBe("no acceptable redesign");
+
+    // The counterexample is data: scenario, recorded gate and resulting metrics.
+    expect(proposal.counterexampleInputs).toHaveLength(1);
+    const exact = proposal.counterexampleInputs[0];
+    expect(exact.scenario).toBe("budget_refusal");
+    expect(exact.gate).toEqual({ id: "buyer_accepts_fee", recorded: "fail" });
+    expect(exact.metrics).toEqual({
+      completed: 0,
+      held: 0,
+      rejected: 9,
+      deferred: 1,
+      capacityUnknown: 0,
+      minutes: 24,
+    });
+    // Re-running its inputs through the solver on the redesign's own route gives
+    // the same numbers, and the same numbers the arithmetic above predicts.
+    const route = projectRouted(patchedNodes(base, losing), base.edges).spec!;
+    expect(replayStressInputs(route, exact)).toEqual(exact.metrics);
+  });
+
+  it("retires a redesign that hides the reviewer's absence, with the patched input", () => {
+    // Moving every step onto the clerk (3000 s) leaves the reviewer out of the
+    // route: with the reviewer away, nothing changes and the design never notices.
+    const base = routedRequest({ hardScenarios: ["reviewer_absent"] });
+    const blind = redesign(base, "everything-on-the-clerk", [
+      { nodeId: "apr-apr-standard", field: "resourceId", before: "reviewer", after: "clerk" },
+      { nodeId: "apr-apr-exception", field: "resourceId", before: "reviewer", after: "clerk" },
+      { nodeId: "apr-apr-clerk", field: "availableSeconds", before: 1200, after: 3000 },
+    ]);
+    const state = runLoop({ ...base, candidates: [{ kind: "preview", preview: blind }] });
+    const proposal = state.proposals[0];
+    expect(proposal.status).toBe("rejected");
+    expect(proposal.reason).toContain("did not notice");
+    const exact = proposal.counterexampleInputs[0];
+    expect(exact.scenario).toBe("reviewer_absent");
+    // The exact patched value: the reviewer pool (index 1 after sorting) goes to 0 s.
+    expect(exact.inputs).toEqual([{ path: "pools[1].availableSeconds", before: 1140, after: 0 }]);
+    // Intake 600 s + standard 480 s + exception 720 s = 1800 s = 30 min, all ten released.
+    expect(exact.metrics).toEqual({
+      completed: 10,
+      held: 0,
+      rejected: 0,
+      deferred: 0,
+      capacityUnknown: 0,
+      minutes: 30,
+    });
+    const route = projectRouted(patchedNodes(base, blind), base.edges).spec!;
+    expect(replayStressInputs(route, exact)).toEqual(exact.metrics);
+  });
+
+  it("keeps an underdetermined customer-demand case open, and charges nothing", () => {
+    const base = routedRequest();
+    const state = runLoop({ ...base, candidates: [{ kind: "preview", preview: feeUntested(base) }] });
+    const proposal = state.proposals[0];
+    expect(proposal.status).toBe("blocked_pending_evidence");
+    expect(proposal.blockedOn).toEqual(["buyer_accepts_fee"]);
+    expect(proposal.reason).toContain("Will the buyer pay 5000 cents per unit");
+    expect(proposal.counterexampleInputs).toEqual([]);
+    expect(proposal.charged).toBe(false);
+    expect(state.status).toBe("paused");
+    expect(state.stopKind).toBe("unknown_evidence");
+    expect(state.unresolvedEvidence).toEqual(["buyer_accepts_fee"]);
+    expect(state.replays).toBe(0);
+    expect(state.spentMinutes).toBe(0);
+  });
+
+  it("evaluates the demand case once, after the buyer's condition is sourced", () => {
+    const base = routedRequest();
+    const untested = feeUntested(base);
+    const paused = runLoop({ ...base, candidates: [{ kind: "preview", preview: untested }] });
+    // The buyer's acceptance is recorded on the board: a sourced pass.
+    const sourced = {
+      ...base,
+      candidates: [{ kind: "preview" as const, preview: untested }],
+      nodes: base.nodes.map((node) =>
+        node.id === DEMAND
+          ? { ...node, data: { ...node.data, gates: [{ id: BUYER_FEE_GATE, state: "pass" as const }] } }
+          : node,
+      ),
+    };
+    const resumed = advanceLoop(resumeLoop(paused, paused.budget), sourced);
+    expect(resumed.proposals[0].status).not.toBe("blocked_pending_evidence");
+    expect(resumed.replays).toBe(1);
+    // Advancing again does not charge the settled replay a second time.
+    const again = advanceLoop(resumeLoop(resumed, resumed.budget), sourced);
+    expect(again.replays).toBe(1);
+    expect(again.spentMinutes).toBe(resumed.spentMinutes);
+  });
+
+  it("does not pass a hard scenario on a serial board it cannot take", () => {
+    const serial = request();
+    expect(declaredHardScenarios(serial.nodes)).toEqual([]);
+    expect(declaredHardScenarios(routedRequest().nodes)).toEqual([...HARD_STRESS_SCENARIOS]);
+    expect(HARD_STRESS_SCENARIOS).toContain("budget_refusal");
+  });
+
+  it("keeps the exact counterexample through the stored shape and a restart, without a second charge", () => {
+    const base = routedRequest();
+    const state = runLoop({
+      ...base,
+      candidates: [
+        { kind: "preview", preview: feeRefused(base) },
+        { kind: "preview", preview: feeUntested(base) },
+      ],
+    });
+    const retired = state.proposals.find((entry) => entry.status === "rejected")!;
+    expect(retired.counterexampleInputs).toHaveLength(1);
+
+    const record = JSON.parse(JSON.stringify(serializeLoopRun(state, "loop-9")));
+    const wire = record.proposals.find((entry: { status: string }) => entry.status === "rejected");
+    // The stored column stays a list of short strings: the words, then one tagged line.
+    expect(wire.counterexamples).toEqual(counterexampleLines(retired));
+    expect(wire.counterexamples[wire.counterexamples.length - 1]).toMatch(/^counterexample\/1 \{/);
+    for (const line of wire.counterexamples) expect(line.length).toBeLessThanOrEqual(500);
+
+    const restored = restoreLoopRun(record);
+    const back = restored.proposals.find((entry) => entry.status === "rejected")!;
+    expect(back.counterexampleInputs).toEqual(retired.counterexampleInputs);
+    expect(back.counterexamples).toEqual(retired.counterexamples);
+    expect(restored.replays).toBe(state.replays);
+
+    // Restart: advancing the restored run settles nothing it already settled.
+    const continued = advanceLoop(resumeLoop(restored, restored.budget), base);
+    expect(continued.replays).toBe(state.replays);
+    expect(continued.spentMinutes).toBe(state.spentMinutes);
+  });
+
+  it("reads the decisive claims a candidate card requires, and only those on the board", () => {
+    const base = routedRequest();
+    const evidence = base.nodes.find((node) => node.data.family === "evidence")!;
+    expect(declaredDecisiveEvidence(base.nodes)).toEqual([]);
+    const marked = base.nodes.map((node) =>
+      node.id === DEMAND
+        ? {
+            ...node,
+            data: {
+              ...node.data,
+              candidates: [{ id: "c1", requiredClaimIds: [evidence.id, "gone"] } as never],
+            },
+          }
+        : node,
+    );
+    expect(declaredDecisiveEvidence(marked)).toEqual([evidence.id]);
+    // An unreviewed decisive claim keeps the loop paused before any replay.
+    const unreviewed = runLoop({
+      ...base,
+      nodes: marked.map((node) =>
+        node.id === evidence.id ? { ...node, data: { ...node.data, review: "assumed" as const } } : node,
+      ),
+      decisiveEvidence: declaredDecisiveEvidence(marked),
+      candidates: [{ kind: "preview", preview: feeRefused(base) }],
+    });
+    expect(unreviewed.stopKind).toBe("unknown_evidence");
+    expect(unreviewed.replays).toBe(0);
   });
 });

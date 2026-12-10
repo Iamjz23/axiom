@@ -1,16 +1,23 @@
 import { afterEach, describe, expect, it } from "vitest";
 import {
+  BUYER_FEE_GATE,
   STRESS_LIBRARY_VERSION,
   STRESS_PATCHES,
+  SWITCHING_COST_GATE,
+  applyStressInputs,
+  decodeCounterexample,
+  encodeCounterexample,
   stressOrder,
   affectedCards,
   frozenBaselineDigest,
   originText,
+  replayStressInputs,
   runStressSuite,
   stableStringify,
   type FrozenRoutedCase,
   type StressPatch,
 } from "../../src/domain/stress";
+import { simulateRouted } from "../../src/engine/routed.mjs";
 import type { RoutedSpec } from "../../src/engine/routed.mjs";
 
 /**
@@ -226,7 +233,7 @@ describe("the stress library", () => {
   });
 
   it("counts skipped runs with their breadth reason, and caps the case ids", () => {
-    const report = runStressSuite(frozen(), { maxCases: 1 });
+    const report = runStressSuite(frozen({ unitPriceCents: 5000 }), { maxCases: 1 });
     expect(report.counts.skipped).toBe(STRESS_PATCHES.length);
     expect(report.counts.passed + report.counts.failed).toBe(0);
     expect(report.outcomes[0].reason).toContain("breadth");
@@ -250,7 +257,11 @@ describe("the stress library", () => {
     const mix = report.outcomes.find((entry) => entry.patchId === "coupled_mix")!;
     expect(mix.status).toBe("inapplicable");
     expect(mix.reason).toContain("no exception mix");
-    expect(report.counts.inapplicable).toBe(2);
+    // The incumbent has no price to undercut on a route that carries none.
+    const incumbent = report.outcomes.find((entry) => entry.patchId === "incumbent_response")!;
+    expect(incumbent.status).toBe("inapplicable");
+    expect(incumbent.reason).toContain("no unit price");
+    expect(report.counts.inapplicable).toBe(3);
   });
 
   it("reports the engine's refusal as refused, not as a failed candidate", () => {
@@ -286,12 +297,181 @@ describe("the stress library", () => {
     expect(report.outcomes[0].reason).toContain("accepted a malformed capacity");
   });
 
-  it("counts an observe-only patch without pretending it can fail", () => {
-    const report = runStressSuite(frozen(), { patchIds: ["budget_refusal", "incumbent_response"] });
-    for (const outcome of report.outcomes) {
-      expect(outcome.status).toBe("passed");
-      expect(outcome.reason).toContain("observed");
-      expect(outcome.detail).not.toBeNull();
-    }
+  it("names a route with no fee as inapplicable to a refused budget, not as a pass", () => {
+    const report = runStressSuite(frozen(), { patchIds: ["budget_refusal"] });
+    expect(report.outcomes[0].status).toBe("inapplicable");
+    expect(report.outcomes[0].reason).toContain("no unit price");
+    expect(report.counts.passed).toBe(0);
+  });
+});
+
+/**
+ * Handbook section 4 item 3 / AI-1: a buyer scenario is a typed acceptance gate,
+ * not an observation. A recorded refusal fails the candidate with the exact
+ * input, a sourced acceptance passes, and no sourced willingness to buy opens a
+ * demand question ("blocked pending evidence") instead of a pass.
+ *
+ * Hand arithmetic for the priced week below: ten cases, intake 60 s each on the
+ * clerk (600 s of 1200), eight standard steps of 60 s (480 s) and two exception
+ * steps of 360 s (720 s) on the reviewer (1200 s of 2000): all ten reach release.
+ * With the buyer's gate failed all ten are rejected there: 0 released, 10
+ * rejected, (600 + 480 + 720) / 60 = 30 occupied minutes. A fee of 5000 cents has
+ * a rival at floor(5000 x 80 / 100) = 4000 cents.
+ */
+function priced(gates: Array<{ id: string; state: "pass" | "fail" | "unknown" }> = []): FrozenRoutedCase {
+  const base = frozen({ unitPriceCents: 5000 });
+  base.spec = {
+    ...base.spec,
+    gates: [...(base.spec.gates ?? []), ...gates],
+  };
+  base.cards = { ...base.cards, gates: { ...base.cards?.gates, [BUYER_FEE_GATE]: "card-demand" } };
+  return base;
+}
+
+describe("buyer scenarios", () => {
+  it("opens a demand question when no willingness to buy is sourced", () => {
+    const report = runStressSuite(priced(), { patchIds: ["budget_refusal"] });
+    const outcome = report.outcomes[0];
+    expect(outcome.status).toBe("blocked_pending_evidence");
+    expect(outcome.reason).toContain("Will the buyer pay 5000 cents per unit");
+    expect(outcome.reason).toContain("0 released and 10 of 10 rejected at buyer_accepts_fee");
+    expect(report.counts.blocked).toBe(1);
+    expect(report.counts.passed).toBe(0);
+    expect(report.statement).toContain("1 blocked pending evidence");
+    // Its patch is typed: the gate it drives, its unit, origin and reversal.
+    expect(outcome.unit).toBe("gate_state");
+    expect(outcome.origin.kind).toBe("design_assumption");
+    expect(outcome.reversal).toContain("purchase order");
+    expect(outcome.affectedCardIds).toEqual(["card-demand"]);
+  });
+
+  it("an unknown acceptance gate is also a question, never a pass", () => {
+    const report = runStressSuite(priced([{ id: BUYER_FEE_GATE, state: "unknown" }]), {
+      patchIds: ["budget_refusal"],
+    });
+    expect(report.outcomes[0].status).toBe("blocked_pending_evidence");
+  });
+
+  it("fails the candidate when the buyer's refusal is recorded, with the exact input", () => {
+    const route = priced([{ id: BUYER_FEE_GATE, state: "fail" }]);
+    const report = runStressSuite(route, { patchIds: ["budget_refusal"] });
+    const outcome = report.outcomes[0];
+    expect(outcome.status).toBe("failed");
+    expect(outcome.reason).toContain("buyer_accepts_fee on card card-demand = fail");
+    expect(outcome.reason).toContain("0 released and 10 of 10 rejected");
+    expect(outcome.detail?.completed).toBe(0);
+    expect(outcome.detail?.rejected).toBe(10);
+    expect(outcome.detail?.minutes).toBe(30);
+    const counterexample = outcome.counterexample!;
+    expect(counterexample.scenario).toBe("budget_refusal");
+    expect(counterexample.metrics).toEqual({
+      completed: 0,
+      held: 0,
+      rejected: 10,
+      deferred: 0,
+      capacityUnknown: 0,
+      minutes: 30,
+    });
+    // The recorded gate is already fail; the patch only makes it a release condition.
+    expect(counterexample.inputs).toEqual([
+      { path: "requiredGates", before: null, after: [BUYER_FEE_GATE] },
+    ]);
+  });
+
+  it("passes only when the buyer's condition is sourced, and says what rides on it", () => {
+    const report = runStressSuite(priced([{ id: BUYER_FEE_GATE, state: "pass" }]), {
+      patchIds: ["budget_refusal"],
+    });
+    expect(report.outcomes[0].status).toBe("passed");
+    expect(report.outcomes[0].reason).toContain("sourced");
+    expect(report.outcomes[0].reason).toContain("the fee is load-bearing");
+    expect(report.outcomes[0].counterexample).toBeNull();
+  });
+
+  it("supplies a rival price and blocks a candidate that has no switching-cost evidence", () => {
+    const report = runStressSuite(priced(), { patchIds: ["incumbent_response"] });
+    const outcome = report.outcomes[0];
+    expect(outcome.status).toBe("blocked_pending_evidence");
+    expect(outcome.reason).toContain("keeps the buyer at 5000 cents when a rival offers 4000 cents");
+    expect(outcome.counterexample?.parameters).toEqual({
+      candidatePriceCents: 5000,
+      rivalPriceCents: 4000,
+    });
+    expect(outcome.unit).toBe("cents");
+    // It no longer speeds up the candidate's own standard arm.
+    const patched = applyStressInputs(priced().spec, outcome.counterexample!.inputs);
+    expect(patched.arms).toEqual(priced().spec.arms);
+  });
+
+  it("fails the candidate when switching costs are recorded as not holding the buyer", () => {
+    const report = runStressSuite(priced([{ id: SWITCHING_COST_GATE, state: "fail" }]), {
+      patchIds: ["incumbent_response"],
+    });
+    expect(report.outcomes[0].status).toBe("failed");
+    expect(report.outcomes[0].counterexample?.metrics.rejected).toBe(10);
+    const sourced = runStressSuite(priced([{ id: SWITCHING_COST_GATE, state: "pass" }]), {
+      patchIds: ["incumbent_response"],
+    });
+    expect(sourced.outcomes[0].status).toBe("passed");
+  });
+
+  it("gives the same failed case and the same explanation on every run", () => {
+    const route = priced([{ id: BUYER_FEE_GATE, state: "fail" }]);
+    const first = runStressSuite(route);
+    const second = runStressSuite(priced([{ id: BUYER_FEE_GATE, state: "fail" }]));
+    expect(JSON.stringify(second)).toBe(JSON.stringify(first));
+    const failed = first.outcomes.filter((entry) => entry.status === "failed");
+    expect(failed.map((entry) => entry.patchId)).toEqual(["budget_refusal"]);
+    expect(first.counts.passed).toBeGreaterThan(0);
+  });
+
+  it("reproduces a counterexample: re-running its inputs through the solver gives its metrics", () => {
+    const route = priced([{ id: BUYER_FEE_GATE, state: "pass" }]);
+    // Hypothetical refusal on a sourced pass: inputs flip the gate and require it.
+    const outcome = runStressSuite(
+      { ...route, spec: { ...route.spec, gates: route.spec.gates!.filter((gate) => gate.id !== BUYER_FEE_GATE) } },
+      { patchIds: ["budget_refusal"] },
+    ).outcomes[0];
+    const counterexample = outcome.counterexample!;
+    expect(counterexample.inputs).toEqual([
+      { path: "gates[1]", before: null, after: { id: BUYER_FEE_GATE, state: "fail" } },
+      { path: "requiredGates", before: null, after: [BUYER_FEE_GATE] },
+    ]);
+    const unpatched = simulateRouted(route.spec);
+    expect(unpatched.ledger.completed).toBe(10);
+    const replayed = replayStressInputs(
+      { ...route.spec, gates: route.spec.gates!.filter((gate) => gate.id !== BUYER_FEE_GATE) },
+      counterexample,
+    );
+    expect(replayed).toEqual(counterexample.metrics);
+    expect(replayed).toEqual({ completed: 0, held: 0, rejected: 10, deferred: 0, capacityUnknown: 0, minutes: 30 });
+  });
+
+  it("stores a counterexample as one short, round-trippable line", () => {
+    const outcome = runStressSuite(priced(), { patchIds: ["incumbent_response"] }).outcomes[0];
+    const line = encodeCounterexample(outcome.counterexample!);
+    expect(line.length).toBeLessThanOrEqual(500);
+    expect(decodeCounterexample(line)).toEqual(outcome.counterexample);
+    expect(decodeCounterexample("a prose counterexample")).toBeNull();
+    expect(decodeCounterexample("counterexample/1 {not json")).toBeNull();
+  });
+
+  it("keeps a line within the notebook limit however many inputs there are", () => {
+    const outcome = runStressSuite(priced(), { patchIds: ["incumbent_response"] }).outcomes[0];
+    const crowded = {
+      ...outcome.counterexample!,
+      inputs: Array.from({ length: 30 }, (_, index) => ({
+        path: "gates[" + index + "].state",
+        before: "unknown",
+        after: "fail",
+      })),
+    };
+    const line = encodeCounterexample(crowded);
+    expect(line.length).toBeLessThanOrEqual(500);
+    const decoded = decodeCounterexample(line)!;
+    // What is dropped is said so, and the scenario and its metric values survive.
+    expect(decoded.inputsOmitted).toBe(true);
+    expect(decoded.scenario).toBe("incumbent_response");
+    expect(decoded.metrics).toEqual(outcome.counterexample!.metrics);
   });
 });

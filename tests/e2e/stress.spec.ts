@@ -26,6 +26,11 @@ test("the stress suite runs against the frozen routed baseline and is repeatable
   await expect(page.locator("#stress-control_normal")).toContainText("reproduces");
   await expect(page.locator("#stress-control_success")).toContainText("served");
   await expect(page.locator("#stress-missing_capacity")).toContainText("stopped safely");
+  // The routed week carries no fee, so a buyer scenario has nothing to refuse: it
+  // is counted as inapplicable with its reason, never reported as a pass.
+  await expect(page.locator("#stress-budget_refusal")).toHaveAttribute("data-status", "inapplicable");
+  await expect(page.locator("#stress-budget_refusal")).toContainText("no unit price");
+  await expect(page.locator("#stress-incumbent_response")).toHaveAttribute("data-status", "inapplicable");
   const first = await statement.textContent();
 
   await page.locator("#run-stress").click();

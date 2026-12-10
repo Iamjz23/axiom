@@ -1,6 +1,10 @@
 import { useEffect, useState } from "react";
 import {
   advanceLoop,
+  candidateFingerprint,
+  counterexampleLines,
+  declaredDecisiveEvidence,
+  declaredHardScenarios,
   loopStatement,
   resumeLoop,
   restoreLoopRun,
@@ -12,6 +16,7 @@ import {
   type LoopRunRecord,
   type LoopState,
 } from "../domain/loop";
+import { previewMechanism } from "../domain/mechanisms";
 import { routedCaseCounts } from "../domain/routedProjection";
 import type { BoardEdge, BoardNode } from "../domain/types";
 
@@ -31,16 +36,17 @@ const RUN_BUDGET = { maxReplays: 3, maxMinutes: 20 };
 type ApiProposal = {
   proposal_id: string;
   title: string;
-  source: "preset" | "preview";
+  /** The notebook does not store these three; a read-back rebuilds them from the baseline. */
+  source?: "preset" | "preview";
   status: LoopProposal["status"];
   reason: string;
-  preview_id: string | null;
+  preview_id?: string | null;
   hard_failure: string | null;
   blocked_on: string[];
   counterexamples: string[];
   new_costs: string[];
   metrics: { units: number | null; minutes: number | null } | null;
-  assumptions: string[];
+  assumptions?: string[];
   parent_proposal_id: string | null;
   addresses: string | null;
   semantic_fingerprint: string;
@@ -160,20 +166,26 @@ function baselineFor(
 }
 
 /**
- * Gate state is evidence about the week, not a design edit: the loop's own
- * candidate identity deliberately ignores it. A run paused on unknown evidence
- * may therefore re-check against the branch's current gate state while every
- * card, wire and number still comes from the stored baseline. Any other edit to
- * the live branch cannot enter the replay.
+ * Gate state and a reviewer's decision on a claim are evidence about the week,
+ * not a design edit: the loop's own candidate identity deliberately ignores them.
+ * A run paused on unknown evidence may therefore re-check against the branch's
+ * current gate state and claim reviews while every card, wire and number still
+ * comes from the stored baseline. Any other edit to the live branch cannot enter
+ * the replay.
  */
 function overlayGateEvidence(frozen: BoardNode[], live: BoardNode[]): BoardNode[] {
   const liveById = new Map(live.map((node) => [node.id, node]));
   return frozen.map((node) => {
-    const liveGates = liveById.get(node.id)?.data.gates;
-    if (!liveGates || !node.data.gates) return node;
+    const liveNode = liveById.get(node.id);
+    let next = node;
+    if (node.data.family === "evidence" && liveNode && liveNode.data.review !== node.data.review) {
+      next = { ...next, data: { ...next.data, review: liveNode.data.review } };
+    }
+    const liveGates = liveNode?.data.gates;
+    if (!liveGates || !next.data.gates) return next;
     const byId = new Map(liveGates.map((gate) => [gate.id, gate]));
-    const gates = node.data.gates.map((gate) => byId.get(gate.id) ?? gate);
-    return { ...node, data: { ...node.data, gates } };
+    const gates = next.data.gates.map((gate) => byId.get(gate.id) ?? gate);
+    return { ...next, data: { ...next.data, gates } };
   });
 }
 
@@ -211,6 +223,10 @@ function requestFor(
     requestedUnits: baseline.requestedUnits,
     candidates: CANDIDATES,
     hardGates: unknownGates(nodes),
+    // The same predeclared hard scenarios and decisive claims a first run used,
+    // read from the stored baseline, so a resume judges what the run was started on.
+    hardScenarios: declaredHardScenarios(nodes),
+    decisiveEvidence: declaredDecisiveEvidence(nodes),
     honorProtectedGates: true,
     budget: state.budget,
     maxProposals: state.maxProposals,
@@ -267,22 +283,58 @@ function recordFromApi(run: ApiRun): LoopRunRecord {
     proposals: run.proposals.map((proposal) => ({
       proposal_id: proposal.proposal_id,
       title: proposal.title,
-      source: proposal.source,
+      source: proposal.source ?? "preview",
       status: proposal.status,
       reason: proposal.reason,
-      preview_id: proposal.preview_id,
+      preview_id: proposal.preview_id ?? null,
       hard_failure: proposal.hard_failure,
       blocked_on: proposal.blocked_on,
       counterexamples: proposal.counterexamples,
       new_costs: proposal.new_costs,
       metrics: proposal.metrics,
-      assumptions: proposal.assumptions,
+      assumptions: proposal.assumptions ?? [],
       parent_proposal_id: proposal.parent_proposal_id,
       addresses: proposal.addresses,
       semantic_fingerprint: proposal.semantic_fingerprint,
       round: proposal.round,
       charged: proposal.charged,
     })),
+  };
+}
+
+/**
+ * The notebook stores a proposal's verdict, not the applicability it was judged
+ * under, so a read-back rebuilds each preset candidate's source and assumptions
+ * from the run's own stored baseline (by content identity). Without them a restored
+ * design would carry no assumptions and could dominate one that does.
+ */
+function restoreRun(run: ApiRun): LoopState {
+  const restored = restoreLoopRun(recordFromApi(run));
+  const baseline = baselineFromApi(run);
+  if (!baseline) return restored;
+  const byFingerprint = new Map<string, { id: string; assumptions: string[] }>();
+  for (const candidate of CANDIDATES) {
+    if (candidate.kind !== "preset") continue;
+    const preview = previewMechanism(baseline.nodes, baseline.edges, candidate.presetId);
+    if (preview) {
+      byFingerprint.set(candidateFingerprint(preview), {
+        id: preview.previewId,
+        assumptions: [...preview.assumptions].sort(),
+      });
+    }
+  }
+  return {
+    ...restored,
+    proposals: restored.proposals.map((proposal) => {
+      const known = byFingerprint.get(proposal.semanticFingerprint);
+      if (!known) return proposal;
+      return {
+        ...proposal,
+        source: "preset",
+        previewId: proposal.previewId ?? known.id,
+        assumptions: proposal.assumptions.length > 0 ? proposal.assumptions : known.assumptions,
+      };
+    }),
   };
 }
 
@@ -306,7 +358,8 @@ function proposalPayload(proposal: LoopProposal, nextRound: number, cost: number
     reason: proposal.reason,
     hard_failure: proposal.hardFailure,
     blocked_on: proposal.blockedOn,
-    counterexamples: proposal.counterexamples,
+    // The words, then each exact counterexample as one tagged line.
+    counterexamples: counterexampleLines(proposal),
     new_costs: proposal.newCosts,
     metrics: proposal.metrics,
     cost_minutes: proposal.charged ? cost : 0,
@@ -349,6 +402,11 @@ export function LoopPanel({
     // D-41: an undecided gate on the board is a hard condition with no value, so
     // the loop must report blocked pending evidence rather than guess.
     hardGates: unknownGates(nodes),
+    // M5.2: a hard stress scenario that fails retires a candidate with its exact
+    // counterexample; a scenario with no recorded buyer condition blocks it. A
+    // claim a candidate card lists as required keeps the run paused until reviewed.
+    hardScenarios: declaredHardScenarios(nodes),
+    decisiveEvidence: declaredDecisiveEvidence(nodes),
     honorProtectedGates: true,
     budget: RUN_BUDGET,
     maxProposals: 6,
@@ -370,7 +428,7 @@ export function LoopPanel({
         if (!cancelled) {
           if (latest) {
             setRunId(latest.id);
-            setState(restoreLoopRun(recordFromApi(latest)));
+            setState(restoreRun(latest));
             setBaseline(baselineFromApi(latest));
             setSource("persisted");
           }
@@ -525,7 +583,7 @@ export function LoopPanel({
       // The screen is the server's ledger, not the local preview: a refused
       // advance above left the old state untouched instead of showing a replay
       // the notebook does not have.
-      setState(restoreLoopRun(recordFromApi(updated)));
+      setState(restoreRun(updated));
       setNotice(
         "Resumed run " +
           updated.id +
@@ -647,6 +705,26 @@ export function LoopPanel({
                 {proposal.counterexamples.length > 0 ? (
                   <div className="small muted">Counterexample: {proposal.counterexamples.join("; ")}</div>
                 ) : null}
+                {proposal.counterexampleInputs.map((entry) => (
+                  <div
+                    key={entry.scenario}
+                    className="small muted"
+                    data-counterexample={entry.scenario}
+                  >
+                    Exact input — scenario {entry.scenario} (v{entry.patch}):{" "}
+                    {entry.gate
+                      ? "gate " + entry.gate.id + " recorded " + (entry.gate.recorded ?? "absent") + "; "
+                      : ""}
+                    {entry.inputsOmitted ? "inputs too long to store; " : ""}
+                    {entry.inputs.map((input) => input.path + " " + JSON.stringify(input.before) + " → " + JSON.stringify(input.after)).join("; ")}
+                    {Object.keys(entry.parameters).length > 0
+                      ? " · " + Object.entries(entry.parameters).map(([name, value]) => name + " " + value).join(", ")
+                      : ""}
+                    {" "}→ {entry.metrics.completed} released, {entry.metrics.held} held,{" "}
+                    {entry.metrics.rejected} rejected, {entry.metrics.deferred} deferred in{" "}
+                    {entry.metrics.minutes} min
+                  </div>
+                ))}
                 {proposal.blockedOn.length > 0 ? (
                   <div className="small muted">Blocked pending evidence: {proposal.blockedOn.join(", ")}</div>
                 ) : null}

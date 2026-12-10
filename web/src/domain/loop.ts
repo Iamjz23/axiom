@@ -1,7 +1,14 @@
 import { projectGraph } from "./project";
 import { previewMechanism, type MechanismPreview } from "./mechanisms";
-import { contentHash, runStressSuite } from "./stress";
-import { projectRouted } from "./routedProjection";
+import {
+  decodeCounterexample,
+  encodeCounterexample,
+  contentHash,
+  runStressSuite,
+  stressPatchById,
+  type StressCounterexample,
+} from "./stress";
+import { hasDecisionCard, projectRouted } from "./routedProjection";
 import type { BoardEdge, BoardNode } from "./types";
 
 /**
@@ -69,6 +76,46 @@ export type LoopRequest = {
 
 export type LoopMetrics = { units: number | null; minutes: number | null };
 
+/**
+ * The stress scenarios whose failure retires a candidate (handbook AI-2: a hard
+ * safety, capacity, ownership or non-negotiable buyer condition). They are
+ * declared here, once, so the screen and the tests read one policy: a missing
+ * capacity figure, an absent reviewer, a heavier coupled week, a delayed
+ * approval and a refused fee. A scenario that opens a question (a buyer with no
+ * sourced willingness to pay) blocks the candidate instead of retiring it.
+ */
+export const HARD_STRESS_SCENARIOS: readonly string[] = [
+  "budget_refusal",
+  "coupled_mix",
+  "delayed_approval",
+  "missing_capacity",
+  "reviewer_absent",
+];
+
+/**
+ * The hard scenarios a board can be judged on: the library runs on a routed week
+ * only, so a board without a split declares none (a serial board is never
+ * "unresolved" on a scenario it cannot take).
+ */
+export function declaredHardScenarios(nodes: ReadonlyArray<BoardNode>): string[] {
+  return hasDecisionCard(nodes as BoardNode[]) ? [...HARD_STRESS_SCENARIOS] : [];
+}
+
+/**
+ * The evidence ids the board itself marks decisive: the claims a candidate card
+ * lists as required for a Ready verdict. Only evidence cards on the board count.
+ */
+export function declaredDecisiveEvidence(nodes: ReadonlyArray<BoardNode>): string[] {
+  const present = new Set(nodes.filter((node) => node.data.family === "evidence").map((node) => node.id));
+  const ids = new Set<string>();
+  for (const node of nodes) {
+    for (const candidate of node.data.candidates ?? []) {
+      for (const id of candidate.requiredClaimIds ?? []) if (present.has(id)) ids.add(id);
+    }
+  }
+  return [...ids].sort();
+}
+
 export type LoopProposalStatus =
   | "pending"
   | "accepted"
@@ -92,7 +139,14 @@ export type LoopProposal = {
   hardFailure: string | null;
   /** The hard conditions whose value is missing; empty unless blocked. */
   blockedOn: string[];
+  /** The failure in words. */
   counterexamples: string[];
+  /**
+   * The same failure as exact inputs: the scenario id, the patched input values
+   * and the metrics they produced. Re-running these through the solver on the
+   * candidate's route reproduces the failure (`replayStressInputs`).
+   */
+  counterexampleInputs: StressCounterexample[];
   newCosts: string[];
   metrics: LoopMetrics | null;
   /** The assumptions this candidate survives under (its applicability). */
@@ -264,6 +318,7 @@ function makeProposal(
     hardFailure: null,
     blockedOn: [],
     counterexamples: [],
+    counterexampleInputs: [],
     newCosts: [preview.addedBurden],
     metrics: null,
     assumptions: [...preview.assumptions].sort(),
@@ -412,6 +467,7 @@ function unresolvedEvidence(request: LoopRequest): string[] {
 type HardOutcome = {
   reason: string;
   counterexamples: string[];
+  counterexampleInputs?: StressCounterexample[];
   unresolved?: boolean;
   /** Hard gates with no decided value: blocked, not failed. */
   blockedOn?: string[];
@@ -426,6 +482,8 @@ type HardOutcome = {
 function hardFailure(preview: MechanismPreview, request: LoopRequest): HardOutcome | null {
   const applied = applyPreviewTo(request.nodes, request.edges, preview);
   const blockedOn: string[] = [];
+  const scenarioQuestions: string[] = [];
+  const scenarioGates = new Set<string>();
   // The preset's own protected gate is a hard condition too: a preview that
   // introduces it undecided is blocked pending evidence, not a failure. The
   // caller opts in, so a bookkeeping test can still measure a budget stop.
@@ -470,12 +528,29 @@ function hardFailure(preview: MechanismPreview, request: LoopRequest): HardOutco
       return {
         reason: "hard failure: " + failed.title + " - " + failed.reason,
         counterexamples: [failed.reason],
+        counterexampleInputs: failed.counterexample ? [failed.counterexample] : [],
       };
+    }
+    // A scenario with no recorded value for its condition is a question, not a
+    // pass: the candidate is blocked on the gate that would answer it.
+    for (const outcome of report.outcomes) {
+      if (outcome.status !== "blocked_pending_evidence") continue;
+      const gateId = stressPatchById(outcome.patchId)?.gateId ?? outcome.patchId;
+      if (!blockedOn.includes(gateId)) blockedOn.push(gateId);
+      scenarioGates.add(gateId);
+      scenarioQuestions.push(outcome.reason);
     }
   }
   if (blockedOn.length > 0) {
+    const gateOnly = blockedOn.filter((gateId) => !scenarioGates.has(gateId));
+    const parts = [
+      ...(gateOnly.length > 0
+        ? ["blocked pending evidence: " + gateOnly.join(", ") + " has no decided value"]
+        : []),
+      ...scenarioQuestions,
+    ];
     return {
-      reason: "blocked pending evidence: " + blockedOn.join(", ") + " has no decided value",
+      reason: parts.join(" "),
       counterexamples: [],
       blockedOn,
     };
@@ -707,6 +782,7 @@ export function advanceLoop(state: LoopState, request: LoopRequest): LoopState {
         hardFailure: null,
         blockedOn: failure.blockedOn ?? [],
         counterexamples: [],
+        counterexampleInputs: [],
       },
       { charge: false, cost: 0 },
     );
@@ -721,6 +797,7 @@ export function advanceLoop(state: LoopState, request: LoopRequest): LoopState {
         hardFailure: failure.unresolved ? null : failure.reason,
         blockedOn: [],
         counterexamples: failure.counterexamples,
+        counterexampleInputs: failure.counterexampleInputs ?? [],
       },
       { charge: true, cost },
     );
@@ -839,6 +916,36 @@ export function addCandidate(
   };
 }
 
+/**
+ * What a proposal stores as its counterexamples: the words, then each exact
+ * counterexample as one tagged line. The stored field stays a list of short
+ * strings, so a notebook that predates structured counterexamples reads the same
+ * column and a reader that does not know the tag simply sees one more line.
+ */
+export function counterexampleLines(
+  proposal: Pick<LoopProposal, "counterexamples" | "counterexampleInputs">,
+): string[] {
+  return [
+    ...proposal.counterexamples,
+    ...proposal.counterexampleInputs.map((entry) => encodeCounterexample(entry)),
+  ];
+}
+
+/** Split stored lines back into the prose and the exact counterexamples. */
+export function splitCounterexampleLines(lines: ReadonlyArray<string>): {
+  counterexamples: string[];
+  counterexampleInputs: StressCounterexample[];
+} {
+  const counterexamples: string[] = [];
+  const counterexampleInputs: StressCounterexample[] = [];
+  for (const line of lines) {
+    const decoded = decodeCounterexample(line);
+    if (decoded) counterexampleInputs.push(decoded);
+    else counterexamples.push(line);
+  }
+  return { counterexamples, counterexampleInputs };
+}
+
 /** The persisted shape: everything a reload needs, and nothing it must invent. */
 export type LoopRunRecord = {
   run_id?: string | null;
@@ -923,7 +1030,7 @@ export function serializeLoopRun(state: LoopState, runId: string | null = null):
       preview_id: proposal.previewId,
       hard_failure: proposal.hardFailure,
       blocked_on: [...proposal.blockedOn],
-      counterexamples: [...proposal.counterexamples],
+      counterexamples: counterexampleLines(proposal),
       new_costs: [...proposal.newCosts],
       metrics: proposal.metrics ? { ...proposal.metrics } : null,
       assumptions: [...proposal.assumptions],
@@ -946,7 +1053,7 @@ export function restoreLoopRun(record: LoopRunRecord): LoopState {
     previewId: proposal.preview_id,
     hardFailure: proposal.hard_failure,
     blockedOn: [...proposal.blocked_on],
-    counterexamples: [...proposal.counterexamples],
+    ...splitCounterexampleLines(proposal.counterexamples),
     newCosts: [...proposal.new_costs],
     metrics: proposal.metrics ? { ...proposal.metrics } : null,
     assumptions: [...proposal.assumptions],

@@ -360,4 +360,69 @@ describe("LoopPanel resume against the stored baseline (F-03/F-04)", () => {
     expect(proposal?.getAttribute("data-status")).toBe("pending");
     expect(proposal?.getAttribute("data-charged")).toBe("false");
   });
+
+  it("retires a candidate on a hard stress scenario and shows and stores its exact counterexample", async () => {
+    // The routed AP week with every gate decided, a fee on the demand card and the
+    // buyer's refusal of that fee on record: the ordinary panel must retire the
+    // redesign, not only the domain function with test-supplied scenarios.
+    const routed = instantiatePack(packById("ap-routed")!);
+    const nodes: BoardNode[] = routed.nodes.map((node) => {
+      const decided = (node.data.gates ?? []).map((gate) => ({ ...gate, state: "pass" as const }));
+      if (node.data.family === "demand") {
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            unitPriceCents: 5000,
+            gates: [{ id: "buyer_accepts_fee", state: "fail" as const }],
+          },
+        };
+      }
+      return node.data.gates ? { ...node, data: { ...node.data, gates: decided } } : node;
+    });
+    renderPanel(nodes, routed.edges, 10);
+    await userEvent.click(screen.getByRole("button", { name: "Run the loop" }));
+
+    await waitFor(() => {
+      expect(document.querySelector('#loop-report li[data-status="rejected"]')).not.toBeNull();
+    });
+    const retired = document.querySelector('#loop-report li[data-status="rejected"]')!;
+    expect(retired.textContent).toContain("Budget refusal");
+    const exact = retired.querySelector('[data-counterexample="budget_refusal"]');
+    expect(exact).not.toBeNull();
+    expect(exact?.textContent).toContain("0 released");
+    expect(exact?.textContent).toContain("rejected");
+
+    await waitFor(() => {
+      expect(calls.some((call) => call.url.endsWith("/loop-runs") && call.method === "POST")).toBe(true);
+    });
+    const created = calls.find((call) => call.url.endsWith("/loop-runs") && call.method === "POST")!;
+    const sent = (created.body?.proposals as Array<{ status: string; counterexamples: string[] }>).find(
+      (proposal) => proposal.status === "rejected",
+    )!;
+    // The words, then the exact counterexample as one short tagged line.
+    expect(sent.counterexamples.some((line) => line.startsWith("counterexample/1 "))).toBe(true);
+    for (const line of sent.counterexamples) expect(line.length).toBeLessThanOrEqual(500);
+  });
+
+  it("reads back a run as the notebook stores it, without the fields it does not keep", async () => {
+    // The API keeps no `source`, `preview_id` or `assumptions` for a proposal. A
+    // reload used to throw on the missing list and silently show no run at all.
+    const frozen = frozenRequest(baseNodes);
+    const settled = advanceLoop(startLoop(frozen), frozen);
+    const record = serializeLoopRun(settled, "loop-1");
+    const stored = record.proposals.map((proposal) => {
+      const { source: _s, preview_id: _p, assumptions: _a, ...kept } = proposal as Record<string, unknown>;
+      return kept;
+    });
+    getRun = apiRun(record, { proposals: stored });
+
+    renderPanel(baseNodes, baseEdges);
+    await waitFor(() => {
+      expect(document.getElementById("loop-report")?.getAttribute("data-source")).toBe("persisted");
+    });
+    expect(document.querySelectorAll("#loop-report li").length).toBe(record.proposals.length);
+    // A preset candidate's assumptions are rebuilt from the stored baseline.
+    expect(document.querySelector("#loop-report li")?.textContent).toContain("Assumptions:");
+  });
 });

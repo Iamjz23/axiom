@@ -20,8 +20,15 @@ import type { RoutedResult, RoutedSpec } from "../engine/routed.mjs";
  * it should feel is reported as **failed** ("the design did not notice"), never as
  * a pass. A malformed input the engine correctly refuses is **refused** — the
  * engine behaved, the candidate did not fail.
+ *
+ * A buyer scenario (a refused fee, an incumbent's rival offer) drives a typed
+ * acceptance gate. A recorded refusal fails the design, a sourced acceptance
+ * passes it, and no recorded value at all is **blocked pending evidence**: the
+ * suite opens the demand question instead of calling an unknown a pass (handbook
+ * AI-1/AI-2). Every failed or blocked scenario keeps its exact patched inputs and
+ * the resulting metrics as a structured counterexample that the solver reproduces.
  */
-export const STRESS_LIBRARY_VERSION = "stress-library/2";
+export const STRESS_LIBRARY_VERSION = "stress-library/3";
 
 export type StressKind = "failure" | "control";
 
@@ -50,7 +57,8 @@ export type StressExpectation =
   | "observes"
   | "unchanged"
   | "serves_at_least"
-  | "refuses";
+  | "refuses"
+  | "buyer_gate";
 
 /** Where the patch acts, so its affected card ids are resolvable. */
 export type StressTarget =
@@ -58,7 +66,7 @@ export type StressTarget =
   | { kind: "arm"; arm: "standard" | "exception" }
   | { kind: "gate"; gateId: string }
   | { kind: "cases" }
-  | { kind: "money" }
+  | { kind: "money"; gateId?: string }
   | { kind: "none" };
 
 /** A typed refusal to apply a patch, so "why not" is machine-readable. */
@@ -71,6 +79,8 @@ export type StressApplicability =
         | "no_exception_mix"
         | "no_hold_gate"
         | "no_standard_arm"
+        | "no_fee"
+        | "no_price"
         | "no_affected_card";
       reason: string;
     };
@@ -95,6 +105,9 @@ export type FrozenRoutedCase = {
   cards?: StressCards;
 };
 
+/** A declared scenario value that is not a field of the route (a rival's price). */
+export type StressParameters = Record<string, number>;
+
 export type StressPatch = {
   id: string;
   version: number;
@@ -109,9 +122,55 @@ export type StressPatch = {
   change: string;
   /** The observation that would show this stimulus is not the week's condition. */
   reversal: string;
+  /** The acceptance gate a buyer scenario drives (expectation "buyer_gate"). */
+  gateId?: string;
+  /** The demand question a buyer scenario opens when its gate has no recorded value. */
+  question?: (spec: RoutedSpec) => string;
+  /** Declared scenario values the patch supplies besides the spec fields it edits. */
+  parameters?: (spec: RoutedSpec) => StressParameters;
   target: (frozen: FrozenRoutedCase) => StressTarget;
   applies: (frozen: FrozenRoutedCase) => StressApplicability;
   apply: (spec: RoutedSpec) => RoutedSpec;
+};
+
+/**
+ * One exact input change a scenario made: the path into the frozen route spec,
+ * the recorded value and the patched value. Replaying these on the same
+ * route reproduces the scenario's result (`replayStressInputs`).
+ */
+export type StressInput = { path: string; before: unknown; after: unknown };
+
+export const COUNTEREXAMPLE_VERSION = "counterexample/1";
+
+/**
+ * The exact counterexample of a failed (or blocked) scenario: the scenario id,
+ * the patched input values and the metric values they produced. It is data, not
+ * prose, so a reader can re-run it; it is kept compact because a notebook stores
+ * it as one short line.
+ */
+export type StressCounterexample = {
+  v: typeof COUNTEREXAMPLE_VERSION;
+  scenario: string;
+  /** The version of the scenario's patch; the library and engine versions live on the run. */
+  patch: number;
+  inputs: StressInput[];
+  parameters: StressParameters;
+  /**
+   * For a buyer scenario: the acceptance gate it drives and the value the route
+   * records for it (null when the route carries no such gate). A recorded refusal
+   * is a fact, not a patch, so it appears here and not among the inputs.
+   */
+  gate?: { id: string; recorded: "pass" | "fail" | "unknown" | null };
+  /** True when a stored line was too long to keep the inputs; they are then not replayable. */
+  inputsOmitted?: true;
+  metrics: {
+    completed: number;
+    held: number;
+    rejected: number;
+    deferred: number;
+    capacityUnknown: number;
+    minutes: number;
+  };
 };
 
 export type StressOutcome = {
@@ -127,8 +186,10 @@ export type StressOutcome = {
   reversal: string;
   breadth: number;
   affectedCardIds: string[];
-  status: "passed" | "failed" | "refused" | "skipped" | "inapplicable";
+  status: "passed" | "failed" | "refused" | "skipped" | "inapplicable" | "blocked_pending_evidence";
   reason: string;
+  /** The exact inputs and resulting metrics of a failed or blocked scenario. */
+  counterexample?: StressCounterexample | null;
   caseIds: string[];
   detail: {
     completed: number | null;
@@ -155,6 +216,7 @@ export type StressReport = {
     refused: number;
     skipped: number;
     inapplicable: number;
+    blocked: number;
     total: number;
   };
   statement: string;
@@ -256,6 +318,188 @@ function gateTarget(frozen: FrozenRoutedCase): StressTarget {
 
 function noPool(): StressApplicability {
   return { ok: false, code: "no_reviewing_pool", reason: "the route has no reviewing pool" };
+}
+
+/** The acceptance gate a refused fee drives: the buyer's willingness to pay. */
+export const BUYER_FEE_GATE = "buyer_accepts_fee";
+/** The acceptance gate a rival offer drives: evidence the buyer stays at this price. */
+export const SWITCHING_COST_GATE = "switching_cost_evidenced";
+/** The rival's price in the declared incumbent scenario: one fifth below the candidate's. */
+const RIVAL_PRICE_PERCENT = 80;
+
+function feeCents(spec: RoutedSpec): number {
+  return typeof spec.unitPriceCents === "number" && spec.unitPriceCents > 0 ? spec.unitPriceCents : 0;
+}
+
+function rivalPriceCents(spec: RoutedSpec): number {
+  return Math.floor((feeCents(spec) * RIVAL_PRICE_PERCENT) / 100);
+}
+
+/** Set a gate to a state and make it a condition of release, on a copy. */
+function withRequiredGate(spec: RoutedSpec, gateId: string, state: "pass" | "fail" | "unknown"): RoutedSpec {
+  const next = clone(spec);
+  const gates = next.gates ?? [];
+  const gate = gates.find((entry) => entry.id === gateId);
+  if (gate) gate.state = state;
+  else gates.push({ id: gateId, state });
+  next.gates = gates;
+  const required = next.requiredGates ?? [];
+  if (!required.includes(gateId)) required.push(gateId);
+  next.requiredGates = required;
+  return next;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function diffInto(path: string, before: unknown, after: unknown, out: StressInput[]) {
+  if (stableStringify(before) === stableStringify(after)) return;
+  if (Array.isArray(before) && Array.isArray(after)) {
+    const length = Math.max(before.length, after.length);
+    for (let index = 0; index < length; index += 1) {
+      diffInto(path + "[" + index + "]", before[index], after[index], out);
+    }
+    return;
+  }
+  if (isRecord(before) && isRecord(after)) {
+    for (const key of [...new Set([...Object.keys(before), ...Object.keys(after)])].sort()) {
+      diffInto(path ? path + "." + key : key, before[key], after[key], out);
+    }
+    return;
+  }
+  out.push({ path, before: before ?? null, after: after ?? null });
+}
+
+/**
+ * The exact input changes between a frozen route and its patched copy, as paths
+ * in a fixed (sorted-key, indexed-array) order. This is what makes a failed
+ * scenario reproducible: the inputs are values, not a description of them.
+ */
+export function stressInputs(before: RoutedSpec, after: RoutedSpec): StressInput[] {
+  const out: StressInput[] = [];
+  diffInto("", JSON.parse(JSON.stringify(before)), JSON.parse(JSON.stringify(after)), out);
+  return out;
+}
+
+function setAtPath(root: Record<string, unknown>, path: string, value: unknown) {
+  const tokens = [...path.matchAll(/([^.[\]]+)|\[(\d+)\]/g)].map((match) =>
+    match[2] !== undefined ? Number(match[2]) : match[1],
+  );
+  let cursor: unknown = root;
+  tokens.forEach((token, index) => {
+    const last = index === tokens.length - 1;
+    const container = cursor as Record<string | number, unknown>;
+    if (last) {
+      container[token] = value;
+      return;
+    }
+    if (container[token] === undefined || container[token] === null) {
+      container[token] = typeof tokens[index + 1] === "number" ? [] : {};
+    }
+    cursor = container[token];
+  });
+}
+
+/** Apply recorded counterexample inputs to a route: the inverse of `stressInputs`. */
+export function applyStressInputs(spec: RoutedSpec, inputs: ReadonlyArray<StressInput>): RoutedSpec {
+  const next = clone(spec) as unknown as Record<string, unknown>;
+  for (const input of inputs) setAtPath(next, input.path, input.after === null ? undefined : input.after);
+  return JSON.parse(JSON.stringify(next)) as RoutedSpec;
+}
+
+/**
+ * Re-run a recorded counterexample's inputs through the solver on the route it
+ * came from and return the metric values it produces. A counterexample whose
+ * replay does not equal its stored metrics is not reproducible.
+ */
+export function replayStressInputs(
+  spec: RoutedSpec,
+  counterexample: Pick<StressCounterexample, "inputs">,
+): StressCounterexample["metrics"] {
+  const result = simulateRouted(applyStressInputs(spec, counterexample.inputs));
+  return metricsOf(result);
+}
+
+function metricsOf(result: RoutedResult): StressCounterexample["metrics"] {
+  return {
+    completed: result.ledger.completed,
+    held: result.ledger.held,
+    rejected: result.ledger.rejected,
+    deferred: result.ledger.deferred,
+    capacityUnknown: result.ledger.capacityUnknown,
+    minutes: minutes(result),
+  };
+}
+
+/** The longest line a notebook accepts for one counterexample. */
+export const COUNTEREXAMPLE_LINE_LIMIT = 500;
+
+type EncodedCounterexample = {
+  scenario: string;
+  patch: number;
+  inputs?: Array<[string, unknown, unknown]>;
+  parameters?: StressParameters;
+  gate?: StressCounterexample["gate"];
+  metrics: StressCounterexample["metrics"];
+  /** Set when the inputs did not fit one line and were left out of it. */
+  omitted?: true;
+};
+
+/**
+ * The one-line form a notebook stores: a version tag, then compact JSON (inputs as
+ * [path, before, after] triples). A line is at most 500 characters. A counterexample
+ * that does not fit drops its optional parts in a fixed order - the scenario's
+ * parameters, then the gate, then the inputs (marked `omitted`) - and always keeps
+ * the scenario id, the patch version and the metric values.
+ */
+export function encodeCounterexample(counterexample: StressCounterexample): string {
+  const build = (parts: { parameters: boolean; gate: boolean; inputs: boolean }): string => {
+    const body: EncodedCounterexample = {
+      scenario: counterexample.scenario,
+      patch: counterexample.patch,
+      ...(parts.inputs
+        ? { inputs: counterexample.inputs.map((input) => [input.path, input.before, input.after] as [string, unknown, unknown]) }
+        : { omitted: true as const }),
+      ...(parts.parameters && Object.keys(counterexample.parameters).length > 0
+        ? { parameters: counterexample.parameters }
+        : {}),
+      ...(parts.gate && counterexample.gate ? { gate: counterexample.gate } : {}),
+      metrics: counterexample.metrics,
+    };
+    return COUNTEREXAMPLE_VERSION + " " + JSON.stringify(body);
+  };
+  for (const parts of [
+    { parameters: true, gate: true, inputs: true },
+    { parameters: false, gate: true, inputs: true },
+    { parameters: false, gate: false, inputs: true },
+    { parameters: false, gate: false, inputs: false },
+  ]) {
+    const line = build(parts);
+    if (line.length <= COUNTEREXAMPLE_LINE_LIMIT) return line;
+  }
+  return build({ parameters: false, gate: false, inputs: false });
+}
+
+/** Read a stored line back; anything that is not a counterexample is prose. */
+export function decodeCounterexample(line: string): StressCounterexample | null {
+  if (!line.startsWith(COUNTEREXAMPLE_VERSION + " ")) return null;
+  try {
+    const parsed = JSON.parse(line.slice(COUNTEREXAMPLE_VERSION.length + 1)) as EncodedCounterexample;
+    if (!parsed || typeof parsed.scenario !== "string" || !parsed.metrics) return null;
+    return {
+      v: COUNTEREXAMPLE_VERSION,
+      scenario: parsed.scenario,
+      patch: parsed.patch,
+      inputs: (parsed.inputs ?? []).map(([path, before, after]) => ({ path, before, after })),
+      parameters: parsed.parameters ?? {},
+      ...(parsed.gate ? { gate: parsed.gate } : {}),
+      ...(parsed.omitted ? { inputsOmitted: true as const } : {}),
+      metrics: parsed.metrics,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export const STRESS_PATCHES: StressPatch[] = [
@@ -369,55 +613,82 @@ export const STRESS_PATCHES: StressPatch[] = [
   },
   {
     id: "budget_refusal",
-    version: 2,
+    version: 3,
     title: "Budget refusal",
     origin: {
       kind: "design_assumption",
-      detail: "the buyer refuses to fund the work this week, so no unit carries a price",
+      detail:
+        "the buyer refuses the stated fee this week, so the acceptance gate for the fee fails and no priced unit is accepted",
     },
     kind: "failure",
-    expectation: "observes",
+    expectation: "buyer_gate",
     breadth: 10,
-    unit: "cents",
-    change: "the unit price → 0 cents",
+    unit: "gate_state",
+    change: "the buyer's fee acceptance gate (" + BUYER_FEE_GATE + ") → fail, and release requires it",
     reversal:
-      "If the purchase order for the week exists, the refusal did not happen; reverse the patch and rerun before judging the design.",
-    target: () => ({ kind: "money" }),
-    applies: () => ({ ok: true }),
-    apply: (spec) => {
-      const next = clone(spec);
-      next.unitPriceCents = 0;
-      return next;
-    },
+      "If the purchase order or signed fee acceptance for the week exists, the refusal did not happen; record it as gate " +
+      BUYER_FEE_GATE +
+      " = pass and rerun before judging the design.",
+    gateId: BUYER_FEE_GATE,
+    question: (spec) =>
+      "Will the buyer pay " + feeCents(spec) + " cents per unit? No sourced willingness-to-buy is recorded.",
+    target: () => ({ kind: "money", gateId: BUYER_FEE_GATE }),
+    applies: ({ spec }) =>
+      feeCents(spec) > 0
+        ? { ok: true }
+        : {
+            ok: false,
+            code: "no_fee",
+            reason: "the route carries no unit price, so there is no fee for a buyer to refuse",
+          },
+    apply: (spec) => withRequiredGate(spec, BUYER_FEE_GATE, "fail"),
   },
   {
     id: "incumbent_response",
-    version: 2,
+    version: 3,
     title: "Incumbent response",
     origin: {
       kind: "design_assumption",
-      detail: "the old route shortens its standard step by a quarter once the new design is visible",
+      detail:
+        "the incumbent answers with a rival offer " +
+        (100 - RIVAL_PRICE_PERCENT) +
+        "% below the candidate's price, and the buyer stays only with evidence of a switching cost",
     },
     kind: "failure",
-    expectation: "observes",
+    expectation: "buyer_gate",
     breadth: 10,
-    unit: "ratio",
-    change: "each standard step's seconds × 0.75",
+    unit: "cents",
+    change:
+      "a rival offer at " +
+      RIVAL_PRICE_PERCENT +
+      "% of the candidate's unit price; the buyer's switching-cost gate (" +
+      SWITCHING_COST_GATE +
+      ") → fail, and release requires it",
     reversal:
-      "If the incumbent's step time is unchanged in the following period, no response is visible; reverse the patch and rerun before judging the design.",
-    target: () => ({ kind: "arm", arm: "standard" }),
+      "If the incumbent's price is unchanged in the following period, or the buyer's switching cost is on record, no rival offer is in play; record gate " +
+      SWITCHING_COST_GATE +
+      " = pass (or the rival's actual price) and rerun before judging the design.",
+    gateId: SWITCHING_COST_GATE,
+    question: (spec) =>
+      "What keeps the buyer at " +
+      feeCents(spec) +
+      " cents when a rival offers " +
+      rivalPriceCents(spec) +
+      " cents? No switching-cost evidence is recorded.",
+    parameters: (spec) => ({
+      candidatePriceCents: feeCents(spec),
+      rivalPriceCents: rivalPriceCents(spec),
+    }),
+    target: () => ({ kind: "money", gateId: SWITCHING_COST_GATE }),
     applies: ({ spec }) =>
-      spec.arms.standard.length > 0
+      feeCents(spec) > 0
         ? { ok: true }
-        : { ok: false, code: "no_standard_arm", reason: "the route has no standard step to shorten" },
-    apply: (spec) => {
-      const next = clone(spec);
-      next.arms.standard = next.arms.standard.map((step) => ({
-        ...step,
-        seconds: Math.max(1, Math.round(step.seconds * 0.75)),
-      }));
-      return next;
-    },
+        : {
+            ok: false,
+            code: "no_price",
+            reason: "the route carries no unit price, so there is no price for a rival to undercut",
+          },
+    apply: (spec) => withRequiredGate(spec, SWITCHING_COST_GATE, "fail"),
   },
   {
     id: "malformed_capacity",
@@ -510,8 +781,13 @@ export function affectedCards(frozen: FrozenRoutedCase, target: StressTarget): s
     }
     case "cases":
       return cards.split ? [cards.split] : [];
-    case "money":
-      return cards.demand ? [cards.demand] : [];
+    case "money": {
+      const found = new Set<string>();
+      if (cards.demand) found.add(cards.demand);
+      const owner = target.gateId ? cards.gates?.[target.gateId] : undefined;
+      if (owner) found.add(owner);
+      return [...found].sort();
+    }
     case "none":
       return [];
   }
@@ -618,9 +894,58 @@ export function runStressSuite(
     };
     const pool = reviewPool(frozen.spec);
     const caseIds = caseIdsFor(result, pool, patch.breadth);
-    let status: "passed" | "failed" = "passed";
+    let status: "passed" | "failed" | "blocked_pending_evidence" = "passed";
     let reason = "";
-    if (patch.expectation === "fails_safely") {
+    if (patch.expectation === "buyer_gate") {
+      const gateId = patch.gateId ?? BUYER_FEE_GATE;
+      const recorded = frozen.spec.gates?.find((gate) => gate.id === gateId)?.state ?? null;
+      const owner = frozen.cards?.gates?.[gateId];
+      const where = gateId + (owner ? " on card " + owner : "");
+      const exposure =
+        result.ledger.completed +
+        " released and " +
+        result.ledger.rejected +
+        " of " +
+        result.ledger.arrived +
+        " rejected at " +
+        gateId;
+      if (recorded === "pass") {
+        if (base.completed > 0 && result.ledger.completed >= base.completed) {
+          status = "failed";
+          reason =
+            "the design did not notice the buyer: " +
+            result.ledger.completed +
+            " still released with " +
+            gateId +
+            " failed";
+        } else {
+          reason =
+            "the buyer's condition is sourced (" +
+            where +
+            " = pass); if it failed, " +
+            exposure +
+            ", so the fee is load-bearing";
+        }
+      } else if (recorded === "fail") {
+        status = "failed";
+        reason =
+          "the buyer's refusal is recorded (" +
+          where +
+          " = fail): " +
+          exposure +
+          "; the candidate depends on a fee the buyer will not pay";
+      } else {
+        status = "blocked_pending_evidence";
+        reason =
+          "blocked pending evidence: " +
+          (patch.question ? patch.question(frozen.spec) : "the buyer's condition has no value") +
+          " Gate " +
+          where +
+          " has no decided value, so the demand question stays open; if it failed, " +
+          exposure +
+          ".";
+      }
+    } else if (patch.expectation === "fails_safely") {
       const releasedMore = result.ledger.completed > base.completed;
       const noticed =
         result.requested.status !== "pass" ||
@@ -680,7 +1005,27 @@ export function runStressSuite(
       reason =
         "observed " + result.ledger.completed + " released, " + result.ledger.deferred + " deferred";
     }
-    outcomes.push({ ...common, status, reason, caseIds, detail });
+    const counterexample: StressCounterexample | null =
+      status === "passed"
+        ? null
+        : {
+            v: COUNTEREXAMPLE_VERSION,
+            scenario: patch.id,
+            patch: patch.version,
+            inputs: stressInputs(frozen.spec, patched),
+            parameters: patch.parameters ? patch.parameters(frozen.spec) : {},
+            ...(patch.gateId
+              ? {
+                  gate: {
+                    id: patch.gateId,
+                    recorded:
+                      frozen.spec.gates?.find((entry) => entry.id === patch.gateId)?.state ?? null,
+                  },
+                }
+              : {}),
+            metrics: metricsOf(result),
+          };
+    outcomes.push({ ...common, status, reason, counterexample, caseIds, detail });
   });
   const counts = {
     passed: outcomes.filter((entry) => entry.status === "passed").length,
@@ -688,6 +1033,7 @@ export function runStressSuite(
     refused: outcomes.filter((entry) => entry.status === "refused").length,
     skipped: outcomes.filter((entry) => entry.status === "skipped").length,
     inapplicable: outcomes.filter((entry) => entry.status === "inapplicable").length,
+    blocked: outcomes.filter((entry) => entry.status === "blocked_pending_evidence").length,
     total: outcomes.length,
   };
   return {
@@ -711,6 +1057,8 @@ export function runStressSuite(
       counts.skipped +
       " skipped, " +
       counts.inapplicable +
-      " inapplicable.",
+      " inapplicable, " +
+      counts.blocked +
+      " blocked pending evidence.",
   };
 }

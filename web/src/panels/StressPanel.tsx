@@ -63,8 +63,8 @@ export function StressPanel({
     <section id="stress">
       <p className="inspector__detail">Stress the routed week</p>
       <p className="hint">
-        Bad data, a heavier mix, an absent reviewer, a delayed gate, a refused budget and an
-        incumbent response, plus two controls — against this frozen baseline and its library
+        Bad data, a heavier mix, an absent reviewer, a delayed gate, a refused fee and an
+        incumbent's rival offer, plus two controls — against this frozen baseline and its library
         version. A patch says what unit it moves and which cards it touches; a design that ignores
         a stress it should feel fails here.
       </p>
@@ -86,8 +86,8 @@ export function StressPanel({
           <p id="stress-statement">{report.statement}</p>
           <p id="stress-counts" className="small muted">
             {report.counts.passed} passed · {report.counts.failed} failed · {report.counts.refused}{" "}
-            refused · {report.counts.skipped} skipped · {report.counts.inapplicable} inapplicable ·
-            library {report.libraryVersion} · baseline {report.baselineId}
+            refused · {report.counts.skipped} skipped · {report.counts.inapplicable} inapplicable ·{" "}
+            {report.counts.blocked} blocked pending evidence · library {report.libraryVersion} · baseline {report.baselineId}
           </p>
           <ul>
             {report.outcomes.map((outcome) => (
@@ -112,6 +112,17 @@ export function StressPanel({
                 </div>
                 <div className="small muted">Origin: {originText(outcome.origin)}</div>
                 <div className="small muted">Reversal observation: {outcome.reversal}</div>
+                {outcome.counterexample && (
+                  <div className="small muted" data-counterexample={outcome.counterexample.scenario}>
+                    Exact input:{" "}
+                    {outcome.counterexample.inputs
+                      .map((input) => input.path + " " + JSON.stringify(input.before) + " → " + JSON.stringify(input.after))
+                      .join("; ")}{" "}
+                    → {outcome.counterexample.metrics.completed} released,{" "}
+                    {outcome.counterexample.metrics.rejected} rejected,{" "}
+                    {outcome.counterexample.metrics.held} held
+                  </div>
+                )}
                 {outcome.caseIds.length > 0 && (
                   <div className="small muted">Cases in breadth: {outcome.caseIds.join(", ")}</div>
                 )}
