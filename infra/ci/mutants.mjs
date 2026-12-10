@@ -1931,7 +1931,7 @@ export const CASES = [
     id: "W7c-conflict-two-sources",
     why: "a conflict needs two sources, not two numbers in one source",
     file: "api/axiom/fixtures.py",
-    find: "            if not first_source or not second_source or first_source == second_source:",
+    find: "            if not first_source or not second_source or same_version:",
     replace: "            if False:",
     test: "PY api/tests/test_evaluation_corpus.py",
   },
