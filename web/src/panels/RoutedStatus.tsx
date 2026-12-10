@@ -1,5 +1,5 @@
 import type { RoutedSummary } from "../domain/routedSummary";
-import type { RoutedComparison } from "../domain/routedComparison";
+import { pinnedRouteText, type RoutedComparison } from "../domain/routedComparison";
 
 const STATUS_WORD: Record<string, string> = {
   pass: "Fits",
@@ -65,6 +65,9 @@ export function RoutedStatus({
           </span>
           <span id="comparison-basis" className="small">
             {comparison.basisText}
+          </span>
+          <span id="comparison-pinned" className="small muted">
+            {pinnedRouteText(comparison.oldRouteSeconds, comparison.pool)}
           </span>
           <span id="comparison-stopper" className="small">
             {comparison.stopper

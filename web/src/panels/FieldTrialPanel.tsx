@@ -8,6 +8,8 @@ import {
   amendmentWarning,
   amendmentLine,
   amendmentProblem,
+  preregisteredOnUnverified,
+  runStatusLabel,
 } from "../domain/trialAmendments";
 
 type RunOption = { id: string; created_at: string; metric: string };
@@ -412,6 +414,11 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
               (amendedAfterDataNote(trial) ? ` Amended after data: ${amendedAfterDataNote(trial)}` : "")
             : "Controls not agreed: a live trial needs an approver, a stopper, a period, exception handling, a rollback, the frozen run, threshold, baseline, comparison method, schedule, data custodian, review date and shifted-burden measurement."}
         </p>
+        {trial.preregistered_on_unverified_run && (
+          <p className="banner" role="status" id={`trial-unverified-run-${trial.id}`}>
+            {preregisteredOnUnverified(trial.decision_run_status)}
+          </p>
+        )}
         {trial.preregistered && (
           <p className="small" id={`trial-prereg-${trial.id}`}>
             Preregistered: threshold {trial.threshold}; baseline {trial.baseline}; method{" "}
@@ -581,7 +588,9 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
                 </ul>
               )}
               {trial.decision_run_id && (
-                <p className="small muted">Frozen run: {trial.decision_run_id}</p>
+                <p className="small muted" id={`trial-run-${trial.id}`}>
+                  Frozen run: {trial.decision_run_id} · {runStatusLabel(trial.decision_run_status)}
+                </p>
               )}
               <label className="mini-field" htmlFor={`trial-status-${trial.id}`}>
                 <span>Observation status</span>

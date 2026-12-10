@@ -4,6 +4,9 @@ import {
   MAX_ENVELOPE_BACKOFF_MS,
   MIN_ENVELOPE_REFRESH_MS,
   composeOutward,
+  ENVELOPE_REFRESH_MARGIN_RATIO,
+  MIN_ENVELOPE_REFRESH_MARGIN_MS,
+  envelopeHeldDuringRefresh,
   envelopeRefreshDelay,
   parseEnvelope,
   permissionsFromEnvelope,
@@ -245,7 +248,7 @@ describe("R3-5: when the preview reads its envelope again", () => {
     try {
       for (const skew of [-3_600_000, 0, 3_600_000]) {
         Date.now = () => Date.parse(issued) + skew;
-        expect(envelopeRefreshDelay(envelope)).toBe(300_000);
+        expect(envelopeRefreshDelay(envelope)).toBe(270_000);
       }
     } finally {
       Date.now = realNow;
@@ -266,9 +269,44 @@ describe("R3-5: when the preview reads its envelope again", () => {
 
   it("does not back a normal lifetime off, and reads an unreadable stamp as short", () => {
     const normal = { issued_at: issued, expires_at: at(300) };
-    expect(envelopeRefreshDelay(normal, 7)).toBe(300_000);
+    expect(envelopeRefreshDelay(normal, 7)).toBe(270_000);
     expect(envelopeRefreshDelay({ issued_at: "nonsense", expires_at: at(300) }, 0)).toBe(
       MIN_ENVELOPE_REFRESH_MS,
     );
+  });
+});
+
+describe("R4-5: the preview re-reads before the envelope runs out and never blanks", () => {
+  const issued = "2026-12-09T10:00:00.000Z";
+  const at = (seconds: number) => new Date(Date.parse(issued) + seconds * 1000).toISOString();
+
+  it("waits a tenth of the lifetime less, and at least two seconds less", () => {
+    expect(ENVELOPE_REFRESH_MARGIN_RATIO).toBe(0.1);
+    expect(MIN_ENVELOPE_REFRESH_MARGIN_MS).toBe(2_000);
+    // Long lifetime: a tenth.
+    expect(envelopeRefreshDelay({ issued_at: issued, expires_at: at(600) })).toBe(540_000);
+    // Medium lifetime: the two-second minimum applies (a tenth of 10 s is 1 s).
+    expect(envelopeRefreshDelay({ issued_at: issued, expires_at: at(10) })).toBe(8_000);
+    // Always strictly before the expiry for a lifetime the floor does not cover.
+    for (const seconds of [10, 30, 300, 3600]) {
+      const delay = envelopeRefreshDelay({ issued_at: issued, expires_at: at(seconds) });
+      expect(delay).toBeLessThan(seconds * 1000);
+      expect(delay).toBeGreaterThanOrEqual(MIN_ENVELOPE_REFRESH_MS);
+    }
+  });
+
+  it("never goes below the floor, so the margin cannot become a tight loop", () => {
+    for (const seconds of [5, 5.5, 6, 7]) {
+      expect(
+        envelopeRefreshDelay({ issued_at: issued, expires_at: at(seconds) }),
+      ).toBeGreaterThanOrEqual(MIN_ENVELOPE_REFRESH_MS);
+    }
+  });
+
+  it("keeps the held envelope only across a re-read caused by expiry alone", () => {
+    const held = { id: "envelope" };
+    expect(envelopeHeldDuringRefresh(held, true)).toBe(held);
+    expect(envelopeHeldDuringRefresh(held, false)).toBeNull();
+    expect(envelopeHeldDuringRefresh(null, true)).toBeNull();
   });
 });

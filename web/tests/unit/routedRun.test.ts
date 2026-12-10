@@ -7,7 +7,9 @@ import {
   SERIAL_ENGINE_VERSION,
   engineForBoard,
   evaluateRoutedRun,
+  baselineStepSeconds,
   caseShiftSentence,
+  pinnedNoteOf,
   routedDominance,
 } from "../../src/domain/routedRun";
 import { toGraphPayload } from "../../src/domain/snapshot";
@@ -608,6 +610,32 @@ describe("R2-3: trade-off and undetermined, as the serial dominance says them", 
     expect(caseShiftSentence({}, {})).toBeNull();
   });
 
+  it("names as level only the measures that were actually compared (R4-4)", () => {
+    const moved = { old: ledger({ rejected: 3 }), now: ledger({ held: 3 }) };
+    // Minutes are compared only at the same completions: with the throughput basis
+    // the sentence must not claim minutes were level.
+    const throughputBasis = routedDominance({ comparison: comparison("throughput"), ...moved });
+    expect(throughputBasis.verdict).toBe("tie");
+    expect(throughputBasis.reason).toContain("Level on released cases, but cases moved");
+    expect(throughputBasis.reason).not.toMatch(/minutes|contribution/);
+    // Same completions, no contribution stated: minutes yes, contribution no.
+    const noMoney = routedDominance({ comparison: comparison("minutes_at_same_completions"), ...moved });
+    expect(noMoney.reason).toContain("Level on released cases and reviewer minutes, but cases moved");
+    expect(noMoney.reason).not.toContain("contribution");
+    // Both sides state a contribution and it is equal: it is named.
+    const money = {
+      old: ledger({ rejected: 3, contributionKnown: true, contributionCents: "9000" }),
+      now: ledger({ held: 3, contributionKnown: true, contributionCents: "9000" }),
+    };
+    const withMoney = routedDominance({ comparison: comparison("minutes_at_same_completions"), ...money });
+    expect(withMoney.reason).toContain(
+      "Level on released cases, reviewer minutes and weekly contribution, but cases moved",
+    );
+    expect(caseShiftSentence({ held: 1 }, { held: 2 }, ["released cases", "a minutes", "b minutes"])).toContain(
+      "Level on released cases, a minutes and b minutes, but",
+    );
+  });
+
   it("is a trade-off when contribution disagrees with the minutes", () => {
     const result = routedDominance({
       comparison: comparison("minutes_at_same_completions"),
@@ -734,5 +762,47 @@ describe("R2-11: each side answers for its own volume and its own route", () => 
     expect(output.comparable).toBe(false);
     expect(output.reasons).toContain("Old shop has no computable route.");
     expect(output.verdict).toBe("undetermined");
+  });
+});
+
+describe("R5-9: the old route's pinned time is stated and checked against the baseline", () => {
+  it("records the pin and the baseline's own step time, with no warning when they agree", () => {
+    const output = evaluateRoutedRun({
+      baseline: { name: "Baseline", ...serialBoard() },
+      candidate: { name: "Split", ...routedBoard() },
+    });
+    expect(output.comparison?.old_route_seconds).toBe(180);
+    expect(output.comparison?.baseline_step_seconds).toBe(180);
+    expect(output.comparison?.pinned_note).toBe(
+      "The old route is pinned at 180 seconds per case on reviewer, the time recorded on the split; " +
+        "it is not re-read from the baseline board.",
+    );
+    expect(output.comparison?.pinned_note).not.toContain("Warning");
+  });
+
+  it("warns, in the record itself, when the baseline snapshot's step time differs", () => {
+    const baseline = serialBoard();
+    baseline.nodes.find((entry) => entry.id === "old")!.data.activeSeconds = 240;
+    const output = evaluateRoutedRun({
+      baseline: { name: "Baseline", ...baseline },
+      candidate: { name: "Split", ...routedBoard() },
+    });
+    expect(output.comparison?.old_route_seconds).toBe(180);
+    expect(output.comparison?.baseline_step_seconds).toBe(240);
+    expect(output.comparison?.pinned_note).toContain(
+      "Warning: the baseline snapshot's own step on reviewer takes 240 seconds per case, not 180; the comparison uses 180.",
+    );
+    // The numbers are unchanged by the warning: it is a statement, not a recompute.
+    expect(output.ledgers.old_route?.completed).toBe(6);
+    // The replay entry carries the same record.
+    const replayed = evaluateRun(request(routedBoard(), baseline)) as typeof output;
+    expect(replayed.comparison?.pinned_note).toBe(output.comparison?.pinned_note);
+  });
+
+  it("sums the baseline's steps on the compared pool and ignores a routed baseline", () => {
+    expect(baselineStepSeconds(serialBoard().nodes, "reviewer")).toBe(180);
+    expect(baselineStepSeconds(serialBoard().nodes, "clerk")).toBeNull();
+    expect(baselineStepSeconds(routedBoard().nodes, "reviewer")).toBeNull();
+    expect(pinnedNoteOf(180, null, "reviewer")).not.toContain("Warning");
   });
 });

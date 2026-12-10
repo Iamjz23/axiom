@@ -406,6 +406,10 @@ def test_a_recheck_reports_whether_the_recorded_digest_still_follows(tmp_path, m
     run = client.post(
         f"/api/blueprints/{blueprint_id}/decision-runs", json=run_body(baseline_id, child_id)
     ).json()
+    # R4-1: a recheck needs a runner (no runner is a 503, tested above); the digest
+    # question is about the stored snapshots, so any answer will do here.
+    monkeypatch.setattr(replay, "available", lambda: True)
+    monkeypatch.setattr(replay, "evaluate", lambda **kwargs: {})
     rechecked = client.post(f"/api/decision-runs/{run['id']}/replay").json()
     assert rechecked["verification"]["input_fingerprint_matches"] is True
 
@@ -428,9 +432,9 @@ def test_a_stale_artifact_is_a_503_naming_both_versions_and_writes_nothing(
     assert response.status_code == 503, response.text
     body = response.json()
     assert body["code"] == "replay_unavailable"
-    assert "artifact version axiom-replay/1, expected axiom-replay/2" in body["message"]
+    assert "artifact version axiom-replay/1, expected axiom-replay/3" in body["message"]
     assert body["details"]["artifact_version"] == "axiom-replay/1"
-    assert body["details"]["expected_version"] == replay.RUNNER_VERSION == "axiom-replay/2"
+    assert body["details"]["expected_version"] == replay.RUNNER_VERSION == "axiom-replay/3"
     assert body["details"]["retryable"] is False
     assert ran == []  # the stale bundle never evaluated anything
     assert client.get(url).json()["items"] == []
@@ -466,6 +470,58 @@ def test_a_stale_artifact_does_not_downgrade_a_verified_run_on_recheck(tmp_path,
     assert kept["verification_status"] == "verified"
 
 
+def test_a_missing_runner_on_recheck_is_a_503_and_never_downgrades_a_verified_run(
+    tmp_path, monkeypatch
+):
+    """R4-1: no runner at recheck is a refusal, not `historical_unverified`."""
+    client, blueprint_id, baseline_id, child_id = make_client(tmp_path)
+    output = {"rows": [], "currency": "CAD", "requested_units": 6}
+    monkeypatch.setattr(replay, "available", lambda: True)
+    monkeypatch.setattr(replay, "evaluate", lambda **kwargs: replay.semantic_output(output))
+    run = client.post(
+        f"/api/blueprints/{blueprint_id}/decision-runs",
+        json=run_body(baseline_id, child_id, output=output),
+    ).json()
+    assert run["verification_status"] == "verified"
+    monkeypatch.setattr(replay, "available", lambda: False)
+    again = client.post(f"/api/decision-runs/{run['id']}/replay")
+    assert again.status_code == 503
+    assert again.json()["code"] == "replay_unavailable"
+    kept = client.get(f"/api/blueprints/{blueprint_id}/decision-runs").json()["items"][0]
+    assert kept["verification_status"] == "verified"
+    assert kept["verification"] == run["verification"]
+
+
+def test_a_mismatch_on_recheck_keeps_the_earlier_verified_event_in_history(tmp_path, monkeypatch):
+    """R4-1: a genuine disagreement is a new event; the earlier match stays readable."""
+    client, blueprint_id, baseline_id, child_id = make_client(tmp_path)
+    output = {"rows": [], "currency": "CAD", "requested_units": 6}
+    monkeypatch.setattr(replay, "available", lambda: True)
+    monkeypatch.setattr(replay, "evaluate", lambda **kwargs: replay.semantic_output(output))
+    run = client.post(
+        f"/api/blueprints/{blueprint_id}/decision-runs",
+        json=run_body(baseline_id, child_id, output=output),
+    ).json()
+    monkeypatch.setattr(
+        replay,
+        "evaluate",
+        lambda **kwargs: {**replay.semantic_output(output), "requested_units": 7},
+    )
+    rechecked = client.post(f"/api/decision-runs/{run['id']}/replay").json()
+    assert rechecked["verification_status"] == "mismatch"
+    history = rechecked["verification"]["history"]
+    assert [entry["status"] for entry in history] == ["verified"]
+    assert history[0]["output_digest"] == run["verification"]["output_digest"]
+    # A third check that agrees again adds a second entry; nothing is erased.
+    monkeypatch.setattr(replay, "evaluate", lambda **kwargs: replay.semantic_output(output))
+    third = client.post(f"/api/decision-runs/{run['id']}/replay").json()
+    assert third["verification_status"] == "verified"
+    assert [entry["status"] for entry in third["verification"]["history"]] == [
+        "verified",
+        "mismatch",
+    ]
+
+
 def test_the_version_is_read_from_the_artifact_and_cached_per_build(monkeypatch, tmp_path):
     artifact = tmp_path / "replay.mjs"
     artifact.write_text("// built", encoding="utf-8")
@@ -491,6 +547,50 @@ def test_the_version_is_read_from_the_artifact_and_cached_per_build(monkeypatch,
         lambda args, **kwargs: subprocess.CompletedProcess(args, 0, replay.RUNNER_VERSION, ""),
     )
     replay.check_artifact()  # a rebuild is noticed
+
+
+def test_the_bundle_hash_is_read_from_the_version_line_and_recorded_with_a_verification(
+    monkeypatch, tmp_path
+):
+    """R4-7: `--version` prints "<version> <hash>"; the version is checked, the hash recorded."""
+    artifact = tmp_path / "replay.mjs"
+    artifact.write_text("// built", encoding="utf-8")
+    monkeypatch.undo()
+    monkeypatch.setattr(replay, "ARTIFACT", artifact)
+    monkeypatch.setattr(replay, "_VERSION_CACHE", {})
+    line = f"{replay.RUNNER_VERSION} 0123456789ab\n"
+    monkeypatch.setattr(
+        replay.subprocess,
+        "run",
+        lambda args, **kwargs: subprocess.CompletedProcess(args, 0, line, ""),
+    )
+    assert replay.artifact_version() == replay.RUNNER_VERSION
+    assert replay.artifact_hash() == "0123456789ab"
+    replay.check_artifact()  # the hash does not disturb the version check
+    # A runner from before the hash prints the version alone: no hash, no failure.
+    monkeypatch.setattr(replay, "_VERSION_CACHE", {})
+    monkeypatch.setattr(
+        replay.subprocess,
+        "run",
+        lambda args, **kwargs: subprocess.CompletedProcess(args, 0, replay.RUNNER_VERSION, ""),
+    )
+    assert replay.artifact_hash() is None
+
+
+def test_a_verification_records_which_bundle_answered(tmp_path, monkeypatch):
+    client, blueprint_id, baseline_id, child_id = make_client(tmp_path)
+    output = {"rows": [], "currency": "CAD", "requested_units": 6}
+    monkeypatch.setattr(replay, "available", lambda: True)
+    monkeypatch.setattr(replay, "artifact_hash", lambda: "0123456789ab")
+    monkeypatch.setattr(replay, "evaluate", lambda **kwargs: replay.semantic_output(output))
+    run = client.post(
+        f"/api/blueprints/{blueprint_id}/decision-runs",
+        json=run_body(baseline_id, child_id, output=output),
+    ).json()
+    assert run["verification"]["runner_hash"] == "0123456789ab"
+    rechecked = client.post(f"/api/decision-runs/{run['id']}/replay").json()
+    assert rechecked["verification"]["runner_hash"] == "0123456789ab"
+    assert rechecked["verification"]["history"][0]["runner_hash"] == "0123456789ab"
 
 
 def test_the_built_artifact_reports_the_version_the_api_pins():

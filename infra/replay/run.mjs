@@ -10,6 +10,7 @@
  * Usage: node infra/replay/run.mjs <request.json>
  *        node infra/replay/run.mjs --version
  */
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import * as replay from "../../web/replay-dist/replay.mjs";
 
@@ -19,7 +20,13 @@ const [requestPath] = process.argv.slice(2);
 if (requestPath === "--version") {
   // R3-1: the API compares this with the version it pins. A bundle built before
   // the version existed has no export and says so rather than failing.
-  process.stdout.write(replay.REPLAY_RUNNER_VERSION ?? "unversioned");
+  // R4-7: the version string is hand-maintained, so the line also carries a short
+  // hash of the bundle's own bytes. The API compares the first word with the version
+  // it pins and records the second with each verification, so which build answered
+  // is on the run even when two builds claim one version.
+  const bundle = readFileSync(new URL("../../web/replay-dist/replay.mjs", import.meta.url));
+  const hash = createHash("sha256").update(bundle).digest("hex").slice(0, 12);
+  process.stdout.write((replay.REPLAY_RUNNER_VERSION ?? "unversioned") + " " + hash);
   process.exit(0);
 }
 if (!requestPath) {

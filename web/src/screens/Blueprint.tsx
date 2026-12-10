@@ -6,12 +6,12 @@ import { fetchOutwardEnvelope, PrintRefused, releasePrintArtifact } from "../api
 import {
   checkPrepared,
   composeOutward,
+  envelopeHeldDuringRefresh,
   envelopeRefreshDelay,
   type OutwardEnvelope,
   type PreparedArtifact,
 } from "../domain/outwardEnvelope";
-import { fromGraphPayload } from "../domain/snapshot";
-import type { SweepSide } from "../domain/sweep";
+import { NO_BASELINE, readComparedBaseline, type ComparedBaseline } from "../api/comparedBaseline";
 import { branchCurrency, formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "../domain/format";
 import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
 import { buildDesignSet, type DesignSet } from "../domain/designs";
@@ -82,28 +82,6 @@ const SAVE_LABEL: Record<string, string> = {
   conflict: "Conflict",
   error: "Save failed",
 };
-
-type ComparedBaseline = { side: SweepSide | null; unavailable: string | null };
-const NO_BASELINE: ComparedBaseline = { side: null, unavailable: null };
-
-/** Read the baseline branch the export's sensitivity section is compared against. */
-async function readComparedBaseline(branchId: string): Promise<ComparedBaseline> {
-  try {
-    const branch = await api.readBranch(branchId);
-    const graph = fromGraphPayload(branch.graph);
-    return {
-      side: {
-        name: branch.name,
-        nodes: graph.nodes,
-        edges: graph.edges,
-        requestedUnits: graph.requestedUnits,
-      },
-      unavailable: null,
-    };
-  } catch {
-    return { side: null, unavailable: "the baseline branch could not be read." };
-  }
-}
 
 export function BlueprintScreen() {
   const title = useBlueprint((state) => state.title);
@@ -333,6 +311,9 @@ export function BlueprintScreen() {
   const [previewTick, setPreviewTick] = useState(0);
   const expiryRead = useRef(false);
   const expiryStreak = useRef(0);
+  // The inputs the last envelope was read for; an expiry re-read keeps that envelope
+  // only when none of them moved in the meantime.
+  const previewInputs = useRef<unknown[]>([]);
   useEffect(() => {
     if (!exportOpen || !blueprintId || !branchId) {
       setPreviewEnvelope(null);
@@ -343,11 +324,19 @@ export function BlueprintScreen() {
     let expiry: number | undefined;
     // R3-5: how many reads in a row were caused by expiry alone; a saved revision
     // or a sharing change starts the count again.
-    const streak = expiryRead.current ? expiryStreak.current + 1 : 0;
+    const inputs = [blueprintId, branchId, rev, sources, logs, privateLogCount];
+    const unchanged =
+      previewInputs.current.length === inputs.length &&
+      inputs.every((value, index) => Object.is(value, previewInputs.current[index]));
+    previewInputs.current = inputs;
+    const causedByExpiry = expiryRead.current && unchanged;
+    const streak = causedByExpiry ? expiryStreak.current + 1 : 0;
     expiryRead.current = false;
     expiryStreak.current = streak;
-    // Held until the new answer arrives: the last envelope belongs to the last state.
-    setPreviewEnvelope(null);
+    // R4-5: a re-read caused by expiry alone keeps the envelope on screen until the
+    // new one arrives; any other cause (a saved revision, a sharing change, a close
+    // and reopen) clears it, because the old answer belongs to the old state.
+    setPreviewEnvelope((held) => envelopeHeldDuringRefresh(held, causedByExpiry));
     setPreviewFailed(false);
     fetchOutwardEnvelope(blueprintId, branchId, "markdown")
       .then((envelope) => {
@@ -360,7 +349,11 @@ export function BlueprintScreen() {
         }, envelopeRefreshDelay(envelope, streak));
       })
       .catch(() => {
-        if (live) setPreviewFailed(true);
+        if (!live) return;
+        // A read that failed leaves nothing to rely on: the held envelope is about
+        // to lapse, so it goes with the failure rather than outliving its lifetime.
+        setPreviewEnvelope(null);
+        setPreviewFailed(true);
       });
     return () => {
       live = false;

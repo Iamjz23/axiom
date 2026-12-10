@@ -9,12 +9,13 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { REPLAY_RUNNER_VERSION, evaluateRun } from "../../web/replay-dist/replay.mjs";
+import { REPLAY_OUTPUT_KEYS, REPLAY_RUNNER_VERSION, evaluateRun } from "../../web/replay-dist/replay.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -180,14 +181,75 @@ test("an unreadable snapshot is a request problem (exit 2), never a crash (exit 
 // --- R3-1: the artifact reports its own version -------------------------------------
 
 test("the runner reports the version the API pins, so a stale bundle is refused", () => {
-  const reported = execFileSync(process.execPath, [runner, "--version"], {
+  const line = execFileSync(process.execPath, [runner, "--version"], {
     cwd: root,
     encoding: "utf8",
   }).trim();
+  // R4-7: "<version> <12 hex of the bundle>".
+  const [reported, hash, ...rest] = line.split(" ");
+  assert.equal(rest.length, 0);
   assert.equal(reported, REPLAY_RUNNER_VERSION);
+  assert.match(hash ?? "", /^[0-9a-f]{12}$/);
+  assert.equal(
+    hash,
+    createHash("sha256").update(readFileSync(artifact)).digest("hex").slice(0, 12),
+    "the hash is of the built bundle itself",
+  );
   const pinned = /RUNNER_VERSION = "([^"]+)"/.exec(
     readFileSync(join(root, "api", "axiom", "replay.py"), "utf8"),
   );
   assert.ok(pinned, "api/axiom/replay.py pins RUNNER_VERSION");
   assert.equal(reported, pinned[1], "bump entry.ts and replay.py together");
+});
+
+// --- R4-7: the output shape is bound to the version -----------------------------------
+
+/**
+ * Every version of the runner and the shape of what it emits. A version already in
+ * this table keeps its shape: changing the output means a NEW version and a new row,
+ * not an edit of an old one. (axiom-replay/3 changed values nested under
+ * routed.comparison and the tie sentence, not the top level; /2 and /3 share a shape.)
+ */
+const SHAPES = {
+  "axiom-replay/2": {
+    serial: ["comparable", "currency", "reasons", "requested_units", "rows", "sweep", "verdict", "verdict_reason"],
+    routed: [
+      "comparable", "comparison", "currency", "diagnostics", "eligibility", "engine_version",
+      "ledgers", "reasons", "requested_units", "rows", "verdict", "verdict_reason",
+    ],
+  },
+  "axiom-replay/3": {
+    serial: ["comparable", "currency", "reasons", "requested_units", "rows", "sweep", "verdict", "verdict_reason"],
+    routed: [
+      "comparable", "comparison", "currency", "diagnostics", "eligibility", "engine_version",
+      "ledgers", "reasons", "requested_units", "rows", "verdict", "verdict_reason",
+    ],
+    "routed.comparison": [
+      "baseline_step_seconds", "basis", "basis_text", "coverage", "new_minutes", "new_units",
+      "old_minutes", "old_route_seconds", "old_units", "pinned_note", "pool", "released_minutes",
+      "reversal", "sweep", "throughput_delta",
+    ],
+  },
+};
+
+test("the output keys of the current version are the ones pinned for it", () => {
+  const pinned = SHAPES[REPLAY_RUNNER_VERSION];
+  assert.ok(
+    pinned,
+    `${REPLAY_RUNNER_VERSION} has no row in SHAPES: a new runner version needs its output shape recorded here`,
+  );
+  const serial = evaluateRun({ baseline: empty(), candidate: empty() });
+  const routedOutput = evaluateRun({ baseline: empty(), candidate: routed(), engine_version: "routed-week/1" });
+  assert.ok(routedOutput.comparison, "the routed fixture produces a comparison");
+  assert.deepEqual(Object.keys(serial).sort(), pinned.serial, "bump RUNNER_VERSION when the serial keys change");
+  assert.deepEqual(Object.keys(routedOutput).sort(), pinned.routed, "bump RUNNER_VERSION when the routed keys change");
+  assert.deepEqual(
+    Object.keys(routedOutput.comparison).sort(),
+    pinned["routed.comparison"],
+    "bump RUNNER_VERSION when the routed comparison keys change",
+  );
+  // The list shipped beside the version constant is the same one.
+  assert.deepEqual([...REPLAY_OUTPUT_KEYS.serial], pinned.serial);
+  assert.deepEqual([...REPLAY_OUTPUT_KEYS.routed], pinned.routed);
+  assert.deepEqual([...REPLAY_OUTPUT_KEYS["routed.comparison"]], pinned["routed.comparison"]);
 });

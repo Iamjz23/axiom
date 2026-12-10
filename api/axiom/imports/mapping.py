@@ -137,8 +137,11 @@ class Preview:
         """
         eligible = self.cohort.get("cases", 0)
         cancellation_cases = self.cohort.get("cancellation_cases", 0)
-        open_cases = sum(1 for case in self.cases if case.units == 0)
-        exception_cases = sum(1 for case in self.cases if case.has_cancellation)
+        # R5-4: counted over EVERY case before the display list is cut to
+        # MAX_PREVIEW_CASES, so a file with more cases than the list holds still
+        # reports its true open and exception counts.
+        open_cases = int(self.cohort.get("open_cases", 0))
+        exception_cases = int(self.cohort.get("exception_cases", 0))
         return {
             "imported": int(self.totals.get("imported", 0)),
             "excluded": int(self.totals.get("excluded", 0)),
@@ -163,10 +166,10 @@ class Preview:
         }
 
 
-def _column_type(rows: list[tuple[int, dict[str, str]]], column: str) -> str:
+def _column_type(rows: list, column: str) -> str:
     seen = {"integer": 0, "decimal": 0, "text": 0}
-    for _, row in rows[:200]:
-        value = (row.get(column) or "").strip()
+    for record in rows[:200]:
+        value = (record.row.get(column) or "").strip()
         if not value:
             continue
         try:
@@ -220,7 +223,7 @@ def check_mapping(header: list[str], mapping: Mapping) -> None:
 
 def preview(
     header: list[str],
-    rows: list[tuple[int, dict[str, str]]],
+    rows: list,
     mapping: Mapping,
     file_digest: str,
     parsed: list | None = None,
@@ -246,6 +249,9 @@ def preview(
         "price_out_of_range": "unit price is beyond the supported range (10^13 minor units)",
         "value_out_of_range": "quantity times unit price is beyond the supported range (10^13 minor units)",
         "bad_timestamp": "timestamp does not match the stated format",
+        "negative_price": "unit price is negative; only a negative quantity is read as a cancellation",
+        "extra_columns": "row has more cells than the header names; an unquoted delimiter may have split a value",
+        "missing_columns": "row has fewer cells than the header names; a cell is missing or shifted",
     }
     cases: dict[str, CaseRollup] = {}
     problems: list[Problem] = []
@@ -271,7 +277,11 @@ def preview(
             continue
         if item.disposition == QUARANTINED:
             counts["quarantined"] += 1
-            for reason in item.reasons:
+            # A ragged record's other reasons are consequences of the shifted or
+            # missing cells (a missing price reads as a bad price), so the width
+            # is the one explanation shown.
+            ragged = [r for r in item.reasons if r in {"extra_columns", "missing_columns"}]
+            for reason in ragged or item.reasons:
                 if reason in messages and len(problems) < MAX_PROBLEMS:
                     problems.append(Problem(item.line, messages[reason], reason))
             continue
@@ -299,10 +309,16 @@ def preview(
     )
     assert counted == counts["records"], (counted, counts)
 
-    if counts["imported"] == 0:
-        raise MappingProblem("No row survived normalization; check the case-key column.")
-
     warnings: list[str] = []
+    if counts["imported"] == 0:
+        # R5-2: a file with no financially eligible row is still a preview, with
+        # its counts and its explained problems; refusing it hid exactly the
+        # reasons an operator needs. Accepting it is what is refused
+        # (`no_eligible_cases` in `commit_import`).
+        warnings.append(
+            "No row is financially eligible, so nothing can be accepted from this file; "
+            "the problems below say why."
+        )
     if mapping.timestamp and not mapping.time_zone:
         warnings.append("Timestamps were parsed without a zone; event order is not asserted.")
     if currency not in {"CAD", "USD"}:
@@ -348,6 +364,8 @@ def preview(
             "units": total_units,
             "value_minor": total_value,
             "currency": currency,
+            "open_cases": sum(1 for case in ordered if case.units == 0),
+            "exception_cases": sum(1 for case in ordered if case.has_cancellation),
             "case_keys": [case.key for case in ordered[:MAX_PREVIEW_CASES]],
         },
         cases=ordered[:MAX_PREVIEW_CASES],

@@ -420,7 +420,7 @@ def test_a_replayed_run_is_verified_and_a_disagreement_is_a_mismatch(tmp_path, m
     verified = store.create_decision_run(database, blueprint_id, **arguments, legacy_unchecked=True)
     assert verified["verification_status"] == "verified"
     assert verified["verification"]["output_digest"] == verified["verification"]["replay_digest"]
-    assert verified["verification"]["runner"] == "axiom-replay/2"
+    assert verified["verification"]["runner"] == "axiom-replay/3"
 
     # The same submitted output against a runner that disagrees cannot acquire
     # a verified label; the disagreement stays on the record.

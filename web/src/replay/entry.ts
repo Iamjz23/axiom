@@ -25,7 +25,61 @@ import { comparisonSweep, sweepRecord } from "../domain/sweep";
  * `replay.mjs` can never record a `mismatch` for a run it could not reproduce.
  * Bump both together whenever the replayed output changes shape.
  */
-export const REPLAY_RUNNER_VERSION = "axiom-replay/2";
+export const REPLAY_RUNNER_VERSION = "axiom-replay/3";
+
+/**
+ * R4-7: the shape of the replayed output, kept next to the version it belongs to.
+ * `infra/replay/replay.test.mjs` runs a real pair through each engine and fails when
+ * the keys it gets differ from these, and pins this table per version; changing the
+ * output without bumping the version above therefore fails the gate instead of
+ * relying on someone remembering to edit a string. The API also records a short hash
+ * of the built bundle (`run.mjs --version`) with every verification.
+ *
+ * Sorted. `routed.comparison` is the nested object the routed digest covers.
+ */
+export const REPLAY_OUTPUT_KEYS = {
+  serial: [
+    "comparable",
+    "currency",
+    "reasons",
+    "requested_units",
+    "rows",
+    "sweep",
+    "verdict",
+    "verdict_reason",
+  ],
+  routed: [
+    "comparable",
+    "comparison",
+    "currency",
+    "diagnostics",
+    "eligibility",
+    "engine_version",
+    "ledgers",
+    "reasons",
+    "requested_units",
+    "rows",
+    "verdict",
+    "verdict_reason",
+  ],
+  "routed.comparison": [
+    "baseline_step_seconds",
+    "basis",
+    "basis_text",
+    "coverage",
+    "new_minutes",
+    "new_units",
+    "old_minutes",
+    "old_route_seconds",
+    "old_units",
+    "pinned_note",
+    "pool",
+    "released_minutes",
+    "reversal",
+    "sweep",
+    "throughput_delta",
+  ],
+} as const;
 
 export type ReplayRequest = {
   baseline: GraphPayload;

@@ -50,7 +50,20 @@ export type RoutedComparison = {
   changes: Array<{ id: string; text: string; target: string }>;
   /** The old route's own ledger from the same solver, so a frozen run can record both sides. */
   oldLedger: RoutedResult["ledger"];
+  /**
+   * R5-9: the per-case time the old route was PINNED at, recorded on the split. The
+   * old route is run at exactly this time; it is not read from the baseline board.
+   */
+  oldRouteSeconds: number;
 };
+
+/** The sentence that states the pin (R5-9), shown on screen and kept in the run record. */
+export function pinnedRouteText(seconds: number, pool: string): string {
+  return (
+    "The old route is pinned at " + seconds + " seconds per case on " + pool +
+    ", the time recorded on the split; it is not re-read from the baseline board."
+  );
+}
 
 /** The handbook's sweep budget: never evaluate more than this many mixes. */
 export const MAX_SWEEP_POINTS = 400;
@@ -316,5 +329,6 @@ export function compareRouted(
     coverage,
     changes,
     oldLedger: oldResult.ledger,
+    oldRouteSeconds: baselineSeconds,
   };
 }

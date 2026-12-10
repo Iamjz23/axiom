@@ -177,7 +177,7 @@ def test_a_large_import_is_streamed_to_staging_and_cancelled(tmp_path: Path) -> 
     # The file exists under the notebook's staging folder, and a cancel removes it.
     staging_file = tmp_path / "data" / "staging" / f"{receipt['id']}.csv"
     assert staging_file.exists()
-    cancelled = client.delete(f"/api/imports/staged/{receipt['id']}")
+    cancelled = client.delete(f"/api/blueprints/{created['blueprint']['id']}/imports/staged/{receipt['id']}")
     assert cancelled.status_code == 200
     assert cancelled.json()["state"] == "cancelled"
     assert not staging_file.exists()
@@ -198,8 +198,8 @@ def test_an_empty_or_unknown_staged_import_is_refused(tmp_path: Path) -> None:
         headers={"content-type": "text/csv"},
     )
     assert empty.status_code == 422
-    assert client.get("/api/imports/staged/imp_missing").status_code == 404
-    assert client.delete("/api/imports/staged/imp_missing").status_code == 404
+    assert client.get(f"/api/blueprints/{blueprint_id}/imports/staged/imp_missing").status_code == 404
+    assert client.delete(f"/api/blueprints/{blueprint_id}/imports/staged/imp_missing").status_code == 404
 
 def test_a_staged_file_previews_commits_and_leaves_a_trace(tmp_path: Path) -> None:
     """The whole staged path: stream, preview, commit, and one event per row."""

@@ -175,6 +175,10 @@ export type ImportTrace = {
     lifecycle: string;
     role: string | null;
     row_locator: string;
+    /** R5-1: the physical line range and record ordinal; null on older events. */
+    line_start?: number | null;
+    line_end?: number | null;
+    record_ordinal?: number | null;
     ordering: string;
     parent_key: string | null;
     object_type: string;
@@ -298,6 +302,10 @@ export type Trial = {
   shifted_burden?: string | null;
   controls_complete: boolean;
   preregistered?: boolean;
+  /** R5-10: the verification status of the frozen run this trial compares against. */
+  decision_run_status?: "verified" | "historical_unverified" | "mismatch" | null;
+  /** True when the trial names a run that is not replay-verified. */
+  preregistered_on_unverified_run?: boolean;
   /**
    * R2-2: the preregistered fields above (`approver`, `next_review`, `threshold`
    * and the rest) are the values IN FORCE: the latest amendment, else the
@@ -615,8 +623,8 @@ export const api = {
       { method: "POST", body: JSON.stringify(input) },
     ),
 
-  cancelStaged: (stagingId: string) =>
-    request<{ id: string; state: string }>(`/api/imports/staged/${stagingId}`, {
+  cancelStaged: (blueprintId: string, stagingId: string) =>
+    request<{ id: string; state: string }>(`/api/blueprints/${blueprintId}/imports/staged/${stagingId}`, {
       method: "DELETE",
     }),
 
@@ -1027,8 +1035,6 @@ export const api = {
         kind?: "source" | "log" | "import" | "manual";
       }>;
       recorded_by?: string | null;
-      reviewer?: string | null;
-      review_note?: string | null;
       supersedes?: string | null;
       amendments?: Array<{ field: string; value: string; reason: string; amended_by: string }>;
     },

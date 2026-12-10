@@ -7,6 +7,7 @@ import {
   type ObservedSequences,
 } from "../api/client";
 import { formatMoney } from "../domain/format";
+import { recordLabel, recordText, sourceLines } from "../domain/importLocator";
 import { useBlueprint } from "../state/blueprint";
 
 const EMPTY: ImportMapping = {
@@ -89,7 +90,7 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
       if (first?.import_id) {
         const detail = await api.readImportReceipt(blueprintId, first.import_id);
         if (detail.source) {
-          lines = detail.source.text.split(/\r?\n/);
+          lines = sourceLines(detail.source.text);
           sourceTitle = detail.source.title;
           sourceVersion = detail.source.version;
         }
@@ -101,14 +102,12 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
         siblings: (trace.siblings ?? []).map((sibling) => sibling.case_key),
         sourceTitle,
         sourceVersion,
-        rows: trace.events.map((event) => {
-          const number = Number((event.row_locator.match(/(\d+)/) ?? [])[1] ?? 0);
-          return {
-            locator: event.row_locator,
-            activity: event.activity,
-            text: number > 0 ? (lines[number - 1] ?? "(the line is no longer in the file)") : "(no locator)",
-          };
-        }),
+        rows: trace.events.map((event) => ({
+          // R5-1: the whole record, which may span several physical lines.
+          locator: recordLabel(event),
+          activity: event.activity,
+          text: recordText(lines, event),
+        })),
       });
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "The case could not be reopened.");
@@ -206,10 +205,10 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
   };
 
   const cancelStaged = async () => {
-    if (!staged) return;
+    if (!staged || !blueprintId) return;
     setBusy(true);
     try {
-      await api.cancelStaged(staged.id);
+      await api.cancelStaged(blueprintId, staged.id);
       setStaged(null);
       setHeader("");
       setPreview(null);
@@ -415,7 +414,7 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
                 <ol className="log-list">
                   {reopened.rows.map((row) => (
                     <li key={`${reopened.caseKey}-${row.locator}-${row.activity}`}>
-                      <strong>{row.locator}</strong> · {row.activity} · <code>{row.text}</code>
+                      <strong>{row.locator}</strong> · {row.activity} · <code style={{ whiteSpace: "pre-wrap" }}>{row.text}</code>
                     </li>
                   ))}
                 </ol>
@@ -433,7 +432,7 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
               <ul id="import-problems" className="log-list">
                 {preview.problems.slice(0, 8).map((problem) => (
                   <li key={`${problem.row}-${problem.code}`}>
-                    Row {problem.row}: {problem.reason}
+                    Line {problem.row}: {problem.reason}
                   </li>
                 ))}
               </ul>
@@ -447,11 +446,17 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
               id="import-accept"
               type="button"
               className="button"
-              disabled={busy}
+              disabled={busy || preview.totals.imported === 0}
               onClick={() => void runCommit()}
             >
               Accept as one batch
             </button>
+            {preview.totals.imported === 0 && (
+              <p id="import-nothing-eligible" className="small muted">
+                No row is financially eligible, so there is nothing to accept. The problems above
+                say why.
+              </p>
+            )}
           </div>
         )}
 

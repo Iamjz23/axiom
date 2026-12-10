@@ -407,11 +407,20 @@ export const MIN_ENVELOPE_REFRESH_MS = 5_000;
 /** The longest a run of very short envelopes backs off to. */
 export const MAX_ENVELOPE_BACKOFF_MS = 60_000;
 
+/** R4-5: the preview re-reads this much BEFORE the envelope runs out (a tenth, at least 2 s). */
+export const ENVELOPE_REFRESH_MARGIN_RATIO = 0.1;
+export const MIN_ENVELOPE_REFRESH_MARGIN_MS = 2_000;
+
 /**
  * R3-5: when the preview should read its envelope again. The wait is the
  * envelope's own lifetime (`expires_at - issued_at`, both stamped by the server),
  * never `expires_at - Date.now()`: a browser clock ahead of the server's would
  * make every envelope look already expired and re-read it every second.
+ *
+ * R4-5: the wait is shortened by a margin (a tenth of the lifetime, at least two
+ * seconds) so the next envelope has arrived before this one expires, instead of the
+ * read starting at the moment it lapses. The floor below still applies, so the
+ * margin can never turn into reading every second.
  *
  * `streak` counts consecutive re-reads that were caused by expiry alone (not by a
  * saved revision or a sharing change). A lifetime under the floor doubles the wait
@@ -424,7 +433,21 @@ export function envelopeRefreshDelay(
 ): number {
   const lifetime = Date.parse(envelope.expires_at) - Date.parse(envelope.issued_at);
   const usable = Number.isFinite(lifetime) && lifetime > 0 ? lifetime : 0;
-  if (usable >= MIN_ENVELOPE_REFRESH_MS) return usable;
+  if (usable >= MIN_ENVELOPE_REFRESH_MS) {
+    const margin = Math.max(MIN_ENVELOPE_REFRESH_MARGIN_MS, usable * ENVELOPE_REFRESH_MARGIN_RATIO);
+    return Math.max(MIN_ENVELOPE_REFRESH_MS, Math.round(usable - margin));
+  }
   const backoff = MIN_ENVELOPE_REFRESH_MS * 2 ** Math.max(0, Math.min(streak, 10));
   return Math.min(backoff, MAX_ENVELOPE_BACKOFF_MS);
+}
+
+/**
+ * R4-5: what the preview keeps on screen while it reads the next envelope. A read
+ * caused by expiry alone has the same board, revision and sharing state as the
+ * envelope it replaces, so that envelope stays (no blank flash) until the new one
+ * arrives. A read caused by a saved revision or a sharing change must not keep it:
+ * the old answer belongs to the old state.
+ */
+export function envelopeHeldDuringRefresh<T>(previous: T | null, causedByExpiry: boolean): T | null {
+  return causedByExpiry ? previous : null;
 }

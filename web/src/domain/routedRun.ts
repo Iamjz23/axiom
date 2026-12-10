@@ -4,7 +4,7 @@ import { ENGINE_VERSION } from "../engine/simulate.mjs";
 import { compareEligibility, contractTermsOf, sideOf } from "./compare";
 import { branchCurrency, formatMoney } from "./format";
 import type { Diagnostic } from "./project";
-import { compareRouted, type RoutedComparison } from "./routedComparison";
+import { compareRouted, pinnedRouteText, type RoutedComparison } from "./routedComparison";
 import { hasDecisionCard, projectRouted } from "./routedProjection";
 import type { BoardEdge, BoardNode } from "./types";
 
@@ -82,6 +82,14 @@ export type RoutedRunOutput = {
     released_minutes: number | null;
     throughput_delta: number | null;
     basis_text: string;
+    /**
+     * R5-9: the per-case time the old route was pinned at (recorded on the split), the
+     * time the baseline snapshot's own step on the compared pool takes (null when the
+     * baseline is routed or has no such step), and the sentence that states both.
+     */
+    old_route_seconds: number;
+    baseline_step_seconds: number | null;
+    pinned_note: string;
     reversal: string;
     coverage: RoutedComparison["coverage"];
     sweep: Array<{
@@ -190,7 +198,7 @@ export function routedDominance(input: {
     // R3-8: level on every measure the verdict reads can still hide cases that
     // changed where they ended up (held, rejected, deferred, capacity unknown).
     // Those are not part of the dominance, so a tie says that they moved.
-    const shift = caseShiftSentence(old, now);
+    const shift = caseShiftSentence(old, now, measures.map((measure) => measure.name));
     return { verdict: "tie", reason: shift ? shift + " " + comparison.reversal : comparison.reversal };
   }
   return { verdict: better.length > 0 ? "right" : "left", reason: comparison.reversal };
@@ -204,6 +212,7 @@ export function routedDominance(input: {
 export function caseShiftSentence(
   old: Partial<RoutedResult["ledger"]>,
   now: Partial<RoutedResult["ledger"]>,
+  compared: string[] = ["released cases"],
 ): string | null {
   const kinds: Array<[string, keyof RoutedResult["ledger"]]> = [
     ["rejected", "rejected"],
@@ -216,7 +225,45 @@ export function caseShiftSentence(
     .filter((entry) => entry.before !== entry.after)
     .map((entry) => entry.name + " " + entry.before + " to " + entry.after);
   if (moved.length === 0) return null;
-  return "Level on released cases, minutes and contribution, but cases moved between outcomes: " + moved.join(", ") + ".";
+  // R4-4: only the measures the verdict actually compared are named as level. A
+  // week whose completions differ compares no minutes, and one with no stated
+  // contribution compares no money, so claiming either level would be false.
+  const level =
+    compared.length === 0
+      ? "the compared measures"
+      : compared.length === 1
+        ? compared[0]
+        : compared.slice(0, -1).join(", ") + " and " + compared[compared.length - 1];
+  return "Level on " + level + ", but cases moved between outcomes: " + moved.join(", ") + ".";
+}
+
+/**
+ * R5-9: the time the plain baseline board spends per case on `pool`: the summed
+ * `activeSeconds` of its steps on that pool. Null when the baseline is itself a
+ * routed board (it has no single old route) or has no step on the pool.
+ */
+export function baselineStepSeconds(nodes: BoardNode[], pool: string): number | null {
+  if (hasDecisionCard(nodes)) return null;
+  let total = 0;
+  let found = false;
+  for (const node of nodes) {
+    if (node.data.family !== "process") continue;
+    if ((node.data.resourceId ?? "") !== pool) continue;
+    if (typeof node.data.activeSeconds !== "number") continue;
+    total += node.data.activeSeconds;
+    found = true;
+  }
+  return found ? total : null;
+}
+
+/** States the pin, and warns when the baseline snapshot's own step time is different. */
+export function pinnedNoteOf(pinned: number, baselineStep: number | null, pool: string): string {
+  const base = pinnedRouteText(pinned, pool);
+  if (baselineStep === null || baselineStep === pinned) return base;
+  return (
+    base + " Warning: the baseline snapshot's own step on " + pool + " takes " + baselineStep +
+    " seconds per case, not " + pinned + "; the comparison uses " + pinned + "."
+  );
 }
 
 function demandUnits(nodes: BoardNode[]): number | null {
@@ -414,6 +461,13 @@ export function evaluateRoutedRun(input: {
           released_minutes: comparison.releasedMinutes,
           throughput_delta: comparison.throughputDelta,
           basis_text: comparison.basisText,
+          old_route_seconds: comparison.oldRouteSeconds,
+          baseline_step_seconds: baselineStepSeconds(baseline.nodes, comparison.pool),
+          pinned_note: pinnedNoteOf(
+            comparison.oldRouteSeconds,
+            baselineStepSeconds(baseline.nodes, comparison.pool),
+            comparison.pool,
+          ),
           reversal: comparison.reversal,
           coverage: comparison.coverage,
           sweep: comparison.sweep.map((row) => ({

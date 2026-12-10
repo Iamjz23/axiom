@@ -578,8 +578,7 @@ class TrialPatch(StrictModel):
     measurements: list[TrialMeasurement] | None = Field(default=None, max_length=40)
     provenance: list[TrialProvenance] | None = Field(default=None, max_length=40)
     recorded_by: str | None = Field(default=None, max_length=120)
-    reviewer: str | None = Field(default=None, max_length=120)
-    review_note: str | None = Field(default=None, max_length=1000)
+    # R5-3: no `reviewer`/`review_note` here; a review goes through the review endpoint.
     supersedes: str | None = Field(default=None, max_length=64)
     # A live trial's preregistration is frozen; a correction is appended here.
     amendments: list[TrialAmendmentIn] | None = Field(default=None, max_length=12)
@@ -884,14 +883,19 @@ async def stage_import(blueprint_id: str, request: Request) -> dict:
         spool.close()
 
 
-@router.get("/imports/staged/{staging_id}")
-def read_staged_import(staging_id: str, request: Request) -> dict:
-    return store.get_staged_import(_db(request), staging_id)
+# R5-8: a stage is read and cancelled THROUGH its notebook, like preview and commit.
+# The unscoped `/imports/staged/{id}` routes were removed: a stage id from another
+# notebook was enough to read or cancel it.
+@router.get("/blueprints/{blueprint_id}/imports/staged/{staging_id}")
+def read_staged_import(blueprint_id: str, staging_id: str, request: Request) -> dict:
+    return store.get_staged_import(_db(request), staging_id, blueprint_id)
 
 
-@router.delete("/imports/staged/{staging_id}")
-def cancel_staged_import(staging_id: str, request: Request) -> dict:
-    return store.cancel_staged_import(_db(request), staging_id)
+@router.delete("/blueprints/{blueprint_id}/imports/staged/{staging_id}")
+def cancel_staged_import(blueprint_id: str, staging_id: str, request: Request) -> dict:
+    return store.cancel_staged_import(_db(request), staging_id, blueprint_id)
+
+
 @router.post("/blueprints/{blueprint_id}/imports/staged/{staging_id}/preview")
 def preview_staged_import(
     blueprint_id: str, staging_id: str, payload: StagedPreviewIn, request: Request

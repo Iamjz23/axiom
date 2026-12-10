@@ -40,7 +40,7 @@ test("an import previews its cohort, commits once and replays on retry", async (
   await expect(page.locator("#import-summary")).toContainText("40 unit(s)");
   await expect(page.locator("#import-summary")).toContainText("GBP 139.12");
   // A negative quantity is a cancellation, and a missing key keeps its row.
-  await expect(page.locator("#import-problems")).toContainText("Row 10: missing case key");
+  await expect(page.locator("#import-problems")).toContainText("Line 10: missing case key");
   await expect(page.locator("#import-preview-result")).toContainText("GBP is preserved in the source layer");
   // The branch did not move: a preview writes nothing.
   await expect(page.locator("#feasible-units")).toHaveText("6 served");
@@ -154,4 +154,65 @@ test("an import maps a parent column and the case names its siblings", async ({ 
   await expect(parent).toContainText("PO-1");
   await expect(parent).toContainText("536366");
   await expect(parent).toContainText("536367");
+});
+/**
+ * R5-1: a quoted field that spans lines moves every later record down the file. The
+ * reopened case must show the WHOLE record from its physical lines, not the line a
+ * record count points at. (Written, not run: no Playwright in this environment.)
+ */
+test("a case after a multi-line quoted field reopens its whole record", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-import").click();
+  const csv = [
+    "InvoiceNo,StockCode,Quantity,UnitPrice,Note",
+    "A1,85123A,1,2.00,plain",
+    'A2,71053,2,3.00,"first line',
+    "second line",
+    'third line"',
+    "A3,84406B,3,4.00,plain",
+  ].join("\n");
+  await page.locator("#import-text").fill(csv);
+  await page.locator("#import-currency").fill("CAD");
+  await page.locator("#import-case-key").selectOption("InvoiceNo");
+  await page.locator("#import-quantity").selectOption("Quantity");
+  await page.locator("#import-unit-price").selectOption("UnitPrice");
+  await page.locator("#import-preview").click();
+  await expect(page.locator("#import-summary")).toContainText("3 imported");
+  await page.locator("#import-accept").click();
+  await expect(page.locator("#import-receipt")).toContainText("Committed receipt");
+
+  await page.locator("#reopen-A2").click();
+  const reopened = page.locator("#reopened-case");
+  await expect(reopened).toContainText("lines 3-5 (record 2)");
+  await expect(reopened).toContainText("second line");
+  await expect(reopened).toContainText('third line"');
+  await page.locator("#close-reopened").click();
+
+  await page.locator("#reopen-A3").click();
+  await expect(reopened).toContainText("line 6 (record 3)");
+  await expect(reopened).toContainText("A3,84406B,3,4.00,plain");
+  await expect(reopened).not.toContainText("third line");
+});
+
+/**
+ * R5-2 / handbook DATA-1 acceptance: quantities 1.9 and abc give zero eligible rows and
+ * two explained issues; the preview shows them and offers nothing to accept.
+ * (Written, not run.)
+ */
+test("a file with no eligible row previews its two issues and cannot be accepted", async ({ page }) => {
+  await openSeed(page);
+  await page.locator("#open-import").click();
+  const csv = ["InvoiceNo,StockCode,Quantity,UnitPrice", "N1,85123A,1.9,2.00", "N2,71053,abc,3.00"].join("\n");
+  await page.locator("#import-text").fill(csv);
+  await page.locator("#import-currency").fill("CAD");
+  await page.locator("#import-case-key").selectOption("InvoiceNo");
+  await page.locator("#import-quantity").selectOption("Quantity");
+  await page.locator("#import-unit-price").selectOption("UnitPrice");
+  await page.locator("#import-preview").click();
+  await expect(page.locator("#import-summary")).toContainText("0 imported");
+  await expect(page.locator("#import-summary")).toContainText("2 quarantined");
+  await expect(page.locator("#import-problems")).toContainText("Line 2: quantity is fractional");
+  await expect(page.locator("#import-problems")).toContainText("Line 3: quantity is not a whole number");
+  await expect(page.locator("#import-accept")).toBeDisabled();
+  await expect(page.locator("#import-nothing-eligible")).toBeVisible();
 });

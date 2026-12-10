@@ -690,7 +690,7 @@ def test_a_notebook_at_schema_24_gains_amendments_and_keeps_its_trial(tmp_path):
     db_module.initialize(path)
     database = Database(path)
     with database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 30
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 31
         names = {
             row[0] for row in connection.execute("SELECT name FROM sqlite_master").fetchall()
         }
@@ -993,7 +993,7 @@ def test_a_notebook_at_schema_28_marks_its_old_amendments_from_their_timestamps(
     connection.close()
     db_module.initialize(path)
     with Database(path).connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 30
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 31
         marks = dict(
             connection.execute("SELECT id, after_data FROM trial_amendments").fetchall()
         )
@@ -1005,3 +1005,237 @@ def test_a_notebook_at_schema_28_marks_its_old_amendments_from_their_timestamps(
     with pytest.raises(sqlite3.DatabaseError, match="append-only"):
         with Database(path).write() as connection:
             connection.execute("UPDATE trial_amendments SET after_data=0")
+
+
+def test_migration_031_normalizes_the_two_timestamp_formats_and_only_raises_the_mark(tmp_path):
+    """R4-3: an app-format observation and a fractional amendment in the same second
+    were missed by 029's string comparison; 031 compares the first 19 characters."""
+    from axiom import db as db_module
+
+    path = tmp_path / "v30.db"
+    connection = sqlite3.connect(path)
+    connection.executescript(
+        (Path(__file__).parent / "fixtures" / "schema_v1.sql").read_text(encoding="utf-8")
+    )
+    connection.close()
+    connection = db_module.connect(path)
+    for step in range(2, 31):
+        db_module.apply_migration(
+            connection, step, db_module.migration_script(step).read_text(encoding="utf-8")
+        )
+    connection.execute("INSERT INTO blueprints(id,title,mode) VALUES('bp','Kept','business')")
+    connection.execute(
+        """INSERT INTO trials(id,blueprint_id,basis,owner_role,question,eligible,excluded,
+                              sample_rule,prediction,rival,measures_json,stop_if,threshold)
+           VALUES('t1','bp','live_trial','Owner','Q','E','','S','P','R','["m"]','Stop','80%')"""
+    )
+    connection.execute(
+        "INSERT INTO trial_observations(id,trial_id,observed,recorded_at) "
+        "VALUES('o1','t1','week 1','2026-12-02T10:00:00Z')"
+    )
+    # (id, field, amended_at, after_data as the server stored it)
+    for amendment_id, field, when, mark in (
+        ("a_same_second", "threshold", "2026-12-02T10:00:00.100Z", 0),
+        ("a_earlier", "threshold", "2026-12-02T09:59:59.900Z", 0),
+        ("a_server_set", "approver", "2026-12-01T00:00:00Z", 1),
+        ("a_other_field", "period", "2026-12-03T00:00:00Z", 0),
+    ):
+        connection.execute(
+            "INSERT INTO trial_amendments(id,trial_id,field,previous_value,new_value,reason,"
+            "amended_at,after_data) VALUES(?,'t1',?,'x','y','r',?,?)",
+            (amendment_id, field, when, mark),
+        )
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 30
+    connection.close()
+    db_module.initialize(path)
+    with Database(path).connection() as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 31
+        marks = dict(connection.execute("SELECT id, after_data FROM trial_amendments").fetchall())
+        assert marks == {
+            "a_same_second": 1,
+            "a_earlier": 0,
+            "a_server_set": 1,
+            "a_other_field": 0,
+        }
+        assert (
+            connection.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trial_amendments_no_update'"
+            ).fetchone()
+            is not None
+        )
+    with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+        with Database(path).write() as connection:
+            connection.execute("UPDATE trial_amendments SET after_data=0")
+
+
+# --- R5-3: a reviewer is named only through the review endpoint ----------------------
+
+
+def test_a_correction_cannot_carry_a_reviewer_and_the_gate_falls_back_to_observed(tmp_path):
+    from axiom import proof
+
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = store.create_trial(database, blueprint_id, payload(run_id))
+    recorded = store.update_trial(
+        database,
+        trial["id"],
+        {
+            "observed": "9 of 12 released.",
+            "recorded_by": "AP clerk",
+            "measurements": [{"name": "released", "value": 9, "unit": "cases", "denominator": "12"}],
+        },
+    )["observations"][0]
+    reviewed = store.review_observation(
+        database, trial["id"], recorded["id"], {"reviewer": "AP lead", "decision": "verified"}
+    )
+    standing = reviewed["observations"][-1]
+    with database.connection() as connection:
+        assert proof.trial_gate(connection, trial["id"])["state"] == "independently_reviewed"
+
+    # The bypass: a correction that supersedes the reviewed entry AND names a
+    # reviewer to be stamped reviewed. It is refused, nothing is written.
+    for extra in ({"reviewer": "AP clerk"}, {"review_note": "looks fine"}):
+        with pytest.raises(ApiProblem) as refused:
+            store.update_trial(
+                database,
+                trial["id"],
+                {
+                    "observed": "12 of 12 released.",
+                    "recorded_by": "AP clerk",
+                    "supersedes": standing["id"],
+                    "status": "corrected",
+                    **extra,
+                },
+            )
+        assert (refused.value.status, refused.value.code) == (422, "review_required")
+    assert len(store.trial_observations(database, trial["id"])) == len(reviewed["observations"])
+
+    # The honest correction supersedes without a reviewer and is unreviewed: the
+    # gate is `observed` again until an independent review is recorded.
+    corrected = store.update_trial(
+        database,
+        trial["id"],
+        {
+            "observed": "10 of 12 released.",
+            "recorded_by": "AP clerk",
+            "supersedes": standing["id"],
+            "status": "corrected",
+        },
+    )
+    assert corrected["observations"][-1]["reviewer"] is None
+    assert corrected["observations"][-1]["reviewed_at"] is None
+    with database.connection() as connection:
+        assert proof.trial_gate(connection, trial["id"])["state"] == "observed"
+
+
+def test_the_patch_route_rejects_reviewer_fields(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from axiom.config import Settings
+    from axiom.main import create_app
+
+    client = TestClient(create_app(Settings.for_test(tmp_path)))
+    created = client.post(
+        "/api/blueprints",
+        json={"title": "T", "mode": "business", "graph": {"nodes": [], "edges": []}},
+    ).json()
+    trial = client.post(
+        f"/api/blueprints/{created['blueprint']['id']}/trials",
+        json={
+            "basis": "synthetic_example",
+            "owner_role": "AP lead",
+            "question": "q",
+            "eligible": "e",
+            "excluded": "",
+            "sample_rule": "s",
+            "prediction": "p",
+            "rival": "r",
+            "measures": ["m"],
+            "stop_if": "x",
+        },
+    )
+    assert trial.status_code == 201, trial.text
+    refused = client.patch(
+        f"/api/trials/{trial.json()['id']}",
+        json={"observed": "x", "reviewer": "AP clerk"},
+    )
+    assert refused.status_code == 422
+
+
+# --- R5-11: what this request records counts as data for its own amendments ----------
+
+
+def test_an_observation_in_the_same_request_marks_the_amendments_after_data(tmp_path):
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    result = store.update_trial(
+        database,
+        trial["id"],
+        {
+            "observed": "week 1: 3 releases",
+            "amendments": [
+                {"field": "approver", "value": "Deputy", "reason": "r", "amended_by": "Ops lead"}
+            ],
+        },
+    )
+    assert result["amendments"][-1]["after_data"] is True
+    assert result["amended_after_data"] == ["approver"]
+
+
+def test_a_verdict_in_the_same_request_freezes_the_bar_it_amends(tmp_path):
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    with pytest.raises(ApiProblem) as refused:
+        store.update_trial(
+            database,
+            trial["id"],
+            {
+                "operator_verdict": "retain",
+                "amendments": [
+                    {"field": "threshold", "value": "Lower", "reason": "r", "amended_by": "Ops lead"}
+                ],
+            },
+        )
+    assert (refused.value.status, refused.value.code) == (409, "amendment_after_verdict")
+    kept = store.list_trials(database, blueprint_id)["items"][0]
+    assert kept["operator_verdict"] == "pending"
+    assert kept["amendments"] == []
+    # A verdict alongside an authority amendment is recorded and marked.
+    done = store.update_trial(
+        database,
+        trial["id"],
+        {
+            "operator_verdict": "retain",
+            "amendments": [
+                {"field": "stopper", "value": "Deputy", "reason": "r", "amended_by": "Ops lead"}
+            ],
+        },
+    )
+    assert done["amended_after_data"] == ["stopper"]
+
+
+# --- R5-10: the trial shows the standing of the run it compares against --------------
+
+
+def test_a_trial_reports_the_verification_status_of_its_frozen_run(tmp_path, monkeypatch):
+    monkeypatch.setattr(store.replay, "available", lambda: False)  # frozen unverified
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = store.create_trial(database, blueprint_id, payload(run_id))
+    assert trial["decision_run_status"] == "historical_unverified"
+    assert trial["preregistered_on_unverified_run"] is True
+    listed = store.list_trials(database, blueprint_id)["items"][0]
+    assert listed["decision_run_status"] == "historical_unverified"
+    # A rehearsal with no run names none.
+    bare = store.create_trial(database, blueprint_id, {**payload(run_id), "decision_run_id": None})
+    assert bare["decision_run_status"] is None
+    assert bare["preregistered_on_unverified_run"] is False
+    # The label follows the run: once the run is verified the trial says so.
+    with database.write() as connection:
+        connection.execute(
+            "UPDATE decision_runs SET verification_status='verified' WHERE id=?", (run_id,)
+        )
+    again = next(
+        item for item in store.list_trials(database, blueprint_id)["items"] if item["id"] == trial["id"]
+    )
+    assert again["decision_run_status"] == "verified"
+    assert again["preregistered_on_unverified_run"] is False

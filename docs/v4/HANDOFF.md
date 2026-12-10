@@ -100,8 +100,8 @@ currency resolved from the contract on every input surface. Regressions: `packs.
 ## 4a · Streaming import staging — done (2026-12-07)
 
 Schema 6 adds `import_staging`; `POST /api/blueprints/{id}/imports/stage` streams the body into
-a bounded staging file (64 MB cap enforced while writing), `GET /api/imports/staged/{id}` returns
-the receipt, and `DELETE /api/imports/staged/{id}` removes the file and marks it cancelled without
+a bounded staging file (64 MB cap enforced while writing), `GET /api/blueprints/{blueprint_id}/imports/staged/{id}` returns
+the receipt, and `DELETE /api/blueprints/{blueprint_id}/imports/staged/{id}` removes the file and marks it cancelled without
 touching the branch. Regressions: `api/tests/test_routes.py` (2,000-row stream, cancel, empty,
 unknown). Preview and commit read the staged file; schema 7 adds `case_events` written once per imported
 row (activity, recorded time, lifecycle, row locator and ordering certainty, with ties stated rather

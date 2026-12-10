@@ -774,10 +774,26 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
             )}
 
             {routedMode ? (
-              <p className="hint" id="routed-sensitivity-note">
-                The reversal above comes from running the routed solver at every exception count at
-                this capacity, not from the serial volume samples.
-              </p>
+              <>
+                <p className="hint" id="routed-sensitivity-note">
+                  The reversal above comes from running the routed solver at every exception count at
+                  this capacity, not from the serial volume samples.
+                </p>
+                {routedRun?.comparison && (
+                  <p
+                    className="hint"
+                    id="routed-pinned-note"
+                    data-differs={
+                      routedRun.comparison.baseline_step_seconds !== null &&
+                      routedRun.comparison.baseline_step_seconds !== routedRun.comparison.old_route_seconds
+                        ? "true"
+                        : "false"
+                    }
+                  >
+                    {routedRun.comparison.pinned_note}
+                  </p>
+                )}
+              </>
             ) : (
               <>
             <h3>Sensitivity</h3>

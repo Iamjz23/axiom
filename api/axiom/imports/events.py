@@ -13,10 +13,13 @@ from __future__ import annotations
 
 import hashlib
 from dataclasses import dataclass
+from datetime import datetime, timezone
 
 from .csv_reader import read_csv
 from .mapping import Mapping, MappingProblem
 from .rows import EXCLUDED, ParsedRow, parse_rows
+
+_EPOCH = datetime(1970, 1, 1, tzinfo=timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -28,6 +31,11 @@ class CaseEvent:
     role: str | None
     row_locator: str
     ordering: str
+    #: R5-1: the physical line range of the record and its ordinal among the data
+    #: records, kept apart from the human-readable locator.
+    line_start: int | None = None
+    line_end: int | None = None
+    record_ordinal: int | None = None
     # Handbook 4 line 191 / 5 line 266: two object types linked by parent id.
     parent_key: str | None = None
     object_type: str = "case"
@@ -54,6 +62,25 @@ def _lifecycle(activity: str) -> str:
     return "observed"
 
 
+def row_locator(line: int, end_line: int) -> str:
+    """`line 12` for a one-line record, `lines 12-14` for one that spans lines."""
+    return f"line {line}" if end_line <= line else f"lines {line}-{end_line}"
+
+
+def instant(value: datetime) -> float:
+    """A sortable instant. A timestamp with no zone is ordered AS IF it were UTC.
+
+    R5-7: `datetime.timestamp()` reads a naive value in the machine's local zone,
+    which raises OSError for early dates on Windows and orders the same file
+    differently on two machines. Only the ORDER within one file matters here (the
+    preview states that event order is not asserted when no zone was declared),
+    so every naive value is placed on the same fixed axis.
+    """
+    if value.tzinfo is None:
+        value = value.replace(tzinfo=timezone.utc)
+    return (value - _EPOCH).total_seconds()
+
+
 def events_from(parsed: list[ParsedRow], mapping: Mapping) -> list[CaseEvent]:
     """One event per keyed row, carrying the disposition the preview assigned."""
     collected: list[tuple[CaseEvent, float | None]] = []
@@ -71,14 +98,17 @@ def events_from(parsed: list[ParsedRow], mapping: Mapping) -> list[CaseEvent]:
                     recorded_at=raw_time or None,
                     lifecycle=_lifecycle(item.activity or ""),
                     role=item.role,
-                    row_locator=f"line {item.line}",
+                    row_locator=row_locator(item.line, item.end_line or item.line),
                     ordering="unknown",
+                    line_start=item.line,
+                    line_end=item.end_line or item.line,
+                    record_ordinal=item.ordinal,
                     parent_key=item.parent_key,
                     disposition=item.disposition,
                     purpose=item.purpose,
                     amounts_usable=item.amounts_usable,
                 ),
-                item.timestamp.timestamp() if item.timestamp else None,
+                instant(item.timestamp) if item.timestamp else None,
             )
         )
 
@@ -110,6 +140,9 @@ def events_from(parsed: list[ParsedRow], mapping: Mapping) -> list[CaseEvent]:
                     role=event.role,
                     row_locator=event.row_locator,
                     ordering=ordering,
+                    line_start=event.line_start,
+                    line_end=event.line_end,
+                    record_ordinal=event.record_ordinal,
                     parent_key=event.parent_key,
                     object_type=event.object_type,
                     disposition=event.disposition,

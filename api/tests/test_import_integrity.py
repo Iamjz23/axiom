@@ -141,15 +141,36 @@ def test_quantity_bound_precision_and_value_cap(tmp_path):
     assert body["cohort"]["value_minor"] == 10**9 + 10**13
 
 
-def test_a_file_of_only_unusable_numbers_is_a_422_not_a_500(tmp_path):
-    """Expected: 422 invalid_import (no row survived normalization), never a 500."""
+def test_a_file_of_only_unusable_numbers_previews_its_problems_and_cannot_be_accepted(tmp_path):
+    """R5-2. Expected: the preview is 200 with imported 0, 2 quarantined and one
+    problem per row naming the reason; accepting it is 422 `no_eligible_cases`,
+    never a 500 and never a receipt for an empty cohort."""
     client, blueprint_id = make_client(tmp_path)
+    text = csv_of([("Infinity", "1.00", ""), ("NaN", "1.00", "")])
     response = client.post(
         f"/api/blueprints/{blueprint_id}/imports/preview",
-        json={"text": csv_of([("Infinity", "1.00", ""), ("NaN", "1.00", "")]), "mapping": mapping_json()},
+        json={"text": text, "mapping": mapping_json()},
     )
-    assert response.status_code == 422
-    assert response.json()["code"] == "invalid_import"
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["totals"]["imported"] == 0
+    assert body["totals"]["quarantined"] == 2
+    assert body["cohorts"]["quarantined"] == 2 and body["cohorts"]["imported"] == 0
+    assert [problem["code"] for problem in body["problems"]] == [
+        "non_finite_quantity",
+        "non_finite_quantity",
+    ]
+    refused = client.post(
+        f"/api/blueprints/{blueprint_id}/imports",
+        json={
+            "text": text,
+            "mapping": mapping_json(),
+            "preview_fingerprint": body["preview_fingerprint"],
+        },
+    )
+    assert refused.status_code == 422
+    assert refused.json()["code"] == "no_eligible_cases"
+    assert client.get(f"/api/blueprints/{blueprint_id}/imports").json()["items"] == []
 
 
 def test_a_file_with_non_finite_rows_commits_without_error(tmp_path):

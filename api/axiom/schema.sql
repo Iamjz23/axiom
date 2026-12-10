@@ -228,7 +228,12 @@ CREATE TABLE case_events (
     CHECK (disposition IN ('eligible', 'cancellation', 'quarantined', 'excluded')),
   purpose TEXT NOT NULL DEFAULT 'trace' CHECK (purpose IN ('trace', 'trace_only')),
   amounts_usable INTEGER NOT NULL DEFAULT 1 CHECK (amounts_usable IN (0, 1)),
-  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- R5-1: the physical line range and the record ordinal of the source row; NULL
+  -- for an event written before they were stored.
+  line_start INTEGER CHECK (line_start IS NULL OR line_start >= 1),
+  line_end INTEGER CHECK (line_end IS NULL OR line_end >= 1),
+  record_ordinal INTEGER CHECK (record_ordinal IS NULL OR record_ordinal >= 1)
 ) STRICT;
 
 CREATE INDEX case_events_by_case ON case_events(blueprint_id, case_key);
@@ -2384,5 +2389,5 @@ BEGIN
   SELECT RAISE(ABORT, 'a usability review is append-only');
 END;
 
-PRAGMA user_version = 30;
+PRAGMA user_version = 31;
 COMMIT;

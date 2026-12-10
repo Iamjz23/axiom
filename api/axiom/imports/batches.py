@@ -160,6 +160,20 @@ def commit_import(
             "preview_changed",
             "The file or mapping changed since that preview. Preview again before accepting.",
         )
+    # R5-2: previewing a file with nothing eligible is allowed (it explains why);
+    # accepting one is not, because it would store a receipt for an empty cohort.
+    if int(preview["totals"]["imported"]) == 0:
+        raise ApiProblem(
+            422,
+            "no_eligible_cases",
+            "No row in this file is financially eligible, so there is nothing to accept. "
+            "Read the problems in the preview, fix the file or the mapping, then preview again.",
+            {
+                "quarantined": preview["totals"]["quarantined"],
+                "excluded": preview["totals"]["excluded"],
+                "cancellations": preview["totals"]["cancellations"],
+            },
+        )
     fingerprint = preview["fingerprint"]
     with db.write() as connection:
         existing = connection.execute(
@@ -226,8 +240,9 @@ def commit_import(
                 """INSERT OR IGNORE INTO case_events(id,blueprint_id,import_id,case_key,
                                                    event_identity,activity,recorded_at,lifecycle,
                                                    role,row_locator,ordering,parent_key,object_type,
-                                                   disposition,purpose,amounts_usable)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                                                   disposition,purpose,amounts_usable,
+                                                   line_start,line_end,record_ordinal)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     # Scoped to the import: two projects can import the same file,
                     # and an id hashed from the row alone collided across them, so
@@ -248,6 +263,9 @@ def commit_import(
                     event.disposition,
                     event.purpose,
                     1 if event.amounts_usable else 0,
+                    event.line_start,
+                    event.line_end,
+                    event.record_ordinal,
                 ),
             )
             event_id = f"evt_{import_id}_{event.event_identity}"

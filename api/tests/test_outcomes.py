@@ -267,3 +267,42 @@ def test_a_pattern_says_when_its_trial_controls_moved_after_data(tmp_path):
     found = outcomes.search_patterns(database, {}, blueprint_id)["items"][0]
     assert found["trial_controls_amended_after_data"] is True
     assert "A different custodian" not in str(found)
+
+
+def test_names_on_amendments_and_observations_stay_out_of_a_pattern(tmp_path):
+    """R4-2: `amended_by`, `recorded_by` and `reviewer` are private tokens too."""
+    database, blueprint_id, _ = make_db(tmp_path)
+    source = trial(database, blueprint_id)
+    store.update_trial(
+        database,
+        source["id"],
+        {
+            "observed": "9 of 12 released.",
+            "recorded_by": "Priya Natarajan",
+            "measurements": [{"name": "released", "value": 9, "unit": "cases", "denominator": "12"}],
+            "amendments": [
+                {
+                    "field": "approver",
+                    "value": "Deputy",
+                    "reason": "cover",
+                    "amended_by": "Tobias Wren",
+                }
+            ],
+        },
+    )
+    recorded = store.trial_observations(database, source["id"])[0]
+    store.review_observation(
+        database, source["id"], recorded["id"], {"reviewer": "Marguerite Oyelaran", "decision": "verified"}
+    )
+    for name in ("Priya Natarajan", "Tobias Wren", "Marguerite Oyelaran"):
+        with pytest.raises(ApiProblem) as refused:
+            outcomes.create_pattern(
+                database,
+                blueprint_id,
+                {
+                    **pattern_payload(),
+                    "trial_id": source["id"],
+                    "limitations": f"{name} chose the sample.",
+                },
+            )
+        assert refused.value.code == "redaction_required", name

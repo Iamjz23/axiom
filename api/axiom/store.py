@@ -1627,6 +1627,19 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
                 "This historical run did not store both snapshots, so it cannot be replayed.",
             )
         output = json.loads(row["output_json"])
+    # R4-1: a recheck is asked to RE-derive the answer. With no runner built there
+    # is nothing to re-derive, so it refuses with 503 and writes nothing, exactly
+    # like a stale artifact (R3-1); it must never turn a verified run into
+    # `historical_unverified`. (At freeze an absent runner is a recorded fact; that
+    # path is `create_decision_run`, not this one.)
+    if replay.SUPPORTED_ENGINES.get(row["engine_version"], False) and not replay.available():
+        raise ApiProblem(
+            503,
+            "replay_unavailable",
+            "No local replay runner is built, so the run was not rechecked and its "
+            "recorded status is unchanged. Build it, then retry.",
+            {"retryable": False, "reason": "no local replay runner is built"},
+        )
     # A temporary runner failure refuses with 503 BEFORE the write below, so a
     # verified run is never downgraded because the runner happened to time out.
     status, verification = _verify_or_refuse(
@@ -1660,6 +1673,21 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
             else {}
         ),
     }
+    if status == "historical_unverified" and row["verification_status"] != status:
+        # R4-1: "no replay was possible" is a fact about the engine, not a result,
+        # and never replaces a status a replay earned (handbook: without rewriting
+        # history). The run is returned exactly as recorded.
+        return _run(row)
+    # R4-1: a recheck is a NEW verification event. The status it replaces stays
+    # readable in `history`, so a later mismatch never erases that a replay once
+    # matched (and a later match never erases a recorded mismatch).
+    earlier = {key: value for key, value in previous.items() if key != "history"}
+    earlier_status = earlier.get("status") or row["verification_status"]
+    verification["history"] = [
+        *(previous.get("history") or []),
+        {**earlier, "status": earlier_status, "superseded_at": _now()},
+    ]
+    verification["rechecked_at"] = _now()
     with db.write() as connection:
         changed = connection.execute(
             "UPDATE decision_runs SET verification_status=?, verification_json=? WHERE id=?",
@@ -1749,8 +1777,39 @@ def _trial_has_verdict(connection, row) -> bool:
     )
 
 
+def _compared_run(connection, row) -> dict | None:
+    """R5-10: the verification standing of the run a trial was preregistered against.
+
+    The trial's `decision_run_id` is a bare reference; whether that run's numbers were
+    replay-verified, left unverified or disagree with their replay is the one thing a
+    reader needs next to "preregistered on run X".
+    """
+    if not row["decision_run_id"]:
+        return None
+    run = connection.execute(
+        "SELECT id, verification_status, policy_version FROM decision_runs WHERE id=?",
+        (row["decision_run_id"],),
+    ).fetchone()
+    if run is None:
+        return None
+    return {
+        "id": run["id"],
+        "verification_status": run["verification_status"],
+        "policy_version": run["policy_version"],
+    }
+
+
+def _trial_for(db: Database, row, observations=None, amendments=None) -> dict:
+    with db.connection() as connection:
+        compared = _compared_run(connection, row)
+    return _trial(row, observations, amendments, compared_run=compared)
+
+
 def _trial(
-    row, observations: list[dict] | None = None, amendments: list[dict] | None = None
+    row,
+    observations: list[dict] | None = None,
+    amendments: list[dict] | None = None,
+    compared_run: dict | None = None,
 ) -> dict:
     amendments = amendments or []
     # The row keeps what was preregistered; the effective value is the latest
@@ -1765,6 +1824,12 @@ def _trial(
         "id": row["id"],
         "blueprint_id": row["blueprint_id"],
         "decision_run_id": row["decision_run_id"],
+        # R5-10: the compared run's verification status, and a plain statement when the
+        # trial is preregistered against a run that is not replay-verified.
+        "decision_run_status": compared_run["verification_status"] if compared_run else None,
+        "preregistered_on_unverified_run": bool(
+            compared_run and compared_run["verification_status"] != "verified"
+        ),
         "basis": row["basis"],
         "owner_role": row["owner_role"],
         "question": row["question"],
@@ -1992,7 +2057,7 @@ def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
                 raise ApiProblem(409, "exists", "That trial id already exists.") from error
             raise
         row = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
-    return _trial(row)
+    return _trial_for(db, row)
 
 
 def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
@@ -2050,10 +2115,19 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
         "measurements",
         "provenance",
         "recorded_by",
-        "reviewer",
-        "review_note",
         "supersedes",
     }
+    # R5-3: a reviewer is named only through the review endpoint, where the
+    # independence check runs. A correction that carried `reviewer` here would be
+    # stamped reviewed, supersede an independently reviewed observation and move
+    # the gate off `observed` without any check.
+    if "reviewer" in payload or "review_note" in payload:
+        raise ApiProblem(
+            422,
+            "review_required",
+            "A reviewer is recorded through the review endpoint, where the reviewer is "
+            "named and checked for independence; it cannot be set when amending a trial.",
+        )
     if not fields and not touched and not amendments and not (observation_keys & payload.keys()):
         raise ApiProblem(422, "invalid_trial", "Nothing to amend.")
     status = payload.get("status") or ("corrected" if payload.get("supersedes") else "pending")
@@ -2080,8 +2154,17 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
             )
         # R3-2: judged against the record as it stood before this request, and
         # refused before anything is written.
-        has_data = _trial_has_data(connection, trial_id)
-        has_verdict = _trial_has_verdict(connection, row)
+        # R5-11: what THIS request records is data for its own amendments. A request
+        # that sets a verdict and amends the bar in one breath is judged as an
+        # amendment after the verdict, not as one before any data existed.
+        brings_verdict = payload.get("operator_verdict") not in (None, "pending")
+        brings_data = (
+            brings_verdict
+            or bool(str(payload.get("observed") or "").strip())
+            or bool(payload.get("measurements"))
+        )
+        has_data = _trial_has_data(connection, trial_id) or brings_data
+        has_verdict = _trial_has_verdict(connection, row) or brings_verdict
         if has_verdict:
             frozen = [
                 entry["field"] for entry in amendments if entry["field"] in FROZEN_AFTER_VERDICT_FIELDS
@@ -2154,16 +2237,16 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
                     _encoded(payload.get("measurements") or []),
                     _encoded(payload.get("provenance") or []),
                     payload.get("recorded_by"),
-                    payload.get("reviewer"),
-                    _now() if payload.get("reviewer") else None,
-                    payload.get("review_note"),
+                    None,
+                    None,
+                    None,
                     payload.get("supersedes"),
                     version,
                     _now(),
                 ),
             )
         updated = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
-    return _trial(updated, trial_observations(db, trial_id), trial_amendments(db, trial_id))
+    return _trial_for(db, updated, trial_observations(db, trial_id), trial_amendments(db, trial_id))
 
 
 def revise_observation_evidence(
@@ -2233,7 +2316,7 @@ def revise_observation_evidence(
             ),
         )
         trial = connection.execute("SELECT * FROM trials WHERE id=?", (trial_id,)).fetchone()
-    return _trial(trial, trial_observations(db, trial_id), trial_amendments(db, trial_id))
+    return _trial_for(db, trial, trial_observations(db, trial_id), trial_amendments(db, trial_id))
 
 
 def review_observation(
@@ -2334,7 +2417,7 @@ def review_observation(
         trial = connection.execute(
             "SELECT * FROM trials WHERE id=?", (trial_id,)
         ).fetchone()
-    return _trial(trial, trial_observations(db, trial_id), trial_amendments(db, trial_id))
+    return _trial_for(db, trial, trial_observations(db, trial_id), trial_amendments(db, trial_id))
 
 
 def list_trials(db: Database, blueprint_id: str) -> dict:
@@ -2344,7 +2427,7 @@ def list_trials(db: Database, blueprint_id: str) -> dict:
         ).fetchall()
     return {
         "items": [
-            _trial(row, trial_observations(db, row["id"]), trial_amendments(db, row["id"]))
+            _trial_for(db, row, trial_observations(db, row["id"]), trial_amendments(db, row["id"]))
             for row in rows
         ]
     }
@@ -2492,12 +2575,14 @@ def _mapping_digest(mapping) -> str:
     return batches.mapping_digest(mapping)
 
 
-def get_staged_import(db: Database, staging_id: str) -> dict:
+def get_staged_import(db: Database, staging_id: str, blueprint_id: str | None = None) -> dict:
+    """One stage. R5-8: through the notebook-scoped route `blueprint_id` is given and a
+    stage of another notebook is a 404, exactly as preview and commit already do."""
     with db.connection() as connection:
         row = connection.execute(
             "SELECT * FROM import_staging WHERE id=?", (staging_id,)
         ).fetchone()
-    if row is None:
+    if row is None or (blueprint_id is not None and row["blueprint_id"] != blueprint_id):
         raise ApiProblem(404, "not_found", "That staged import does not exist.")
     _cleanup_stage_file(row)
     return _staged(row)
@@ -2546,13 +2631,16 @@ def read_staged_text(db: Database, staging_id: str) -> str:
         ) from error
 
 
-def cancel_staged_import(db: Database, staging_id: str) -> dict:
-    """Cancel a stage that no commit has claimed; a commit and a cancel cannot both win."""
+def cancel_staged_import(db: Database, staging_id: str, blueprint_id: str | None = None) -> dict:
+    """Cancel a stage that no commit has claimed; a commit and a cancel cannot both win.
+
+    R5-8: with `blueprint_id` (the scoped route always passes it) a stage that belongs
+    to another notebook is a 404 and is left untouched."""
     with db.write() as connection:
         row = connection.execute(
             "SELECT * FROM import_staging WHERE id=?", (staging_id,)
         ).fetchone()
-        if row is None:
+        if row is None or (blueprint_id is not None and row["blueprint_id"] != blueprint_id):
             raise ApiProblem(404, "not_found", "That staged import does not exist.")
         if row["state"] == "committed":
             raise ApiProblem(409, "already_committed", "A committed import cannot be cancelled.")
@@ -2880,6 +2968,11 @@ def trace_for_case(db: Database, blueprint_id: str, case_key: str) -> dict:
             "lifecycle": row["lifecycle"],
             "role": row["role"],
             "row_locator": row["row_locator"],
+            # R5-1: the physical line range and the record ordinal, apart from the
+            # locator text. NULL for an event stored before they were recorded.
+            "line_start": row["line_start"],
+            "line_end": row["line_end"],
+            "record_ordinal": row["record_ordinal"],
             "ordering": row["ordering"],
             "parent_key": row["parent_key"],
             "object_type": row["object_type"],

@@ -28,7 +28,10 @@ ARTIFACT = ROOT / "web" / "replay-dist" / "replay.mjs"
 #: `evaluate` refuses one that is not this value instead of recording a mismatch.
 #: Runs stored under /1 keep their recorded runner string; replaying one records
 #: the current runner, exactly as before.
-RUNNER_VERSION = "axiom-replay/2"
+#: /3 (R4-4, R5-9): a routed tie names only the measures it compared, and the
+#: routed comparison records the pinned old-route time and the baseline's own step
+#: time. `infra/replay/replay.test.mjs` pins the output keys per version (R4-7).
+RUNNER_VERSION = "axiom-replay/3"
 MAX_INPUT_BYTES = 4_000_000
 TIMEOUT_SECONDS = 20
 
@@ -142,13 +145,30 @@ def artifact_version() -> str:
     a request does not pay for a second process. A bundle built before the
     version existed reports `unversioned`.
     """
+    return _artifact_identity()[0]
+
+
+def artifact_hash() -> str | None:
+    """R4-7: the short content hash of the built bundle (`run.mjs --version`).
+
+    The version string is maintained by hand; the hash is of the bytes that ran.
+    A runner that predates the hash reports none. Never raises: a verification is
+    not refused because its provenance line could not be read.
+    """
+    try:
+        return _artifact_identity()[1]
+    except ReplayProblem:
+        return None
+
+
+def _artifact_identity() -> tuple[str, str | None]:
     try:
         stat = ARTIFACT.stat()
     except OSError as exc:
         raise ReplayUnavailable("no local replay runner is built") from exc
     key = (stat.st_mtime_ns, stat.st_size)
     if _VERSION_CACHE.get("key") == key:
-        return _VERSION_CACHE["version"]
+        return _VERSION_CACHE["version"], _VERSION_CACHE.get("hash")
     try:
         result = subprocess.run(
             [node_executable() or "node", str(RUNNER), "--version"],
@@ -166,10 +186,14 @@ def artifact_version() -> str:
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "the version check failed").strip()[:300]
         raise ReplayUnavailable(f"the replay version check failed: {detail}")
-    version = result.stdout.strip() or "unversioned"
+    # "<version> <short hash>"; a runner from before R4-7 prints the version alone.
+    words = result.stdout.split()
+    version = words[0] if words else "unversioned"
+    content_hash = words[1] if len(words) > 1 else None
     _VERSION_CACHE["key"] = key
     _VERSION_CACHE["version"] = version
-    return version
+    _VERSION_CACHE["hash"] = content_hash
+    return version, content_hash
 
 
 def check_artifact() -> None:
@@ -321,10 +345,15 @@ def verify(
     submitted_digest = digest(semantic_output(output, engine_version, policy))
     replay_digest = digest(semantic_output(replayed, engine_version, policy))
     status = "verified" if submitted_digest == replay_digest else "mismatch"
-    return status, {
+    evidence = {
         "status": status,
         "output_digest": submitted_digest,
         "replay_digest": replay_digest,
         "runner": RUNNER_VERSION,
         "engine_version": engine_version,
     }
+    # R4-7: which build of the bundle answered, beside the version it claims.
+    runner_hash = artifact_hash()
+    if runner_hash:
+        evidence["runner_hash"] = runner_hash
+    return status, evidence

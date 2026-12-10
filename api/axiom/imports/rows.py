@@ -44,8 +44,13 @@ QUARANTINE_REASONS = {
     "fractional_price",
     "non_finite_price",
     "price_out_of_range",
+    "negative_price",
     "value_out_of_range",
     "bad_timestamp",
+    # R5-6: a record whose width differs from the header's cannot be trusted to
+    # have its cells under the right names (an unquoted delimiter shifts them).
+    "extra_columns",
+    "missing_columns",
 }
 
 # Declared bounds (handbook DATA-1: "validate finite decimals, bounds, sign
@@ -71,7 +76,11 @@ _MAX_ADJUSTED = 20
 
 @dataclass(frozen=True)
 class ParsedRow:
+    #: R5-1: the record's 1-based ordinal among the file's data records. NOT a line
+    #: number: a quoted field can span lines, so `line`..`end_line` is the
+    #: physical range the record occupies.
     ordinal: int
+    #: The physical line the record starts on.
     line: int
     key: str | None
     raw: dict[str, str]
@@ -83,6 +92,8 @@ class ParsedRow:
     parent_key: str | None
     disposition: str
     reasons: tuple[str, ...] = ()
+    #: The physical line the record ends on (equal to `line` for a one-line record).
+    end_line: int = 0
     #: Independent eligibility flags, never summed into the disposition counts.
     finances: bool = False
     chronology: bool = False
@@ -176,8 +187,13 @@ def parse_rows(
     """Parse once; every consumer reads this list rather than re-reading the file."""
     check_mapping(header, mapping)
     parsed: list[ParsedRow] = []
-    for ordinal, (line, row) in enumerate(rows, start=1):
+    for record in rows:
+        line, row, end_line, ordinal = record.line, record.row, record.end_line, record.record
         reasons: list[str] = []
+        if record.width > len(header):
+            reasons.append("extra_columns")
+        elif record.width < len(header):
+            reasons.append("missing_columns")
         key = (row.get(mapping.case_key) or "").strip() or None
 
         quantity: int | None = None
@@ -191,6 +207,12 @@ def parse_rows(
             price, reason = _minor_units((row.get(mapping.unit_price) or "").strip())
             if reason:
                 reasons.append(reason)
+            elif price is not None and price < 0:
+                # R5-5 (sign policy): a negative QUANTITY is a cancellation, which is
+                # a stated event. A negative PRICE has no such meaning here and, with
+                # a negative quantity, would turn a cancellation into a positive
+                # amount; it is quarantined by name rather than summed.
+                reasons.append("negative_price")
 
         timestamp: datetime | None = None
         chronology = not bool(mapping.timestamp)
@@ -219,7 +241,12 @@ def parse_rows(
             reasons.append("value_out_of_range")
 
         problems = [reason for reason in reasons if reason in QUARANTINE_REASONS]
-        if not key:
+        ragged = "extra_columns" in problems or "missing_columns" in problems
+        if ragged:
+            # A ragged record may have lost or shifted its key, so it is
+            # quarantined for that before it is called "no case key".
+            disposition = QUARANTINED
+        elif not key:
             disposition = EXCLUDED
         elif problems:
             disposition = QUARANTINED
@@ -242,6 +269,7 @@ def parse_rows(
                 parent_key=parent_key or None,
                 disposition=disposition,
                 reasons=tuple(reasons),
+                end_line=end_line,
                 finances=not problems and (mapping.quantity is None or quantity is not None),
                 chronology=chronology,
                 role_named=bool(role),

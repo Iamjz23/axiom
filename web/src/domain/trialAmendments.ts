@@ -115,3 +115,24 @@ export function amendedAfterDataNote(trial: Pick<Trial, "amended_after_data">): 
   if (labels.length === 0) return null;
   return `${labels.join(", ")}: ${AMENDED_AFTER_DATA}.`;
 }
+
+/** R5-10: the compared run's verification status, in the words the trial panel uses. */
+export function runStatusLabel(status: Trial["decision_run_status"]): string {
+  switch (status) {
+    case "verified":
+      return "replay-verified";
+    case "mismatch":
+      return "replay DISAGREES with its recorded numbers";
+    case "historical_unverified":
+      return "not replay-verified";
+    default:
+      return "run status unknown";
+  }
+}
+
+/** R5-10: the line shown when a trial is preregistered against a run that was not verified. */
+export function preregisteredOnUnverified(status: Trial["decision_run_status"]): string {
+  return status === "mismatch"
+    ? "This trial is preregistered against a frozen run whose replay disagrees with its recorded numbers. The prediction rests on figures nothing has confirmed."
+    : "This trial is preregistered against a frozen run that is not replay-verified. The prediction rests on the displayed figures, not on a confirmed replay.";
+}

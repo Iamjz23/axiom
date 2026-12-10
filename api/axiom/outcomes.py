@@ -133,6 +133,18 @@ def _private_tokens(connection, trial_id: str | None) -> list[str]:
         (trial_id,),
     ).fetchall():
         values.append(amendment["new_value"])
+    # R4-2: the people who amended a control, recorded an observation or reviewed
+    # one are named on the trial and are as private as the roles they filled.
+    for amendment in connection.execute(
+        "SELECT amended_by FROM trial_amendments WHERE trial_id=?", (trial_id,)
+    ).fetchall():
+        values.append(amendment["amended_by"])
+    for observation in connection.execute(
+        "SELECT recorded_by, reviewer FROM trial_observations WHERE trial_id=?",
+        (trial_id,),
+    ).fetchall():
+        values.append(observation["recorded_by"])
+        values.append(observation["reviewer"])
     return [value.strip() for value in values if value and value.strip()]
 
 
