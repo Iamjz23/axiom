@@ -432,9 +432,9 @@ def test_a_stale_artifact_is_a_503_naming_both_versions_and_writes_nothing(
     assert response.status_code == 503, response.text
     body = response.json()
     assert body["code"] == "replay_unavailable"
-    assert "artifact version axiom-replay/1, expected axiom-replay/3" in body["message"]
+    assert f"artifact version axiom-replay/1, expected {replay.RUNNER_VERSION}" in body["message"]
     assert body["details"]["artifact_version"] == "axiom-replay/1"
-    assert body["details"]["expected_version"] == replay.RUNNER_VERSION == "axiom-replay/3"
+    assert body["details"]["expected_version"] == replay.RUNNER_VERSION == "axiom-replay/4"
     assert body["details"]["retryable"] is False
     assert ran == []  # the stale bundle never evaluated anything
     assert client.get(url).json()["items"] == []

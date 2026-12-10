@@ -25,7 +25,7 @@ import { comparisonSweep, sweepRecord } from "../domain/sweep";
  * `replay.mjs` can never record a `mismatch` for a run it could not reproduce.
  * Bump both together whenever the replayed output changes shape.
  */
-export const REPLAY_RUNNER_VERSION = "axiom-replay/3";
+export const REPLAY_RUNNER_VERSION = "axiom-replay/4";
 
 /**
  * R4-7: the shape of the replayed output, kept next to the version it belongs to.

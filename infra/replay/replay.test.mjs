@@ -230,6 +230,23 @@ const SHAPES = {
       "reversal", "sweep", "throughput_delta",
     ],
   },
+  // /4 changes a VALUE nested under routed.comparison (each sweep row gains
+  // released_minutes); the top-level and comparison shapes are unchanged.
+  "axiom-replay/4": {
+    serial: ["comparable", "currency", "reasons", "requested_units", "rows", "sweep", "verdict", "verdict_reason"],
+    routed: [
+      "comparable", "comparison", "currency", "diagnostics", "eligibility", "engine_version",
+      "ledgers", "reasons", "requested_units", "rows", "verdict", "verdict_reason",
+    ],
+    "routed.comparison": [
+      "baseline_step_seconds", "basis", "basis_text", "coverage", "new_minutes", "new_units",
+      "old_minutes", "old_route_seconds", "old_units", "pinned_note", "pool", "released_minutes",
+      "reversal", "sweep", "throughput_delta",
+    ],
+    "routed.comparison.sweep": [
+      "exceptions", "new_completed", "new_seconds", "released_minutes", "verdict",
+    ],
+  },
 };
 
 test("the output keys of the current version are the ones pinned for it", () => {
@@ -248,6 +265,13 @@ test("the output keys of the current version are the ones pinned for it", () => 
     pinned["routed.comparison"],
     "bump RUNNER_VERSION when the routed comparison keys change",
   );
+  if (pinned["routed.comparison.sweep"]) {
+    assert.deepEqual(
+      Object.keys(routedOutput.comparison.sweep[0]).sort(),
+      pinned["routed.comparison.sweep"],
+      "bump RUNNER_VERSION when a routed comparison sweep row changes",
+    );
+  }
   // The list shipped beside the version constant is the same one.
   assert.deepEqual([...REPLAY_OUTPUT_KEYS.serial], pinned.serial);
   assert.deepEqual([...REPLAY_OUTPUT_KEYS.routed], pinned.routed);
