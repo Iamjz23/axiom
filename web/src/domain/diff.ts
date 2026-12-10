@@ -44,6 +44,16 @@ export type AssumptionChange = {
   after: unknown;
 };
 
+/**
+ * W5c.1: what the canvas prints on one card while a trial is open. It is a
+ * reading of the diff, never saved and never part of a card's data on disk.
+ */
+export type DiffMark = {
+  status: "added" | "changed";
+  /** The fields that differ, for "Changed · 2 fields". */
+  fields?: string[];
+};
+
 export type GraphDiff = {
   nodes: { added: NodeRef[]; removed: NodeRef[]; changed: NodeChange[] };
   edges: { added: EdgeRef[]; removed: EdgeRef[]; changed: EdgeChange[] };

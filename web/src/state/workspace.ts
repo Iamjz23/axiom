@@ -44,6 +44,17 @@ export type ActivePanel = {
 };
 
 /**
+ * W5c.1/W5c.3: the trial open on the canvas. The baseline is the root branch the
+ * trial was forked from; `candidateId` is the branch being tried. It is UI state
+ * only — nothing about a trial is saved, and closing it changes no graph.
+ */
+export type Trial = {
+  baselineId: string;
+  baselineName: string;
+  candidateId: string;
+};
+
+/**
  * A connection begun from one pin (W5a). The second pin completes it through the
  * same validator as a drag or the form; Esc cancels and nothing is saved.
  */
@@ -89,6 +100,16 @@ type WorkspaceState = {
    */
   announcementSeq: number;
   setPendingAnnouncement: (text: string | null) => void;
+  /** W5c: the open trial, or null. The panel and the canvas overlay both read it. */
+  trial: Trial | null;
+  openTrial: (trial: Trial) => void;
+  closeTrial: () => void;
+  /** A comparison parked for this visit; the branch itself is untouched. */
+  trialPaused: boolean;
+  setTrialPaused: (paused: boolean) => void;
+  /** W5c.1: show the baseline's removed cards as ghosts on the candidate canvas. */
+  showRemoved: boolean;
+  setShowRemoved: (show: boolean) => void;
   /** Open a panel. A panel that is already open is replaced, never stacked. */
   openPanel: (type: PanelType, options?: { targetId?: string; invokerId?: string | null }) => void;
   /**
@@ -123,6 +144,13 @@ export const useWorkspace = create<WorkspaceState>((set) => ({
   announcementSeq: 0,
   setPendingAnnouncement: (text) =>
     set((state) => ({ pendingAnnouncement: text, announcementSeq: state.announcementSeq + 1 })),
+  trial: null,
+  openTrial: (trial) => set({ trial, trialPaused: false, showRemoved: true }),
+  closeTrial: () => set({ trial: null, trialPaused: false, showRemoved: true }),
+  trialPaused: false,
+  setTrialPaused: (paused) => set({ trialPaused: paused }),
+  showRemoved: true,
+  setShowRemoved: (show) => set({ showRemoved: show }),
   openPanel: (type, options = {}) =>
     set(() => ({
       panel: {

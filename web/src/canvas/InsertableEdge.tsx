@@ -26,6 +26,8 @@ export type RouteEdgeData = {
   count?: number | null;
   /** A volume wire can take a step in its middle. */
   insertable?: boolean;
+  /** W5c.1: this wire was added, changed or removed by the trial. */
+  diff?: "added" | "changed" | "removed";
   onInsert?: (edgeId: string) => void;
   onOpenCases?: (edgeId: string, arm: RouteEdgeArm) => void;
 };
@@ -75,6 +77,14 @@ export function InsertableEdge({
           ) : null}
           {route.decision ? (
             <span className="route-edge-label__decision">{route.decision}</span>
+          ) : null}
+          {route.diff ? (
+            <span
+              className={`route-edge-label__diff route-edge-label__diff--${route.diff}`}
+              data-edge-diff={id}
+            >
+              {route.diff}
+            </span>
           ) : null}
           {route.arm && count !== null ? (
             <button

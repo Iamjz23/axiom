@@ -1,0 +1,393 @@
+/* W5c.1/W5c.3 — the trial: the canvas diff, the ghosted baseline and the
+   counterfactual card. Text and shape carry every distinction; colour only
+   reinforces it, and forced colours keep the badges and borders. */
+
+.counterfactual {
+  position: fixed;
+  right: 1rem;
+  top: 8.5rem;
+  bottom: 9rem;
+  width: min(480px, 42vw);
+  overflow-y: auto;
+  z-index: 30;
+  padding: 0.9rem 1rem 1.4rem;
+  background: var(--paper);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: -18px 18px 46px -38px rgba(29, 31, 28, 0.9);
+}
+
+.counterfactual__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 0.55rem;
+  margin-bottom: 0.6rem;
+}
+
+.counterfactual__head h2 {
+  font-size: 1.15rem;
+  margin: 0 0 0.1rem;
+}
+
+.counterfactual__actions {
+  display: flex;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.counterfactual__section {
+  border-top: 1px solid var(--line);
+  padding-top: 0.55rem;
+  margin-top: 0.6rem;
+}
+
+.counterfactual__section h3 {
+  margin: 0 0 0.35rem;
+}
+
+.counterfactual__section h4 {
+  margin: 0.55rem 0 0.25rem;
+  font-size: 0.95rem;
+}
+
+.counterfactual__facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.15rem 0.6rem;
+  margin: 0 0 0.45rem;
+  font-size: 0.84rem;
+}
+
+.counterfactual__facts dt {
+  color: var(--graphite);
+}
+
+.counterfactual__facts dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.counterfactual__overflow {
+  border-left: 3px solid var(--danger);
+  background: #fbeeea;
+  padding: 0.35rem 0.55rem;
+  margin-top: 0.4rem;
+}
+
+.counterfactual__picker {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+#cf-flips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  margin: 0.35rem 0;
+}
+
+#cf-flip-pair {
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius);
+  padding: 0.45rem 0.55rem;
+  margin-top: 0.4rem;
+}
+
+#cf-totals-table {
+  font-size: 0.8rem;
+}
+
+#cf-totals-table td,
+#cf-totals-table th {
+  overflow-wrap: anywhere;
+}
+
+#cf-state[data-state="incomplete_graph"],
+#cf-state[data-state="unknown_buyer_threshold"] {
+  border-left: 3px solid var(--warn);
+  padding-left: 0.55rem;
+}
+
+#cf-state[data-state="disputed_evidence"] {
+  border-left: 3px solid var(--danger);
+  padding-left: 0.55rem;
+}
+
+#cf-state[data-state="tie"] {
+  border-left: 3px solid var(--line-strong);
+  padding-left: 0.55rem;
+}
+
+#cf-state[data-state="comparable"] {
+  border-left: 3px solid var(--good);
+  padding-left: 0.55rem;
+}
+
+#cf-state[data-state="paused"] {
+  border-left: 3px dashed var(--line-strong);
+  padding-left: 0.55rem;
+}
+
+.baseline-board {
+  height: 220px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: #fffdf8;
+  margin: 0.35rem 0;
+}
+
+/* The baseline's cards: a compact, non-interactive face. */
+.readonly-card {
+  width: 190px;
+  min-height: 8px;
+  padding: 0.45rem 0.55rem;
+  background: #fffdf8;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--graphite);
+  border-radius: var(--radius);
+  display: grid;
+  gap: 0.12rem;
+  font-size: 0.78rem;
+  pointer-events: none;
+}
+
+.readonly-card--demand { border-left-color: #4f6d8a; }
+.readonly-card--process { border-left-color: var(--graphite); }
+.readonly-card--constraint { border-left-color: #8a5a4a; }
+.readonly-card--economics { border-left-color: var(--good); }
+.readonly-card--decision { border-left-color: #6d5b8c; }
+.readonly-card--evidence { border-left-color: var(--warn); }
+.readonly-card--action { border-left-color: #6b5a8a; }
+
+.readonly-card--ghost {
+  background: var(--paper-deep);
+  border-style: dashed;
+  border-left-style: dashed;
+}
+
+.readonly-card__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.readonly-card__family {
+  font-size: 0.62rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--graphite);
+}
+
+.readonly-card__badge {
+  font-size: 0.6rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 0 0.35rem;
+}
+
+.readonly-card--ghost .readonly-card__badge {
+  border-style: dashed;
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+.readonly-card__title {
+  font-family: var(--serif);
+  font-size: 0.88rem;
+  line-height: 1.2;
+}
+
+.readonly-card__line {
+  color: var(--graphite);
+  font-size: 0.72rem;
+}
+
+/* The canvas legend for the trial's difference. */
+.diff-legend {
+  position: absolute;
+  z-index: 7;
+  left: 0.6rem;
+  bottom: 0.6rem;
+  width: min(330px, calc(100% - 1.2rem));
+  padding: 0.5rem 0.6rem;
+  background: rgba(247, 244, 237, 0.96);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  font-size: 0.78rem;
+}
+
+.diff-legend__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.4rem;
+}
+
+.diff-legend__head h3 {
+  margin: 0;
+  font-size: 0.9rem;
+}
+
+.diff-legend__keys {
+  list-style: none;
+  display: flex;
+  gap: 0.6rem;
+  flex-wrap: wrap;
+  margin: 0.3rem 0;
+  padding: 0;
+}
+
+.diff-legend__keys li {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+.diff-swatch {
+  width: 0.75rem;
+  height: 0.75rem;
+  border: 1px solid var(--graphite);
+  display: inline-block;
+}
+
+.diff-swatch--added {
+  border: 2px solid var(--good);
+  background: #eef4ec;
+}
+
+.diff-swatch--removed {
+  border: 2px dashed var(--danger);
+  background: var(--paper-deep);
+}
+
+.diff-swatch--changed {
+  border: 2px dashed var(--warn);
+  background: #fbf5e6;
+}
+
+.diff-legend__edges {
+  margin: 0.15rem 0 0.35rem;
+}
+
+/* A card the trial added or changed. */
+.card__diff {
+  margin-left: auto;
+  font-size: 0.62rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  border-radius: 999px;
+  padding: 0 0.4rem;
+  border: 1px solid var(--line-strong);
+}
+
+.card__diff--added {
+  border: 2px solid var(--good);
+  color: var(--good);
+  background: #eef4ec;
+}
+
+.card__diff--changed {
+  border: 2px dashed var(--warn);
+  color: var(--warn);
+  background: #fbf5e6;
+}
+
+.card--diff-added {
+  border-left: 3px solid var(--good);
+}
+
+.card--diff-changed {
+  border-left: 3px dashed var(--warn);
+}
+
+.react-flow__node.node-ghost {
+  z-index: 4;
+  pointer-events: none;
+}
+
+.react-flow__edge.edge-diff--added .react-flow__edge-path {
+  stroke: var(--good);
+  stroke-width: 2.4;
+}
+
+.react-flow__edge.edge-diff--changed .react-flow__edge-path {
+  stroke: var(--warn);
+  stroke-width: 2.4;
+  stroke-dasharray: 7 4;
+}
+
+.route-edge-label__diff {
+  display: inline-block;
+  margin-left: 0.25rem;
+  font-size: 0.6rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  padding: 0 0.3rem;
+  background: var(--paper);
+}
+
+.route-edge-label__diff--added {
+  border: 2px solid var(--good);
+  color: var(--good);
+}
+
+.route-edge-label__diff--changed {
+  border: 2px dashed var(--warn);
+  color: var(--warn);
+}
+
+.route-edge-label__diff--removed {
+  border: 2px dashed var(--danger);
+  color: var(--danger);
+}
+
+.try-branch {
+  margin-top: 0.6rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.5rem;
+}
+
+.try-branch .hint {
+  margin-bottom: 0.35rem;
+}
+
+@media (max-width: 900px) {
+  .counterfactual {
+    right: 0.5rem;
+    left: 0.5rem;
+    top: 6rem;
+    bottom: 0.5rem;
+    width: auto;
+    max-height: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .counterfactual,
+  .diff-legend,
+  .readonly-card,
+  .card__diff,
+  .route-edge-label__diff {
+    border: 2px solid CanvasText;
+  }
+
+  .readonly-card--ghost,
+  .diff-swatch--removed,
+  .card__diff--changed {
+    border-style: dashed;
+  }
+
+  .diff-swatch--added {
+    border-style: double;
+  }
+}

@@ -138,6 +138,10 @@ export function NodeInspector({
   onOpenSources,
   onTrace,
   onOpenClaimSource,
+  bindingPoolId = null,
+  trialOpen = false,
+  trialBusy = false,
+  onTryOnBranch,
 }: {
   node: BoardNode;
   nodes: BoardNode[];
@@ -148,6 +152,11 @@ export function NodeInspector({
   onOpenSources: () => void;
   onTrace: () => void;
   onOpenClaimSource: (focus: { id: string; start: number; end: number }) => void;
+  /** W5c.3: the pool the comparison binds on, so only the binding card offers a trial. */
+  bindingPoolId?: string | null;
+  trialOpen?: boolean;
+  trialBusy?: boolean;
+  onTryOnBranch?: () => void;
 }) {
   const data = node.data;
   const variableCost = resolveVariableCost(data);
@@ -830,6 +839,42 @@ export function NodeInspector({
             onChange={(value) => update(node.id, { availableSeconds: value })}
           />
           {provenanceField("availableSeconds", "Capacity provenance")}
+          {(() => {
+            const poolId = data.resourceId ?? node.id;
+            const isBinding = bindingPoolId !== null && bindingPoolId !== "" && bindingPoolId === poolId;
+            return (
+              <section className="try-branch" id="try-on-branch-block" aria-label="Try on a branch">
+                <p className="hint">
+                  A trial forks this branch and keeps the baseline beside it: added, removed and
+                  changed cards are labelled, and the verdict names the decisive pool, the work it
+                  displaces, the denominator and the first reversal.
+                </p>
+                <button
+                  id="try-on-branch"
+                  type="button"
+                  className="button button--quiet"
+                  disabled={!isBinding || !onTryOnBranch || trialBusy}
+                  aria-busy={trialBusy}
+                  onClick={onTryOnBranch}
+                >
+                  {trialBusy ? "Opening the trial…" : trialOpen ? "Trial open" : "Try on a branch"}
+                </button>
+                {!isBinding && (
+                  <p id="try-on-branch-note" className="small muted">
+                    This pool does not bind.{" "}
+                    {bindingPoolId
+                      ? `The decisive pool is ${bindingPoolId}.`
+                      : "No pool binds this route yet."}
+                  </p>
+                )}
+                {trialOpen && (
+                  <p id="try-on-branch-active" className="small">
+                    The trial is open on the canvas; its baseline is ghosted in place.
+                  </p>
+                )}
+              </section>
+            );
+          })()}
         </>
       )}
 

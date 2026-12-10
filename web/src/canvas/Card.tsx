@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { BoardNode, CardData, Family, Lens } from "../domain/types";
+import type { DiffMark } from "../domain/diff";
 import { branchCurrency, formatMoney, formatMinutes, pluralUnit, unitNoun } from "../domain/format";
 import { handleNamesFor, pinInfo, pinLabel } from "../domain/connections";
 import { resolveVariableCost } from "../domain/variableCost";
@@ -112,6 +113,9 @@ function lensLine(data: CardData, lens: Lens): string {
 
 export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   const family = data.family;
+  // W5c.1: the canvas marks a card the trial added or changed. It is a reading,
+  // injected on the drawn node only; it never enters the saved card data.
+  const diffMark = (data as CardData & { __diff?: DiffMark }).__diff;
   const review = data.review ?? "assumed";
   const articleRef = useRef<HTMLElement | null>(null);
   const pointerStart = useRef<{ handle: string; x: number; y: number } | null>(null);
@@ -180,10 +184,12 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   return (
     <article
       ref={articleRef}
-      className={`card card--${family}${selected ? " is-selected" : ""}`}
+      className={`card card--${family}${selected ? " is-selected" : ""}${diffMark ? ` card--diff-${diffMark.status}` : ""}`}
       aria-label={`${FAMILY_LABEL[family]}: ${data.title}`}
       aria-current={selected ? true : undefined}
+      aria-describedby={diffMark ? `card-diff-${id}` : undefined}
       data-family={family}
+      data-diff-status={diffMark ? diffMark.status : undefined}
       tabIndex={0}
       onPointerDown={(event) => {
         const handle = handleAt(event.target);
@@ -424,6 +430,19 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
 
       <header className="card__head">
         <span className="card__family">{FAMILY_LABEL[family]}</span>
+        {diffMark && (
+          <span
+            id={`card-diff-${id}`}
+            className={`card__diff card__diff--${diffMark.status}`}
+            data-diff-status={diffMark.status}
+            data-diff-fields={(diffMark.fields ?? []).join(",")}
+            title={diffMark.fields?.length ? `Fields changed: ${diffMark.fields.join(", ")}` : undefined}
+          >
+            {diffMark.status === "added"
+              ? "Added"
+              : `Changed${diffMark.fields?.length ? ` · ${diffMark.fields.length}` : ""}`}
+          </span>
+        )}
         {family === "evidence" && <span className={`badge badge--${review}`}>{review}</span>}
       </header>
       <h3 className="card__title">{data.title}</h3>

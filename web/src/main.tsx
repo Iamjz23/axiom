@@ -8,6 +8,7 @@ import "./styles/edge.css";
 import "./styles/route-gestures.css";
 import "./styles/outline.css";
 import "./styles/a11y.css";
+import "./styles/counterfactual.css";
 import "./styles/print.css";
 
 createRoot(document.getElementById("root")!).render(

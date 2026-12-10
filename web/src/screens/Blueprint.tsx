@@ -9,11 +9,13 @@ import { branchCurrency, formatMinutes, formatMoney, pluralUnit, statusLabel, un
 import { RoutedStatus } from "../panels/RoutedStatus";
 import { predictionChoices, predictionVerdict } from "../domain/predict";
 import { decisionDriver } from "../domain/project";
+import { graphDiff } from "../domain/diff";
 import type { SeedKind } from "../domain/seeds";
-import type { ContextLabel, Relation } from "../domain/types";
+import type { BoardEdge, BoardNode, ContextLabel, Relation } from "../domain/types";
 import { FieldLogDrawer } from "../panels/FieldLogDrawer";
 import { SourcesDrawer } from "../panels/SourcesDrawer";
 import { ComparePanel } from "../panels/ComparePanel";
+import { CounterfactualPanel } from "../panels/CounterfactualPanel";
 import { DrillPanel } from "../panels/DrillPanel";
 import { TracePanel } from "../panels/TracePanel";
 import { ReturnVisitPanel } from "../panels/ReturnVisitPanel";
@@ -254,6 +256,22 @@ export function BlueprintScreen() {
   // The sequence is what makes the same sentence twice a new event (W4c).
   const announcementSeq = useWorkspace((state) => state.announcementSeq);
   const exportOpen = useWorkspace((state) => state.panel?.type === "export");
+  // W5c.1/W5c.3: the trial on the canvas. It is UI state only; the branch and its
+  // revision are the graph store's.
+  const trial = useWorkspace((state) => state.trial);
+  const openTrial = useWorkspace((state) => state.openTrial);
+  const closeTrial = useWorkspace((state) => state.closeTrial);
+  const showRemoved = useWorkspace((state) => state.showRemoved);
+  const setShowRemoved = useWorkspace((state) => state.setShowRemoved);
+  const [trialBaseline, setTrialBaseline] = useState<{
+    id: string;
+    name: string;
+    nodes: BoardNode[];
+    edges: BoardEdge[];
+  } | null>(null);
+  const [trialBaselineError, setTrialBaselineError] = useState<string | null>(null);
+  const [trialReading, setTrialReading] = useState(false);
+  const [trialBusy, setTrialBusy] = useState(false);
   const [announcement, setAnnouncement] = useState("");
   const [outlineQuery, setOutlineQuery] = useState("");
   const [outlineActiveId, setOutlineActiveId] = useState<string | null>(null);
@@ -395,7 +413,148 @@ export function BlueprintScreen() {
     };
   }, []);
 
-  const { routedRun, routedSummary, projection } = useDerived(nodes, edges, requestedUnits);
+  const { digest, routedRun, routedSummary, projection } = useDerived(nodes, edges, requestedUnits);
+
+  // --- W5c.1/W5c.3: the trial ------------------------------------------------
+  // The pool the comparison binds on. The routed strip names it; a serial board
+  // is read from its own projection, blocked pools first and then utilisation.
+  const bindingPoolId = useMemo((): string | null => {
+    if (routedSummary) {
+      const id = routedSummary.bottleneck.split(" ")[0];
+      return id || null;
+    }
+    const pools = projection.result?.requested.pools ?? [];
+    const blocked = pools.find((pool) => pool.state === "blocked");
+    if (blocked) return blocked.id;
+    let best: string | null = null;
+    let bestRatio = -1;
+    for (const pool of pools) {
+      const used = Number(pool.usedTicks ?? pool.minimumTicks ?? "0") / 600_000;
+      const available = pool.availableSeconds;
+      const ratio =
+        typeof available === "number" && available > 0 ? used / (available / 60) : used > 0 ? Infinity : 0;
+      if (ratio > bestRatio) {
+        bestRatio = ratio;
+        best = pool.id;
+      }
+    }
+    if (best) return best;
+    // A board that cannot compute yet has no pool loads; the trial is still a
+    // legitimate question, and the capacity card is where it is asked from.
+    const constraint = nodes.find((node) => node.data.family === "constraint");
+    return constraint ? constraint.data.resourceId ?? constraint.id : null;
+  }, [routedSummary, projection, nodes]);
+
+  // The trial's baseline is read once per baseline branch. A re-read keeps the
+  // last baseline on screen until the new one lands, so a slow read never blanks
+  // the ghost overlay.
+  useEffect(() => {
+    if (!trial) {
+      setTrialBaseline(null);
+      setTrialBaselineError(null);
+      setTrialReading(false);
+      return;
+    }
+    let live = true;
+    setTrialReading(true);
+    setTrialBaselineError(null);
+    setTrialBaseline((current) => (current && current.id === trial.baselineId ? current : null));
+    void readComparedBaseline(trial.baselineId).then((read) => {
+      if (!live) return;
+      if (read.side) {
+        setTrialBaseline({
+          id: trial.baselineId,
+          name: read.side.name,
+          nodes: read.side.nodes,
+          edges: read.side.edges,
+        });
+      } else {
+        setTrialBaselineError(read.unavailable ?? "The baseline branch could not be read.");
+      }
+      setTrialReading(false);
+    });
+    return () => {
+      live = false;
+    };
+  }, [trial]);
+
+  // The board arrays change identity on every drag frame; the semantic digest is
+  // what says the trial's difference may have moved.
+  const trialBoard = useRef({ nodes, edges });
+  trialBoard.current = { nodes, edges };
+  const trialDiff = useMemo(() => {
+    if (!trial || !trialBaseline) return null;
+    return graphDiff(
+      { nodes: trialBaseline.nodes, edges: trialBaseline.edges },
+      trialBoard.current,
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [digest, trial, trialBaseline]);
+
+  // A branch switch that is not the trial branch ends the visit; the trial branch
+  // stays saved and is a normal entry in the branch selector.
+  useEffect(() => {
+    if (!trial || !branchId) return;
+    if (branchId !== trial.candidateId) {
+      closeTrial();
+      announce("Trial closed: the branch on screen is not the trial branch.");
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [branchId, trial?.candidateId, closeTrial]);
+
+  /**
+   * "Try on a branch" from the binding node. On the baseline it forks first, so
+   * the baseline is never one side of itself; on a fork it compares against the
+   * root baseline. A failed fork leaves nothing behind and says so.
+   */
+  const startTrial = async () => {
+    const state = useBlueprint.getState();
+    if (!state.branchId || trialBusy) return;
+    setTrialBusy(true);
+    try {
+      const root = state.branches.find((branch) => branch.parent_id === null) ?? null;
+      const baselineId = root?.id ?? state.branchId;
+      let candidateId = state.branchId;
+      if (candidateId === baselineId) {
+        const pool = bindingPoolId ? ` · ${bindingPoolId}` : "";
+        const created = await state.forkCurrent(`Try on a branch${pool}`.slice(0, 80));
+        if (!created) {
+          announce("The trial fork did not save. Nothing was left behind; try again.");
+          return;
+        }
+        candidateId = created;
+      }
+      openTrial({
+        baselineId,
+        baselineName:
+          state.branches.find((branch) => branch.id === baselineId)?.name ?? "Baseline",
+        candidateId,
+      });
+      announce(
+        `Trial opened: ${useBlueprint.getState().branchName} against the baseline. Added, removed and changed cards are labelled; the verdict names the first reversal.`,
+      );
+    } finally {
+      setTrialBusy(false);
+    }
+  };
+
+  const leaveTrial = () => {
+    closeTrial();
+    announce("Trial closed. The branch and its revision are unchanged.");
+  };
+
+  const backToBaseline = async () => {
+    if (!trial) return;
+    const target = trial.baselineId;
+    await useBlueprint.getState().switchBranch(target);
+    if (useBlueprint.getState().branchId === target) {
+      closeTrial();
+      announce("Back on the baseline. The trial branch stayed saved; the branch selector reopens it.");
+    } else {
+      announce("The baseline could not be opened; the saved branch did not change.");
+    }
+  };
+
   // UX-01: the return delta is what moved since the stored marker; a board with
   // no marker has no return state and never shows a banner.
   const returnState = useMemo(
@@ -1751,7 +1910,22 @@ export function BlueprintScreen() {
                 {connectError}
               </p>
             )}
-            <Board key={blueprintId ?? "no-blueprint"} routedSummary={routedSummary} />
+            <Board
+              key={blueprintId ?? "no-blueprint"}
+              routedSummary={routedSummary}
+              diffOverlay={
+                trial && trialBaseline && trialDiff
+                  ? {
+                      baselineName: trialBaseline.name,
+                      baseline: { nodes: trialBaseline.nodes, edges: trialBaseline.edges },
+                      diff: trialDiff,
+                      generation: digest,
+                      showRemoved,
+                      onToggleRemoved: () => setShowRemoved(!showRemoved),
+                    }
+                  : null
+              }
+            />
           </section>
 
           <aside className="inspector" id="inspector" aria-label="Inspector" tabIndex={-1}>
@@ -1763,6 +1937,10 @@ export function BlueprintScreen() {
                 edges={edges}
                 requestedUnits={requestedUnits}
                 projection={projection}
+                bindingPoolId={bindingPoolId}
+                trialOpen={Boolean(trial && trial.candidateId === branchId)}
+                trialBusy={trialBusy}
+                onTryOnBranch={() => void startTrial()}
                 onOpenDrill={() => openPanel("drill", { invokerId: "practice-open-drill" })}
                 onOpenSources={() => openPanel("sources", { invokerId: "evidence-open-sources" })}
                 onTrace={() => openPanel("trace", { invokerId: "trace-selected" })}
@@ -1950,6 +2128,25 @@ export function BlueprintScreen() {
           }
         }}
       />
+
+      {trial ? (
+        <CounterfactualPanel
+          baselineId={trial.baselineId}
+          baselineName={trialBaseline?.name ?? trial.baselineName}
+          baseline={trialBaseline ? { nodes: trialBaseline.nodes, edges: trialBaseline.edges } : null}
+          baselineReading={trialReading}
+          baselineError={trialBaselineError}
+          branchParked={saveState === "conflict" || saveState === "error"}
+          candidateName={branchName}
+          nodes={nodes}
+          edges={edges}
+          requestedUnits={requestedUnits}
+          revision={rev}
+          digest={digest}
+          onClose={leaveTrial}
+          onBackToBaseline={() => void backToBaseline()}
+        />
+      ) : null}
 
       {printArtifact ? (
         <PrintSheet artifact={printArtifact} />
