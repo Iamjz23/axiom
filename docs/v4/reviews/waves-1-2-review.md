@@ -96,3 +96,16 @@ Cap decision (automatic workflow, user instruction "make sure every job done rig
 | R5-9 | 🟢 | routed old route is pinned `baselineSeconds`, not the baseline snapshot | FIX: state the pin on screen and in the run record; warn when they differ |
 | R5-10 | 🟢 | trial can be preregistered on a non-verified run | FIX: show the run's status on the trial |
 | R5-11 | 🟢 | same-request amendments not flagged after data | FIX |
+
+## Round 6 (reviewed at 029940a) — not clean
+
+All R4/R5 fixes confirmed except R5-1 for stored legacy events. New findings concentrate in the import pipeline (W1b / DATA-1..3).
+
+| id | sev | finding | decision |
+|---|---|---|---|
+| R6-1 (re-opens R5-1) | 🟡 | events stored before 031 have NULL line ranges; the promised "record count, not line" caveat is not rendered | FIX: backfill on read from the stored source (re-run `read_csv`, match by ordinal); otherwise show the caveat |
+| R6-2 | 🟡 | event order uses raw timestamp text (`ORDER BY recorded_at`, string `row_locator`); non-ISO formats order wrongly while marked `known` | FIX: store a normalized UTC instant and order by it, then rowid |
+| R6-3 | 🟡 | lone-`\r` files and >128 KB fields raise `csv.Error` → 500 | FIX: map to `CsvProblem` (422) with a named cause; normalize lone `\r` |
+| R6-4 | 🟢 | BOM before a quoted first header breaks the mapping | FIX: strip a leading BOM before parsing |
+| R6-5 | 🟢 | accepted-risk note does not cover runner /3 | FIX: extend the note; report "frozen under an earlier runner" instead of `mismatch` for routed runs below /3 |
+| R6-6 | 🟢 | recheck history race; history stores the evidence label | FIX: conditional UPDATE; store `verification_status` |
