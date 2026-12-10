@@ -1,4 +1,26 @@
-# Loop state - AXIOM v4 (handbook 2026-12-06)
+# Loop state - AXIOM v4 (handbook 2026-12-08) - CLOSED 2026-12-10
+
+**Pause:** false
+**Pattern:** handbook-sequence / wave completion
+**Last updated:** 2026-12-10
+
+## Final receipt
+
+- Gate: `docs/v4/gate-receipt.json` is **CI OK** at commit `978daea`, `dirty=false`, 490
+  inputs, digest `697835c2…`: 36 engine, 685 Python + 21 subtests, 801 web unit,
+  194 browser journeys; bundle 1,210.33 kB (353.86 gzip); schema 34; release 4.0.0.
+- Mutation: `docs/v4/mutation-receipt.json` — **225/225** real cases caught, three no-op
+  controls not caught, merged from four shards with exact case coverage. Credit requires the
+  runner's own failing test name to contain the intended test.
+- Reviews: `docs/v4/reviews/waves-1-2-review.md` (rounds 1–7, clean),
+  `wave3-goldfish-round1.md` (3 P1 fixed), `w4a-goldfish-round1.md` +
+  `w4a-a11y-round1.md` (fixed), `waves-4c-7-goldfish.md` (5 P1 + 4 P2 fixed),
+  `loop-verifier-final.md` (independent verdict).
+- Open external gates: M2.1/M2.4 operator session, M7.2/M7.3 learner studies, M8.1/M8.2
+  buyer/hiring evidence, a screen-reader user, the live hosted provider, and the real UCI/BPI/
+  O*NET files. The qualification page separates those from the engineering pass.
+
+---
 
 **Pause:** false
 **Pattern:** handbook-sequence / handoff-cap

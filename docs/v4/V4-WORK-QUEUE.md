@@ -85,6 +85,13 @@ then the evidence model, then the visual redesign, then mechanisms/AI, then rele
 | 6 | W6a six typed operators/five executable, real fork; W6b stress depth + persisted loop (schema 34, `loop_api`); W6c skill registry, evaluation corpora and stage repair — all committed |
 | 7 | W7a import depth, second-export preview and pinned UCI/BPI/O*NET recipes; W7b destination artifacts + post-artifact log; W7c release fixtures, interruption/permutation tests, reproducer catalog, ticket template and the updated dossier — all committed |
 
+**Final state (2026-12-10):** every engineering wave is closed. Gate receipt `CI OK` at
+`978daea` (`dirty=false`, 490 inputs, 36 engine · 685 Python+21 · 801 web unit · 194
+journeys), mutation receipt 225/225 real cases caught with three controls, and the independent
+loop verifier's verdict in `reviews/loop-verifier-final.md`. The only open items are the
+human/external gates listed in `QUALIFICATION.md` (operator interview, learner studies,
+buyer/hiring evidence, screen-reader user, live provider, real public datasets).
+
 The independent Goldfish round over the committed Waves 4c–7 found five P1 defects and four
 P2s. All were fixed with regressions: mutation credit now reads the failing test name (not a
 substring); cancellation netting selects a sale with remaining units; a loop resume restates and
