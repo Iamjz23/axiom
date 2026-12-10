@@ -1,0 +1,228 @@
+"""AI-1 Audit and Stress: the deterministic checks both the fixture and a live provider answer to.
+
+Handbook AI-1:
+  Stress  - reads the frozen contract, the candidate patch, the scenario suite and the budget;
+            returns deterministic results per scenario plus unmodeled obstacles that need evidence.
+            "A spike can fail capacity. A skeptical buyer opens a demand question unless a sourced
+            willingness-to-buy constraint exists."
+  Audit   - returns unsupported statements, missing checks, stale decisions and linked corrections.
+            "A supported quote about wait time cannot support a claim about cash."
+
+Nothing here calls a model. The fixture builds its answer from these functions, and the action
+validator recomputes the same functions over a live provider's answer, so a provider cannot
+call a quote-for-cash statement supported or invent a scenario result.
+"""
+
+from __future__ import annotations
+
+import re
+from typing import Any
+
+#: The subject a quote or a claim is about. A statement is supported only by a quote whose
+#: subject set contains the claim's subject.
+TOPICS: dict[str, tuple[str, ...]] = {
+    "wait_time": (
+        "wait", "waits", "waiting", "waited", "delay", "delays", "delayed", "late", "queue",
+        "turnaround", "days", "hours", "minutes", "slow",
+    ),
+    "cash": (
+        "cash", "paid", "pay", "payment", "payments", "collected", "collect", "invoice",
+        "invoiced", "receipt", "refund", "refunded", "revenue", "dollars", "usd",
+    ),
+    "capacity": ("capacity", "workload", "staff", "headcount", "throughput", "backlog", "overtime"),
+    "demand": (
+        "demand", "buy", "buyer", "buyers", "customer", "customers", "order", "orders",
+        "willing", "willingness", "subscribe",
+    ),
+    "quality": ("error", "errors", "defect", "defects", "rework", "reject", "rejected", "quality"),
+}
+CLAIM_TOPICS = (*TOPICS, "other")
+
+_WORD = re.compile(r"[a-z]+")
+_MONEY = re.compile(r"[$€£]\s?\d")
+
+
+def quote_topics(text: str) -> list[str]:
+    """The topics a quote is about, read from its own words (a fixed, ordered lexicon)."""
+    lowered = (text or "").lower()
+    words = set(_WORD.findall(lowered))
+    found = [topic for topic, vocabulary in TOPICS.items() if words & set(vocabulary)]
+    if _MONEY.search(lowered) and "cash" not in found:
+        found.append("cash")
+    return found
+
+
+def statement_supported(claim_topic: str, quote: str) -> tuple[bool, list[str]]:
+    topics = quote_topics(quote)
+    if claim_topic == "other":
+        return False, topics
+    return claim_topic in topics, topics
+
+
+def audit_review(args: dict[str, Any], spans: list[dict[str, Any]], current_rev: int) -> dict[str, Any]:
+    """Unsupported statements, stale decisions and the corrections that point at them."""
+    by_excerpt = {span.get("excerpt_id"): span for span in spans}
+    unsupported: list[dict[str, Any]] = []
+    corrections: list[dict[str, Any]] = []
+    for statement in args.get("statements") or []:
+        span = by_excerpt.get(statement.get("excerpt_id"))
+        if span is None:
+            ok, topics = False, []
+            reason = "the cited excerpt was not issued with this request"
+        else:
+            ok, topics = statement_supported(statement["claim_topic"], span.get("quote", ""))
+            if ok:
+                continue
+            shown = ", ".join(topics) if topics else "no recognisable subject"
+            reason = (
+                f"the quote is about {shown}; the claim is about {statement['claim_topic']}"
+            )
+        unsupported.append(
+            {
+                "statement_id": statement["id"],
+                "claim_topic": statement["claim_topic"],
+                "quote_topics": topics,
+                "reason": reason,
+            }
+        )
+        corrections.append(
+            {
+                "target_id": statement["id"],
+                "kind": "statement",
+                "correction": (
+                    f"Cite a source about {statement['claim_topic']}, or restate the claim "
+                    "as what the quote does show."
+                ),
+            }
+        )
+    stale: list[dict[str, Any]] = []
+    for decision in args.get("decisions") or []:
+        if decision["decided_rev"] < current_rev:
+            stale.append(
+                {
+                    "decision_id": decision["id"],
+                    "decided_rev": decision["decided_rev"],
+                    "current_rev": current_rev,
+                }
+            )
+            corrections.append(
+                {
+                    "target_id": decision["id"],
+                    "kind": "decision",
+                    "correction": (
+                        f"Re-review the decision: the branch moved from revision "
+                        f"{decision['decided_rev']} to {current_rev} after it was made."
+                    ),
+                }
+            )
+    return {"unsupported": unsupported, "stale": stale, "corrections": corrections}
+
+
+def missing_checks(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A process card with no passing gate state, an evidence card that is not supported."""
+    checks: list[dict[str, Any]] = []
+    for node in nodes[:5]:
+        data = node.get("data") or {}
+        family = data.get("family")
+        if family == "evidence" and (data.get("review") or "assumed") != "supported":
+            checks.append(
+                {"node_id": node["id"], "check": "A supported review of this evidence card."}
+            )
+        elif family == "process":
+            gates = data.get("gates") if isinstance(data.get("gates"), list) else []
+            if not gates or any(
+                isinstance(gate, dict) and gate.get("state") != "pass" for gate in gates
+            ):
+                checks.append(
+                    {"node_id": node["id"], "check": "A passing gate state for this card."}
+                )
+    return checks
+
+
+# ------------------------------------------------------------------------------- stress
+def stress_review(args: dict[str, Any], spans: list[dict[str, Any]]) -> dict[str, Any]:
+    """Deterministic per-scenario results over the frozen contract and candidate patch.
+
+    * spike: demand rises by the scenario's magnitude; the candidate's capacity is the frozen
+      capacity adjusted by the patch. It fails when demand exceeds capacity.
+    * skeptical_buyer: a demand question stays open unless a sourced willingness-to-buy
+      constraint (an issued excerpt) exists.
+    * slow_handoff / price_cut: the contract carries no model for them, so they are open
+      questions that name the evidence needed, never an invented pass.
+    * Scenarios beyond the budget are reported as skipped, in suite order.
+    """
+    contract = args.get("contract")
+    patch = args.get("candidate_patch") or {}
+    budget = args.get("budget") or {}
+    limit = budget.get("max_scenarios")
+    issued = {span.get("excerpt_id") for span in spans}
+    results: list[dict[str, Any]] = []
+    obstacles: list[dict[str, Any]] = []
+    for index, scenario in enumerate(args.get("scenarios") or []):
+        base = {"scenario_id": scenario["id"], "kind": scenario["kind"]}
+        if limit is not None and index >= limit:
+            results.append(
+                {**base, "outcome": "skipped_over_budget",
+                 "detail": f"the budget allows {limit} scenario(s)"}
+            )
+            continue
+        kind = scenario["kind"]
+        if kind == "spike":
+            if contract is None:
+                results.append(
+                    {**base, "outcome": "open_question", "detail": "no frozen contract was supplied"}
+                )
+                obstacles.append(
+                    {
+                        "obstacle_id": f"{scenario['id']}-contract",
+                        "text": "Capacity under the frozen contract is not stated.",
+                        "evidence_needed": "The frozen weekly demand and capacity of the contract.",
+                    }
+                )
+                continue
+            demand = contract["demand_units"] * (10_000 + scenario["magnitude_bps"])
+            capacity = contract["capacity_units"] * (10_000 + int(patch.get("capacity_delta_bps", 0)))
+            # Integer basis-point arithmetic: both sides carry the same 10_000 scale.
+            failed = demand > capacity
+            results.append(
+                {
+                    **base,
+                    "outcome": "fail" if failed else "pass",
+                    "detail": (
+                        f"demand {demand / 10_000:g} units against capacity {capacity / 10_000:g}"
+                        f" ({'over' if failed else 'within'} capacity)"
+                    ),
+                }
+            )
+        elif kind == "skeptical_buyer":
+            constraint = args.get("willingness_to_buy")
+            if constraint and constraint.get("excerpt_id") in issued:
+                results.append(
+                    {**base, "outcome": "pass",
+                     "detail": "a sourced willingness-to-buy constraint bounds this buyer"}
+                )
+            else:
+                results.append(
+                    {**base, "outcome": "open_question",
+                     "detail": "no sourced willingness-to-buy constraint; demand is an open question"}
+                )
+                obstacles.append(
+                    {
+                        "obstacle_id": f"{scenario['id']}-demand",
+                        "text": "Would a skeptical buyer pay for the changed service?",
+                        "evidence_needed": "A sourced willingness-to-buy quote or priced offer.",
+                    }
+                )
+        else:
+            results.append(
+                {**base, "outcome": "open_question",
+                 "detail": f"the contract has no model for {kind}"}
+            )
+            obstacles.append(
+                {
+                    "obstacle_id": f"{scenario['id']}-unmodeled",
+                    "text": f"{kind} is not modeled by the frozen contract.",
+                    "evidence_needed": f"A measured {kind} figure from the operator's own log.",
+                }
+            )
+    return {"results": results, "obstacles": obstacles}

@@ -21,7 +21,7 @@ import json
 import re
 from typing import Any
 
-from . import fixtures_v1
+from . import fixtures_v1, scrutiny
 
 FIXTURE_VERSION = fixtures_v1.VERSION
 
@@ -384,7 +384,10 @@ def stress(packet: dict[str, Any]) -> dict[str, Any]:
     data = target.get("data") or {}
     title = data.get("title") or target["id"]
     condition = lever
+    suite = scrutiny.stress_review(args, packet.get("spans", []))
     return {
+        "scenario_results": suite["results"],
+        "unmodeled_obstacles": suite["obstacles"],
         "target_id": target["id"],
         "condition": condition,
         "collapse": f"{title} is the first step that cannot absorb a {percent}% change in {condition}.",
@@ -453,6 +456,12 @@ def audit(packet: dict[str, Any]) -> dict[str, Any]:
                     "missing_fact": "",
                 }
             )
+    review = scrutiny.audit_review(args, packet.get("spans", []), int(packet.get("base_rev", 0)))
+    checks = scrutiny.missing_checks(_nodes(packet))
+    corrections = review["corrections"] + [
+        {"target_id": item["node_id"], "kind": "check", "correction": item["check"]}
+        for item in checks
+    ]
     if not findings:
         return {
             "scope": scope,
@@ -470,6 +479,10 @@ def audit(packet: dict[str, Any]) -> dict[str, Any]:
         "findings": findings,
         "hold_count": sum(1 for item in findings if item["decision"] == "hold"),
         "release_count": sum(1 for item in findings if item["decision"] == "release"),
+        "unsupported_statements": review["unsupported"],
+        "missing_checks": checks,
+        "stale_decisions": review["stale"],
+        "corrections": corrections[:16],
         "reason": _reason(
             packet,
             next((node for node in _nodes(packet) if node["id"] == findings[0]["node_id"]), None),

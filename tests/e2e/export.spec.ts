@@ -23,6 +23,7 @@ test("the interview card and the pilot proposal both render offline", async ({ p
   await preparePrint(page, { kind: "interview" });
   await expect(page.locator(".drawer")).toBeHidden();
   await expect(page.locator("#print-sheet")).toContainText("Selected evidence and questions");
+  await expect(page.locator("#print-sheet")).toContainText("Synthetic — rehearsal data");
   await page.emulateMedia({ media: "screen" });
   await expect(page.locator(".drawer")).toBeVisible();
 
@@ -40,6 +41,9 @@ test("the interview card and the pilot proposal both render offline", async ({ p
   expect(text).toContain("Paid pilot proposal");
   expect(text).toContain("CAD 60");
   expect(text).toContain("Stop and handback");
+  // PROOF-2: the seed is a rehearsal, and the downloaded bytes say so.
+  expect(text).toContain("**Synthetic — rehearsal data.**");
+  expect(text).toContain("_Synthetic — rehearsal data · ");
 
   // Print is local: no provider call, and the page is composed on this machine.
   // Handbook 5 step 8 does require the sharing state to be rechecked at print

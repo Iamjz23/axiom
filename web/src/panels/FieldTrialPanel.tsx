@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Trial } from "../api/client";
 import { useBlueprint } from "../state/blueprint";
+import { HISTORICAL_LABEL, historicalOnly, isHistoricalEntry, observationHeading } from "../domain/trialEvidence";
 import {
   AMENDABLE_FIELDS,
   amendedAfterDataNote,
@@ -527,12 +528,19 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
           </button>
         </details>
               <p className="small" id={`trial-observed-${trial.id}`}>
-                Observed: {trial.observed ?? "not yet observed"}
+                {observationHeading(trial)}: {trial.observed ?? "not yet observed"}
+                {historicalOnly(trial) && (
+                  <span className="badge" data-historical-report="true">
+                    {" "}
+                    {HISTORICAL_LABEL}
+                  </span>
+                )}
               </p>
               {/* Handbook section 8: predicted versus observed, and every dated
                   amendment kept, so a correction never erases what it replaced. */}
               <p className="small muted" id={`trial-compare-${trial.id}`}>
-                Predicted: {trial.prediction} · Observed: {trial.observed ?? "not yet observed"} ·
+                Predicted: {trial.prediction} · {observationHeading(trial)}:{" "}
+                {trial.observed ?? "not yet observed"} ·
                 Verdict: {trial.operator_verdict}
               </p>
               {(trial.observations?.length ?? 0) > 0 && (
@@ -541,7 +549,13 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
                     <li key={entry.id} className="small muted" data-observation={entry.id}>
                       {index + 1}. {entry.recorded_at.slice(0, 10)} · {entry.operator_verdict} ·{" "}
                       {entry.observed ?? "no text recorded"}
-                      {entry.status && entry.status !== "pending" && (
+                      {isHistoricalEntry(entry) && (
+                        <span className="badge" data-historical-report="true">
+                          {" "}
+                          {HISTORICAL_LABEL}
+                        </span>
+                      )}
+                      {!isHistoricalEntry(entry) && entry.status && entry.status !== "pending" && (
                         <span className="badge" data-status={entry.status}>
                           {" "}
                           {entry.status}
@@ -652,7 +666,16 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
                   id={`trial-verify-${trial.id}`}
                   type="button"
                   className="button button--quiet"
-                  disabled={busy || (trial.observations?.length ?? 0) === 0}
+                  disabled={
+                    busy ||
+                    (trial.observations?.length ?? 0) === 0 ||
+                    isHistoricalEntry(trial.observations?.at(-1) ?? {})
+                  }
+                  title={
+                    isHistoricalEntry(trial.observations?.at(-1) ?? {})
+                      ? "A historical report has no typed measurement to verify."
+                      : undefined
+                  }
                   onClick={() => void review(trial, "verified")}
                 >
                   Verify

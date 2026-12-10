@@ -344,3 +344,205 @@ def test_the_skills_route_lists_every_contract(tmp_path: Path) -> None:
     one = client.get("/api/skills/audit").json()
     assert one["contract"] == skills.contract_for("audit")
     assert client.get("/api/skills/nope").status_code == 404
+
+
+# ------------------------------------------------------------------ AI-1 Audit and Stress
+def _source(client: TestClient, context: dict, title: str, text: str, scope: str = "shareable") -> dict:
+    return client.post(
+        f"/api/blueprints/{context['blueprint_id']}/sources",
+        json={"title": title, "text": text, "share_scope": scope},
+    ).json()
+
+
+def _post(client: TestClient, context: dict, skill: str, request_id: str, args: dict, spans=None):
+    body = request_body(context, skill)
+    body["request_id"] = request_id
+    body["args"] = args
+    if spans is not None:
+        body["source_spans"] = spans
+    return client.post(f"/api/{skill}", json=body)
+
+
+WAIT_QUOTE = "Each packet waits about nine days for a signature."
+CASH_QUOTE = "The client paid the invoice in cash on the fourteenth."
+AUDIT_ARGS = {
+    "scope": "evidence",
+    "statements": [
+        {"id": "s_cash", "claim_topic": "cash", "text": "Late packets cost us cash.", "excerpt_id": "ex_1"},
+        {"id": "s_wait", "claim_topic": "wait_time", "text": "Packets wait nine days.", "excerpt_id": "ex_1"},
+    ],
+    "decisions": [
+        {"id": "d_old", "decided_rev": 0, "text": "Ship the review step."},
+    ],
+}
+
+
+def test_a_supported_wait_time_quote_cannot_support_a_cash_claim(tmp_path: Path) -> None:
+    client = client_with_skills(tmp_path)
+    context = branch_with_source(client)
+    wait = _source(client, context, "Interview", WAIT_QUOTE)
+    spans = [{"source_id": wait["id"], "start": 0, "end": len(WAIT_QUOTE)}]
+    response = _post(client, context, "audit", "req-audit-cash", AUDIT_ARGS, spans)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    unsupported = {item["statement_id"]: item for item in body["payload"]["unsupported_statements"]}
+    # The quote is about wait time: it cannot carry a claim about cash...
+    assert set(unsupported) == {"s_cash"}
+    assert unsupported["s_cash"]["quote_topics"] == ["wait_time"]
+    assert unsupported["s_cash"]["claim_topic"] == "cash"
+    # ...and is linked to a correction; the supported wait-time claim stays supported.
+    assert any(item["target_id"] == "s_cash" and item["kind"] == "statement" for item in body["payload"]["corrections"])
+    assert not any(item["target_id"] == "s_wait" for item in body["payload"]["corrections"])
+    # The decision made at revision 0 is current at revision 0, so it is not stale.
+    assert body["payload"]["stale_decisions"] == []
+    # Positive control: a quote about cash does support the cash claim.
+    cash = _source(client, context, "Ledger", CASH_QUOTE)
+    ok = _post(
+        client, context, "audit", "req-audit-cash-ok", AUDIT_ARGS,
+        [{"source_id": cash["id"], "start": 0, "end": len(CASH_QUOTE)}],
+    ).json()
+    assert {item["statement_id"] for item in ok["payload"]["unsupported_statements"]} == {"s_wait"}
+
+
+def test_an_audit_reports_stale_decisions_and_missing_checks(tmp_path: Path) -> None:
+    client = client_with_skills(tmp_path)
+    context = branch_with_source(client)
+    graph = client.get(f"/api/branches/{context['branch_id']}").json()["graph"]
+    saved = client.put(
+        f"/api/branches/{context['branch_id']}",
+        json={"base_rev": 0, "graph": graph},
+    )
+    assert saved.status_code == 200, saved.text
+    rev = saved.json()["rev"]
+    request = request_body(context, "audit")
+    request.update(base_rev=rev, request_id="req-audit-stale")
+    request["args"] = {"scope": "gates", "decisions": [{"id": "d_old", "decided_rev": 0}, {"id": "d_new", "decided_rev": rev}]}
+    body = client.post("/api/audit", json=request).json()
+    assert [item["decision_id"] for item in body["payload"]["stale_decisions"]] == ["d_old"]
+    assert any(item["target_id"] == "d_old" and item["kind"] == "decision" for item in body["payload"]["corrections"])
+    assert body["payload"]["missing_checks"], "a process card with no passing gate is a missing check"
+    assert all(item["node_id"] for item in body["payload"]["missing_checks"])
+
+
+class _ProviderOutput:
+    name = "scripted"
+
+    def __init__(self, payload: dict) -> None:
+        self.payload = payload
+
+    def generate(self, action, packet, response_schema=None, settings=None):
+        return json.dumps(self.payload)
+
+
+def test_a_provider_audit_that_accepts_quote_for_cash_is_replaced(tmp_path: Path) -> None:
+    lenient = {
+        "scope": "evidence",
+        "findings": [],
+        "hold_count": 0,
+        "release_count": 0,
+        "unsupported_statements": [],  # claims the cash statement is fine
+        "missing_checks": [],
+        "stale_decisions": [{"decision_id": "d_old", "decided_rev": 0, "current_rev": 0}],
+        "corrections": [],
+        "reason": {"node_id": "review", "evidence_id": "ex_1", "text": "All supported."},
+    }
+    client = client_with_skills(tmp_path, provider=_ProviderOutput(lenient))
+    context = branch_with_source(client)
+    wait = _source(client, context, "Interview", WAIT_QUOTE)
+    spans = [{"source_id": wait["id"], "start": 0, "end": len(WAIT_QUOTE)}]
+    response = _post(client, context, "audit", "req-audit-live", AUDIT_ARGS, spans)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    # Same validation as the fixture: the lenient answer is rejected, the checked template stands.
+    assert body["measures"]["fallback"] is True
+    assert {item["statement_id"] for item in body["payload"]["unsupported_statements"]} == {"s_cash"}
+    assert body["payload"]["stale_decisions"] == []
+
+
+SUITE = [
+    {"id": "spike_30", "kind": "spike", "magnitude_bps": 3000},
+    {"id": "spike_5", "kind": "spike", "magnitude_bps": 500},
+    {"id": "skeptic", "kind": "skeptical_buyer"},
+]
+STRESS_ARGS = {
+    "lever": "capacity",
+    "magnitude_bps": 2500,
+    "contract": {"demand_units": 100, "capacity_units": 120},
+    "candidate_patch": {"capacity_delta_bps": 0},
+    "scenarios": SUITE,
+}
+
+
+def _results(body: dict) -> dict:
+    return {item["scenario_id"]: item["outcome"] for item in body["payload"]["scenario_results"]}
+
+
+def test_a_spike_can_fail_capacity_and_a_skeptical_buyer_opens_a_demand_question(tmp_path: Path) -> None:
+    client = client_with_skills(tmp_path)
+    context = branch_with_source(client)
+    response = _post(client, context, "stress", "req-stress-1", STRESS_ARGS)
+    assert response.status_code == 200, response.text
+    body = response.json()
+    # 100 * 1.30 = 130 > 120 fails; 100 * 1.05 = 105 <= 120 holds.
+    assert _results(body) == {"spike_30": "fail", "spike_5": "pass", "skeptic": "open_question"}
+    assert any(item["obstacle_id"] == "skeptic-demand" for item in body["payload"]["unmodeled_obstacles"])
+    # Deterministic: the same request replays the same results.
+    again = _post(client, context, "stress", "req-stress-2", STRESS_ARGS).json()
+    assert again["payload"]["scenario_results"] == body["payload"]["scenario_results"]
+    # A candidate patch that adds capacity changes the verdict of the spike.
+    patched = dict(STRESS_ARGS, candidate_patch={"capacity_delta_bps": 2000})
+    assert _results(_post(client, context, "stress", "req-stress-3", patched).json())["spike_30"] == "pass"
+    # A sourced willingness-to-buy constraint closes the demand question.
+    quote = "Buyers confirmed they will pay 40 dollars per packet."
+    buy = _source(client, context, "Buyer call", quote)
+    sourced = dict(STRESS_ARGS, willingness_to_buy={"excerpt_id": "ex_1"})
+    closed = _post(
+        client, context, "stress", "req-stress-4", sourced,
+        [{"source_id": buy["id"], "start": 0, "end": len(quote)}],
+    ).json()
+    assert _results(closed)["skeptic"] == "pass"
+    assert not any(item["obstacle_id"] == "skeptic-demand" for item in closed["payload"]["unmodeled_obstacles"])
+    # An excerpt that was not issued is not a source.
+    ghost = dict(STRESS_ARGS, willingness_to_buy={"excerpt_id": "ex_9"})
+    assert _results(_post(client, context, "stress", "req-stress-5", ghost).json())["skeptic"] == "open_question"
+
+
+def test_the_budget_skips_scenarios_beyond_it_and_unmodeled_kinds_stay_open(tmp_path: Path) -> None:
+    client = client_with_skills(tmp_path)
+    context = branch_with_source(client)
+    args = dict(
+        STRESS_ARGS,
+        budget={"max_scenarios": 1},
+        scenarios=SUITE + [{"id": "slow", "kind": "slow_handoff", "magnitude_bps": 1000}],
+    )
+    body = _post(client, context, "stress", "req-stress-budget", args).json()
+    assert _results(body) == {
+        "spike_30": "fail", "spike_5": "skipped_over_budget",
+        "skeptic": "skipped_over_budget", "slow": "skipped_over_budget",
+    }
+    full = _post(client, context, "stress", "req-stress-full", dict(args, budget=None)).json()
+    assert _results(full)["slow"] == "open_question"
+    assert any(item["obstacle_id"] == "slow-unmodeled" for item in full["payload"]["unmodeled_obstacles"])
+
+
+def test_a_provider_stress_that_passes_a_failing_spike_is_replaced(tmp_path: Path) -> None:
+    rosy = {
+        "target_id": "review",
+        "condition": "capacity",
+        "collapse": "Review absorbs it.",
+        "prediction": "Nothing breaks.",
+        "check": "Recompute.",
+        "reversal": "None.",
+        "scenario_results": [
+            {"scenario_id": "spike_30", "kind": "spike", "outcome": "pass"},
+            {"scenario_id": "spike_5", "kind": "spike", "outcome": "pass"},
+            {"scenario_id": "skeptic", "kind": "skeptical_buyer", "outcome": "pass"},
+        ],
+        "unmodeled_obstacles": [],
+        "reason": {"node_id": "review", "evidence_id": "ex_1", "text": "Fine."},
+    }
+    client = client_with_skills(tmp_path, provider=_ProviderOutput(rosy))
+    context = branch_with_source(client)
+    body = _post(client, context, "stress", "req-stress-live", STRESS_ARGS).json()
+    assert body["measures"]["fallback"] is True
+    assert _results(body) == {"spike_30": "fail", "spike_5": "pass", "skeptic": "open_question"}

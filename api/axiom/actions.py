@@ -21,11 +21,12 @@ import httpx
 from fastapi import APIRouter, Request
 from pydantic import Field, ValidationError
 
-from . import fixtures, prompts, retrieval, skills, store
+from . import fixtures, prompts, retrieval, scrutiny, skills, store
 from .config import Settings
 from .envelope import read_envelope
 from .errors import ApiProblem
 from .grounding import locate_issued
+from .imports.projection import effective_scope
 from .llm import FixtureProvider, ProviderCallError, provider_for, tokens_from_usage, unpack_response
 from .schemas import StrictModel
 
@@ -320,9 +321,54 @@ class BattleCardOut(ReasonedOut):
     experiment_id: str | None = Field(default=None, max_length=64)
 
 
+class StressScenarioIn(StrictModel):
+    id: str = Field(min_length=1, max_length=40)
+    kind: Literal["spike", "skeptical_buyer", "slow_handoff", "price_cut"]
+    magnitude_bps: int = Field(default=0, ge=0, le=100_000)
+
+
+class FrozenContractIn(StrictModel):
+    """The frozen weekly figures a scenario is read against."""
+
+    demand_units: int = Field(ge=0, le=10_000_000)
+    capacity_units: int = Field(ge=0, le=10_000_000)
+
+
+class CandidatePatchIn(StrictModel):
+    capacity_delta_bps: int = Field(default=0, ge=-10_000, le=100_000)
+
+
+class StressBudgetIn(StrictModel):
+    max_scenarios: int = Field(ge=0, le=20)
+
+
+class WillingnessToBuyIn(StrictModel):
+    """A sourced constraint: an excerpt issued with this request that states what a buyer pays."""
+
+    excerpt_id: str = Field(min_length=1, max_length=40)
+
+
 class StressArgs(StrictModel):
     lever: Literal["capacity", "demand", "handoff", "price"] = "capacity"
     magnitude_bps: int = Field(default=2000, ge=500, le=10_000)
+    contract: FrozenContractIn | None = None
+    candidate_patch: CandidatePatchIn | None = None
+    scenarios: list[StressScenarioIn] = Field(default_factory=list, max_length=12)
+    budget: StressBudgetIn | None = None
+    willingness_to_buy: WillingnessToBuyIn | None = None
+
+
+class ScenarioResultOut(StrictModel):
+    scenario_id: str = Field(min_length=1, max_length=40)
+    kind: Literal["spike", "skeptical_buyer", "slow_handoff", "price_cut"]
+    outcome: Literal["pass", "fail", "open_question", "skipped_over_budget"]
+    detail: str = Field(default="", max_length=300)
+
+
+class ObstacleOut(StrictModel):
+    obstacle_id: str = Field(min_length=1, max_length=60)
+    text: str = Field(min_length=1, max_length=300)
+    evidence_needed: str = Field(min_length=1, max_length=300)
 
 
 class StressOut(ReasonedOut):
@@ -332,10 +378,51 @@ class StressOut(ReasonedOut):
     prediction: str = Field(min_length=1, max_length=500)
     check: str = Field(min_length=1, max_length=400)
     reversal: str = Field(min_length=1, max_length=400)
+    scenario_results: list[ScenarioResultOut] = Field(default_factory=list, max_length=12)
+    unmodeled_obstacles: list[ObstacleOut] = Field(default_factory=list, max_length=12)
+
+
+class AuditStatementIn(StrictModel):
+    id: str = Field(min_length=1, max_length=40)
+    claim_topic: Literal["wait_time", "cash", "capacity", "demand", "quality", "other"]
+    text: str = Field(default="", max_length=300)
+    excerpt_id: str = Field(min_length=1, max_length=40)
+
+
+class AuditDecisionIn(StrictModel):
+    id: str = Field(min_length=1, max_length=40)
+    decided_rev: int = Field(ge=0)
+    text: str = Field(default="", max_length=300)
 
 
 class AuditArgs(StrictModel):
     scope: Literal["evidence", "gates", "ownership"] = "evidence"
+    statements: list[AuditStatementIn] = Field(default_factory=list, max_length=8)
+    decisions: list[AuditDecisionIn] = Field(default_factory=list, max_length=8)
+
+
+class UnsupportedStatementOut(StrictModel):
+    statement_id: str = Field(min_length=1, max_length=40)
+    claim_topic: Literal["wait_time", "cash", "capacity", "demand", "quality", "other"]
+    quote_topics: list[str] = Field(default_factory=list, max_length=6)
+    reason: str = Field(default="", max_length=300)
+
+
+class MissingCheckOut(StrictModel):
+    node_id: str = Field(min_length=1, max_length=64)
+    check: str = Field(min_length=1, max_length=300)
+
+
+class StaleDecisionOut(StrictModel):
+    decision_id: str = Field(min_length=1, max_length=40)
+    decided_rev: int = Field(ge=0)
+    current_rev: int = Field(ge=0)
+
+
+class CorrectionOut(StrictModel):
+    target_id: str = Field(min_length=1, max_length=64)
+    kind: Literal["statement", "decision", "check"]
+    correction: str = Field(min_length=1, max_length=300)
 
 
 class AuditFindingOut(StrictModel):
@@ -350,6 +437,10 @@ class AuditOut(ReasonedOut):
     findings: list[AuditFindingOut] = Field(default_factory=list, max_length=5)
     hold_count: int = Field(default=0, ge=0, le=5)
     release_count: int = Field(default=0, ge=0, le=5)
+    unsupported_statements: list[UnsupportedStatementOut] = Field(default_factory=list, max_length=8)
+    missing_checks: list[MissingCheckOut] = Field(default_factory=list, max_length=8)
+    stale_decisions: list[StaleDecisionOut] = Field(default_factory=list, max_length=8)
+    corrections: list[CorrectionOut] = Field(default_factory=list, max_length=16)
 
 
 class TeachArgs(StrictModel):
@@ -435,7 +526,10 @@ def _resolve_spans(db, body: ActionBase, envelope: dict[str, Any]) -> list[dict[
                     "That source was withdrawn "
                     f"({withdrawn[span.source_id]['reason']}), so no excerpt of it can go to a provider.",
                 )
-            if row["share_scope"] != "shareable" or span.source_id not in allowed:
+            if (
+                effective_scope(connection, row) != "shareable"
+                or span.source_id not in allowed
+            ):
                 raise ApiProblem(
                     422,
                     "private_source",
@@ -1116,12 +1210,49 @@ def _validate_refs(
             raise ValueError("stress target is not in the branch")
         if families.get(payload.target_id) != "process":  # type: ignore[attr-defined]
             raise ValueError("stress target is not a process card")
+        # AI-1: the per-scenario results are deterministic. A provider answers to the same
+        # computation the fixture uses; it cannot pass a spike that exceeds capacity or close a
+        # demand question that has no sourced willingness-to-buy.
+        expected = scrutiny.stress_review(packet["args"], packet.get("spans", []))
+        given = [
+            (item.scenario_id, item.kind, item.outcome)
+            for item in payload.scenario_results  # type: ignore[attr-defined]
+        ]
+        wanted = [
+            (item["scenario_id"], item["kind"], item["outcome"]) for item in expected["results"]
+        ]
+        if given != wanted:
+            raise ValueError("stress scenario results do not match the deterministic suite result")
+        obstacle_ids = {item.obstacle_id for item in payload.unmodeled_obstacles}  # type: ignore[attr-defined]
+        if not {item["obstacle_id"] for item in expected["obstacles"]} <= obstacle_ids:
+            raise ValueError("stress omits an unmodeled obstacle")
     if action == "audit" and not abstained:
         for finding in payload.findings:  # type: ignore[attr-defined]
             if finding.node_id not in node_ids:
                 raise ValueError("audit finding is not in the branch")
             if finding.decision == "hold" and not finding.missing_fact.strip():
                 raise ValueError("audit hold names no missing fact")
+        for check in payload.missing_checks:  # type: ignore[attr-defined]
+            if check.node_id not in node_ids:
+                raise ValueError("audit missing check is not in the branch")
+        # AI-1: a statement a quote does not support must be reported unsupported, whatever the
+        # provider says; stale decisions are recomputed from the revision. Same code as the fixture.
+        expected = scrutiny.audit_review(
+            packet["args"], packet.get("spans", []), int(packet.get("base_rev", 0))
+        )
+        reported = {item.statement_id for item in payload.unsupported_statements}  # type: ignore[attr-defined]
+        known = {item["id"] for item in packet["args"].get("statements") or []}
+        if not {item["statement_id"] for item in expected["unsupported"]} <= reported:
+            raise ValueError("audit accepts a quote that does not support its claim")
+        if not reported <= known:
+            raise ValueError("audit names a statement that was not supplied")
+        stale = {item.decision_id for item in payload.stale_decisions}  # type: ignore[attr-defined]
+        if stale != {item["decision_id"] for item in expected["stale"]}:
+            raise ValueError("audit stale decisions do not match the branch revision")
+        linked = known | {item["id"] for item in packet["args"].get("decisions") or []} | node_ids
+        for correction in payload.corrections:  # type: ignore[attr-defined]
+            if correction.target_id not in linked:
+                raise ValueError("audit correction is not linked to a supplied item")
     if action == "rewire" and abstained:
         # The one documented abstention here is "no process card exists to
         # rewire"; there is nothing to reference.

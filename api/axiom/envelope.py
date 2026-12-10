@@ -43,6 +43,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from . import store
 from .errors import ApiProblem
+from .imports.projection import effective_scope
 
 router = APIRouter(prefix="/api")
 
@@ -248,12 +249,15 @@ def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None
                     "id": row["id"],
                     "source_key": row["source_key"],
                     "version": row["version"],
-                    "scope": row["share_scope"],
+                    # DATA-2: the effective scope. A projection whose raw version or
+                    # header moved, or a raw file whose header is no longer fully
+                    # cleared, is private here whatever its stored column says.
+                    "scope": effective_scope(connection, row),
                     "captured_at": row["captured_at"],
+                    "source_type": row["source_type"],
                 }
                 for row in connection.execute(
-                    "SELECT id, source_key, version, share_scope, captured_at "
-                    "FROM sources WHERE blueprint_id=? ORDER BY rowid",
+                    "SELECT * FROM sources WHERE blueprint_id=? ORDER BY rowid",
                     (blueprint_id,),
                 ).fetchall()
             ]
@@ -331,6 +335,9 @@ def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None
         "expires_at": _stamp(issued + ENVELOPE_TTL),
         "ttl_seconds": int(ENVELOPE_TTL.total_seconds()),
         "sources": sources,
+        # PROOF-2: a notebook whose every stored source is synthetic is a rehearsal; the
+        # client prints the synthetic label on every document it builds from this envelope.
+        "synthetic": bool(sources) and all(s["source_type"] == "synthetic" for s in sources),
         "logs": logs,
         "blocked": blockers["blocked"],
         "reasons": blockers["reasons"],

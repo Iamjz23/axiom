@@ -120,7 +120,31 @@ export type DocumentFacts = {
     restricted: boolean;
   } | null;
   today: string;
+  /** PROOF-2: the case, pack or engagement behind this page is a rehearsal. */
+  synthetic?: boolean;
 };
+
+/**
+ * PROOF-2: "A synthetic case can be useful for rehearsal and carries its synthetic label in
+ * every export." One exact phrase, carried by the page subtitle (so the preview, the print
+ * sheet and the Markdown download all show it) and by a separate line in the Markdown.
+ */
+export const SYNTHETIC_LABEL = "Synthetic — rehearsal data";
+export const SYNTHETIC_NOTE =
+  "Nothing here was observed at a real operation; every figure is a rehearsal value and is " +
+  "not a result, a saving or a claim about a real business.";
+
+/**
+ * A board is synthetic when it has sourced cards and every one of them names a synthetic
+ * training fixture. A case with even one real source is not labelled by this rule; the
+ * authorization envelope adds the notebook-level decision (every stored source synthetic).
+ */
+export function isSyntheticBoard(nodes: BoardNode[]): boolean {
+  const titles = nodes
+    .map((node) => node.data.sourceTitle?.trim())
+    .filter((title): title is string => Boolean(title));
+  return titles.length > 0 && titles.every((title) => /\(synthetic\)/i.test(title));
+}
 
 export type DocumentSection = { heading: string; body: string };
 export type DocumentView = {
@@ -133,6 +157,8 @@ export type DocumentView = {
   wordCount: number;
   /** True when the sharing state has not been read: no content is shown (R1-3). */
   held?: true;
+  /** PROOF-2: set for a synthetic case; the label is also the start of the subtitle. */
+  synthetic?: true;
 };
 
 const TITLE_LIMIT = 60;
@@ -182,6 +208,8 @@ export function factsFrom(input: {
   routed?: RoutedSummary | null;
   comparison?: ComparisonFacts | null;
   permissionReview?: DocumentFacts["permissionReview"];
+  /** PROOF-2: the envelope's notebook-level decision; a synthetic board is also labelled. */
+  synthetic?: boolean;
 }): DocumentFacts {
   // The display date is localized; the register needs an ISO day to age a case.
   const isoToday = /^\d{4}-\d{2}-\d{2}$/.test(input.date ?? "")
@@ -340,6 +368,7 @@ export function factsFrom(input: {
     comparison: input.comparison ?? null,
     briefs: briefsFrom(input.nodes),
     permissionReview: input.permissionReview ?? null,
+    synthetic: input.synthetic === true || isSyntheticBoard(input.nodes),
     today: isoToday,
     date:
       input.date ??
@@ -1039,7 +1068,10 @@ export function buildDocument(kind: DocumentKind, facts: DocumentFacts): Documen
   return {
     kind,
     title,
-    subtitle: stamp,
+    // The label leads the subtitle: the preview, the print sheet and the Markdown all
+    // print the subtitle, so no destination can drop it.
+    subtitle: facts.synthetic ? `${SYNTHETIC_LABEL} · ${stamp}` : stamp,
+    ...(facts.synthetic ? { synthetic: true as const } : {}),
     sections,
     printPrompt:
       prompts.length > 0
@@ -1053,6 +1085,7 @@ export function documentMarkdown(doc: DocumentView): string {
   return [
     `# ${doc.title}`,
     "",
+    ...(doc.synthetic ? [`> **${SYNTHETIC_LABEL}.** ${SYNTHETIC_NOTE}`, ""] : []),
     `_${doc.subtitle}_`,
     "",
     ...doc.sections.flatMap((section) => [`## ${section.heading}`, "", section.body, ""]),

@@ -26,6 +26,7 @@ from . import capacity as capacity_module
 from .csv_reader import CsvProblem, read_csv
 from .events import events_from
 from .mapping import Mapping, MappingProblem, monetary_policy, preview as normalise
+from . import projection as projection_module
 from .rows import (
     AMBIGUOUS,
     CANCELLATION,
@@ -102,7 +103,7 @@ def preview_import(db, blueprint_id: str, text: str, mapping: Mapping) -> dict:
     return payload
 
 
-def _receipt(row, depth: dict | None = None) -> dict:
+def _receipt(row, depth: dict | None = None, projection: dict | None = None) -> dict:
     receipt = {
         "id": row["id"],
         "blueprint_id": row["blueprint_id"],
@@ -133,7 +134,15 @@ def _receipt(row, depth: dict | None = None) -> dict:
         "monetary": monetary_policy(row["currency"]),
     }
     receipt["depth"] = depth
+    # DATA-2: the shareable projection of a mixed-scope file (null when the whole file is
+    # cleared, or when no column was).
+    receipt["projection"] = projection
     return receipt
+
+
+def _projection_of(db, row) -> dict | None:
+    with db.connection() as connection:
+        return projection_module.projection_for(connection, row["source_id"])
 
 
 def mapping_digest(mapping: Mapping) -> str:
@@ -229,7 +238,7 @@ def commit_import(
             if stage_id is not None:
                 _link_stage(connection, stage_id, existing["id"], mapping_digest(mapping))
             return {
-                **_receipt(existing, _depth(db, existing)),
+                **_receipt(existing, _depth(db, existing), _projection_of(db, existing)),
                 "replayed": True,
             }
         import_id = f"imp_{uuid4().hex[:12]}"
@@ -256,6 +265,33 @@ def commit_import(
                 mapping.share_scope(header),
             ),
         )
+        # DATA-2: a mixed-scope file keeps its raw bytes private; the reviewed columns are
+        # cut into their own shareable source, linked to this exact version, in this same
+        # transaction so no crash leaves a raw file without the projection it declared.
+        if projection_module.needs_projection(mapping, header):
+            columns = projection_module.reviewed_columns(mapping, header)
+            _, source_rows = read_csv(text, mapping.delimiter)
+            projected_text = projection_module.projection_csv(source_rows, columns)
+            connection.execute(
+                """INSERT INTO sources(id,blueprint_id,source_key,version,title,author,source_type,
+                                       captured_at,as_of,url,source_text,sha256,share_scope)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    f"src_{uuid4().hex[:12]}",
+                    blueprint_id,
+                    projection_module.projection_key(source_id),
+                    1,
+                    f"Shareable projection of {import_id}: {', '.join(columns)}",
+                    None,
+                    projection_module.PROJECTION_TYPE,
+                    _now(),
+                    None,
+                    projection_module.source_link(source_id, 1, text_digest, header),
+                    projected_text,
+                    hashlib.sha256(projected_text.encode("utf-8")).hexdigest(),
+                    "shareable",
+                ),
+            )
         totals = preview["totals"]
         cohort = preview["cohort"]
         connection.execute(
@@ -375,7 +411,7 @@ def commit_import(
         row = connection.execute("SELECT * FROM imports WHERE id=?", (import_id,)).fetchone()
     depth = _depth(db, row, parsed=parsed, normalised=normalised, header=header)
     return {
-        **_receipt(row, depth),
+        **_receipt(row, depth, _projection_of(db, row)),
         "replayed": False,
         "warnings": preview["warnings"],
         "problems": preview["problems"][:20],
@@ -692,7 +728,7 @@ def list_imports(db, blueprint_id: str) -> dict:
         rows = connection.execute(
             "SELECT * FROM imports WHERE blueprint_id=? ORDER BY rowid DESC", (blueprint_id,)
         ).fetchall()
-    return {"items": [_receipt(row) for row in rows]}
+    return {"items": [_receipt(row, None, _projection_of(db, row)) for row in rows]}
 
 
 def get_import_detail(db, blueprint_id: str, import_id: str) -> dict:
@@ -712,7 +748,7 @@ def get_import_detail(db, blueprint_id: str, import_id: str) -> dict:
         source = connection.execute(
             "SELECT * FROM sources WHERE id=?", (row["source_id"],)
         ).fetchone()
-    detail = _receipt(row, _depth(db, row))
+    detail = _receipt(row, _depth(db, row), _projection_of(db, row))
     detail["source"] = (
         None
         if source is None

@@ -592,3 +592,23 @@ def test_a_claim_card_is_permitted_only_when_every_parent_in_its_chain_is_a_grap
     after = fetch(clean_client, clean_id, destination="print").json()
     assert "field:proof-evidence" in after["blocked"]
     assert "proof-evidence" not in after["permitted_claim_ids"]
+
+
+def test_the_envelope_says_a_notebook_of_only_synthetic_sources_is_a_rehearsal(tmp_path):
+    """PROOF-2: the client prints the synthetic label from this flag in every export."""
+    client, database, blueprint_id, branch_id = make_world(tmp_path)
+    # No source yet: nothing says it is synthetic.
+    assert fetch(client, blueprint_id, branch_id).json()["synthetic"] is False
+    store.add_source(
+        database, blueprint_id, title="Training note", text="Rehearsal text.",
+        source_type="synthetic",
+    )
+    for destination in envelope.DESTINATIONS:
+        body = fetch(client, blueprint_id, branch_id, destination).json()
+        assert body["synthetic"] is True, destination
+    # Positive control: one real source and the notebook is no longer labelled a rehearsal.
+    store.add_source(
+        database, blueprint_id, title="Controller export", text="Real AP rows.",
+        source_type="pasted",
+    )
+    assert fetch(client, blueprint_id, branch_id).json()["synthetic"] is False

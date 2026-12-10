@@ -40,13 +40,21 @@ PROMPTS: dict[str, str] = {
     "stress": (
         "Name the one condition whose failure would most change the recommendation, the "
         "observable prediction if it fails, the measurable check that would show it, and "
-        "the result that would reverse the recommendation."
+        "the result that would reverse the recommendation. When the request carries a "
+        "scenario suite, return one result per scenario in order, computed from the supplied "
+        "frozen contract, candidate patch and budget (a spike fails when demand exceeds "
+        "capacity; a skeptical buyer stays an open question unless a sourced "
+        "willingness-to-buy excerpt is supplied), and list every unmodeled obstacle with the "
+        "evidence it needs."
     ),
     "audit": (
         "Build a five-case ambiguity audit from the supplied cards: for each, a hold or "
         "release decision, the fact that would resolve a hold, and the evidence state "
-        "behind a release. Use only supplied node ids. If the packet has no card to audit, "
-        "abstain."
+        "behind a release. Use only supplied node ids. Also list every supplied statement "
+        "whose quote is about a different subject than its claim (a wait-time quote cannot "
+        "support a claim about cash) as unsupported, every supplied decision made before the "
+        "current revision as stale, the missing checks, and a correction linked to each. If "
+        "the packet has no card to audit, abstain."
     ),
     "teach-defend": (
         "Ask one teach-back question about the target card, give a bounded model answer, "
@@ -226,6 +234,29 @@ SCHEMAS: dict[str, dict[str, Any]] = {
                 "prediction": _STRING,
                 "check": _STRING,
                 "reversal": _STRING,
+                "scenario_results": _array(
+                    _object(
+                        {
+                            "scenario_id": _STRING,
+                            "kind": {
+                                "type": "STRING",
+                                "enum": ["spike", "skeptical_buyer", "slow_handoff", "price_cut"],
+                            },
+                            "outcome": {
+                                "type": "STRING",
+                                "enum": ["pass", "fail", "open_question", "skipped_over_budget"],
+                            },
+                            "detail": _STRING,
+                        },
+                        ["scenario_id", "kind", "outcome"],
+                    )
+                ),
+                "unmodeled_obstacles": _array(
+                    _object(
+                        {"obstacle_id": _STRING, "text": _STRING, "evidence_needed": _STRING},
+                        ["obstacle_id", "text", "evidence_needed"],
+                    )
+                ),
             }
         ),
         ["target_id", "condition", "collapse", "prediction", "check", "reversal"],
@@ -250,6 +281,43 @@ SCHEMAS: dict[str, dict[str, Any]] = {
                 ),
                 "hold_count": _INTEGER,
                 "release_count": _INTEGER,
+                "unsupported_statements": _array(
+                    _object(
+                        {
+                            "statement_id": _STRING,
+                            "claim_topic": _STRING,
+                            "quote_topics": _array(_STRING),
+                            "reason": _STRING,
+                        },
+                        ["statement_id", "claim_topic"],
+                    )
+                ),
+                "missing_checks": _array(
+                    _object({"node_id": _STRING, "check": _STRING}, ["node_id", "check"])
+                ),
+                "stale_decisions": _array(
+                    _object(
+                        {
+                            "decision_id": _STRING,
+                            "decided_rev": _INTEGER,
+                            "current_rev": _INTEGER,
+                        },
+                        ["decision_id", "decided_rev", "current_rev"],
+                    )
+                ),
+                "corrections": _array(
+                    _object(
+                        {
+                            "target_id": _STRING,
+                            "kind": {
+                                "type": "STRING",
+                                "enum": ["statement", "decision", "check"],
+                            },
+                            "correction": _STRING,
+                        },
+                        ["target_id", "kind", "correction"],
+                    )
+                ),
             }
         ),
         ["scope", "findings", "hold_count", "release_count"],

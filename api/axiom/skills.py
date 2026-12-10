@@ -285,7 +285,9 @@ SKILLS: tuple[dict[str, Any], ...] = (
         "stress",
         "Stress",
         "Pick the condition whose failure most changes the recommendation, with an "
-        "observable prediction, a measurable check and the result that would reverse it.",
+        "observable prediction, a measurable check and the result that would reverse it. "
+        "Given a frozen contract, a candidate patch, a scenario suite and a budget, also "
+        "return a deterministic result per scenario and the unmodeled obstacles that need evidence.",
         _input(
             {
                 "lever": {
@@ -299,11 +301,32 @@ SKILLS: tuple[dict[str, Any], ...] = (
                     "maximum": 10000,
                     "default": 2000,
                 },
+                "contract": {
+                    "type": "object",
+                    "description": "Frozen weekly demand_units and capacity_units.",
+                },
+                "candidate_patch": {
+                    "type": "object",
+                    "description": "capacity_delta_bps the candidate patch changes capacity by.",
+                },
+                "scenarios": {
+                    "type": "array",
+                    "maxItems": 12,
+                    "description": "Scenario suite: id, kind (spike, skeptical_buyer, "
+                    "slow_handoff, price_cut) and magnitude_bps.",
+                },
+                "budget": {"type": "object", "description": "max_scenarios."},
+                "willingness_to_buy": {
+                    "type": "object",
+                    "description": "A sourced constraint: the excerpt_id of an issued excerpt.",
+                },
             }
         ),
         ["draft", "abstention", "template_fallback", "envelope_refusal"],
         [
             ("stress-contract", _SKILLS_TEST, "test_every_action_returns_a_permitted_reason"),
+            ("stress-spike-fails-capacity", _SKILLS_TEST, "test_a_spike_can_fail_capacity_and_a_skeptical_buyer_opens_a_demand_question"),
+            ("stress-provider-checked", _SKILLS_TEST, "test_a_provider_stress_that_passes_a_failing_spike_is_replaced"),
             ("stress-held-out", _EVAL_TEST, "test_each_held_out_condition_is_present_and_scored"),
         ],
     ),
@@ -311,19 +334,33 @@ SKILLS: tuple[dict[str, Any], ...] = (
         "audit",
         "Audit",
         "Build a five-case ambiguity audit: a hold or release decision per card, the "
-        "missing fact that would resolve each hold, and the evidence state behind each release.",
+        "missing fact that would resolve each hold, and the evidence state behind each release; "
+        "list unsupported statements, missing checks, stale decisions and linked corrections.",
         _input(
             {
                 "scope": {
                     "type": "string",
                     "enum": ["evidence", "gates", "ownership"],
                     "default": "evidence",
-                }
+                },
+                "statements": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "description": "Statements to audit: id, claim_topic, text and the "
+                    "excerpt_id of the quote cited for it.",
+                },
+                "decisions": {
+                    "type": "array",
+                    "maxItems": 8,
+                    "description": "Review decisions: id and the decided_rev they were made at.",
+                },
             }
         ),
         ["draft", "abstention", "template_fallback", "envelope_refusal"],
         [
             ("audit-contract", _SKILLS_TEST, "test_every_action_returns_a_permitted_reason"),
+            ("audit-quote-for-cash", _SKILLS_TEST, "test_a_supported_wait_time_quote_cannot_support_a_cash_claim"),
+            ("audit-provider-checked", _SKILLS_TEST, "test_a_provider_audit_that_accepts_quote_for_cash_is_replaced"),
             ("audit-valid-zero", _EVAL_TEST, "test_each_held_out_condition_is_present_and_scored"),
         ],
     ),

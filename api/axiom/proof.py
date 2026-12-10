@@ -19,7 +19,7 @@ from fractions import Fraction
 
 from .errors import ApiProblem
 from .identity import same_person
-from .store import _new, _now
+from .store import _new, _now, is_historical_report
 
 DEFINITION_KINDS = (
     "cash_collected",
@@ -501,6 +501,11 @@ def list_measurements(db, trial_id: str) -> dict:
             "trial_id": trial_id,
             "state": trial_gate(connection, trial_id)["state"],
             "basis": trial_gate(connection, trial_id)["basis"],
+            # PROOF-2: observations kept verbatim whose amount no typed measurement resolves.
+            "historical_reports": trial_gate(connection, trial_id)["historical_reports"],
+            "amount_state": "unresolved"
+            if trial_gate(connection, trial_id)["historical_reports"]
+            else None,
             "items": [_measurement(connection, row) for row in rows],
         }
 
@@ -515,13 +520,42 @@ def current_subjects(connection, trial_id: str) -> list[tuple[str, str]]:
         (trial_id,),
     ).fetchall()
     observations = connection.execute(
-        """SELECT id FROM trial_observations o WHERE trial_id=? AND o.reviewed_at IS NULL
+        """SELECT * FROM trial_observations o WHERE trial_id=? AND o.reviewed_at IS NULL
              AND NOT EXISTS (SELECT 1 FROM trial_observations n
                              WHERE n.supersedes = o.id AND n.reviewed_at IS NULL)""",
         (trial_id,),
     ).fetchall()
+    # PROOF-2: an untyped, unattributed text is a historical report, not evidence.
+    observations = [
+        row
+        for row in observations
+        if not is_historical_report(row) or _has_review(connection, row["id"])
+    ]
     return [("trial_measurement", row["id"]) for row in measurements] + [
         ("trial_observation", row["id"]) for row in observations
+    ]
+
+
+def _has_review(connection, subject_id: str) -> bool:
+    return (
+        connection.execute(
+            "SELECT 1 FROM review_events WHERE subject_type='trial_observation' AND subject_id=?",
+            (subject_id,),
+        ).fetchone()
+        is not None
+    )
+
+
+def historical_reports(connection, trial_id: str) -> list[str]:
+    """Free-text observations kept verbatim whose amount is unresolved (PROOF-2)."""
+    rows = connection.execute(
+        "SELECT * FROM trial_observations WHERE trial_id=? ORDER BY recorded_at, rowid",
+        (trial_id,),
+    ).fetchall()
+    return [
+        row["id"]
+        for row in rows
+        if is_historical_report(row) and not _has_review(connection, row["id"])
     ]
 
 
@@ -584,8 +618,12 @@ def trial_gate(connection, trial_id: str) -> dict:
     )
     reviews = standing_reviews(connection, trial_id)
     standing = [item for items in reviews.values() for item in items]
+    historical = historical_reports(connection, trial_id)
     if not reviews:
-        state = "preregistered" if preregistered else "proposed"
+        if historical:
+            state = "historical_report"
+        else:
+            state = "preregistered" if preregistered else "proposed"
     elif any(item["decision"] == "rejected" for item in standing):
         state = "disputed"
     elif any(item["decision"] == "inconclusive" for item in standing):
@@ -599,6 +637,7 @@ def trial_gate(connection, trial_id: str) -> dict:
         "basis": trial["basis"],
         "preregistered": preregistered,
         "blueprint_id": trial["blueprint_id"],
+        "historical_reports": historical,
     }
 
 
@@ -648,6 +687,7 @@ def _subject(connection, blueprint_id: str, subject_type: str, subject_id: str) 
             "revision": row["version"],
             "original": None,
             "has_figure": True,
+            "historical": is_historical_report(row),
             "superseded": successor is not None,
         }
     if subject_type == "commercial_artifact":
@@ -720,6 +760,13 @@ def insert_review(
             + ("" if not subject["superseded"] else " and has been corrected")
             + "; review that version.",
             {"current_revision": subject["revision"]},
+        )
+    if decision == "accepted" and subject.get("historical"):
+        raise ApiProblem(
+            409,
+            "historical_report_unresolved",
+            "This is a historical text report with an unresolved amount; record a typed "
+            "measurement (and review that) before anything is accepted as observed.",
         )
     if decision == "accepted" and not subject["has_figure"]:
         raise ApiProblem(
@@ -936,6 +983,7 @@ __all__ = [
     "canonical_decimal",
     "create_definition",
     "current_subjects",
+    "historical_reports",
     "independently_accepted",
     "insert_review",
     "list_definitions",

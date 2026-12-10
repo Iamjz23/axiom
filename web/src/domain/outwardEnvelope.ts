@@ -63,6 +63,8 @@ export type OutwardEnvelope = {
   withheld_fact_ids: FactId[];
   permitted_claim_ids: string[];
   permitted_fingerprint: string;
+  /** PROOF-2: every stored source of this notebook is synthetic (absent from an older server). */
+  synthetic?: boolean;
 };
 
 export type RefusalCode =
@@ -352,6 +354,7 @@ export function composeOutward(input: {
     }),
     feeCents: economics?.data.pilotOffer?.feeCents ?? null,
     permissions,
+    synthetic: envelope.synthetic === true,
     revision: board.revision,
     draft: !board.saved,
     selection,

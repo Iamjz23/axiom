@@ -1368,3 +1368,83 @@ def test_a_measurement_is_data_for_the_amended_after_data_mark(tmp_path):
         measurement(handling["id"], sources=[{"source_id": export["id"], "row_locator": "row 1"}]),
     )
     assert amend("Site director")["amended_after_data"] == ["stopper"]
+
+
+# ------------------------------------------------- PROOF-2: legacy historical report
+def _route_client_with_trial(tmp_path):
+    client = TestClient(create_app(Settings.for_test(tmp_path)))
+    database = client.app.state.database  # type: ignore[attr-defined]
+    created = store.create_blueprint(
+        database, title="legacy", mode="business", graph=GraphIn(nodes=[], edges=[])
+    )
+    blueprint_id = created["blueprint"]["id"]
+    child = store.fork_branch(
+        database, created["branch_id"], child_id="br_legacy", name="Fork", base_rev=0
+    )
+    run = store.create_decision_run(
+        database, blueprint_id, baseline_branch_id=created["branch_id"], baseline_rev=0,
+        candidate_branch_id=child["id"], candidate_rev=0, metric="weekly_contribution_delta",
+        engine_version="serial-week/1", output={"verdict": "ready"}, legacy_unchecked=True,
+    )
+    trial = make_trial(database, blueprint_id, run["id"], basis="live_trial", **PREREG,
+                       approver="Owner", stopper="Owner", period="4 weeks",
+                       exception_handling="Hold", rollback="Revert")
+    return client, database, blueprint_id, trial
+
+
+def test_a_legacy_saved_two_thousand_reopens_verbatim_as_a_historical_report(tmp_path):
+    client, database, blueprint_id, trial = _route_client_with_trial(tmp_path)
+    # The row exactly as schema 8 wrote it: free text, a verdict, no typed anything.
+    with database.write() as connection:
+        connection.execute(
+            "INSERT INTO trial_observations(id,trial_id,observed) VALUES('obs_legacy',?,?)",
+            (trial["id"], "saved $2,000"),
+        )
+    listed = client.get(f"/api/blueprints/{blueprint_id}/trials").json()["items"][0]
+    entry = listed["observations"][-1]
+    assert entry["observed"] == "saved $2,000"  # verbatim
+    assert entry["historical_report"] is True and entry["amount_state"] == "unresolved"
+    assert entry["measurements"] == [] and entry["status"] == "pending"
+    gate = client.get(f"/api/trials/{trial['id']}/measurements").json()
+    # Not "observed", not "independently_reviewed": nothing here is a measurement.
+    assert gate["state"] == "historical_report" and gate["amount_state"] == "unresolved"
+    assert gate["historical_reports"] == ["obs_legacy"] and gate["items"] == []
+    # No reviewer, operator or independent, can accept it as observed.
+    for role in ("operator", "independent"):
+        refused = client.post(
+            f"/api/blueprints/{blueprint_id}/reviews",
+            json=review(
+                subject_type="trial_observation", subject_id="obs_legacy", decision="accepted",
+                reviewer_role=role, reviewer="Priya Nair",
+            ),
+        )
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["code"] == "historical_report_unresolved"
+    still = client.get(f"/api/trials/{trial['id']}/measurements").json()
+    assert still["state"] == "historical_report"
+    # A typed measurement plus a review is what moves it: the text stays as history.
+    handling = definition(database, blueprint_id)
+    source = add_source(database, blueprint_id, "Handling export")
+    recorded = proof.record_measurement(
+        database, trial["id"],
+        measurement(handling["id"], sources=[{"source_id": source["id"], "row_locator": "rows 2-40"}]),
+    )
+    assert client.get(f"/api/trials/{trial['id']}/measurements").json()["state"] == "observed"
+    accepted = client.post(
+        f"/api/blueprints/{blueprint_id}/reviews",
+        json=review(subject_id=recorded["id"], reproduced_quantity=recorded["quantity"]),
+    )
+    assert accepted.status_code == 201, accepted.text
+    final = client.get(f"/api/trials/{trial['id']}/measurements").json()
+    assert final["state"] == "independently_reviewed"
+    kept = client.get(f"/api/blueprints/{blueprint_id}/trials").json()["items"][0]["observations"]
+    assert kept[-1]["observed"] == "saved $2,000"
+
+
+def test_a_text_with_a_recorder_and_figures_is_not_a_historical_report(tmp_path):
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = make_trial(database, blueprint_id, run_id, **PREREG)
+    store.update_trial(database, trial["id"], {"observed": "9 of 12 released", "recorded_by": "Ana"})
+    entry = store.trial_observations(database, trial["id"])[-1]
+    assert entry["historical_report"] is False and entry["amount_state"] is None
+    assert proof.list_measurements(database, trial["id"])["state"] == "observed"

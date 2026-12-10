@@ -25,6 +25,7 @@ from .trial_controls import (
     PREREGISTRATION_FIELDS,
 )
 from . import evidence, friction, replay
+from .imports.projection import effective_scope
 from .errors import ApiProblem
 from .graph import GraphIn, dump_graph, load_graph
 
@@ -690,6 +691,49 @@ def _refuse_if_withdrawn(connection, blueprint_id: str, kind: str, identifier: s
             )
 
 
+def _refuse_uncleared_import(connection, row) -> None:
+    """DATA-2: a whole-file clearance needs every header column reviewed.
+
+    Marking the raw file of a mixed-scope import shareable would authorize the columns the
+    operator held back; marking a projection shareable is only honoured while it is current.
+    """
+    from .imports.mapping import Mapping
+    from .imports.projection import (
+        PROJECTION_TYPE,
+        header_of,
+        projection_standing,
+    )
+
+    if row["source_type"] == PROJECTION_TYPE:
+        standing = projection_standing(connection, row)
+        if not standing["current"]:
+            raise ApiProblem(
+                409,
+                "projection_stale",
+                f"That projection no longer matches its raw source ({standing['reason']}); "
+                "review the columns again by importing the current file.",
+            )
+        return
+    imported = connection.execute(
+        "SELECT mapping_json FROM imports WHERE source_id=?", (row["id"],)
+    ).fetchone()
+    if imported is None:
+        return
+    mapping = Mapping.from_mapping_json(json.loads(imported["mapping_json"]))
+    header = header_of(row["source_text"], mapping.delimiter)
+    if mapping.share_scope(header) != "shareable":
+        held = [name for name in header if mapping.column_scopes.get(name) != "shareable"]
+        raise ApiProblem(
+            409,
+            "columns_not_reviewed",
+            "Every column of an imported file must be reviewed as shareable before the whole "
+            "file is; share its reviewed-columns projection instead. Not cleared: "
+            + ", ".join(held)
+            + ".",
+            {"unreviewed_columns": held},
+        )
+
+
 def set_source_share(db: Database, source_id: str, share_scope: str) -> dict:
     """Permission is withdrawable on an existing immutable version.
 
@@ -704,6 +748,7 @@ def set_source_share(db: Database, source_id: str, share_scope: str) -> dict:
             raise ApiProblem(404, "not_found", "That source does not exist.")
         if share_scope == "shareable":
             _refuse_if_withdrawn(connection, row["blueprint_id"], "source", source_id)
+            _refuse_uncleared_import(connection, row)
         connection.execute(
             "UPDATE sources SET share_scope=? WHERE id=?", (share_scope, source_id)
         )
@@ -2349,6 +2394,24 @@ TRIAL_FIELDS = (
 )
 
 
+def is_historical_report(row) -> bool:
+    """A free-text observation that carries no typed measurement, source or recorder.
+
+    Rows written before schema 19 look exactly like this: `observed` text and a verdict,
+    nothing else. PROOF-2: such a text ("saved $2,000") reopens verbatim as a historical
+    report with an unresolved amount; it is never read as a figure and cannot support an
+    observed or verified badge until a typed measurement and a review exist.
+    """
+    return (
+        not str(row["recorded_by"] or "").strip()
+        and json.loads(row["measurements_json"] or "[]") == []
+        and json.loads(row["provenance_json"] or "[]") == []
+        and row["status"] == "pending"
+        and row["reviewed_at"] is None
+        and bool(str(row["observed"] or "").strip())
+    )
+
+
 def _observation(connection, row) -> dict:
     provenance = []
     for entry in json.loads(row["provenance_json"] or "[]"):
@@ -2402,6 +2465,9 @@ def _observation(connection, row) -> dict:
         "supersedes": row["supersedes"],
         "version": row["version"],
         "recorded_at": row["recorded_at"],
+        # PROOF-2: the text is kept verbatim; an untyped report is labelled, never counted.
+        "historical_report": is_historical_report(row),
+        "amount_state": "unresolved" if is_historical_report(row) else None,
     }
 
 
@@ -3758,12 +3824,13 @@ def outward_blockers(db: Database, blueprint_id: str) -> dict:
         for row in rows:
             if row["parent_kind"] in {"source", "source_span"}:
                 parent = connection.execute(
-                    "SELECT share_scope FROM sources WHERE id=?", (row["parent_id"],)
+                    "SELECT * FROM sources WHERE id=?", (row["parent_id"],)
                 ).fetchone()
                 current[(row["parent_kind"], row["parent_id"])] = (
                     "withdrawn"
                     if ("source", row["parent_id"]) in withdrawn
-                    else (parent["share_scope"] if parent is not None else "missing")
+                    # DATA-2: the effective scope (a stale projection is private).
+                    else (effective_scope(connection, parent) if parent is not None else "missing")
                 )
             elif row["parent_kind"] == "field_log":
                 parent = connection.execute(

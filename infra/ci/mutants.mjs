@@ -2047,6 +2047,38 @@ export const CASES = [
     replace: "    hardScenarios: [],\n    decisiveEvidence: declaredDecisiveEvidence(nodes),\n    honorProtectedGates: true,\n    budget: RUN_BUDGET,",
     test: "WEB tests/unit/loopPanel.test.tsx",
   },
+  {
+    id: "W8e-legacy-amount-observed",
+    why: "a legacy free-text amount (\"saved $2,000\") is a historical report, never an observed result",
+    file: "api/axiom/proof.py",
+    find: '            state = "historical_report"',
+    replace: '            state = "observed"',
+    test: "PY api/tests/test_proof.py",
+  },
+  {
+    id: "W8e-export-drops-synthetic-label",
+    why: "every export of a synthetic case leads its subtitle with the synthetic label",
+    file: "web/src/domain/documents.ts",
+    find: "    subtitle: facts.synthetic ? `${SYNTHETIC_LABEL} \u00b7 ${stamp}` : stamp,",
+    replace: "    subtitle: stamp,",
+    test: "WEB tests/unit/syntheticLabel.test.ts",
+  },
+  {
+    id: "W8e-unreviewed-column-leaks",
+    why: "the shareable projection holds only the columns the operator reviewed as shareable",
+    file: "api/axiom/imports/projection.py",
+    find: '    return [name for name in header if mapping.column_scopes.get(name) == "shareable"]',
+    replace: "    return list(header)",
+    test: "PY api/tests/test_import_projection.py",
+  },
+  {
+    id: "W8e-audit-accepts-quote-for-cash",
+    why: "a supported quote about wait time cannot support a claim about cash",
+    file: "api/axiom/scrutiny.py",
+    find: "    return claim_topic in topics, topics",
+    replace: "    return True, topics",
+    test: "PY api/tests/test_skills.py",
+  },
 ];
 
 
@@ -2058,6 +2090,10 @@ export const CASES = [
  * real case has one.
  */
 export const INTENDED_FAILURE = {
+  "W8e-legacy-amount-observed": "test_a_legacy_saved_two_thousand_reopens_verbatim_as_a_historical_report",
+  "W8e-export-drops-synthetic-label": "the built bytes and the printed view both say so",
+  "W8e-unreviewed-column-leaks": "test_a_mixed_scope_file_stays_private_and_its_projection_holds_only_reviewed_columns",
+  "W8e-audit-accepts-quote-for-cash": "test_a_supported_wait_time_quote_cannot_support_a_cash_claim",
   "R48-digest-canonical": "the shipped digest is the same for a CRLF tree and an LF tree",
   "R49-live-trial-controls": "test_live_trial_controls_match_what_the_store_enforces",
   "R49-route-import": "test_the_routes_import_the_named_modules",
