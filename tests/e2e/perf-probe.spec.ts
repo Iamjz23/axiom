@@ -14,7 +14,9 @@ import { dirname, resolve } from "node:path";
  * case (the forty-card fixture), because on a hundred-card serial board the sweep
  * only exercises the engine's refusal path.
  *
- * Raw samples are written to docs/v4/perf-baseline.json beside the budgets.
+ * Raw samples are written to `test-results/perf-baseline.json` (ignored) unless
+ * `AXIOM_PERF_BASELINE=docs/v4/perf-baseline.json` asks for a refreshed, committed
+ * baseline. The gate must not mutate a tracked file, or its receipt is always dirty.
  */
 
 const BUDGET = {
@@ -303,7 +305,10 @@ async function clickCard(page: Page, id: string): Promise<void> {
 }
 
 function writeBaseline(payload: unknown): string {
-  const target = resolve(process.cwd(), "docs/v4/perf-baseline.json");
+  const explicit = process.env.AXIOM_PERF_BASELINE;
+  const target = explicit
+    ? resolve(process.cwd(), explicit)
+    : resolve(process.cwd(), "test-results/perf-baseline.json");
   mkdirSync(dirname(target), { recursive: true });
   writeFileSync(target, JSON.stringify(payload, null, 2) + "\n", "utf8");
   return target;
