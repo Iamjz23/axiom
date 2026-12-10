@@ -278,9 +278,11 @@ export function layerContract(
   // Mirror the projector: the last resource wire wins, and a pool's own id is
   // its resource id when the card carries no explicit field.
   const usesResources = process
-    ? edges.filter(
-        (edge) => edge.relation === "uses_resource" && edge.target === process.id,
-      )
+    ? edges.filter((edge) => {
+        if (edge.relation !== "uses_resource" || edge.target !== process.id) return false;
+        const source = nodes.find((node) => node.id === edge.source);
+        return source?.data.family === "constraint";
+      })
     : [];
   const wired = usesResources.at(-1);
   const wiredNode = wired ? nodes.find((node) => node.id === wired.source) : undefined;

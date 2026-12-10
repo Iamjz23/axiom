@@ -101,3 +101,21 @@ def test_a_blanked_restored_copy_fails_the_restore_checks(tmp_path: Path, monkey
     assert report["checks"]["quote_survived"] is False
     assert report["checks"]["field_observation_survived"] is False
     assert report["checks"]["drill_attempt_survived"] is False
+
+def test_a_rewritten_pre_upgrade_row_fails_the_snapshot_check(tmp_path: Path) -> None:
+    """A migration that loses or rewrites a row must fail, not just a lost count."""
+    import sqlite3
+
+    v13 = tmp_path / "v13.db"
+    drills.build_v13_database(v13)
+    before = drills.snapshot_of(v13)
+    connection = sqlite3.connect(v13)
+    try:
+        connection.execute(
+            "UPDATE field_logs SET observation='LOST' WHERE id='log-drill'"
+        )
+        connection.commit()
+    finally:
+        connection.close()
+    after = drills.snapshot_of(v13)
+    assert drills.snapshot_preserved(before, after) is False

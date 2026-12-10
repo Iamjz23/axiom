@@ -1,44 +1,34 @@
-# Loop verifier — final (v4-completion, d1730c5..11a6366)
+# Loop verifier — final (v4-completion @ ccee947)
 
-## Verdict: APPROVE
+## Verdict: REJECT
 
-One line: every reproducible count, the 490-input digest, and two independently re-run mutation cases match the receipts; the five P1s and four P2s carry regressions; no scope breach or test was disabled.
+One line: every gate and mutation number reproduces and scope is clean, but round-2 spec finding 5 (same-source, different-version conflicts) is still present in the code, and three round-2 fixes carry no regression that would fail if the fix were removed.
 
 ### Evidence
 
-**Repo.** HEAD is `11a6366` on `v4-completion`; 17 commits after `d1730c5`. `git status --porcelain` was empty at the first check (caveat 2 explains later concurrent edits).
+**Repo.** HEAD `ccee947` on `v4-completion`; `git status --porcelain` empty before this verdict. `git merge-base --is-ancestor 0d934f9 HEAD` exit 0.
 
-**Gate receipt.** `git merge-base --is-ancestor 978daea HEAD` exit 0. `dirty=false`, `changed_files=0`, 490 inputs, no missing. I re-ran the receipt's own `digestFiles` over its `INPUT_ROOTS` from `git ls-files --cached --others --exclude-standard`: **490 files, digest `697835c28219dd709b60aa24af13ddcdfd415d8878567d7d80fafa5b764e21b6`** — exact match. Versions also match: release 4.0.0 (root/web/pyproject), schema 34, engine `serial-week/1`.
+**Gate receipt.** `dirty=false`, `changed_files=0`, 499 inputs, digest `5d00756d…`. I imported `digestFiles` from `infra/ci/receipt.mjs` and rebuilt the input list with its `INPUT_ROOTS`/`SKIP` over `git ls-files --cached --others --exclude-standard`: **499 files, digest `5d00756d62b233fe33d90058708a3a459f3c62d3ab7d280847210c9d81d8cf53`** — exact. Release 4.0.0 in all three manifests, schema 35, engine `serial-week/1`. p95 17.8/17.1 ms appear in the tracked log (lines 408, 412).
 
-**Counts re-run**
-- Engine: `node --test web/tests/engine/{simulate,quote-desk,routed}.test.mjs` → **36/36 pass**.
-- Python: `uv run --project api python -m pytest api/tests` → **685 passed, 1 warning, 21 subtests passed in 99.27s** (two runs, exit 0 both).
-- Web unit: `corepack pnpm --filter web test` → **75 files, 801 tests passed**.
-- Web build: `corepack pnpm --filter web build` → `dist/assets/index-*.js 1,210.33 kB │ gzip: 353.86 kB` — exact.
-- Node self-suites: `node --test infra/ci/mutants.test.mjs` 26/26; `receipt.test.mjs` 28/28.
-- Typecheck exit 0. Journeys (194) not re-run per instruction; `gate-latest.log` shows "194 passed (5.1m)" and the receipt parser is unit-tested.
+**Mutation receipt.** 239 entries = **236 real + 3 `CONTROL-*`**; ids equal `CASES` exactly once, in order (no duplicate, missing or extra). Recomputed caught = **236/236**, every real entry names the intended test, has non-zero exit and non-empty `clean`/`restored`; controls all `NOT CAUGHT`; commit `0d934f9`. Re-ran via `node infra/ci/mutants.mjs --only`: `R49-route-import` caught (baseline/restored 6 passed; failing `test_named_modules.py::test_the_routes_import_the_named_modules`) and `R27-utilisation-tie` caught (24 baseline; 1 failed/23 passed, named compare test). Working tree clean afterwards.
 
-**Mutation receipt.** 228 entries = **225 real + 3 `CONTROL-*`**; ids equal `CASES` exactly once and in order (no duplicate, missing or extra). Recomputed caught = **225**; all controls `NOT CAUGHT`. Commit `1611cf7` is an ancestor of HEAD. All 225 real entries name an existing mutation file and test target, have non-zero exit, a non-empty failure line, and non-empty `clean`/`restored` baselines. Spot checks at HEAD via `node infra/ci/mutants.mjs --only …`: `R48-digest-canonical` (caught, 27 passed/1 failed) and `R49-route-import` (caught, 5 passed/1 failed) reproduce the receipt's intended test, failing test and counts exactly.
+**Suites re-run.** `node --test infra/ci/mutants.test.mjs` 26/26. `node --test infra/ci/receipt.test.mjs` 28/28. `pytest api/tests` **719 passed, 1 warning, 21 subtests passed in 112.41s** (exit 0). `pnpm --filter web typecheck` exit 0. `pnpm --filter web test` **75 files, 805 tests passed**. `pnpm --filter web build` **1,228.95 kB / gzip 358.92 kB**. All match the receipt; journeys (196) not re-run per instruction.
 
-**No cheating.** The branch diff adds no `.skip`/`.only`/`xit`/`xfail`/pytest skip, deletes no test files, and changes no test runner config (`playwright.config.ts`, package manifests, lockfiles unchanged).
+**No cheating.** The `0d934f9^..HEAD` diff adds no `.skip`/`.only`/`xit`/`xfail`/pytest skip (the single regex hit was `SystemExit(`), changes no runner config or lockfile, and deletes no test files. The dossier now matches the receipt: 719+21 Python, 805 web, 196 journeys, schema 35, 499 inputs (`2026-12-09_RELEASE.md:78-79`; drift report line 14).
 
-**Fixes with regressions (read, not trusted).**
-- F-01: `judgeMutated` credits only parsed failing-test names (`mutants.mjs:2283-2390`); tests cover all three runners with the intended test printing a PASS line, plus the named-failure refusal.
-- F-02: `rows.py:553-596` filters candidates to those with available units; `test_a_second_cancellation_reverses_the_sale_that_still_has_units` nets two sales/two returns to zero (cohort 1 unit/700).
-- F-03/F-04: restated budget is a 409 before write (`store.py:4375-4388`), panel resumes only on the stored baseline (`LoopPanel.tsx:464-537`); `loopPanel.test.tsx:183` edits the live branch, restores, and asserts the stored route/digest.
-- F-05: `_criteria` emits exactly `RUBRICS[action]` in order (`evaluation.py:750-755`); `test_skills.py:141-147` asserts set equality for every skill and the no-owner rewire is not useful.
-- F-06: split arms go through `planConnect` and are refused on a bad wire (`blueprint.ts:408-421`); `state.test.ts:147` compares the inserted graph with the same wires made one at a time.
-- F-07: `_facts` excludes derived netting (`diff.py:45-62`); adding a cancellation is an addition, not a correction.
-- F-09: no branch-wide authority fallback; "No authority source is recorded." (`layers.ts:114-136`), asserted in `layers.test.ts:113`.
-- F-10: `observed_on` is persisted and printed (`artifacts_api.py:662-686`), asserted in `test_artifacts_tracking.py:147` (created_at ≠ observed_on, as-of filtering).
-- F-08: the dossier now states the ten-case/30-minute baseline and labels 6/18 as capacity-floored. Numbers agree with `apRouted.ts` (10 units, 8/2 split, 1140 s pool, 180 s baseline, 60/360 s arms) and `routed-pack.spec.ts` (8 released, blocked, old route 6/18, reversal at 5 exceptions).
+### Remaining findings (rejection reasons)
+
+1. **R2-S5 unfixed.** `api/axiom/fixtures.py:115-148` is unchanged since `cba7353` and keys conflicts on `source_id` alone, ignoring `source_version_id`, while its comment promises "two sources (or two versions)". Probe at HEAD: same source/same version → `None`; **same source, different versions → `None`**; two sources → conflict. The only negative-control test covers same-version and two-source; no version-conflict regression exists. The round-2 finding therefore remains, contradicting "every finding was fixed".
+2. **R2-S1 unproven.** The drill now snapshots every pre-upgrade row (`drills.py:192-236, 401-426`), but `0d934f9` did not touch `api/tests/test_drills.py` and no test references `snapshot_of`/`snapshot_preserved`. Deleting the snapshot check leaves the suite green; the "row-for-row, any mismatched row" claim is not asserted.
+3. **R2-B2 unproven.** `compare.ts:528-540` now maps a missing `usedTicks` to `null` ("unknown"), but no test asserts `poolLoads.usedMinutes === null` or the counterfactual text; `compare.test.ts:487-500` only asserts `side.pools`.
+4. **R2-B3 partial.** `layers.ts:280-296` takes the last `uses_resource` wire but does not restrict it to constraint sources as `project.ts:101-106` does, and does not flag ambiguity as the reviewer requested; `layers.test.ts:163-179` covers only one wire.
+
+Minor: the gate log's stage label still says "restore drill (v3 -> current …)" (`gate-final-2026-12-10.log:163`) while code and docs now say v1/v13.
 
 ### Scope check: PASS
-172 files, +37,596/−2,143. No denylist path (`node_modules`, `dist`, `.env`, keys, lockfiles), no secrets in added lines, no deleted files. Everything is `web/`, `api/`, `tests/e2e`, `infra/ci`, `fixtures/` and `docs/v4` — the branch's waves. The size is the whole branch (44fbefb..2f30d12 included), not unrelated rewrites.
 
-### Caveats (non-blocking)
-1. **Mutation receipt provenance.** It was generated six seconds before the harness/CASES that produced it were committed (`9467fa2`; case renames and `--shard` land after `commit: 1611cf7`). It is not reproducible from `1611cf7`'s harness, but it reproduces at HEAD (two spot checks, exact). Record the harness commit or a dirty flag next time.
-2. **Transient working-tree dirt.** During verification `STATE.md` and `docs/v4/V4-WORK-QUEUE.md` were modified (06:44:48/06:44:57, after HEAD at 06:44:31) by concurrent loop activity — docs only, outside the gate's input scope; the 490-file digest is unaffected. Re-check `git status` before publishing.
-3. 194 journeys were not independently run (per instruction); only the gate log attests them.
-4. `docs/v4/gate-latest.log` is gitignored, so a fresh clone gets the receipt without its transcript.
-5. No shard JSONs are retained; "four shards" is self-attested by the merged receipt, whose exact CASES coverage is verified.
+23 files in `0d934f9^..HEAD` (api/axiom, web/src, infra/ci, scripts, docs, STATE.md); no denylist path, lockfile, secret or deleted test. The only write in this session is this verdict file.
+
+### Suggested next step
+
+Treat `_conflicting_quotes` as unfixed: compare `source_version_id` within one source (same source+same version stays complementary) and add the version test. Add regressions for drill row snapshots and counterfactual pool loads, filter layer wires to constraint sources and word ambiguity, then regenerate the gate/mutation receipts if source changes.

@@ -253,6 +253,13 @@ def test_conflict_detection_needs_two_sources_not_only_two_numbers():
         "four minutes on a clean packet",
         "twelve minutes on a clean packet",
     )
+    two_versions = {
+        "spans": [
+            {"source_id": "src-1", "source_version_id": "v1", "quote": "four minutes on a clean packet"},
+            {"source_id": "src-1", "source_version_id": "v2", "quote": "twelve minutes on a clean packet"},
+        ]
+    }
+    assert fixtures._conflicting_quotes(two_versions) is not None
 
 
 def test_a_receipt_carries_the_dataset_policy_settings_and_window(tmp_path: Path) -> None:

@@ -497,6 +497,8 @@ describe("dominance and the pool that actually binds", () => {
     expect(side.pools.every((pool) => pool.used === "unknown")).toBe(true);
     // The per-pool row agrees: unknown is the state, not zero and not a floor.
     expect(side.pools.every((pool) => pool.usedMinutes === null)).toBe(true);
+    // The counterfactual pool row reads the same load; a lower bound is unknown.
+    expect(side.poolLoads.every((pool) => pool.usedMinutes === null)).toBe(true);
   });
 
   it("does not let array order decide an exact utilisation tie", () => {

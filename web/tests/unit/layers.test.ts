@@ -182,6 +182,39 @@ describe("W5b work layer", () => {
     expect(layerContract("work", edge, seedNodes, seedEdges, {})).toContain(
       "not measured on this board",
     );
+    // Two resource wires: the projector takes the last constraint wire, and the
+    // layer must read the same one rather than the first drawn edge.
+    const secondPool: BoardNode = {
+      id: "second-pool",
+      type: "card",
+      position: { x: 0, y: 0 },
+      data: {
+        family: "constraint",
+        title: "Backup pool",
+        resourceId: "backup",
+        availableSeconds: 600,
+      },
+    };
+    const twoWires = [
+      ...seedEdges,
+      {
+        id: "resource-backup",
+        source: "second-pool",
+        target: "print",
+        sourceHandle: "resource_out",
+        targetHandle: "resource_in",
+        relation: "uses_resource",
+      } as BoardEdge,
+    ];
+    const textWithBackup = layerContract(
+      "work",
+      edge,
+      [...seedNodes, secondPool],
+      twoWires,
+      { summary },
+    );
+    expect(textWithBackup).toContain("Backup pool");
+    expect(textWithBackup).not.toContain("Operator time (");
   });
 });
 
