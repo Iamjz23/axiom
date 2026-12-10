@@ -12,6 +12,7 @@ import {
   type LoopRunRecord,
   type LoopState,
 } from "../domain/loop";
+import { routedCaseCounts } from "../domain/routedProjection";
 import type { BoardEdge, BoardNode } from "../domain/types";
 
 /**
@@ -26,7 +27,6 @@ import type { BoardEdge, BoardNode } from "../domain/types";
 // Handbook AI-2's practical offline default: up to three mechanisms / two
 // revision rounds, so both seeded presets can be replayed before a stop.
 const RUN_BUDGET = { maxReplays: 3, maxMinutes: 20 };
-const RESUME_BUDGET = { maxReplays: 6, maxMinutes: 30 };
 
 type ApiProposal = {
   proposal_id: string;
@@ -48,12 +48,26 @@ type ApiProposal = {
   charged: boolean;
 };
 
+/**
+ * The frozen baseline the server stored with the run: the graph and case set the
+ * rounds actually replayed. A reload must rebuild its request from these bytes,
+ * never from the live branch.
+ */
+type ApiBaseline = {
+  nodes: BoardNode[];
+  edges: BoardEdge[];
+  requested_units: number;
+  engine_version: string;
+  case_set?: number[];
+};
+
 type ApiRun = {
   id: string;
   blueprint_id: string;
   branch_id: string;
   baseline_run_id: string;
   baseline_digest: string;
+  baseline: ApiBaseline;
   objective: string;
   policy_version: string;
   max_proposals: number;
@@ -94,6 +108,117 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   return body as T;
 }
 
+/** The four values a replay needs, read from the run's own stored baseline. */
+type FrozenBaseline = {
+  nodes: BoardNode[];
+  edges: BoardEdge[];
+  requestedUnits: number;
+  engineVersion: string;
+  caseSet: number[] | null;
+};
+
+const CANDIDATES: LoopRequest["candidates"] = [
+  { kind: "preset", presetId: "collect_earlier" },
+  { kind: "preset", presetId: "assist_and_review" },
+];
+
+function baselineFromApi(run: ApiRun): FrozenBaseline | null {
+  const baseline = run.baseline as Partial<ApiBaseline> | undefined;
+  if (
+    !baseline ||
+    !Array.isArray(baseline.nodes) ||
+    !Array.isArray(baseline.edges) ||
+    typeof baseline.requested_units !== "number"
+  ) {
+    return null;
+  }
+  return {
+    nodes: baseline.nodes,
+    edges: baseline.edges,
+    requestedUnits: baseline.requested_units,
+    engineVersion:
+      typeof baseline.engine_version === "string" ? baseline.engine_version : "unknown",
+    caseSet: Array.isArray(baseline.case_set) ? baseline.case_set : null,
+  };
+}
+
+/** What a new run freezes: its route, units and case set at this moment. */
+function baselineFor(
+  nodes: BoardNode[],
+  edges: BoardEdge[],
+  requestedUnits: number,
+): ApiBaseline {
+  const routed = nodes.some((node) => node.data.family === "decision");
+  const counts = routed ? routedCaseCounts(nodes) : null;
+  return {
+    nodes,
+    edges,
+    requested_units: requestedUnits,
+    engine_version: routed ? "routed" : "serial",
+    ...(counts ? { case_set: counts } : {}),
+  };
+}
+
+/**
+ * Gate state is evidence about the week, not a design edit: the loop's own
+ * candidate identity deliberately ignores it. A run paused on unknown evidence
+ * may therefore re-check against the branch's current gate state while every
+ * card, wire and number still comes from the stored baseline. Any other edit to
+ * the live branch cannot enter the replay.
+ */
+function overlayGateEvidence(frozen: BoardNode[], live: BoardNode[]): BoardNode[] {
+  const liveById = new Map(live.map((node) => [node.id, node]));
+  return frozen.map((node) => {
+    const liveGates = liveById.get(node.id)?.data.gates;
+    if (!liveGates || !node.data.gates) return node;
+    const byId = new Map(liveGates.map((gate) => [gate.id, gate]));
+    const gates = node.data.gates.map((gate) => byId.get(gate.id) ?? gate);
+    return { ...node, data: { ...node.data, gates } };
+  });
+}
+
+function unknownGates(nodes: BoardNode[]): string[] {
+  return [
+    ...new Set(
+      nodes.flatMap((node) =>
+        (node.data.gates ?? [])
+          .filter((gate) => gate.state === "unknown")
+          .map((gate) => gate.id),
+      ),
+    ),
+  ];
+}
+
+/**
+ * The replay request: the stored baseline for the route and the numbers, the
+ * current gate evidence only when this run paused to have that evidence decided.
+ */
+function requestFor(
+  state: LoopState,
+  baseline: FrozenBaseline,
+  liveNodes: BoardNode[],
+): LoopRequest {
+  const nodes =
+    state.stopKind === "unknown_evidence"
+      ? overlayGateEvidence(baseline.nodes, liveNodes)
+      : baseline.nodes;
+  return {
+    baselineId: state.baselineId,
+    baselineDigest: state.baselineDigest,
+    objective: state.objective,
+    nodes,
+    edges: baseline.edges,
+    requestedUnits: baseline.requestedUnits,
+    candidates: CANDIDATES,
+    hardGates: unknownGates(nodes),
+    honorProtectedGates: true,
+    budget: state.budget,
+    maxProposals: state.maxProposals,
+    maxRounds: state.maxRounds,
+    policyVersion: state.policyVersion,
+  };
+}
+
 /** The stored run as the domain reads it: no field is invented, none is dropped. */
 function recordFromApi(run: ApiRun): LoopRunRecord {
   return {
@@ -114,7 +239,11 @@ function recordFromApi(run: ApiRun): LoopRunRecord {
           : run.status === "done"
             ? "complete"
             : run.status === "paused"
-              ? "unknown_evidence"
+              ? // A stored paused run keeps WHY it paused: a budget stop must offer
+                // a new run, not a resume that would spend past the fixed budget.
+                (run.stopping_reason ?? "").toLowerCase().startsWith("budget")
+                ? "budget"
+                : "unknown_evidence"
               : null,
     stopping_reason: run.stopping_reason,
     rounds: run.rounds,
@@ -205,6 +334,7 @@ export function LoopPanel({
 }) {
   const [state, setState] = useState<LoopState | null>(null);
   const [runId, setRunId] = useState<string | null>(null);
+  const [baseline, setBaseline] = useState<FrozenBaseline | null>(null);
   const [source, setSource] = useState<"session" | "persisted" | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -215,19 +345,10 @@ export function LoopPanel({
     nodes,
     edges,
     requestedUnits,
-    candidates: [
-      { kind: "preset", presetId: "collect_earlier" },
-      { kind: "preset", presetId: "assist_and_review" },
-    ],
+    candidates: CANDIDATES,
     // D-41: an undecided gate on the board is a hard condition with no value, so
     // the loop must report blocked pending evidence rather than guess.
-    hardGates: [
-      ...new Set(
-        nodes.flatMap((node) =>
-          (node.data.gates ?? []).filter((gate) => gate.state === "unknown").map((gate) => gate.id),
-        ),
-      ),
-    ],
+    hardGates: unknownGates(nodes),
     honorProtectedGates: true,
     budget: RUN_BUDGET,
     maxProposals: 6,
@@ -250,6 +371,7 @@ export function LoopPanel({
           if (latest) {
             setRunId(latest.id);
             setState(restoreLoopRun(recordFromApi(latest)));
+            setBaseline(baselineFromApi(latest));
             setSource("persisted");
           }
         }
@@ -264,8 +386,19 @@ export function LoopPanel({
 
   const run = async () => {
     if (busy) return;
+    const frozen = baselineFor(nodes, edges, requestedUnits);
     const next = runLoop(request());
+    // This is a new run, not the previous one: until the save succeeds there is
+    // no persisted run id to advance.
+    setRunId(null);
     setState(next);
+    setBaseline({
+      nodes: frozen.nodes,
+      edges: frozen.edges,
+      requestedUnits: frozen.requested_units,
+      engineVersion: frozen.engine_version,
+      caseSet: frozen.case_set ?? null,
+    });
     setSource("session");
     setBusy(true);
     setNotice(null);
@@ -277,7 +410,7 @@ export function LoopPanel({
         body: JSON.stringify({
           branch_id: branchId,
           baseline_run_id: branchName + "@" + rev,
-          baseline: { nodes, edges, requested_units: requestedUnits, engine_version: "serial" },
+          baseline: frozen,
           objective: record.objective,
           policy_version: record.policy_version,
           max_proposals: record.max_proposals,
@@ -297,7 +430,30 @@ export function LoopPanel({
         }),
       });
       setRunId(created.id);
-      setNotice("Saved as " + created.id + " against baseline " + created.baseline_digest.slice(0, 12) + "…");
+      const stored = baselineFromApi(created);
+      if (stored) setBaseline(stored);
+      // The server's digest is the run identity; the client-side preview identity
+      // is never shown as if it were the stored one.
+      setState((current) =>
+        current
+          ? {
+              ...current,
+              baselineId: created.baseline_run_id,
+              baselineDigest: created.baseline_digest,
+            }
+          : current,
+      );
+      setNotice(
+        "Started a new run " +
+          created.id +
+          " with a fresh budget of " +
+          created.budget.max_replays +
+          " replay(s) / " +
+          created.budget.max_minutes +
+          " minute(s), against baseline " +
+          created.baseline_digest.slice(0, 12) +
+          "…",
+      );
     } catch (error) {
       setNotice("Not saved: " + (error instanceof Error ? error.message : String(error)));
     } finally {
@@ -307,14 +463,30 @@ export function LoopPanel({
 
   const resume = async () => {
     if (!state || busy) return;
+    if (state.stopKind === "budget") {
+      setNotice("This run stopped at its fixed budget. Start a new run for a fresh budget.");
+      return;
+    }
+    // A saved run must replay the baseline the server holds, not this branch.
+    if (runId && !baseline) {
+      setNotice("The stored baseline is missing for this run; start a new run.");
+      return;
+    }
+    const replayBaseline = baseline;
     const settledBefore = state.rounds;
-    const next = advanceLoop(resumeLoop(state, RESUME_BUDGET), request());
-    setState(next);
+    const next = advanceLoop(
+      // The budget never grows on resume: it is the same fixed budget the server
+      // recorded with the run, so the round cannot be refused after the fact.
+      resumeLoop(state, state.budget),
+      replayBaseline ? requestFor(state, replayBaseline, nodes) : request(),
+    );
     if (next.rounds === settledBefore) {
+      setState(next);
       setNotice("Nothing was replayed: " + (next.stoppingReason ?? "the loop is unchanged"));
       return;
     }
     if (!runId || !blueprintId) {
+      setState(next);
       setNotice("Advanced in session; this run was never saved.");
       return;
     }
@@ -332,6 +504,12 @@ export function LoopPanel({
           body: JSON.stringify({
             round: next.rounds,
             status: apiStatus(next, next.stoppingReason),
+            // Stated, not hoped: the server accepts exactly the stored budget and
+            // persists the round under it.
+            budget: {
+              max_replays: next.budget.maxReplays,
+              max_minutes: next.budget.maxMinutes,
+            },
             stopping_reason: next.stoppingReason,
             parent_proposal_id: next.parentProposalId,
             semantic_fingerprint: next.semanticFingerprint,
@@ -342,8 +520,24 @@ export function LoopPanel({
           }),
         },
       );
+      const stored = baselineFromApi(updated);
+      if (stored) setBaseline(stored);
+      // The screen is the server's ledger, not the local preview: a refused
+      // advance above left the old state untouched instead of showing a replay
+      // the notebook does not have.
+      setState(restoreLoopRun(recordFromApi(updated)));
       setNotice(
-        "Resumed run " + updated.id + ": " + updated.replays + " replay(s), " + updated.spent_minutes + " minute(s)",
+        "Resumed run " +
+          updated.id +
+          " under its stored budget: " +
+          updated.replays +
+          " replay(s), " +
+          updated.spent_minutes +
+          " minute(s) · " +
+          updated.budget.max_replays +
+          " replay(s) / " +
+          updated.budget.max_minutes +
+          " minute(s)",
       );
     } catch (error) {
       setNotice("Not saved: " + (error instanceof Error ? error.message : String(error)));
@@ -380,14 +574,26 @@ export function LoopPanel({
         pending evidence, never a retirement; the loop can end with no acceptable redesign.
       </p>
       <div className="row">
-        <button id="run-loop" type="button" className="button button--quiet" disabled={busy} onClick={() => void run()}>
-          Run the loop
-        </button>
-        {state && (state.status === "paused" || state.status === "running") && (
-          <button id="resume-loop" type="button" className="button" disabled={busy} onClick={() => void resume()}>
-            Resume with a larger budget
+        {state?.stopKind === "budget" ? (
+          // A budget is fixed when the run starts. The honest next move is a new
+          // run with a fresh budget, not a resume the server would refuse.
+          <button id="new-loop-run" type="button" className="button" disabled={busy} onClick={() => void run()}>
+            Start a new run (fresh budget)
+          </button>
+        ) : (
+          <button id="run-loop" type="button" className="button button--quiet" disabled={busy} onClick={() => void run()}>
+            Run the loop
           </button>
         )}
+        {state &&
+          (state.status === "running" ||
+            (state.status === "paused" && state.stopKind === "unknown_evidence")) && (
+            <button id="resume-loop" type="button" className="button" disabled={busy} onClick={() => void resume()}>
+              {state.stopKind === "unknown_evidence"
+                ? "Resume and re-check evidence"
+                : "Resume (stored budget)"}
+            </button>
+          )}
         {state && (state.status === "paused" || state.status === "running") && (
           <button id="stop-loop" type="button" className="button button--quiet" disabled={busy} onClick={() => void stop()}>
             Stop the loop
@@ -415,6 +621,10 @@ export function LoopPanel({
           <p id="loop-baseline-digest" className="small muted">
             Frozen baseline {state.baselineId} · digest {state.baselineDigest} · stored as{" "}
             <span id="loop-run-id">{runId ?? "not saved"}</span>
+          </p>
+          <p id="loop-baseline-note" className="small muted">
+            Replays use this stored route and its requested units; gate evidence is read from this
+            branch only when the run paused to have it decided.
           </p>
           <ul>
             {state.proposals.map((proposal) => (

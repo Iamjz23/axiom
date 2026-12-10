@@ -4062,6 +4062,28 @@ def _loop_budget_totals(proposals) -> tuple[int, float]:
     return replays, minutes
 
 
+def _loop_budget_value(budget) -> dict:
+    """Validate a restated budget exactly as a run create validates its own."""
+    if not isinstance(budget, dict):
+        raise ApiProblem(422, "validation_error", "A loop run declares its replay budget.")
+    max_replays = budget.get("max_replays")
+    if (
+        isinstance(max_replays, bool)
+        or not isinstance(max_replays, int)
+        or not 0 <= max_replays <= 1000
+    ):
+        raise ApiProblem(422, "validation_error", "The replay budget is 0 to 1000 replays.")
+    max_minutes = budget.get("max_minutes")
+    if (
+        isinstance(max_minutes, bool)
+        or not isinstance(max_minutes, (int, float))
+        or not math.isfinite(max_minutes)
+        or not 0 <= max_minutes <= 100000
+    ):
+        raise ApiProblem(422, "validation_error", "The minute budget is 0 to 100000 minutes.")
+    return {"max_replays": max_replays, "max_minutes": float(max_minutes)}
+
+
 def _loop_budget_refusal(budget: dict, replays: int, minutes: float) -> None:
     if replays > budget["max_replays"]:
         raise ApiProblem(
@@ -4322,6 +4344,10 @@ def advance_loop_run(db: Database, blueprint_id: str, run_id: str, payload: dict
     incoming = [
         _loop_proposal_values(item, round_number) for item in payload.get("proposals") or []
     ]
+    # A resume may restate the budget it advances under. It is validated here as
+    # well as by the route, so a direct store caller cannot skip the check.
+    restated = payload.get("budget")
+    restated_budget = _loop_budget_value(restated) if restated is not None else None
     with db.write() as connection:
         run = _require_loop_run(connection, blueprint_id, run_id)
         if run["status"] in LOOP_TERMINAL_STATUSES:
@@ -4345,6 +4371,21 @@ def advance_loop_run(db: Database, blueprint_id: str, run_id: str, payload: dict
                 "loop_limit",
                 f"This run allows {run['max_rounds']} round(s); round {round_number} is beyond it.",
                 {"max_rounds": run["max_rounds"], "round": round_number},
+            )
+        # A run's budget is frozen with its baseline: it is never restated upward
+        # or downward in place. A caller may send the stored budget to prove what
+        # it is resuming under; anything else is a new run, not a resume.
+        stored_budget = json.loads(run["budget_json"])
+        if restated_budget is not None and (
+            restated_budget["max_replays"] != stored_budget["max_replays"]
+            or abs(restated_budget["max_minutes"] - stored_budget["max_minutes"]) > 1e-9
+        ):
+            raise ApiProblem(
+                409,
+                "loop_budget",
+                "A run's budget is fixed when it starts: resume posts the stored budget, "
+                "and a different budget starts a new run.",
+                {"stored": stored_budget, "requested": restated_budget},
             )
         existing = {row["id"]: row for row in connection.execute(
             "SELECT * FROM loop_proposals WHERE loop_run_id=?", (run_id,)
@@ -4388,7 +4429,7 @@ def advance_loop_run(db: Database, blueprint_id: str, run_id: str, payload: dict
         # transaction, so a rollback leaves no half-charged round.
         stored_proposals = _loop_proposals_for(connection, run_id)
         replays, spent = _loop_budget_totals(stored_proposals)
-        _loop_budget_refusal(json.loads(run["budget_json"]), replays, spent)
+        _loop_budget_refusal(stored_budget, replays, spent)
         # A round that does not restate the run's identity keeps it: only a round
         # that names its revision parent or a new fingerprint moves them.
         parent_value = payload.get("parent_proposal_id") or run["parent_proposal_id"]
@@ -4397,7 +4438,8 @@ def advance_loop_run(db: Database, blueprint_id: str, run_id: str, payload: dict
             """UPDATE loop_runs
                SET status=?,rounds=?,parent_proposal_id=?,semantic_fingerprint=?,
                    counterexamples_json=?,new_costs_json=?,unresolved_evidence_json=?,
-                   stopping_reason=?,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
+                   stopping_reason=?,
+                   updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
                WHERE id=?""",
             (
                 status,

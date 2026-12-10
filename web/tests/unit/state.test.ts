@@ -1,7 +1,16 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { FieldLog } from "../../src/api/client";
+import { applyPlan, planConnect, type RouteGraph } from "../../src/domain/routeEdit";
+import { semanticCanonical } from "../../src/domain/semantic";
 import { ROUTE_PRESETS, useBlueprint } from "../../src/state/blueprint";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
+import type { BoardEdge, BoardNode } from "../../src/domain/types";
+
+function applyChecked(graph: RouteGraph, result: ReturnType<typeof planConnect>): RouteGraph {
+  expect(result.ok).toBe(true);
+  if (!result.ok) throw new Error(result.message);
+  return applyPlan(graph, result);
+}
 
 describe("blueprint input state", () => {
   beforeEach(() => {
@@ -133,6 +142,95 @@ describe("inserting a split", () => {
     const again = useBlueprint.getState().addDecision();
     expect(again).toBeNull();
     expect(useBlueprint.getState().connectError).toContain("one split per week");
+  });
+
+  it("makes the inserted arms exactly the wires a manual gesture makes", () => {
+    const preview = useBlueprint.getState().previewInsert("flow-demand-print", "split");
+    expect(preview.plan).not.toBeNull();
+    if (!preview.plan) return;
+    const plan = preview.plan;
+    const split = plan.addNodes.find((node) => node.data.family === "decision")!;
+    const exception = plan.addNodes.find((node) => node.data.family === "process")!;
+    const inserted = applyPlan({ nodes: seedNodes, edges: seedEdges }, plan);
+
+    // The same four wires made one at a time through planConnect, as the form or
+    // a click-click gesture would. If the insertion appends any edge those
+    // gestures refuse, the canonical graphs differ and this fails.
+    let manual: RouteGraph = {
+      nodes: [...seedNodes, ...plan.addNodes],
+      edges: seedEdges.filter((edge) => edge.id !== "flow-demand-print"),
+    };
+    manual = applyChecked(
+      manual,
+      planConnect(manual, "demand", "volume_out", split.id, "volume_in", "flows_to"),
+    );
+    manual = applyChecked(
+      manual,
+      planConnect(manual, split.id, "standard_out", "print", "volume_in", "flows_to"),
+    );
+    manual = applyChecked(
+      manual,
+      planConnect(manual, split.id, "exception_out", exception.id, "volume_in", "flows_to"),
+    );
+    manual = applyChecked(
+      manual,
+      planConnect(manual, exception.id, "volume_out", "score", "volume_in", "flows_to"),
+    );
+    manual = applyChecked(
+      manual,
+      planConnect(manual, "operator-pool", "resource_out", exception.id, "resource_in", "uses_resource"),
+    );
+    expect(semanticCanonical(inserted.nodes, inserted.edges)).toBe(
+      semanticCanonical(manual.nodes, manual.edges),
+    );
+  });
+
+  it("aborts with the connection contract's refusal when an arm cannot be wired", () => {
+    const pack: BoardNode = {
+      id: "pack",
+      type: "card",
+      position: { x: 0, y: 0 },
+      data: {
+        family: "process",
+        title: "Pack",
+        resourceId: "operator",
+        batchSize: 1,
+        activeSeconds: 60,
+        setupSeconds: 0,
+      },
+    };
+    const nodes = [...seedNodes, pack];
+    const edges: BoardEdge[] = [
+      ...seedEdges.map((edge) =>
+        edge.id === "flow-print-score" ? { ...edge, target: "pack" } : edge,
+      ),
+      {
+        id: "flow-pack-score",
+        source: "pack",
+        target: "score",
+        sourceHandle: "volume_out",
+        targetHandle: "volume_in",
+        relation: "flows_to",
+      },
+    ];
+    useBlueprint.setState({
+      nodes,
+      edges,
+      history: [],
+      future: [],
+      selectedId: "print",
+      nextNodeNumber: 9,
+      connectError: null,
+    });
+
+    const id = useBlueprint.getState().addDecision();
+    expect(id).toBeNull();
+    // The same named refusal a manual connection would announce, not a silent
+    // append of the edge the validator refuses.
+    expect(useBlueprint.getState().connectError).toContain("already receives volume");
+    expect(useBlueprint.getState().connectError).toContain("A step takes one incoming wire");
+    expect(useBlueprint.getState().nodes.some((node) => node.data.family === "decision")).toBe(false);
+    expect(useBlueprint.getState().edges).toHaveLength(edges.length);
   });
 });
 

@@ -144,6 +144,54 @@ def test_a_decline_and_a_no_response_are_recorded_as_their_own_rows(tmp_path):
     assert view["counts"]["declined"] == 1
 
 
+def test_a_decline_keeps_the_date_it_was_observed(tmp_path):
+    """Expected: the refusal is dated 2026-11-02 in the record and the tracking
+    log even though it was entered later; created_at stays the entry time, and an
+    as-of read before the entry does not backdate it into the report."""
+    client = make_app(tmp_path)
+    blueprint_id = make_blueprint(client)
+    engagement_id = buyer_chain(client, blueprint_id, "scoped_offer")
+    made = client.post(
+        f"/api/blueprints/{blueprint_id}/artifact-tracking/answers",
+        json={
+            "audience": "pilot",
+            "answer": "declined",
+            "engagement_id": engagement_id,
+            "scope": "Not this quarter",
+            "decision_maker": "Financial controller",
+            "recorded_by": "Ana",
+            "observed_on": "2026-11-02",
+        },
+    )
+    assert made.status_code == 201, made.text
+    record = made.json()["record"]
+    answer = record["history"][-1]
+    detail = slots(made.json()["tracking"])["decline_or_no_response"]["detail"]
+    assert "Not this quarter" in detail
+    assert "(2026-11-02)" in detail
+    entered = str(answer["created_at"])[:10]
+    if entered != "2026-11-02":
+        assert f"({entered})" not in detail
+    assert answer["observed_on"] == "2026-11-02"
+    # created_at is the recording time; it is a different field and not borrowed.
+    assert answer["created_at"] != answer["observed_on"]
+
+    # The log prints the observation date; the as-of cutoff stays the entry time,
+    # so a row typed later is not backdated into a report written before it.
+    earlier = client.get(
+        f"/api/blueprints/{blueprint_id}/artifact-tracking?audience=pilot&as_of=2026-11-30"
+    )
+    assert earlier.status_code == 200, earlier.text
+    assert slots(earlier.json())["decline_or_no_response"]["state"] == "unobserved"
+    later = client.get(
+        f"/api/blueprints/{blueprint_id}/artifact-tracking?audience=pilot&as_of=2026-12-31"
+    )
+    assert later.status_code == 200, later.text
+    found = slots(later.json())["decline_or_no_response"]
+    assert found["state"] == "declined"
+    assert "(2026-11-02)" in found["detail"]
+
+
 def test_an_answer_needs_a_named_decision_maker_and_the_right_chain(tmp_path):
     """Expected: a silence against nobody is refused; a wrong-track or unknown chain is
     refused; a move the state machine does not allow keeps its named 409."""

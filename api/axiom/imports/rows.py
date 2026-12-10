@@ -533,6 +533,18 @@ def parse_rows(
         and item["item_key"]
         and item["price_minor"] is not None
     ]
+
+    def available_units(candidate) -> int:
+        """Units of this sale no earlier cancellation has netted out yet.
+
+        A sale's original quantity is not its available quantity: two
+        cancellations can reverse the same sale, and a fully reversed sale cannot
+        absorb a third. Choosing by quantity alone selected an already-exhausted
+        sale and marked a resolvable cancellation unresolved, excluding it from
+        the cohort's money.
+        """
+        return candidate["quantity"] - reversed_units.get(candidate["ordinal"], 0)
+
     for item in provisionals:
         if item["disposition"] != CANCELLATION:
             continue
@@ -545,10 +557,12 @@ def parse_rows(
             for candidate in positives
             if candidate["item_key"] == item["item_key"]
             and candidate["price_minor"] == item["price_minor"]
-            and candidate["quantity"] >= units
+            and available_units(candidate) >= units
         ]
-        exact = [candidate for candidate in candidates if candidate["quantity"] == units]
-        pool = exact or sorted(candidates, key=lambda entry: entry["quantity"])
+        # Prefer a sale whose remaining units are exactly this cancellation; the
+        # lists keep file/time order, so allocation is first-in-first-served.
+        exact = [candidate for candidate in candidates if available_units(candidate) == units]
+        pool = exact or candidates
         if not pool:
             item["cancellation_status"] = "unresolved"
             continue
@@ -573,7 +587,8 @@ def parse_rows(
             item["cancellation_of"] = original["ordinal"]
             item["cancellation_of_case"] = original["key"]
             # DATA-1: the units THIS row reverses (netted from the cohort), kept
-            # apart from the units other rows reversed against the same sale.
+            # apart from the units other rows reversed against the same sale. The
+            # sale keeps whatever remains; only a fully reversed sale nets to zero.
             item["cancellation_units"] = min(units, available)
             reversed_units[original["ordinal"]] = already_reversed + item["cancellation_units"]
             continue

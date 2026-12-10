@@ -178,4 +178,44 @@ describe("split ports (schema 2)", () => {
     });
     expect(result.ok).toBe(false);
   });
+
+  it("lets both routed arms meet at the outcome boundary", () => {
+    const { nodes, edges } = fixture();
+    const withStandard = [
+      ...edges,
+      { id: "e2", source: "std", target: "score", sourceHandle: "volume_out", targetHandle: "volume_in", relation: "flows_to" },
+    ] as never[];
+    const exception = validateConnection(nodes, withStandard, {
+      sourceId: "exc",
+      targetId: "score",
+      relation: "flows_to",
+    });
+    expect(exception).toEqual({ ok: true, sourceHandle: "volume_out", targetHandle: "volume_in" });
+  });
+
+  it("keeps the one-incoming rule on a serial board's outcome", () => {
+    const nodes = [
+      ...seedNodes,
+      {
+        id: "extra-step",
+        type: "card" as const,
+        position: { x: 0, y: 0 },
+        data: {
+          family: "process" as const,
+          title: "Extra step",
+          resourceId: "operator",
+          batchSize: 1,
+          activeSeconds: 60,
+          setupSeconds: 0,
+        },
+      },
+    ];
+    const result = validateConnection(nodes, seedEdges, {
+      sourceId: "extra-step",
+      targetId: "score",
+      relation: "flows_to",
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.message).toContain("A step takes one incoming wire");
+  });
 });

@@ -263,34 +263,34 @@ def _pilot(connection, blueprint_id: str, as_of: str) -> tuple[str, list[dict]]:
             authorities.append(f"{chosen['purchase_authority']} ({chosen['payer']})")
         for row in _records(chain, "budget_owner_interview"):
             if _on_or_before(row["created_at"], as_of):
-                authorities.append(f"{row['scope']} ({_date(row['created_at'])})")
+                authorities.append(f"{row['scope']} ({engagements.observed_on(row)})")
     declines = [
-        f"{row['scope']} ({_date(row['created_at'])})"
+        f"{row['scope']} ({engagements.observed_on(row)})"
         for chain in real
         for row in _records(chain, "declined")
         if _on_or_before(row["created_at"], as_of)
     ]
     silences = [
-        f"{row['scope']} ({_date(row['created_at'])})"
+        f"{row['scope']} ({engagements.observed_on(row)})"
         for chain in real
         for row in _records(chain, "no_response")
         if _on_or_before(row["created_at"], as_of)
     ]
     signed = [
-        f"{row['scope']} ({_date(row['created_at'])})"
+        f"{row['scope']} ({engagements.observed_on(row)})"
         for chain in real
         for row in _records(chain, "signed_order")
         if _on_or_before(row["created_at"], as_of)
     ]
     invoices = [
-        f"{_money(row['amount_minor'], row['currency'])} ({_date(row['created_at'])})"
+        f"{_money(row['amount_minor'], row['currency'])} ({engagements.observed_on(row)})"
         for chain in real
         for row in _records(chain, "invoice")
         if _on_or_before(row["created_at"], as_of)
     ]
     cash = [
         f"{row['kind'].replace('_', ' ')} {_money(row['amount_minor'], row['currency'])} "
-        f"({_date(row['created_at'])})"
+        f"({engagements.observed_on(row)})"
         for chain in real
         for row in _records(chain, "cash_receipt", "refund")
         if _on_or_before(row["created_at"], as_of)
@@ -333,7 +333,7 @@ def _pilot(connection, blueprint_id: str, as_of: str) -> tuple[str, list[dict]]:
         _recorded(
             "offer",
             "The offer",
-            " · ".join(f"{row['scope']} ({_date(row['created_at'])})" for row in offers),
+            " · ".join(f"{row['scope']} ({engagements.observed_on(row)})" for row in offers),
         )
         if offers
         else _unobserved(
@@ -448,7 +448,7 @@ def _product(connection, blueprint_id: str, as_of: str) -> tuple[str, list[dict]
         _recorded(
             "acceptance",
             "Acceptance",
-            " · ".join(f"{row['scope']} ({_date(row['created_at'])})" for row in signed),
+            " · ".join(f"{row['scope']} ({engagements.observed_on(row)})" for row in signed),
         )
         if signed
         else _unobserved(
@@ -481,7 +481,7 @@ def _product(connection, blueprint_id: str, as_of: str) -> tuple[str, list[dict]
             "What each buyer declined",
             "declined",
             " · ".join(
-                [f"{row['scope']} ({_date(row['created_at'])})" for row in declined]
+                [f"{row['scope']} ({engagements.observed_on(row)})" for row in declined]
                 + [f"{label(row)} declined ({_date(row['observed_on'])})" for row in declined_proofs]
             ),
         )
@@ -534,7 +534,7 @@ def _career(connection, blueprint_id: str, as_of: str) -> tuple[str, list[dict]]
         _recorded(
             "submission",
             "Submission",
-            " · ".join(f"{row['scope']} ({_date(row['created_at'])})" for row in submitted),
+            " · ".join(f"{row['scope']} ({engagements.observed_on(row)})" for row in submitted),
         )
         if submitted
         else _unobserved(
@@ -544,7 +544,7 @@ def _career(connection, blueprint_id: str, as_of: str) -> tuple[str, list[dict]]
             "invitation",
             "Invitation",
             invitation_state,
-            " · ".join(f"{row['scope']} ({_date(row['created_at'])})" for row in invitations)
+            " · ".join(f"{row['scope']} ({engagements.observed_on(row)})" for row in invitations)
             if invitations
             else "No invitation is recorded; the chain ends in no response. Silence is kept as its own record."
             if silent
@@ -568,7 +568,7 @@ def _career(connection, blueprint_id: str, as_of: str) -> tuple[str, list[dict]]
         _recorded(
             "follow_up_or_offer",
             "Follow-up or offer",
-            " · ".join(f"{row['kind']} · {row['scope']} ({_date(row['created_at'])})" for row in offers),
+            " · ".join(f"{row['kind']} · {row['scope']} ({engagements.observed_on(row)})" for row in offers),
         )
         if offers
         else _slot(
@@ -585,7 +585,7 @@ def _career(connection, blueprint_id: str, as_of: str) -> tuple[str, list[dict]]
             "interviewer_feedback",
             "Interviewer feedback (where supplied)",
             " · ".join(
-                f"{(row['evidence_label'] or 'the reviewer note')} ({_date(row['created_at'])})"
+                f"{(row['evidence_label'] or 'the reviewer note')} ({engagements.observed_on(row)})"
                 for row in feedback
             ),
         )
@@ -605,7 +605,12 @@ def _career(connection, blueprint_id: str, as_of: str) -> tuple[str, list[dict]]
 
 
 def tracking(db, blueprint_id: str, audience: str, as_of: str | None = None) -> dict:
-    """The post-artifact log for one audience, read from records only."""
+    """The post-artifact log for one audience, read from records only.
+
+    A slot's printed date is the record's observed_on (F-10), not when the row was
+    typed. The as-of cutoff stays on created_at: a record entered after the report
+    contributes to nothing, so a late entry is never backdated into an earlier one.
+    """
     if audience not in AUDIENCES:
         raise ApiProblem(
             422, "invalid_audience", "A tracking audience is one of " + ", ".join(AUDIENCES) + "."
@@ -675,7 +680,10 @@ def record_answer(db, blueprint_id: str, payload: dict) -> dict:
             "engagement_id": engagement_id,
             "kind": answer,
             "scope": f"{scope} · decision maker: {decision_maker}",
-            "evidence_label": f"{answer.replace('_', ' ')} observed on {observed_on}",
+            "evidence_label": answer.replace("_", " "),
+            # F-10: the record keeps the day the answer was observed; created_at
+            # still records when the operator entered it.
+            "observed_on": observed_on,
             "created_by": payload.get("recorded_by"),
         },
     )

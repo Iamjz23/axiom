@@ -121,3 +121,46 @@ the graph-upgrade rule (ch.4 step 2) exposed two queue gaps, D-06 and D-13, coll
 - [⏳ ACK] UI wording for synthetic_excluded ("synthetic pilot(s)") now also covers a rehearsal
       money row inside a real engagement — W3c owner updates the label with the next UI touch.
 - [⚠️ UNVERIFIED] Live provider — unchanged; gate clears credentials.
+
+---
+
+## Waves 4c–7 completion round (handbook 2026-12-08; automatic authorization 2026-12-09)
+
+**Baseline:** v4-completion @d1730c5 plus the Wave 4c–7 working tree. One interrupted worker pass
+was recovered and each finding re-tested from the ordinary entry point.
+
+- [x] W4c assistive navigation: outline rows name unit/routes/issue, one roving tab stop and
+      `outline-go-up/down/source/return`; named pins; Enter/Space announcement; four nudge
+      controls with one undo per press; forced-colours/reduced-motion/narrow/200% CSS;
+      `a11y.spec.ts` at 1366/900/360 and zoom.
+- [x] W5c.2 sensitivity: picker (input/objective/pool/range/scope), module worker with
+      generation + digest guard and cancel, confirmed-revision label, Freeze gated, exhaustive
+      oracle differential, minutes-at-same-completions sentence; replay runner bumped to
+      `axiom-replay/4` with `/3` runs reported as historical, not mismatched.
+- [x] W6a mechanisms: all six operators typed, five executable (`change_offer` the documented
+      non-executable sixth), real fork through `forkPrepared`, local bindings and labelled
+      assumptions, machine retries/handoff charged, issuer-forbids rule, low-tech-wins designs,
+      AP manual fallback and assumed-vs-observed 20%.
+- [x] W6b stress/loop: typed patches with unit/cards/origin/reversal and a stored frozen baseline;
+      malformed capacity reported as refused; schema 34 persisted loop (`loop_runs`, `loop_api`),
+      parent/round/policy/fingerprint, resume without double charge, budget/duplicates/unknown/
+      operator stops. A preview's protected gate is a hard condition: blocked pending evidence
+      pauses the loop and is never retired (opt-in `honorProtectedGates`, wired by the panel).
+- [x] W6c skills/evaluation: skill registry with contracts and owned test cases; attempted /
+      validated / fallback / abstention / supported / useful denominators; reason tied to a card
+      and a permitted evidence id; challenge/rewire D-57 fields; validation + sealed corpora;
+      stage diagnostics keep parse/schema/reference apart; full API suite 673 passed.
+- [x] W7a import depth: per-use dispositions, physical lines, duplicate/late/ambiguous/cancelled
+      rows, second-export preview, object-grain events, capacity while receiving, GBP suppression,
+      pinned UCI/BPI/O*NET recipe scripts with provenance.
+- [x] W7b artifacts: vertical-product envelope, dated interview card with simulated-vs-prior
+      split, time-bounded pilot ask, post-artifact tracking with decline/no-response; downloads and
+      print bytes rechecked; one page at Letter/A4 after the print set was tightened.
+- [x] W7c release fixtures/ladder: schema-13 legacy-null migration fixture, fee variants,
+      duplicate-title board, AP series with tie/missing approval/objection/losing candidate,
+      career role + synthetic fallback, interrupted import/migration tests, stable-id permutation,
+      extended mutation receipt (policy/fixture/intended/expected/observed), reproducer catalog and
+      ticket-receipt template; restore drill green.
+- [ ] Final: full gate + mutation sweep on the finished tree; fresh Goldfish round over Waves 4c–7;
+      loop-verifier; fix P0/P1; commit with the receipts and the release dossier.
+- [⏳ ACK] Screen-reader user and live hosted provider remain external (qualification page).

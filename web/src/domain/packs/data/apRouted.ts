@@ -165,6 +165,17 @@ const graph: GraphPayload = {
       relation: "attaches_evidence",
     } as BoardEdge,
     {
+      // The same release policy governs the exception disposition too; the
+      // Decision layer may cite it because it is attached to this step, not
+      // because it happens to be the first claim on the branch.
+      id: "apr-evidence-exception",
+      source: "apr-evidence",
+      target: "apr-exception",
+      sourceHandle: "evidence_out",
+      targetHandle: "evidence_in",
+      relation: "attaches_evidence",
+    } as BoardEdge,
+    {
       id: "apr-pool-clerk",
       source: "apr-clerk",
       target: "apr-intake",

@@ -244,6 +244,63 @@ describe("the failure-seeking loop", () => {
     expect(state.stopKind).toBe("unknown_evidence");
   });
 
+  it("treats a decided gate and an undecided one as one candidate", () => {
+    // A gate's state is evidence about the week. Deciding it must not rename the
+    // candidate, or a run paused on that evidence could never re-check it.
+    const base = request();
+    const withGateState = (state: "pass" | "unknown") =>
+      base.nodes.map((node) => ({
+        ...node,
+        data: {
+          ...node.data,
+          gates: (node.data.gates ?? []).map((gate) =>
+            gate.id === "authorized_release" ? { ...gate, state } : gate,
+          ),
+        },
+      }));
+    const unknownNodes = withGateState("unknown");
+    const unknown = previewMechanism(unknownNodes, base.edges, "collect_earlier")!;
+    const decided = {
+      ...unknown,
+      patches: unknown.patches.map((patch) =>
+        patch.field === "gates"
+          ? {
+              ...patch,
+              after: (patch.after as Array<Record<string, unknown>>).map((gate) => ({
+                ...gate,
+                state: "pass",
+              })),
+            }
+          : patch,
+      ),
+    };
+    expect(candidateFingerprint(decided)).toBe(candidateFingerprint(unknown));
+
+    const blockedState = runLoop({
+      ...base,
+      nodes: unknownNodes,
+      hardGates: ["authorized_release"],
+      candidates: [{ kind: "preview", preview: unknown }],
+    });
+    expect(blockedState.status).toBe("paused");
+    expect(blockedState.stopKind).toBe("unknown_evidence");
+    const decidedRequest = {
+      ...base,
+      nodes: withGateState("pass"),
+      hardGates: [],
+      candidates: [{ kind: "preview" as const, preview: decided }],
+    };
+    const rechecked = advanceLoop(
+      resumeLoop(blockedState, blockedState.budget),
+      decidedRequest,
+    );
+    // The decided evidence is now visible to this same candidate: it re-checks
+    // and settles by replay, rather than being stranded as a second proposal.
+    expect(rechecked.proposals[0].status).toBe("accepted");
+    expect(rechecked.proposals[0].charged).toBe(true);
+    expect(rechecked.replays).toBe(1);
+  });
+
   it("lets a known failure win over a missing value on another hard gate", () => {
     const base = request({ hardGates: ["late_check", "machine_output_checked"] });
     const state = runLoop({

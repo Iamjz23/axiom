@@ -88,10 +88,17 @@ class LoopRunIn(StrictModel):
 
 
 class LoopAdvanceIn(StrictModel):
-    """One round: the verdicts it settles and the state the run is left in."""
+    """One round: the verdicts it settles and the state the run is left in.
+
+    A resume may restate the budget it is advancing under. The run's budget is
+    frozen with its baseline, so the server accepts only that value and returns
+    it: the screen cannot promise a round the ledger will refuse. A different
+    budget is a new run, not a resume. Omitting it keeps the stored budget.
+    """
 
     round: int = Field(ge=1, le=store.LOOP_MAX_ROUNDS)
     status: Literal["running", "paused", "stopped", "done", "no_acceptable_redesign"]
+    budget: LoopBudgetIn | None = None
     stopping_reason: str | None = Field(default=None, max_length=1000)
     parent_proposal_id: str | None = Field(default=None, max_length=80)
     semantic_fingerprint: str | None = Field(default=None, min_length=1, max_length=160)

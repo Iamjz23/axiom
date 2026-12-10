@@ -139,8 +139,12 @@ def test_every_action_returns_a_permitted_reason(tmp_path: Path, skill: str) -> 
     assert body["reason"]["evidence_state"] == "bound"
     assert body["reason"]["text"].strip()
     measures = body["measures"]
-    # The rubric the registry publishes is the one the response was measured by.
-    assert set(contract["rubric"]) <= set(measures["criteria_met"]) | set(measures["criteria_missing"])
+    # The rubric the registry publishes is exactly the one the response was
+    # measured by: no local extra criterion and none silently dropped.
+    assert set(measures["criteria_met"]) | set(measures["criteria_missing"]) == set(
+        contract["rubric"]
+    )
+    assert not set(measures["criteria_met"]) & set(measures["criteria_missing"])
     assert measures["reason_origin"] == "provider"
     assert measures["reason_rejected"] is False
     for key in (
@@ -206,6 +210,46 @@ def test_challenge_and_rewire_carry_the_fields_d57_found_missing(tmp_path: Path)
     rewire = client.post("/api/rewire", json=request_body(context, "rewire")).json()
     assert rewire["payload"]["owner"].strip()
     assert "owner" in rewire["measures"]["criteria_met"]
+
+
+def test_a_rewire_without_an_owner_is_not_useful(tmp_path: Path) -> None:
+    """F-05: the published rewire rubric names an owner, so a response without one
+    reports the criterion missing and cannot be useful. The same response with an
+    owner is the positive control."""
+
+    class NoOwnerProvider:
+        name = "no-owner"
+
+        def generate(self, action, packet, response_schema=None, settings=None):
+            payload = fixtures.payload(action, packet)
+            payload["owner"] = ""
+            return json.dumps(payload)
+
+    fresh = tmp_path / "no-owner"
+    client = client_with_skills(fresh, provider=NoOwnerProvider())
+    context = branch_with_source(client)
+    response = client.post("/api/rewire", json=request_body(context, "rewire"))
+    assert response.status_code == 200, response.text
+    body = response.json()
+    measures = body["measures"]
+    assert body["payload"]["owner"] == ""
+    assert measures["useful"] is False
+    assert "owner" in measures["criteria_missing"]
+    assert "owner" not in measures["criteria_met"]
+    assert set(measures["criteria_met"]) | set(measures["criteria_missing"]) == set(
+        skills.RUBRICS["rewire"]
+    )
+
+    # Positive control: the fixture patch names an owner and clears every criterion.
+    positive_client = client_with_skills(tmp_path / "with-owner")
+    positive = positive_client.post(
+        "/api/rewire", json=request_body(branch_with_source(positive_client), "rewire")
+    ).json()
+    assert positive["payload"]["owner"].strip()
+    assert positive["measures"]["useful"] is True
+    assert "owner" in positive["measures"]["criteria_met"]
+    assert positive["measures"]["criteria_missing"] == []
+    assert set(positive["measures"]["criteria_met"]) == set(skills.RUBRICS["rewire"])
 
 
 def test_an_abstention_is_valid_and_names_what_is_missing(tmp_path: Path) -> None:

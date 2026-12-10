@@ -417,6 +417,80 @@ def test_cancellations_distinguish_reversal_second_sale_and_unresolved(tmp_path)
     assert links == 2
 
 
+def test_a_second_cancellation_reverses_the_sale_that_still_has_units(tmp_path):
+    """Expected: cancellation netting chooses an original with units left.
+    A: two one-unit sales and two -1 cancellations -> both netted, no leftover.
+    B: one two-unit sale absorbs two -1 cancellations, leaving none.
+    C: a -2 cancellation against a one-unit sale is an over-reversal -> unresolved.
+    Cohort: only C's unreversed sale remains (1 unit, 700 minor); the
+    fully-reversed A and B sales net to zero and are not counted as leftover."""
+    client = make_client(tmp_path)
+    blueprint_id = create_blueprint(client)
+    text = "\n".join(
+        [
+            "case,step,item,qty,price,at,clerk",
+            "N1,sale,A,1,5.00,2026-01-02T09:00:00,Ana",
+            "N2,sale,A,1,5.00,2026-01-02T09:10:00,Ana",
+            "N3,return,A,-1,5.00,2026-01-02T09:20:00,Ana",
+            "N4,return,A,-1,5.00,2026-01-02T09:30:00,Ana",
+            "N5,sale,B,2,2.00,2026-01-02T10:00:00,Ana",
+            "N6,return,B,-1,2.00,2026-01-02T10:10:00,Ana",
+            "N7,return,B,-1,2.00,2026-01-02T10:20:00,Ana",
+            "N8,sale,C,1,7.00,2026-01-02T11:00:00,Ana",
+            "N9,return,C,-2,7.00,2026-01-02T11:10:00,Ana",
+        ]
+    )
+    body = preview(client, blueprint_id, text, item_mapping())
+    assert body["totals"]["cancellations"] == 5
+    assert body["totals"]["reversals"] == 4
+    assert body["totals"]["unresolved_cancellations"] == 1
+    assert body["totals"]["netted_units"] == 4
+    assert body["totals"]["netted_minor"] == 1400
+    assert (body["cohort"]["units"], body["cohort"]["value_minor"]) == (1, 700)
+    cancellations = {item["line"]: item for item in body["cancellations"]["items"]}
+    # A: the second -1 must net against the second sale, not the spent first one.
+    assert (cancellations[4]["status"], cancellations[4]["of_ordinal"]) == ("reversal", 1)
+    assert (cancellations[5]["status"], cancellations[5]["of_ordinal"]) == ("reversal", 2)
+    # B: both reversals name the same sale; the second uses its remaining units.
+    assert (cancellations[7]["status"], cancellations[7]["of_ordinal"]) == ("reversal", 5)
+    assert (cancellations[8]["status"], cancellations[8]["of_ordinal"]) == ("reversal", 5)
+    # C: more units than the sale holds is not a reversal.
+    assert cancellations[10]["status"] == "unresolved"
+    assert cancellations[10]["units"] == 0
+
+    receipt = commit(client, blueprint_id, text, item_mapping())
+    assert receipt["depth"]["reconciliation"]["ok"] is True
+    with database_connection(tmp_path) as connection:
+        links = connection.execute(
+            "SELECT COUNT(*) FROM event_objects WHERE object_type='cancellation_of'"
+        ).fetchone()[0]
+    assert links == 4
+
+
+def test_a_partial_cancellation_leaves_the_rest_of_the_sale_in_the_cohort(tmp_path):
+    """Expected: one unit reversed from a three-unit sale is one reversal with the
+    sale's remaining two units still worth 800 minor; the remainder is settled on
+    the sale, not created as a new row and not counted as unresolved."""
+    client = make_client(tmp_path)
+    blueprint_id = create_blueprint(client)
+    text = "\n".join(
+        [
+            "case,step,item,qty,price,at,clerk",
+            "P1,sale,A,3,4.00,2026-01-03T09:00:00,Ana",
+            "P2,return,A,-1,4.00,2026-01-03T09:30:00,Ana",
+        ]
+    )
+    body = preview(client, blueprint_id, text, item_mapping())
+    assert body["totals"]["cancellations"] == 1
+    assert body["totals"]["reversals"] == 1
+    assert body["totals"]["unresolved_cancellations"] == 0
+    assert body["totals"]["netted_units"] == 1
+    assert body["totals"]["netted_minor"] == 400
+    assert (body["cohort"]["units"], body["cohort"]["value_minor"]) == (2, 800)
+    cancellation = body["cancellations"]["items"][0]
+    assert (cancellation["of_ordinal"], cancellation["units"]) == (1, 1)
+
+
 def test_an_unknown_zone_makes_chronology_ineligible_and_names_the_basis(tmp_path):
     """Expected: with no declared zone, rows keep their wall-clock order but the
     chronology use is false, the basis is named, and a question asks about it."""
@@ -548,6 +622,37 @@ def test_a_second_export_previews_additions_corrections_and_exclusions(tmp_path)
     ).json()
     assert same["same_file"] is True
     assert same["summary"]["added"] == same["summary"]["removed"] == same["summary"]["corrected"] == 0
+
+
+def test_a_second_export_reports_an_added_cancellation_without_correcting_the_sale(tmp_path):
+    """Expected: adding a cancellation row is an addition with its own identity.
+    The sale it nets against keeps the same amount, actor and raw cells, so it is
+    unchanged; derived reversal_units must not turn it into a correction whose
+    field list is empty."""
+    client = make_client(tmp_path)
+    blueprint_id = create_blueprint(client)
+    first = "\n".join(
+        [
+            "case,step,item,qty,price,at,clerk",
+            "S1,sale,A,2,10.00,2026-01-01T09:00:00,Ana",
+            "S2,sale,B,1,7.00,2026-01-01T09:10:00,Ana",
+        ]
+    )
+    commit(client, blueprint_id, first, item_mapping())
+    second = first + "\nS1,return,A,-1,10.00,2026-01-01T09:30:00,Ana"
+    response = client.post(
+        f"/api/blueprints/{blueprint_id}/imports/preview-changes",
+        json={"text": second, "mapping": item_mapping()},
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["summary"]["added"] == 1
+    assert body["summary"]["corrected"] == 0
+    assert body["summary"]["removed"] == 0
+    assert body["summary"]["unchanged"] == 2
+    assert body["corrected"] == []
+    added = body["added"][0]["row"]
+    assert (added["case_key"], added["activity"], added["quantity"]) == ("S1", "return", -1)
 
 
 def test_a_second_export_refuses_to_compare_without_a_committed_export(tmp_path):

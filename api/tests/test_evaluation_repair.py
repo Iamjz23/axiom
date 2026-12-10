@@ -173,12 +173,20 @@ def test_each_action_is_judged_by_its_own_criteria():
         "rival": "Late upstream releases may explain the queue.",
         "prediction": "Late releases cluster after the cutoff.",
         "question": question,
+        "answerable_by": "The dispatcher who closed the last late order.",
+        "answer_that_changes": "If the file arrived before the cutoff, checking is not the blocker.",
         "failure_if_ignored": "Faster review may not change dispatch.",
     }
     complete = score_response(
         action="challenge", case_key="a", payload=challenge, packet={"nodes": []}
     )
     assert complete.usable is True
+    assert complete.criteria_met == [
+        "named rival",
+        "discriminating question",
+        "who can answer",
+        "answer that would change the decision",
+    ]
     assert "named rival" in complete.criteria_met
 
     vague = score_response(
@@ -190,19 +198,51 @@ def test_each_action_is_judged_by_its_own_criteria():
     assert vague.usable is False
     assert "discriminating question" in vague.criteria_missing
 
+    # Negative control: the published rubric requires both D-57 fields even when
+    # an older response shape would let them vanish. Missing fields are reported,
+    # never silently omitted, and the response cannot be useful.
+    no_answer = score_response(
+        action="challenge",
+        case_key="b2",
+        payload={**challenge, "answerable_by": ""},
+        packet={"nodes": []},
+    )
+    assert no_answer.usable is False
+    assert "who can answer" in no_answer.criteria_missing
+    no_change = score_response(
+        action="challenge",
+        case_key="b3",
+        payload={**challenge, "answer_that_changes": ""},
+        packet={"nodes": []},
+    )
+    assert no_change.usable is False
+    assert "answer that would change the decision" in no_change.criteria_missing
+
     rewire = {
         "name": "Structured intake",
         "target_id": "review",
         "edits": [{"op": "set_batch_size", "target_id": "review", "batch_size": 2}],
+        "owner": "The intake lead",
         "new_burden": "One extra minute per order.",
         "rollback": "Remove the inserted step.",
         "falsifier": "Measure reviewer minutes per order.",
     }
     applicable = score_response(action="rewire", case_key="c", payload=rewire, packet={"nodes": []})
     assert applicable.usable is True
-    no_rollback = score_response(
+    assert applicable.criteria_met == ["applicable patch", "owner", "burden", "rollback"]
+    # Negative control: no owner means the published rubric is not complete and
+    # the patch cannot be useful, even when every other field is present.
+    no_owner = score_response(
         action="rewire",
         case_key="d",
+        payload={**rewire, "owner": ""},
+        packet={"nodes": []},
+    )
+    assert no_owner.usable is False
+    assert "owner" in no_owner.criteria_missing
+    no_rollback = score_response(
+        action="rewire",
+        case_key="e",
         payload={**rewire, "rollback": ""},
         packet={"nodes": []},
     )

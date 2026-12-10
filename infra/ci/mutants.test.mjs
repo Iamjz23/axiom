@@ -205,6 +205,101 @@ test("a different failing test is not a caught mutation", () => {
   assert.match(verdict.reason, /different test failed/);
 });
 
+/**
+ * F-01: the intended test may print as a PASS line. Credit must come from the
+ * runner's own failing-test name, so a different failure cannot borrow it. All
+ * three runners print passing tests in their default output.
+ */
+test("a passing intended test does not credit another test's failure", () => {
+  const node = {
+    status: 1,
+    timedOut: false,
+    output: [
+      "\u2714 intended test (1ms)",
+      "\u2716 different test (2ms)",
+      "\u2139 tests 2",
+      "\u2139 pass 1",
+      "\u2139 fail 1",
+    ].join("\n"),
+  };
+  const nodeVerdict = judgeMutated("node", node, "intended test");
+  assert.equal(nodeVerdict.caught, false);
+  assert.match(nodeVerdict.reason, /different test failed/);
+
+  const pytest = {
+    status: 1,
+    timedOut: false,
+    output: [
+      "PASSED api/tests/test_x.py::test_intended",
+      "FAILED api/tests/test_x.py::test_different - AssertionError",
+      "1 failed, 1 passed in 0.20s",
+    ].join("\n"),
+  };
+  assert.equal(judgeMutated("pytest", pytest, "test_intended").caught, false);
+
+  const vitest = {
+    status: 1,
+    timedOut: false,
+    output: [
+      " \u2713 tests/unit/x.test.ts > intended test",
+      " FAIL  tests/unit/x.test.ts > different test",
+      " Tests  1 failed | 1 passed (2)",
+    ].join("\n"),
+  };
+  assert.equal(judgeMutated("vitest", vitest, "intended test").caught, false);
+});
+
+test("a null parsed failing name is not a caught mutation", () => {
+  const run = {
+    status: 1,
+    timedOut: false,
+    output: "\u2139 tests 2\n\u2139 pass 1\n\u2139 fail 1\nprocess exited with an error",
+  };
+  assert.equal(failingTestName("node", run.output), null);
+  const verdict = judgeMutated("node", run, "intended test");
+  assert.equal(verdict.caught, false);
+  assert.match(verdict.reason, /named no failing test/);
+});
+
+test("the parsed failing name still credits a real catch for every runner", () => {
+  const node = {
+    status: 1,
+    timedOut: false,
+    output: "\u2714 another test\n\u2716 intended test (1ms)\n\u2139 fail 1",
+  };
+  assert.equal(judgeMutated("node", node, "intended test").caught, true);
+  const pytest = {
+    status: 1,
+    timedOut: false,
+    output: "FAILED api/tests/test_x.py::test_intended - AssertionError\n1 failed, 1 passed",
+  };
+  assert.equal(judgeMutated("pytest", pytest, "test_intended").caught, true);
+  const vitest = {
+    status: 1,
+    timedOut: false,
+    output: " FAIL  tests/unit/x.test.ts > intended test\n Tests  1 failed (1)",
+  };
+  assert.equal(judgeMutated("vitest", vitest, "intended test").caught, true);
+});
+
+test("a receipt observation does not set names_the_intended_test from a passing line", () => {
+  const caseSpec = CASES.find((entry) => entry.id === "R48-digest-canonical");
+  const run = {
+    status: 1,
+    timedOut: false,
+    output: [
+      "\u2714 the shipped digest is the same for a CRLF tree and an LF tree (1ms)",
+      "\u2716 a different test entirely (2ms)",
+      "\u2139 fail 1",
+    ].join("\n"),
+  };
+  const verdict = judgeMutated("node", run, caseSpec.expect);
+  assert.equal(verdict.caught, false);
+  const entry = receiptEntry(caseSpec, { status: "NOT CAUGHT", detail: verdict.reason, run });
+  assert.equal(entry.observed.failing_test, "a different test entirely");
+  assert.equal(entry.observed.names_the_intended_test, false);
+});
+
 test("a syntax error reports a failing test but is not a caught mutation", () => {
   const run = {
     status: 1,

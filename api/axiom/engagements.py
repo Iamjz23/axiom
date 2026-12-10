@@ -17,11 +17,19 @@ refuses it first with a named 409 that lists what may follow.
 
 from __future__ import annotations
 
+import re
 import sqlite3
 
 from .errors import ApiProblem
 from .identity import same_person
-from .proof import _CURRENCY, _blueprint_or_404, _integrity, _text, canonical_decimal
+from .proof import (
+    _CURRENCY,
+    _blueprint_or_404,
+    _instant,
+    _integrity,
+    _text,
+    canonical_decimal,
+)
 from .store import _new, _now
 
 BUYER_KINDS = (
@@ -91,6 +99,35 @@ def _allowed(connection, machine: str, current: str) -> list[str]:
     ]
 
 
+# The observed date is not a column of its own (the schema is append-only and
+# frozen here), so the one free-text field that describes the evidence records
+# it in a stable, human-readable marker: "declined (observed on 2026-11-02)".
+# created_at stays the time the row was entered, which is a different fact.
+_OBSERVED_ON = re.compile(r"\bobserved on (\d{4}-\d{2}-\d{2})\b")
+
+
+def observed_on(row) -> str:
+    """The date the record says its event happened; entry date when it names none.
+
+    F-10: a refusal observed on 2 November and entered on 10 December must keep
+    2 November. The tracking log reads this date, not created_at.
+    """
+    found = _OBSERVED_ON.search(row["evidence_label"] or "")
+    if found:
+        return found.group(1)
+    return str(row["created_at"] or "")[:10]
+
+
+def _dated_label(label: str | None, observed_at: str) -> str:
+    """Write the observed date into the record's evidence label once."""
+    marker = f"observed on {observed_at}"
+    if not label:
+        return marker
+    if marker in label:
+        return label
+    return _text(f"{label} ({marker})", "evidence_label", 500)
+
+
 def _history(connection, engagement_id: str) -> list[sqlite3.Row]:
     return connection.execute(
         "SELECT * FROM commercial_artifacts WHERE engagement_id=? ORDER BY seq", (engagement_id,)
@@ -115,6 +152,8 @@ def _record(connection, row) -> dict:
         "trial_id": row["trial_id"],
         "evidence_source": source,
         "evidence_label": row["evidence_label"],
+        # The event's own date, kept apart from created_at (the entry time).
+        "observed_on": observed_on(row),
         "permitted_excerpt": row["permitted_excerpt"],
         "excerpt_permitted_by": row["excerpt_permitted_by"],
         "amount_minor": row["amount_minor"],
@@ -189,6 +228,12 @@ def record_artifact(db, blueprint_id: str, payload: dict) -> dict:
     scope = _text(payload.get("scope"), "scope", 500)
     source_id = payload.get("evidence_source_id")
     label = _text(payload.get("evidence_label"), "evidence_label", 500, required=False)
+    observed_at = payload.get("observed_on")
+    if observed_at is not None:
+        # F-10: the validated observation date belongs to the record itself;
+        # created_at remains the moment the record was entered.
+        observed_at = _instant(observed_at, "observed_on")[:10]
+        label = _dated_label(label, observed_at)
     excerpt = _text(payload.get("permitted_excerpt"), "permitted_excerpt", 1000, required=False)
     permitted_by = _text(
         payload.get("excerpt_permitted_by"), "excerpt_permitted_by", 120, required=False

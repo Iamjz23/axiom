@@ -16,7 +16,15 @@ import { detectPack, packRef } from "../domain/packs";
 import type { PackRef } from "../domain/packs/manifest";
 import { seedFor, seedFromPack, type Seed, type SeedKind } from "../domain/seeds";
 import { fromGraphPayload, toGraphPayload } from "../domain/snapshot";
-import { applyPlan, describeRejection, legalTargets, planConnect, planInsert, type RoutePlan } from "../domain/routeEdit";
+import {
+  applyPlan,
+  describeRejection,
+  legalTargets,
+  planConnect,
+  planInsert,
+  type RouteGraph,
+  type RoutePlan,
+} from "../domain/routeEdit";
 import type { BoardEdge, BoardNode, CardData, ContextLabel, Lens, Relation } from "../domain/types";
 import { useWorkspace } from "./workspace";
 import { nearestSurvivor, survivorMessage } from "../domain/survivor";
@@ -379,33 +387,38 @@ function planSplitInsertion(
         (node.data.resourceId ?? node.id) === (target.data.resourceId ?? ""),
     ) ?? nodes.find((node) => node.data.family === "constraint");
   planned.addNodes.push(exceptionStep);
-  planned.addEdges.push(
-    {
-      id: freshEdgeId(`flow-${splitId}-exception`, [...edges, ...planned.addEdges]),
-      source: splitId,
-      target: exceptionId,
-      sourceHandle: "exception_out",
-      targetHandle: "volume_in",
-      relation: "flows_to",
-    },
-    {
-      id: freshEdgeId(`flow-out-${exceptionId}`, [...edges, ...planned.addEdges]),
-      source: exceptionId,
-      target: after,
-      sourceHandle: "volume_out",
-      targetHandle: "volume_in",
-      relation: "flows_to",
-    },
-  );
+  // The plan is only half-built at this point. Every additional wire goes through
+  // the same connection contract as a drag or the two-select form: if the
+  // validator would refuse the wire by hand, the insertion refuses it with the
+  // same sentence instead of appending an edge the manual gesture cannot make.
+  const wiring: RouteGraph = {
+    nodes: [...nodes, ...planned.addNodes],
+    edges: [
+      ...edges.filter((candidate) => !planned.removeEdges.includes(candidate.id)),
+      ...planned.addEdges,
+    ],
+  };
+  const append = (
+    sourceId: string,
+    sourceHandle: string,
+    targetId: string,
+    targetHandle: string,
+    relation: "flows_to" | "uses_resource",
+  ): string | null => {
+    const wire = planConnect(wiring, sourceId, sourceHandle, targetId, targetHandle, relation);
+    if (!wire.ok) return describeRejection(wire);
+    const edge = wire.addEdges[0];
+    planned.addEdges.push(edge);
+    wiring.edges.push(edge);
+    return null;
+  };
+  const exceptionArm = append(splitId, "exception_out", exceptionId, "volume_in", "flows_to");
+  if (exceptionArm) return { kind: "split", plan: null, error: exceptionArm };
+  const exitArm = append(exceptionId, "volume_out", after, "volume_in", "flows_to");
+  if (exitArm) return { kind: "split", plan: null, error: exitArm };
   if (pool) {
-    planned.addEdges.push({
-      id: freshEdgeId(`pool-${exceptionId}`, [...edges, ...planned.addEdges]),
-      source: pool.id,
-      target: exceptionId,
-      sourceHandle: "resource_out",
-      targetHandle: "resource_in",
-      relation: "uses_resource",
-    });
+    const poolWire = append(pool.id, "resource_out", exceptionId, "resource_in", "uses_resource");
+    if (poolWire) return { kind: "split", plan: null, error: poolWire };
   }
   planned.selectId = splitId;
   planned.summary = `Route by receipt match inserted between ${titleOf(nodes, source.id)} and ${titleOf(nodes, target.id)}; “${titleOf(nodes, target.id)}” stays the standard arm and “Exception path” is added.`;

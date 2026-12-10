@@ -38,6 +38,30 @@ function familyOf(node: BoardNode): Family {
 }
 
 /**
+ * The one boundary where two arms may meet: the outcome (economics) card of a
+ * routed week. A routed split sends a standard and an exception arm, and both
+ * end at the same outcome boundary; that merge is the model, not a second
+ * incoming wire into a step. A serial board keeps the one-incoming rule, and a
+ * non-step source cannot use the exception.
+ */
+function allowsOutcomeMerge(
+  nodes: BoardNode[],
+  edges: BoardEdge[],
+  target: BoardNode,
+  sourceFamily: Family,
+): boolean {
+  if (target.data.family !== "economics") return false;
+  if (!nodes.some((node) => node.data.family === "decision")) return false;
+  if (sourceFamily !== "process" && sourceFamily !== "decision") return false;
+  const incoming = edges.find(
+    (edge) => edge.relation === "flows_to" && edge.target === target.id,
+  );
+  if (!incoming) return true;
+  const other = nodes.find((node) => node.id === incoming.source);
+  return Boolean(other && (other.data.family === "process" || other.data.family === "decision"));
+}
+
+/**
  * The connection contract. A wire is rejected with the reason a person can act
  * on, and the old edge stays where it was. Volume is the only relation that can
  * carry a quantity; evidence, pools and action chips never do.
@@ -104,7 +128,7 @@ export function validateConnection(
         };
       }
       const incoming = edges.find((edge) => edge.relation === "flows_to" && edge.target === target.id);
-      if (incoming) {
+      if (incoming && !allowsOutcomeMerge(nodes, edges, target, sourceFamily)) {
         return {
           ok: false,
           message: `${label(target)} already receives volume from ${label(nodes.find((node) => node.id === incoming.source) ?? target)}. An arm takes a card with no volume-in wire.`,
@@ -157,7 +181,7 @@ export function validateConnection(
       };
     }
     const incoming = edges.find((edge) => edge.relation === "flows_to" && edge.target === target.id);
-    if (incoming) {
+    if (incoming && !allowsOutcomeMerge(nodes, edges, target, sourceFamily)) {
       const other = nodes.find((node) => node.id === incoming.source);
       return {
         ok: false,

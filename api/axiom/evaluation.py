@@ -574,12 +574,17 @@ def _criteria(
     packet: dict,
     actionable: int,
 ) -> tuple[list[str], list[str]]:
-    """Each skill's own rubric (EVAL-1 item 1, AI-1 registry RUBRICS)."""
-    met: list[str] = []
-    missing: list[str] = []
+    """Each skill's own rubric (EVAL-1 item 1, AI-1 registry RUBRICS).
+
+    The registry tuple is the published rubric, so it is also the whole measured
+    set: every label is reported exactly once as met or missing, even when the
+    response omits the field that would have supplied it. An extra local check is
+    never added to the score, and a missing check is a missing criterion.
+    """
+    checks: dict[str, bool] = {}
 
     def check(name: str, ok: bool) -> None:
-        (met if ok else missing).append(name)
+        checks[name] = bool(ok)
 
     node_ids = {node_id for node_id, _family, _data in _node_data(packet)}
 
@@ -587,38 +592,27 @@ def _criteria(
         check("usable process", _valid_draft("deconstruct", payload))
         check("scoped open question", actionable > 0)
     elif action == "challenge":
+        # The four published labels are checked unconditionally. The prediction
+        # and the failure-if-ignored remain draft requirements (_valid_draft), not
+        # separate rubric criteria: a schema change cannot add or drop a label.
         rival = _text(payload.get("rival"))
-        prediction = _text(payload.get("prediction"))
-        failure = _text(payload.get("failure_if_ignored"))
-        rival_ok = (
-            len(_words(rival)) >= 4
-            and rival != _text((packet.get("target") or {}).get("title"))
-            and bool(failure)
-        )
-        check("named rival", rival_ok)
         check(
-            "falsifiable prediction",
-            rival_ok
-            and len(_words(prediction)) >= 5
-            and any(cue in prediction.lower() for cue in OBSERVABLE_CUES),
+            "named rival",
+            len(_words(rival)) >= 4
+            and rival != _text((packet.get("target") or {}).get("title")),
         )
         check("discriminating question", actionable > 0)
-        check("failure if ignored", bool(failure))
-        # D-57: who can answer and the answer that would change the decision.
-        # Checked when the response shape offers them, so an older payload that
-        # predates the fields is still judged by the criteria it can express.
         answerable = _text(payload.get("answerable_by"))
+        check(
+            "who can answer",
+            len(_words(answerable)) >= 2 and answerable.lower() not in GENERIC_ANSWERS,
+        )
         changes = _text(payload.get("answer_that_changes"))
-        if answerable or changes:
-            check(
-                "who can answer",
-                len(_words(answerable)) >= 2 and answerable.lower() not in GENERIC_ANSWERS,
-            )
-            check(
-                "answer that would change the decision",
-                len(_words(changes)) >= 5
-                and any(word in changes.lower() for word in CHANGE_WORDS),
-            )
+        check(
+            "answer that would change the decision",
+            len(_words(changes)) >= 5
+            and any(word in changes.lower() for word in CHANGE_WORDS),
+        )
     elif action == "rewire":
         edits = payload.get("edits") or []
         # Applicability is about the edit being typed and pointing somewhere; the
@@ -629,10 +623,9 @@ def _criteria(
             bool(edits)
             and all(bool(_text(edit.get("target_id"))) for edit in edits),
         )
-        # D-57's owner is checked when the payload offers one; the older rewire
-        # shape (a name, an editable target and a rollback) is still a patch.
-        if _text(payload.get("owner")):
-            check("owner", True)
+        # D-57: the published rubric requires an owner, so a payload without one
+        # reports the criterion missing and cannot be useful.
+        check("owner", bool(_text(payload.get("owner"))))
         check(
             "burden",
             bool(_text(payload.get("burden")) or _text(payload.get("new_burden"))),
@@ -674,12 +667,11 @@ def _criteria(
         experiment = payload.get("experiment_id")
         check(
             "permitted action ids",
-            (bool(question_ids) and all(item in offered_actions for item in question_ids))
-            or (not question_ids and not offered_actions),
-        )
-        check(
-            "permitted experiment id",
-            experiment is None or str(experiment) in candidates,
+            (
+                (bool(question_ids) and all(item in offered_actions for item in question_ids))
+                or (not question_ids and not offered_actions)
+            )
+            and (experiment is None or str(experiment) in candidates),
         )
     elif action == "stress":
         check(
@@ -755,6 +747,11 @@ def _criteria(
             len(_words(_text(payload.get("evidence_that_would_change_it")))) >= 4,
         )
         check("self-mark", len(_words(_text(payload.get("self_mark")))) >= 4)
+    # Exactly the registry tuple, in registry order: no local extra, and a label
+    # the response did not supply is reported missing rather than omitted.
+    labels = skills.RUBRICS.get(action, ())
+    met = [label for label in labels if checks.get(label, False)]
+    missing = [label for label in labels if not checks.get(label, False)]
     return met, missing
 
 

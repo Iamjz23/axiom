@@ -166,6 +166,16 @@ function previewsOf(request: LoopRequest): { previews: MechanismPreview[]; dupli
   return { previews, duplicates };
 }
 
+/** Gate records without their state: the evidence value is not design identity. */
+function designGates(gates: unknown): unknown {
+  if (!Array.isArray(gates)) return gates;
+  return gates.map((gate) => {
+    if (!gate || typeof gate !== "object") return gate;
+    const { state: _state, ...rest } = gate as Record<string, unknown>;
+    return rest;
+  });
+}
+
 /**
  * The card data a design owns. A gate's STATE is evidence about the week, not a
  * design choice: the same proposal with its gate still undecided and with that
@@ -173,12 +183,7 @@ function previewsOf(request: LoopRequest): { previews: MechanismPreview[]; dupli
  */
 function designData(data: BoardNode["data"]): Record<string, unknown> {
   const copy = { ...(data as Record<string, unknown>) };
-  if (Array.isArray(copy.gates)) {
-    copy.gates = (copy.gates as Array<Record<string, unknown>>).map((gate) => {
-      const { state: _state, ...rest } = gate;
-      return rest;
-    });
-  }
+  if (Array.isArray(copy.gates)) copy.gates = designGates(copy.gates);
   return copy;
 }
 
@@ -192,7 +197,14 @@ export function candidateFingerprint(preview: MechanismPreview): string {
     "candidate-" +
     contentHash({
       patches: [...preview.patches]
-        .map((patch) => ({ nodeId: patch.nodeId, field: patch.field, after: patch.after }))
+        .map((patch) => ({
+          nodeId: patch.nodeId,
+          field: patch.field,
+          // A gate patch is a state decision, not an edit: drop the state from
+          // its identity so an evidence decision does not create a new candidate
+          // (and so a blocked candidate can resolve after the evidence arrives).
+          after: patch.field === "gates" ? designGates(patch.after) : patch.after,
+        }))
         .sort((left, right) =>
           (left.nodeId + "|" + left.field).localeCompare(right.nodeId + "|" + right.field),
         ),

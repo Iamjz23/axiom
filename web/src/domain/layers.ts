@@ -73,6 +73,19 @@ function evidenceFor(nodeId: string, nodes: BoardNode[], edges: BoardEdge[]): Bo
     .filter((node): node is BoardNode => Boolean(node) && node?.data.family === "evidence");
 }
 
+const AUTHORITY_TERMS = /\b(authority|authori[sz]ed|may release|permitted to release|delegat\w*)\b/i;
+
+/**
+ * A claim may stand as the authority only when it is attached to an endpoint of
+ * the wire and its own subject or direction names authority. An unrelated claim
+ * on the branch is not evidence about this decision, however close it sits.
+ */
+function concernsAuthority(claim: BoardNode): boolean {
+  return [claim.data.subject, claim.data.direction].some(
+    (text) => typeof text === "string" && AUTHORITY_TERMS.test(text),
+  );
+}
+
 export type DecisionReading = {
   authority: string;
   observed: string;
@@ -97,9 +110,12 @@ export function decisionReading(
   const gates = endpoints.flatMap((node) =>
     (node.data.gates ?? []).map((gate) => ({ node, gate })),
   );
-  const claims = endpoints.flatMap((node) => evidenceFor(node.id, nodes, edges));
-  const branchClaims = nodes.filter((node) => node.data.family === "evidence");
-  const claimPool = claims.length > 0 ? claims : branchClaims;
+  // Only a claim attached to one of this wire's own endpoints and concerning
+  // authority can stand as its authority. There is no branch-wide fallback: a
+  // claim attached somewhere else is not evidence about this wire.
+  const claimPool = endpoints
+    .flatMap((node) => evidenceFor(node.id, nodes, edges))
+    .filter(concernsAuthority);
   const namedGate = gates.find(({ gate }) => gate.reviewer?.trim());
   const authority = namedGate
     ? `${namedGate.gate.reviewer} (${namedGate.gate.id})`

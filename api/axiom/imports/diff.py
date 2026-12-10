@@ -43,14 +43,21 @@ def _identity_of(item, mapping: Mapping) -> tuple:
 
 
 def _facts(item) -> tuple:
+    """Only the row's own content decides whether it changed.
+
+    Netting fields (cancellation_status, cancellation_units, reversal_units) are
+    derived from the whole export, not written on this row. Adding a cancellation
+    appends a row of its own and changes the original sale's derived
+    reversal_units; comparing those here reported the unchanged sale as a
+    correction with an empty field list and moved the correction counters. A
+    cancellation the second export adds is an addition (its own identity is new);
+    the sale's amount and actor are unchanged.
+    """
     return (
         item.quantity,
         item.price_minor,
         item.role,
         item.disposition,
-        item.cancellation_status,
-        item.cancellation_units,
-        item.reversal_units,
         tuple(sorted(item.raw.items())),
     )
 
@@ -199,8 +206,11 @@ def second_export_changes(
     amount_delta = None
     if monetary["comparison_allowed"] and stored_mapping.currency == current_mapping.currency:
         # The cohort movement is after minus before: an authorised correction of
-        # +100 ADDS 100, it does not subtract it. The components are published so
-        # a reviewer can re-add them: added + corrected change - removed.
+        # +100 ADDS 100, it does not subtract it. The source components are
+        # published so a reviewer can re-add them: added + corrected change -
+        # removed. A cancellation that nets against an existing sale moves the
+        # cohort without changing that sale's source fields; it is visible in
+        # source_value_after and delta_minor, not as a source correction.
         amount_delta = value_after - value_before
     return {
         "committed": False,

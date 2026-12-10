@@ -46,7 +46,14 @@ function splitGraph() {
       id: "evidence",
       type: "card",
       position: { x: 0, y: 0 },
-      data: { family: "evidence", title: "Release policy", quote: "A release needs authority.", review: "assumed" },
+      data: {
+        family: "evidence",
+        title: "Release policy",
+        quote: "A release needs authority.",
+        subject: "release condition",
+        direction: "requires matched receipt and authority",
+        review: "assumed",
+      },
     },
     {
       id: "score",
@@ -67,6 +74,7 @@ function splitGraph() {
     { id: "std-arm", source: "split", target: "std", sourceHandle: "standard_out", targetHandle: "volume_in", relation: "flows_to" },
     { id: "exc-arm", source: "split", target: "exc", sourceHandle: "exception_out", targetHandle: "volume_in", relation: "flows_to" },
     { id: "ev", source: "evidence", target: "std", sourceHandle: "evidence_out", targetHandle: "evidence_in", relation: "attaches_evidence" },
+    { id: "ev-exc", source: "evidence", target: "exc", sourceHandle: "evidence_out", targetHandle: "evidence_in", relation: "attaches_evidence" },
   ];
   return { nodes, edges };
 }
@@ -100,6 +108,42 @@ describe("W5b decision reading", () => {
   it("reads the standard arm's register date without adding a time", () => {
     const { nodes, edges } = splitGraph();
     expect(decisionReading(edges[1], nodes, edges).observed).toBe("2026-12-05 (register)");
+  });
+
+  it("does not name an unrelated branch claim as the authority", () => {
+    const { nodes, edges } = splitGraph();
+    const unrelated: BoardNode = {
+      id: "unrelated",
+      type: "card",
+      position: { x: 0, y: 0 },
+      data: {
+        family: "evidence",
+        title: "Sprint notes",
+        quote: "The team agreed on a two-week sprint.",
+        subject: "delivery cadence",
+        direction: "requires confirmation before promising",
+        review: "assumed",
+      },
+    };
+    // The wire has no attached evidence; the branch's other claims are not it.
+    const reading = decisionReading(edges[0], [...nodes, unrelated], edges);
+    expect(reading.authority).toBe("No authority source is recorded.");
+    expect(reading.missing).toBe("No missing approval is recorded.");
+    expect(reading.line).not.toContain("Sprint notes");
+    expect(reading.line).not.toContain("Release policy");
+
+    // An unrelated claim attached to an endpoint is still not authority.
+    const attached: BoardEdge = {
+      id: "unrelated-attached",
+      source: "unrelated",
+      target: "d",
+      sourceHandle: "evidence_out",
+      targetHandle: "evidence_in",
+      relation: "attaches_evidence",
+    };
+    const attachedReading = decisionReading(edges[0], [...nodes, unrelated], [...edges, attached]);
+    expect(attachedReading.authority).toBe("No authority source is recorded.");
+    expect(attachedReading.missing).toBe("No missing approval is recorded.");
   });
 });
 

@@ -346,6 +346,103 @@ def test_the_budget_refuses_a_round_that_would_overspend(tmp_path):
     assert [p["proposal_id"] for p in body["proposals"]] == ["mech-assist", "mech-prefill"]
 
 
+def test_resuming_under_the_stored_budget_keeps_the_next_replay(tmp_path):
+    """Expected: the resume posts the stored budget, the next replay settles inside
+    it, and the response returns the same applied budget the ledger used."""
+    client = make_client(tmp_path)
+    blueprint_id, branch_id = create_blueprint(client)
+    run = create_run(
+        client,
+        blueprint_id,
+        branch_id,
+        status="running",
+        budget={"max_replays": 2, "max_minutes": 20},
+    )
+    assert run["replays"] == 1
+    assert run["budget"] == {"max_replays": 2, "max_minutes": 20.0}
+
+    response = client.post(
+        f"/api/blueprints/{blueprint_id}/loop-runs/{run['id']}/advance",
+        json={
+            "round": 2,
+            "status": "done",
+            "stopping_reason": "no acceptable redesign",
+            "budget": {"max_replays": 2, "max_minutes": 20},
+            "proposals": [accepted("mech-second", "candidate-second", None)],
+        },
+    )
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["budget"] == {"max_replays": 2, "max_minutes": 20.0}
+    assert body["replays"] == 2
+    assert body["spent_minutes"] == 2.0
+    stored = stored_run(client, run["id"])
+    assert json.loads(stored["budget_json"]) == {"max_replays": 2, "max_minutes": 20.0}
+    assert stored["rounds"] == 2
+    assert len(stored_proposals(client, run["id"])) == 3
+
+
+def test_a_resume_cannot_restate_the_budget_it_was_not_run_under(tmp_path):
+    """Expected: a larger or smaller budget in the advance body is a 409 before
+    anything is written. The run's budget is fixed with its baseline; a different
+    budget is a new run, so the panel must never promise one."""
+    client = make_client(tmp_path)
+    blueprint_id, branch_id = create_blueprint(client)
+    run = create_run(
+        client,
+        blueprint_id,
+        branch_id,
+        status="running",
+        budget={"max_replays": 3, "max_minutes": 20},
+    )
+    assert run["replays"] == 1
+
+    for budget in (
+        {"max_replays": 4, "max_minutes": 20},
+        {"max_replays": 2, "max_minutes": 20},
+        {"max_replays": 3, "max_minutes": 19},
+    ):
+        response = client.post(
+            f"/api/blueprints/{blueprint_id}/loop-runs/{run['id']}/advance",
+            json={
+                "round": 2,
+                "status": "paused",
+                "budget": budget,
+                "proposals": [accepted("mech-second", "candidate-second", None)],
+            },
+        )
+        assert response.status_code == 409, (budget, response.text)
+        assert response.json()["code"] == "loop_budget"
+
+    # Nothing from the refused rounds was written: one settled replay, two
+    # proposals, still round 1 and still the original budget.
+    stored = stored_run(client, run["id"])
+    assert json.loads(stored["budget_json"]) == {"max_replays": 3, "max_minutes": 20.0}
+    assert stored["rounds"] == 1
+    assert len(stored_proposals(client, run["id"])) == 2
+
+
+def test_the_run_response_carries_the_stored_baseline_for_a_resume(tmp_path):
+    """Expected: the run response returns the frozen nodes, edges, requested units
+    and case set a reload needs, so the client never rebuilds a replay from live
+    branch state."""
+    client = make_client(tmp_path)
+    blueprint_id, branch_id = create_blueprint(client)
+    run = create_run(client, blueprint_id, branch_id)
+
+    baseline = run["baseline"]
+    assert baseline["nodes"] == sorted(BASELINE["nodes"], key=lambda node: node["id"])
+    assert baseline["edges"] == BASELINE["edges"]
+    assert baseline["requested_units"] == 10
+    assert baseline["engine_version"] == "routed-week/1"
+    assert baseline["case_set"] == [8, 2]
+    # Read back and listed responses carry the same bytes, not a live branch.
+    reread = client.get(f"/api/blueprints/{blueprint_id}/loop-runs/{run['id']}").json()["run"]
+    listed = client.get(f"/api/blueprints/{blueprint_id}/loop-runs").json()["items"][0]
+    assert reread["baseline"] == baseline
+    assert listed["baseline"] == baseline
+
+
 def test_a_round_beyond_the_declared_maximum_is_refused(tmp_path):
     client = make_client(tmp_path)
     blueprint_id, branch_id = create_blueprint(client)

@@ -2246,6 +2246,10 @@ function failingLine(output) {
 /**
  * The test the runner actually reported failing, parsed from its own output.
  * D-18: the receipt must say which test failed, not only that something did.
+ *
+ * Node's spec reporter indents a failing child test and also marks the parent
+ * suite with a column-zero cross, so the leading whitespace is allowed here;
+ * otherwise the suite name would be read as the failing test.
  */
 export function failingTestName(kind, output) {
   if (kind === "pytest") {
@@ -2259,10 +2263,23 @@ export function failingTestName(kind, output) {
     if (fail) return fail[1] + " > " + fail[2].trim();
     return null;
   }
-  const cross = output.match(/^\u2716\s+(.+?)(?:\s+\(\d|\)\s*$)/m);
+  const cross = output.match(/^\s*\u2716\s+(.+?)(?:\s+\(\d|\)\s*$)/m);
   if (cross) return cross[1].trim();
   const tap = output.match(/^not ok\s+\d+\s+-\s+(.+)$/m);
   return tap ? tap[1].trim() : null;
+}
+
+/**
+ * F-01: credit comes from the runner's own failing-test line, never from the
+ * fact that the intended name appears somewhere in the output. Node prints a
+ * passing test as "✔ intended test"; a different test can then fail while the
+ * intended one passed, and a substring test on the raw output would still credit
+ * the mutation. A missing parsed name is not a catch either.
+ */
+export function namesIntendedFailure(kind, output, expect) {
+  if (!expect) return false;
+  const named = failingTestName(kind, output);
+  return Boolean(named && named.includes(expect));
 }
 
 /** Which artifact the mutation edits and which test target exercises it. */
@@ -2281,9 +2298,9 @@ export function expectedFailureOf(caseSpec) {
   return (
     'undoing the rule "' +
     caseSpec.why +
-    '" makes the named test fail, and the failing output contains "' +
+    '" makes the named test fail, and the runner reports "' +
     caseSpec.expect +
-    '"'
+    '" as the failing test'
   );
 }
 
@@ -2295,6 +2312,7 @@ export function expectedFailureOf(caseSpec) {
 export function receiptEntry(caseSpec, { status, detail = null, run = null, clean = null, restored = null }) {
   const kind = kindOf(caseSpec);
   const counts = run ? countsIn(kind, run.output) : null;
+  const named = run ? failingTestName(kind, run.output) : null;
   return {
     id: caseSpec.id,
     status,
@@ -2304,12 +2322,14 @@ export function receiptEntry(caseSpec, { status, detail = null, run = null, clea
     expected_failure: expectedFailureOf(caseSpec),
     observed: run
       ? {
-          failing_test: failingTestName(kind, run.output),
+          failing_test: named,
           failure_line: failingLine(run.output),
           counts,
           exit: run.status,
           timed_out: Boolean(run.timedOut),
-          names_the_intended_test: Boolean(caseSpec.expect && run.output.includes(caseSpec.expect)),
+          // F-01: the name the runner reported failing, not a substring of the
+          // whole transcript. The intended test may have printed as a PASS line.
+          names_the_intended_test: namesIntendedFailure(kind, run.output, caseSpec.expect),
         }
       : null,
     detail,
@@ -2343,10 +2363,13 @@ export function judgeMutated(kind, run, expect = null) {
   if (looksLikeSetupError(run.output)) return { caught: false, reason: "setup error, not a failing test" };
   const counts = countsIn(kind, run.output);
   if (counts.failed > 0) {
-    if (expect && !run.output.includes(expect)) {
+    if (expect && !namesIntendedFailure(kind, run.output, expect)) {
+      const named = failingTestName(kind, run.output);
       return {
         caught: false,
-        reason: 'a different test failed; the output never names "' + expect + '"',
+        reason: named
+          ? 'a different test failed ("' + named + '"); the intended test is "' + expect + '"'
+          : 'the runner named no failing test, so the intended test "' + expect + '" is not credited',
       };
     }
     return { caught: true, detail: failingLine(run.output) };
@@ -2533,7 +2556,7 @@ function main() {
           "observed.counts",
           "observed.names_the_intended_test",
         ],
-        credit: "a real case is caught only when the mutated run reports a failing test and its output contains the intended test name",
+        credit: "a real case is caught only when the mutated run reports a failing test and the runner's own failing-test name contains the intended test name",
       },
       controls: controls.map((control) => ({ id: control.id, status: control.status })),
       cases: results,
