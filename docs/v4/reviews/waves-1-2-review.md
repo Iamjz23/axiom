@@ -63,4 +63,18 @@ Every round-2 fix confirmed real and complete; nothing re-opened.
 | R3-8 | 🟢 | routed tie hides a shift between rejected and held | FIX: state it in the reason |
 | R3-9 | 🟢 | stale "written, not yet run" comment | FIX |
 
-Round 3 fixes landed (runner `axiom-replay/2` with artifact version check; amendments require `amended_by`, carry `after_data` (migration 029), threshold/method refused after a verdict). Accepted risk: R3-8 changes `verdict_reason` text for routed ties with shifted cases; a routed run frozen before this change with such a tie would replay as a mismatch (routed runs exist only since W2a on this branch, and a recheck never downgrades a verified run).
+Round 3 fixes landed (runner `axiom-replay/2` with artifact version check; amendments require `amended_by`, carry `after_data` (migration 029), threshold/method refused after a verdict). Accepted risk: R3-8 changes `verdict_reason` text for routed ties with shifted cases; a routed run frozen before this change with such a tie would replay as a mismatch (routed runs exist only since W2a on this branch). Correction from round 4 (R4-1): a recheck *can* rewrite a verified run's status (missing artifact → `historical_unverified`, or a mismatch); queued as a fix below.
+
+## Round 4 (reviewed at 47fb74e) — CLEAN (1 of 2)
+
+All round-3 fixes confirmed; policy /2–/4 and runner /1–/2 compatibility, migration 029 atomicity and the outward paths checked clean. Nits only, all accepted as FIX in the next batch:
+
+| id | sev | finding |
+|---|---|---|
+| R4-1 | 🟢 | recheck writes `historical_unverified`/mismatch over a verified run; missing artifact should be 503 with no write |
+| R4-2 | 🟢 | outcome-pattern redaction omits `amended_by`, `recorded_by`, `reviewer` |
+| R4-3 | 🟢 | 029 backfill compares timestamps in two string formats |
+| R4-4 | 🟢 | routed tie sentence names measures that were not compared (digested — fix before routed runs are widely stored) |
+| R4-5 | 🟢 | preview blanks on each refresh; refresh without a margin |
+| R4-6 | 🟢 | `readComparedBaseline` has no timeout |
+| R4-7 | 🟢 | artifact check trusts a hand-bumped version string; add a bundle hash or an output-keys test |
