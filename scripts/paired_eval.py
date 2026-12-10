@@ -28,7 +28,7 @@ sys.path.insert(0, str(ROOT / "api"))
 from axiom import prompts  # noqa: E402
 from axiom.config import Settings  # noqa: E402
 from axiom.llm import FixtureProvider  # noqa: E402
-from axiom.paired import ACTIONS, compare, require_complete  # noqa: E402
+from axiom.paired import SERVED_SKILLS, compare, require_complete  # noqa: E402
 from tests.corpus_harness import CapturingFixture, run_case  # noqa: E402
 
 CORPUS = ROOT / "fixtures" / "evaluation"
@@ -52,7 +52,7 @@ def run_side(cases: list[dict], root: Path, provider, label: str) -> tuple[list,
     measures = []
     packet_fields: set[str] = set()
     for case in cases:
-        if case.get("action") not in ACTIONS:
+        if case.get("action") not in SERVED_SKILLS:
             continue
         run = run_case(case, root / label / case["id"], provider=provider())
         if run.measures is None:
@@ -101,6 +101,7 @@ def main() -> int:
         primary_name=args.baseline,
         secondary_name=args.candidate,
         primary_config={"provider": args.baseline, "prompts_sha256": prompts_hash, **budget},
+        actions=SERVED_SKILLS,
         secondary_config={
             "provider": args.candidate,
             "prompts_sha256": prompts_hash,
@@ -121,8 +122,15 @@ def main() -> int:
             json.dumps(corpus, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest(),
         "cases": len(cases),
+        "cases_by_action": {
+            action: sum(1 for case in cases if case.get("action") == action)
+            for action in SERVED_SKILLS
+        },
     }
     require_complete(table)
+    thin = [row["action"] for row in table["rows"] if row["secondary"]["calls"] < 2]
+    if thin:
+        raise SystemExit(f"fewer than two paired cases for: {', '.join(thin)}")
     Path(args.out).write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"guard": table["guard"], "rows": len(table["rows"])}))
     return 0

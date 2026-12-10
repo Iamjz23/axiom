@@ -285,6 +285,24 @@ export type FieldFirstDay = {
   current: boolean;
 };
 
+export type TransferChangeKind = "hint" | "retry" | "teaching" | "model_change" | "none";
+
+export const TRANSFER_CHANGE_KINDS: Array<{ value: TransferChangeKind; label: string }> = [
+  { value: "hint", label: "A hint was given" },
+  { value: "retry", label: "The learner tried again" },
+  { value: "teaching", label: "The learner was taught" },
+  { value: "model_change", label: "The model or its prompt changed" },
+  { value: "none", label: "Nothing changed" },
+];
+
+export type FieldTransferChange = {
+  id: string;
+  change_kind: TransferChangeKind;
+  what_changed: string;
+  recorded_by: string | null;
+  recorded_at: string;
+};
+
 export type FieldTransfer = {
   id: string;
   enrolment_id: string;
@@ -292,6 +310,8 @@ export type FieldTransfer = {
   attempted_at: string;
   result: string;
   counts_as_transfer: boolean;
+  /** What changed after this attempt did not pass; only a failed transfer takes one. */
+  changes?: FieldTransferChange[];
   current: boolean;
 };
 

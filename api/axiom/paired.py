@@ -13,12 +13,25 @@ from __future__ import annotations
 from .evaluation import EvaluationMeasures
 
 ACTIONS = ("deconstruct", "challenge", "rewire", "drill", "battle-card")
+#: Every skill the app serves. M5.3 qualifies the five existing actions; the three
+#: skills added after it (audit, stress, teach-defend) are measured in the same
+#: table so a provider change cannot be waved through on five of eight.
+SERVED_SKILLS = ACTIONS + ("audit", "stress", "teach-defend")
 
 
 def _blank() -> dict:
     return {
         "calls": 0,
         "valid_drafts": 0,
+        "attempted": 0,
+        "validated": 0,
+        "abstained": 0,
+        "claims_attempted": 0,
+        "claims_supported": 0,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
         "attempted_citations": 0,
         "validated_citations": 0,
         "rejected_citations": 0,
@@ -38,9 +51,11 @@ def _blank() -> dict:
     }
 
 
-def summarise(measures: list[EvaluationMeasures | dict]) -> dict:
+def summarise(
+    measures: list[EvaluationMeasures | dict], actions: tuple[str, ...] = ACTIONS
+) -> dict:
     """One row per action, with the denominators kept apart."""
-    table = {action: _blank() for action in ACTIONS}
+    table = {action: _blank() for action in actions}
     for measure in measures:
         # A dataclass does not expose its properties in __dict__: reading
         # `usable` from __dict__ silently counted every evaluation as not useful.
@@ -50,6 +65,17 @@ def summarise(measures: list[EvaluationMeasures | dict]) -> dict:
             table[action] = _blank()
         entry = table[action]
         entry["calls"] += 1
+        entry["attempted"] += 1 if row.get("attempted", True) else 0
+        entry["validated"] += 1 if row.get("validated") else 0
+        entry["abstained"] += 1 if row.get("abstained") else 0
+        entry["claims_attempted"] += int(row.get("claims_attempted") or 0)
+        entry["claims_supported"] += int(row.get("claims_supported") or 0)
+        # A condition is only offered where the response schema can express it
+        # (deconstruct today); other actions report 0 offered, not a silent pass.
+        entry["conditions_offered"] += int(row.get("conditions_offered") or 0)
+        entry["conditions_preserved"] += int(row.get("preserved_conditions") or 0)
+        entry["conditions_contradicted"] += len(row.get("contradicted_conditions") or [])
+        entry["conditions_omitted"] += len(row.get("dropped_conditions") or [])
         entry["valid_drafts"] += 1 if row.get("valid_draft") else 0
         entry["attempted_citations"] += int(row.get("attempted_citations") or 0)
         entry["validated_citations"] += int(row.get("delivered_citations") or 0)
@@ -86,12 +112,13 @@ def compare(
     secondary_name: str,
     primary_config: dict | None = None,
     secondary_config: dict | None = None,
+    actions: tuple[str, ...] = ACTIONS,
 ) -> dict:
     """The paired table plus the guard a provider change must pass."""
-    left = summarise(primary)
-    right = summarise(secondary)
+    left = summarise(primary, actions)
+    right = summarise(secondary, actions)
     rows = []
-    for action in ACTIONS:
+    for action in actions:
         a = left[action]
         b = right[action]
         rows.append(
@@ -101,6 +128,8 @@ def compare(
                 "secondary": b,
                 "delta": {
                     "useful": b["useful"] - a["useful"],
+                    "validated": b["validated"] - a["validated"],
+                    "conditions_preserved": b["conditions_preserved"] - a["conditions_preserved"],
                     "fallbacks": b["fallbacks"] - a["fallbacks"],
                     "abstentions": b["abstentions"] - a["abstentions"],
                     "latency_ms_total": b["latency_ms_total"] - a["latency_ms_total"],
@@ -112,7 +141,7 @@ def compare(
                 },
             }
         )
-    missing = [action for action in ACTIONS if left[action]["calls"] == 0 or right[action]["calls"] == 0]
+    missing = [action for action in actions if left[action]["calls"] == 0 or right[action]["calls"] == 0]
     return {
         "primary": primary_name,
         "secondary": secondary_name,
@@ -120,12 +149,13 @@ def compare(
             "primary": primary_config or {},
             "secondary": secondary_config or {},
         },
+        "actions": list(actions),
         "rows": rows,
         "guard": {
             "complete": not missing,
             "missing_actions": missing,
             "note": (
-                "Both runs cover the same five actions; the change may be considered."
+                f"Both runs cover the same {len(actions)} actions; the change may be considered."
                 if not missing
                 else "A paired table is required before changing a prompt or provider."
             ),
@@ -142,4 +172,4 @@ def require_complete(table: dict) -> None:
         )
 
 
-__all__ = ["ACTIONS", "compare", "require_complete", "summarise"]
+__all__ = ["ACTIONS", "SERVED_SKILLS", "compare", "require_complete", "summarise"]

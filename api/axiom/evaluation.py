@@ -1042,6 +1042,12 @@ def paired_table(measures: Sequence[EvaluationMeasures]) -> dict[str, dict[str, 
             "rejected_citations": sum(row.rejected_citations for row in rows),
             "delivered_citations": sum(row.delivered_citations for row in rows),
             "excerpts_offered": sum(row.excerpts_offered for row in rows),
+            # Conditions are counted where the response schema can express them
+            # (deconstruct); every other action reports 0 offered by definition.
+            "conditions_offered": sum(row.conditions_offered for row in rows),
+            "conditions_preserved": sum(row.preserved_conditions for row in rows),
+            "conditions_contradicted": sum(len(row.contradicted_conditions) for row in rows),
+            "conditions_omitted": sum(len(row.dropped_conditions) for row in rows),
         }
     return table
 

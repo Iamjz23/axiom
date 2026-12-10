@@ -617,7 +617,7 @@ export const CASES = [
     test: "PY api/tests/test_routes.py",
   },
   {
-    id: "M2.1-fractional-quantity",
+    id: "DATA1-fractional-quantity",
     why: "a fractional whole-unit quantity must be quarantined, never truncated",
     file: "api/axiom/imports/rows.py",
     find: "    if amount != amount.to_integral_value():",
@@ -625,7 +625,7 @@ export const CASES = [
     test: "PY api/tests/test_import_dispositions.py",
   },
   {
-    id: "M2.1-event-purpose",
+    id: "DATA1-event-purpose",
     why: "an event from a quarantined row must carry trace_only and exclude its amount",
     file: "api/axiom/imports/events.py",
     find: "                    purpose=item.purpose,",
@@ -2222,8 +2222,8 @@ export const INTENDED_FAILURE = {
   "M2.2-stage-retry-link": "test_a_retry_after_the_bytes_are_gone_returns_the_receipt",
   "M2.2-stage-cleanup": "test_a_crash_between_commit_and_cleanup_is_retried_on_start",
   "M2.2-header-coverage": "test_a_column_added_on_refresh_starts_private",
-  "M2.1-fractional-quantity": "test_a_fractional_quantity_is_quarantined_not_truncated",
-  "M2.1-event-purpose": "test_a_quarantined_row_still_has_a_trace_only_event",
+  "DATA1-fractional-quantity": "test_a_fractional_quantity_is_quarantined_not_truncated",
+  "DATA1-event-purpose": "test_a_quarantined_row_still_has_a_trace_only_event",
   "M1.5-condition-key": "test_the_real_camel_case_condition_is_measured",
   "M1.5-attempted-not-counted": "test_attempted_and_delivered_references_are_separate_denominators",
   "M1.5-fallback-unvalidated": "test_a_fallback_that_cannot_reference_the_branch_is_refused",

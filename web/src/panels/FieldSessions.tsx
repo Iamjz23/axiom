@@ -1,14 +1,16 @@
-import { useState } from "react";
-import { api } from "../api/client";
+import { useEffect, useState } from "react";
+import { api, type ProtocolAssessment } from "../api/client";
 import {
   PROOF_OUTCOMES,
   PROOF_SPEAKER,
+  TRANSFER_CHANGE_KINDS,
   canRecordSession,
   proofSupport,
   type FieldEnrolment,
   type FieldOverview,
   type ProofDestination,
   type ProofOutcome,
+  type TransferChangeKind,
 } from "../domain/fieldRecords";
 import { AreaField, CheckField, Fieldset, SelectField, TextField } from "./fieldForm";
 
@@ -68,6 +70,13 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
   const [trLatency, setTrLatency] = useState("");
   const [trReasoning, setTrReasoning] = useState("");
   const [trHold, setTrHold] = useState<"yes" | "no" | "not_applicable">("not_applicable");
+  const [trAssessment, setTrAssessment] = useState("");
+  const [assessments, setAssessments] = useState<ProtocolAssessment[]>([]);
+
+  // What changed after one failed transfer.
+  const [tcTransfer, setTcTransfer] = useState("");
+  const [tcKind, setTcKind] = useState<TransferChangeKind>("teaching");
+  const [tcWhat, setTcWhat] = useState("");
 
   // Use decision.
   const operators = peopleOf(overview, ["field_use"], ["operator", "lead", "other"]);
@@ -95,6 +104,31 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
   const [dpBasis, setDpBasis] = useState("");
   const [dpLocation, setDpLocation] = useState("");
 
+  // A transfer is graded only by a finalized protocol assessment of that case, so the
+  // form offers the ones that exist for the case typed above instead of a typed result.
+  const trCaseKey = trCase.trim();
+  useEffect(() => {
+    let live = true;
+    if (!trCaseKey) {
+      setAssessments([]);
+      return;
+    }
+    void api
+      .listProtocolAssessments(blueprintId, { case_key: trCaseKey })
+      .then((result) => {
+        if (live) setAssessments(result.items.filter((item) => item.current));
+      })
+      .catch(() => {
+        if (live) setAssessments([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [blueprintId, trCaseKey]);
+
+  const failedTransfers = overview.transfers.filter(
+    (entry) => entry.current && entry.result === "not passed",
+  );
   const firstDays = overview.first_day.filter(
     (entry) => entry.current && entry.enrolment_id === trPerson,
   );
@@ -196,6 +230,17 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
         <TextField id="tr-latency" label="Latency (minutes)" type="number" value={trLatency} onChange={setTrLatency} />
         <AreaField id="tr-reasoning" label="Their reasoning, in their words" value={trReasoning} onChange={setTrReasoning} />
         <SelectField
+          id="tr-assessment"
+          label="Graded protocol assessment of this case (blank leaves the return not graded)"
+          value={trAssessment}
+          onChange={setTrAssessment}
+          options={assessments.map((item) => ({
+            value: item.id,
+            label: `${item.case_key}, ${item.observed_at.slice(0, 10)}, ${item.reviewer_role}`,
+          }))}
+          placeholder={trCaseKey && !assessments.length ? "No finalized assessment for this case" : "Not graded"}
+        />
+        <SelectField
           id="tr-hold"
           label="Justified hold"
           value={trHold}
@@ -229,14 +274,60 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
                 latency_minutes: Number(trLatency),
                 reasoning: trReasoning.trim(),
                 justified_hold: trHold,
+                protocol_assessment_id: trAssessment || null,
                 recorded_by: recorder,
               });
               setTrCase("");
               setTrReasoning("");
+              setTrAssessment("");
             }, "Return recorded. A nonreturn stays in the denominator and is recorded as an event, not here.")
           }
         >
           Record the return
+        </button>
+      </Fieldset>
+
+      <Fieldset id="transfer-change-form" legend="What changed after a failed return">
+        <SelectField
+          id="tc-transfer"
+          label="Failed return"
+          value={tcTransfer}
+          onChange={setTcTransfer}
+          options={failedTransfers.map((entry) => ({
+            value: entry.id,
+            label: `${entry.transfer_case_key}, ${entry.attempted_at.slice(0, 10)}${entry.changes?.length ? ` (${entry.changes.length} logged)` : ""}`,
+          }))}
+          placeholder={failedTransfers.length ? "Choose the failed return" : "No failed return to log"}
+        />
+        <SelectField
+          id="tc-kind"
+          label="What changed"
+          value={tcKind}
+          onChange={(value) => setTcKind(value as TransferChangeKind)}
+          options={TRANSFER_CHANGE_KINDS}
+        />
+        <AreaField id="tc-what" label="Describe it (write 'nothing' if nothing changed)" value={tcWhat} onChange={setTcWhat} />
+        <p className="small muted" id="tc-note">
+          Only a return that did not pass takes a record. A return that is not graded, or that used a key or a hint,
+          has no result to log a change against.
+        </p>
+        <button
+          id="tc-submit"
+          type="button"
+          className="button"
+          disabled={needsRecorder || !tcTransfer || !tcWhat.trim()}
+          onClick={() =>
+            void run(async () => {
+              await api.recordTransferChange(tcTransfer, {
+                change_kind: tcKind,
+                what_changed: tcWhat.trim(),
+                recorded_by: recorder,
+              });
+              setTcWhat("");
+            }, "Change recorded against the failed return.")
+          }
+        >
+          Record what changed
         </button>
       </Fieldset>
 

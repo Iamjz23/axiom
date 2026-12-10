@@ -1,6 +1,6 @@
 {
   "dataset": "axiom-eval-validation",
-  "version": "v1-2026-12-10",
+  "version": "v2-2026-12-10",
   "kind": "validation",
   "frozen_at": "2026-12-10T00:00:00Z",
   "exclusion_policy": {
@@ -586,6 +586,149 @@
         "criteria_contain": [
           "named condition"
         ]
+      }
+    },
+    {
+      "id": "v-challenge-transfer",
+      "condition": "transfer",
+      "industry": "cold-chain logistics",
+      "period": "2026-Q3",
+      "origin_case": "v-challenge-transfer",
+      "action": "challenge",
+      "graph": "transfer",
+      "target_id": "intake",
+      "args": {},
+      "expect": {
+        "outcome": "validated",
+        "validated": true,
+        "useful": true
+      }
+    },
+    {
+      "id": "v-rewire-unseen",
+      "condition": "unseen_workflow",
+      "industry": "cold-chain sample intake",
+      "period": "2026-Q2",
+      "origin_case": "v-rewire-unseen",
+      "action": "rewire",
+      "graph": "unseen",
+      "target_id": "intake",
+      "args": {
+        "desired_outcome": "Fewer rejected samples",
+        "option": "default"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true
+      }
+    },
+    {
+      "id": "v-drill-unseen",
+      "condition": "unseen_workflow",
+      "industry": "cold-chain sample intake",
+      "period": "2026-Q2",
+      "origin_case": "v-drill-unseen",
+      "action": "drill",
+      "graph": "unseen",
+      "args": {
+        "phase": "transfer",
+        "families": [
+          "cross_sector"
+        ]
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "family": "cross_sector",
+        "phase": "transfer",
+        "criteria_contain": [
+          "blind answer"
+        ]
+      }
+    },
+    {
+      "id": "v-battle-private",
+      "condition": "private_observation",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "origin_case": "v-battle-private",
+      "action": "battle-card",
+      "graph": "accounting",
+      "field_log": {
+        "node_id": "review",
+        "field": "activeSeconds",
+        "value": "1080",
+        "observation": "A private timing note from one rescue.",
+        "share_scope": "private",
+        "observed_at": "2026-11-02",
+        "source_type": "operator_report",
+        "sample_scope": "one rescue",
+        "verdict": "unresolved"
+      },
+      "args": {
+        "format": "interview"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "warnings_contain": [
+          "withheld"
+        ]
+      }
+    },
+    {
+      "id": "v-audit-unseen",
+      "condition": "unseen_workflow",
+      "industry": "cold-chain sample intake",
+      "period": "2026-Q2",
+      "origin_case": "v-audit-unseen",
+      "action": "audit",
+      "graph": "unseen",
+      "args": {
+        "scope": "gates"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "findings_min": 1
+      }
+    },
+    {
+      "id": "v-stress-zero",
+      "condition": "valid_zero",
+      "industry": "dental sterilization",
+      "period": "2026-Q2",
+      "origin_case": "v-stress-zero",
+      "action": "stress",
+      "graph": "zero",
+      "target_id": "autoclave",
+      "args": {
+        "lever": "capacity",
+        "magnitude_bps": 2500
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "criteria_contain": [
+          "named condition"
+        ]
+      }
+    },
+    {
+      "id": "v-teach-transfer",
+      "condition": "transfer",
+      "industry": "cold-chain logistics",
+      "period": "2026-Q3",
+      "origin_case": "v-teach-transfer",
+      "action": "teach-defend",
+      "graph": "transfer",
+      "args": {
+        "mode": "defend"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "criteria_missing_max": 0
       }
     }
   ]

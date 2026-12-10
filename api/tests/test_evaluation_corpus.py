@@ -156,7 +156,7 @@ def test_the_frozen_corpora_keep_their_declared_contract() -> None:
     sealed_industries = {name.lower() for name in policy["sealed_industries"]}
     sealed_periods = set(policy["sealed_periods"])
     # The exclusion covers every development-side corpus, not only validation.
-    for case in [*VALIDATION["cases"], *HELD_OUT["cases"]]:
+    for case in [*VALIDATION["cases"], *HELD_OUT["cases"], *HELD_OUT["measured_cases"]]:
         surface = " ".join(
             str(case.get(key) or "") for key in ("industry", "topic", "title")
         ).lower()

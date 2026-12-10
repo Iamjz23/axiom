@@ -86,6 +86,12 @@ export function FieldDenominators({ overview }: { overview: FieldOverview }) {
             <li key={entry.id} data-transfer={entry.id} data-result={entry.result} data-current={entry.current ? "yes" : "no"}>
               Return on {entry.transfer_case_key}: {entry.result}
               {entry.counts_as_transfer ? "" : " (supplies no independent transfer result)"}.
+              {(entry.changes ?? []).map((change) => (
+                <span key={change.id} data-transfer-change={change.id} data-kind={change.change_kind}>
+                  {" "}
+                  After it: {change.change_kind.replace("_", " ")}, {change.what_changed}.
+                </span>
+              ))}
             </li>
           ))}
           {overview.use_decisions.map((entry) => (

@@ -331,3 +331,95 @@ test("a first day, a return, a use decision and a destination proof are recorded
   expect(field.use_decisions[0].decision).toBe("declined");
   expect(field.destination_proofs[0].outcome).toBe("no_response");
 });
+
+test("what changed after a failed return is logged in the panel, and only a failed return offers it", async ({ page }) => {
+  const blueprintId = await openField(page);
+  const state = await (await page.request.get("/api/state")).json();
+  await fixCohort(page, "learning", "December first day", "7");
+  await enrol(page, "December first day", "learner", "L1");
+  await page.locator("#field-tab-sessions").click();
+
+  // Nothing has failed yet, so the form has nothing to log against.
+  await expect(page.locator("#tc-transfer option")).toHaveCount(1);
+  await expect(page.locator("#tc-submit")).toBeDisabled();
+
+  await page.locator("#fd-person").selectOption({ label: "L1 (learner)" });
+  await page.locator("#fd-case").fill("case-a");
+  await page.locator("#fd-started").fill("2026-12-01");
+  await page.locator("#fd-omissions").fill("Skipped the cost step");
+  await page.locator("#fd-submit").click();
+  await expect(page.locator("#field-notice")).toContainText("First-day session recorded");
+
+  // A human marked the blind case: three of five unaided, so it does not pass the 4/5 rule.
+  const sessionId = "r-failed-transfer";
+  const element = (name: string, unaided: boolean) => ({ element: name, unaided, note: "" });
+  const marks = [
+    element("payer_or_output", true),
+    element("accountable_handoff", true),
+    element("binding_constraint", true),
+    element("alternative_tradeoff", false),
+    element("reversing_observation", false),
+  ];
+  const saved = await page.request.put(`/api/blueprints/${blueprintId}/protocol-session`, {
+    data: {
+      session_id: sessionId,
+      branch_id: state.branch.id,
+      case_key: "case-b",
+      answers: { decision: "One real decision" },
+      marks: {},
+      notes: {},
+      unanswered: "",
+      next_evidence: "Next export",
+      outcome: "not yet observed",
+      record: { passed: true, unanswered: "", nextEvidence: "", marks },
+    },
+  });
+  expect(saved.ok(), await saved.text()).toBeTruthy();
+  const finalized = await page.request.post(`/api/blueprints/${blueprintId}/protocol-assessments`, {
+    data: {
+      session_id: sessionId,
+      case_key: "case-b",
+      branch_id: state.branch.id,
+      reviewer_role: "independent",
+      observed_at: "2026-12-09T12:00:00Z",
+      consent: "granted",
+      evidence_visibility: "private",
+      prompts: ["Explain the decision"],
+    },
+  });
+  expect(finalized.ok(), await finalized.text()).toBeTruthy();
+
+  await page.locator("#tr-person").selectOption({ label: "L1 (learner)" });
+  await page.locator("#tr-first").selectOption({ index: 1 });
+  await page.locator("#tr-case").fill("case-b");
+  await page.locator("#tr-at").fill("2026-12-09");
+  await page.locator("#tr-assessment").selectOption({ index: 1 });
+  await page.locator("#tr-surface").fill("Freight booking instead of invoice release");
+  await page.locator("#tr-resource").fill("Dock slots instead of reviewer minutes");
+  await page.locator("#tr-authority").fill("Dispatcher instead of controller");
+  await page.locator("#tr-latency").fill("14");
+  await page.locator("#tr-reasoning").fill("The dock slot limits the day.");
+  await page.locator("#tr-submit").click();
+  await expect(page.locator("#field-notice")).toContainText("Return recorded");
+
+  // The return is graded from the human's marks, not typed: it did not pass.
+  await page.locator("#tc-transfer").selectOption({ index: 1 });
+  await page.locator("#tc-kind").selectOption("teaching");
+  await expect(page.locator("#tc-submit")).toBeDisabled();
+  await page.locator("#tc-what").fill("Walked through the dock-slot constraint with the learner");
+  await page.locator("#tc-submit").click();
+  await expect(page.locator("#field-notice")).toContainText("Change recorded");
+
+  const field = await (await page.request.get(`/api/blueprints/${blueprintId}/field`)).json();
+  expect(field.transfers).toHaveLength(1);
+  expect(field.transfers[0].result).toBe("not passed");
+  expect(field.transfers[0].changes).toHaveLength(1);
+  expect(field.transfers[0].changes[0].change_kind).toBe("teaching");
+
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await page.locator("#open-field-records").click();
+  await page.locator("#field-tab-counts").click();
+  await expect(page.locator("[data-transfer]")).toHaveAttribute("data-result", "not passed");
+  await expect(page.locator("[data-transfer-change][data-kind='teaching']")).toContainText("dock-slot constraint");
+});

@@ -84,13 +84,32 @@ then the evidence model, then the visual redesign, then mechanisms/AI, then rele
 | 5 | W5a route gestures, W5b layers/annotations, W5c.2 sensitivity worker and W5c.1/.3/.4 canvas diff/counterfactual/perf committed |
 | 6 | W6a six typed operators/five executable, real fork; W6b stress depth + persisted loop (schema 34, `loop_api`); W6c skill registry, evaluation corpora and stage repair — all committed |
 | 7 | W7a import depth, second-export preview and pinned UCI/BPI/O*NET recipes; W7b destination artifacts + post-artifact log; W7c release fixtures, interruption/permutation tests, reproducer catalog, ticket template and the updated dossier — all committed |
+| 8 | W8a-W8g committed (verification-pass fixes, schema 36-37); W8h records in review; final gate, mutation sweep and review pending - see the paragraph below |
 
-**Final state (2026-12-10):** every engineering wave is closed. Gate receipt `CI OK` at
-`978daea` (`dirty=false`, 490 inputs, 36 engine · 685 Python+21 · 801 web unit · 194
-journeys), mutation receipt 225/225 real cases caught with three controls, and the independent
-loop verifier's verdict in `reviews/loop-verifier-final.md`. The only open items are the
-human/external gates listed in `QUALIFICATION.md` (operator interview, learner studies,
-buyer/hiring evidence, screen-reader user, live provider, real public datasets).
+**State after the 2026-12-10 verification pass.** Waves 1-7 delivered the engineering scope. A
+full-handbook verification pass then re-audited the tree
+(`2026-12-10_DRIFT_REPORT.md`; `reviews/drift-2026-12-10-verify-{a,b,c}.md`) and found gaps the
+earlier "closed" claim had missed, so **W8 (W8a-W8h) is the verification-pass wave**. It is not
+a continuation of the old closure statement. Its commits (`git log --oneline e661f3f..HEAD`):
+
+| Ticket | Commit(s) |
+|---|---|
+| W8a server-resolved, version-checked evidence manifest | `08c713c`, follow-up `0048d24` |
+| W8b routed release gates, missing-classification journey, observed routing mode | `c9bdc58` |
+| W8c durable protocol UI (autosave, practice fields, finalize/amend, trial join, assessor decision) | `e213235`; W8c2 schema 36 typed practice columns and per-case drafts `284e7c6`; test-literal fix `48ffa7a` |
+| W8d buyer stress patches that can fail, structured counterexamples, loop retirement from the UI | `3d1c435`; W8d2 inspector gates editor and journeys `7f02f9d` |
+| W8e legacy amounts as historical reports, synthetic labels, DATA-2 projection, AI-1 Audit and Stress | `3cc39df` |
+| W8f cash by event date (schema 37), friction records, structured gate sources | `85ebb31`; W8f2 start mode, edge/source/return, pending source, field-session forms `372233f` |
+| W8g six-step restore drill, `axiom backup`, 100/200-edge and 30-step perf probe | `729e534` |
+| W8h records: generated evaluation measures with real denominators, paired evaluation over all eight served skills, transfer-change form, deterministic wire-removal focus, stale-record corrections, `DATA1-*` mutant ids | this wave (see the commit that lands it) |
+
+**The final gate, mutation sweep and EGM review of W8 have not been rerun yet.** Until they are,
+this file states no counts: see `gate-receipt.json` for the gate (commit, input digest, every test
+count, schema) and `mutation-receipt.json` for the mutation sweep, and treat any number in an
+older evidence page as that page's own date. The human/external gates in `QUALIFICATION.md`
+(operator interview, learner studies, buyer/hiring evidence, screen-reader user, live provider,
+real public datasets) remain open. Earlier waves' evidence pages keep the counts that were true
+when they were written.
 
 The independent Goldfish round over the committed Waves 4c–7 found five P1 defects and four
 P2s. All were fixed with regressions: mutation credit now reads the failing test name (not a

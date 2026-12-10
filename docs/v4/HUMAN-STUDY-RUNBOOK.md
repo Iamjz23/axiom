@@ -2,7 +2,7 @@
 
 **What this is:** everything you need to do — on your machine, in the app, and in the room — to close the human-gated tickets that code cannot close: **M2.1, M2.4, M7.2, M7.3, M8.1, M8.2**.
 
-**What is already done:** the engineering release is built, gated and mutation-swept. The last fully gated commit is **a3ca7bf** (schema 24; gate 297 inputs, 28 engine · 245 Python · 300 web · 116 journeys, 0 failed; mutation 70/70). The current development tree is mid-wave with unreviewed edits, so **do the field sessions against a clean copy of a3ca7bf**, not against the working tree.
+**What is already done:** the engineering release is built, gated and mutation-swept. The study build is **pinned at the release commit recorded in `docs/v4/gate-receipt.json`** (`code.commit`; the app is at schema 37, and the receipt carries the commit, the input digest and every test count - this runbook deliberately does not copy those numbers). The development tree may have moved past that commit, so **do the field sessions against a clean copy of the receipt's commit**, not against the working tree.
 
 **What this runbook does not do:** it does not make the claims for you. The app records what happened; the notes file is the evidence. An “industry mastered”, “saved money”, “got hired” or “learned it” claim is only written after the matching receipt exists.
 
@@ -28,7 +28,9 @@ The main folder (C:\Users\jerem\Projects\axiom) is being developed. Do not recor
 
 ```powershell
 cd C:\Users\jerem\Projects\axiom
-git worktree add C:\Users\jerem\AXIOM-field a3ca7bf
+# The pinned release commit is the one the gate receipt names.
+$release = (Get-Content docs\v4\gate-receipt.json -Raw | ConvertFrom-Json).code.commit
+git worktree add C:\Users\jerem\AXIOM-field $release
 cd C:\Users\jerem\AXIOM-field
 uv sync --project api
 corepack pnpm install
@@ -37,7 +39,7 @@ corepack pnpm build
 
 What each line does:
 
-- ```git worktree add``` creates a second folder at the exact gated commit, sharing the git history but not the working files.
+- ```git worktree add``` creates a second folder at the exact commit the gate receipt records, sharing the git history but not the working files.
 - ```uv sync``` creates api\.venv in that folder.
 - ```pnpm install``` installs the web packages there.
 - ```pnpm build``` builds the one-service app.
@@ -69,7 +71,8 @@ Copy the resulting file to a private folder outside the repo as well. The databa
 1. http://127.0.0.1:8000/api/health returns JSON with "status": "ok".
 2. The app opens; **Cases** shows the library.
 3. Open a case, open **Compare**, press **Freeze comparison**; the run appears under **Frozen runs**.
-4. Open **Field protocol**; the form is enabled. **Save session** is disabled until the load finishes — that is expected.
+4. Open **Field protocol**; the form is enabled. It autosaves a private draft; **Finalize assessment** is unavailable until the session is scored - that is expected.
+5. Open **Field records**; the tabs are Cohorts and people, Interview record, Usability session, First day / return / use / proof, and Counts.
 
 If any of those fail, stop and send me the exact message.
 
@@ -82,6 +85,12 @@ bash infra/ci/verify.sh
 Run from Git Bash, with port **8011** free. Expect CI OK, 116 journeys, and a receipt. It takes about 3–4 minutes. Stop the app before running it.
 
 ---
+
+### What the instruments are now
+
+- **Field protocol drawer.** One private, cancellable draft per case that autosaves. You score it, then **Finalize assessment** appends a dated assessment (reviewer role, consent, evidence visibility, prompts, practice fields such as observer, start time, active time and help used). **Amend** appends a new version and never edits the old one. An independent reviewer's **assessor decision** (accepted, revised, rejected or inconclusive, with a rationale; the server refuses an assessor who is the learner) is appended to the assessment and kept apart from the learner's own answer. A finalized assessment can be joined to a trial.
+- **Field records panel.** Fix the cohort first (eligibility, definition, window, declared delay, grader, criteria), then enrol people with their consent. A refusal is kept and counted but nobody can record a session for it. The *First day, return, use, proof* tab holds four record forms: the **first-day** record (omissions, help, practitioner exception), the **return on a different case** (optionally linked to a finalized protocol assessment of that case, which is what grades it), **what changed after a failed return** (only offered for a return that did not pass), the **field-use decision** (a decline or no access with its reason is a valid result) and the **destination proof** (each outcome takes only its own kind of receipt).
+- **Counts tab.** Denominators keep the refusals, the people who did not return and the overdue learners. Cash is bucketed by the month the event happened (the event date), not the import date, and says so on the page. The recorded-sessions list there shows each return's result and any change logged after it.
 
 ## 2. Before any session
 
@@ -170,7 +179,7 @@ Open **Field protocol** and fill:
 8. **Next evidence** — the artifact or person that would settle it.
 9. **7 · Commercial outcome** — interview invitation / paid pilot proposed / agreement / fee invoiced / cash received / no response / declined / unknown / not yet observed. This is **separate from practice credit**.
 
-Then press **Score the session**, then **Save session**. The record now survives a close or reload. Write down the session id and the time taken.
+Then press **Score the session**; the draft autosaves (or press **Save draft now**) and survives a close or reload. Press **Finalize assessment** to append the dated record. Write down the session id and the time taken.
 
 ### 4.4 Record
 
@@ -197,7 +206,7 @@ Commercial outcome:  …
 2. Do **not** show the earlier answer key. No hints.
 3. Run **Predict** blind, then the **Field protocol** for the new case: cohort before outcomes, freeze, unaided explanation, 4/5 rule.
 4. Grade the transfer **separately** from Session 2. Record latency (minutes), the reasoning, and whether the hold was justified.
-5. If the transfer fails, write **what changed afterwards** (hint, retry, teaching).
+5. If the transfer fails, log **what changed afterwards** (hint, retry, teaching, a model change or nothing) in **Field records**, *First day, return, use, proof*, under *What changed after a failed return*. The return must be graded from a finalized protocol assessment of that case; an ungraded return, or one that used the key or a hint, has nothing to log against.
 
 Record:
 
@@ -305,7 +314,7 @@ Archive only with an approved scope and retention basis. Keep buyer personal dat
 | Port 8000 in use | ```netstat -ano | findstr :8000```, stop the process, or serve --port 8001 |
 | uv not found | install uv, or use api\.venv\Scripts\python.exe -m axiom serve --port 8000 from the field copy |
 | Gate fails on port 8011 | stop whatever uses 8011; the journeys start their own server there |
-| “Save session” disabled | the protocol session is still loading, or the load failed; press **Reload session** |
+| “Save draft now” / “Finalize assessment” unavailable | the protocol session is still loading, or the load failed; press **Reload session** |
 | “Session changed elsewhere” | another tab saved first; reload, then re-apply your edit |
 | App shows no cases | the field copy has its own data\axiom.db; create or open a project from **Projects** / **Cases** |
 | Trial button disabled | every live control must be filled; the message above the button names what is missing |
@@ -380,4 +389,4 @@ They will **not** say “industry mastered”, “saved money”, “paid pilot�
 
 ---
 
-*File: docs/v4/HUMAN-STUDY-RUNBOOK.md. The gated release it refers to is a3ca7bf. If the development tree has moved on, the field copy still records valid evidence; the database can be migrated forward later.*
+*File: docs/v4/HUMAN-STUDY-RUNBOOK.md. The gated release it refers to is the commit in `docs/v4/gate-receipt.json` (schema 37). If the development tree has moved on, the field copy still records valid evidence; the database can be migrated forward later.*

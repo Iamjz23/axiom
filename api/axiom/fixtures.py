@@ -262,7 +262,7 @@ def challenge(packet: dict[str, Any]) -> dict[str, Any]:
         "target_id": target_id,
         "rival": "Late or incomplete inputs may explain the queue even when the check itself is quick.",
         "prediction": "Late arrivals should cluster after the promised cutoff.",
-        "question": "For the last order that missed dispatch, when did the final file and approval arrive?",
+        "question": "When did the final file and approval arrive for the last order that missed dispatch?",
         "answerable_by": "The dispatcher who closed the last late order.",
         "answer_that_changes": "If the file arrived before the cutoff, checking time is not the blocker.",
         "failure_if_ignored": "Faster checking could leave dispatch times unchanged.",

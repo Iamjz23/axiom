@@ -309,3 +309,32 @@ def test_the_paired_script_records_the_packet_allowlist(tmp_path):
     assert table["guard"]["complete"] is True
     assert table["config"]["secondary"]["packet_fields"]
     assert table["config"]["secondary"]["max_output_tokens"] > 0
+    # Every served skill (the five M5.3 actions plus audit, stress and
+    # teach-defend) is paired, with at least two cases each and the condition
+    # and citation denominators carried on the row.
+    from axiom.paired import SERVED_SKILLS
+
+    assert [row["action"] for row in table["rows"]] == list(SERVED_SKILLS)
+    assert table["corpus"]["cases_by_action"].keys() == set(SERVED_SKILLS)
+    for row in table["rows"]:
+        assert row["primary"]["calls"] >= 2, row["action"]
+        assert row["secondary"]["calls"] == row["primary"]["calls"]
+        for key in (
+            "attempted",
+            "validated",
+            "abstained",
+            "claims_attempted",
+            "conditions_offered",
+            "conditions_preserved",
+            "conditions_contradicted",
+            "conditions_omitted",
+        ):
+            assert key in row["secondary"], key
+    deconstruct = next(row for row in table["rows"] if row["action"] == "deconstruct")
+    assert deconstruct["secondary"]["conditions_offered"] > 0
+    assert deconstruct["secondary"]["conditions_preserved"] > 0
+    assert deconstruct["secondary"]["attempted_citations"] > 0
+    # The template baseline answered every case: the table keeps that apart.
+    assert all(row["primary"]["fallbacks"] == row["primary"]["calls"] for row in table["rows"])
+    assert all(row["secondary"]["fallbacks"] == 0 for row in table["rows"])
+

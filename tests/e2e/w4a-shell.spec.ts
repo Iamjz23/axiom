@@ -64,8 +64,11 @@ test("removing a wire from the list keeps focus on the nearest remaining wire", 
   const lastId = (await rows.last().locator("button[id^=\"delete-\"]").getAttribute("id"))!.slice("delete-".length);
   await page.locator("#delete-" + lastId).click();
   await expect(page.locator("#delete-" + lastId)).toHaveCount(0);
-  const focused = await page.evaluate(() => document.activeElement?.id ?? "");
-  expect(focused.startsWith("select-")).toBe(true);
+  // Focus lands in the click handler (not on a timer), so it is already settled when the
+  // row is gone; poll anyway so the check reads the settled state rather than one instant.
+  await expect
+    .poll(() => page.evaluate(() => document.activeElement?.id ?? ""))
+    .toMatch(/^select-/);
   await expect(page.locator("#result-announcement")).toContainText("Wire removed");
 });
 

@@ -1,3 +1,27 @@
+# Loop state - AXIOM v4 - 2026-12-10 (session 2): verification pass and W8
+
+**Pause:** false
+**Pattern:** verification pass / fix queue (W8)
+**Last updated:** 2026-12-10 (session 2)
+
+The engineering "CLOSED" statement below was written before a full-handbook verification pass.
+That pass (`docs/v4/2026-12-10_DRIFT_REPORT.md`, `docs/v4/reviews/drift-2026-12-10-verify-{a,b,c}.md`)
+found gaps the closure had missed, and W8a-W8h (the queue at the bottom of the drift report;
+commits in `docs/v4/V4-WORK-QUEUE.md`) fix them on `v4-completion`: server-resolved evidence
+manifests, routed release gates, a durable protocol UI, stress patches that can fail, legacy
+amounts and synthetic labels, event-dated cash (schema 37), the six-step restore drill and perf
+probe, and the W8h record repair (generated evaluation measures with real denominators, paired
+evaluation over all eight served skills, the transfer-change form, stale counts removed).
+
+**Pending, to be updated by the orchestrator after they run:** the final gate
+(`docs/v4/gate-receipt.json`), the mutation sweep (`docs/v4/mutation-receipt.json`; its case ids
+now include the `M2.1-*` to `DATA1-*` rename) and the EGM review of W8. Until then the receipt
+numbers in the 2026-12-10 section below describe commit `f5046a5`, not the current tree, and
+this file asserts no current counts: read the two receipts. The human/external gates are
+unchanged.
+
+---
+
 # Loop state - AXIOM v4 (handbook 2026-12-08) - CLOSED 2026-12-10
 
 **Pause:** false

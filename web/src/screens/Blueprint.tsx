@@ -1768,10 +1768,12 @@ export function BlueprintScreen() {
                         // only owns focus and text for an unselected wire.
                         if (wasSelected) return;
                         announce("Wire removed.");
-                        window.setTimeout(() => {
-                          const target = next ? document.getElementById(`select-${next}`) : null;
-                          (target ?? document.getElementById("wires-heading"))?.focus();
-                        }, 0);
+                        // Focus moves in the same turn as the click, onto a control that
+                        // outlives the removal (a sibling row's button or the heading).
+                        // A deferred focus raced the row's disappearance: anything that
+                        // read document.activeElement once the row was gone saw the body.
+                        const target = next ? document.getElementById(`select-${next}`) : null;
+                        (target ?? document.getElementById("wires-heading"))?.focus();
                       }}
                     >
                       Remove
