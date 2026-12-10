@@ -1408,7 +1408,11 @@ def _same_manifest(row, evidence_manifest: list | None) -> bool:
 
 
 def _resolve_evidence(
-    connection, blueprint_id: str, evidence_manifest: list | None, candidate_graph: str
+    connection,
+    blueprint_id: str,
+    evidence_manifest: list | None,
+    baseline_graph: str,
+    candidate_graph: str,
 ) -> tuple[str, list | None, dict]:
     """The manifest as the server stands behind it: (kind, list to hash and store, summary).
 
@@ -1418,7 +1422,11 @@ def _resolve_evidence(
     kind, parsed = evidence.parse_manifest(evidence_manifest)
     if kind == "typed":
         resolved = evidence.resolve_manifest(
-            connection, blueprint_id, parsed, _stored_graph(candidate_graph)
+            connection,
+            blueprint_id,
+            parsed,
+            _stored_graph(candidate_graph),
+            _stored_graph(baseline_graph),
         )
         return kind, resolved, evidence.manifest_summary(resolved)
     if kind == "legacy":
@@ -1524,7 +1532,7 @@ def preview_decision_run(
             candidate_rev,
         )
         manifest_kind, manifest, manifest_check = _resolve_evidence(
-            connection, blueprint_id, evidence_manifest, candidate_graph
+            connection, blueprint_id, evidence_manifest, baseline_graph, candidate_graph
         )
     check_engine_matches_boards(engine_version, baseline_graph, candidate_graph)
     contract, case_set, resolution = resolve_contract_and_cases(
@@ -1627,7 +1635,12 @@ def _verify_or_refuse(
 
 
 def _recheck_evidence(
-    connection, blueprint_id: str, evidence_manifest: list, candidate_graph: str, resolved: list
+    connection,
+    blueprint_id: str,
+    evidence_manifest: list,
+    baseline_graph: str,
+    candidate_graph: str,
+    resolved: list,
 ) -> None:
     """Re-resolve the manifest on the write connection and refuse if anything moved."""
     again = evidence.resolve_manifest(
@@ -1635,14 +1648,15 @@ def _recheck_evidence(
         blueprint_id,
         evidence.parse_manifest(evidence_manifest)[1],
         _stored_graph(candidate_graph),
+        _stored_graph(baseline_graph),
     )
     if evidence.manifest_digest(again) == evidence.manifest_digest(resolved):
         return
-    before = {(item["kind"], item["id"]): item for item in resolved}
+    before = {evidence.card_key(item): item for item in resolved}
     changes = [
-        {"kind": item["kind"], "id": item["id"], "was": before.get((item["kind"], item["id"])), "now": item}
+        {"kind": item["kind"], "id": item["id"], "was": before.get(evidence.card_key(item)), "now": item}
         for item in again
-        if before.get((item["kind"], item["id"])) != item
+        if before.get(evidence.card_key(item)) != item
     ]
     raise ApiProblem(
         409,
@@ -1753,7 +1767,7 @@ def create_decision_run(
             candidate_rev,
         )
         manifest_kind, manifest, manifest_check = _resolve_evidence(
-            connection, blueprint_id, evidence_manifest, candidate_graph
+            connection, blueprint_id, evidence_manifest, baseline_graph, candidate_graph
         )
     check_engine_matches_boards(engine_version, baseline_graph, candidate_graph)
     # The contract and case set are facts about the saved board; resolve them here
@@ -1878,7 +1892,12 @@ def create_decision_run(
             # writes the row. A source version added or a field log edited while the
             # runner ran is refused by name instead of being stored as verified.
             _recheck_evidence(
-                connection, blueprint_id, evidence_manifest, current_candidate, manifest
+                connection,
+                blueprint_id,
+                evidence_manifest,
+                current_baseline,
+                current_candidate,
+                manifest,
             )
         # Policy identity at commit (D-09). The graphs are unchanged, so the only
         # way the digest could now differ is a different policy, engine or runner

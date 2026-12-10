@@ -72,11 +72,12 @@ class Notebook:
         assert response.status_code == 201, response.text
         return response.json()
 
-    def bind_card(self, source_id: str | None) -> None:
-        """Save the fork with an evidence card (optionally bound to a source)."""
-        rev = self.client.get(f"/api/branches/{self.child}").json()["rev"]
+    def bind_card(self, source_id: str | None, branch: str | None = None) -> None:
+        """Save the fork (or `branch`) with an evidence card, optionally bound to a source."""
+        branch = branch or self.child
+        rev = self.client.get(f"/api/branches/{branch}").json()["rev"]
         saved = self.client.put(
-            f"/api/branches/{self.child}",
+            f"/api/branches/{branch}",
             json={
                 "base_rev": rev,
                 "graph": {"nodes": [STEP, evidence_card(source_id)], "edges": []},
@@ -341,6 +342,7 @@ def test_an_evidence_card_bound_to_a_superseded_source_cannot_be_verified(client
         {
             "kind": "evidence_card",
             "id": "ev-1",
+            "side": "candidate",
             "review": "supported",
             "claim_id": None,
             "source_id": source["id"],
@@ -358,6 +360,64 @@ def test_an_evidence_card_bound_to_a_superseded_source_cannot_be_verified(client
     assert notebook.runs() == []
 
 
+def test_a_source_used_only_by_the_baseline_board_is_checked_too(client):
+    """Freeze step 1 reads BOTH stored snapshots: the baseline's evidence counts."""
+    notebook = Notebook(client)
+    source = notebook.add_source()
+    notebook.bind_card(source["id"], branch=notebook.baseline)
+    manifest = [{"kind": "evidence_card", "id": "ev-1"}]
+
+    preview = notebook.preview(manifest).json()
+    [card] = preview["evidence_manifest"]
+    assert (card["id"], card["side"], card["source_id"], card["source_version"]) == (
+        "ev-1",
+        "baseline",
+        source["id"],
+        1,
+    )
+    # Unedited, it freezes verified and the record keeps the side.
+    ok = notebook.freeze(preview, manifest, request_key="baseline-evidence-1")
+    assert ok.status_code == 201, ok.text
+    assert ok.json()["verification_status"] == "verified"
+    assert ok.json()["evidence_manifest"][0]["side"] == "baseline"
+
+    # Edited between preview and freeze: nothing is recorded under the old version.
+    second = notebook.add_source(text="The baseline's note, edited.")
+    assert second["version"] == 2
+    stale = notebook.freeze(preview, manifest, request_key="baseline-evidence-2")
+    assert stale.status_code == 409, stale.text
+    body = stale.json()
+    assert body["code"] == "evidence_stale"
+    assert source["id"] in body["message"] and second["id"] in body["message"]
+    assert len(notebook.runs()) == 1
+
+
+def test_a_baseline_source_edited_while_the_runner_ran_is_caught_at_commit(client, monkeypatch):
+    notebook = Notebook(client)
+    source = notebook.add_source()
+    notebook.bind_card(source["id"], branch=notebook.baseline)
+    preview = notebook.preview([]).json()
+    real_verify = replay.verify
+
+    def verify_then_edit(**kwargs):
+        result = real_verify(**kwargs)
+        notebook.add_source(text="Edited while the runner ran.")
+        return result
+
+    monkeypatch.setattr(replay, "verify", verify_then_edit)
+    frozen = notebook.freeze(preview, [])
+    assert frozen.status_code == 409, frozen.text
+    assert frozen.json()["code"] == "evidence_stale"
+    assert notebook.runs() == []
+
+
+def test_a_board_pair_without_evidence_keeps_an_empty_manifest(client):
+    notebook = Notebook(client)
+    preview = notebook.preview([]).json()
+    assert preview["evidence_manifest"] == []
+    assert preview["evidence_check"]["evidence_cards"] == 0
+
+
 def test_an_unknown_evidence_card_is_refused(client):
     notebook = Notebook(client)
     response = notebook.preview([{"kind": "evidence_card", "id": "ev-9"}])
@@ -372,10 +432,10 @@ def test_the_boards_evidence_cards_enter_the_manifest_without_the_client_listing
     preview = notebook.preview([]).json()
     assert [item["id"] for item in preview["evidence_manifest"]] == ["ev-1"]
     assert preview["evidence_manifest"][0]["source_id"] is None
-    assert preview["evidence_check"]["unsourced_cards"] == ["ev-1"]
+    assert preview["evidence_check"]["unsourced_cards"] == ["candidate:ev-1"]
     run = notebook.freeze(preview, []).json()
     assert run["verification_status"] == "verified"
-    assert run["verification"]["evidence_manifest"]["unsourced_cards"] == ["ev-1"]
+    assert run["verification"]["evidence_manifest"]["unsourced_cards"] == ["candidate:ev-1"]
 
 
 # --- field logs ---------------------------------------------------------------------

@@ -12,10 +12,11 @@ a list of references the caller believes the screen showed:
 * ``field_log``     a field log (``id``), optionally pinned to the ``sha256`` the server
                     reported for it (a field log has no version column, so its content
                     digest is its version);
-* ``evidence_card`` an evidence card (``id`` is the node id) on the candidate board.
+* ``evidence_card`` an evidence card (``id`` is the node id) on either compared board.
 
 The server resolves every reference against this notebook's own records, adds the
-candidate board's evidence cards itself, and stores and fingerprints ITS resolved
+evidence cards of BOTH stored snapshots itself (each tagged ``side``: ``baseline`` or
+``candidate``, because a fork keeps its parent's node ids), and stores and fingerprints ITS resolved
 list, never the caller's bytes. Anything that does not resolve refuses the freeze
 with a code that names the record:
 
@@ -162,7 +163,7 @@ def _evidence_cards(candidate_graph: dict) -> dict[str, dict]:
 
 def _not_found(kind: str, identifier: str) -> ApiProblem:
     label = {"source": "source", "field_log": "field log", "evidence_card": "evidence card"}[kind]
-    where = "on the candidate board" if kind == "evidence_card" else "in this notebook"
+    where = "on either compared board" if kind == "evidence_card" else "in this notebook"
     return ApiProblem(
         404,
         "evidence_not_found",
@@ -171,8 +172,17 @@ def _not_found(kind: str, identifier: str) -> ApiProblem:
     )
 
 
+def card_key(item: dict) -> tuple:
+    """Identity of a resolved record: a card is per board side, the rest are global."""
+    return (item["kind"], item["id"], item.get("side"))
+
+
 def resolve_manifest(
-    connection, blueprint_id: str, entries: list[EvidenceEntry], candidate_graph: dict
+    connection,
+    blueprint_id: str,
+    entries: list[EvidenceEntry],
+    candidate_graph: dict,
+    baseline_graph: dict | None = None,
 ) -> list[dict]:
     """Resolve every reference against this notebook's records, or refuse by name.
 
@@ -180,18 +190,22 @@ def resolve_manifest(
     is one consistent read (preview, first half of a freeze) or the final write
     transaction (the recheck at commit).
     """
-    cards = _evidence_cards(candidate_graph)
+    boards = {
+        "baseline": _evidence_cards(baseline_graph or {}),
+        "candidate": _evidence_cards(candidate_graph),
+    }
     for entry in entries:
-        if entry.kind == "evidence_card" and entry.id not in cards:
+        if entry.kind == "evidence_card" and not any(entry.id in cards for cards in boards.values()):
             raise _not_found("evidence_card", entry.id)
 
     # Every source a pin or a card names, resolved from the sources table.
     pins = {entry.id: entry for entry in entries if entry.kind == "source"}
     source_ids = list(pins)
-    for data in cards.values():
-        bound = data.get("sourceId")
-        if isinstance(bound, str) and bound and bound not in pins and bound not in source_ids:
-            source_ids.append(bound)
+    for cards in boards.values():
+        for data in cards.values():
+            bound = data.get("sourceId")
+            if isinstance(bound, str) and bound and bound not in source_ids:
+                source_ids.append(bound)
     sources: dict[str, Any] = {}
     for source_id in source_ids:
         row = connection.execute(
@@ -286,23 +300,25 @@ def resolve_manifest(
         )
 
     resolved: list[dict] = []
-    for card_id, data in cards.items():
-        bound = data.get("sourceId") if isinstance(data.get("sourceId"), str) else None
-        bound = bound or None
-        source = sources.get(bound) if bound else None
-        resolved.append(
-            {
-                "kind": "evidence_card",
-                "id": card_id,
-                "review": data.get("review") or "assumed",
-                "claim_id": data.get("claimId"),
-                "source_id": bound,
-                "source_version": source["version"] if source is not None else None,
-                "source_sha256": source["sha256"] if source is not None else None,
-                "start": data.get("sourceStart"),
-                "end": data.get("sourceEnd"),
-            }
-        )
+    for side, cards in boards.items():
+        for card_id, data in cards.items():
+            bound = data.get("sourceId") if isinstance(data.get("sourceId"), str) else None
+            bound = bound or None
+            source = sources.get(bound) if bound else None
+            resolved.append(
+                {
+                    "kind": "evidence_card",
+                    "id": card_id,
+                    "side": side,
+                    "review": data.get("review") or "assumed",
+                    "claim_id": data.get("claimId"),
+                    "source_id": bound,
+                    "source_version": source["version"] if source is not None else None,
+                    "source_sha256": source["sha256"] if source is not None else None,
+                    "start": data.get("sourceStart"),
+                    "end": data.get("sourceEnd"),
+                }
+            )
     for source_id in pins:
         row = sources[source_id]
         resolved.append(
@@ -324,13 +340,15 @@ def resolve_manifest(
                 "sha256": field_log_digest(row),
             }
         )
-    resolved.sort(key=lambda item: (EVIDENCE_KINDS.index(item["kind"]), item["id"]))
+    resolved.sort(
+        key=lambda item: (EVIDENCE_KINDS.index(item["kind"]), item["id"], item.get("side") or "")
+    )
     return resolved
 
 
 def pins_match(stored: list[dict], entries: list[EvidenceEntry]) -> bool:
     """Whether a retry's pins describe a stored, resolved manifest (same request)."""
-    by_key = {(item["kind"], item["id"]): item for item in stored}
+    by_key = {(item["kind"], item["id"]): item for item in stored}  # a card on both sides: either
     for entry in entries:
         item = by_key.get((entry.kind, entry.id))
         if item is None:
@@ -356,7 +374,7 @@ def manifest_summary(resolved: list[dict]) -> dict:
         "field_logs": sum(1 for item in resolved if item["kind"] == "field_log"),
         "evidence_cards": sum(1 for item in resolved if item["kind"] == "evidence_card"),
         "unsourced_cards": [
-            item["id"]
+            f"{item['side']}:{item['id']}"
             for item in resolved
             if item["kind"] == "evidence_card" and item["source_id"] is None
         ],
