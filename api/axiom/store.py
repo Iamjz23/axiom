@@ -482,25 +482,36 @@ def mark_intent_seen(db: Database, blueprint_id: str, payload: dict) -> dict:
 def save_branch(db: Database, branch_id: str, base_rev: int, graph: GraphIn) -> dict:
     graph_json = dump_graph(graph)
     with db.write() as connection:
+        current = connection.execute(
+            "SELECT rev,parent_id,graph_json FROM branches WHERE id=?", (branch_id,)
+        ).fetchone()
+        if current is None:
+            raise ApiProblem(404, "not_found", "That branch does not exist.")
+        if int(current["rev"]) != base_rev:
+            raise ApiProblem(
+                409,
+                "revision_conflict",
+                f"The branch is at revision {current['rev']}, not {base_rev}. The draft was kept.",
+            )
+        # D-06 (handbook ch.4 step 2): a schema-1 board keeps its historical
+        # projection until an explicit upgrade on a fork. A fork has a parent, so
+        # this is also the only branch where a split may first be saved.
+        stored_schema = int(json.loads(current["graph_json"]).get("schema_version", 1))
+        if graph.schema_version > stored_schema and current["parent_id"] is None:
+            raise ApiProblem(
+                409,
+                "graph_upgrade_requires_fork",
+                "Adding a split upgrades the graph from schema 1 to 2. Fork this branch, "
+                "then save the split on the fork; the baseline keeps its historical projection.",
+            )
         cursor = connection.execute(
             "UPDATE branches SET graph_json=?, rev=rev+1 WHERE id=? AND rev=?",
             (graph_json, branch_id, base_rev),
         )
-        if cursor.rowcount == 1:
-            row = connection.execute(
-                "SELECT rev FROM branches WHERE id=?", (branch_id,)
-            ).fetchone()
-            return {"id": branch_id, "rev": row["rev"]}
-        current = connection.execute(
-            "SELECT rev FROM branches WHERE id=?", (branch_id,)
-        ).fetchone()
-    if current is None:
-        raise ApiProblem(404, "not_found", "That branch does not exist.")
-    raise ApiProblem(
-        409,
-        "revision_conflict",
-        f"The branch is at revision {current['rev']}, not {base_rev}. The draft was kept.",
-    )
+        if cursor.rowcount != 1:
+            raise ApiProblem(409, "revision_conflict", "The branch moved during the save. The draft was kept.")
+        row = connection.execute("SELECT rev FROM branches WHERE id=?", (branch_id,)).fetchone()
+        return {"id": branch_id, "rev": row["rev"]}
 
 
 def fork_branch(

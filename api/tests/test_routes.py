@@ -21,7 +21,9 @@ def test_health_reports_schema_and_engine_and_creates_the_database(tmp_path: Pat
     response = client.get("/api/health")
     assert response.status_code == 200
     body = response.json()
-    assert body == {
+    assert {key: body[key] for key in (
+        "ok", "version", "release_version", "schema_version", "engine_version", "mode", "provider"
+    )} == {
         "ok": True,
         "version": __version__,
         "release_version": "4.0.0",
@@ -30,6 +32,8 @@ def test_health_reports_schema_and_engine_and_creates_the_database(tmp_path: Pat
         "mode": "fixture",
         "provider": "fixture",
     }
+    # D-13: the independent dimensions travel beside the legacy keys.
+    assert body["versions"]["engines"] == {"serial": "serial-week/1", "routed": "routed-week/1"}
     with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
         tables = {
             row[0]

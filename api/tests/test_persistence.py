@@ -751,12 +751,19 @@ def routed_graph(schema_version: int = 2) -> dict:
 def test_a_routed_graph_round_trips_as_schema_two(tmp_path: Path) -> None:
     client = make_client(tmp_path)
     created = create(client)
+    # D-06: a schema-1 baseline is never upgraded in place; the split is saved on
+    # the fork that owns it.
+    fork = client.post(
+        f"/api/branches/{created['branch_id']}/fork",
+        json={"child_id": "br_routed", "name": "Routed", "base_rev": 0},
+    )
+    assert fork.status_code == 201, fork.text
     graph = routed_graph()
     response = client.put(
-        f"/api/branches/{created['branch_id']}", json={"base_rev": 0, "graph": graph}
+        "/api/branches/br_routed", json={"base_rev": 0, "graph": graph}
     )
     assert response.status_code in (200, 201), response.text
-    saved = client.get(f"/api/branches/{created['branch_id']}").json()["graph"]
+    saved = client.get("/api/branches/br_routed").json()["graph"]
     assert saved["schema_version"] == 2
     split = next(node for node in saved["nodes"] if node["data"]["family"] == "decision")
     assert split["data"]["standardCases"] == 8
@@ -778,11 +785,18 @@ def test_a_decision_needs_schema_two_and_its_own_ports(tmp_path: Path) -> None:
     assert response.status_code == 422
     assert "schema version 2" in response.text
 
-    # A process may not use a decision port.
+    # A process may not use a decision port. The schema-2 attempts run on a fork,
+    # where an explicit upgrade is allowed.
+    fork = client.post(
+        f"/api/branches/{created['branch_id']}/fork",
+        json={"child_id": "br_ports", "name": "Ports", "base_rev": 0},
+    )
+    assert fork.status_code == 201, fork.text
+    target = "br_ports"
     wrong = routed_graph()
     wrong["edges"][4]["sourceHandle"] = "standard_out"
     response = client.put(
-        f"/api/branches/{created['branch_id']}", json={"base_rev": 0, "graph": wrong}
+        f"/api/branches/{target}", json={"base_rev": 0, "graph": wrong}
     )
     assert response.status_code == 422
 
@@ -800,7 +814,7 @@ def test_a_decision_needs_schema_two_and_its_own_ports(tmp_path: Path) -> None:
         {"id": "e7", "source": "third", "target": "score", "sourceHandle": "volume_out", "targetHandle": "volume_in", "relation": "flows_to"}
     )
     response = client.put(
-        f"/api/branches/{created['branch_id']}", json={"base_rev": 0, "graph": crowded}
+        f"/api/branches/{target}", json={"base_rev": 0, "graph": crowded}
     )
     assert response.status_code == 422
 
@@ -808,7 +822,7 @@ def test_a_decision_needs_schema_two_and_its_own_ports(tmp_path: Path) -> None:
     doubled = routed_graph()
     doubled["edges"][2]["target"] = "exception"
     response = client.put(
-        f"/api/branches/{created['branch_id']}", json={"base_rev": 0, "graph": doubled}
+        f"/api/branches/{target}", json={"base_rev": 0, "graph": doubled}
     )
     assert response.status_code == 422
 

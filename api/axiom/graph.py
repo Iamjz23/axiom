@@ -15,6 +15,12 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from .schemas import Gate, StrictModel
 
+#: The graph serialization this service writes. Schema 1 is the historical
+#: serial board and stays readable (and projectable) until an explicit fork
+#: upgrade; schema 2 adds the exclusive split.
+GRAPH_SCHEMA_VERSION = 2
+LEGACY_GRAPH_SCHEMA_VERSIONS = (1,)
+
 Family = Literal["demand", "process", "constraint", "decision", "economics", "evidence", "action"]
 Relation = Literal[
     "flows_to",

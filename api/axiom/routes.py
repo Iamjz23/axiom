@@ -16,12 +16,13 @@ from . import (
     decisions,
     outcomes,
     protocol,
+    replay,
     store,
     trials,
 )
 from .db import SCHEMA_VERSION
 from .errors import ApiProblem
-from .graph import GraphIn
+from .graph import GRAPH_SCHEMA_VERSION, LEGACY_GRAPH_SCHEMA_VERSIONS, GraphIn
 from .grounding import locate_quote
 from .imports import batches
 from .imports.mapping import Mapping
@@ -219,6 +220,25 @@ def health(request: Request) -> dict[str, Any]:
         "mode": settings.mode,
         # "fixture" or "<provider>:<model>"; never the credential.
         "provider": settings.provider_label,
+        # D-13: the dimensions that move independently are named independently.
+        # Web-owned versions (pack catalogue, import mapping screen, prompts) live
+        # in their own artifacts; the service reports only what it owns. A schema
+        # migration must not read as an engine change, and vice versa.
+        "versions": {
+            "release": RELEASE_VERSION,
+            "schema": SCHEMA_VERSION,
+            "graph": {
+                "current": GRAPH_SCHEMA_VERSION,
+                "legacy": list(LEGACY_GRAPH_SCHEMA_VERSIONS),
+            },
+            "engines": {
+                "serial": ENGINE_VERSION,
+                "routed": replay.ROUTED_ENGINE,
+            },
+            "replay_runner": replay.RUNNER_VERSION,
+            "decision_policy": store.POLICY_VERSION,
+            "provider": settings.provider_label,
+        },
     }
 
 
