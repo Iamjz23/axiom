@@ -378,6 +378,9 @@ describe("mechanism presets", () => {
       "The AP clerk lacks release authority.",
       "The AP clerk was not granted release authority.",
       "The AP clerk had release authority revoked.",
+      "The AP clerk’s release authority was withdrawn.",
+      "The AP clerk does not have release authority.",
+      "The AP clerk denies release authority.",
     ]) {
       const claim = withClaim(ap.nodes, {
         title: "Denied in another phrasing",

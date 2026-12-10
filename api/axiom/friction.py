@@ -35,6 +35,8 @@ class FrictionError(ValueError):
 def _text(value: Any, name: str, *, limit: int = 1000) -> str:
     if not isinstance(value, str) or not value.strip():
         raise FrictionError(f"{name} is empty")
+    if any("\ud800" <= character <= "\udfff" for character in value):
+        raise FrictionError(f"{name} contains an unpaired surrogate")
     if len(value) > limit:
         raise FrictionError(f"{name} is longer than {limit} characters")
     return value.strip()

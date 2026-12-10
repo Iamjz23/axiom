@@ -526,7 +526,7 @@ export function sideOf(input: {
     // minutes has a comfortable clerk pool and an overloaded reviewer pool, and
     // the overloaded one is the decision.
     poolLoads: (result?.requested.pools ?? []).map((pool) => {
-      const usedTicks = pool.usedTicks ?? pool.minimumTicks;
+      const usedTicks = pool.usedTicks ?? null;
       const usedMinutes = usedTicks === null || usedTicks === undefined ? null : Number(usedTicks) / 600_000;
       const availableMinutes =
         pool.availableSeconds === null ? null : Number(pool.availableSeconds) / 60;

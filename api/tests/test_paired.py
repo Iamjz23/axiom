@@ -287,3 +287,25 @@ def test_the_paired_table_keeps_the_failure_stages():
     assert table["rows"][0]["primary"]["parse_failures"] == 0
     assert table["rows"][0]["primary"]["schema_failures"] == 1
     assert table["rows"][0]["primary"]["reference_failures"] == 0
+
+def test_the_paired_script_records_the_packet_allowlist(tmp_path):
+    """A silent empty allowlist was the round-1 bug; the script now refuses it."""
+    import json
+    import subprocess
+    import sys
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    out = tmp_path / "paired.json"
+    completed = subprocess.run(
+        [sys.executable, str(root / "scripts" / "paired_eval.py"), "--out", str(out)],
+        cwd=root,
+        text=True,
+        capture_output=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    table = json.loads(out.read_text(encoding="utf-8"))
+    assert table["guard"]["complete"] is True
+    assert table["config"]["secondary"]["packet_fields"]
+    assert table["config"]["secondary"]["max_output_tokens"] > 0

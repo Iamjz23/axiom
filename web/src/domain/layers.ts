@@ -275,22 +275,25 @@ export function layerContract(
   const target = nodes.find((node) => node.id === edge.target);
   const source = nodes.find((node) => node.id === edge.source);
   const process = [target, source].find((node) => node?.data.family === "process");
-  const usesResource = process
-    ? edges.find(
+  // Mirror the projector: the last resource wire wins, and a pool's own id is
+  // its resource id when the card carries no explicit field.
+  const usesResources = process
+    ? edges.filter(
         (edge) => edge.relation === "uses_resource" && edge.target === process.id,
       )
-    : undefined;
-  const resourceId = process?.data.resourceId;
-  const pool = usesResource
+    : [];
+  const wired = usesResources.at(-1);
+  const wiredNode = wired ? nodes.find((node) => node.id === wired.source) : undefined;
+  const poolKey =
+    wiredNode && wiredNode.data.family === "constraint"
+      ? wiredNode.data.resourceId ?? wiredNode.id
+      : process?.data.resourceId;
+  const pool = poolKey
     ? nodes.find(
-        (node) => node.data.family === "constraint" && node.id === usesResource.source,
-      )
-    : process && resourceId
-      ? nodes.find(
-          (node) =>
-            node.data.family === "constraint" && node.data.resourceId === resourceId,
-        )
-      : null;
+        (node) =>
+          node.data.family === "constraint" && (node.data.resourceId ?? node.id) === poolKey,
+      ) ?? null
+    : null;
   const register = nodes.find((node) => node.data.family === "economics")?.data
     .exceptionRegister ?? [];
   const ordinary = register.find((row) => row.outcome === "released");
@@ -298,7 +301,7 @@ export function layerContract(
   const summary = context.summary ?? null;
   const denominator = summary
     ? `${summary.completed} released, ${summary.held} held, ${summary.deferred} deferred, ${summary.rejected} rejected`
-    : `${register.length} register row(s)`;
+    : "not measured on this board (no routed summary)";
   const unit = demand?.data.unitLabel || "case";
   const cohort = demand?.data.cohort || "cohort not recorded";
   const period = demand?.data.period || "period not recorded";

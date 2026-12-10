@@ -108,6 +108,11 @@ def main() -> int:
             **budget,
         },
     )
+    if args.candidate == "fixture" and not packet_fields:
+        raise SystemExit(
+            "the fixture candidate captured no packet: the allowlist would be empty "
+            "and the table could not be re-derived"
+        )
     table["corpus"] = {
         "name": args.corpus,
         "dataset": corpus.get("dataset"),

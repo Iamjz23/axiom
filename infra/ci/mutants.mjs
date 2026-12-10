@@ -1896,6 +1896,22 @@ export const CASES = [
     test: "PY api/tests/test_label_sheet.py",
   },
   {
+    id: "W7c-friction-surrogate",
+    why: "an unpaired surrogate is refused before sqlite can raise a 500",
+    file: "api/axiom/friction.py",
+    find: "    if any(\"\\ud800\" <= character <= \"\\udfff\" for character in value):",
+    replace: "    if False:",
+    test: "PY api/tests/test_friction_records.py",
+  },
+  {
+    id: "M3.3-work-id-pool",
+    why: "a pool card with no resourceId is still found by its own id",
+    file: "web/src/domain/layers.ts",
+    find: "          node.data.family === \"constraint\" && (node.data.resourceId ?? node.id) === poolKey,",
+    replace: "          node.data.family === \"constraint\" && node.data.resourceId === poolKey,",
+    test: "WEB tests/unit/layers.test.ts",
+  },
+  {
     id: "M8.3-restored-read",
     why: "the restore checks read the restored copy, not the upgraded one",
     file: "api/axiom/drills.py",
@@ -2185,6 +2201,8 @@ export const INTENDED_FAILURE = {
   "W7c-friction-permission": "test_a_record_without_permission_is_refused_with_a_reason",
   "M5.3-paired-useful": "test_a_measure_object_counts_its_useful_property",
   "M8.3-restored-read": "test_a_blanked_restored_copy_fails_the_restore_checks",
+  "W7c-friction-surrogate": "test_an_unpaired_surrogate_is_refused_before_sqlite",
+  "M3.3-work-id-pool": "names unit, artifacts, pool, denominator and the ordinary/held cases",
   "W7c-friction-dedupe": "test_an_identical_purchase_is_stored_and_ranked_once",
   "W7c-conflict-two-sources": "test_conflict_detection_needs_two_sources_not_only_two_numbers",
 };

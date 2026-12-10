@@ -268,7 +268,7 @@ const AUTHORITY_TERMS = /\b(authority|authori[sz]ed|may release|permitted to rel
 // A claim that denies the grant cannot be read as one. "may release ... without a
 // second signature" is a grant; "may not release" and "not authorised" are not.
 const AUTHORITY_DENIALS =
-  /\b(not authori[sz]ed|may not release|cannot release|can't release|never release|no (?:release )?authority|forbidden|prohibited|must not release|is not permitted|not permitted to release|denied|lacks|revoked|not granted|without (?:release )?authority|not allowed to release)\b/i;
+  /\b(not authori[sz]ed|may not release|cannot release|can't release|never release|no (?:release )?authority|forbidden|prohibited|must not release|is not permitted|not permitted to release|denied|denies|lacks|revoked|withdrawn|not granted|does not have|never had|no longer authori[sz]ed|without (?:release )?authority|not allowed to release)\b/i;
 
 /**
  * The claim, if any, that names this role and grants it release authority. The

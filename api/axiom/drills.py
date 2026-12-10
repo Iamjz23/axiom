@@ -189,6 +189,59 @@ def _has_table(connection: sqlite3.Connection, name: str) -> bool:
     ).fetchone() is not None
 
 
+def snapshot_of(path: str | Path) -> dict:
+    """Every row of every table, keyed by rowid, with the columns it had then.
+
+    A migration may add columns or tables; it must not lose or rewrite a row that
+    existed before. Comparing only counts cannot see a changed observation, and
+    comparing only the newest schema cannot see a lost source or drill attempt.
+    """
+    connection = sqlite3.connect(path)
+    connection.row_factory = sqlite3.Row
+    snapshot: dict[str, dict] = {}
+    try:
+        tables = [
+            row[0]
+            for row in connection.execute(
+                "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+            ).fetchall()
+        ]
+        for table in sorted(tables):
+            columns = [
+                row[1] for row in connection.execute(f"PRAGMA table_info({table})").fetchall()
+            ]
+            rows = connection.execute(
+                f"SELECT rowid AS __rowid, * FROM {table} ORDER BY rowid"
+            ).fetchall()
+            snapshot[table] = {
+                "columns": columns,
+                "rows": {
+                    int(row["__rowid"]): {column: row[column] for column in columns}
+                    for row in rows
+                },
+            }
+    finally:
+        connection.close()
+    return snapshot
+
+
+def snapshot_preserved(before: dict, after: dict) -> bool:
+    """Every pre-upgrade row still exists with the same values on its old columns."""
+    for table, content in before.items():
+        if table not in after:
+            return False
+        later = after[table]
+        for rowid, values in content["rows"].items():
+            if rowid not in later["rows"]:
+                return False
+            for column, value in values.items():
+                if column not in later["columns"]:
+                    return False
+                if later["rows"][rowid][column] != value:
+                    return False
+    return True
+
+
 def expectations_of(path: str | Path) -> dict:
     """The rows a pre-upgrade copy must still have after migration."""
     connection = sqlite3.connect(path)
@@ -345,9 +398,14 @@ def run_all(root: str | Path) -> dict:
 
     pre_v1 = expectations_of(v1_pre)
     pre_v13 = expectations_of(v13_pre)
+    pre_rows_v1 = snapshot_of(v1_pre)
+    pre_rows_v13 = snapshot_of(v13_pre)
     upgraded_v1 = upgrade_and_verify(root / "v1.db")
     upgraded_v13 = upgrade_and_verify(root / "v13.db")
+    post_rows_v1 = snapshot_of(root / "v1.db")
+    post_rows_v13 = snapshot_of(root / "v13.db")
     restored = backup_and_restore(root / "v13.db", root / "backup.db", root / "restored.db")
+    restored_rows = snapshot_of(root / "restored.db")
     rollback = rollback_to_version(v13_pre, root / "rollback.db")
     interrupted = interrupted_migration_is_atomic(v13_pre, root)
     newer = newer_than_supported_is_refused(root / "v13.db", root)
@@ -361,11 +419,11 @@ def run_all(root: str | Path) -> dict:
         "blueprint_survived": upgraded_v1["blueprint_title"] == "Restore drill"
         and upgraded_v13["blueprint_title"] == "Restore drill",
         "branch_survived": upgraded_v13["branch_rev"] == 0,
-        "pre_upgrade_rows_survived": pre_v1["graph_sha"] == upgraded_v1["expected"]["graph_sha"]
-        and pre_v13["graph_sha"] == upgraded_v13["expected"]["graph_sha"]
-        and pre_v13["source_sha"] == upgraded_v13["expected"]["source_sha"]
-        and pre_v13["field_observation"] == upgraded_v13["expected"]["field_observation"]
-        and pre_v13["drill_score"] == upgraded_v13["expected"]["drill_score"],
+        "pre_upgrade_rows_survived": snapshot_preserved(pre_rows_v1, post_rows_v1)
+        and snapshot_preserved(pre_rows_v13, post_rows_v13)
+        and snapshot_preserved(pre_rows_v13, restored_rows)
+        and pre_v1["graph_sha"] == upgraded_v1["expected"]["graph_sha"]
+        and pre_v13["source_sha"] == upgraded_v13["expected"]["source_sha"],
         "graph_hash_survived": expected["graph_sha"] is not None
         and restored["expected"]["graph_sha"] == expected["graph_sha"],
         "source_version_survived": expected["source_sha"] is not None

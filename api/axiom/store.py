@@ -4546,6 +4546,8 @@ def _friction_permitted_by(payload: dict) -> str:
             "Name who permitted recording this friction; no record is written without permission.",
         )
     permitted_by = permitted_by.strip()
+    if any("\ud800" <= character <= "\udfff" for character in permitted_by):
+        raise ApiProblem(422, "invalid_friction", "permitted_by contains an unpaired surrogate")
     if len(permitted_by) > 200:
         raise ApiProblem(422, "invalid_friction", "permitted_by is longer than 200 characters")
     return permitted_by
@@ -4614,7 +4616,16 @@ def _friction_purchases_from(
     unique: list[friction.InformationPurchase] = []
     seen: set[str] = set()
     for item in purchases:
-        key = json.dumps(item.to_dict(), sort_keys=True, separators=(",", ":"))
+        data = item.to_dict()
+        data["candidate_outcomes"] = sorted(
+            data["candidate_outcomes"],
+            key=lambda outcome: (
+                outcome["outcome"],
+                outcome["probability_bps"],
+                outcome["decision_swing_cents"],
+            ),
+        )
+        key = json.dumps(data, sort_keys=True, separators=(",", ":"))
         if key in seen:
             continue
         seen.add(key)

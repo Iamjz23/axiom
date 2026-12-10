@@ -437,3 +437,36 @@ def test_an_identical_purchase_is_stored_and_ranked_once(tmp_path: Path) -> None
     packet = create_record(client, blueprint_id, record_payload(purchases=[same, dict(same)]))
     assert len(packet["information_purchases"]) == 1
     assert len({entry["rank"] for entry in packet["information_purchases"]}) == 1
+
+def test_the_same_purchase_with_reversed_outcomes_is_still_one_purchase(tmp_path: Path) -> None:
+    client = make_client(tmp_path)
+    blueprint_id = create_blueprint(client)
+    forward = purchase(
+        "Which field is missing most often?",
+        "The reviewer",
+        10,
+        [("missing", 6_000, 3_000), ("present", 4_000, 1_000)],
+    )
+    reversed_outcomes = {
+        **forward,
+        "candidate_outcomes": list(reversed(forward["candidate_outcomes"])),
+    }
+    packet = create_record(
+        client, blueprint_id, record_payload(purchases=[forward, reversed_outcomes])
+    )
+    assert len(packet["information_purchases"]) == 1
+
+
+def test_an_unpaired_surrogate_is_refused_before_sqlite(tmp_path: Path) -> None:
+    from axiom import store
+    from axiom.errors import ApiProblem
+
+    client = make_client(tmp_path)
+    blueprint_id = create_blueprint(client)
+    payload = record_payload(task="sign the packet \ud800 after the check")
+    # A JSON client cannot encode a lone surrogate; the store is the boundary that
+    # must turn it into a named 422 rather than letting sqlite raise a 500.
+    with pytest.raises(ApiProblem) as raised:
+        store.create_friction_record(client.app.state.database, blueprint_id, payload)
+    assert raised.value.status == 422
+    assert raised.value.code == "invalid_friction"

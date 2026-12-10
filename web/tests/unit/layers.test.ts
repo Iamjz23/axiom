@@ -168,6 +168,20 @@ describe("W5b work layer", () => {
     expect(layerContract("work", edge, loose, seedEdges, { summary })).toContain(
       "Operator time",
     );
+    // An id-only capacity card (no resourceId) is still the projector's pool.
+    const idOnly = seedNodes.map((node) =>
+      node.id === "operator-pool"
+        ? { ...node, data: { ...node.data, resourceId: undefined } }
+        : node,
+    );
+    expect(layerContract("work", edge, idOnly, seedEdges, { summary })).toContain(
+      "Operator time",
+    );
+    // Without a routed summary the layer must not present register rows as the
+    // eligible-population denominator.
+    expect(layerContract("work", edge, seedNodes, seedEdges, {})).toContain(
+      "not measured on this board",
+    );
   });
 });
 

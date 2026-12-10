@@ -11,13 +11,13 @@ detail is in `reviews/drift-2026-12-10-{a,b,c}.md`.
   rerun after the last code change), and the gate transcript is committed beside
   it.
 - **Fixed.** Release-dossier counts now match the receipt (710 Python + 21
-  subtests, 804 web unit, 196 journeys, 499 inputs, schema 35, p95 17.8/17.0 ms).
+  subtests, 805 web unit, 196 journeys, 499 inputs, schema 35, p95 17.8/17.0 ms).
 - **Fixed.** The blind two-reviewer instrument is reachable: `scripts/label_sheet.py`
   writes the empty sheet and refuses to score a partially filled one.
 - **Fixed.** The restore drill is now the six-step rehearsal: populated v1 and
   populated v13 paths, per-table counts, graph hash, source version + quote, field
   observation, drill attempt, interrupted migration with atomic recovery,
-  newer-than-supported refusal, row-for-row restore and rollback.
+  newer-than-supported refusal, pre-upgrade row-snapshot restore and rollback.
 - **Accepted.** M3.4's old/new map is a schematic, not two boards at one scale;
   the dossier and M3-EVIDENCE state that limit and the W5c canvas diff carries the
   board-level comparison.

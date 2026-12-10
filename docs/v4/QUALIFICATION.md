@@ -18,7 +18,7 @@ cannot close it.
 | Trials and observations | passed (store + journeys) | synthetic and operator-replay rows | not applicable | **live trial: not run** |
 | Outcomes lookup / transfer | passed (store) | synthetic patterns | not applicable | cross-company use: not run |
 | Assessments and return visits | passed (store + journey) | synthetic | not applicable | first-day study and retention: **not run** |
-| Release drills | passed: restore drill in the gate (v3 → current, backup → restore, pre-upgrade rollback), replay contract, migration and interruption tests, release fixtures | — | — | a new worker can rerun the gate commands |
+| Release drills | passed: restore drill in the gate (populated v1 and v13 → current, pre-upgrade row snapshots, backup → restore, pre-upgrade rollback, forced interruption, newer-than-supported refusal), replay contract, migration tests, release fixtures | — | — | a new worker can rerun the gate commands |
 | Intent and return screen (UX-01) | passed (API + journeys) | synthetic | not applicable | operator first-day use: not run |
 | Assistive navigation (UX-07) | passed: keyboard, 360/900/1366 px, 200% zoom, forced colours and reduced motion | — | — | screen-reader user: **not run** |
 | Destination artifacts (UX-10) | passed (unit + download/print journeys) | synthetic | not applicable | buyer/interviewer review: not run |
@@ -38,13 +38,16 @@ cannot close it.
 
 ## What is rehearsed by the gate
 
-- **Restore:** `scripts/restore_drill.py` builds a v3 notebook, migrates it to the
-  current schema, backs it up, restores the backup and checks every row and the
-  integrity of both files. The gate runs it before the browser journeys.
+- **Restore:** `scripts/restore_drill.py` builds a populated v1 notebook and a
+  populated schema-13 notebook, migrates both, snapshots every pre-upgrade row
+  (value for value, on the columns it had), backs up, restores and re-checks the
+  snapshots, forces a failed migration on a disposable copy, refuses a
+  newer-than-supported file and rolls the pre-upgrade copy back. The gate runs it
+  before the browser journeys.
 - **Replay:** `infra/replay/replay.test.mjs` proves the stored run replays to its
   recorded semantic output; a mismatch is reported, not smoothed.
-- **Rollback:** the drill copies the v3 file before the upgrade, restores that
-  copy and checks schema 3, its rows and integrity — rehearsed, not asserted. A
+- **Rollback:** the drill copies the v13 file before the upgrade, restores that
+  copy and checks schema 13, its rows and integrity — rehearsed, not asserted. A
   graph edit is undone in the client and a branch revision is the server-side
   history.
 - **Refuted results:** a trial that refutes the model keeps its failure and any
