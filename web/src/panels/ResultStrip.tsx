@@ -1,0 +1,172 @@
+import { formatMinutes, formatMoney, statusLabel } from "../domain/format";
+import { type Projection } from "../domain/project";
+import type { Route } from "../state/blueprint";
+
+export function ScoreBar({
+  projection,
+  route,
+  requestedUnits,
+  unitLabel,
+  masked,
+  promisedDays,
+  buyerMaxDays,
+  hasFixedCosts,
+  driver,
+}: {
+  projection: Projection;
+  route: Route;
+  requestedUnits: number;
+  unitLabel: string;
+  masked: boolean;
+  promisedDays: number | null;
+  buyerMaxDays: number | null;
+  hasFixedCosts: boolean;
+  driver: string;
+}) {
+  const result = projection.result;
+  if (!result) {
+    const needsWire = projection.diagnostics.some((diagnostic) => diagnostic.code === "topology");
+    return (
+      <section className="scorebar scorebar--error" id="score-error" aria-label="Weekly result">
+        <strong>No result yet.</strong>{" "}
+        {projection.diagnostics.map((diagnostic) => diagnostic.message).join(" ")}
+        {needsWire && (
+          <span id="route-hint">
+            {" "}
+            Connect volume in: the route needs one unbroken demand → process → economics wire.
+          </span>
+        )}
+      </section>
+    );
+  }
+
+  const pool = result.requested.pools[0];
+  const usedOf = (candidate: { usedTicks?: string | null; minimumTicks?: string | null }) =>
+    Number(candidate.usedTicks ?? candidate.minimumTicks ?? "0") / 10_000;
+  const stateOfPool = (candidate: {
+    state: string;
+    usedTicks?: string | null;
+    minimumTicks?: string | null;
+    availableSeconds: number | null;
+  }) => {
+    const used = usedOf(candidate);
+    const available = candidate.availableSeconds ?? 0;
+    if (candidate.availableSeconds === null) return "unknown";
+    if (available === 0 && used === 0) return "Idle";
+    if (available === 0 && used > 0) return "No capacity";
+    return candidate.state;
+  };
+  const blockedPools = result.requested.pools.filter((candidate) => candidate.state === "blocked");
+  const nearest = [...result.requested.pools]
+    .filter((candidate) => (candidate.availableSeconds ?? 0) > 0)
+    .sort((left, right) => {
+      const leftRatio = usedOf(left) / (left.availableSeconds ?? 1);
+      const rightRatio = usedOf(right) / (right.availableSeconds ?? 1);
+      return rightRatio - leftRatio;
+    })[0];
+  const binding = blockedPools.length
+    ? blockedPools.map((candidate) => candidate.id).join(" + ")
+    : nearest
+      ? `${nearest.id} (nearest, ${Math.round((usedOf(nearest) / (nearest.availableSeconds ?? 1)) * 100)}% used)`
+      : "none";
+  const contributors = (projection.scenario?.steps ?? [])
+    .map((step) => {
+      const batches = Math.ceil(requestedUnits / Math.max(1, step.batchSize ?? 1));
+      const seconds =
+        batches * (step.setupSeconds ?? 0) + requestedUnits * (step.activeSeconds ?? 0);
+      return { resourceId: step.resourceId, minutes: Math.round(seconds / 60) };
+    })
+    .sort((left, right) => right.minutes - left.minutes)
+    .slice(0, 4)
+    .map((entry) => `${entry.resourceId} ${entry.minutes} min`)
+    .join(", ");
+  const availableMinutes =
+    typeof pool?.availableSeconds === "number"
+      ? formatMinutes(pool.availableSeconds * 10_000)
+      : "unknown";
+  const usedMinutes = formatMinutes(pool?.usedTicks);
+  const feasible = result.feasible;
+  const gateFailed = result.requested.failedGates.includes("delivery_window");
+  const explanation = gateFailed
+    ? `The ${promisedDays ?? "?"}-day promise misses the buyer's ${buyerMaxDays ?? "?"}-day deadline; the engine serves 0.`
+    : result.requested.status === "blocked"
+      ? `At ${requestedUnits} ${unitLabel} this route asks for ${usedMinutes} minutes against ${availableMinutes}; the engine serves ${feasible?.units ?? 0}.`
+      : result.requested.status === "unknown"
+        ? "A gate or time input is unknown; no feasible quantity is guessed."
+        : `The requested load fits in ${availableMinutes} minutes.`;
+
+  return (
+    <section className="scorebar" aria-label="Weekly result">
+      <div className="scorebar__cell">
+        <span className="scorebar__label">Requested</span>
+        <strong id="requested-load">
+          {masked ? "•••" : `${requestedUnits} ${unitLabel} · ${usedMinutes} of ${availableMinutes} min`}
+        </strong>
+        <span id="requested-state" className={`badge badge--${result.requested.status}`}>
+          {masked ? "hidden" : statusLabel(result.requested.status)}
+        </span>
+      </div>
+      <div className="scorebar__cell">
+        <span className="scorebar__label">
+          {hasFixedCosts
+            ? "Modeled operating profit / week"
+            : unitLabel === "orders"
+              ? "Modeled shop contribution / week"
+              : "Modeled contribution / week"}
+        </span>
+        <strong id="feasible-units">
+          {masked ? "•••" : feasible ? `${feasible.units} served` : "unknown"}
+        </strong>
+        <span id="contribution">
+          {masked ? "•••" : formatMoney(feasible?.profitCents ?? null, result.currency)}
+        </span>
+      </div>
+      <div className="scorebar__cell scorebar__cell--note">
+        <span className="scorebar__label">{route === "pooled" ? "Pooled route" : "Individual route"}</span>
+        <span id="result-note">{masked ? "Predict before revealing the result." : explanation}</span>
+        <span id="bottleneck" className="small">
+          Binding: {masked ? "hidden" : binding}
+        </span>
+        <span id="decision-driver" className="small muted">
+          {masked ? "hidden" : driver}
+        </span>
+      </div>
+      <table className="pool-table" id="pool-table" aria-label="Resource pools">
+        <thead>
+          <tr>
+            <th scope="col">Pool</th>
+            <th scope="col">State</th>
+            <th scope="col">Used / available</th>
+          </tr>
+        </thead>
+        <tbody>
+          {result.requested.pools.map((candidate) => (
+            <tr key={candidate.id} data-pool={candidate.id}>
+              <td>{candidate.id}</td>
+              <td>{masked ? "hidden" : stateOfPool(candidate)}</td>
+              <td>
+                {masked
+                  ? "•••"
+                  : `${formatMinutes(candidate.usedTicks ?? candidate.minimumTicks)} / ${
+                      candidate.availableSeconds === null
+                        ? "unknown"
+                        : formatMinutes(candidate.availableSeconds * 10_000)
+                    } min`}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p id="pool-contributors" className="small muted">
+        Contributors: {masked ? "hidden" : contributors || "no requested load"}
+      </p>
+      {projection.diagnostics.length > 0 && (
+        <ul className="scorebar__diagnostics">
+          {projection.diagnostics.map((diagnostic) => (
+            <li key={`${diagnostic.code}-${diagnostic.message}`}>{diagnostic.message}</li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}

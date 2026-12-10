@@ -1,43 +1,16 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Board } from "../canvas/Board";
 import { edgeLabel } from "../domain/connections";
 import { heldDocument, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
 import { fetchOutwardEnvelope, PrintRefused, releasePrintArtifact } from "../api/envelope";
-import {
-  checkPrepared,
-  composeOutward,
-  envelopeHeldDuringRefresh,
-  envelopeRefreshDelay,
-  type OutwardEnvelope,
-  type PreparedArtifact,
-} from "../domain/outwardEnvelope";
+import { checkPrepared, composeOutward, envelopeHeldDuringRefresh, envelopeRefreshDelay, type OutwardEnvelope, type PreparedArtifact } from "../domain/outwardEnvelope";
 import { NO_BASELINE, readComparedBaseline, type ComparedBaseline } from "../api/comparedBaseline";
 import { branchCurrency, formatMinutes, formatMoney, pluralUnit, statusLabel, unitNoun } from "../domain/format";
-import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
-import { buildDesignSet, type DesignSet } from "../domain/designs";
-import { runStressSuite, type StressReport } from "../domain/stress";
-import { advanceLoop, resumeLoop, runLoop, type LoopState } from "../domain/loop";
-import { PRESETS, previewMechanism, type MechanismPreview } from "../domain/mechanisms";
-import { compareRouted } from "../domain/routedComparison";
-import { summariseRouted } from "../domain/routedSummary";
-import { simulateRouted } from "../engine/routed.mjs";
 import { RoutedStatus } from "../panels/RoutedStatus";
-import { FAMILIES, capacityInputs, makeItem, masteryOf } from "../domain/mastery";
 import { predictionChoices, predictionVerdict } from "../domain/predict";
-import { capacityKey, decisionDriver, projectGraph, type Projection } from "../domain/project";
-import { resolveVariableCost } from "../domain/variableCost";
-import { firstBreakEven } from "../engine/simulate.mjs";
+import { decisionDriver } from "../domain/project";
 import type { SeedKind } from "../domain/seeds";
-import type {
-  BoardEdge,
-  BoardNode,
-  CardData,
-  ContextLabel,
-  GateState,
-  Provenance,
-  Relation,
-  VariableBasis,
-} from "../domain/types";
+import type { ContextLabel, Relation } from "../domain/types";
 import { FieldLogDrawer } from "../panels/FieldLogDrawer";
 import { SourcesDrawer } from "../panels/SourcesDrawer";
 import { ComparePanel } from "../panels/ComparePanel";
@@ -60,9 +33,13 @@ import { sessionId } from "../domain/session";
 import { TemplatePanel } from "../panels/TemplatePanel";
 import { ActionPanel } from "../panels/ActionPanel";
 import { useBlueprint } from "../state/blueprint";
+import { NodeInspector } from "../inspector/NodeInspector";
+import { ScoreBar } from "../panels/ResultStrip";
+import { useDerived } from "../state/derived";
+import { useWorkspace } from "../state/workspace";
+import { PanelHost } from "../shell/PanelHost";
 import { caseTrailOf, comparable, denominatorSentence } from "../domain/caseTrail";
 import { packById } from "../domain/packs";
-import type { Route } from "../state/blueprint";
 
 type Health = { ok: boolean; version: string; mode: string; provider?: string };
 
@@ -206,26 +183,8 @@ export function BlueprintScreen() {
   const [targetId, setTargetId] = useState("print");
   const [relation, setRelation] = useState<Relation>("flows_to");
   const [contextLabel, setContextLabel] = useState<ContextLabel>("information");
-  const [drawer, setDrawer] = useState<"sources" | "fieldlog" | null>(null);
   const [forkName, setForkName] = useState("");
-  const [compareOpen, setCompareOpen] = useState(false);
-  const [traceOpen, setTraceOpen] = useState(false);
-  const [returnOpen, setReturnOpen] = useState(false);
-  const [registerOpen, setRegisterOpen] = useState(false);
   const [sourceFocus, setSourceFocus] = useState<{ id: string; start: number; end: number } | null>(null);
-  const [drillOpen, setDrillOpen] = useState(false);
-  const [exportOpen, setExportOpen] = useState(false);
-  const [opportunityOpen, setOpportunityOpen] = useState(false);
-  const [templateOpen, setTemplateOpen] = useState(false);
-  const [actionOpen, setActionOpen] = useState(false);
-  const [projectsOpen, setProjectsOpen] = useState(false);
-  const [libraryOpen, setLibraryOpen] = useState(false);
-  const [importOpen, setImportOpen] = useState(false);
-  const [trialOpen, setTrialOpen] = useState(false);
-  const [protocolOpen, setProtocolOpen] = useState(false);
-  const [outcomesOpen, setOutcomesOpen] = useState(false);
-  const [reviewOpen, setReviewOpen] = useState(false);
-  const [fieldRecordsOpen, setFieldRecordsOpen] = useState(false);
   // R1-3: the export drawer's preview is rendered from the same authorization
   // envelope the download and the print are composed from, never from the
   // client's own copy of the sharing state (which cannot see the dependency graph).
@@ -243,32 +202,10 @@ export function BlueprintScreen() {
   const [newKind, setNewKind] = useState<SeedKind>("shelf");
   const [newWord, setNewWord] = useState("");
 
-
-  // One table for "which panel is open", so adding a panel is one row instead
-  // of an edit in the open ternary and the close chain.
-  const panels: Array<{ key: string; isOpen: boolean; close: () => void }> = [
-    { key: `drawer-${drawer ?? ""}`, isOpen: drawer !== null, close: () => setDrawer(null) },
-    { key: "compare", isOpen: compareOpen, close: () => setCompareOpen(false) },
-    { key: "trace", isOpen: traceOpen, close: () => setTraceOpen(false) },
-    { key: "return", isOpen: returnOpen, close: () => setReturnOpen(false) },
-    { key: "register", isOpen: registerOpen, close: () => setRegisterOpen(false) },
-    { key: "drill", isOpen: drillOpen, close: () => setDrillOpen(false) },
-    { key: "export", isOpen: exportOpen, close: () => setExportOpen(false) },
-    { key: "opportunities", isOpen: opportunityOpen, close: () => setOpportunityOpen(false) },
-    { key: "actions", isOpen: templateOpen, close: () => setTemplateOpen(false) },
-    { key: "preview", isOpen: actionOpen, close: () => setActionOpen(false) },
-    { key: "projects", isOpen: projectsOpen, close: () => setProjectsOpen(false) },
-    { key: "cases", isOpen: libraryOpen, close: () => setLibraryOpen(false) },
-    { key: "import", isOpen: importOpen, close: () => setImportOpen(false) },
-    { key: "trials", isOpen: trialOpen, close: () => setTrialOpen(false) },
-    { key: "protocol", isOpen: protocolOpen, close: () => setProtocolOpen(false) },
-    { key: "outcomes", isOpen: outcomesOpen, close: () => setOutcomesOpen(false) },
-    { key: "review", isOpen: reviewOpen, close: () => setReviewOpen(false) },
-    { key: "field-records", isOpen: fieldRecordsOpen, close: () => setFieldRecordsOpen(false) },
-  ];
-  const activePanel = panels.find((panel) => panel.isOpen) ?? null;
-  const openPanel = activePanel?.key ?? null;
-  const closePanel = () => activePanel?.close();
+  // One active panel (state/workspace.ts); opening a second replaces the first.
+  const openPanel = useWorkspace((state) => state.openPanel);
+  const closePanel = useWorkspace((state) => state.closePanel);
+  const exportOpen = useWorkspace((state) => state.panel?.type === "export");
   const [announcement, setAnnouncement] = useState("");
   const [announcePending, setAnnouncePending] = useState(false);
   // Announcing inside the commit handler would read the volume from the render
@@ -386,69 +323,6 @@ export function BlueprintScreen() {
   }, [saveState]);
 
   useEffect(() => {
-    if (!openPanel) return;
-    const previous = document.activeElement as HTMLElement | null;
-    const findPanel = () => {
-      const panels = Array.from(document.querySelectorAll<HTMLElement>(".drawer"));
-      return panels.at(-1) ?? null;
-    };
-    const focusables = () => {
-      const panel = findPanel();
-      if (!panel) return { panel: null, items: [] as HTMLElement[] };
-      const items = Array.from(
-        panel.querySelectorAll<HTMLElement>(
-          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
-        ),
-      ).filter((element) => element.offsetParent !== null);
-      return { panel, items };
-    };
-    const focusFirst = () => {
-      const { panel, items } = focusables();
-      if (!panel) return;
-      if (!panel.hasAttribute("tabindex")) panel.tabIndex = -1;
-      (items[0] ?? panel).focus();
-    };
-    // The drawer is rendered in this same commit; wait one frame for it.
-    const frame = window.requestAnimationFrame(focusFirst);
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape") {
-        event.preventDefault();
-        closePanel();
-        return;
-      }
-      if (event.key !== "Tab") return;
-      const { panel, items } = focusables();
-      if (!panel) return;
-      if (items.length === 0) {
-        event.preventDefault();
-        panel.focus();
-        return;
-      }
-      const first = items[0];
-      const last = items[items.length - 1];
-      const active = document.activeElement;
-      if (!panel.contains(active)) {
-        event.preventDefault();
-        (event.shiftKey ? last : first).focus();
-      } else if (event.shiftKey && active === first) {
-        event.preventDefault();
-        last.focus();
-      } else if (!event.shiftKey && active === last) {
-        event.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onKey);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      document.removeEventListener("keydown", onKey);
-      previous?.focus?.();
-    };
-    // The panel content can change while open; re-run only when the outer
-    // panel identity changes, so typing does not steal focus.
-  }, [openPanel]);
-
-  useEffect(() => {
     let live = true;
     fetch("/api/health")
       .then((response) => (response.ok ? response.json() : Promise.reject(response.status)))
@@ -463,31 +337,7 @@ export function BlueprintScreen() {
     };
   }, []);
 
-  // A board with a split is a routed week: it compiles to routed-week/1 rather
-  // than the serial path. The strip below renders that result, not a serial
-  // approximation with the split erased.
-  const routed = useMemo(
-    () => (hasDecisionCard(nodes) ? projectRouted(nodes, edges) : null),
-    [nodes, edges],
-  );
-  const routedRun = useMemo(() => {
-    if (!routed?.spec) return null;
-    try {
-      const result = simulateRouted(routed.spec);
-      return {
-        summary: summariseRouted(result, routed.spec),
-        // The old route is only drawn when the split records its baseline.
-        comparison: compareRouted(routed.spec, result, routed.baselineSeconds),
-      };
-    } catch {
-      return null;
-    }
-  }, [routed]);
-  const routedSummary = routedRun?.summary ?? null;
-  const projection = useMemo(
-    () => projectGraph(nodes, edges, requestedUnits),
-    [nodes, edges, requestedUnits],
-  );
+  const { routedRun, routedSummary, projection } = useDerived(nodes, edges, requestedUnits);
   useEffect(() => {
     if (!announcePending) return;
     setAnnouncePending(false);
@@ -738,7 +588,7 @@ export function BlueprintScreen() {
   const runLocalBattleCard = async () => {
     const initial = useBlueprint.getState();
     if (!initial.blueprintId || !initial.branchId) {
-      setExportOpen(true);
+      openPanel("export");
       return;
     }
     try {
@@ -767,7 +617,7 @@ export function BlueprintScreen() {
     } catch {
       setDocumentSelection(localSelection(useBlueprint.getState().nodes));
     }
-    setExportOpen(true);
+    openPanel("export");
   };
 
   return (
@@ -805,74 +655,74 @@ export function BlueprintScreen() {
             >
               {SAVE_LABEL[saveState]}
             </span>
-            <button id="open-export" type="button" className="button button--quiet" onClick={() => setExportOpen(true)}>
+            <button id="open-export" type="button" className="button button--quiet" onClick={() => openPanel("export", { invokerId: "open-export" })}>
               Export
             </button>
-            <button id="open-sources" type="button" className="button button--quiet" onClick={() => setDrawer("sources")}>
+            <button id="open-sources" type="button" className="button button--quiet" onClick={() => openPanel("sources", { invokerId: "open-sources" })}>
               Sources
             </button>
-            <button id="open-fieldlog" type="button" className="button button--quiet" onClick={() => setDrawer("fieldlog")}>
+            <button id="open-fieldlog" type="button" className="button button--quiet" onClick={() => openPanel("fieldlog", { invokerId: "open-fieldlog" })}>
               Field log
             </button>
-            <button id="open-trace" type="button" className="button button--quiet" onClick={() => setTraceOpen(true)}>
+            <button id="open-trace" type="button" className="button button--quiet" onClick={() => openPanel("trace", { invokerId: "open-trace" })}>
               Trace
             </button>
-            <button id="open-return" type="button" className="button button--quiet" onClick={() => setReturnOpen(true)}>
+            <button id="open-return" type="button" className="button button--quiet" onClick={() => openPanel("return", { invokerId: "open-return" })}>
               Return visit
             </button>
-            <button id="open-register" type="button" className="button button--quiet" onClick={() => setRegisterOpen(true)}>
+            <button id="open-register" type="button" className="button button--quiet" onClick={() => openPanel("register", { invokerId: "open-register" })}>
               Register
             </button>
-            <button id="open-drill" type="button" className="button button--quiet" onClick={() => setDrillOpen(true)}>
+            <button id="open-drill" type="button" className="button button--quiet" onClick={() => openPanel("drill", { invokerId: "open-drill" })}>
               Drill
             </button>
             <button
               id="open-opportunities"
               type="button"
               className="button button--quiet"
-              onClick={() => setOpportunityOpen(true)}
+              onClick={() => openPanel("opportunities", { invokerId: "open-opportunities" })}
             >
               Opportunities
             </button>
-            <button id="open-actions" type="button" className="button button--quiet" onClick={() => setTemplateOpen(true)}>
+            <button id="open-actions" type="button" className="button button--quiet" onClick={() => openPanel("templates", { invokerId: "open-actions" })}>
               Templates
             </button>
-            <button id="open-ai" type="button" className="button button--quiet" onClick={() => setActionOpen(true)}>
+            <button id="open-ai" type="button" className="button button--quiet" onClick={() => openPanel("ai", { invokerId: "open-ai" })}>
               AI actions
             </button>
-            <button id="open-projects" type="button" className="button button--quiet" onClick={() => setProjectsOpen(true)}>
+            <button id="open-projects" type="button" className="button button--quiet" onClick={() => openPanel("projects", { invokerId: "open-projects" })}>
               Projects
             </button>
-            <button id="open-trials" type="button" className="button button--quiet" onClick={() => setTrialOpen(true)}>
+            <button id="open-trials" type="button" className="button button--quiet" onClick={() => openPanel("trials", { invokerId: "open-trials" })}>
               Trials
             </button>
             <button
               id="open-protocol"
               type="button"
               className="button button--quiet"
-              onClick={() => setProtocolOpen(true)}
+              onClick={() => openPanel("protocol", { invokerId: "open-protocol" })}
             >
               Field protocol
             </button>
-            <button id="open-outcomes" type="button" className="button button--quiet" onClick={() => setOutcomesOpen(true)}>
+            <button id="open-outcomes" type="button" className="button button--quiet" onClick={() => openPanel("outcomes", { invokerId: "open-outcomes" })}>
               Field outcomes
             </button>
-            <button id="open-review" type="button" className="button button--quiet" onClick={() => setReviewOpen(true)}>
+            <button id="open-review" type="button" className="button button--quiet" onClick={() => openPanel("review", { invokerId: "open-review" })}>
               Review
             </button>
             <button
               id="open-field-records"
               type="button"
               className="button button--quiet"
-              onClick={() => setFieldRecordsOpen(true)}
+              onClick={() => openPanel("field-records", { invokerId: "open-field-records" })}
             >
               Field records
             </button>
-            <button id="open-import" type="button" className="button button--quiet" onClick={() => setImportOpen(true)}>
+            <button id="open-import" type="button" className="button button--quiet" onClick={() => openPanel("import", { invokerId: "open-import" })}>
               Import
             </button>
             {blueprintId && (
-              <button id="open-library" type="button" className="button button--quiet" onClick={() => setLibraryOpen(true)}>
+              <button id="open-library" type="button" className="button button--quiet" onClick={() => openPanel("library", { invokerId: "open-library" })}>
                 Cases
               </button>
             )}
@@ -1072,7 +922,7 @@ export function BlueprintScreen() {
               id="compare-button"
               type="button"
               className="button button--quiet"
-              onClick={() => setCompareOpen(true)}
+              onClick={() => openPanel("compare", { invokerId: "compare-button" })}
             >
               Compare
             </button>
@@ -1462,17 +1312,18 @@ export function BlueprintScreen() {
           <aside className="inspector" aria-label="Inspector">
             <h2>Inspector</h2>
             {selected ? (
-              <Inspector
+              <NodeInspector
                 node={selected}
                 nodes={nodes}
                 edges={edges}
                 requestedUnits={requestedUnits}
-                onOpenDrill={() => setDrillOpen(true)}
-                onOpenSources={() => setDrawer("sources")}
-                onTrace={() => setTraceOpen(true)}
+                projection={projection}
+                onOpenDrill={() => openPanel("drill", { invokerId: "practice-open-drill" })}
+                onOpenSources={() => openPanel("sources", { invokerId: "evidence-open-sources" })}
+                onTrace={() => openPanel("trace", { invokerId: "trace-selected" })}
                 onOpenClaimSource={(focus) => {
                   setSourceFocus(focus);
-                  setDrawer("sources");
+                  openPanel("sources");
                 }}
               />
             ) : (
@@ -1530,71 +1381,91 @@ export function BlueprintScreen() {
         )}
       </div>
 
-      {openPanel && (
-        <div className="drawer-backdrop" aria-hidden="true" onClick={closePanel} />
-      )}
-      {drawer === "sources" && (
-        <SourcesDrawer
-          focus={sourceFocus}
-          onClose={() => {
-            setDrawer(null);
-            setSourceFocus(null);
-          }}
-        />
-      )}
-      {drawer === "fieldlog" && <FieldLogDrawer onClose={() => setDrawer(null)} />}
-      {compareOpen && <ComparePanel onClose={() => setCompareOpen(false)} />}
-      {returnOpen && <ReturnVisitPanel onClose={() => setReturnOpen(false)} />}
-      {registerOpen && <RegisterPanel nodes={nodes} onClose={() => setRegisterOpen(false)} />}
-      {traceOpen && (
-        <TracePanel
-          nodes={nodes}
-          edges={edges}
-          focusId={selectedId}
-          onClose={() => setTraceOpen(false)}
-        />
-      )}
-      {drillOpen && (
-        <DrillPanel onClose={() => setDrillOpen(false)} projection={projection} />
-      )}
-      {exportOpen && (
-        <ExportPanel
-          kind={docKind}
-          onKind={setDocKind}
-          onPrint={() => void printWithCurrentPermissions()}
-          onRecheck={() => prepareOutward("markdown")}
-          pilot={pilotOffer}
-          onPilot={(next) => {
-            if (!economicsNode) return;
-            updateNodeData(economicsNode.id, { pilotOffer: next });
-          }}
-          offers={economicsNode?.data.offerOptions ?? []}
-          onOffers={(next) => {
-            if (!economicsNode) return;
-            updateNodeData(economicsNode.id, { offerOptions: next });
-          }}
-          doc={documentView}
-          onSelection={setDocumentSelection}
-          onClose={() => setExportOpen(false)}
-        />
-      )}
-      {opportunityOpen && <OpportunityPanel onClose={() => setOpportunityOpen(false)} />}
-      {templateOpen && (
-        <TemplatePanel
-          onClose={() => setTemplateOpen(false)}
-          onDrill={() => setDrillOpen(true)}
-          onBattleCard={() => void runLocalBattleCard()}
-        />
-      )}
-      {actionOpen && <ActionPanel onClose={() => setActionOpen(false)} />}
-      {projectsOpen && <ProjectsPanel onClose={() => setProjectsOpen(false)} />}
-      {libraryOpen && <ScenarioLibrary onClose={() => setLibraryOpen(false)} />}
-      {importOpen && <ImportReview onClose={() => setImportOpen(false)} />}
-      {trialOpen && <FieldTrialPanel onClose={() => setTrialOpen(false)} />}
-      {protocolOpen && <FieldProtocolPanel onClose={() => setProtocolOpen(false)} />}
-      {outcomesOpen && <OutcomeSearchPanel onClose={() => setOutcomesOpen(false)} />}
-      {reviewOpen && <ReviewDrawer onClose={() => setReviewOpen(false)} />}
-      {fieldRecordsOpen && <FieldRecordsPanel onClose={() => setFieldRecordsOpen(false)} />}
+      <PanelHost
+        render={(panel) => {
+          switch (panel.type) {
+            case "sources":
+              return (
+                <SourcesDrawer
+                  focus={sourceFocus}
+                  onClose={() => {
+                    closePanel("sources");
+                    setSourceFocus(null);
+                  }}
+                />
+              );
+            case "fieldlog":
+              return <FieldLogDrawer onClose={() => closePanel("fieldlog")} />;
+            case "compare":
+              return <ComparePanel onClose={() => closePanel("compare")} />;
+            case "return":
+              return <ReturnVisitPanel onClose={() => closePanel("return")} />;
+            case "register":
+              return <RegisterPanel nodes={nodes} onClose={() => closePanel("register")} />;
+            case "trace":
+              return (
+                <TracePanel
+                  nodes={nodes}
+                  edges={edges}
+                  focusId={selectedId}
+                  onClose={() => closePanel("trace")}
+                />
+              );
+            case "drill":
+              return <DrillPanel onClose={() => closePanel("drill")} projection={projection} />;
+            case "export":
+              return (
+                <ExportPanel
+                  kind={docKind}
+                  onKind={setDocKind}
+                  onPrint={() => void printWithCurrentPermissions()}
+                  onRecheck={() => prepareOutward("markdown")}
+                  pilot={pilotOffer}
+                  onPilot={(next) => {
+                    if (!economicsNode) return;
+                    updateNodeData(economicsNode.id, { pilotOffer: next });
+                  }}
+                  offers={economicsNode?.data.offerOptions ?? []}
+                  onOffers={(next) => {
+                    if (!economicsNode) return;
+                    updateNodeData(economicsNode.id, { offerOptions: next });
+                  }}
+                  doc={documentView}
+                  onSelection={setDocumentSelection}
+                  onClose={() => closePanel("export")}
+                />
+              );
+            case "opportunities":
+              return <OpportunityPanel onClose={() => closePanel("opportunities")} />;
+            case "templates":
+              return (
+                <TemplatePanel
+                  onClose={() => closePanel("templates")}
+                  onDrill={() => openPanel("drill")}
+                  onBattleCard={() => void runLocalBattleCard()}
+                />
+              );
+            case "ai":
+              return <ActionPanel onClose={() => closePanel("ai")} />;
+            case "projects":
+              return <ProjectsPanel onClose={() => closePanel("projects")} />;
+            case "library":
+              return <ScenarioLibrary onClose={() => closePanel("library")} />;
+            case "import":
+              return <ImportReview onClose={() => closePanel("import")} />;
+            case "trials":
+              return <FieldTrialPanel onClose={() => closePanel("trials")} />;
+            case "protocol":
+              return <FieldProtocolPanel onClose={() => closePanel("protocol")} />;
+            case "outcomes":
+              return <OutcomeSearchPanel onClose={() => closePanel("outcomes")} />;
+            case "review":
+              return <ReviewDrawer onClose={() => closePanel("review")} />;
+            case "field-records":
+              return <FieldRecordsPanel onClose={() => closePanel("field-records")} />;
+          }
+        }}
+      />
 
       {printArtifact ? (
         <PrintSheet artifact={printArtifact} />
@@ -1684,1386 +1555,6 @@ function VolumeControl({
     </div>
   );
 }
-
-function TextField({
-  id,
-  label,
-  value,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  return (
-    <label className="mini-field" htmlFor={id}>
-      <span>{label}</span>
-      <input id={id} type="text" value={value} onChange={(event) => onChange(event.target.value)} />
-    </label>
-  );
-}
-
-function NumberField({
-  id,
-  label,
-  value,
-  scale,
-  suffix,
-  step = 1,
-  onChange,
-}: {
-  id: string;
-  label: string;
-  value: number | null | undefined;
-  scale: number;
-  suffix?: string;
-  step?: number;
-  onChange: (value: number | null) => void;
-}) {
-  const display = value === null || value === undefined ? "" : String(value / scale);
-  const [invalid, setInvalid] = useState(false);
-  return (
-    <label className="mini-field" htmlFor={id}>
-      <span>{label}</span>
-      <span className="mini-field__control">
-        <input
-          id={id}
-          type="number"
-          min={0}
-          step={step}
-          value={display}
-          aria-invalid={invalid}
-          onChange={(event) => {
-            const raw = event.target.value;
-            if (raw === "") {
-              setInvalid(false);
-              onChange(null);
-              return;
-            }
-            const parsed = Number(raw);
-            if (!Number.isFinite(parsed) || parsed < 0) return;
-            const scaled = parsed * scale;
-            if (Math.abs(scaled - Math.round(scaled)) > 1e-6) {
-              // Reject out-of-scale input instead of silently rounding it.
-              setInvalid(true);
-              return;
-            }
-            setInvalid(false);
-            onChange(Math.round(scaled));
-          }}
-        />
-        {suffix && <span className="mini-field__suffix">{suffix}</span>}
-      </span>
-      {invalid && (
-        <span id={`${id}-precision`} className="hint error-text" role="alert">
-          Use the declared precision (at most {scale === 1 ? "a whole number" : "two decimals"}).
-        </span>
-      )}
-    </label>
-  );
-}
-
-function howItWorks(data: CardData): string {
-  switch (data.family) {
-    case "demand":
-      return "This card states who pays, for what unit, over what period. An unknown price stays unknown; it is never filled with a plausible number.";
-    case "process":
-      return `A step takes ${data.artifactIn || "an input"} and returns ${data.artifactOut || "an output"}. ${data.actor || "An unnamed actor"} does the work; ${data.owner || "nobody named"} owns the release. Only occupied time consumes the pool.`;
-    case "constraint":
-      return "A pool is shared by every step assigned to it. A request that fits each step alone can still exceed the pool once the steps are added together.";
-    case "economics":
-      return "This card ends the operating route. The headline uses feasible contribution, not the requested row; fixed weekly costs are charged even at zero orders.";
-    case "evidence":
-      return "An evidence card holds a claim, its literal source quote and a reviewer decision. The decision can change while the arithmetic stays identical.";
-    case "action":
-      return "An action chip is a local verb on a card. It can never be wired as a quantity or counted as a sale; the preview is not a saved change.";
-    case "decision":
-      return "A split sends every case down exactly one arm: the standard arm when the named attribute matches, otherwise the exception arm. A missing attribute is held or treated as an exception — never silently standard.";
-  }
-}
-
-function Inspector({
-  node,
-  nodes,
-  edges,
-  requestedUnits,
-  onOpenDrill,
-  onOpenSources,
-  onTrace,
-  onOpenClaimSource,
-}: {
-  node: BoardNode;
-  nodes: BoardNode[];
-  edges: BoardEdge[];
-  requestedUnits: number;
-  onOpenDrill: () => void;
-  onOpenSources: () => void;
-  onTrace: () => void;
-  onOpenClaimSource: (focus: { id: string; start: number; end: number }) => void;
-}) {
-  const data = node.data;
-  const variableCost = resolveVariableCost(data);
-  const unitLabel = unitNoun(
-    nodes.find((candidate) => candidate.data.family === "demand")?.data.unitLabel,
-  );
-  const unitPlural = pluralUnit(unitLabel);
-  // The branch contract, not a form label, decides the currency of every field.
-  const currency = branchCurrency(nodes);
-  const update = useBlueprint((state) => state.updateNodeData);
-  const remove = useBlueprint((state) => state.deleteNode);
-  const focusMode = useBlueprint((state) => state.focusMode);
-  const toggleFocus = useBlueprint((state) => state.toggleFocus);
-  const drills = useBlueprint((state) => state.drills);
-  const [tab, setTab] = useState<"how" | "inputs" | "evidence" | "practice">("inputs");
-  // M4.1: a mechanism is previewed against this route before anything changes.
-  const [mechanism, setMechanism] = useState<MechanismPreview | null>(null);
-  const [mechanismStatus, setMechanismStatus] = useState<string | null>(null);
-  const [designs, setDesigns] = useState<DesignSet | null>(null);
-  const [stress, setStress] = useState<StressReport | null>(null);
-  const [stressError, setStressError] = useState<string | null>(null);
-  const [loop, setLoop] = useState<LoopState | null>(null);
-  const applyMechanism = useBlueprint((state) => state.applyMechanism);
-  const branchName = useBlueprint((state) => state.branchName);
-  const rev = useBlueprint((state) => state.rev);
-  // One request builder for Run and Resume, so a new candidate is one edit.
-  const loopRequest = () => ({
-    baselineId: branchName + " · rev " + rev,
-    nodes,
-    edges,
-    requestedUnits,
-    candidates: [
-      { kind: "preset" as const, presetId: "prefill_inputs" },
-      { kind: "preset" as const, presetId: "assist_review" },
-    ],
-    budget: { maxReplays: 2, maxMinutes: 5 },
-  });
-  const linkedEvidence = edges
-    .filter((edge) => edge.relation === "attaches_evidence" && edge.target === node.id)
-    .map((edge) => nodes.find((candidate) => candidate.id === edge.source))
-    .filter((candidate): candidate is BoardNode => Boolean(candidate));
-  const projection = projectGraph(nodes, edges, requestedUnits);
-  const practiceProcess =
-    nodes.find(
-      (candidate) =>
-        candidate.data.family === "process" &&
-        typeof candidate.data.activeSeconds === "number" &&
-        candidate.data.activeSeconds > 0,
-    ) ?? nodes.find((candidate) => candidate.data.family === "process");
-  const practiceInputs = capacityInputs(
-    nodes,
-    requestedUnits,
-    capacityKey(projection.scenario, practiceProcess?.data.resourceId ?? ""),
-    node.id,
-  );
-  const breakEven = projection.scenario ? firstBreakEven(projection.scenario) : null;
-  const masteryRows = practiceInputs
-    ? FAMILIES.map((family) => {
-        const item = makeItem(practiceInputs, "mechanism", family.id);
-        return { family: family.label, mastery: item ? masteryOf(drills, item.fingerprint) : null };
-      })
-    : [];
-
-  const gate = data.gates?.find((candidate) => candidate.id === "proof_approved") ?? {
-    id: "proof_approved",
-    state: "pass" as GateState,
-  };
-  const setGate = (patch: Partial<typeof gate>) => {
-    const current = useBlueprint
-      .getState()
-      .nodes.find((candidate) => candidate.id === node.id);
-    const gates = current?.data.gates ?? [];
-    const index = gates.findIndex((candidate) => candidate.id === "proof_approved");
-    const existing = index >= 0 ? gates[index] : { id: "proof_approved", state: "pass" as GateState };
-    const nextGate = { ...existing, ...patch };
-    const nextGates =
-      index >= 0
-        ? gates.map((candidate, position) => (position === index ? nextGate : candidate))
-        : [...gates, nextGate];
-    update(node.id, { gates: nextGates });
-  };
-  const updateFieldMeta = (key: string, patch: { unit?: string; claimId?: string }) => {
-    const existing = data.fieldMeta?.[key] ?? {};
-    update(node.id, {
-      fieldMeta: { ...(data.fieldMeta ?? {}), [key]: { ...existing, ...patch } },
-    });
-  };
-  const provenanceField = (key: string, label: string) => (
-    <div className="three-up" key={key}>
-      <label className="mini-field" htmlFor={`field-prov-${key}`}>
-        <span>{label}</span>
-        <select
-          id={`field-prov-${key}`}
-          value={data.provenance?.[key] ?? "unknown"}
-          onChange={(event) =>
-            update(node.id, {
-              provenance: {
-                ...(data.provenance ?? {}),
-                [key]: event.target.value as Provenance,
-              },
-            })
-          }
-        >
-          <option value="observed">observed</option>
-          <option value="assumed">assumed</option>
-          <option value="unknown">unknown</option>
-          <option value="disputed">disputed</option>
-        </select>
-      </label>
-      <label className="mini-field" htmlFor={`field-claim-${key}`}>
-        <span>Claim ref</span>
-        <input
-          id={`field-claim-${key}`}
-          type="text"
-          value={data.fieldMeta?.[key]?.claimId ?? ""}
-          onChange={(event) => updateFieldMeta(key, { claimId: event.target.value })}
-        />
-      </label>
-      <label className="mini-field" htmlFor={`field-unit-${key}`}>
-        <span>Unit</span>
-        <input
-          id={`field-unit-${key}`}
-          type="text"
-          value={data.fieldMeta?.[key]?.unit ?? ""}
-          onChange={(event) => updateFieldMeta(key, { unit: event.target.value })}
-        />
-      </label>
-    </div>
-  );
-
-  return (
-    <div className="inspector__body" data-testid="inspector-body">
-      <p className="inspector__family">{data.family}</p>
-      <h3>{data.title}</h3>
-      <div className="row">
-        <button
-          id="focus-toggle"
-          type="button"
-          className="button button--quiet"
-          aria-pressed={focusMode}
-          onClick={toggleFocus}
-        >
-          Focus neighbors
-        </button>
-        {/* Handbook section 3: the selected object gets a "Trace one case" view. */}
-        <button id="trace-selected" type="button" className="button button--quiet" onClick={onTrace}>
-          Trace one case
-        </button>
-      </div>
-
-      <div className="inspector-tabs" role="tablist" aria-label="Card drawer">
-        <button id="tab-how" type="button" role="tab" aria-selected={tab === "how"} onClick={() => setTab("how")}>
-          How it works
-        </button>
-        <button id="tab-inputs" type="button" role="tab" aria-selected={tab === "inputs"} onClick={() => setTab("inputs")}>
-          Inputs
-        </button>
-        <button id="tab-evidence" type="button" role="tab" aria-selected={tab === "evidence"} onClick={() => setTab("evidence")}>
-          Evidence
-        </button>
-        <button id="tab-practice" type="button" role="tab" aria-selected={tab === "practice"} onClick={() => setTab("practice")}>
-          Practice
-        </button>
-      </div>
-
-      {tab === "how" && (
-        <div className="inspector__tab" id="panel-how">
-          <p className="inspector__detail">{howItWorks(data)}</p>
-          <p className="hint">
-            The drawer reads this card; only the Inputs tab changes a saved value. Evidence and
-            mastery keep their own state.
-          </p>
-        </div>
-      )}
-
-      {tab === "evidence" && (
-        <div className="inspector__tab" id="panel-evidence">
-          <p className="inspector__detail">
-            Claims attached to this card: {linkedEvidence.length || "none"}.
-          </p>
-          <ul className="linked-evidence">
-            {linkedEvidence.map((evidence) => (
-              <li key={evidence.id}>
-                <strong>{evidence.data.title}</strong>
-                <span className={`badge badge--${evidence.data.review ?? "assumed"}`}>
-                  {evidence.data.review ?? "assumed"}
-                </span>
-                <p>{evidence.data.quote ?? "No quote attached."}</p>
-                <p className="small muted">{evidence.data.sourceTitle ?? "source unknown"}</p>
-              </li>
-            ))}
-          </ul>
-          <button id="evidence-open-sources" type="button" className="button button--quiet" onClick={onOpenSources}>
-            Open Sources
-          </button>
-          <p className="hint">A quoted sentence is literal presence in a source version, not proof of the claim.</p>
-        </div>
-      )}
-
-      {tab === "practice" && (
-        <div className="inspector__tab" id="panel-practice">
-          <ul className="mastery-list">
-            {masteryRows.map((row) => (
-              <li key={row.family}>
-                <span>{row.family}</span>
-                <strong className={row.mastery?.green ? "good-text" : "muted"}>
-                  {row.mastery?.green ? "Mastered" : row.mastery?.reason ?? "needs a process and pool"}
-                </strong>
-              </li>
-            ))}
-          </ul>
-          <button id="practice-open-drill" type="button" className="button button--quiet" onClick={onOpenDrill}>
-            Open Drill
-          </button>
-          <p className="hint">Mastery needs two distinct unaided 2/2 attempts across mechanism and transfer.</p>
-        </div>
-      )}
-
-      {tab === "inputs" && (
-        <>
-      {data.family === "demand" && (
-        <>
-          <TextField
-            id="field-actor"
-            label="Payer"
-            value={data.actor ?? ""}
-            onChange={(value) => update(node.id, { actor: value })}
-          />
-          <TextField
-            id="field-decision-owner"
-            label="Decision owner"
-            value={data.decisionOwner ?? ""}
-            onChange={(value) => update(node.id, { decisionOwner: value })}
-          />
-          <NumberField
-            id="field-price"
-            label={`Price per ${unitLabel}`}
-            value={data.unitPriceCents}
-            scale={100}
-            suffix={currency}
-            step={0.5}
-            onChange={(value) => update(node.id, { unitPriceCents: value })}
-          />
-          <NumberField
-            id="field-promised-days"
-            label="Service promise"
-            value={data.promisedDays}
-            scale={1}
-            suffix="days"
-            onChange={(value) => update(node.id, { promisedDays: value })}
-          />
-          <NumberField
-            id="field-buyer-max-days"
-            label="Buyer deadline"
-            value={data.buyerMaxDays}
-            scale={1}
-            suffix="days"
-            onChange={(value) => update(node.id, { buyerMaxDays: value })}
-          />
-          <TextField
-            id="field-cohort"
-            label="Eligible cohort"
-            value={data.cohort ?? ""}
-            onChange={(value) => update(node.id, { cohort: value })}
-          />
-          <TextField
-            id="field-unit-of-work"
-            label="Unit of work"
-            value={data.unitOfWork ?? ""}
-            onChange={(value) => update(node.id, { unitOfWork: value })}
-          />
-          <TextField
-            id="field-period"
-            label="Observation period"
-            value={data.period ?? ""}
-            onChange={(value) => update(node.id, { period: value })}
-          />
-          <TextField
-            id="field-committed-load"
-            label="Committed load"
-            value={data.committedLoad ?? ""}
-            onChange={(value) => update(node.id, { committedLoad: value })}
-          />
-          <TextField
-            id="field-quality-floor"
-            label="Quality floor"
-            value={data.qualityFloor ?? ""}
-            onChange={(value) => update(node.id, { qualityFloor: value })}
-          />
-          <TextField
-            id="field-outcome-definition"
-            label="Outcome definition"
-            value={data.outcomeDefinition ?? ""}
-            onChange={(value) => update(node.id, { outcomeDefinition: value })}
-          />
-          <NumberField
-            id="field-elapsed-days"
-            label="Elapsed days (request to release)"
-            value={data.elapsedDays}
-            scale={1}
-            suffix="days"
-            onChange={(value) => update(node.id, { elapsedDays: value })}
-          />
-          {provenanceField("unitPriceCents", "Price")}
-          {provenanceField("requestedUnits", "Volume")}
-          <p className="hint">Requested volume is the slider, not this card.</p>
-        </>
-      )}
-
-      {data.family === "process" && (
-        <>
-          <TextField
-            id="field-actor"
-            label="Actor"
-            value={data.actor ?? ""}
-            onChange={(value) => update(node.id, { actor: value })}
-          />
-          <label className="mini-field" htmlFor="field-tag">
-            <span>Leverage</span>
-            <select
-              id="field-tag"
-              value={data.tag ?? ""}
-              onChange={(event) => update(node.id, { tag: event.target.value })}
-            >
-              <option value="">untagged</option>
-              <option value="Unstructured Intake">Unstructured Intake</option>
-              <option value="Rule Check">Rule Check</option>
-              <option value="Human Liability">Human Liability</option>
-              <option value="Physical Cap">Physical Cap</option>
-            </select>
-          </label>
-          <NumberField
-            id="field-active-minutes"
-            label="Active time"
-            value={data.activeSeconds}
-            scale={60}
-            suffix={`min / ${unitLabel}`}
-            step={0.5}
-            onChange={(value) => update(node.id, { activeSeconds: value })}
-          />
-          <NumberField
-            id="field-setup-minutes"
-            label="Setup"
-            value={data.setupSeconds}
-            scale={60}
-            suffix="min / batch"
-            step={0.5}
-            onChange={(value) => update(node.id, { setupSeconds: value })}
-          />
-          <NumberField
-            id="field-batch-size"
-            label="Batch size"
-            value={data.batchSize}
-            scale={1}
-            suffix={unitPlural}
-            onChange={(value) => update(node.id, { batchSize: value ?? undefined })}
-          />
-          <NumberField
-            id="field-unit-cents"
-            label={`Materials / ${unitLabel}`}
-            value={data.unitCents}
-            scale={100}
-            suffix={`${currency} / ${unitLabel}`}
-            step={0.5}
-            onChange={(value) => update(node.id, { unitCents: value })}
-          />
-          <NumberField
-            id="field-setup-cents"
-            label="Batch setup fee"
-            value={data.setupCents}
-            scale={100}
-            suffix={`${currency} / batch`}
-            step={0.5}
-            onChange={(value) => update(node.id, { setupCents: value })}
-          />
-          <NumberField
-            id="field-rework-bps"
-            label="Rework probability"
-            value={data.reworkBps}
-            scale={100}
-            suffix="%"
-            step={0.5}
-            onChange={(value) => update(node.id, { reworkBps: value })}
-          />
-          <NumberField
-            id="field-repeat-cents"
-            label="Repeat cost"
-            value={data.repeatCents}
-            scale={100}
-            suffix={`${currency} / retry`}
-            step={0.5}
-            onChange={(value) => update(node.id, { repeatCents: value })}
-          />
-          <NumberField
-            id="field-rate"
-            label="Operator rate"
-            value={data.rateCentsPerHour}
-            scale={100}
-            suffix={`${currency} / hour`}
-            step={5}
-            onChange={(value) => update(node.id, { rateCentsPerHour: value })}
-          />
-          {provenanceField("activeSeconds", "Time")}
-          {provenanceField("rateCentsPerHour", "Rate")}
-          {provenanceField("unitCents", "Material cost")}
-          <label className="mini-field" htmlFor="field-gate">
-            <span>Proof approval</span>
-            <select
-              id="field-gate"
-              value={gate.state}
-              onChange={(event) => setGate({ state: event.target.value as GateState })}
-            >
-              <option value="pass">pass</option>
-              <option value="fail">fail</option>
-              <option value="unknown">unknown</option>
-            </select>
-          </label>
-          <div className="two-up">
-            <label className="mini-field" htmlFor="field-gate-reviewer">
-              <span>Gate reviewer</span>
-              <input
-                id="field-gate-reviewer"
-                type="text"
-                value={gate.reviewer ?? ""}
-                onChange={(event) => setGate({ reviewer: event.target.value })}
-              />
-            </label>
-            <label className="mini-field" htmlFor="field-gate-condition">
-              <span>Pass condition</span>
-              <input
-                id="field-gate-condition"
-                type="text"
-                value={gate.condition ?? ""}
-                onChange={(event) => setGate({ condition: event.target.value })}
-              />
-            </label>
-          </div>
-          <label className="mini-field" htmlFor="field-gate-measured">
-            <span>Measured value or source</span>
-            <input
-              id="field-gate-measured"
-              type="text"
-              value={gate.measured ?? ""}
-              onChange={(event) => setGate({ measured: event.target.value })}
-            />
-          </label>
-          <label className="mini-field" htmlFor="field-failure">
-            <span>What breaks?</span>
-            <input
-              id="field-failure"
-              type="text"
-              value={data.failure ?? ""}
-              onChange={(event) => update(node.id, { failure: event.target.value })}
-            />
-          </label>
-          <TextField
-            id="field-owner"
-            label="Decision owner"
-            value={data.owner ?? ""}
-            onChange={(value) => update(node.id, { owner: value })}
-          />
-          <TextField
-            id="field-artifact-in"
-            label="Artifact in"
-            value={data.artifactIn ?? ""}
-            onChange={(value) => update(node.id, { artifactIn: value })}
-          />
-          <TextField
-            id="field-artifact-out"
-            label="Artifact out"
-            value={data.artifactOut ?? ""}
-            onChange={(value) => update(node.id, { artifactOut: value })}
-          />
-          <p className="inspector__detail">
-            {data.artifactIn ?? "unknown input"} → {data.artifactOut ?? "unknown output"} · owner{" "}
-            {data.owner ?? "unknown"}
-          </p>
-          <p className="inspector__detail">
-            Evidence: {linkedEvidence.length ? linkedEvidence.map((item) => item.data.title).join(", ") : "none attached"}.
-          </p>
-        </>
-      )}
-
-      {data.family === "decision" && (
-        <>
-          <TextField
-            id="field-split-attribute"
-            label="Case attribute"
-            value={data.attribute ?? ""}
-            onChange={(value) => update(node.id, { attribute: value })}
-          />
-          <TextField
-            id="field-split-value"
-            label="Takes the standard arm when it equals"
-            value={data.standardWhen ?? ""}
-            onChange={(value) => update(node.id, { standardWhen: value })}
-          />
-          <label className="mini-field" htmlFor="field-split-missing">
-            <span>If the attribute is missing</span>
-            <select
-              id="field-split-missing"
-              value={data.missing ?? "hold"}
-              onChange={(event) =>
-                update(node.id, { missing: event.target.value as "hold" | "exception" })
-              }
-            >
-              <option value="hold">Hold with a named reason</option>
-              <option value="exception">Take the exception arm</option>
-            </select>
-          </label>
-          <TextField
-            id="field-split-gate"
-            label="Hold gate id"
-            value={data.holdGate ?? ""}
-            onChange={(value) => update(node.id, { holdGate: value })}
-          />
-          <label className="mini-field" htmlFor="field-split-placement">
-            <span>Authority check</span>
-            <select
-              id="field-split-placement"
-              value={data.holdPlacement ?? "before_exception"}
-              onChange={(event) =>
-                update(node.id, {
-                  holdPlacement: event.target.value as "before_exception" | "after_exception",
-                })
-              }
-            >
-              <option value="before_exception">Before exception review</option>
-              <option value="after_exception">After exception review</option>
-            </select>
-          </label>
-          <NumberField
-            id="field-split-standard"
-            label="Standard cases"
-            value={data.standardCases ?? null}
-            scale={1}
-            step={1}
-            onChange={(value) => update(node.id, { standardCases: value })}
-          />
-          <NumberField
-            id="field-split-exception"
-            label="Exception cases"
-            value={data.exceptionCases ?? null}
-            scale={1}
-            step={1}
-            onChange={(value) => update(node.id, { exceptionCases: value })}
-          />
-          <p className="hint">
-            Every case takes exactly one arm. The two counts must add up to the demand&apos;s
-            requested units; a step on both arms is outside this version&apos;s contract.
-          </p>
-        </>
-      )}
-
-      {data.family === "constraint" && (
-        <>
-          <p className="inspector__detail">Pool {data.resourceId ?? "unknown"}</p>
-          <NumberField
-            id="field-available-minutes"
-            label="Available"
-            value={data.availableSeconds}
-            scale={60}
-            suffix="min / week"
-            step={5}
-            onChange={(value) => update(node.id, { availableSeconds: value })}
-          />
-          {provenanceField("availableSeconds", "Capacity provenance")}
-        </>
-      )}
-
-      {data.family === "economics" && (
-        <>
-          <NumberField
-            id="field-fixed"
-            label="Fixed weekly"
-            value={data.fixedWeeklyCents}
-            scale={100}
-            suffix={currency}
-            step={50}
-            onChange={(value) => update(node.id, { fixedWeeklyCents: value })}
-          />
-          <label className="mini-field" htmlFor="field-currency">
-            <span>Currency</span>
-            <select
-              id="field-currency"
-              value={data.currency ?? "CAD"}
-              onChange={(event) => update(node.id, { currency: event.target.value as "CAD" | "USD" })}
-            >
-              <option value="CAD">CAD</option>
-              <option value="USD">USD</option>
-            </select>
-          </label>
-          <label className="mini-field" htmlFor="field-perspective">
-            <span>Perspective</span>
-            <select
-              id="field-perspective"
-              value={data.perspective ?? "shop"}
-              onChange={(event) => update(node.id, { perspective: event.target.value })}
-            >
-              <option value="shop">shop</option>
-              <option value="firm">firm</option>
-              <option value="buyer">buyer</option>
-              <option value="operator">operator</option>
-              <option value="career">career</option>
-            </select>
-          </label>
-          {provenanceField("fixedWeeklyCents", "Fixed cost")}
-          <label className="mini-field" htmlFor="field-variable-basis">
-            <span>Per-unit cost</span>
-            <select
-              id="field-variable-basis"
-              value={variableCost.basis}
-              onChange={(event) => {
-                const basis = event.target.value as VariableBasis;
-                // "Known" needs an amount to be meaningful; 0 is a legitimate
-                // starting value because zero is a decision, not a blank.
-                update(node.id, {
-                  variableBasis: basis,
-                  variableCentsPerUnit: basis === "known" ? (variableCost.cents ?? 0) : null,
-                });
-              }}
-            >
-              <option value="excluded">Not modeled</option>
-              <option value="known">Known amount</option>
-              <option value="unknown">Unknown</option>
-              {variableCost.basis === "legacy_unspecified" && (
-                <option value="legacy_unspecified">Legacy record — choose above</option>
-              )}
-            </select>
-          </label>
-          {variableCost.basis === "known" && (
-            <NumberField
-              id="field-variable-cents"
-              label="Per unit"
-              value={variableCost.cents}
-              scale={100}
-              suffix={`${currency} / ${unitLabel}`}
-              step={0.5}
-              onChange={(value) =>
-                update(node.id, { variableCentsPerUnit: value, variableBasis: "known" })
-              }
-            />
-          )}
-          {variableCost.diagnostic && (
-            <p id="variable-cost-note" className="inspector__detail">
-              {variableCost.diagnostic}
-            </p>
-          )}
-          <NumberField
-            id="field-actual-cash"
-            label="Actual cash received"
-            value={data.actualCashCents ?? null}
-            scale={100}
-            suffix={currency}
-            step={5}
-            onChange={(value) => update(node.id, { actualCashCents: value })}
-          />
-          <NumberField
-            id="field-assumed-benefit"
-            label="Assumed benefit"
-            value={data.assumedBenefitCents ?? null}
-            scale={100}
-            suffix={currency}
-            step={5}
-            onChange={(value) => update(node.id, { assumedBenefitCents: value })}
-          />
-          <NumberField
-            id="field-measured-result"
-            label="Measured result"
-            value={data.measuredResultCents ?? null}
-            scale={100}
-            suffix={currency}
-            step={5}
-            onChange={(value) => update(node.id, { measuredResultCents: value })}
-          />
-          <label className="mini-field" htmlFor="field-loss-condition">
-            <span>Plain-language loss condition</span>
-            <input
-              id="field-loss-condition"
-              type="text"
-              value={data.lossCondition ?? ""}
-              onChange={(event) => update(node.id, { lossCondition: event.target.value })}
-            />
-          </label>
-          <p id="break-even" className="inspector__detail">
-            First cost-covering quantity:{" "}
-            {breakEven === null
-              ? "not computed"
-              : breakEven.state === "found"
-                ? `${breakEven.units} ${unitPlural}`
-                : breakEven.state === "none_in_range"
-                  ? `none in 0 to ${requestedUnits}`
-                  : "unknown"}
-          </p>
-          <p className="hint">
-            Contribution = price × served − materials × served − per-unit cost × served −
-            labour minutes × rate − batch setup fee − fixed weekly. The batch setup fee is on the
-            process card; this card owns the fixed weekly cost and the per-unit charge.
-          </p>
-          <section className="inspector__mechanisms" id="mechanisms">
-            <p className="inspector__detail">Mechanism presets</p>
-            <p className="hint">
-              A preset binds to this route's own minutes, pools and owners. Preview it before
-              applying; undo is one command.
-            </p>
-            <div className="row">
-              {PRESETS.map((preset) => (
-                <button
-                  key={preset.id}
-                  type="button"
-                  id={`preview-mechanism-${preset.id}`}
-                  className="button button--quiet"
-                  onClick={() => {
-                    setMechanism(previewMechanism(nodes, edges, preset.id));
-                    setMechanismStatus(null);
-                  }}
-                >
-                  Preview: {preset.title}
-                </button>
-              ))}
-            </div>
-            {mechanism && (
-              <div id="mechanism-preview">
-                <p>
-                  <strong>{mechanism.title}</strong> · {mechanism.operator}
-                </p>
-                <p>{mechanism.thesis}</p>
-                <ul>
-                  {mechanism.diff.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-                <p className="small">
-                  Burden: {mechanism.addedBurden} ({mechanism.burdenOwner || "unassigned"})
-                </p>
-                <p className="small">
-                  Protected gate: {mechanism.protectedGate ?? "none"} · Source:{" "}
-                  {mechanism.sources.join(", ") || "none"}
-                </p>
-                <p className="small">Stop if: {mechanism.stopCondition}</p>
-                <p className="small">Rollback: {mechanism.rollback}</p>
-                {!mechanism.applicability.ok &&
-                  mechanism.applicability.reasons.map((reason) => (
-                    <p key={reason} role="alert" className="error-text">
-                      {reason}
-                    </p>
-                  ))}
-                <div className="row">
-                  <button
-                    id="apply-mechanism"
-                    type="button"
-                    className="button"
-                    disabled={!mechanism.applicability.ok || mechanism.alreadyApplied}
-                    onClick={() => {
-                      const result = applyMechanism(mechanism.presetId);
-                      setMechanismStatus(result.status);
-                      const state = useBlueprint.getState();
-                      setMechanism(previewMechanism(state.nodes, state.edges, mechanism.presetId));
-                    }}
-                  >
-                    Apply
-                  </button>
-                  <button
-                    id="fork-mechanism"
-                    type="button"
-                    className="button button--quiet"
-                    onClick={() => {
-                      const result = applyMechanism(mechanism.presetId, { fork: true });
-                      setMechanismStatus(result.status);
-                      const state = useBlueprint.getState();
-                      setMechanism(
-                        previewMechanism(state.nodes, state.edges, mechanism.presetId, {
-                          fork: true,
-                        }),
-                      );
-                    }}
-                  >
-                    Fork instead
-                  </button>
-                  {mechanismStatus && (
-                    <span id="mechanism-status" role="status">
-                      {mechanismStatus}
-                    </span>
-                  )}
-                </div>
-              </div>
-            )}
-          </section>
-          <section className="inspector__designs" id="designs">
-            <p className="inspector__detail">Competing designs</p>
-            <p className="hint">
-              Current practice, a low-tech change and an assisted version, each with its claimant,
-              beneficiary and the party absorbing the work. An ownership change needs evidence.
-            </p>
-            <button
-              id="compare-designs"
-              type="button"
-              className="button button--quiet"
-              onClick={() => setDesigns(buildDesignSet(nodes, edges, requestedUnits))}
-            >
-              Compare designs
-            </button>
-            {designs && (
-              <div id="design-comparison">
-                <p id="designs-statement" className="small">
-                  {designs.statement}
-                </p>
-                <table className="pool-table" aria-label="Competing designs">
-                  <thead>
-                    <tr>
-                      <th scope="col">Design</th>
-                      <th scope="col">Result</th>
-                      <th scope="col">Who</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {designs.designs.map((design) => (
-                      <tr key={design.kind} id={`design-${design.kind}`}>
-                        <td>{design.title}</td>
-                        <td>
-                          {design.rejected
-                            ? "Rejected: " + design.rejected
-                            : design.result
-                              ? (design.result.units ?? "unknown") +
-                                " served · " +
-                                design.result.status +
-                                " · " +
-                                (design.result.contributionCents === null
-                                  ? "contribution unknown"
-                                  : formatMoney(design.result.contributionCents, currency))
-                              : "not computed"}
-                        </td>
-                        <td className="small">
-                          Claimant: {design.claimant}; beneficiary: {design.beneficiary};
-                          burden: {design.burdenParty}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <div className="row">
-                  {designs.designs
-                    .filter((design) => design.preview && !design.rejected)
-                    .map((design) => (
-                      <button
-                        key={design.kind}
-                        id={`apply-design-${design.kind}`}
-                        type="button"
-                        className="button"
-                        onClick={() => {
-                          if (design.preview) applyMechanism(design.preview.presetId);
-                        }}
-                      >
-                        Apply {design.title}
-                      </button>
-                    ))}
-                </div>
-                <p className="small muted">
-                  Provenance:{" "}
-                  {designs.provenanceComplete
-                    ? "every design names its inputs or its rejection"
-                    : "a design has no provenance"}
-                  .
-                </p>
-              </div>
-            )}
-          </section>
-          <section id="loop">
-            <p className="inspector__detail">Failure-seeking loop</p>
-            <p className="hint">
-              Propose, validate, replay, challenge and decide — on this frozen baseline. A design
-              whose release is unknown stays unresolved; the loop can end with no acceptable
-              redesign.
-            </p>
-            <div className="row">
-              <button
-                id="run-loop"
-                type="button"
-                className="button button--quiet"
-                onClick={() => setLoop(runLoop(loopRequest()))}
-              >
-                Run the loop
-              </button>
-              {loop?.status === "paused" && (
-                <button
-                  id="resume-loop"
-                  type="button"
-                  className="button"
-                  onClick={() =>
-                    setLoop(
-                      advanceLoop(resumeLoop(loop, { maxReplays: 4, maxMinutes: 10 }), loopRequest()),
-                    )
-                  }
-                >
-                  Resume with a larger budget
-                </button>
-              )}
-            </div>
-            {loop && (
-              <div id="loop-report">
-                <p id="loop-status" data-status={loop.status}>
-                  {loop.status}: {loop.stoppingReason ?? "running"} · {loop.replays} replay(s),{" "}
-                  {loop.spentMinutes} minute(s)
-                </p>
-                <ul>
-                  {loop.proposals.map((proposal) => (
-                    <li key={proposal.proposalId} id={"loop-" + proposal.proposalId} data-status={proposal.status}>
-                      <strong>{proposal.title}</strong> — {proposal.status}: {proposal.reason}
-                      {proposal.newCosts.length > 0 ? " New cost: " + proposal.newCosts.join("; ") : ""}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </section>
-          {hasDecisionCard(nodes) && (
-            <section id="stress">
-              <p className="inspector__detail">Stress the routed week</p>
-              <p className="hint">
-                Bad data, a shifted mix, an absent reviewer, a delayed gate, a refused budget and an
-                incumbent response, plus two controls — against this frozen baseline.
-              </p>
-              <button
-                id="run-stress"
-                type="button"
-                className="button button--quiet"
-                onClick={() => {
-                  const compiled = projectRouted(nodes, edges);
-                  if (!compiled.spec) {
-                    setStress(null);
-                    setStressError(
-                      "This board has no routed week to stress; add the split and both arms first.",
-                    );
-                    return;
-                  }
-                  setStressError(null);
-                  setStress(
-                    runStressSuite({
-                      baselineId: branchName + " · rev " + rev,
-                      spec: compiled.spec,
-                    }),
-                  );
-                }}
-              >
-                Run the stress suite
-              </button>
-              {stressError && (
-                <p id="stress-error" role="alert" className="error-text">
-                  {stressError}
-                </p>
-              )}
-              {stress && (
-                <div id="stress-report">
-                  <p id="stress-statement">{stress.statement}</p>
-                  <ul>
-                    {stress.outcomes.map((outcome) => (
-                      <li
-                        key={outcome.patchId}
-                        id={`stress-${outcome.patchId}`}
-                        data-status={outcome.status}
-                      >
-                        <strong>{outcome.title}</strong> — {outcome.status}: {outcome.reason}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              )}
-            </section>
-          )}
-        </>
-      )}
-
-      {data.family === "evidence" && (
-        <>
-          <p className="inspector__detail">“{data.quote ?? "No quote"}”</p>
-          <p className="inspector__detail">Source: {data.sourceTitle ?? "unknown"}</p>
-          {data.quoteContext && (
-            <p id="review-context" className="inspector__detail">
-              …{data.quoteContext}…
-            </p>
-          )}
-          {data.sourceId && data.sourceSha256 && (
-            <>
-              <p className="inspector__detail">
-                Anchored at {data.sourceStart}–{data.sourceEnd} · sha {data.sourceSha256.slice(0, 12)}…
-              </p>
-              <button
-                id="open-claim-source"
-                type="button"
-                className="button button--quiet"
-                onClick={() =>
-                  onOpenClaimSource({
-                    id: data.sourceId as string,
-                    start: data.sourceStart ?? 0,
-                    end: data.sourceEnd ?? 0,
-                  })
-                }
-              >
-                Open this claim's source
-              </button>
-            </>
-          )}
-          <p className="inspector__detail">Review: {data.review ?? "assumed"}</p>
-          <label className="mini-field" htmlFor="field-claim-reviewer">
-            <span>Reviewer</span>
-            <input
-              id="field-claim-reviewer"
-              type="text"
-              value={data.reviewer ?? ""}
-              onChange={(event) => update(node.id, { reviewer: event.target.value })}
-            />
-          </label>
-          <div className="review-buttons" role="group" aria-label="Review support">
-            {(["supported", "contradicted", "unresolved"] as const).map((state) => (
-              <button
-                key={state}
-                id={`review-${state}`}
-                type="button"
-                aria-pressed={data.review === state}
-                onClick={() => update(node.id, { review: state })}
-              >
-                {state}
-              </button>
-            ))}
-          </div>
-          <div className="two-up">
-            <label className="mini-field" htmlFor="field-claim-subject">
-              <span>Subject</span>
-              <input
-                id="field-claim-subject"
-                type="text"
-                value={data.subject ?? ""}
-                onChange={(event) => update(node.id, { subject: event.target.value })}
-              />
-            </label>
-            <label className="mini-field" htmlFor="field-claim-period">
-              <span>Period</span>
-              <input
-                id="field-claim-period"
-                type="text"
-                value={data.period ?? ""}
-                onChange={(event) => update(node.id, { period: event.target.value })}
-              />
-            </label>
-          </div>
-          <div className="two-up">
-            <label className="mini-field" htmlFor="field-claim-units">
-              <span>Units</span>
-              <input
-                id="field-claim-units"
-                type="text"
-                value={data.units ?? ""}
-                onChange={(event) => update(node.id, { units: event.target.value })}
-              />
-            </label>
-            <label className="mini-field" htmlFor="field-claim-eligibility">
-              <span>Eligibility</span>
-              <input
-                id="field-claim-eligibility"
-                type="text"
-                value={data.eligibility ?? ""}
-                onChange={(event) => update(node.id, { eligibility: event.target.value })}
-              />
-            </label>
-          </div>
-          <label className="mini-field" htmlFor="field-claim-direction">
-            <span>Direction</span>
-            <input
-              id="field-claim-direction"
-              type="text"
-              value={data.direction ?? ""}
-              onChange={(event) => update(node.id, { direction: event.target.value })}
-            />
-          </label>
-          <p className="hint">Review status is independent of every number.</p>
-        </>
-      )}
-
-      {data.family === "action" && <p className="inspector__detail">{data.detail ?? "—"}</p>}
-        </>
-      )}
-
-      <button
-        id="delete-node"
-        type="button"
-        className="button button--quiet danger"
-        onClick={() => remove(node.id)}
-      >
-        Remove card
-      </button>
-    </div>
-  );
-}
-
-function ScoreBar({
-  projection,
-  route,
-  requestedUnits,
-  unitLabel,
-  masked,
-  promisedDays,
-  buyerMaxDays,
-  hasFixedCosts,
-  driver,
-}: {
-  projection: Projection;
-  route: Route;
-  requestedUnits: number;
-  unitLabel: string;
-  masked: boolean;
-  promisedDays: number | null;
-  buyerMaxDays: number | null;
-  hasFixedCosts: boolean;
-  driver: string;
-}) {
-  const result = projection.result;
-  if (!result) {
-    const needsWire = projection.diagnostics.some((diagnostic) => diagnostic.code === "topology");
-    return (
-      <section className="scorebar scorebar--error" id="score-error" aria-label="Weekly result">
-        <strong>No result yet.</strong>{" "}
-        {projection.diagnostics.map((diagnostic) => diagnostic.message).join(" ")}
-        {needsWire && (
-          <span id="route-hint">
-            {" "}
-            Connect volume in: the route needs one unbroken demand → process → economics wire.
-          </span>
-        )}
-      </section>
-    );
-  }
-
-  const pool = result.requested.pools[0];
-  const usedOf = (candidate: { usedTicks?: string | null; minimumTicks?: string | null }) =>
-    Number(candidate.usedTicks ?? candidate.minimumTicks ?? "0") / 10_000;
-  const stateOfPool = (candidate: {
-    state: string;
-    usedTicks?: string | null;
-    minimumTicks?: string | null;
-    availableSeconds: number | null;
-  }) => {
-    const used = usedOf(candidate);
-    const available = candidate.availableSeconds ?? 0;
-    if (candidate.availableSeconds === null) return "unknown";
-    if (available === 0 && used === 0) return "Idle";
-    if (available === 0 && used > 0) return "No capacity";
-    return candidate.state;
-  };
-  const blockedPools = result.requested.pools.filter((candidate) => candidate.state === "blocked");
-  const nearest = [...result.requested.pools]
-    .filter((candidate) => (candidate.availableSeconds ?? 0) > 0)
-    .sort((left, right) => {
-      const leftRatio = usedOf(left) / (left.availableSeconds ?? 1);
-      const rightRatio = usedOf(right) / (right.availableSeconds ?? 1);
-      return rightRatio - leftRatio;
-    })[0];
-  const binding = blockedPools.length
-    ? blockedPools.map((candidate) => candidate.id).join(" + ")
-    : nearest
-      ? `${nearest.id} (nearest, ${Math.round((usedOf(nearest) / (nearest.availableSeconds ?? 1)) * 100)}% used)`
-      : "none";
-  const contributors = (projection.scenario?.steps ?? [])
-    .map((step) => {
-      const batches = Math.ceil(requestedUnits / Math.max(1, step.batchSize ?? 1));
-      const seconds =
-        batches * (step.setupSeconds ?? 0) + requestedUnits * (step.activeSeconds ?? 0);
-      return { resourceId: step.resourceId, minutes: Math.round(seconds / 60) };
-    })
-    .sort((left, right) => right.minutes - left.minutes)
-    .slice(0, 4)
-    .map((entry) => `${entry.resourceId} ${entry.minutes} min`)
-    .join(", ");
-  const availableMinutes =
-    typeof pool?.availableSeconds === "number"
-      ? formatMinutes(pool.availableSeconds * 10_000)
-      : "unknown";
-  const usedMinutes = formatMinutes(pool?.usedTicks);
-  const feasible = result.feasible;
-  const gateFailed = result.requested.failedGates.includes("delivery_window");
-  const explanation = gateFailed
-    ? `The ${promisedDays ?? "?"}-day promise misses the buyer's ${buyerMaxDays ?? "?"}-day deadline; the engine serves 0.`
-    : result.requested.status === "blocked"
-      ? `At ${requestedUnits} ${unitLabel} this route asks for ${usedMinutes} minutes against ${availableMinutes}; the engine serves ${feasible?.units ?? 0}.`
-      : result.requested.status === "unknown"
-        ? "A gate or time input is unknown; no feasible quantity is guessed."
-        : `The requested load fits in ${availableMinutes} minutes.`;
-
-  return (
-    <section className="scorebar" aria-label="Weekly result">
-      <div className="scorebar__cell">
-        <span className="scorebar__label">Requested</span>
-        <strong id="requested-load">
-          {masked ? "•••" : `${requestedUnits} ${unitLabel} · ${usedMinutes} of ${availableMinutes} min`}
-        </strong>
-        <span id="requested-state" className={`badge badge--${result.requested.status}`}>
-          {masked ? "hidden" : statusLabel(result.requested.status)}
-        </span>
-      </div>
-      <div className="scorebar__cell">
-        <span className="scorebar__label">
-          {hasFixedCosts
-            ? "Modeled operating profit / week"
-            : unitLabel === "orders"
-              ? "Modeled shop contribution / week"
-              : "Modeled contribution / week"}
-        </span>
-        <strong id="feasible-units">
-          {masked ? "•••" : feasible ? `${feasible.units} served` : "unknown"}
-        </strong>
-        <span id="contribution">
-          {masked ? "•••" : formatMoney(feasible?.profitCents ?? null, result.currency)}
-        </span>
-      </div>
-      <div className="scorebar__cell scorebar__cell--note">
-        <span className="scorebar__label">{route === "pooled" ? "Pooled route" : "Individual route"}</span>
-        <span id="result-note">{masked ? "Predict before revealing the result." : explanation}</span>
-        <span id="bottleneck" className="small">
-          Binding: {masked ? "hidden" : binding}
-        </span>
-        <span id="decision-driver" className="small muted">
-          {masked ? "hidden" : driver}
-        </span>
-      </div>
-      <table className="pool-table" id="pool-table" aria-label="Resource pools">
-        <thead>
-          <tr>
-            <th scope="col">Pool</th>
-            <th scope="col">State</th>
-            <th scope="col">Used / available</th>
-          </tr>
-        </thead>
-        <tbody>
-          {result.requested.pools.map((candidate) => (
-            <tr key={candidate.id} data-pool={candidate.id}>
-              <td>{candidate.id}</td>
-              <td>{masked ? "hidden" : stateOfPool(candidate)}</td>
-              <td>
-                {masked
-                  ? "•••"
-                  : `${formatMinutes(candidate.usedTicks ?? candidate.minimumTicks)} / ${
-                      candidate.availableSeconds === null
-                        ? "unknown"
-                        : formatMinutes(candidate.availableSeconds * 10_000)
-                    } min`}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-      <p id="pool-contributors" className="small muted">
-        Contributors: {masked ? "hidden" : contributors || "no requested load"}
-      </p>
-      {projection.diagnostics.length > 0 && (
-        <ul className="scorebar__diagnostics">
-          {projection.diagnostics.map((diagnostic) => (
-            <li key={`${diagnostic.code}-${diagnostic.message}`}>{diagnostic.message}</li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
 
 function SheetSections({ doc }: { doc: DocumentView }) {
   return (

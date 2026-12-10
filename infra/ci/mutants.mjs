@@ -1711,6 +1711,30 @@ export const CASES = [
     replace: "    const shift = caseShiftSentence(old, now, [\"released cases\", \"minutes\", \"contribution\"]);",
     test: "WEB tests/unit/routedRun.test.ts",
   },
+  {
+    id: "W4a1-panel-replaces",
+    why: "opening a second panel replaces the first; a panel never stacks over another (UX-02)",
+    file: "web/src/state/workspace.ts",
+    find: "    set(() => ({",
+    replace: "    set((state) => state.panel ? state : ({",
+    test: "WEB tests/unit/workspace.test.ts",
+  },
+  {
+    id: "W4a1-return-focus-invoker",
+    why: "closing a panel returns focus to the control that opened it (UX-02)",
+    file: "web/src/shell/PanelHost.tsx",
+    find: "      returnTo?.focus?.();",
+    replace: "      void returnTo;",
+    test: "WEB tests/unit/panelHost.test.tsx",
+  },
+  {
+    id: "W4a1-invoker-fallback",
+    why: "when focus was on nothing at open, focus returns to the invoker the descriptor names (UX-02)",
+    file: "web/src/shell/PanelHost.tsx",
+    find: "previous.isConnected ? previous : invoker;",
+    replace: "previous.isConnected ? previous : null;",
+    test: "WEB tests/unit/panelHost.test.tsx",
+  },
 ];
 
 
@@ -1926,6 +1950,9 @@ export const INTENDED_FAILURE = {
   "R5-11-same-request-verdict": "test_a_verdict_in_the_same_request_freezes_the_bar_it_amends",
   "R4-5-refresh-margin": "waits a tenth of the lifetime less, and at least two seconds less",
   "R4-4-tie-names-compared": "names as level only the measures that were actually compared (R4-4)",
+  "W4a1-panel-replaces": "opening a second panel replaces the first",
+  "W4a1-return-focus-invoker": "moves focus into the panel, and Escape closes it and returns focus to the invoker",
+  "W4a1-invoker-fallback": "returns focus to the named invoker when focus was on nothing at open",
 };
 
 for (const caseSpec of CASES) {
