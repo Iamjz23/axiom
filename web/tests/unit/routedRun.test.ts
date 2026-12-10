@@ -373,6 +373,16 @@ describe("R1-1: a routed run is only as comparable as the serial one", () => {
     ).toBe(false);
   });
 
+  it("refuses a verdict when the perspective differs", () => {
+    const output = evaluateRoutedRun({
+      baseline: withField(routedBoard(), "economics", { perspective: "payer" }),
+      candidate: routedBoard(),
+    });
+    expect(output.comparable).toBe(false);
+    expect(output.verdict).toBe("undetermined");
+    expect(output.reasons.join(" ")).toContain("payer perspectives differ");
+  });
+
   it("reads the terms the way the serial test does (one definition)", () => {
     const baseline = withField(serialBoard(), "demand", { cohort: " Premium accounts ", period: "week" });
     const candidate = withField(routedBoard(), "demand", { cohort: "Premium accounts", period: "month" });
