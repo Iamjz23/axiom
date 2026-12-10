@@ -3,6 +3,7 @@ import {
   EMPTY_DRAFT,
   EMPTY_FILTERS,
   NO_MATCHING_OUTCOMES,
+  controlsAmendedNote,
   draftBody,
   draftProblem,
   emptyMessage,
@@ -93,5 +94,13 @@ describe("outcome search (M6.3 / PROOF-3)", () => {
     expect("adverse_cases" in body).toBe(false);
     expect("limitations" in body).toBe(false);
     expect("numerator" in draftBody(filled)).toBe(false);
+  });
+});
+
+describe("trial controls amended after data (R3-2)", () => {
+  it("states it for a flagged result and stays silent otherwise", () => {
+    expect(controlsAmendedNote({ trial_controls_amended_after_data: true })).toMatch(/amended after data existed/);
+    expect(controlsAmendedNote({ trial_controls_amended_after_data: false })).toBeNull();
+    expect(controlsAmendedNote({})).toBeNull();
   });
 });

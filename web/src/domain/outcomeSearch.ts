@@ -37,6 +37,11 @@ export type OutcomeMatch = {
   };
   sample: OutcomeSample;
   adverse_cases: string;
+  /**
+   * R3-2: the trial behind this result had an authority, its threshold, baseline
+   * or comparison method amended after data existed. Said plainly, with no names.
+   */
+  trial_controls_amended_after_data?: boolean;
   portability: { transferable: boolean; limitations: string };
   pattern: string;
   applicability_questions: string[];
@@ -209,4 +214,11 @@ export function draftBody(draft: PatternDraft): Record<string, unknown> {
     body.denominator = Number(draft.denominator);
   }
   return body;
+}
+
+/** The caution an outcome carries when its trial's controls moved after data (R3-2). */
+export function controlsAmendedNote(item: Pick<OutcomeMatch, "trial_controls_amended_after_data">): string | null {
+  return item.trial_controls_amended_after_data
+    ? "Trial controls (authority, threshold, baseline or method) were amended after data existed."
+    : null;
 }

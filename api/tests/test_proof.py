@@ -1232,3 +1232,25 @@ def test_the_routes_are_strict_and_return_named_errors(tmp_path):
         f"/api/blueprints/{blueprint_id}/protocol-session/cancel", json={"session_id": "none"}
     )
     assert (cancelled.status_code, cancelled.json()["code"]) == (404, "no_draft")
+
+
+def test_a_measurement_is_data_for_the_amended_after_data_mark(tmp_path):
+    """R3-2: an authority or threshold amended once a measurement exists is marked."""
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = make_trial(
+        database, blueprint_id, run_id, basis="live_trial",
+        approver="Controller", stopper="Ops lead", period="Four weeks",
+        exception_handling="Escalate", rollback="Return", **PREREG,
+    )
+
+    def amend(value):
+        return store.update_trial(
+            database,
+            trial["id"],
+            {"amendments": [{"field": "stopper", "value": value, "reason": "r", "amended_by": "Ana"}]},
+        )
+
+    assert amend("Plant manager")["amended_after_data"] == []
+    handling = definition(database, blueprint_id)
+    proof.record_measurement(database, trial["id"], measurement(handling["id"]))
+    assert amend("Site director")["amended_after_data"] == ["stopper"]

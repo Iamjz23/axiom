@@ -236,3 +236,34 @@ def test_cohort_and_scale_are_index_filters(tmp_path):
     assert [item["id"] for item in found["items"]] == [cohort["id"]]
     scale = outcomes.list_patterns(database, blueprint_id, {"scale": "ten cases per week"})
     assert len(scale["items"]) == 2
+
+
+def test_a_pattern_says_when_its_trial_controls_moved_after_data(tmp_path):
+    """R3-2: a boolean only; the pattern still carries no trial id and no name."""
+    database, blueprint_id, _ = make_db(tmp_path)
+    source = trial(database, blueprint_id)
+    pattern = outcomes.create_pattern(
+        database, blueprint_id, {**pattern_payload(), "trial_id": source["id"]}
+    )
+    assert pattern["trial_controls_amended_after_data"] is False
+    store.update_trial(database, source["id"], {"observed": "week 1"})
+    store.update_trial(
+        database,
+        source["id"],
+        {
+            "amendments": [
+                {
+                    "field": "data_custodian",
+                    "value": "A different custodian",
+                    "reason": "Handover",
+                    "amended_by": "Ops lead",
+                }
+            ]
+        },
+    )
+    listed = outcomes.list_patterns(database, blueprint_id, {})["items"][0]
+    assert listed["trial_controls_amended_after_data"] is True
+    assert outcomes.transfer_view(database, pattern["id"])["trial_controls_amended_after_data"] is True
+    found = outcomes.search_patterns(database, {}, blueprint_id)["items"][0]
+    assert found["trial_controls_amended_after_data"] is True
+    assert "A different custodian" not in str(found)

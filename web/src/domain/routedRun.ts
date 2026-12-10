@@ -186,8 +186,37 @@ export function routedDominance(input: {
         worse.join(", ") + ". " + comparison.reversal,
     };
   }
-  if (better.length === 0 && worse.length === 0) return { verdict: "tie", reason: comparison.reversal };
+  if (better.length === 0 && worse.length === 0) {
+    // R3-8: level on every measure the verdict reads can still hide cases that
+    // changed where they ended up (held, rejected, deferred, capacity unknown).
+    // Those are not part of the dominance, so a tie says that they moved.
+    const shift = caseShiftSentence(old, now);
+    return { verdict: "tie", reason: shift ? shift + " " + comparison.reversal : comparison.reversal };
+  }
   return { verdict: better.length > 0 ? "right" : "left", reason: comparison.reversal };
+}
+
+/**
+ * R3-8: the cases that ended up somewhere else between the two weeks, in the order
+ * the table shows them, or null when every one of those counts is the same. A
+ * count a ledger does not state reads as zero.
+ */
+export function caseShiftSentence(
+  old: Partial<RoutedResult["ledger"]>,
+  now: Partial<RoutedResult["ledger"]>,
+): string | null {
+  const kinds: Array<[string, keyof RoutedResult["ledger"]]> = [
+    ["rejected", "rejected"],
+    ["held", "held"],
+    ["deferred", "deferred"],
+    ["capacity unknown", "capacityUnknown"],
+  ];
+  const moved = kinds
+    .map(([name, key]) => ({ name, before: Number(old[key] ?? 0), after: Number(now[key] ?? 0) }))
+    .filter((entry) => entry.before !== entry.after)
+    .map((entry) => entry.name + " " + entry.before + " to " + entry.after);
+  if (moved.length === 0) return null;
+  return "Level on released cases, minutes and contribution, but cases moved between outcomes: " + moved.join(", ") + ".";
 }
 
 function demandUnits(nodes: BoardNode[]): number | null {

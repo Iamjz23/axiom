@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
   checkPrepared,
+  MAX_ENVELOPE_BACKOFF_MS,
+  MIN_ENVELOPE_REFRESH_MS,
   composeOutward,
+  envelopeRefreshDelay,
   parseEnvelope,
   permissionsFromEnvelope,
   type OutwardBoard,
@@ -227,5 +230,45 @@ describe("a prepared print is re-checked when it is used", () => {
     expect(checkPrepared(artifact(), { ...current, now: Date.parse("2026-12-09T10:04:00Z") })?.code).toBe("expired");
     expect(checkPrepared(artifact(), { ...current, revision: 4 })?.code).toBe("revision_mismatch");
     expect(checkPrepared(artifact(), { ...current, branchId: "br_9" })?.code).toBe("wrong_branch");
+  });
+});
+
+
+describe("R3-5: when the preview reads its envelope again", () => {
+  const issued = "2026-12-09T10:00:00.000Z";
+  const at = (seconds: number) => new Date(Date.parse(issued) + seconds * 1000).toISOString();
+
+  it("waits the server's own lifetime, whatever this browser's clock says", () => {
+    // A five-minute envelope is read again after five minutes, not "now".
+    const envelope = { issued_at: issued, expires_at: at(300) };
+    const realNow = Date.now;
+    try {
+      for (const skew of [-3_600_000, 0, 3_600_000]) {
+        Date.now = () => Date.parse(issued) + skew;
+        expect(envelopeRefreshDelay(envelope)).toBe(300_000);
+      }
+    } finally {
+      Date.now = realNow;
+    }
+  });
+
+  it("can never ask every second, however short the lifetime or the streak", () => {
+    for (const seconds of [-5, 0, 0.5, 1, 4.9]) {
+      const envelope = { issued_at: issued, expires_at: at(seconds) };
+      expect(envelopeRefreshDelay(envelope, 0)).toBeGreaterThanOrEqual(MIN_ENVELOPE_REFRESH_MS);
+    }
+    const short = { issued_at: issued, expires_at: at(1) };
+    expect(envelopeRefreshDelay(short, 0)).toBe(MIN_ENVELOPE_REFRESH_MS);
+    expect(envelopeRefreshDelay(short, 1)).toBe(MIN_ENVELOPE_REFRESH_MS * 2);
+    expect(envelopeRefreshDelay(short, 2)).toBe(MIN_ENVELOPE_REFRESH_MS * 4);
+    expect(envelopeRefreshDelay(short, 50)).toBe(MAX_ENVELOPE_BACKOFF_MS);
+  });
+
+  it("does not back a normal lifetime off, and reads an unreadable stamp as short", () => {
+    const normal = { issued_at: issued, expires_at: at(300) };
+    expect(envelopeRefreshDelay(normal, 7)).toBe(300_000);
+    expect(envelopeRefreshDelay({ issued_at: "nonsense", expires_at: at(300) }, 0)).toBe(
+      MIN_ENVELOPE_REFRESH_MS,
+    );
   });
 });

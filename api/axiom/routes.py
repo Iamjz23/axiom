@@ -563,7 +563,8 @@ class TrialAmendmentIn(StrictModel):
     ]
     value: str = Field(min_length=1, max_length=1000)
     reason: str = Field(min_length=1, max_length=500)
-    amended_by: str | None = Field(default=None, max_length=120)
+    # R3-2: a correction names its owner; a blank name is refused by the store.
+    amended_by: str = Field(min_length=1, max_length=120)
 
 
 class TrialPatch(StrictModel):

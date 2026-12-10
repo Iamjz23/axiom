@@ -9,12 +9,12 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
-import { evaluateRun } from "../../web/replay-dist/replay.mjs";
+import { REPLAY_RUNNER_VERSION, evaluateRun } from "../../web/replay-dist/replay.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -175,4 +175,19 @@ test("an unreadable snapshot is a request problem (exit 2), never a crash (exit 
     engine_version: "routed-week/1",
   };
   assert.equal(runCli(request).status, 2);
+});
+
+// --- R3-1: the artifact reports its own version -------------------------------------
+
+test("the runner reports the version the API pins, so a stale bundle is refused", () => {
+  const reported = execFileSync(process.execPath, [runner, "--version"], {
+    cwd: root,
+    encoding: "utf8",
+  }).trim();
+  assert.equal(reported, REPLAY_RUNNER_VERSION);
+  const pinned = /RUNNER_VERSION = "([^"]+)"/.exec(
+    readFileSync(join(root, "api", "axiom", "replay.py"), "utf8"),
+  );
+  assert.ok(pinned, "api/axiom/replay.py pins RUNNER_VERSION");
+  assert.equal(reported, pinned[1], "bump entry.ts and replay.py together");
 });

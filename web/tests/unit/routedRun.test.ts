@@ -7,6 +7,7 @@ import {
   SERIAL_ENGINE_VERSION,
   engineForBoard,
   evaluateRoutedRun,
+  caseShiftSentence,
   routedDominance,
 } from "../../src/domain/routedRun";
 import { toGraphPayload } from "../../src/domain/snapshot";
@@ -586,6 +587,25 @@ describe("R2-3: trade-off and undetermined, as the serial dominance says them", 
       now: ledger({}),
     });
     expect(same).toEqual({ verdict: "tie", reason: "REVERSAL." });
+  });
+
+  it("says so when a tie hides cases that moved between rejected, held and deferred (R3-8)", () => {
+    const shifted = routedDominance({
+      comparison: comparison("minutes_at_same_completions"),
+      old: ledger({ rejected: 3, held: 0, deferred: 0, capacityUnknown: 0 }),
+      now: ledger({ rejected: 0, held: 3, deferred: 0, capacityUnknown: 0 }),
+    });
+    expect(shifted.verdict).toBe("tie");
+    expect(shifted.reason).toContain("cases moved between outcomes: rejected 3 to 0, held 0 to 3");
+    expect(shifted.reason.endsWith("REVERSAL.")).toBe(true);
+    const level = routedDominance({
+      comparison: comparison("minutes_at_same_completions"),
+      old: ledger({ rejected: 3, held: 1 }),
+      now: ledger({ rejected: 3, held: 1 }),
+    });
+    expect(level).toEqual({ verdict: "tie", reason: "REVERSAL." });
+    expect(caseShiftSentence({ deferred: 2 }, { deferred: 5 })).toMatch(/deferred 2 to 5/);
+    expect(caseShiftSentence({}, {})).toBeNull();
   });
 
   it("is a trade-off when contribution disagrees with the minutes", () => {

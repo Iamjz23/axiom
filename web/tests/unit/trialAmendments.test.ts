@@ -3,9 +3,11 @@ import type { TrialAmendment } from "../../src/api/client";
 import {
   AMENDABLE_FIELDS,
   amendableLabel,
+  amendedAfterDataNote,
   amendedFieldLabels,
   amendmentLine,
   amendmentProblem,
+  amendmentWarning,
 } from "../../src/domain/trialAmendments";
 
 /** R2-2 / D-43: a preregistered field is corrected by appending, with a reason. */
@@ -30,10 +32,53 @@ describe("trial amendments", () => {
   });
 
   it("refuses a blank value, a missing reason and an unknown field", () => {
-    expect(amendmentProblem({ field: "approver", value: "  ", reason: "away" })).toMatch(/blanked/);
-    expect(amendmentProblem({ field: "approver", value: "Deputy", reason: " " })).toMatch(/why/);
-    expect(amendmentProblem({ field: "owner_role", value: "x", reason: "y" })).toMatch(/Choose/);
-    expect(amendmentProblem({ field: "approver", value: "Deputy", reason: "away" })).toBeNull();
+    const by = "Ops lead";
+    expect(amendmentProblem({ field: "approver", value: "  ", reason: "away", amendedBy: by })).toMatch(/blanked/);
+    expect(amendmentProblem({ field: "approver", value: "Deputy", reason: " ", amendedBy: by })).toMatch(/why/);
+    expect(amendmentProblem({ field: "owner_role", value: "x", reason: "y", amendedBy: by })).toMatch(/Choose/);
+    expect(amendmentProblem({ field: "approver", value: "Deputy", reason: "away", amendedBy: by })).toBeNull();
+  });
+
+  it("requires a name for the amendment (R3-2)", () => {
+    const base = { field: "approver", value: "Deputy", reason: "away" };
+    expect(amendmentProblem({ ...base, amendedBy: "" })).toMatch(/Name who/);
+    expect(amendmentProblem({ ...base, amendedBy: "   " })).toMatch(/Name who/);
+    expect(amendmentProblem({ ...base, amendedBy: "Ops lead" })).toBeNull();
+  });
+
+  it("marks an amendment made after data, in the history line and the controls note (R3-2)", () => {
+    const amendment: TrialAmendment = {
+      id: "amd_2",
+      field: "threshold",
+      previous_value: "80%",
+      new_value: "60%",
+      reason: "Lower bar",
+      amended_by: "Ops lead",
+      amended_at: "2026-12-09T10:00:00.000Z",
+      after_data: true,
+    };
+    expect(amendmentLine(amendment)).toBe(
+      "2026-12-09 · Threshold: 80% → 60% by Ops lead · reason: Lower bar · amended after data",
+    );
+    expect(amendmentLine({ ...amendment, after_data: false })).not.toMatch(/amended after data/);
+    expect(amendedAfterDataNote({ amended_after_data: ["approver", "threshold"] })).toBe(
+      "Approver, Threshold: amended after data.",
+    );
+    expect(amendedAfterDataNote({ amended_after_data: [] })).toBeNull();
+    expect(amendedAfterDataNote({})).toBeNull();
+  });
+
+  it("warns before sending, and says what the server will refuse (R3-2)", () => {
+    const fresh = { operator_verdict: "pending" as const, observations: [] };
+    expect(amendmentWarning(fresh, "threshold")).toBeNull();
+    const observed = { operator_verdict: "pending" as const, observations: [{}] as never };
+    expect(amendmentWarning(observed, "approver")).toMatch(/amended after data/);
+    expect(amendmentWarning(observed, "threshold")).toMatch(/amended after data/);
+    expect(amendmentWarning(observed, "next_review")).toBeNull();
+    const decided = { operator_verdict: "retain" as const, observations: [] };
+    expect(amendmentWarning(decided, "threshold")).toMatch(/cannot be amended after the verdict/);
+    expect(amendmentWarning(decided, "comparison_method")).toMatch(/cannot be amended after the verdict/);
+    expect(amendmentWarning(decided, "baseline")).toMatch(/amended after data/);
   });
 
   it("writes a dated line that keeps the value it replaced", () => {

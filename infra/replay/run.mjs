@@ -8,13 +8,22 @@
  * compares the result it gets back.
  *
  * Usage: node infra/replay/run.mjs <request.json>
+ *        node infra/replay/run.mjs --version
  */
 import { readFileSync } from "node:fs";
-import { evaluateRun } from "../../web/replay-dist/replay.mjs";
+import * as replay from "../../web/replay-dist/replay.mjs";
+
+const { evaluateRun } = replay;
 
 const [requestPath] = process.argv.slice(2);
+if (requestPath === "--version") {
+  // R3-1: the API compares this with the version it pins. A bundle built before
+  // the version existed has no export and says so rather than failing.
+  process.stdout.write(replay.REPLAY_RUNNER_VERSION ?? "unversioned");
+  process.exit(0);
+}
 if (!requestPath) {
-  console.error("usage: node infra/replay/run.mjs <request.json>");
+  console.error("usage: node infra/replay/run.mjs <request.json | --version>");
   process.exit(2);
 }
 

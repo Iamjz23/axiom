@@ -19,6 +19,14 @@ import { comparisonSweep, sweepRecord } from "../domain/sweep";
  * `infra/replay/run.mjs`, so "verified" means two independent processes ran one
  * implementation over the same input, not that a client labelled its own output.
  */
+/**
+ * R3-1: the version of this bundle's output. `api/axiom/replay.py` pins the same
+ * string and refuses a built artifact that reports another (503), so a stale
+ * `replay.mjs` can never record a `mismatch` for a run it could not reproduce.
+ * Bump both together whenever the replayed output changes shape.
+ */
+export const REPLAY_RUNNER_VERSION = "axiom-replay/2";
+
 export type ReplayRequest = {
   baseline: GraphPayload;
   candidate: GraphPayload;

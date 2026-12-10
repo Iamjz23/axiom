@@ -56,8 +56,32 @@ def _withdrawn_ids(connection, blueprint_id: str | None = None) -> set[str]:
     return {row["subject_id"] for row in rows}
 
 
-def _pattern(row) -> dict:
+def _controls_amended_after_data(connection, trial_id: str | None) -> bool:
+    """R3-2: the trial behind a pattern had an authority or its bar changed after data.
+
+    A boolean only: a pattern travels without the trial, its id or any name, but a
+    reader weighing a result should know the controls it was run under moved once
+    there was something to be biased by.
+    """
+    if not trial_id:
+        return False
+    return (
+        connection.execute(
+            "SELECT 1 FROM trial_amendments WHERE trial_id=? AND after_data=1 LIMIT 1",
+            (trial_id,),
+        ).fetchone()
+        is not None
+    )
+
+
+def _pattern_for(db, row) -> dict:
+    with db.connection() as connection:
+        return _pattern(row, _controls_amended_after_data(connection, row["trial_id"]))
+
+
+def _pattern(row, controls_amended_after_data: bool = False) -> dict:
     return {
+        "trial_controls_amended_after_data": controls_amended_after_data,
         "id": row["id"],
         "blueprint_id": row["blueprint_id"],
         "trial_id": row["trial_id"],
@@ -239,7 +263,7 @@ def create_pattern(db, blueprint_id: str, payload: dict) -> dict:
         row = connection.execute(
             "SELECT * FROM outcome_patterns WHERE id=?", (pattern_id,)
         ).fetchone()
-    return _pattern(row)
+    return _pattern_for(db, row)
 
 
 def review_pattern(db, pattern_id: str, reviewer: str) -> dict:
@@ -259,7 +283,7 @@ def review_pattern(db, pattern_id: str, reviewer: str) -> dict:
         updated = connection.execute(
             "SELECT * FROM outcome_patterns WHERE id=?", (pattern_id,)
         ).fetchone()
-    return _pattern(updated)
+    return _pattern_for(db, updated)
 
 
 def list_patterns(db, blueprint_id: str, filters: dict) -> dict:
@@ -288,7 +312,13 @@ def list_patterns(db, blueprint_id: str, filters: dict) -> dict:
         ).fetchall()
     with db.connection() as connection:
         withdrawn = _withdrawn_ids(connection, blueprint_id)
-    items = [{**_pattern(row), "withdrawn": row["id"] in withdrawn} for row in rows]
+        flagged = {
+            row["id"]: _controls_amended_after_data(connection, row["trial_id"]) for row in rows
+        }
+    items = [
+        {**_pattern(row, flagged[row["id"]]), "withdrawn": row["id"] in withdrawn}
+        for row in rows
+    ]
     return {
         "items": items,
         "counts": {
@@ -312,7 +342,8 @@ def transfer_view(db, pattern_id: str) -> dict:
             raise ApiProblem(
                 409, "pattern_withdrawn", "That pattern was withdrawn, so no card is produced."
             )
-    pattern = _pattern(row)
+    with db.connection() as connection:
+        pattern = _pattern(row, _controls_amended_after_data(connection, row["trial_id"]))
     return {
         "title": pattern["title"],
         "mechanism": pattern["mechanism"],
@@ -330,6 +361,7 @@ def transfer_view(db, pattern_id: str) -> dict:
         "sample": pattern["sample"],
         "adverse_cases": pattern["adverse_cases"],
         "review_status": pattern["review_status"],
+        "trial_controls_amended_after_data": pattern["trial_controls_amended_after_data"],
         "redacted": list(REDACTED_FIELDS),
         "note": (
             "Local questions first. The pattern carries no price, buyer name, worker "
@@ -430,15 +462,16 @@ def _like(value: str) -> str:
     return f"%{escaped}%"
 
 
-def _result(row, current_blueprint: str | None) -> dict:
+def _result(row, current_blueprint: str | None, controls_amended_after_data: bool = False) -> dict:
     """What a match shows: context, sample, period, adverse cases, portability limits.
 
     No title of the source notebook, no trial id: a pattern travels as its
     abstraction (handbook M6.3), and identities were refused when it was written.
     """
-    pattern = _pattern(row)
+    pattern = _pattern(row, controls_amended_after_data)
     return {
         "id": pattern["id"],
+        "trial_controls_amended_after_data": pattern["trial_controls_amended_after_data"],
         "own_notebook": row["blueprint_id"] == current_blueprint,
         "title": pattern["title"],
         "outcome": pattern["outcome"],
@@ -548,6 +581,9 @@ def search_patterns(db, filters: dict, current_blueprint: str | None = None) -> 
             f"SELECT * FROM outcome_patterns{where}", tuple(values)
         ).fetchall()
         withdrawn = _withdrawn_ids(connection)
+        flagged = {
+            row["id"]: _controls_amended_after_data(connection, row["trial_id"]) for row in rows
+        }
     visible = [row for row in rows if row["id"] not in withdrawn]
     visible.sort(
         key=lambda row: (
@@ -556,7 +592,9 @@ def search_patterns(db, filters: dict, current_blueprint: str | None = None) -> 
             row["id"],
         )
     )
-    items = [_result(row, current_blueprint) for row in visible[:MAX_RESULTS]]
+    items = [
+        _result(row, current_blueprint, flagged[row["id"]]) for row in visible[:MAX_RESULTS]
+    ]
     counts = {name: sum(1 for item in items if item["outcome"] == name) for name in OUTCOMES}
     response = {
         "items": items,

@@ -400,3 +400,31 @@ export function checkPrepared(
     { ...current, destination: artifact.destination },
   );
 }
+
+
+/** The shortest the preview waits before re-reading an envelope that has run out. */
+export const MIN_ENVELOPE_REFRESH_MS = 5_000;
+/** The longest a run of very short envelopes backs off to. */
+export const MAX_ENVELOPE_BACKOFF_MS = 60_000;
+
+/**
+ * R3-5: when the preview should read its envelope again. The wait is the
+ * envelope's own lifetime (`expires_at - issued_at`, both stamped by the server),
+ * never `expires_at - Date.now()`: a browser clock ahead of the server's would
+ * make every envelope look already expired and re-read it every second.
+ *
+ * `streak` counts consecutive re-reads that were caused by expiry alone (not by a
+ * saved revision or a sharing change). A lifetime under the floor doubles the wait
+ * each time, up to a minute, so even a server that issues very short envelopes
+ * cannot be asked for a new one every second.
+ */
+export function envelopeRefreshDelay(
+  envelope: Pick<OutwardEnvelope, "issued_at" | "expires_at">,
+  streak = 0,
+): number {
+  const lifetime = Date.parse(envelope.expires_at) - Date.parse(envelope.issued_at);
+  const usable = Number.isFinite(lifetime) && lifetime > 0 ? lifetime : 0;
+  if (usable >= MIN_ENVELOPE_REFRESH_MS) return usable;
+  const backoff = MIN_ENVELOPE_REFRESH_MS * 2 ** Math.max(0, Math.min(streak, 10));
+  return Math.min(backoff, MAX_ENVELOPE_BACKOFF_MS);
+}

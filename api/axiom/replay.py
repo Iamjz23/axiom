@@ -22,7 +22,13 @@ from typing import Any
 ROOT = Path(__file__).resolve().parents[2]
 RUNNER = ROOT / "infra" / "replay" / "run.mjs"
 ARTIFACT = ROOT / "web" / "replay-dist" / "replay.mjs"
-RUNNER_VERSION = "axiom-replay/1"
+#: /2 (R3-1): the runner started emitting `sweep`, which a /4 freeze digests, so
+#: an artifact built before that change disagrees with every /4 run. The built
+#: artifact reports its own version (`node infra/replay/run.mjs --version`) and
+#: `evaluate` refuses one that is not this value instead of recording a mismatch.
+#: Runs stored under /1 keep their recorded runner string; replaying one records
+#: the current runner, exactly as before.
+RUNNER_VERSION = "axiom-replay/2"
 MAX_INPUT_BYTES = 4_000_000
 TIMEOUT_SECONDS = 20
 
@@ -98,6 +104,22 @@ class ReplayUnavailable(ReplayProblem):
     """
 
 
+class ReplayStaleArtifact(ReplayUnavailable):
+    """The built `replay.mjs` is not the version this API expects (R3-1).
+
+    A stale bundle computes different output than the runner this API pins, so
+    comparing digests would record a false `mismatch`. It is a 503 with no run
+    written; rebuilding the artifact clears it.
+    """
+
+    def __init__(self, found: str, expected: str):
+        self.found = found
+        self.expected = expected
+        super().__init__(
+            f"artifact version {found}, expected {expected}; run `npm run build:replay` in web/"
+        )
+
+
 class ReplayUnsupported(ReplayProblem):
     """The input cannot be replayed by this runner at all (422, not a retry)."""
 
@@ -108,6 +130,53 @@ def node_executable() -> str | None:
 
 def available() -> bool:
     return bool(node_executable() and RUNNER.is_file() and ARTIFACT.is_file())
+
+
+_VERSION_CACHE: dict[str, Any] = {}
+
+
+def artifact_version() -> str:
+    """The version the built artifact reports, read through the pinned runner.
+
+    Cached per artifact file state (mtime and size), so a rebuild is noticed and
+    a request does not pay for a second process. A bundle built before the
+    version existed reports `unversioned`.
+    """
+    try:
+        stat = ARTIFACT.stat()
+    except OSError as exc:
+        raise ReplayUnavailable("no local replay runner is built") from exc
+    key = (stat.st_mtime_ns, stat.st_size)
+    if _VERSION_CACHE.get("key") == key:
+        return _VERSION_CACHE["version"]
+    try:
+        result = subprocess.run(
+            [node_executable() or "node", str(RUNNER), "--version"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ReplayUnavailable("the replay version check timed out") from exc
+    except OSError as exc:
+        raise ReplayUnavailable(f"the replay runner could not be started ({type(exc).__name__})") from exc
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "the version check failed").strip()[:300]
+        raise ReplayUnavailable(f"the replay version check failed: {detail}")
+    version = result.stdout.strip() or "unversioned"
+    _VERSION_CACHE["key"] = key
+    _VERSION_CACHE["version"] = version
+    return version
+
+
+def check_artifact() -> None:
+    """Refuse a built artifact that is not the version this API pins (R3-1)."""
+    found = artifact_version()
+    if found != RUNNER_VERSION:
+        raise ReplayStaleArtifact(found, RUNNER_VERSION)
 
 
 def canonical(value: Any) -> str:
@@ -150,6 +219,7 @@ def evaluate(
     """
     if not available():
         raise ReplayUnavailable("no local replay runner is built")
+    check_artifact()
     try:
         payload = {
             "baseline": json.loads(baseline_graph),

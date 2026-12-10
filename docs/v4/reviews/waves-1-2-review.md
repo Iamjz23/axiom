@@ -62,3 +62,5 @@ Every round-2 fix confirmed real and complete; nothing re-opened.
 | R3-7 | 🟢 | replay drops `verification.policy_version` | FIX |
 | R3-8 | 🟢 | routed tie hides a shift between rejected and held | FIX: state it in the reason |
 | R3-9 | 🟢 | stale "written, not yet run" comment | FIX |
+
+Round 3 fixes landed (runner `axiom-replay/2` with artifact version check; amendments require `amended_by`, carry `after_data` (migration 029), threshold/method refused after a verdict). Accepted risk: R3-8 changes `verdict_reason` text for routed ties with shifted cases; a routed run frozen before this change with such a tie would replay as a mismatch (routed runs exist only since W2a on this branch, and a recheck never downgrades a verified run).

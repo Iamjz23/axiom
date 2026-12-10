@@ -103,3 +103,46 @@ describe("the envelope read", () => {
     await expect(fetchOutwardEnvelope("bp_1", "br_1", "print")).rejects.toBeInstanceOf(EnvelopeUnavailable);
   });
 });
+
+describe("R3-6: an envelope read that never answers is unavailable, not a hang", () => {
+  it("aborts the request and says it did not answer in time", async () => {
+    let signalSeen: AbortSignal | undefined;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((_url: string, init: RequestInit) => {
+        signalSeen = init.signal ?? undefined;
+        return new Promise((_resolve, reject) => {
+          init.signal?.addEventListener("abort", () => reject(new DOMException("aborted", "AbortError")));
+        });
+      }),
+    );
+    const outcome = fetchOutwardEnvelope("bp_1", "br_1", "markdown", { timeoutMs: 20 });
+    await expect(outcome).rejects.toBeInstanceOf(EnvelopeUnavailable);
+    await expect(outcome).rejects.toThrow(/in time/);
+    expect(signalSeen?.aborted).toBe(true);
+  });
+
+  it("keeps the bound while the body is still being read", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init: RequestInit) => {
+        const body = new ReadableStream({
+          start(controller) {
+            init.signal?.addEventListener("abort", () =>
+              controller.error(new DOMException("aborted", "AbortError")),
+            );
+          },
+        });
+        return new Response(body, { status: 200 });
+      }),
+    );
+    await expect(fetchOutwardEnvelope("bp_1", "br_1", "markdown", { timeoutMs: 30 })).rejects.toThrow(/in time/);
+  });
+
+  it("does not abort a read that answers in time", async () => {
+    const fetchMock = reply(500, { code: "internal" });
+    vi.stubGlobal("fetch", fetchMock);
+    await expect(fetchOutwardEnvelope("bp_1", "br_1", "print", { timeoutMs: 1000 })).rejects.toThrow(/\(500\)/);
+    expect((fetchMock.mock.calls[0][1] as RequestInit).signal?.aborted).toBe(false);
+  });
+});

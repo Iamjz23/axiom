@@ -420,7 +420,7 @@ def test_a_replayed_run_is_verified_and_a_disagreement_is_a_mismatch(tmp_path, m
     verified = store.create_decision_run(database, blueprint_id, **arguments, legacy_unchecked=True)
     assert verified["verification_status"] == "verified"
     assert verified["verification"]["output_digest"] == verified["verification"]["replay_digest"]
-    assert verified["verification"]["runner"] == "axiom-replay/1"
+    assert verified["verification"]["runner"] == "axiom-replay/2"
 
     # The same submitted output against a runner that disagrees cannot acquire
     # a verified label; the disagreement stays on the record.
@@ -475,6 +475,12 @@ def test_a_saved_run_is_rechecked_from_its_snapshots_after_restart(tmp_path, mon
     assert rechecked["verification_status"] == "mismatch"
     assert rechecked["output"] == run["output"]
     assert rechecked["verification"]["status"] == "mismatch"
+    # R3-7: what the freeze recorded about itself survives a replay.
+    assert run["verification"]["policy_version"] == run["policy_version"]
+    assert rechecked["verification"]["policy_version"] == run["policy_version"]
+    assert rechecked["verification"]["contract_resolution"] == run["verification"]["contract_resolution"]
+    assert rechecked["verification"]["stale_check"] == run["verification"]["stale_check"]
+
 
 def test_a_retry_with_a_different_pair_is_a_conflict(tmp_path, monkeypatch):
     """A request key identifies one body; a reversed pair is a different body."""

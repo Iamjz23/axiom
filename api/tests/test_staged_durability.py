@@ -271,6 +271,43 @@ def test_an_expired_claim_no_longer_blocks_cancel_preview_or_another_mapping(tmp
     assert store.get_staged_import(database3, staging3)["state"] == "committed"
 
 
+def test_previewing_a_stage_with_a_dead_claim_does_not_revive_the_claim(tmp_path):
+    """R3-4: the preview moves a staged import to `previewed` and used to stamp
+    `updated_at`, which is the claim's own clock, so a dead claim looked fresh again."""
+    database, blueprint_id, staging_id = staged(tmp_path, title="Dead claim kept dead")
+    _claim(database, staging_id, digest="d" * 64, taken=LONG_AGO)
+    with database.connection() as connection:
+        assert connection.execute(
+            "SELECT state FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()["state"] == "staged"
+    store.preview_staged(database, staging_id, MAPPING, blueprint_id)
+    with database.connection() as connection:
+        row = connection.execute(
+            "SELECT * FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()
+    assert row["state"] == "previewed"
+    assert row["updated_at"] == LONG_AGO
+    assert store._claim_is_stale(row)  # noqa: SLF001
+    # So the next preview, and a cancel, are still not "being committed".
+    assert store.preview_staged(database, staging_id, MAPPING, blueprint_id)["preview_fingerprint"]
+    assert store.cancel_staged_import(database, staging_id)["state"] == "cancelled"
+
+
+def test_previewing_an_unclaimed_stage_still_stamps_it(tmp_path):
+    database, blueprint_id, staging_id = staged(tmp_path, title="No claim")
+    with database.write() as connection:
+        connection.execute(
+            "UPDATE import_staging SET updated_at=? WHERE id=?", (LONG_AGO, staging_id)
+        )
+    store.preview_staged(database, staging_id, MAPPING, blueprint_id)
+    with database.connection() as connection:
+        row = connection.execute(
+            "SELECT claim, updated_at FROM import_staging WHERE id=?", (staging_id,)
+        ).fetchone()
+    assert row["claim"] is None
+    assert row["updated_at"] != LONG_AGO
+
+
 def test_a_fresh_claim_still_blocks_cancel_and_a_different_mapping(tmp_path):
     database, blueprint_id, staging_id = staged(tmp_path, title="Live claim")
     preview = store.preview_staged(database, staging_id, MAPPING, blueprint_id)

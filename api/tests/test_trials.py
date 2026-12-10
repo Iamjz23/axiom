@@ -510,7 +510,7 @@ def test_an_amendment_is_appended_with_its_reason_and_the_original_survives(tmp_
     second = store.update_trial(
         database,
         trial["id"],
-        {"amendments": [{"field": "threshold", "value": "5 percent", "reason": "Agreed again"}]},
+        {"amendments": [{"field": "threshold", "value": "5 percent", "reason": "Agreed again", "amended_by": "Ops lead"}]},
     )
     # R2-2: the top-level field is the value in force; the original is named apart.
     assert second["threshold"] == "5 percent"
@@ -536,9 +536,12 @@ def test_an_amendment_is_appended_with_its_reason_and_the_original_survives(tmp_
 @pytest.mark.parametrize(
     "entry",
     [
-        {"field": "observed", "value": "x", "reason": "r"},
-        {"field": "threshold", "value": "  ", "reason": "r"},
-        {"field": "threshold", "value": "x", "reason": ""},
+        {"field": "observed", "value": "x", "reason": "r", "amended_by": "Ops lead"},
+        {"field": "threshold", "value": "  ", "reason": "r", "amended_by": "Ops lead"},
+        {"field": "threshold", "value": "x", "reason": "", "amended_by": "Ops lead"},
+        # R3-2: a correction nobody owns is refused.
+        {"field": "threshold", "value": "x", "reason": "r", "amended_by": "   "},
+        {"field": "threshold", "value": "x", "reason": "r"},
     ],
 )
 def test_a_malformed_amendment_is_refused(tmp_path, entry):
@@ -609,7 +612,7 @@ def test_the_amend_route_returns_409_for_a_frozen_edit_and_accepts_an_amendment(
         f"/api/trials/{trial_id}",
         json={
             "amendments": [
-                {"field": "next_review", "value": "2027-02-01", "reason": "Holiday closure"}
+                {"field": "next_review", "value": "2027-02-01", "reason": "Holiday closure", "amended_by": "Ops lead"}
             ]
         },
     )
@@ -626,7 +629,7 @@ def test_observations_and_amendments_are_physically_append_only(tmp_path):
     store.update_trial(
         database,
         trial["id"],
-        {"amendments": [{"field": "period", "value": "Six weeks", "reason": "Slow start"}]},
+        {"amendments": [{"field": "period", "value": "Six weeks", "reason": "Slow start", "amended_by": "Ops lead"}]},
     )
     for statement in (
         "UPDATE trial_observations SET observed='rewritten'",
@@ -650,7 +653,7 @@ def test_deleting_the_notebook_still_removes_its_trial_history(tmp_path):
     store.update_trial(
         database,
         trial["id"],
-        {"amendments": [{"field": "period", "value": "Six weeks", "reason": "Slow start"}]},
+        {"amendments": [{"field": "period", "value": "Six weeks", "reason": "Slow start", "amended_by": "Ops lead"}]},
     )
     store.delete_blueprint(database, blueprint_id)
     with database.connection() as connection:
@@ -687,7 +690,7 @@ def test_a_notebook_at_schema_24_gains_amendments_and_keeps_its_trial(tmp_path):
     db_module.initialize(path)
     database = Database(path)
     with database.connection() as connection:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 28
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 29
         names = {
             row[0] for row in connection.execute("SELECT name FROM sqlite_master").fetchall()
         }
@@ -707,9 +710,9 @@ def test_every_reader_of_a_trial_sees_the_amended_value(tmp_path):
         trial["id"],
         {
             "amendments": [
-                {"field": "approver", "value": "Deputy controller", "reason": "The controller is away"},
-                {"field": "next_review", "value": "2027-01-15", "reason": "Holiday closure"},
-                {"field": "stopper", "value": "Plant manager", "reason": "Reorganised"},
+                {"field": "approver", "value": "Deputy controller", "reason": "The controller is away", "amended_by": "Ops lead"},
+                {"field": "next_review", "value": "2027-01-15", "reason": "Holiday closure", "amended_by": "Ops lead"},
+                {"field": "stopper", "value": "Plant manager", "reason": "Reorganised", "amended_by": "Ops lead"},
             ]
         },
     )
@@ -745,7 +748,7 @@ def test_an_amendment_completes_a_rehearsal_that_never_named_its_controls(tmp_pa
         rehearsal["id"],
         {
             "amendments": [
-                {"field": key, "value": value, "reason": "Agreed in the kickoff"}
+                {"field": key, "value": value, "reason": "Agreed in the kickoff", "amended_by": "Ops lead"}
                 for key, value in LIVE_FIELDS.items()
             ]
         },
@@ -770,7 +773,7 @@ def test_the_evidence_gate_reads_the_amended_preregistration(tmp_path):
         rehearsal["id"],
         {
             "amendments": [
-                {"field": key, "value": LIVE_FIELDS[key], "reason": "Agreed before the start"}
+                {"field": key, "value": LIVE_FIELDS[key], "reason": "Agreed before the start", "amended_by": "Ops lead"}
                 for key in (
                     "threshold",
                     "baseline",
@@ -784,3 +787,221 @@ def test_the_evidence_gate_reads_the_amended_preregistration(tmp_path):
     )
     with database.connection() as connection:
         assert proof.trial_gate(connection, rehearsal["id"])["state"] == "preregistered"
+
+
+# --- R3-2: authority and threshold amendments after data ----------------------------
+
+
+def _amend(database, trial_id, field, value, who="Ops lead"):
+    return store.update_trial(
+        database,
+        trial_id,
+        {"amendments": [{"field": field, "value": value, "reason": "Changed", "amended_by": who}]},
+    )
+
+
+@pytest.mark.parametrize(
+    "field", ["approver", "stopper", "data_custodian", "threshold", "baseline", "comparison_method"]
+)
+def test_an_authority_or_threshold_amended_after_an_observation_is_marked_after_data(
+    tmp_path, field
+):
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    before = _amend(database, trial["id"], field, "Before any data")
+    assert before["amendments"][0]["after_data"] is False
+    assert before["amended_after_data"] == []
+    store.update_trial(database, trial["id"], {"observed": "week 1: 3 releases"})
+    after = _amend(database, trial["id"], field, "After the first week")
+    assert [item["after_data"] for item in after["amendments"]] == [False, True]
+    assert after["amended_after_data"] == [field]
+    # The mark is stored with the row, so a re-read says the same thing.
+    again = store.list_trials(database, blueprint_id)["items"][0]
+    assert again["amended_after_data"] == [field]
+    with database.connection() as connection:
+        stored = connection.execute(
+            "SELECT after_data FROM trial_amendments ORDER BY rowid"
+        ).fetchall()
+    assert [row[0] for row in stored] == [0, 1]
+
+
+def test_other_fields_are_not_marked_even_after_data(tmp_path):
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    store.update_trial(database, trial["id"], {"observed": "week 1"})
+    for field in ("next_review", "period", "schedule", "rollback", "shifted_burden"):
+        result = _amend(database, trial["id"], field, "A different value")
+    assert all(item["after_data"] is False for item in result["amendments"])
+    assert result["amended_after_data"] == []
+
+
+def test_a_verdict_alone_marks_an_authority_amendment_and_freezes_the_bar(tmp_path):
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    decided = store.update_trial(database, trial["id"], {"operator_verdict": "retain"})
+    assert decided["operator_verdict"] == "retain"
+    marked = _amend(database, trial["id"], "approver", "Deputy controller")
+    assert marked["amended_after_data"] == ["approver"]
+    marked = _amend(database, trial["id"], "baseline", "A new baseline")
+    assert marked["amended_after_data"] == ["approver", "baseline"]
+    for field in ("threshold", "comparison_method"):
+        with pytest.raises(ApiProblem) as error:
+            _amend(database, trial["id"], field, "Moved the bar")
+        assert (error.value.status, error.value.code) == (409, "amendment_after_verdict")
+        assert error.value.details == {"fields": [field]}
+    kept = store.list_trials(database, blueprint_id)["items"][0]
+    assert kept["threshold"] == LIVE_FIELDS["threshold"]
+    assert [item["field"] for item in kept["amendments"]] == ["approver", "baseline"]
+
+
+def test_a_refused_amendment_after_verdict_writes_nothing_even_beside_a_valid_one(tmp_path):
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    store.update_trial(database, trial["id"], {"operator_verdict": "revise"})
+    with pytest.raises(ApiProblem) as error:
+        store.update_trial(
+            database,
+            trial["id"],
+            {
+                "amendments": [
+                    {"field": "stopper", "value": "X", "reason": "r", "amended_by": "Ops lead"},
+                    {"field": "threshold", "value": "Y", "reason": "r", "amended_by": "Ops lead"},
+                ]
+            },
+        )
+    assert error.value.code == "amendment_after_verdict"
+    assert store.list_trials(database, blueprint_id)["items"][0]["amendments"] == []
+
+
+def test_the_route_requires_a_named_amender_and_reports_the_mark(tmp_path):
+    from fastapi.testclient import TestClient
+
+    from axiom.config import Settings
+    from axiom.main import create_app
+
+    client = TestClient(create_app(Settings.for_test(tmp_path)))
+    created = client.post(
+        "/api/blueprints",
+        json={"title": "Trial", "mode": "business", "graph": {"nodes": [], "edges": []}},
+    ).json()
+    blueprint_id, baseline = created["blueprint"]["id"], created["branch_id"]
+    client.post(
+        f"/api/branches/{baseline}/fork", json={"child_id": "br_c", "name": "C", "base_rev": 0}
+    )
+    run = client.post(
+        f"/api/blueprints/{blueprint_id}/decision-runs",
+        json={
+            "baseline_branch_id": baseline,
+            "baseline_rev": 0,
+            "candidate_branch_id": "br_c",
+            "candidate_rev": 0,
+            "metric": "throughput",
+            "engine_version": "serial-week/1",
+            "output": {},
+            "legacy_unchecked": True,
+        },
+    ).json()
+    made = client.post(
+        f"/api/blueprints/{blueprint_id}/trials",
+        json={
+            **{k: v for k, v in payload(run["id"]).items() if k != "basis"},
+            "basis": "live_trial",
+            **LIVE_FIELDS,
+        },
+    )
+    trial_id = made.json()["id"]
+    url = f"/api/trials/{trial_id}"
+    entry = {"field": "approver", "value": "Deputy", "reason": "Away"}
+    missing = client.patch(url, json={"amendments": [entry]})
+    assert missing.status_code == 422
+    blank = client.patch(url, json={"amendments": [{**entry, "amended_by": "   "}]})
+    assert blank.status_code == 422
+    assert blank.json()["code"] == "invalid_amendment"
+    assert client.get(f"/api/blueprints/{blueprint_id}/trials").json()["items"][0]["amendments"] == []
+
+    assert client.patch(url, json={"observed": "week 1"}).status_code == 200
+    marked = client.patch(url, json={"amendments": [{**entry, "amended_by": "Ops lead"}]})
+    assert marked.status_code == 200, marked.text
+    assert marked.json()["amended_after_data"] == ["approver"]
+    assert marked.json()["amendments"][0]["after_data"] is True
+
+    assert client.patch(url, json={"operator_verdict": "retain"}).status_code == 200
+    refused = client.patch(
+        url,
+        json={"amendments": [{"field": "threshold", "value": "1%", "reason": "r", "amended_by": "Ops lead"}]},
+    )
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "amendment_after_verdict"
+
+
+def test_the_amendment_history_is_in_the_order_it_was_written(tmp_path):
+    """R3-3: a clock that moved backwards cannot reorder the history or change which
+    amendment is in force."""
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    trial = live_trial(database, blueprint_id, run_id)
+    _amend(database, trial["id"], "period", "Five weeks")
+    _amend(database, trial["id"], "period", "Six weeks")
+    # The second amendment carries an EARLIER timestamp than the first.
+    with database.write() as connection:
+        connection.execute("DROP TRIGGER trial_amendments_no_update")
+        connection.execute(
+            "UPDATE trial_amendments SET amended_at='2020-01-01T00:00:00.000Z' "
+            "WHERE new_value='Six weeks'"
+        )
+    read = store.list_trials(database, blueprint_id)["items"][0]
+    assert [item["new_value"] for item in read["amendments"]] == ["Five weeks", "Six weeks"]
+    assert read["period"] == "Six weeks"
+
+
+def test_a_notebook_at_schema_28_marks_its_old_amendments_from_their_timestamps(tmp_path):
+    """Migration 029: an authority or threshold amendment dated after an observation is
+    marked, one before it is not, and the append-only trigger is back afterwards."""
+    from axiom import db as db_module
+
+    path = tmp_path / "v28.db"
+    connection = sqlite3.connect(path)
+    connection.executescript(
+        (Path(__file__).parent / "fixtures" / "schema_v1.sql").read_text(encoding="utf-8")
+    )
+    connection.close()
+    connection = db_module.connect(path)
+    for step in range(2, 29):
+        db_module.apply_migration(
+            connection, step, db_module.migration_script(step).read_text(encoding="utf-8")
+        )
+    connection.execute("INSERT INTO blueprints(id,title,mode) VALUES('bp','Kept','business')")
+    connection.execute(
+        """INSERT INTO trials(id,blueprint_id,basis,owner_role,question,eligible,excluded,
+                              sample_rule,prediction,rival,measures_json,stop_if,threshold)
+           VALUES('t1','bp','live_trial','Owner','Q','E','','S','P','R','["m"]','Stop','80%')"""
+    )
+    connection.execute(
+        "INSERT INTO trial_observations(id,trial_id,observed,recorded_at) "
+        "VALUES('o1','t1','week 1','2026-12-02T00:00:00.000Z')"
+    )
+    for amendment_id, field, when in (
+        ("a_before", "threshold", "2026-12-01T00:00:00.000Z"),
+        ("a_after", "threshold", "2026-12-03T00:00:00.000Z"),
+        ("a_other", "period", "2026-12-03T00:00:00.000Z"),
+    ):
+        connection.execute(
+            "INSERT INTO trial_amendments(id,trial_id,field,previous_value,new_value,reason,"
+            "amended_at) VALUES(?,'t1',?,'x','y','r',?)",
+            (amendment_id, field, when),
+        )
+    assert connection.execute("PRAGMA user_version").fetchone()[0] == 28
+    connection.close()
+    db_module.initialize(path)
+    with Database(path).connection() as connection:
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION == 29
+        marks = dict(
+            connection.execute("SELECT id, after_data FROM trial_amendments").fetchall()
+        )
+        assert marks == {"a_before": 0, "a_after": 1, "a_other": 0}
+        trigger = connection.execute(
+            "SELECT 1 FROM sqlite_master WHERE type='trigger' AND name='trial_amendments_no_update'"
+        ).fetchone()
+        assert trigger is not None
+    with pytest.raises(sqlite3.DatabaseError, match="append-only"):
+        with Database(path).write() as connection:
+            connection.execute("UPDATE trial_amendments SET after_data=0")

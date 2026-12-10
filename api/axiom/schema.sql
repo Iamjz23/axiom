@@ -361,7 +361,10 @@ CREATE TABLE trial_amendments (
   new_value TEXT NOT NULL CHECK (length(trim(new_value)) > 0),
   reason TEXT NOT NULL CHECK (length(trim(reason)) > 0),
   amended_by TEXT,
-  amended_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+  amended_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- R3-2: set by the server when an observation, measurement or verdict already
+  -- existed and the field is an authority or a threshold; never by the caller.
+  after_data INTEGER NOT NULL DEFAULT 0 CHECK (after_data IN (0, 1))
 ) STRICT;
 
 CREATE INDEX trial_amendments_by_trial ON trial_amendments(trial_id, amended_at);
@@ -1584,5 +1587,5 @@ BEGIN
   SELECT RAISE(ABORT, 'a rival record is append-only');
 END;
 
-PRAGMA user_version = 28;
+PRAGMA user_version = 29;
 COMMIT;

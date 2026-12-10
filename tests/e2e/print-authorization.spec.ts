@@ -173,7 +173,8 @@ test("a prepared print is refused at the printer when expired or from an older g
  * print and the export preview carry neither the claim nor its numbers. Every call
  * goes through the real envelope and release endpoints: nothing is stubbed.
  *
- * Written, not yet run (the gate owns the API port while it is running).
+ * Run by the gate's journey stage with the rest of the suite; do not start it by hand
+ * while the gate owns the API port.
  */
 test("a claim three links below a withdrawn source never prints or previews", async ({ page }) => {
   await page.addInitScript(() => {

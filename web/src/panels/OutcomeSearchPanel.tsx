@@ -4,6 +4,7 @@ import {
   EMPTY_DRAFT,
   EMPTY_FILTERS,
   draftBody,
+  controlsAmendedNote,
   draftProblem,
   emptyMessage,
   pooledLabel,
@@ -272,6 +273,11 @@ export function OutcomeSearchPanel({ onClose }: { onClose: () => void }) {
                 {item.adverse_cases && (
                   <p className="small" data-field="adverse">
                     Adverse cases: {item.adverse_cases}
+                  </p>
+                )}
+                {controlsAmendedNote(item) && (
+                  <p className="small" data-field="controls-amended-after-data">
+                    {controlsAmendedNote(item)}
                   </p>
                 )}
                 <p className="small muted" data-field="portability">

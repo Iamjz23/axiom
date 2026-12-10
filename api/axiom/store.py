@@ -1315,6 +1315,19 @@ def _verify_or_refuse(
             "replay_unsupported_format",
             f"This comparison cannot be replayed: {problem}",
         ) from problem
+    except replay.ReplayStaleArtifact as problem:
+        raise ApiProblem(
+            503,
+            "replay_unavailable",
+            "The local replay artifact is out of date, so nothing was saved as verified "
+            f"({problem}). Rebuild it, then retry the same request.",
+            {
+                "retryable": False,
+                "reason": str(problem)[:300],
+                "artifact_version": problem.found,
+                "expected_version": problem.expected,
+            },
+        ) from problem
     except replay.ReplayProblem as problem:
         raise ApiProblem(
             503,
@@ -1632,13 +1645,20 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
         "input_fingerprint_matches": (
             None if recomputed is None else recomputed == row["input_fingerprint"]
         ),
-        # How the contract was obtained is a fact of the freeze, not of a replay.
+        # How the contract was obtained is a fact of the freeze, not of a replay, and
+        # so is the policy the freeze was made under (R3-7: the replay's own evidence
+        # does not name it, and dropping it left a rechecked run with no policy).
         **(
             {"contract_resolution": previous["contract_resolution"]}
             if "contract_resolution" in previous
             else {}
         ),
         **({"stale_check": previous["stale_check"]} if "stale_check" in previous else {}),
+        **(
+            {"policy_version": previous["policy_version"]}
+            if "policy_version" in previous
+            else {}
+        ),
     }
     with db.write() as connection:
         changed = connection.execute(
@@ -1685,6 +1705,48 @@ def list_decision_runs(db: Database, blueprint_id: str) -> dict:
             (blueprint_id,),
         ).fetchall()
     return {"items": [_run(row) for row in rows]}
+
+
+#: R3-2: who may approve, stop or hold the data of a trial, and what it is judged
+#: against. Changing one of these after an observation or a verdict exists is
+#: recorded as "amended after data" by the server, never by the caller.
+AMENDED_AFTER_DATA_FIELDS = (
+    "approver",
+    "stopper",
+    "data_custodian",
+    "threshold",
+    "baseline",
+    "comparison_method",
+)
+#: The subset that cannot move at all once a verdict exists: the bar and the way
+#: the result is compared with it. A verdict reached under another bar is a new trial.
+FROZEN_AFTER_VERDICT_FIELDS = ("threshold", "comparison_method")
+
+
+def _trial_has_data(connection, trial_id: str) -> bool:
+    """Whether an observation or a measurement is already on this trial's record."""
+    return (
+        connection.execute(
+            "SELECT 1 FROM trial_observations WHERE trial_id=? LIMIT 1", (trial_id,)
+        ).fetchone()
+        is not None
+        or connection.execute(
+            "SELECT 1 FROM trial_measurements WHERE trial_id=? LIMIT 1", (trial_id,)
+        ).fetchone()
+        is not None
+    )
+
+
+def _trial_has_verdict(connection, row) -> bool:
+    if (row["operator_verdict"] or "pending") != "pending":
+        return True
+    return (
+        connection.execute(
+            "SELECT 1 FROM trial_observations WHERE trial_id=? AND operator_verdict!='pending' LIMIT 1",
+            (row["id"],),
+        ).fetchone()
+        is not None
+    )
 
 
 def _trial(
@@ -1742,6 +1804,10 @@ def _trial(
         "effective_preregistration": effective,
         "original_values": originals,
         "amended_fields": sorted(effective),
+        # R3-2: authority and threshold fields amended once data or a verdict existed.
+        "amended_after_data": sorted(
+            {item["field"] for item in amendments if item.get("after_data")}
+        ),
         "preregistration_frozen": row["basis"] == "live_trial",
     }
 
@@ -1749,7 +1815,7 @@ def _trial(
 def trial_amendments(db: Database, trial_id: str) -> list[dict]:
     with db.connection() as connection:
         rows = connection.execute(
-            "SELECT * FROM trial_amendments WHERE trial_id=? ORDER BY amended_at, rowid",
+            "SELECT * FROM trial_amendments WHERE trial_id=? ORDER BY rowid",
             (trial_id,),
         ).fetchall()
     return [
@@ -1761,6 +1827,7 @@ def trial_amendments(db: Database, trial_id: str) -> list[dict]:
             "reason": row["reason"],
             "amended_by": row["amended_by"],
             "amended_at": row["amended_at"],
+            "after_data": bool(row["after_data"]),
         }
         for row in rows
     ]
@@ -1963,6 +2030,13 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
                 f"An amendment to {entry['field']} needs a new value; a preregistered field "
                 "cannot be blanked.",
             )
+        if not str(entry.get("amended_by") or "").strip():
+            raise ApiProblem(
+                422,
+                "invalid_amendment",
+                "An amendment must name who is making it; a correction nobody owns is refused.",
+                {"field": "amended_by"},
+            )
     fields: list[str] = []
     values: list[object] = []
     if "observed" in payload:
@@ -2004,6 +2078,24 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
                 "original value stays on the record.",
                 {"fields": touched},
             )
+        # R3-2: judged against the record as it stood before this request, and
+        # refused before anything is written.
+        has_data = _trial_has_data(connection, trial_id)
+        has_verdict = _trial_has_verdict(connection, row)
+        if has_verdict:
+            frozen = [
+                entry["field"] for entry in amendments if entry["field"] in FROZEN_AFTER_VERDICT_FIELDS
+            ]
+            if frozen:
+                raise ApiProblem(
+                    409,
+                    "amendment_after_verdict",
+                    "The operator has already given a verdict on this trial, so "
+                    + " and ".join(sorted(set(frozen)))
+                    + " cannot be amended: a verdict reached under one bar is not "
+                    "re-judged under another. Open a new trial with the new bar.",
+                    {"fields": sorted(set(frozen))},
+                )
         for key in touched:
             fields.append(f"{key}=?")
             values.append(payload[key])
@@ -2021,8 +2113,8 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
             ).fetchone()
             connection.execute(
                 """INSERT INTO trial_amendments(id,trial_id,field,previous_value,new_value,
-                                                reason,amended_by,amended_at)
-                   VALUES(?,?,?,?,?,?,?,?)""",
+                                                reason,amended_by,amended_at,after_data)
+                   VALUES(?,?,?,?,?,?,?,?,?)""",
                 (
                     _new("amd"),
                     trial_id,
@@ -2030,8 +2122,9 @@ def update_trial(db: Database, trial_id: str, payload: dict) -> dict:
                     latest["new_value"] if latest is not None else row[field],
                     str(entry["value"]).strip(),
                     str(entry["reason"]).strip(),
-                    entry.get("amended_by"),
+                    str(entry["amended_by"]).strip(),
                     _now(),
+                    1 if field in AMENDED_AFTER_DATA_FIELDS and (has_data or has_verdict) else 0,
                 ),
             )
         if amendments:
@@ -2517,9 +2610,15 @@ def preview_staged(db: Database, staging_id: str, mapping, blueprint_id: str) ->
     payload = batches.preview_import(
         db, row["blueprint_id"], read_staged_text(db, staging_id), mapping
     )
+    # R3-4: `updated_at` is the clock a claim's age is read from, so while any claim
+    # is set a preview must not touch it; refreshing it would make a dead claim look
+    # fresh and block cancel, preview and another mapping for another TTL. Judged in
+    # the statement itself, so a claim taken a moment ago is not disturbed either.
     with db.write() as connection:
         connection.execute(
-            "UPDATE import_staging SET state='previewed', updated_at=? WHERE id=? AND state='staged'",
+            "UPDATE import_staging SET state='previewed', "
+            "updated_at=CASE WHEN claim IS NULL THEN ? ELSE updated_at END "
+            "WHERE id=? AND state='staged'",
             (_now(), staging_id),
         )
     return payload

@@ -6,6 +6,7 @@ import { fetchOutwardEnvelope, PrintRefused, releasePrintArtifact } from "../api
 import {
   checkPrepared,
   composeOutward,
+  envelopeRefreshDelay,
   type OutwardEnvelope,
   type PreparedArtifact,
 } from "../domain/outwardEnvelope";
@@ -327,6 +328,8 @@ export function BlueprintScreen() {
   // read-only on the server (only a print envelope is remembered for release), so a
   // preview never prepares a print.
   const [previewTick, setPreviewTick] = useState(0);
+  const expiryRead = useRef(false);
+  const expiryStreak = useRef(0);
   useEffect(() => {
     if (!exportOpen || !blueprintId || !branchId) {
       setPreviewEnvelope(null);
@@ -335,6 +338,11 @@ export function BlueprintScreen() {
     }
     let live = true;
     let expiry: number | undefined;
+    // R3-5: how many reads in a row were caused by expiry alone; a saved revision
+    // or a sharing change starts the count again.
+    const streak = expiryRead.current ? expiryStreak.current + 1 : 0;
+    expiryRead.current = false;
+    expiryStreak.current = streak;
     // Held until the new answer arrives: the last envelope belongs to the last state.
     setPreviewEnvelope(null);
     setPreviewFailed(false);
@@ -342,8 +350,11 @@ export function BlueprintScreen() {
       .then((envelope) => {
         if (!live) return;
         setPreviewEnvelope(envelope);
-        const wait = Date.parse(envelope.expires_at) - Date.now();
-        expiry = window.setTimeout(() => setPreviewTick((tick) => tick + 1), Math.max(wait, 1000));
+        // The server's own lifetime, not a comparison with this browser's clock.
+        expiry = window.setTimeout(() => {
+          expiryRead.current = true;
+          setPreviewTick((tick) => tick + 1);
+        }, envelopeRefreshDelay(envelope, streak));
       })
       .catch(() => {
         if (live) setPreviewFailed(true);

@@ -3,7 +3,9 @@ import { api, type Trial } from "../api/client";
 import { useBlueprint } from "../state/blueprint";
 import {
   AMENDABLE_FIELDS,
+  amendedAfterDataNote,
   amendedFieldLabels,
+  amendmentWarning,
   amendmentLine,
   amendmentProblem,
 } from "../domain/trialAmendments";
@@ -179,7 +181,7 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
     const field = amendField[trial.id] ?? AMENDABLE_FIELDS[0].field;
     const value = amendValue[trial.id] ?? "";
     const reason = amendReason[trial.id] ?? "";
-    const problem = amendmentProblem({ field, value, reason });
+    const problem = amendmentProblem({ field, value, reason, amendedBy: amendBy[trial.id] ?? "" });
     if (problem) {
       setError(problem);
       return;
@@ -191,7 +193,7 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
         field,
         value: value.trim(),
         reason: reason.trim(),
-        amended_by: (amendBy[trial.id] ?? "").trim() || null,
+        amended_by: (amendBy[trial.id] ?? "").trim(),
       });
       setAmendValue((current) => ({ ...current, [trial.id]: "" }));
       setAmendReason((current) => ({ ...current, [trial.id]: "" }));
@@ -406,7 +408,8 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
               <p className="small muted">Measures: {trial.measures.join(", ")} · Stop if: {trial.stop_if}</p>
         <p className="small" id={`trial-controls-${trial.id}`}>
           {trial.controls_complete
-            ? `Controls: approved by ${trial.approver}, stopped by ${trial.stopper}, ${trial.period}; rollback: ${trial.rollback}.`
+            ? `Controls: approved by ${trial.approver}, stopped by ${trial.stopper}, ${trial.period}; rollback: ${trial.rollback}.` +
+              (amendedAfterDataNote(trial) ? ` Amended after data: ${amendedAfterDataNote(trial)}` : "")
             : "Controls not agreed: a live trial needs an approver, a stopper, a period, exception handling, a rollback, the frozen run, threshold, baseline, comparison method, schedule, data custodian, review date and shifted-burden measurement."}
         </p>
         {trial.preregistered && (
@@ -414,6 +417,14 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
             Preregistered: threshold {trial.threshold}; baseline {trial.baseline}; method{" "}
             {trial.comparison_method}; schedule {trial.schedule}; custodian{" "}
             {trial.data_custodian}; shifted burden {trial.shifted_burden}.
+            {trial.amended_after_data && trial.amended_after_data.length > 0 && (
+              <>
+                {" "}
+                <strong data-amended-after-data={trial.amended_after_data.join(",")}>
+                  {amendedAfterDataNote(trial)}
+                </strong>
+              </>
+            )}
           </p>
         )}
         {(trial.amendments?.length ?? 0) > 0 && (
@@ -436,6 +447,11 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
           <p className="small muted">
             The declared value is kept; the correction is dated and needs a reason.
           </p>
+          {amendmentWarning(trial, amendField[trial.id] ?? AMENDABLE_FIELDS[0].field) && (
+            <p className="small" id={`trial-amend-warning-${trial.id}`} role="status">
+              {amendmentWarning(trial, amendField[trial.id] ?? AMENDABLE_FIELDS[0].field)}
+            </p>
+          )}
           <label className="mini-field" htmlFor={`trial-amend-field-${trial.id}`}>
             <span>Field</span>
             <select
@@ -475,7 +491,7 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
             />
           </label>
           <label className="mini-field" htmlFor={`trial-amend-by-${trial.id}`}>
-            <span>Amended by</span>
+            <span>Amended by (required)</span>
             <input
               id={`trial-amend-by-${trial.id}`}
               type="text"
@@ -495,6 +511,7 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
                 field: amendField[trial.id] ?? AMENDABLE_FIELDS[0].field,
                 value: amendValue[trial.id] ?? "",
                 reason: amendReason[trial.id] ?? "",
+                amendedBy: amendBy[trial.id] ?? "",
               }) !== null
             }
             onClick={() => void amendControl(trial)}

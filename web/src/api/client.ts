@@ -249,6 +249,12 @@ export type TrialAmendment = {
   reason: string;
   amended_by: string | null;
   amended_at: string;
+  /**
+   * R3-2: decided by the server at the moment of the amendment. True when this
+   * is an authority or threshold field and an observation, measurement or
+   * verdict already existed.
+   */
+  after_data?: boolean;
 };
 
 export type Trial = {
@@ -291,6 +297,8 @@ export type Trial = {
   original_values?: Record<string, string | null>;
   /** The fields that have at least one amendment. */
   amended_fields?: string[];
+  /** R3-2: authority and threshold fields amended after data or a verdict existed. */
+  amended_after_data?: string[];
   /** Dated corrections, oldest first; the original and every earlier value stay. */
   amendments?: TrialAmendment[];
   effective_preregistration?: Record<string, string>;
@@ -954,7 +962,7 @@ export const api = {
       reviewer?: string | null;
       review_note?: string | null;
       supersedes?: string | null;
-      amendments?: Array<{ field: string; value: string; reason: string; amended_by?: string | null }>;
+      amendments?: Array<{ field: string; value: string; reason: string; amended_by: string }>;
     },
   ) =>
     request<Trial>(`/api/trials/${trialId}`, {
@@ -968,7 +976,7 @@ export const api = {
    */
   amendTrial: (
     trialId: string,
-    amendment: { field: string; value: string; reason: string; amended_by?: string | null },
+    amendment: { field: string; value: string; reason: string; amended_by: string },
   ) =>
     request<Trial>(`/api/trials/${trialId}`, {
       method: "PATCH",

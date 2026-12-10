@@ -26,6 +26,14 @@ from axiom.graph import GraphIn
 from axiom.main import create_app
 
 
+@pytest.fixture(autouse=True)
+def _artifact_reports_the_pinned_version(monkeypatch):
+    """These tests stand in for the runner process, so the version check (R3-1)
+    must not depend on whichever artifact happens to be built. The stale-artifact
+    tests below override it."""
+    monkeypatch.setattr(replay, "artifact_version", lambda: replay.RUNNER_VERSION)
+
+
 def node(node_id: str, seconds: int = 60, x: float = 0, y: float = 0, **data) -> dict:
     return {
         "id": node_id,
@@ -400,3 +408,93 @@ def test_a_recheck_reports_whether_the_recorded_digest_still_follows(tmp_path, m
     ).json()
     rechecked = client.post(f"/api/decision-runs/{run['id']}/replay").json()
     assert rechecked["verification"]["input_fingerprint_matches"] is True
+
+
+# --- R3-1: a built artifact of another version is a 503, never a mismatch ---------
+
+
+def test_a_stale_artifact_is_a_503_naming_both_versions_and_writes_nothing(
+    tmp_path, monkeypatch
+):
+    client, blueprint_id, baseline_id, child_id = make_client(tmp_path)
+    url = f"/api/blueprints/{blueprint_id}/decision-runs"
+    monkeypatch.setattr(replay, "available", lambda: True)
+    monkeypatch.setattr(replay, "artifact_version", lambda: "axiom-replay/1")
+    ran = []
+    monkeypatch.setattr(
+        replay.subprocess, "run", lambda args, **kwargs: ran.append(args) or None
+    )
+    response = client.post(url, json=run_body(baseline_id, child_id, request_key="stale-key-1"))
+    assert response.status_code == 503, response.text
+    body = response.json()
+    assert body["code"] == "replay_unavailable"
+    assert "artifact version axiom-replay/1, expected axiom-replay/2" in body["message"]
+    assert body["details"]["artifact_version"] == "axiom-replay/1"
+    assert body["details"]["expected_version"] == replay.RUNNER_VERSION == "axiom-replay/2"
+    assert body["details"]["retryable"] is False
+    assert ran == []  # the stale bundle never evaluated anything
+    assert client.get(url).json()["items"] == []
+
+    # Rebuilt: the same request key now succeeds.
+    monkeypatch.setattr(replay, "artifact_version", lambda: replay.RUNNER_VERSION)
+    good = {"rows": [], "currency": "CAD", "requested_units": 6}
+    monkeypatch.setattr(replay, "evaluate", lambda **kwargs: replay.semantic_output(good))
+    retried = client.post(
+        url, json=run_body(baseline_id, child_id, request_key="stale-key-1", output=good)
+    )
+    assert retried.status_code == 201, retried.text
+    assert retried.json()["verification_status"] == "verified"
+
+
+def test_a_stale_artifact_does_not_downgrade_a_verified_run_on_recheck(tmp_path, monkeypatch):
+    client, blueprint_id, baseline_id, child_id = make_client(tmp_path)
+    output = {"rows": [], "currency": "CAD", "requested_units": 6}
+    monkeypatch.setattr(replay, "available", lambda: True)
+    monkeypatch.setattr(replay, "evaluate", lambda **kwargs: replay.semantic_output(output))
+    run = client.post(
+        f"/api/blueprints/{blueprint_id}/decision-runs",
+        json=run_body(baseline_id, child_id, output=output),
+    ).json()
+    assert run["verification_status"] == "verified"
+    monkeypatch.undo()
+    monkeypatch.setattr(replay, "available", lambda: True)
+    monkeypatch.setattr(replay, "artifact_version", lambda: "unversioned")
+    again = client.post(f"/api/decision-runs/{run['id']}/replay")
+    assert again.status_code == 503
+    assert "artifact version unversioned" in again.json()["message"]
+    kept = client.get(f"/api/blueprints/{blueprint_id}/decision-runs").json()["items"][0]
+    assert kept["verification_status"] == "verified"
+
+
+def test_the_version_is_read_from_the_artifact_and_cached_per_build(monkeypatch, tmp_path):
+    artifact = tmp_path / "replay.mjs"
+    artifact.write_text("// built", encoding="utf-8")
+    monkeypatch.undo()  # drop the autouse stub so the real function runs
+    monkeypatch.setattr(replay, "ARTIFACT", artifact)
+    monkeypatch.setattr(replay, "_VERSION_CACHE", {})
+    calls = []
+
+    def fake(args, **kwargs):
+        calls.append(args)
+        return subprocess.CompletedProcess(args, 0, "axiom-replay/1\n", "")
+
+    monkeypatch.setattr(replay.subprocess, "run", fake)
+    assert replay.artifact_version() == "axiom-replay/1"
+    assert replay.artifact_version() == "axiom-replay/1"
+    assert len(calls) == 1 and calls[0][-1] == "--version"
+    with pytest.raises(replay.ReplayStaleArtifact):
+        replay.check_artifact()
+    artifact.write_text("// rebuilt with more bytes", encoding="utf-8")
+    monkeypatch.setattr(
+        replay.subprocess,
+        "run",
+        lambda args, **kwargs: subprocess.CompletedProcess(args, 0, replay.RUNNER_VERSION, ""),
+    )
+    replay.check_artifact()  # a rebuild is noticed
+
+
+def test_the_built_artifact_reports_the_version_the_api_pins():
+    if not replay.available():
+        pytest.skip("the replay bundle is not built (npm run build:replay in web/)")
+    replay._VERSION_CACHE.clear()
+    assert replay.artifact_version() == replay.RUNNER_VERSION
