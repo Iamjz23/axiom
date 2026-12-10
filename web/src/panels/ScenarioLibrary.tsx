@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ENTRY_ROUTES, packsForRoute, routeSpec, type EntryRoute } from "../domain/entryRoutes";
 import {
   emptyIntentDraft,
@@ -38,11 +38,14 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
   // UX-01: the intent is declared with the route. Switching the route rewrites
   // the path only; every value the reader typed is kept.
   const [draft, setDraft] = useState<IntentDraft>(() => emptyIntentDraft(spec.intentPath));
-  useEffect(() => {
-    setDraft((current) =>
-      current.path === spec.intentPath ? current : { ...current, path: spec.intentPath },
-    );
-  }, [spec.intentPath]);
+  // Route changes rewrite the path synchronously in the click handler. An effect
+  // ran after paint, so a fast form fill + start could send the previous route's
+  // path; the submit path also pins the currently selected route as a backstop.
+  const chooseRoute = (entry: EntryRoute) => {
+    setRoute(entry);
+    const path = routeSpec(entry).intentPath;
+    setDraft((current) => (current.path === path ? current : { ...current, path }));
+  };
   const [word, setWord] = useState("");
   const [sourceTitle, setSourceTitle] = useState("");
   const [sourceText, setSourceText] = useState("");
@@ -55,7 +58,9 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
    * intent yet.
    */
   const pendingIntent = (extras: { pack_id?: string | null } = {}): IntentFields | undefined =>
-    validateDraft(draft).ok ? intentFieldsOf(draft, extras) : undefined;
+    validateDraft(draft).ok
+      ? intentFieldsOf({ ...draft, path: spec.intentPath }, extras)
+      : undefined;
   const sourceForm = (
     <div id="source-route">
       <h3>Use my source</h3>
@@ -142,7 +147,7 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
             id={`route-${entry.id}`}
             type="button"
             aria-pressed={route === entry.id}
-            onClick={() => setRoute(entry.id)}
+            onClick={() => chooseRoute(entry.id)}
           >
             {entry.label}
           </button>

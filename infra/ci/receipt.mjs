@@ -381,7 +381,8 @@ function main() {
     ),
   );
   const hardware = firstMatch(log, /hardware: (.+?) · (\d+) cores · (\S+) · dpr ([\d.]+)/);
-  const bundle = firstMatch(log, /dist\/assets\/index-[\w-]+\.js\s+([\d.]+) kB │ gzip:\s+([\d.]+) kB/);
+  // Vite groups thousands with commas once the bundle passes 1,000 kB.
+  const bundle = firstMatch(log, /dist\/assets\/index-[\w-]+\.js\s+([\d,.]+) kB │ gzip:\s+([\d,.]+) kB/);
   const failures = failuresIn(log);
 
   // Every count, identity line and latency line the receipt promises must be in
@@ -489,7 +490,11 @@ function main() {
     // Never fabricate an identity: an absent line records null and the run is
     // INCOMPLETE, so a record cannot claim a build or browser it did not see.
     build: bundle
-      ? { tool: "vite", bundle_kb: Number(bundle[0]), bundle_gzip_kb: Number(bundle[1]) }
+      ? {
+        tool: "vite",
+        bundle_kb: Number(String(bundle[0]).replace(/,/g, "")),
+        bundle_gzip_kb: Number(String(bundle[1]).replace(/,/g, "")),
+      }
       : null,
     browser: hardware
       ? {

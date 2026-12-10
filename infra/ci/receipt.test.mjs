@@ -429,6 +429,20 @@ test("a transcript with no build line is INCOMPLETE and records no bundle", () =
   assert.equal(receipt.build, null);
 });
 
+test("a bundle above 1,000 kB still publishes its comma-grouped size", () => {
+  const big = transcript({
+    "dist/assets/index-abc123.js   730.47 kB │ gzip:   218.03 kB":
+      "dist/assets/index-abc123.js   1,210.33 kB │ gzip:   353.84 kB",
+  });
+  const { receipt } = runGate(big, { exit: 0 });
+  assert.equal(receipt.result, "CI OK");
+  assert.deepEqual(receipt.build, {
+    tool: "vite",
+    bundle_kb: 1210.33,
+    bundle_gzip_kb: 353.84,
+  });
+});
+
 test("a transcript with no subtest count is INCOMPLETE", () => {
   const withoutSubtests = gateTranscript().replace(/, 21 subtests passed/g, "");
   const { receipt } = runGate(withoutSubtests, { exit: 0 });
