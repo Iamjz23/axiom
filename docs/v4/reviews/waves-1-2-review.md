@@ -78,3 +78,21 @@ All round-3 fixes confirmed; policy /2–/4 and runner /1–/2 compatibility, mi
 | R4-5 | 🟢 | preview blanks on each refresh; refresh without a margin |
 | R4-6 | 🟢 | `readComparedBaseline` has no timeout |
 | R4-7 | 🟢 | artifact check trusts a hand-bumped version string; add a bundle hash or an output-keys test |
+
+## Round 5 (reviewed at 54e81c5) — not clean; cap reached
+
+Cap decision (automatic workflow, user instruction "make sure every job done right"): continue past the cap. Fix batch = R4-1..R4-7 + R5-1..R5-11, then confirmation rounds until two consecutive clean rounds.
+
+| id | sev | finding | decision |
+|---|---|---|---|
+| R5-1 | 🟡 | import row locators count records, not physical lines; reopen shows the wrong line after a multi-line quoted field | FIX: physical line via `reader.line_num` + record ordinal; multiline fixture + reopen assertion |
+| R5-2 | 🟡 | a file with zero eligible rows (the DATA-1 acceptance fixture `1.9`, `abc`) is a 422 instead of a preview with two explained issues | FIX: preview returns imported 0 with problems; commit refuses a zero-eligible cohort |
+| R5-3 | 🟡 | trial PATCH accepts `reviewer` and stamps `reviewed_at`, bypassing the independence check | FIX: reviewer fields only via the review endpoint |
+| R5-4 | 🟢 | preview `open_cases`/`exception_cases` capped at 40 | FIX |
+| R5-5 | 🟢 | no sign policy for price | FIX: quarantine negative price with a named reason |
+| R5-6 | 🟢 | ragged rows silently truncated | FIX: `extra_columns` quarantine |
+| R5-7 | 🟢 | naive timestamps use local `.timestamp()` (pre-1970 OSError on Windows) | FIX: treat naive as UTC for ordering |
+| R5-8 | 🟢 | stage GET/DELETE don't check blueprint ownership | FIX |
+| R5-9 | 🟢 | routed old route is pinned `baselineSeconds`, not the baseline snapshot | FIX: state the pin on screen and in the run record; warn when they differ |
+| R5-10 | 🟢 | trial can be preregistered on a non-verified run | FIX: show the run's status on the trial |
+| R5-11 | 🟢 | same-request amendments not flagged after data | FIX |
