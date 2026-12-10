@@ -1,4 +1,6 @@
 import type { GraphPayload } from "../domain/snapshot";
+import type { OutcomeSearchResult } from "../domain/outcomeSearch";
+import type { DrawerRival, DrawerWithdrawal, ReviewDrawerView } from "../domain/reviewDrawer";
 
 export type BlueprintSummary = { id: string; title: string; mode: string };
 export type SourceSummary = {
@@ -828,6 +830,99 @@ export const api = {
         transferable: number;
       };
     }>(`/api/blueprints/${blueprintId}/outcomes`),
+
+  /** M6.3 / PROOF-3: an explicit search across every notebook on this machine. */
+  searchOutcomes: (query: string) =>
+    request<OutcomeSearchResult>(`/api/outcomes/search${query ? `?${query}` : ""}`),
+
+  createOutcomePattern: (blueprintId: string, body: Record<string, unknown>) =>
+    request<{ id: string; title: string; review_status: "draft" | "reviewed" }>(
+      `/api/blueprints/${blueprintId}/outcomes`,
+      { method: "POST", body: JSON.stringify(body) },
+    ),
+
+  reviewOutcomePattern: (patternId: string, reviewer: string) =>
+    request<{ id: string; review_status: "draft" | "reviewed" }>(`/api/outcomes/${patternId}/review`, {
+      method: "POST",
+      body: JSON.stringify({ reviewer }),
+    }),
+
+  outcomeCard: (patternId: string) =>
+    request<{
+      title: string;
+      mechanism: string;
+      cohort: string;
+      scale: string;
+      constraint: string;
+      pattern: string;
+      limitations: string;
+      applicability_questions: string[];
+      redacted: string[];
+      note: string;
+    }>(`/api/outcomes/${patternId}/transfer`),
+
+  seedHypothesis: (blueprintId: string, patternId: string) =>
+    request<{ id: string; title: string; question: string }>(
+      `/api/blueprints/${blueprintId}/outcomes/${patternId}/hypotheses`,
+      { method: "POST" },
+    ),
+
+  /** PROOF-2: everything the review drawer shows about one item, in one read. */
+  reviewDrawer: (blueprintId: string, subjectKind: string, subjectId: string) =>
+    request<ReviewDrawerView>(
+      `/api/blueprints/${blueprintId}/review-drawer?${new URLSearchParams({
+        subject_kind: subjectKind,
+        subject_id: subjectId,
+      }).toString()}`,
+    ),
+
+  withdraw: (
+    blueprintId: string,
+    input: { subject_kind: string; subject_id: string; reason: string; actor: string },
+  ) =>
+    request<DrawerWithdrawal & { note: string }>(`/api/blueprints/${blueprintId}/withdrawals`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  reinstate: (blueprintId: string, withdrawalId: string, input: { reason: string; actor: string }) =>
+    request<DrawerWithdrawal & { note: string }>(
+      `/api/blueprints/${blueprintId}/withdrawals/${withdrawalId}/reinstate`,
+      { method: "POST", body: JSON.stringify(input) },
+    ),
+
+  recordRival: (
+    blueprintId: string,
+    input: {
+      subject_kind: string;
+      subject_id: string;
+      rival: string;
+      distinguishing_observation: string;
+      recorded_by: string;
+    },
+  ) =>
+    request<DrawerRival>(`/api/blueprints/${blueprintId}/rivals`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
+
+  acceptForScope: (
+    blueprintId: string,
+    input: {
+      subject_type: "trial_measurement" | "trial_observation" | "commercial_artifact";
+      subject_id: string;
+      proposed_verdict: string;
+      reviewer_role: "operator" | "independent";
+      reviewer: string;
+      signed_off_scope: string;
+      rationale: string;
+      decision: "accepted" | "rejected" | "inconclusive";
+    },
+  ) =>
+    request<{ id: string; decision: string }>(`/api/blueprints/${blueprintId}/reviews`, {
+      method: "POST",
+      body: JSON.stringify(input),
+    }),
 
   updateTrial: (
     trialId: string,

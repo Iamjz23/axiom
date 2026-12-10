@@ -49,6 +49,15 @@ export type OutwardEnvelope = {
   }>;
   blocked: string[];
   reasons: Record<string, string[]>;
+  /** W3c: what the withdrawal record currently withdraws. Absent from an older server. */
+  withdrawn?: Array<{
+    withdrawal_id: string;
+    subject_kind: string;
+    subject_id: string;
+    reason: string;
+    actor: string;
+    recorded_at: string;
+  }>;
   restricted: boolean;
   permitted_fact_ids: FactId[];
   withheld_fact_ids: FactId[];

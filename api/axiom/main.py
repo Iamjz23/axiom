@@ -21,6 +21,7 @@ from . import __version__
 from .actions import PreviewCache, router as actions_router
 from .config import Settings
 from .db import Database
+from .drawer import router as drawer_router
 from .envelope import router as envelope_router
 from .errors import ApiProblem
 from .llm import provider_for
@@ -109,6 +110,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.include_router(actions_router)
     app.include_router(envelope_router)
     app.include_router(proof_router)
+    app.include_router(drawer_router)
 
     dist = Path(settings.web_dist)
     if dist.is_dir():

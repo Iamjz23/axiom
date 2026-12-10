@@ -22,6 +22,7 @@ from pydantic import Field, ValidationError
 
 from . import fixtures, prompts, retrieval, store
 from .config import Settings
+from .envelope import read_envelope
 from .errors import ApiProblem
 from .grounding import bind_quote
 from .llm import FixtureProvider, ProviderCallError, provider_for, unpack_response
@@ -47,17 +48,33 @@ class PreviewCache:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._items: dict[str, tuple[str, dict[str, Any]]] = {}
+        # The policy identity each preview was made under (D-55: the cache key
+        # carries the policy revision and the permitted-packet fingerprint).
+        self._policy: dict[str, tuple[str, str]] = {}
 
     def get(self, request_id: str) -> tuple[str, dict[str, Any]] | None:
         with self._lock:
             return self._items.get(request_id)
 
-    def put(self, request_id: str, request_hash: str, response: dict[str, Any]) -> None:
+    def policy(self, request_id: str) -> tuple[str, str] | None:
+        with self._lock:
+            return self._policy.get(request_id)
+
+    def put(
+        self,
+        request_id: str,
+        request_hash: str,
+        response: dict[str, Any],
+        policy: tuple[str, str] | None = None,
+    ) -> None:
         with self._lock:
             if request_id not in self._items and len(self._items) >= self.MAX_ENTRIES:
                 oldest = next(iter(self._items))
                 self._items.pop(oldest, None)
+                self._policy.pop(oldest, None)
             self._items[request_id] = (request_hash, response)
+            if policy is not None:
+                self._policy[request_id] = policy
 
 
 class SourceSpanIn(StrictModel):
@@ -285,10 +302,19 @@ def _hash(body: StrictModel, spans: list[dict[str, Any]]) -> str:
     ).hexdigest()
 
 
-def _resolve_spans(db, body: ActionBase) -> list[dict[str, Any]]:
-    """Resolve at most three shareable spans and at most 12,000 characters."""
+def _resolve_spans(db, body: ActionBase, envelope: dict[str, Any]) -> list[dict[str, Any]]:
+    """Resolve at most three shareable spans and at most 12,000 characters.
+
+    The provider envelope decides which sources may leave: a span whose source the
+    withdrawal record has withdrawn, or whose scope the envelope does not show as
+    shareable, is refused by name before its text is read.
+    """
     resolved: list[dict[str, Any]] = []
     total = 0
+    withdrawn = {
+        item["subject_id"]: item for item in envelope["withdrawn"] if item["subject_kind"] == "source"
+    }
+    allowed = {source["id"] for source in envelope["sources"] if source["scope"] == "shareable"}
     with db.connection() as connection:
         for index, span in enumerate(body.source_spans[:MAX_EXCERPTS], start=1):
             row = connection.execute(
@@ -296,7 +322,14 @@ def _resolve_spans(db, body: ActionBase) -> list[dict[str, Any]]:
             ).fetchone()
             if row is None or row["blueprint_id"] != body.blueprint_id:
                 raise ApiProblem(422, "invalid_reference", "That source is not in this blueprint.")
-            if row["share_scope"] != "shareable":
+            if span.source_id in withdrawn:
+                raise ApiProblem(
+                    422,
+                    "withdrawn_source",
+                    "That source was withdrawn "
+                    f"({withdrawn[span.source_id]['reason']}), so no excerpt of it can go to a provider.",
+                )
+            if row["share_scope"] != "shareable" or span.source_id not in allowed:
                 raise ApiProblem(
                     422,
                     "private_source",
@@ -483,18 +516,39 @@ RESTRICTED_QUANTITIES = {
 }
 
 
-def _restriction(db, blueprint_id: str) -> tuple[int, int]:
-    """Private material anywhere in the blueprint, not just on this branch."""
-    with db.connection() as connection:
-        sources = connection.execute(
-            "SELECT COUNT(*) FROM sources WHERE blueprint_id=? AND share_scope='private'",
-            (blueprint_id,),
-        ).fetchone()[0]
-        logs = connection.execute(
-            "SELECT COUNT(*) FROM field_logs WHERE blueprint_id=? AND share_scope='private'",
-            (blueprint_id,),
-        ).fetchone()[0]
+def _restriction(envelope: dict[str, Any]) -> tuple[int, int]:
+    """Private material anywhere in the blueprint, not just on this branch.
+
+    Counted from the provider envelope, so the figure the warning states and the
+    decision to withhold quantities come from the same read.
+    """
+    sources = sum(1 for source in envelope["sources"] if source["scope"] == "private")
+    logs = sum(1 for log in envelope["logs"] if log["scope"] == "private")
     return sources, logs
+
+
+def _blocked_cards(nodes: list[dict[str, Any]], envelope: dict[str, Any]) -> dict[str, str]:
+    """Card ids the provider envelope forbids, each with the reason to name.
+
+    A claim the withdrawal record withdrew, and any card the dependency reader
+    blocks (a private, missing, cyclic or withdrawn ancestor), is dropped from the
+    packet entirely. Keyed on the envelope, never on a second read of the tables.
+    """
+    withdrawn = {
+        item["subject_id"]: item for item in envelope["withdrawn"] if item["subject_kind"] == "claim"
+    }
+    blocked: dict[str, str] = {}
+    for node in nodes:
+        node_id = str(node.get("id"))
+        if node_id in withdrawn:
+            blocked[node_id] = f"withdrawn: {withdrawn[node_id]['reason']}"
+            continue
+        for kind in ("field", "calculation", "document", "selection"):
+            reasons = envelope["reasons"].get(f"{kind}:{node_id}")
+            if reasons:
+                blocked[node_id] = reasons[0]
+                break
+    return blocked
 
 
 def _public_nodes(
@@ -777,17 +831,35 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
 
     # Raw Field Logs, private drill answers and evidence prose never enter the
     # packet: nodes are filtered to the target's neighbourhood and stripped.
-    spans = _resolve_spans(db, body)
+    # D-55 / W3c: the packet is composed from the provider envelope. It is read
+    # once, here, and a withdrawn or blocked card, claim or source span is refused
+    # by name before anything is assembled.
+    envelope = read_envelope(db, body.blueprint_id, "provider", body.branch_id)
+    blocked_cards = _blocked_cards(nodes, envelope)
+    if body.target_id and body.target_id in blocked_cards:
+        raise ApiProblem(
+            422,
+            "provider_blocked",
+            f"Card {body.target_id} cannot be sent to a provider ({blocked_cards[body.target_id]}).",
+        )
+    nodes = [node for node in nodes if str(node.get("id")) not in blocked_cards]
+    edges = [
+        edge
+        for edge in branch["graph"]["edges"]
+        if str(edge.get("source")) not in blocked_cards and str(edge.get("target")) not in blocked_cards
+    ]
+    spans = _resolve_spans(db, body, envelope)
     withheld_fields, withheld_labels = _private_lineage(db, nodes)
-    private_sources, private_logs = _restriction(db, body.blueprint_id)
-    restricted = private_sources > 0 or private_logs > 0
+    private_sources, private_logs = _restriction(envelope)
+    restricted = envelope["restricted"] or private_sources > 0 or private_logs > 0
+    policy = (envelope["policy_revision"], envelope["permitted_fingerprint"])
     packet: dict[str, Any] = {
         "blueprint_id": body.blueprint_id,
         "branch_id": body.branch_id,
         "base_rev": body.base_rev,
         "request_id": body.request_id,
         "nodes": _public_nodes(
-            _neighbourhood(nodes, branch["graph"]["edges"], body.target_id),
+            _neighbourhood(nodes, edges, body.target_id),
             withheld_fields,
             restricted,
         ),
@@ -811,6 +883,14 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     cache: PreviewCache = request.app.state.preview_cache
     cached = cache.get(body.request_id)
     if cached is not None:
+        prior_policy = cache.policy(body.request_id)
+        if prior_policy is not None and prior_policy[0] != policy[0]:
+            raise ApiProblem(
+                409,
+                "policy_changed",
+                "The sharing state changed after this preview was made, so it is not replayed. "
+                "Ask again with a new request id.",
+            )
         if cached[0] != request_hash:
             raise ApiProblem(
                 409,
@@ -825,6 +905,11 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
 
     origin = "fixture" if isinstance(provider, FixtureProvider) else "live"
     warnings: list[str] = []
+    if blocked_cards:
+        warnings.append(
+            f"{len(blocked_cards)} card(s) were withheld from this preview because the sharing "
+            "record withdrew or blocks them: " + ", ".join(sorted(blocked_cards)) + "."
+        )
     if restricted:
         warnings.append(
             f"Every modeled quantity was withheld from this preview: {private_sources} private "
@@ -1039,7 +1124,13 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             "reference_failures": measures.reference_failures,
         },
     }
-    cache.put(body.request_id, request_hash, response)
+    response["policy"] = {
+        "envelope_id": envelope["envelope_id"],
+        "policy_revision": envelope["policy_revision"],
+        "permitted_fingerprint": envelope["permitted_fingerprint"],
+        "withheld_cards": sorted(blocked_cards),
+    }
+    cache.put(body.request_id, request_hash, response, policy)
     return response
 
 

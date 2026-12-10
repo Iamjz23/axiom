@@ -664,6 +664,13 @@ class OutcomePatternIn(StrictModel):
     applicability_questions: list[str] = Field(default_factory=list, max_length=8)
     transferable: bool = False
     limitations: str = Field(default="", max_length=1000)
+    # PROOF-3: the sample behind the result, so rates pool by numerator and denominator.
+    numerator: int | None = Field(default=None, ge=0)
+    denominator: int | None = Field(default=None, ge=1)
+    measure_key: str = Field(default="", max_length=120)
+    period: str = Field(default="", max_length=120)
+    sample_note: str = Field(default="", max_length=500)
+    adverse_cases: str = Field(default="", max_length=1000)
 
 
 class OutcomeReviewIn(StrictModel):
@@ -765,6 +772,28 @@ def create_outcome_pattern(
     blueprint_id: str, payload: OutcomePatternIn, request: Request
 ) -> dict:
     return outcomes.create_pattern(_db(request), blueprint_id, payload.model_dump())
+
+
+@router.get("/outcomes/search")
+def search_outcome_patterns(request: Request, blueprint_id: str | None = None) -> dict:
+    """Cross-notebook outcome search (handbook M6.3 / PROOF-3)."""
+    params = request.query_params
+    filters: dict[str, object] = {
+        key: params.get(key)
+        for key in (
+            "q",
+            "mechanism",
+            "sector",
+            "cohort",
+            "unit",
+            "scale",
+            "constraint",
+            "proof_level",
+            "outcome",
+        )
+    }
+    filters["reviewed_only"] = params.get("reviewed_only") in {"1", "true"}
+    return outcomes.search_patterns(_db(request), filters, blueprint_id)
 
 
 @router.get("/blueprints/{blueprint_id}/outcomes")

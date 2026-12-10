@@ -7,15 +7,17 @@ answers the whole question in ONE read transaction and returns it in full.
 
 Coverage today: the web client consumes this envelope for the `markdown` and
 `print` destinations and for the on-screen export preview (which asks for
-`markdown`). `provider` and `clipboard` are accepted destination names and get a
-correctly bound envelope, but nothing consumes them yet: the provider-packet path
-still reads `store.outward_blockers` directly and is W3c scope, and there is no
-clipboard path. Do not read this module as proof that either of those is covered.
+`markdown`), and the provider-packet path (`actions._run`) reads the `provider`
+envelope before it builds a packet: a withdrawn or blocked card, claim or source
+span is refused by name and never reaches the model. `clipboard` is an accepted
+destination name with a correctly bound envelope, but there is no clipboard path
+yet; do not read this module as proof that it is covered.
 The envelope holds:
 
 * the source and field-log scopes in force now,
 * the transitive blocker set with the reason path for each blocked fact
   (`store.outward_blockers`: missing or cyclic ancestry blocks),
+* the withdrawal record's current withdrawals (W3c), which remove their subject,
 * the fact ids and claim cards the destination may carry,
 * the branch revision the permission was decided for,
 * a policy revision (a digest of the scope state), an id, and a short lifetime.
@@ -139,6 +141,7 @@ def permitted_facts(
     branch_logs: dict[str, str],
     private_log_count: int,
     blocked: list[str],
+    withdrawn_claims: set[str] | frozenset[str] = frozenset(),
 ) -> dict:
     """The server's decision of which facts and claim cards may leave.
 
@@ -196,6 +199,7 @@ def permitted_facts(
         for node in evidence
         if "claims" not in withheld
         and not claim_blocked(node)
+        and node["id"] not in withdrawn_claims
         and (not restricted or claim_scope(node) == "shareable")
     ]
     return {
@@ -285,6 +289,7 @@ def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None
                 ).fetchall()
             ]
             blockers = store.outward_blockers(_Pinned(connection), blueprint_id)
+            withdrawn = store.withdrawn_subjects(connection, blueprint_id)
             graph = json.loads(branch["graph_json"])
         finally:
             connection.execute("ROLLBACK")
@@ -299,6 +304,7 @@ def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None
         branch_logs=branch_logs,
         private_log_count=private_logs,
         blocked=blockers["blocked"],
+        withdrawn_claims={w["subject_id"] for w in withdrawn if w["subject_kind"] == "claim"},
     )
 
     policy_revision = _digest(
@@ -307,6 +313,7 @@ def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None
             "logs": [[log["id"], log["scope"]] for log in logs],
             "links": links,
             "blocked": blockers["blocked"],
+            "withdrawn": [[w["subject_kind"], w["subject_id"], w["withdrawal_id"]] for w in withdrawn],
         }
     )
     issued = _now()
@@ -327,6 +334,7 @@ def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None
         "logs": logs,
         "blocked": blockers["blocked"],
         "reasons": blockers["reasons"],
+        "withdrawn": withdrawn,
         "restricted": permitted["restricted"],
         "permitted_fact_ids": permitted["permitted_fact_ids"],
         "withheld_fact_ids": permitted["withheld_fact_ids"],

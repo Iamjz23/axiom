@@ -428,6 +428,45 @@ def get_source(db: Database, source_id: str) -> dict:
     return {**_source_meta(row), "text": row["source_text"]}
 
 
+def withdrawn_subjects(connection, blueprint_id: str) -> list[dict]:
+    """What the withdrawal record currently withdraws in this blueprint (W3c).
+
+    The newest row of each subject decides: a withdraw stands until a later
+    reinstatement names it. The record is append-only, so this is a read of
+    history, not of a flag that could be flipped in place.
+    """
+    rows = connection.execute(
+        "SELECT w.id, w.subject_kind, w.subject_id, w.action, w.reason, w.actor, "
+        "w.recorded_at FROM withdrawals w WHERE w.blueprint_id=? AND w.rowid = ("
+        "SELECT MAX(x.rowid) FROM withdrawals x WHERE x.blueprint_id=w.blueprint_id "
+        "AND x.subject_kind=w.subject_kind AND x.subject_id=w.subject_id) "
+        "AND w.action='withdraw' ORDER BY w.subject_kind, w.subject_id",
+        (blueprint_id,),
+    ).fetchall()
+    return [
+        {
+            "withdrawal_id": row["id"],
+            "subject_kind": row["subject_kind"],
+            "subject_id": row["subject_id"],
+            "reason": row["reason"],
+            "actor": row["actor"],
+            "recorded_at": row["recorded_at"],
+        }
+        for row in rows
+    ]
+
+
+def _refuse_if_withdrawn(connection, blueprint_id: str, kind: str, identifier: str) -> None:
+    for item in withdrawn_subjects(connection, blueprint_id):
+        if item["subject_kind"] == kind and item["subject_id"] == identifier:
+            raise ApiProblem(
+                409,
+                "withdrawn",
+                f"That {kind.replace('_', ' ')} was withdrawn ({item['reason']}). Reinstate the "
+                "withdrawal first; marking it shareable does not undo it.",
+            )
+
+
 def set_source_share(db: Database, source_id: str, share_scope: str) -> dict:
     """Permission is withdrawable on an existing immutable version.
 
@@ -440,6 +479,8 @@ def set_source_share(db: Database, source_id: str, share_scope: str) -> dict:
         row = connection.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
         if row is None:
             raise ApiProblem(404, "not_found", "That source does not exist.")
+        if share_scope == "shareable":
+            _refuse_if_withdrawn(connection, row["blueprint_id"], "source", source_id)
         connection.execute(
             "UPDATE sources SET share_scope=? WHERE id=?", (share_scope, source_id)
         )
@@ -548,6 +589,8 @@ def set_log_share(db: Database, log_id: str, share_scope: str) -> dict:
         row = connection.execute("SELECT * FROM field_logs WHERE id=?", (log_id,)).fetchone()
         if row is None:
             raise ApiProblem(404, "not_found", "That observation does not exist.")
+        if share_scope == "shareable":
+            _refuse_if_withdrawn(connection, row["blueprint_id"], "field_log", log_id)
         connection.execute(
             "UPDATE field_logs SET share_scope=? WHERE id=?", (share_scope, log_id)
         )
@@ -2937,22 +2980,39 @@ def outward_blockers(db: Database, blueprint_id: str) -> dict:
         # source marked shareable at attachment, then withdrawn, still let every
         # dependent fact leave.
         current: dict[tuple[str, str], str] = {}
+        # W3c: a withdrawal is its own record, read in this same transaction. A
+        # withdrawn parent is "withdrawn" whatever its scope column says, and a
+        # withdrawn child is blocked outright.
+        withdrawn = {
+            (item["subject_kind"], item["subject_id"]): item
+            for item in withdrawn_subjects(connection, blueprint_id)
+        }
         for row in rows:
             if row["parent_kind"] in {"source", "source_span"}:
                 parent = connection.execute(
                     "SELECT share_scope FROM sources WHERE id=?", (row["parent_id"],)
                 ).fetchone()
                 current[(row["parent_kind"], row["parent_id"])] = (
-                    parent["share_scope"] if parent is not None else "missing"
+                    "withdrawn"
+                    if ("source", row["parent_id"]) in withdrawn
+                    else (parent["share_scope"] if parent is not None else "missing")
                 )
             elif row["parent_kind"] == "field_log":
                 parent = connection.execute(
                     "SELECT share_scope FROM field_logs WHERE id=?", (row["parent_id"],)
                 ).fetchone()
                 current[(row["parent_kind"], row["parent_id"])] = (
-                    parent["share_scope"] if parent is not None else "missing"
+                    "withdrawn"
+                    if ("field_log", row["parent_id"]) in withdrawn
+                    else (parent["share_scope"] if parent is not None else "missing")
                 )
     blocked: dict[str, list[str]] = {}
+    for (kind, identifier), item in withdrawn.items():
+        if kind in {"field", "calculation", "document", "selection"}:
+            blocked.setdefault(f"{kind}:{identifier}", []).append(
+                f"{kind} {identifier} was withdrawn by {item['actor']} on "
+                f"{item['recorded_at'][:10]}: {item['reason']}"
+            )
     for row in rows:
         key = f"{row['child_kind']}:{row['child_id']}"
         # An unknown parent blocks: handbook 5 asks for an explicit unknown rather
