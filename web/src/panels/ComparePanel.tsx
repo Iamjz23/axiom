@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { api, type DecisionRun } from "../api/client";
 import {
   compareSides,
@@ -70,7 +70,10 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const [leftId, setLeftId] = useState(
     () => branches.find((branch) => branch.parent_id === null)?.id ?? "",
   );
-  const [left, setLeft] = useState<CompareSide | null>(null);
+  const [loadedLeft, setLoadedLeft] = useState<CompareSide | null>(null);
+  // A freeze that found the saved branches differ pins the canonical baseline it
+  // actually recorded, so the panel shows that result until the pair changes.
+  const [leftOverride, setLeftOverride] = useState<CompareSide | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [frozen, setFrozen] = useState<string | null>(null);
   const [frozenStatus, setFrozenStatus] = useState<string | null>(null);
@@ -152,6 +155,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
 
   useEffect(() => {
     let live = true;
+    setLeftOverride(null);
     const load = async () => {
       await useBlueprint.getState().flushSave();
       const target = branches.find((branch) => branch.id === leftId);
@@ -160,15 +164,15 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         return;
       }
       if (target.id === branchId) {
-        if (live) {
-          setLeft(sideOf({ name: target.name, nodes, edges, requestedUnits }));
-        }
+        // The compared baseline IS this branch: derive it from the live graph
+        // below, and never flush/fetch/re-set state on every keystroke.
+        if (live) setLoadedLeft(null);
         return;
       }
       const branch = await api.readBranch(target.id);
       const graph = fromGraphPayload(branch.graph);
       if (live) {
-        setLeft(
+        setLoadedLeft(
           sideOf({
             name: branch.name,
             nodes: graph.nodes,
@@ -184,7 +188,20 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     return () => {
       live = false;
     };
-  }, [leftId, branchId, branches, nodes, edges, requestedUnits, reloadToken]);
+  }, [leftId, branchId, branches, reloadToken]);
+
+  const leftTarget = branches.find((branch) => branch.id === leftId) ?? null;
+  const leftIsCurrent = Boolean(leftTarget && leftTarget.id === branchId);
+  // Comparing the branch to itself is the common exploratory case: its side is
+  // the live graph, so it is derived (no save, no fetch, no effect loop).
+  const liveLeft = useMemo(
+    () =>
+      leftIsCurrent && leftTarget
+        ? sideOf({ name: leftTarget.name, nodes, edges, requestedUnits })
+        : null,
+    [leftIsCurrent, leftTarget, nodes, edges, requestedUnits],
+  );
+  const left = leftOverride ?? liveLeft ?? loadedLeft;
 
   const historical = (() => {
     const run = openRunId ? runs.find((entry) => entry.id === openRunId) : undefined;
@@ -237,13 +254,20 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   // One sweep, shown on screen and recorded with the run, so the readable limits
   // and the frozen evidence cannot disagree. A routed week's reversal comes from
   // the solver (`routedRun.verdict_reason`), not from the serial volume sweep.
-  const sweep = left && !routedMode
-    ? comparisonSweep(
-        { name: left.name, nodes: left.nodes, edges: left.edges, requestedUnits },
-        { name: current.name, nodes: current.nodes, edges: current.edges, requestedUnits },
-        requestedUnits,
-      )
-    : null;
+  // The sweep is the expensive part (one engine evaluation per point). It is
+  // deferred so a volume keystroke commits the strip first and the table catches
+  // up in a lower-priority pass; the last confirmed value stays labelled with its
+  // digest, and Freeze refuses until the confirmed digest is the current one.
+  const deferredNodes = useDeferredValue(nodes);
+  const deferredRequestedUnits = useDeferredValue(requestedUnits);
+  const sweep = useMemo(() => {
+    if (!left || routedMode) return null;
+    return comparisonSweep(
+      { name: left.name, nodes: left.nodes, edges: left.edges, requestedUnits: deferredRequestedUnits },
+      { name: branchName, nodes: deferredNodes, edges, requestedUnits: deferredRequestedUnits },
+      deferredRequestedUnits,
+    );
+  }, [left, routedMode, branchName, deferredNodes, edges, deferredRequestedUnits]);
 
   // The picker's named inputs. Both sides are searched so a pool that exists on
   // only one branch is still a legal (and disclosed) target; the sweep itself
@@ -569,7 +593,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
           JSON.stringify(sweep ? sweepRecord(sweep) : null) !==
             JSON.stringify(freshSweep ? sweepRecord(freshSweep) : null);
       if (displayedDiffers) {
-        setLeft(freshLeft);
+        setLeftOverride(freshLeft);
         setRecomputed(
           "The saved branches differ from the comparison this panel showed. It now shows the " +
             "saved revisions; check the result and freeze again to record it.",

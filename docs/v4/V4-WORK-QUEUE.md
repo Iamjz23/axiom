@@ -81,9 +81,9 @@ then the evidence model, then the visual redesign, then mechanisms/AI, then rele
 | 2 | committed; same review rounds clean |
 | 3 | committed (W3a–W3d, schema 26–30); Goldfish round 1 (3 P1 + 4 P2 + 2 P3) fixed with regressions; API suite green |
 | 4 | W4a/W4b committed; W4c implemented (outline actions, named pins, nudge, narrow/forced-colours tests) |
-| 5 | W5a (route gestures) + W5b (layers/annotations) in one canvas pass; W5c.2 committed (picker, worker, /4 replay); W5c.1/.3 next |
+| 5 | W5a route gestures (drag/click/keyboard, pin-filtered insert menu, one undo) and W5b layers/annotations committed; W5c.2 committed (picker, worker, /4 replay); W5c.1/.3 in progress |
 | 6 | W6a six typed operators/five executable, real fork; W6b stress depth + persisted loop (schema 34, `loop_api`); W6c skill registry, evaluation corpora and stage repair |
-| 7 | W7a import depth and second-export preview; W7b three destination artifacts + post-artifact log; W7c release fixtures, interruption/permutation tests, reproducer catalog, ticket template |
+| 7 | W7a import depth, second-export preview and pinned UCI/BPI/O*NET recipes; W7b destination artifacts + post-artifact log; W7c release fixtures, interruption/permutation tests, reproducer catalog, ticket template and the updated dossier |
 
 **W7d landed ahead of its wave** (the two drift items the first queue missed): `/api/health`
 now names release, schema, graph (current 2 + legacy 1), serial and routed engines, the replay

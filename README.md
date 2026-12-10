@@ -143,7 +143,7 @@ web/                     React + TypeScript + Vite + React Flow + Zustand
 api/                     FastAPI + Pydantic + stdlib sqlite3
   axiom/schema.sql       the current schema (the gate receipt names the version):
                          STRICT tables, JSON and revision guards
-  axiom/migrations/      forward-only migrations 000–022 with preservation tests
+  axiom/migrations/      forward-only migrations 000–034 with preservation tests
   axiom/imports/         CSV reader, deliberate mapping, idempotent batch receipt
   axiom/retrieval.py     deterministic ranking over the approved packet
   axiom/grounding.py     exact quote anchors (Python code points)
