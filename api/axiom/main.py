@@ -19,12 +19,16 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .actions import PreviewCache, router as actions_router
+from .artifacts_api import router as artifacts_router
+from .import_depth_api import router as import_depth_router
 from .config import Settings
 from .db import Database
 from .drawer import router as drawer_router
 from .envelope import router as envelope_router
 from .errors import ApiProblem
 from .field import router as field_router
+from .loop_api import router as loop_router
+from .skills_api import router as skills_router
 from .llm import provider_for
 from .proof_routes import router as proof_router
 from .routes import router as api_router
@@ -113,6 +117,10 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.include_router(proof_router)
     app.include_router(drawer_router)
     app.include_router(field_router)
+    app.include_router(loop_router)
+    app.include_router(artifacts_router)
+    app.include_router(import_depth_router)
+    app.include_router(skills_router)
 
     dist = Path(settings.web_dist)
     if dist.is_dir():
