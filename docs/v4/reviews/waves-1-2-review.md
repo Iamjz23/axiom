@@ -120,3 +120,7 @@ Round 6 fixes landed (schema 32, runner unchanged at `axiom-replay/3`). All six 
 
 Self-audit of the import pipeline (DATA-1..3) found two further defects, both fixed: (a) a ragged record (an unquoted delimiter shifted its cells) was quarantined but still produced an event under a fragment of its case key and activity, which also fed sequence edges; it now produces no event; (b) a case read across several imports reported the first event's ordering rather than the least certain, and the reopen panel read every event against the first event's source file; both now read per import.
 
+
+## Round 7 (reviewed at 28720ad) — CLEAN (1 of 2)
+
+All R6 fixes confirmed; fresh scan of llm/actions, trial controls, loop, routed money, sweep, historical run and envelope found nothing demonstrable. Nits (accepted as FIX in a later batch): R7-1 unpriced failed call labelled "settled"; R7-2 Gemini post-response failure drops usage; R7-3 sweep range above the domain max yields no points; R7-4 `dominance` compares cents as Number; R7-5 `variableCents` "0" when unknown (consumers gate correctly); R7-6 legacy/new tie order changes after backfill; R7-7 backfill tests lack blank records. Known: unscoped `POST /case-events/{id}/objects`.
