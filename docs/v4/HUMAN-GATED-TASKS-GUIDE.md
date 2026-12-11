@@ -1,9 +1,11 @@
-# AXIOM v4 - guide to the human-gated tasks
+# AXIOM v4 - solo-developer guide to the human-gated tasks
 
-For: the project owner, running these sessions personally for the first time.
+For: the project owner, working completely alone: no operators, learners, buyers, reviewers or participants, and no outside resources. You play every role.
 Tickets covered: **M2.1, M2.4, M7.2, M7.3, M8.1, M8.2, UX-11**.
 
-**What this guide is.** A practical, step-by-step companion to `docs/v4/HUMAN-STUDY-RUNBOOK.md`. The runbook says what to record; this guide says who to find, what to say, what to watch for and what to send back. Where the two disagree, this guide says so (section 13).
+**What this guide is.** A practical companion to `docs/v4/HUMAN-STUDY-RUNBOOK.md`, rewritten for one person. The runbook says what the handbook wants recorded. This guide says how one person can run the same protocols as closely as possible, how to keep that one person from fooling themselves, and what the result is and is not worth.
+
+**The one rule above all the others.** Everything you produce alone is a **solo proxy**. It does not close any of these tickets. It must never be recorded, described or exported as field evidence, as verified, or as a pass. Section 1 says task by task what stays open. Section 3.6 says how to label solo data so it cannot be mistaken for the real thing.
 
 **How to read the citations.**
 
@@ -11,65 +13,208 @@ Tickets covered: **M2.1, M2.4, M7.2, M7.3, M8.1, M8.2, UX-11**.
 - `RB s3` = `docs/v4/HUMAN-STUDY-RUNBOOK.md`, section 3.
 - `QUAL` = `docs/v4/QUALIFICATION.md`. `M7-EV`, `M8-EV` = `docs/v4/2026-12-09_M7-EVIDENCE.md`, `..._M8-EVIDENCE.md`. `REL` = `docs/v4/2026-12-09_RELEASE.md`.
 - **Bold** words are real button, tab or field names in the app (taken from `web/src/panels/*.tsx`).
-- "(check)" marks something I could not confirm from the files. Do not rely on it until the developer or you have tried it.
-
-**What this guide is not.** It is not legal advice. The consent text in section 3 is a plain-English starting point; if the people you recruit work for a company with rules about sharing its data, follow those rules first.
+- "(check)" marks something I could not confirm from the files. Try it before relying on it.
 
 ---
 
-## 0. Overview
+## 1. What solo work can and cannot prove
 
-### 0.1 The seven tasks
+Read this first. It is deliberately blunt.
 
-| Task | Who you need | Your time | Needs first | Depends on |
+| Task | Solo version | What it proves | What stays open | What would close it later (smallest outside step) |
 |---|---|---|---|---|
-| **M2.1** Agree on a decision (HB L202) | One AP operator; ideally the AP lead too | 2-3 h session + 1 h write-up | Setup (s2); consent (s3); the operator's artifacts | none |
-| **M2.4** Resolve two perspectives (HB L205) | The person doing the work AND the person accepting the output, for the same exception | 30-60 min extra, normally in the same session as M2.1 | M2.1 interview recorded | M2.1 |
-| **M7.2** First-day field study (HB L245) | A learner new to the decision, plus a practitioner who prepares an unseen exception, plus (preferably) an independent grader | Half a day of sessions; the explanation must fall within 24 elapsed hours | Setup; consent; a real/closest case ready; M2.1 helps | M2.1 (for a corrected real case); not strictly required |
-| **M7.3** Retention and transfer (HB L246) | The same learner(s) as M7.2 | 30-45 min per learner, after the declared delay (7-14 days, HB L504) | M7.2 finished for that learner; a different case prepared | M7.2 |
-| **M8.1** Field-use qualification (HB L252) | An operator who owns a real decision | 2 h + the trial period | M2.1 (the model corrections build on it); a frozen comparison run | M2.1 (recommended) |
-| **M8.2** Destination-specific proof (HB L253) | A buyer (pilot), an operator (product transfer), a hiring reviewer (interview) - each speaks only for their own destination | Days to weeks of waiting; ~1 h of your recording per outcome | A real artifact/offer to send; permission to archive | M8.1 is the natural first step; no hard dependency |
-| **UX-11** Test with people who did not build it (HB L517) | A domain operator, an unfamiliar learner, a buying or hiring reviewer; more independent people in later rounds | 45-60 min per participant | Setup; consent; a facilitator who is not the builder (you) and a note-taker if possible | Formative round BEFORE M7/M8 if you want fixes to land first |
+| **M2.1** Agree on a decision | A self-authored, realistic AP case file set (release, hold, contrary example) written and sealed in advance, then "walked" by you later from the artifacts alone; public AP policy documents kept as reported practice | The Interview record captures every field the handbook asks for; a reviewer can walk from case to artifact, owner and disposition when the data is complete, and the app shows "not walkable" when it is not | Any claim that a real operator agreed a real decision. A self-written case is not a real last release. Public policy is only "reported practice" | One conversation with one person who really releases or holds invoices, 60-90 minutes, using the same form |
+| **M2.4** Resolve two perspectives | Two independent published documents from different roles (for example a supplier payment FAQ and a company AP policy) treated as the two accounts of one exception; plus a hands-on check that replacing a source version keeps the old quote | The form shows both accounts, the fields they differ on, a scoped unknown and a next observation; the "old quote survives a new source version" behaviour works | That the person doing the work and the person accepting the output were asked about the same exception. Published documents are not interviews | The same two questions put to a worker and an acceptor (two short conversations, or one person each) |
+| **M7.2** First-day field study | You are the learner, in a domain you honestly do not know; the unseen exception is drawn at random from a pool you prepared and sealed at least 7 days earlier from public sources; grading is done by you days later, blind, against a sealed key | The protocol runs end to end inside 24 hours; the records capture pretest, help, time, omissions and rubric; the app supports the flow; you get a self-evidence baseline | Any claim of learning by a person who did not build the tool. Independent passes are zero by construction (you are the learner and the grader). "Industry mastered" is not supportable | One real learner who did not build AXIOM, plus one independent grader, on the same protocol |
+| **M7.3** Retention and transfer | You return after the declared delay (7-14 days) to a transfer case whose surface, scarce resource and authority are filled in by a pre-written random transform; blind graded later | The delay, the non-return rule, the "different case" refusal, latency, hold and "what changed" records all work; you get a self-retention baseline | Retention in anyone else. Your own memory of the build, the key and the test makes it a weak proxy | The same learner as in M7.2 returning after the delay |
+| **M8.1** Field-use qualification | A rehearsal of both paths: (a) corrections found against a sealed list of planted model errors, a declined and a no-access record with reasons, a trial declared with basis "synthetic example"; (b) optionally, a real decision of your own, recorded as "builder-operated" | The model-correction capture, the decline path, the trial-declaration controls and the "synthetic cannot close" labelling all work | The ticket itself. HB L252: "A simulated pass cannot close this ticket." A decision by the builder is not an independent operator decision | One operator who owns a real decision saying yes or no to a bounded trial (or declining with a reason) |
+| **M8.2** Destination-specific proof | The full record path run on **synthetic** artifacts: pilot paid / declined / refunded / no response / missing; product transfer measured / declined / ...; interview assessed / declined / ... Plus the HB L575 money chain reconciled on the Counts tab | The bookkeeping works: each outcome takes only its own kind of receipt, substitution is refused, silence stays in the denominator, cash is bucketed by event month | Any buyer receipt, operator measurement or hiring-reviewer assessment. No synthetic row is any of those | One real buyer, operator or hiring reviewer giving their own receipt, measurement or feedback, one destination at a time |
+| **UX-11** Test with people who did not build it | Cold-start self-test after a wait of at least 1 week with tasks written before the wait, screen recorded; cognitive walkthrough and heuristic evaluation as named expert-review methods; blind artifact review after a delay | The first wrong turns, errors and time on task a builder still hits even after forgetting; a list of usability defects found by two inspection methods; the form works | The ticket's whole point is "people who did not build it". You cannot become unfamiliar with your own product. The result is an expert review, not a usability test | Three outside people (operator, learner, buying or hiring reviewer), 45-60 minutes each, then retest each material fix with new people |
 
-### 0.2 Recommended order and rough schedule
+**In one sentence:** solo work can prove the machinery works and give you a baseline; it cannot prove that anyone else gets value from it.
 
-The handbook says to start recruitment and permissions as soon as the decision is scoped, because waiting on people is the long pole (HB L172). The order below puts the "does the app make sense to outsiders" round first, so that the app changes it triggers land before the study copy is frozen for the learning studies.
+### 1.1 What a solo result may and may not be called
 
-| Week | What | Why this slot |
+| You may write | You may not write |
+|---|---|
+| "Solo proxy - does not close M7.2." | "M7.2 pass", "verified", "field evidence" |
+| "The protocol runs end to end; the app records X." | "Learner passed", "independent pass" |
+| "Self-evidence baseline: I scored 4/5 on a sealed key, graded blind 6 days later." | "Industry mastered", "learned it in 24 hours" |
+| "Synthetic paid pilot, recorded to test bookkeeping." | "Paid pilot", "revenue", "buyer receipt" |
+| "Expert review found 11 defects." | "Usability tested", "participants completed" |
+
+Every solo record gets the label `SOLO PROXY - does not close <ticket>` (section 3.6 says where).
+
+### 1.2 The part of M2.4 you can actually settle alone
+
+HB L205 has two halves. The first ("two supported accounts and a scoped unknown") needs two people in the field. The second is software behaviour: "Replacing a source version cannot silently replace an old quote or advance the verification state." You can test that second half yourself (section 8.4), and it is real evidence about the software, not about people.
+
+---
+
+## 2. Overview, order and schedule
+
+### 2.1 The seven tasks
+
+| Task | Roles you play | Your active time | Waiting you must build in | Depends on |
+|---|---|---|---|---|
+| **M2.1** | Author of the case set (day 0); reviewer who walks it (day 7+) | 2 h writing, 1 h walking | at least 7 days between writing and walking | none |
+| **M2.4** | Reader of two published documents; checker of source versions | 1.5 h | none | M2.1 (optional) |
+| **M7.2** | Author of the exception pool (day 0), learner (day 7+), grader (day 10+) | 2 h pool, 3-4 h session, 1 h grading | 7+ days pool to session; 3+ days session to grading; the session must finish within 24 h | pool prepared |
+| **M7.3** | Learner again, grader again | 1 h + 45 min grading | the declared delay (7-14 days) after M7.2; 3+ days before grading | M7.2 |
+| **M8.1** | Author of planted errors (day 0), operator (day 7+) | 2 h + 2 h | at least 7 days between planting and finding | M2.1 (for the case) |
+| **M8.2** | Author of synthetic scenarios, then bookkeeper | 3 h | none; but write the scenarios before you enter any record | M8.1 (natural) |
+| **UX-11** | Task writer (day 0), cold-start user (after 1+ week), inspector, blind reviewer | 1 h + 1.5 h + 2 h inspection | at least 7 days between writing tasks and attempting them unaided | stable build |
+
+### 2.2 Schedule (about 5 weeks, mostly waiting)
+
+The waiting is the point: it is the only thing that makes you a little less of an author and a little more of a reader.
+
+| When | What |
+|---|---|
+| Day 0 (half a day plus an evening) | Setup (s4). Pre-register everything (s3.1). Write and seal ALL the prepared material: M2.1 case set, M7.2 exception pool and key, M7.3 transform table, M8.1 planted-error list, M8.2 scenarios, UX-11 task sheet (no button names), the M7.2 expected-answer key. Log every hash (s3.2). Log the randomisation draws that are allowed at this stage (s3.3) |
+| Day 1-2 | M2.4 (public documents, no wait needed). UX-11 expert review: cognitive walkthrough and heuristic evaluation (you are inspecting, not unfamiliar, so no wait needed) |
+| Day 8 or later | UX-11 cold-start run. M2.1 walk. M8.1 operator rehearsal. Draw the M7.2 exception, run the M7.2 session (finish within 24 h) |
+| Day 11 or later | Grade M7.2 blind (3+ days after the session) |
+| Day 8 + declared delay (7-14 days) | M7.3 return. If you miss the grace period you set in advance, it is a non-return, not a reschedule |
+| 3+ days after M7.3 | Blind-grade M7.3. Blind-review the UX-11 artifacts |
+| Any time after day 1 | M8.2 bookkeeping run |
+| End | Bring everything to the developer session (s16) |
+
+### 2.3 What "closing" means here
+
+A ticket closes only when the developer can write the matching evidence page from real records of real people (RB s8, Appendix C). Nothing here closes a ticket (QUAL: "external-use gate is closed until a real operator decision and its evidence exist"). The solo kit's value is that the first real conversation then goes smoothly and the app does not surprise you in front of a stranger.
+
+---
+
+## 3. The solo bias-control kit (read once, use everywhere)
+
+One person playing author, subject and grader will fool themselves unless the roles are separated by time, by sealing and by chance. These are the controls. Each task section says which ones to use.
+
+### 3.1 Pre-register before each session
+
+Write this in a file BEFORE the session and seal it (s3.2). Keep it short.
+
+```
+Task / ticket:                      Date written:
+SOLO PROXY - does not close <ticket>
+Hypothesis (one sentence, can be false):
+What result would count as the protocol working:
+What result would count as the protocol or app failing:
+Pass rule (e.g. >=4 of 5 unaided and binding constraint correct):
+Stop rule (e.g. stop if more than 3 min stuck on one task; stop if 24 h elapse):
+Help rule (what counts as help; every cue is logged with time and exact words):
+Grader role and when (e.g. me, blind, >=3 days after session):
+Delay length and grace period (e.g. 10 days, grace 3 days; after that it is a non-return):
+Randomisation to be used (what, how, logged where):
+What I will NOT do (e.g. re-read the key, re-open the pool, change the rubric after seeing the answer):
+```
+
+### 3.2 Seal and hash
+
+To seal a document (an answer key, an exception pool, a transform table, a pre-registration), save it, hash it, and write the hash and time in a log. You can later prove the file was not edited after the hash was logged.
+
+```powershell
+function Save-Seal([string]$Path) {
+  $h = (Get-FileHash -Path $Path -Algorithm SHA256).Hash
+  "$(Get-Date -Format o)  $h  $Path" | Add-Content C:\Users\jerem\Documents\AXIOM-solo\SEAL-LOG.txt
+  $h
+}
+Save-Seal C:\Users\jerem\Documents\AXIOM-solo\M7.2\key.md
+```
+
+The built-in alternative for a single file is `certutil -hashfile key.md SHA256`. To check later, hash again and compare to the log line.
+
+Make the log harder to backdate: email each new hash to yourself the same minute (the mail server timestamps it), and keep a copy of `SEAL-LOG.txt` in the private git repo `C:\Users\jerem\Documents\AXIOM-solo\` (separate from the axiom repository; never commit it to axiom). Be honest about the limit: nothing stops a determined person from cheating themselves. These controls catch accidents and wishful memory, not intent.
+
+After sealing, **do not open the sealed file again** until the stage that needs it. Do not "just check". If you do open it, write that in the log with the time and why; it weakens the control and the result must say so.
+
+### 3.3 Randomise and log before the session
+
+Never choose by feel. Draw with PowerShell and paste the output into the randomisation log BEFORE you start the stage the draw is for.
+
+```powershell
+# pick one of 8 exception cards
+Get-Random -InputObject 1,2,3,4,5,6,7,8
+# coin flip for arm order
+Get-Random -InputObject 'current-tool-first','v4-first'
+# a random 8-character id
+-join ((48..57)+(97..102) | Get-Random -Count 8 | ForEach-Object {[char]$_})
+```
+
+Randomisation log (one line per draw):
+
+```
+Time (ISO) | What was drawn | Options | Result | Why this draw | Sealed file hash it refers to
+```
+
+Draw only at the moment the draw matters (the exception card after the prediction is committed; the transform values on the return day). Save the log and seal it at the end of each session.
+
+### 3.4 Role separation by time
+
+| Role | When it must happen | Rule |
 |---|---|---|
-| 0 | Recruit everyone; send consent text; set up the clean copy (s2); rehearse once with a friend flagged **Rehearsal** | Recruiting is slow; a rehearsal catches your own mistakes |
-| 1 | **UX-11 formative round** (3 participants, one per role). **M2.1 + M2.4** interview | UX-11 findings may change the app; M2.1 is independent of the app |
-| 2 | Developer fixes UX-11 findings (you send the artifacts, s11.7); rebuild the study copy if the commit changes | A learning study should run on a build that will not change under it |
-| 2-3 | **M7.2** first-day sessions (one learner per day is plenty). **M8.1** operator decision session; declare the trial if the operator agrees | M8.1 builds on the M2.1 correction of the model |
-| 3-5 | **M7.3** returns, exactly after each learner's declared delay. UX-11 retest of any material fix with NEW participants | The delay clock starts at each learner's first day |
-| 5+ | **M8.1** trial close and review; **M8.2** destinations as each outcome (paid, declined, silence, assessed) actually arrives | You cannot hurry a buyer; log silence as silence |
+| Author (writes case, key, pool, tasks) | day 0, at least 7 days before the subject role | Write the key at the same time as the case. Seal both. |
+| Subject (learner, operator, cold-start user) | day 8 or later | Do not re-read the key or the pool. Notes hidden for unaided parts. |
+| Grader | at least 3 days after the subject session | Grade the anonymised transcript (s3.5) against the sealed key. Do not look at the original timing, mood or screen. |
 
-Total hands-on time for one learner path (M7.2 + M7.3): about 4-5 hours. For one operator path (M2.1/M2.4 + M8.1): about 5-6 hours plus the trial period. UX-11: ~1 hour per participant plus write-up.
+The gaps are minimums. Longer is better. Put each stage in your calendar on day 0.
 
-### 0.3 What "closing" a ticket means
+### 3.5 Blind grading by shuffle and anonymise
 
-A ticket closes when the developer can write the matching evidence page from your records (RB s8, s10 Appendix C). Nothing here is closed by running the app yourself, by a rehearsal, or by a simulated participant (HB L252: "A simulated pass cannot close this ticket"; QUAL: "external-use gate is closed until a real operator decision and its evidence exist"). A **Rehearsal** person can be entered (check box **Rehearsal participant (listed, never counted)**) so you can practice, but the counts ignore them.
+When you have several outputs (explanations, artifacts, transfer answers), strip them of identifying detail and grade them in random order with random file names.
+
+```powershell
+$src = 'C:\Users\jerem\Documents\AXIOM-solo\M7.2\outputs'      # one text file per output
+$dst = 'C:\Users\jerem\Documents\AXIOM-solo\M7.2\blind'
+New-Item -ItemType Directory -Force $dst | Out-Null
+$map = foreach ($f in (Get-ChildItem $src -File | Sort-Object { Get-Random })) {
+  $id = -join ((48..57)+(97..102) | Get-Random -Count 8 | ForEach-Object {[char]$_})
+  Copy-Item $f.FullName (Join-Path $dst "$id.txt")
+  [pscustomobject]@{ id = $id; original = $f.Name }
+}
+$map | Export-Csv C:\Users\jerem\Documents\AXIOM-solo\M7.2\mapping.csv -NoTypeInformation
+```
+
+Before copying, make sure the file text itself has no header such as "arm: v4" or "attempt 2" (delete those lines from the text you will grade; keep the original). Move `mapping.csv` out of sight, hash it, and open it only after the grades are written down. Seal the grades before opening the mapping.
+
+With only a handful of outputs, one person cannot be fully blind: you may recognise your own phrasing. Say so in the result ("recognised own wording in 2 of 5").
+
+### 3.6 Label everything as a solo proxy
+
+Use all of these, not one:
+
+1. **Separate data directory.** Never type solo data into the database you will later use for real field records.
+   ```powershell
+   cd C:\Users\jerem\AXIOM-field
+   uv run --project api python -m axiom serve --port 8000 --data-dir C:\Users\jerem\AXIOM-solo-data
+   ```
+   The real field database stays at `C:\Users\jerem\AXIOM-field\data\axiom.db` and is untouched until a real person takes part. A fresh solo data directory also gives you the landing screen again (needed for UX-11). If you want separate solo runs, use a new folder each time (`AXIOM-solo-data-ux1`, ...).
+2. **Project name.** Name the study project `SOLO PROXY - not field evidence`.
+3. **Rehearsal flag.** Enrol yourself with initials `SELF` and tick **Rehearsal participant (listed, never counted)** so no solo row can enter the Counts tab denominators. (check) The Usability session form may also accept a rehearsal participant; try it.
+4. **Synthetic labels.** Case references start `SYNTHETIC-`. Use the **Seeded example** option, never **Field data**, in the Usability form.
+5. **Notes.** Every notes file starts with the line `SOLO PROXY - does not close <ticket>`. Every free-text **Note** field in the app starts with `SOLO PROXY:`.
+6. **No second identity.** The app refuses a reviewer who is the learner or the recorder. Do not defeat that by typing a different set of initials. Record the reviewer role honestly (**Self**). If the app refuses, that refusal is the correct answer to "can I grade my own pass?".
+7. **Export check.** If you export anything from a solo database, check the synthetic or proxy label survives in the export. A missing label is a bug to bring to the developer.
+
+### 3.7 Record yourself
+
+Screen-and-voice record every subject session (Windows: `Win+Alt+R` Xbox Game Bar, or OBS). It shows the real timing, the first wrong turn and any peeking. Keep recordings in the private folder, never in the repository. Write timestamps of key moments in the notes (mm:ss).
+
+### 3.8 Counterbalancing when there is one person
+
+Order effects are large when the same brain does both arms. If you compare "current tool" with "v4":
+
+- Use at least four comparable cases, two per arm, and draw the assignment and the order by `Get-Random` (s3.3) before the first session.
+- Never reuse a case across arms.
+- Report the comparison as descriptive, never as a result: with one person, practice carries over and the order cannot be undone. Say "n = 1, order-confounded".
 
 ---
 
-## 1. The rules every task shares (read once)
+## 4. One-time setup (about 30 minutes)
 
-1. **Count everyone.** Everyone you approach is a row: consented, refused, not recorded, ineligible, no-show, withdrew, did not return. Refusals and silences stay in the denominator (HB L246 "keep nonreturns in the denominator"; HB L519 UX-12: "retain all enrolled participants, all eligible cases and all offered pilots, including declines and missing follow-up").
-2. **Fix the rules before you see outcomes.** The cohort definition, the grader and the criteria are set before anyone is enrolled (HB L621 "Preregister the decision and metrics"; app: **Fix the cohort before anyone is enrolled**, which cannot be edited afterwards).
-3. **Failures are data.** A failed transfer, a declined offer, a trial that refutes the model: all are valid results and must be kept (HB L408, L621; M8-EV "Refuted results stay visible").
-4. **No claim without its receipt.** "Industry mastered", "saved money", "paid pilot", "hired" are written only when the matching record exists (RB Appendix C; HB L252, L253).
-5. **A recorded fact is never edited.** A correction is a new record that names the old one (app text: "nothing here is edited afterwards; a correction is a new record").
-6. **Do not coach what you are measuring.** Say the scripted line, then stay quiet. If you do help, write down exactly what you said (that is the "help used" field).
+### 4.1 Make the clean study copy
 
----
-
-## 2. One-time setup (about 20 minutes)
-
-Source: RB s1. Do these once, before any session.
-
-### 2.1 Make the clean study copy
-
-The development folder `C:\Users\jerem\Projects\axiom` keeps changing. Record field data only in a separate copy at the gated release commit (RB top and s1). In PowerShell:
+Record field data only in a separate copy at the gated release commit (RB top and s1):
 
 ```powershell
 cd C:\Users\jerem\Projects\axiom
@@ -81,782 +226,688 @@ corepack pnpm install
 corepack pnpm build
 ```
 
-Today the receipt names commit `6cabf1e`. If the developer later issues a newer receipt after UX-11 fixes, use that commit instead. Write the commit hash on every session sheet (the "App version" field).
+The receipt names commit `6cabf1e` today. Write the commit hash on every session sheet ("App version").
 
-### 2.2 Start the app
+### 4.2 Start the solo app (separate data directory)
 
 ```powershell
 cd C:\Users\jerem\AXIOM-field
-uv run --project api python -m axiom serve --port 8000
+uv run --project api python -m axiom serve --port 8000 --data-dir C:\Users\jerem\AXIOM-solo-data
 ```
 
-Open `http://127.0.0.1:8000` in Chrome or Edge. Leave the terminal open; stop with Ctrl+C. No API key is needed (the app runs in fixture mode, so no AI action is "live"). The top bar chip **(fixture · vN)** is the version shown on screen (`#health-version`); put it in the UX-11 "App version" field alongside the commit hash. The app serves one operator on loopback only (README), so a participant uses YOUR laptop (or you share your screen to them while they dictate; see UX-11 pitfalls).
+Open `http://127.0.0.1:8000` in Chrome or Edge. No API key is needed (fixture mode). Stop with Ctrl+C. The chip **(fixture · vN)** shows the version on screen; note it beside the commit hash. `serve --data-dir` sets `AXIOM_DATA_DIR` (`api/axiom/cli.py`, `api/axiom/config.py`).
 
-Data lives in `C:\Users\jerem\AXIOM-field\data\axiom.db`. A separate database for a separate purpose can be pointed to with the `AXIOM_DATA_DIR` or `AXIOM_DB` environment variable (README "Develop"). Simplest: start the app with `uv run --project api python -m axiom serve --data-dir <folder>`, which sets `AXIOM_DATA_DIR` for you (`api/axiom/cli.py`, read in `api/axiom/config.py`; works the same on Windows).
+### 4.3 Sanity check (2 minutes; RB s1)
 
-### 2.3 Sanity check (2 minutes; RB s1)
-
-1. `http://127.0.0.1:8000/api/health` returns JSON with `"status": "ok"`.
+1. `http://127.0.0.1:8000/api/health` returns `"status": "ok"`.
 2. **Cases** shows the library.
 3. Open a case, open **Compare**, press **Freeze comparison**; the run appears under **Frozen runs**.
-4. **Field protocol** opens; the form is enabled and says "Draft not saved yet" until you type.
+4. **Field protocol** opens; says "Draft not saved yet" until you type.
 5. **Field records** opens with tabs: Cohorts and people, Interview record, Usability session, First day / return / use / proof, Counts.
 
-If any step fails, stop and send me the exact message.
+If any step fails, stop and bring the exact message.
 
-### 2.4 Back up before and after every session
+### 4.4 Back up
 
 ```powershell
 cd C:\Users\jerem\AXIOM-field
 uv run --project api python -m axiom backup --to data/backups
 ```
 
-Copy the backup somewhere private outside the repository (RB s1). The database holds whatever real data you type.
+`backup` has no `--data-dir` flag; it reads the `AXIOM_DATA_DIR` environment variable, which is what `serve --data-dir` sets (`api/axiom/cli.py`, `api/axiom/config.py`). So back up a solo data directory like this, in PowerShell:
 
-### 2.5 Make ONE "study project" and keep every field record in it
+```powershell
+$env:AXIOM_DATA_DIR = "C:\Users\jerem\AXIOM-solo-data"; uv run --project api python -m axiom backup --to C:\Users\jerem\AXIOM-solo-backups
+```
 
-**Field records are stored per project** (the panel reads `api.fieldOverview(blueprintId)`; it only opens against an open project). If you scatter records across projects, the counts tab will show only one project's people. So:
+Without that variable it backs up the default `data\` folder instead. Copying the folder as plain files with the app stopped also works.
 
-1. In **Cases**, open the AP exception pack (or **Projects** -> new project) and name it clearly, for example "STUDY RECORD - do not edit".
-2. Do all Field records entries for ALL tasks in this one project.
-3. Do the actual practice work (graphs, predictions) in separate case projects, as the tasks say.
+### 4.5 One study project, per data directory
 
-(check) Confirm with the developer that one study project is the intended pattern; the code reads that way but I did not find it stated.
+Field records are stored per project. In each solo data directory create ONE project named `SOLO PROXY - not field evidence` and keep every Field records entry in it. Practice work (graphs, predictions) goes in separate case projects. (check) The code reads this way; confirm with the developer.
 
-### 2.6 How the Field records panel works (all tasks)
+### 4.6 How the Field records panel works
 
-Open **Field records** (button `#open-field-records`). At the top, **Recorded by** must be filled with your initials; most save buttons stay disabled until it is.
+Open **Field records** (`#open-field-records`). **Recorded by** needs your initials (`SELF`) before most save buttons enable.
 
 | Tab | What it holds | Used by |
 |---|---|---|
-| **Cohorts and people** | 1 Fix the cohort; 2 Enrol, or record the refusal; 3 Withdrew, did not come, did not return | all tasks |
+| **Cohorts and people** | 1 Fix the cohort; 2 Enrol, or record the refusal; 3 Withdrew, did not come, did not return | all |
 | **Interview record** | Decision interview, two accounts of one exception, where they differ | M2.1, M2.4 |
 | **Usability session** | One session per participant, plus a blind artifact review | UX-11 |
 | **First day, return, use, proof** | First-day record, return (transfer), what changed after a failed return, field-use decision, destination proof | M7.2, M7.3, M8.1, M8.2 |
-| **Counts** | Denominators: approached, consented, refused, enrolled, passes over enrolled and over assessed, non-returns, cash by month the event happened | all; check this at the end of each session |
+| **Counts** | Denominators: approached, consented, refused, enrolled, passes, non-returns, cash by month | all |
 
-**Cohort kinds** (field **What it is for**): Decision interview (M2.1, M2.4); First-day study and return (M7.2, M7.3); Field-use decision (M8.1); Destination proof (M8.2); Usability sessions (UX-11). Make one cohort per kind before enrolling anyone.
-
-**Roles** (field **Role**): Operator; Lead (accepts the output); Learner; Practitioner; Buyer; Hiring reviewer; Usability participant; Other.
-
-**Enrolling.** Fields: Cohort, Role, **Initials (no customer names)**, **Consent** (Granted / Declined (the refusal is recorded) / Not recorded yet), **What was explained is recorded, and why** (only when granted), Eligibility (Eligible / Ineligible / Not yet known) with a Why, for learners **First case (links the learning record)**, **Assigned order** (only when the cohort has a comparison plan), and the **Rehearsal participant** box. A person who declined is counted but the app offers no session for them.
+Cohort kinds (**What it is for**): Decision interview (M2.1, M2.4); First-day study and return (M7.2, M7.3); Field-use decision (M8.1); Destination proof (M8.2); Usability sessions (UX-11). Roles: Operator; Lead (accepts the output); Learner; Practitioner; Buyer; Hiring reviewer; Usability participant; Other. Enrolling needs Cohort, Role, **Initials (no customer names)**, **Consent**, **What was explained is recorded, and why**, Eligibility, and for learners **First case**. Solo: Consent = Granted (by yourself); in the explanation field write `SOLO PROXY: self, rehearsal`.
 
 ---
 
-## 3. Consent, permission, privacy and retention (applies to every task)
+## 5. Data you may use (short)
 
-### 3.1 What the handbook and the app require
+You do not need anyone's consent now, so the old consent and recruitment text is gone. Two rules replace it.
 
-| Rule | Where it comes from |
-|---|---|
-| Record consent and its scope per participant; no session for a person who declined or withdrew | App: `canRecordSession` in `fieldRecords.ts`; RB s2 |
-| Customer friction quoted verbatim only with permission, and the permission-giver named | HB L202; app field **Who permitted recording it** |
-| Pasted company material defaults to **private**; show the scope before saving | HB L193 (M1.4), L488 (UX-06) |
-| Require consent for each destination before a fact goes outward; withdrawal controls FUTURE AXIOM outputs, copies already shared have their own life | HB L406 |
-| A synthetic case may be used for rehearsal and carries its synthetic label in every export; a synthetic record cannot back a real participant's outcome | HB L408; `field.py` (synthetic mismatch refusal) |
-| Archive only with an approved scope AND a retention basis | HB L253; app fields **Approved scope (needed to archive)**, **Retention basis (needed to archive)** |
-| Career work samples are redacted and permissioned; distinguish "I modeled", "I observed", "I delivered" | HB L579 |
-| Keep private source originals out of committed files; initials, not names, in notes; raw exports stay in a private folder outside the repo | HB L623; RB s2 |
-| Shareable evidence needs consent granted | App: Field protocol refuses `shareable` visibility without consent granted (`protocolPractice.ts`) |
+1. **Public data only, within its licence.** Public process descriptions, published AP policies, regulator guidance, incident reports and open datasets are fine if the licence lets you copy or quote them for this use. Note the licence and URL for each. When in doubt, paste a paraphrase and link, not the text. HB L204 and `scripts/recipes/README.md` cover the public datasets (UCI, BPI, O*NET): check each licence, run the recipes locally, and keep CI fixtures labelled synthetic.
+2. **No real third parties' private data.** Do not paste real invoices, supplier names, bank details, employer documents or colleagues' words into any record, even your own database. If you use something from your own workplace, you need your employer's permission and it still counts as someone else's data. Use initials, not names; keep raw material in the private folder outside the repository (`C:\Users\jerem\Documents\AXIOM-solo\`).
 
-### 3.2 What to give every participant (a starting text; adapt it)
-
-Say it out loud and also hand it over on paper, then tick **Consent: Granted** and type in **What was explained is recorded, and why** the words you actually said (this field is the evidence of informed consent in the app).
-
-> "I am testing a tool called AXIOM, not testing you. I will record: your initials, your role, what you do and say in the session, the time it takes, any help I give, and your answers. I will not record your name or your employer's name in the app. If I want to quote you, I will ask separately and you can say no. You can stop at any time and you can withdraw afterwards; I will then stop using your session in future results, though anything already shared stays with whoever received it. The recording stays on my computer in a private folder. I will keep the notes until [date / decision] because [reason]. Anything that could identify your company stays out of anything I share. Do you agree to take part on those terms? Do you agree to be quoted (separate question)? Is there company material you are NOT allowed to show me?"
-
-For an operator bringing company documents add: "Have you got permission to show me these? May I paste them into a private notebook on this computer? May I keep a copy, and for how long?"
-
-### 3.3 Retention (decide before the session, write it on the form)
-
-Pick and write down: what you keep (notes, exports, backup), where (a private folder outside the repository, e.g. `C:\Users\jerem\Documents\AXIOM-field\`, RB s8), for how long, and who can see it. If a participant asks you to delete their material, the app has no delete path (records are append-only); the guide's answer is: stop using it, move the raw notes to a deletion list, and tell the developer so the redacted evidence page leaves it out (check with the developer how a withdrawal is reflected).
-
-### 3.4 Private folder layout (RB s8 defines the private notes location; it does not define a repository folder)
-
-Private (never committed):
-
-```
-C:\Users\jerem\Documents\AXIOM-field\
-  M2.1-M2.4\   M7.2\   M7.3\   M8.1\   M8.2\   UX-11\
-    notes.md                 <- the filled template from this guide
-    consent\                 <- signed/recorded consent (scans)
-    raw\                     <- exports, receipts, recordings
-    backups\                 <- copies of axiom.db backups
-```
-
-Redacted and shareable, if you want the developer to commit it: `docs/v4/field/<task>/` (this folder does NOT exist yet and the runbook does not define it; I propose it - (check) with the developer before creating it). RB s8 says the developer writes the redacted evidence into `docs/v4/` (one page per ticket), so the normal route is: you send the private notes path or paste the numbers; the developer redacts.
+Everything from a public source is kept as **reported practice** or **published account**, never as an observed case.
 
 ---
 
-## 4. What the app can and cannot record today (so you do not get stuck)
+## 6. What the app can and cannot record today (gaps G1-G8)
 
-Found by reading `web/src` and `api/axiom`. Where the app has no field, record the item in the notes template instead and tell the developer.
+Found by reading `web/src` and `api/axiom`. Where the app has no field, record the item in your notes and bring it to the developer; each gap is also a feature request the solo run will confirm.
 
 | # | Gap | What to do |
 |---|---|---|
-| G1 | **First-day form cannot link its graded assessment.** `FieldSessions.tsx` sends no `protocol_assessment_id` or `pretest_assessment_id` for the first-day record, but the first-day pass in the Counts tab is read ONLY from that link (`field.py` first-day view and `_learning_section`). So a finalized Field protocol assessment will not show as a pass on the first-day record or in "first-day passes over enrolled" until the link exists. The Return form does link (it has the **Graded protocol assessment of this case** picker). | Do the protocol and finalize as normal; note the assessment id/time in your notes; tell the developer, who can attach it (API field exists). Do not mark a pass anywhere by hand. |
-| G2 | **Pretest cannot be linked to the first-day record in the UI** (same cause). The Predict panel does store the pretest score. | Record the pretest score, help and time in notes; the developer links it. |
-| G3 | **Interview, first-day, return, decision and proof forms take dates only** (`type="date"`), not clock times. | Write clock start/end times in your notes; the app keeps the date. The Field protocol drawer does keep observed-at time, wall time and active time (M7-EV). |
-| G4 | **No form for the buyer's receipts, invoices, signed orders or refunds.** In the web app only declines and "no response" can be added (Export panel -> **Post-artifact tracking**). A destination proof of `paid`, `refunded` or `assessed` needs the id of a commercial artifact record, and `measured` needs the id of a typed trial measurement; both are created only through the API (`POST /blueprints/{id}/artifacts`, `POST /trials/{id}/measurements`, `POST .../measurement-definitions`, see `api/axiom/proof_routes.py`; docs at `http://127.0.0.1:8000/api/docs`). | Send the developer the facts (s9.4 template) and they key them in, or use `/api/docs` with them (check). |
-| G5 | **The Trials panel's observation box is free text.** An observation entered there is stored as a "historical report" (`is_historical_report` in `store.py`): it cannot be **Verify**-ed and is never read as a figure. A verifiable observation needs a typed measurement (numerator, denominator, source row locator), which has no form. | Use the box for narrative, and send the developer the numbers (s8.4) for a typed measurement. |
-| G6 | **No field for the learner's confidence rating** that the handbook asks to commit in the first 30 minutes (HB L500). | Record it in notes. |
-| G7 | **Usability session start/end are dates, task-level start/end times do not exist.** | Keep a stopwatch; write mm:ss per task in notes. |
-| G8 | **No in-app link from a usability participant's produced artifact to the session**, so the blind review (**Review the artifact they produced**) relies on you saving the artifact file and handing the reviewer a copy. | Save the participant's printed/downloaded artifact under `UX-11\raw\` with the session id. |
+| G1 | **First-day form cannot link its graded assessment.** `FieldSessions.tsx` sends no `protocol_assessment_id` or `pretest_assessment_id` for the first-day record, but the first-day pass in Counts is read only from that link (`field.py`). A finalized Field protocol assessment will not show as a pass until the link exists. The Return form does link. | Finalize as normal; note the assessment id and time; bring it to the developer. Do not mark a pass by hand. |
+| G2 | **Pretest cannot be linked to the first-day record in the UI** (same cause). The Predict panel stores the pretest score. | Record score, help and time in notes. |
+| G3 | **Interview, first-day, return, decision and proof forms take dates only**, not clock times. | Clock start/end in notes. The Field protocol drawer keeps observed-at time, wall time and active time. |
+| G4 | **No form for the buyer's receipts, invoices, signed orders or refunds.** In the web app only declines and "no response" can be added (Export panel -> **Post-artifact tracking**). A proof of `paid`, `refunded` or `assessed` needs the id of a commercial artifact record; `measured` needs a typed trial measurement id; both exist only through the API (`POST /blueprints/{id}/artifacts`, `POST /trials/{id}/measurements`, `POST .../measurement-definitions`, `api/axiom/proof_routes.py`; docs at `/api/docs`). | For M8.2 this matters most: the synthetic chain cannot be completed in the browser. Bring the synthetic facts (s12.5) to the developer, who keys them in or shows the `/api/docs` route. |
+| G5 | **The Trials panel's observation box is free text** and stored as a "historical report"; it cannot be **Verify**-ed and is never read as a figure. A verifiable observation needs a typed measurement. | Narrative only in the box; bring the numbers in the s11.5 block. |
+| G6 | **No field for the learner's confidence rating** (HB L500). | Notes. |
+| G7 | **Usability session start/end are dates; task-level times do not exist.** | Stopwatch; mm:ss per task in notes. |
+| G8 | **No in-app link from a participant's produced artifact to the session**; the blind review relies on you saving the artifact file. | Save under `UX-11\raw\` with the session id. |
 
 ---
 
-## 5. M2.1 - Agree on a decision
+## 7. M2.1 - Agree on a decision
 
-### 5.1 What it is and why it matters
+### 7.1 The handbook text
 
-**Handbook row (HB L202):** "Ask an AP operator for the last ordinary release, the last difficult hold, who could override it, an artifact for each, a contrary example and the period covered. Record whose time is costly and which errors would stop a trial. Capture one statement of customer friction verbatim only with permission."
+**HB L202:** "Ask an AP operator for the last ordinary release, the last difficult hold, who could override it, an artifact for each, a contrary example and the period covered. Record whose time is costly and which errors would stop a trial. Capture one statement of customer friction verbatim only with permission."
 
-**Acceptance (HB L202):** "The reviewer can walk from an eligible case to its artifact, decision owner and terminal disposition. 'We usually do X' stays a reported practice until checked against a case."
+**Acceptance:** "The reviewer can walk from an eligible case to its artifact, decision owner and terminal disposition. 'We usually do X' stays a reported practice until checked against a case."
 
-Plain words: you are collecting a real, checkable example of the decision the app models, so the model is built on a real case, not on "we usually...". The interview also tells the developer who is under time pressure and what mistake would end any trial.
+### 7.2 Can solo work close it?
 
-### 5.2 Who and what beforehand
+**No.** The ticket needs an AP operator's real last release and real last hold. You are not that person and a self-written case is not a real case. "We usually do X" from a public policy document is exactly the reported practice the acceptance sentence says must not be promoted.
 
-- **Who:** one accounts-payable (AP) operator who actually releases or holds invoices, ideally also the AP lead who accepts the work (needed for M2.4). Source: RB s0, s3.
-- **Recruiting tips (my suggestions):** ask a finance contact for "the person who releases payments on exceptions"; offer 2-3 hours at their convenience; make clear you want their real last-case details, not policy; promise redaction.
-- **Disqualifies:** someone who only knows the policy and has not handled the last cases; someone who cannot say what period their examples cover; someone who is not allowed to show or describe any artifact (then you can still do the interview but cases become "reported practice" only).
-- **Bring:** printed consent text (s3.2); the notes template (s5.4); the study copy running and backed up; a way to write on paper or a second screen for notes; permission to look at artifacts (an invoice approval email, a hold ticket, a release record), redacted or in person.
-- **Time:** 2-3 hours (RB s0).
+**What the solo version establishes:** the Interview record holds every field the handbook asks for; a walker who did not just write the case can walk it from case to artifact, owner and disposition; the app shows "not walkable" when a decision owner or disposition is missing. Label: `SOLO PROXY - does not close M2.1`.
 
-### 5.3 Step-by-step procedure
+**What stays open:** every real-world fact. **Smallest outside step:** one conversation with one person who actually releases and holds invoices.
 
-**A. Before** (15 min)
-1. Back up (s2.4). Open **Field records** -> **Cohorts and people** and fix a cohort: **What it is for** = Decision interview (M2.1, M2.4); fill Name, **Who is eligible** (e.g. "AP staff who released or held a payment in the last 90 days"), **Cohort definition**, **Observation window**, **Who grades** (you, as interviewer), **Criteria, fixed now** (the acceptance sentence above). Press **Fix cohort**.
-2. Enrol each person under that cohort with consent (s3.2). Operator role = Operator; the lead = **Lead (accepts the output)**.
+### 7.3 Roles and bias controls
 
-**B. The interview** (about 90 minutes). Read the lines aloud; do not paraphrase into your own opinion.
+| Role | Played by you, when |
+|---|---|
+| Case author ("the operator's world") | Day 0 |
+| Interviewer (asks the handbook questions of the case file) | Day 0, writes the question list only |
+| Reviewer ("walker") | Day 7 or later, from the artifacts alone |
 
-1. "Think of the LAST ordinary invoice that was released without any problem. Which one was it, roughly when, and what document shows it was released?" Ask to see or be given a reference to the artifact. Write its **date** and **where it lives**, and ask: "Can I describe this in my notes? Can I keep a copy?" (artifact shareable yes/no).
-2. "Who made the release decision? Name the role, not the person." (**Decision owner**)
-3. "What was the final status - released, paid, rejected?" (**Terminal disposition**)
-4. "Now the LAST difficult one - the last time you held an invoice. Same four things: which one, which document, who decided, how did it end." Add: "**Who could have overridden that hold?**" (**Who could override it**; the app shows this field only for "Last difficult hold").
-5. "Tell me one case where the usual practice did NOT hold." (contrary example; ask for the same four facts if there is a case).
-6. "What period do these cases cover - from which date to which date?" (**Period covered: from / to**).
-7. "Whose time is costly here: clerk minutes, reviewer minutes, the supplier's or buyer's wait?" (**Whose time is costly**).
-8. "What kind of mistake would make you stop a trial of a new way of working immediately?" (**Errors that would stop a trial**).
-9. Only if the person agreed to be quoted: "In one sentence, what is the biggest friction a customer or supplier feels?" Record verbatim; write who gave permission. If they say no, leave blank (**One sentence of customer friction (only with permission)**).
-10. Close: "Is there anything I asked that you answered from habit rather than from a case you can actually point to?" Mark those as reported practice.
+Controls: seal the case set and its answer key (s3.2); plant two defects on purpose (one artifact with no decision owner, one case whose disposition is missing) and write them in the sealed key, so you can check the app flags them; walk blind of the key.
 
-**Do not say:** "So it's basically X, right?" (leading); "Most companies do Y"; do not name what the model assumes; do not fix the model for them during the interview (that is M8.1).
+### 7.4 Procedure
 
-**C. In the app** (afterwards; you may enter live if you type fast, but keep eye contact)
-1. If you hold an artifact in digital form with permission: **Sources** -> **Paste a source** -> Title, Author or origin, Text, **Why this record was collected**, **Region**, **Applicable period**, **Owner role**, **Refresh policy**, **Share scope**. Leave scope private unless the owner agrees otherwise (HB L193, L488). No customer names.
-2. **Field records** -> **Interview record** -> **Decision interview (session 1)**:
-   - **Interviewee**, **Interviewed on**, **Period covered: from / to**, **Whose time is costly**, **Errors that would stop a trial**, optional friction sentence and **Who permitted recording it**.
-   - For each case (**Which case**: Last ordinary release / Last difficult hold / A contrary example): **Basis** = "A case we looked at" or "A reported practice (not yet checked against a case)"; **Case reference (no customer names)**; if observed: the Source picker (**Artifact in Sources**) or **Artifact, where it is described instead**, **Artifact date**, **Where the artifact lives**, **The artifact can be shared**, **Decision owner**, **Terminal disposition**; for the hold: **Who could override it**. Press **Add this case**.
-   - Press **Record the interview**. The list below shows "ordinary release walkable / hold walkable" and counts "reported practice(s) not yet checked".
+**A. Day 0 - author the case set** (about 2 hours). In a folder `M2.1\case-set\`, write realistic, clearly fictional artifacts. Base the shape on public AP descriptions (a university or government AP procedure, a public three-way-match explanation; note licence and URL). For each case make a short artifact file (an approval email, a hold ticket, a release record) with a date, a role (not a name) and an outcome:
 
-### 5.4 Data to capture (fill this table; it mirrors the form)
+1. Last ordinary release: artifact, date, where it "lives", decision owner (role), terminal disposition.
+2. Last difficult hold: same four things, plus **who could override it**.
+3. A contrary example where usual practice did not hold.
+4. Period covered (from, to).
+5. Whose time is costly; which errors would stop a trial; one sentence of customer friction (synthetic, so no permission question, but mark it `SYNTHETIC`).
+6. Two planted defects: one case with the decision owner missing from the artifact; one hold whose disposition is not stated anywhere.
+7. Three practices that appear only in the public policy documents (no case): these are "reported practice".
 
-| Field | Value | Where in AXIOM |
+Write `key.md` beside it: for every case the correct artifact, owner, disposition, and the list of planted defects. Seal both (s3.2). Write the pre-registration (s3.1): hypothesis "a walker who did not just write the set can reach the right owner and disposition for the 3 sound cases and is blocked on the 2 defective ones".
+
+**B. Day 7 or later - walk it** (about 1 hour). Start the solo app (s4.2). In **Cohorts and people** fix a cohort **What it is for** = Decision interview (M2.1, M2.4); **Who is eligible** "SYNTHETIC case set"; **Criteria, fixed now** = the acceptance sentence; enrol `SELF` with Role Operator, Rehearsal ticked. Then, WITHOUT opening `key.md`:
+
+1. In **Interview record** -> **Decision interview (session 1)** enter **Interviewee** (`SELF - synthetic`), **Interviewed on**, **Period covered**, **Whose time is costly**, **Errors that would stop a trial**.
+2. Add each case (**Which case**): **Basis** = "A case we looked at" only for cases where you are reading the artifact file in front of you; "A reported practice (not yet checked against a case)" for the three policy-only items. **Case reference** starts `SYNTHETIC-`. Fill the artifact fields (**Artifact date**, **Where the artifact lives**, **The artifact can be shared**, **Decision owner**, **Terminal disposition**, **Who could override it** for the hold). For the planted defects, enter honestly what the artifact shows, including blanks; if the form refuses, write what it says.
+3. **Record the interview.** Read the list: the "walkable" lines and "reported practice(s) not yet checked" count.
+4. Now open `key.md` and compare. Score: walkable cases that match; defects the app flagged vs missed; fields you could not fill.
+
+**C. Optional** - paste the public policy text under **Sources** -> **Paste a source** with **Share scope** private and note its licence.
+
+### 7.5 Data to capture
+
+| Item | Value |
+|---|---|
+| Hash of case set and key, time sealed, time walked, hours between | |
+| Cases entered / walkable / matched key | |
+| Planted defects flagged by app / missed | |
+| Fields you could not fill, forms that refused, confusing labels | |
+| Reported practices count and sources + licences | |
+| Moments you were tempted to peek at the key | |
+
+### 7.6 Done (solo)
+
+The case set walked; the planted-defect check scored; every gap written. **Does not count and must not be said:** that M2.1 is closed or that any case is real; entering a synthetic case with Basis "A case we looked at" in anything but the solo data directory.
+
+### 7.7 Bring back
+
+Filled s7.5 table, hashes and times, a screenshot of the interview list, the labels or fields that were unclear, any form that refused.
+
+---
+
+## 8. M2.4 - Resolve two perspectives
+
+### 8.1 The handbook text
+
+**HB L205:** "Ask the person doing the work and the person accepting the output about the same exception. Link disagreements to fields, evidence date and the next observation."
+
+**Acceptance:** "The UI can display both supported accounts and a scoped unknown. Replacing a source version cannot silently replace an old quote or advance the verification state."
+
+### 8.2 Can solo work close it?
+
+**No.** It asks for two different people. Two documents published by two different authors are not interviews. **Part of it is real, though:** the software half (section 8.4) can be tested alone and is evidence about the software.
+
+**What the solo version establishes:** the form displays both accounts, the fields they differ on, an evidence date, a next observation and a scoped unknown; and (8.4) an old quote stays tied to its old source version. **Stays open:** that a worker and an acceptor genuinely disagreed. **Smallest outside step:** the same questions to one worker and one acceptor, separately.
+
+### 8.3 Roles and procedure
+
+Play "the person doing the work" and "the person accepting the output" using two **independent published documents** about the same exception, authored by different roles. Example: a company-side AP policy for a held invoice (acceptor) against a supplier-side payment FAQ or a help-desk page (worker side). Note both URLs, licences and publication dates. Do not write either account yourself; quote a short passage or paraphrase it (copyright: keep quotes under a sentence).
+
+1. Choose one exception (for example "invoice on hold because the purchase order does not match"). Give it a reference starting `SYNTHETIC-` if the exception is imagined, or `PUBLISHED-` if it is described in the documents.
+2. Pre-register the differences you expect (s3.1) and seal them, then read the second document.
+3. **Interview record** -> **Two accounts of one exception (M2.4)**: **Recorded in interview** is the wrong flag for a document; (check) whether the form allows a "from a document" basis. If not, choose the nearest option and write `SOLO PROXY: from a published document, not an interview` in the account. Fill **Whose account**, **Person** (`published: <doc title>`), **The exception**, **Their account**, **Evidence date** (publication date), **Supporting source**. **Record the account** for both.
+4. **Where the two accounts differ**: **Worker's account**, **Acceptor's account**, **Fields they differ on**, **Evidence date**, **The next observation**, **What stays unknown, and for which cases**. **Record the disagreement**.
+5. Check the exception list shows both accounts and "Differs on ... Unknown: ... Next: ...". Nothing is marked verified. If the documents agree, record both accounts and "no disagreement found" in notes (check whether the app accepts a "no difference" entry).
+
+### 8.4 The software half: replacing a source version
+
+1. Paste a short public text as a source with a quote you can point to (**Sources** -> **Paste a source**).
+2. Link that quote in an account.
+3. Replace or re-import the source with a changed version (change the quoted sentence).
+4. Check: the old quote is still shown against its old version; the verification state did not advance; the account does not silently show the new wording.
+5. Write what you saw. A pass here is a software observation, not a field result. If any of it fails, that is a bug: write the exact steps.
+
+### 8.5 Data to capture
+
+| Field | Account 1 | Account 2 |
 |---|---|---|
-| Interview date / clock start-end | | **Interviewed on** (date only; times in notes) |
-| Interviewee (initials, role) / consent text said | | Cohorts and people -> Enrol |
-| Period covered (from-to) | | **Period covered** |
-| Case 1: last ordinary release - reference, date, artifact (type, date, where it lives, shareable?), decision owner, terminal disposition, basis (observed / reported) | | Interview record -> case |
-| Case 2: last difficult hold - same + **who could override** | | same |
-| Case 3: contrary example - same | | same |
-| Whose time is costly | | **Whose time is costly** |
-| Errors that would stop a trial | | **Errors that would stop a trial** |
-| Customer friction, verbatim, permitted by whom | | friction + **Who permitted** (only if yes) |
-| Anything answered from habit rather than a case | | notes; mark as reported practice |
-| Artifacts received, with reference and retention | | notes + Sources |
+| Document, URL, licence, publication date | | |
+| Role the author speaks for | | |
+| Account (paraphrase) | | |
+| Fields that differ / next observation / scoped unknown | joint | joint |
+| Old-quote-survives check: steps, result | | |
 
-Also record denominators: people approached / consented / refused (Cohorts and people tab).
+### 8.6 Done (solo) and what does not count
 
-### 5.5 What "done" looks like
+Both accounts and the disagreement are in the list; the source-version check is written down. Not counted: any claim that a worker and acceptor were interviewed; one document used twice.
 
-- At least one interview record whose ordinary release **and** hold read "walkable" in the interview list (artifact + decision owner + terminal disposition present), based on **observed** cases.
-- Anything you only heard as policy is explicitly **reported practice** and stays that way until checked (acceptance sentence, HB L202).
-- The period covered is stated.
+### 8.7 Bring back
 
-**Does NOT count:** an interview where every case is "reported practice"; a case without a decision owner or terminal disposition; invented or "typical" examples; the synthetic AP pack as a stand-in (QUAL: "The AP comparison is a worked example on synthetic cases").
-
-### 5.6 Pitfalls and bias
-
-- The operator describes the policy; keep asking "show me the last one".
-- Time ordering: make sure "last" is last, not "a good example". Ask for the date before the story.
-- Do not let the operator pick only flattering cases; the hold and the contrary example exist to prevent that.
-- Do not paste customer or supplier names into Sources you may share.
-- Verbatim friction only with the named permission; otherwise paraphrase and mark as paraphrase in notes.
-
-### 5.7 What to send me
-
-Filled s5.4 table; the Interview record exported as a screenshot of the list (show walkable lines), or just tell me it is recorded; the list of artifacts with their private location and whether each may be summarised; notes on anything the model got wrong (needed for M8.1); the consent record. Folder: `C:\Users\jerem\Documents\AXIOM-field\M2.1-M2.4\` (or the proposed `docs/v4/field/m2/` for redacted versions, (check)).
+Filled table, screenshots of the list and of the source-version check, the wording where the two documents named the same thing differently, anything that confused you in the form.
 
 ---
 
-## 6. M2.4 - Resolve two perspectives
+## 9. M7.2 - First-day field study
 
-### 6.1 What it is
-
-**HB L205:** "Ask the person doing the work and the person accepting the output about the same exception. Link disagreements to fields, evidence date and the next observation." **Acceptance:** "The UI can display both supported accounts and a scoped unknown. Replacing a source version cannot silently replace an old quote or advance the verification state."
-
-Plain words: the worker and the person who accepts the output often describe the same exception differently (what "complete" means, who can approve). You record both stories, say exactly which fields differ, and say what stays unknown until the next observation. You are not choosing a winner.
-
-### 6.2 Who
-
-Two different people about ONE exception: a worker (Operator) and an acceptor (**Lead (accepts the output)**). Ideally from the same M2.1 session. If only one person is available, you can record one account, but M2.4 is not closed without both. They should be interviewed separately so neither hears the other first (my suggestion; it protects against conformity).
-
-### 6.3 Procedure
-
-1. Choose ONE exception from M2.1 (the hold is a good one). Give it a short reference (no names).
-2. Ask each person separately, with the same wording: "Please tell me what happened with this exception from your side: what was missing, who could decide, what 'done' meant, and what you would need to see before changing your mind." Write what they say verbatim in short notes (only with permission to quote; else paraphrase).
-3. Ask for the evidence date and any supporting document for each account.
-4. In **Interview record** -> **Two accounts of one exception (M2.4)**: choose **Recorded in interview**, **Whose account** (The person doing the work / The person accepting the output), **Person**, **The exception**, **Their account**, **Evidence date**, **Supporting source** (optional). Press **Record the account**. Do it for both people.
-5. Compare the two accounts yourself, field by field (for example "owner of override", "definition of complete", "time to resolve"). In **Where the two accounts differ**: choose **Worker's account** and **Acceptor's account**, type **Fields they differ on (comma separated)**, **Evidence date**, **The next observation** (what you will look at next, e.g. "pull the last 10 held invoices and read the approval stamp"), and **What stays unknown, and for which cases**. Press **Record the disagreement**.
-6. In the exception list at the bottom, check you can read both accounts and the line "Differs on ... Unknown: ... Next: ...".
-
-### 6.4 Data to capture
-
-| Field | Worker | Acceptor |
-|---|---|---|
-| Exception reference | | |
-| Account (verbatim or paraphrase flag) | | |
-| Evidence date, supporting source | | |
-| Quote permitted? by whom | | |
-| Fields that differ | (joint) | |
-| Next observation | (joint) | |
-| Scoped unknown (which cases it covers) | (joint) | |
-
-### 6.5 Done
-
-Both accounts and the disagreement are in the exception list, linked to fields, an evidence date and a next observation, with a scoped unknown stated. A disagreement is NEVER marked "verified" here ("Nothing is marked verified"). If the two accounts agree, record both accounts and write "no disagreement found" in your notes; the handbook says the UI must display both (check whether the app accepts "no difference" as an entry - it requires fields; (check)).
-
-**Does NOT count:** one person's account twice; a "resolved" claim with no next observation; replacing an older quote by re-importing the source (the handbook says that must not happen silently; test it by editing nothing).
-
-### 6.6 Pitfalls
-
-- Do not tell the second person what the first said.
-- Do not smooth differences into a compromise statement; keep both texts.
-- Leave the source version alone if the document is later revised; ask the developer to check that the old quote remains with its old version (HB L205).
-
-### 6.7 What to send me
-
-The filled s6.4 table; a screenshot of the exception list showing both accounts and the differs line; any wording the two people used for the SAME thing (useful for the app's vocabulary); anything that confused you in the form.
-
----
-
-## 7. M7.2 - First-day field study
-
-### 7.1 What it is and why it matters
+### 9.1 The handbook text
 
 **HB L245:** "Use the one-day protocol in the workspace chapter. Pretest prior knowledge, invite a practitioner to prepare an unseen exception, do an unaided explanation and use the established 4/5 rule with binding constraint correct."
 
-**Acceptance (HB L245):** "Report enrolled, assessed, independent passes, help used, time and omissions. Keep scope at one investigated workflow. 'Industry mastered' requires evidence beyond the scoped result."
+**Acceptance:** "Report enrolled, assessed, independent passes, help used, time and omissions. Keep scope at one investigated workflow. 'Industry mastered' requires evidence beyond the scoped result."
 
-The ambition "master an industry in 24 hours" is only measured as one unit: explain one previously unfamiliar decision within 24 elapsed hours, apply it to a held-out case and name the evidence that would change the recommendation (HB L496). The protocol table is HB L498-505 ("a proposed session design, not an achieved performance claim").
+The protocol table is HB L498-505 ("a proposed session design, not an achieved performance claim").
 
-### 7.2 Who and what beforehand
+### 9.2 Can solo work close it?
 
-- **Learner(s):** someone with no working knowledge of the decision (AP exceptions, or the workflow you chose). Not a person who has seen the app or the answer key. How many: the handbook sets no number. One favourable case is a "documented example"; claims about typical learning need repeated observations and visible attrition (HB L519). My suggestion: aim for at least 3-5 learners and report every one, but do not wait for a larger number to run the first.
-- **Practitioner:** someone who knows the real decision; prepares the unseen exception. (App role: **Practitioner**.)
-- **Independent grader:** a second person who did not teach or coach the learner, so the assessment can be "independent". If you must grade yourself, set the reviewer role honestly (**Self / Operator / Independent / Practitioner** options in **Session context**); an "independent pass" in the counts needs an independent reviewer (`field.py`: `reviewer_role == "independent"`). The Predict panel's **Independent review** box refuses an assessor who is the learner.
-- **Disqualifies:** prior practice with the exact exception; anyone who has seen the key; someone who cannot give 3 uninterrupted hours; someone who has not consented.
-- **Need:** s2 and s3 done; a real or the closest pack case that the operator has corrected to match reality (RB s4.1); the practitioner's unseen exception on paper, sealed; a quiet room; a timer; the notes template (s7.4); a decision about the return delay (default 7 days; handbook 7-14 days, HB L504).
-- **Time:** about half a day (RB s0); the explanation must be within 24 elapsed hours of the start (HB L503).
+**No.** The ticket is about a learner other than the builder, a practitioner who prepares an exception, and independent passes. As the only learner, you built the tool and may know the domain; as the only grader you cannot give an independent pass (the counts require `reviewer_role == "independent"`, and the app refuses an assessor who is the learner).
 
-### 7.3 Step-by-step procedure
+**What the solo version establishes:** the protocol runs end to end inside 24 elapsed hours; the records capture pretest, help, time, omissions and rubric; the app supports each step; you obtain a self-evidence baseline (how a builder does, on a domain they did not know, against a sealed key). Label: `SOLO PROXY - does not close M7.2`.
 
-**A. Prepare (15 min before; RB s4.1)**
-1. Back up. Open the real case (or the closest pack). Check route, units and costs against the operator's account; correct the model now (this is the operator's correction, not the learner's).
-2. If a live trial might follow: in **Compare** press **Freeze comparison** and note the run id (RB s4.1).
-3. The practitioner writes the unseen exception on paper and seals it. Nobody else sees it.
-4. Create the learning cohort: **Field records** -> **Cohorts and people** -> **What it is for** = "First-day study and return (M7.2, M7.3)". Set **Declared return delay (days)** (e.g. 7), **Who grades**, **Criteria, fixed now**: "At least 4 of 5 rubric elements unaided, including the binding constraint; scored by the named grader." Press **Fix cohort**. If you will counterbalance current tool vs v4, fill **Comparison plan** (HB L519; arms "Current tool first" / "v4 first").
-5. Enrol the learner (consent text, s3.2). Put the first case id in **First case (links the learning record)**.
+**Stays open:** learning by anyone who did not build it; independent passes (zero by construction); every general claim. **Smallest outside step:** one real learner and one independent grader, same protocol.
 
-**B. Pretest - before any teaching (RB s4.2; 5-10 min).** Say: "Before I show you anything, I will ask you to predict an outcome. I expect you to be unsure; a guess is fine. I will not help." Open the case, press **Predict the N-unit result**, let the learner answer BEFORE reveal. Ask: "How sure are you, from 1 to 5?" (G6: record confidence in notes). After the reveal, record score, whether help was used, and the time (the panel records score, binding-pool check and help). Do not coach.
+### 9.3 Roles and bias controls
 
-**C. The protocol, following the time boxes (HB L498-505)**
-
-Open **Field protocol** (`#open-protocol`). It shows "Case: <case key>" and a save status (autosaves 700 ms after your last keystroke; **Save draft now** exists; closing flushes it).
-
-| Time box | What to do and say | What goes where |
-|---|---|---|
-| 0-30 min | Say: "Choose one decision from this workflow. Please write your explanation of it now, from memory, and rate your confidence." They write it unaided. Define cohort, outcome, observation window. | Step **1 · One real decision**; notes (confidence); the cohort you fixed in A.4 |
-| 30-90 min | "Look at one ordinary case and one that was delayed, rejected or reworked. Follow it backward from the accepted output to who pays or benefits, who approves, the artifacts and the bottleneck." Do not point at buttons. | Step **2 · An ordinary case and a hold** |
-| 90-180 min | "Change one thing on a branch. Predict first what will happen, then check." Invite the practitioner to name an omitted exception or incentive. | Step **3 · The next eligible cohort**, Step **4 · Freeze the baseline and the stop rule**, optional Step **5 · The live-trial decision** |
-| By 24 h, notes hidden | Say: "Put your notes away. In three minutes, explain this decision to me as if I were the person who must approve it." Then hand over the practitioner's unseen exception (drawn AFTER the prediction): "Here is a case you have not seen. What would you do with it?" A justified hold is allowed. | Step **6 · The three-minute explanation** (five checkboxes + a note each); **Something the learner could not answer**; **The artifact or person that would settle it** |
-
-Mark the rubric honestly (five checkboxes, each = named WITHOUT help):
-
-| Element | Question you can use only if they have not answered it |
+| Role | How you play it |
 |---|---|
-| Payer or output | "Who pays for this, or what does it produce, in one sentence?" |
-| Accountable handoff | "Who can release the work, and what exactly do they receive?" |
-| Binding constraint | "What actually limits the outcome today?" |
-| Alternative trade-off | "What does the proposed change cost, and who carries it?" |
-| Reversing observation | "What would you have to see to change this recommendation?" |
+| Practitioner | Prepare a pool of 8 "unseen exception" cards from public sources (regulator guidance, incident reports, published case studies, public process write-ups). Write each card's key at the same time. Seal pool and keys at least 7 days before the session (s3.2). Do not re-read them. The unused cards later feed M7.3 |
+| Domain | Choose a decision you honestly do not know (not AP if you have studied AP for M2). Write down before starting what you already knew (pretest) and why you believe you are unfamiliar |
+| Learner | You, on day 8 or later, notes hidden for the unaided explanation |
+| Grader | You, blind (s3.5), 3 or more days after the session, against the sealed expected-answer key written on day 0 (the binding constraint named in advance) |
 
-Rule: at least 4 of 5 unaided AND **binding constraint** correct (HB L503; app `PASS_THRESHOLD`). Asking the question verbally is help: if you ask it, the element is NOT unaided; add the hint under **Assistance received (hints, prompts, help)** (e.g. "told which pool to look at"). The "unseen exception" is scored separately ("Score the unfamiliar case separately", HB L503); use a second protocol assessment on the exception if it is a separate case, or note it in the rubric note (check how the developer wants it recorded).
+Your explanation is typed or dictated into a file at the time, so there is something to anonymise. The expected binding constraint is in the sealed key BEFORE you study the domain; if you discover the key was wrong, log that as a defect of the key, do not edit it, and grade on the sealed version and a corrected version separately.
 
-In **Session context** fill: **Reviewer role**, **Frozen run this practice is about (optional)**, **Observer (who was present)**, **Observed at**, **Participant consent** and **Evidence visibility** (leave **private** unless shareable consent exists), **Assistance received**, **Evidence links (sources in this project)**.
+### 9.4 Procedure
 
-Then: **Score the session** -> check the shown result -> **Finalize assessment**. Finalizing makes the assessment read-only and dated. A mistake is fixed with **Amend** (a new version; the old one stays visible as "Superseded"). Step 7 (**Commercial outcome**) is separate from practice credit: "interview invitation / paid pilot proposed / agreement / fee invoiced / cash received / no response / declined / unknown / not yet observed". For this study it is nearly always "not yet observed".
+**A. Day 0 - prepare and seal** (2 hours)
 
-**D. Independent grading (recommended).** Ask the independent grader to open the case's assessment in the **Predict** panel's list and use **Independent assessor decision** (Assessor name, **Decision** accepted / revised / rejected / inconclusive, **Rationale**). It is stored beside, not over, the learner's own answer.
+1. Pick the workflow and write 8 exception cards and `key.md` with, per card, the expected payer/output, handoff, binding constraint, trade-off and reversing observation.
+2. Write the transform table for M7.3 (s10.4) now and seal it with the rest.
+3. Pre-register (s3.1): include pass rule (4 of 5 unaided and the binding constraint), the 24-hour limit, the grading delay and the help rule.
+4. Seal everything; email the hashes.
 
-**E. Record the first-day session** in **Field records** -> **First day, return, use, proof** -> **First-day session (learning cohort)**: Learner, Case, **Started on**, **Whole session (minutes...)**, **Unaided explanation (minutes...)**, **A practitioner prepared the unseen exception**, **Help used (comma separated, blank if none)**, **What the learner omitted (write 'none observed' if nothing)**. Press **Record the first day**. (See G1: the pass link is missing in this form; tell the developer.)
+**B. Day 8 or later - session** (finish inside 24 h)
 
-### 7.4 Data to capture
+1. Back up. Open the solo app. Open the real or closest case; correct route, units and costs against your public sources. If a trial might follow, **Compare** -> **Freeze comparison** and note the run id.
+2. Fix the learning cohort: **First-day study and return (M7.2, M7.3)**; **Declared return delay (days)** (the number you pre-registered, 7-14); **Who grades** = "SELF (not independent)"; **Criteria, fixed now** = the 4/5 rule. Enrol `SELF`, Rehearsal ticked.
+3. **Pretest, before opening anything.** In **Predict**, **Predict the N-unit result**, answer before reveal. Write your confidence (1-5) in notes (G6). Record score, help, time.
+4. **Protocol.** Open **Field protocol** and follow the time boxes (HB L498-505):
+
+| Time box | What to do | Where |
+|---|---|---|
+| 0-30 min | Commit an unaided written explanation and confidence from memory; define cohort, outcome, window | Step **1 · One real decision**; notes |
+| 30-90 min | Follow one ordinary and one delayed case backward from accepted output to payer, approver, artifacts, bottleneck | Step **2 · An ordinary case and a hold** |
+| 90-180 min | Change one thing on a branch. Predict first, then check | Steps **3**, **4**, optional **5** |
+| By 24 h, notes closed | Draw the exception card with `Get-Random` and log it (s3.3), AFTER your prediction is committed. Give a timed three-minute explanation typed or spoken into a file. Solve the card. A justified hold is allowed | Step **6**; **Something the learner could not answer**; **The artifact or person that would settle it** |
+
+5. In the session, do not mark the rubric yet. Save the explanation to `M7.2\outputs\explanation-1.txt` and the card's solution to `outputs\card-1.txt`. Record help (every cue you gave yourself, such as opening a reference, with time).
+6. Seal the randomisation log and the output files.
+
+**C. Day 11 or later - blind grade**
+
+1. Anonymise the outputs (s3.5). Grade each against the sealed `key.md`: five rubric checkboxes, each unaided or not. Pass rule: at least 4 of 5 unaided and binding constraint correct (HB L503; `PASS_THRESHOLD`).
+2. In **Field protocol**: **Reviewer role** = **Self** (honest), **Assistance received**, **Participant consent** = granted (self), **Evidence visibility** = private; **Score the session** -> **Finalize assessment**. If a mistake needs fixing use **Amend**; do not delete.
+3. Open the mapping only after the grades are sealed.
+4. **Field records** -> **First-day session (learning cohort)**: **Started on**, **Whole session (minutes...)**, **Unaided explanation (minutes...)**, **A practitioner prepared the unseen exception** = leave unticked (it was you; say so in **Help used** or the note), **Help used**, **What the learner omitted**. See G1/G2 for the unlinked pass and pretest.
+5. The independent assessor decision in **Predict** will refuse you if you are the learner; do not try to get around it.
+
+### 9.5 Data to capture
 
 ```
-Learner (initials) / cohort / consent said:
-Pretest: score ___ / help used? ___ / time ___ / confidence (1-5) ___
-Start clock time: ___   Explanation clock time: ___   Elapsed hours: ___   Active minutes: ___
-Chosen decision (one workflow):
-Corrections the operator made to the model before the session:
-Practitioner-prepared unseen exception: yes/no   Drawn after the learner's prediction: yes/no
-Rubric (unaided Y/N + note):  payer/output __  handoff __  BINDING CONSTRAINT __  trade-off __  reversing observation __
-Count unaided: __ / 5    Binding constraint correct: Y/N    Pass (>=4 and binding): Y/N
-Unseen exception scored separately: ___ / 5 (binding constraint Y/N)
-Help used (every hint, with the time and your exact words):
-Omissions (what a competent person would have covered and the learner did not):
-Something they could not answer / what would settle it:
-Commercial outcome (Step 7): ___
-Grader (name/role, independent? Y/N):
+SOLO PROXY - does not close M7.2
+Domain, why I believed it was unfamiliar, what I already knew (before):
+Hashes: pool __ keys __ transform table __ pre-registration __   sealed on __   session on __   days between __
+Pretest: score __ / help? __ / time __ / confidence (1-5) __
+Start clock time __  Explanation clock time __  Elapsed hours __  Active minutes __
+Card drawn (id, time, random output):
+Rubric (unaided Y/N, note):  payer/output __ handoff __ BINDING CONSTRAINT __ trade-off __ reversing observation __
+Count unaided __ / 5   Binding constraint correct Y/N   Pass (>=4 and binding) Y/N  (self-graded, not independent)
+Unseen card scored separately __ / 5
+Help used (every cue, time, exact words):
+Omissions:
+Something I could not answer / what would settle it:
+Grade written on __ (days after session __)   Recognised own wording while "blind"? __
+Times I opened a sealed file early (when, why):
+Screen recording file / key timestamps:
 Field protocol assessment id / time finalized:
-Verbatim quotes (ONLY if permitted):
 ```
 
-Also record people approached / consented / refused / no-show for the cohort (Cohorts and people tab).
+Summary line (HB L245) for the proxy: enrolled 1 (rehearsal), assessed 1, independent passes 0, help used __, time __, omissions __.
 
-Summary numbers for the final report (HB L245): enrolled ___, assessed ___, independent passes ___, help used ___, time ___, omissions ___.
+### 9.6 Done (solo) and what does not count
 
-### 7.5 Done
+Done: one finalized self-graded assessment, one first-day record, a pretest, and the filled sheet. **Does not count and must not be said:** a pass, an independent pass, "industry mastered", "I learned it in 24 hours". A pass inflated by knowing the tool is expected and must be said so.
 
-- At least one finalized Field protocol assessment, scored by someone other than the person who taught, plus the first-day record, plus the pretest.
-- The Counts tab (after the developer links assessments, G1) shows first-day passes over enrolled and over assessed, help used, and any refusals.
-- Scope stays "one investigated workflow".
+### 9.7 Pitfalls specific to one person
 
-**Does NOT count or must not be said:** "industry mastered" (HB L245: needs evidence beyond the scoped result; RB s4.4); a pass where you gave hints (not unaided); a practitioner exception the learner saw earlier; any claim of "learning" from one learner; a rehearsal participant.
+- You know AXIOM's vocabulary; pick questions that avoid it when you prompt yourself.
+- You will want to adjust the key after seeing your answer. Don't. Log the disagreement.
+- The first cue you give yourself is the one you forget; the screen recording catches it.
+- Do not pick the "easy" card; the draw does.
 
-### 7.6 Pitfalls and bias
+### 9.8 Bring back
 
-- Helping: the temptation to rescue the learner is strongest at the explanation. Write down every cue.
-- Teaching to the test: the exception must be unseen; seal it.
-- Self-grading: you built the app. Use an independent grader if at all possible, and say so in the record.
-- Rubric drift: do not decide the binding constraint after seeing the answer; write the expected answer in notes BEFORE the learner explains (my suggestion).
-- Survivorship: if the learner gets tired and stops, record that (withdrew), do not drop them.
-- Anchoring on the app's wording: avoid using the app's own terms ("binding pool") when asking.
-- Elapsed time: the 24-hour clock is wall time; show it honestly (the panel shows wall time, active time and assistance count).
-
-### 7.7 What to send me
-
-For each learner: the filled s7.4 sheet; the Field protocol assessment id; screenshots of the finalized assessment and of the Counts tab; the unseen exception text (redacted); the pretest score and confidence; every cue you gave; the learner's explanation in your notes (verbatim only with permission); anything the learner could not find in the app; and the declared return date. Put them in `C:\Users\jerem\Documents\AXIOM-field\M7.2\<initials>\`.
+Filled s9.5 sheet; hashes and the randomisation log; assessment id; screenshots of the finalized assessment and Counts; a note of every cue; recording notes; bugs with repro; the "felt wrong" list (s16).
 
 ---
 
-## 8. M7.3 - Retention and transfer
+## 10. M7.3 - Retention and transfer
 
-### 8.1 What it is
+### 10.1 The handbook text
 
-**HB L246:** "Revisit after a declared delay and change industry surface details, scarce resource and authority. Counterbalance assignments across baseline and new UI where feasible. Capture latency, reasoning and a justified hold." **Acceptance:** "Answer cannot be copied from a previously shown key. Grade a blind transfer case separately, keep nonreturns in the denominator, and log what changed after one failed transfer." (Protocol row, HB L504: return in 7-14 days without the original hints.)
+**HB L246:** "Revisit after a declared delay and change industry surface details, scarce resource and authority. Counterbalance assignments across baseline and new UI where feasible. Capture latency, reasoning and a justified hold."
 
-Plain words: a week or two later, does the learner still reason correctly on a NEW, structurally related case in which the industry details, the scarce resource and who has authority are different? Anyone who does not come back stays in the count as a non-return.
+**Acceptance:** "Answer cannot be copied from a previously shown key. Grade a blind transfer case separately, keep nonreturns in the denominator, and log what changed after one failed transfer." (HB L504: return in 7-14 days without the original hints; "A learner who remembers a pack answer supplies no independent transfer result".)
 
-### 8.2 Who and beforehand
+### 10.2 Can solo work close it?
 
-- The same learner(s) from M7.2 who completed a first-day record. A learner who never did the first day cannot be given a return.
-- **Prepare a different case** for each learner in the app (a project the learner has not seen, with a different surface, resource and authority). Choose it from **Cases** or build a custom case, and do not show the first-day answer key. The app refuses a transfer on the same case as the first day (`invalid_transfer`).
-- Decide who grades and keep them blind to which tool/arm the learner used if you counterbalanced (my suggestion; HB L246 "blind transfer case").
-- Book the return for the due date: due date = first-day date + declared delay (the app computes **return due on** and the Counts tab shows it).
-- **Time:** 30-45 minutes (RB s0).
+**No.** It needs the same learner returning, and you are the author of the earlier answer, the key and the test; you know a return is coming. **Establishes:** the delay and non-return rules, the "different case" requirement, latency, the justified-hold field and the "what changed after failure" record all work; a self-retention baseline. Label: `SOLO PROXY - does not close M7.3`. **Stays open:** retention and transfer in anyone else. **Smallest outside step:** the same real learner as M7.2 returning after the delay.
 
-### 8.3 Step-by-step procedure
+### 10.3 Roles and bias controls
 
-1. On the due date (not before: an attempt before the declared delay is stored as "not independent", `transfer_result`), message the learner by the channel you agreed. Log your contact attempts (time, channel). If you cannot reach them after your pre-declared number of attempts (decide it before the study), do NOT delete them: in **Cohorts and people** -> **Withdrew, did not come, did not return** choose the person, **What happened**: "Did not return (only after the declared date)", "Unreachable", "Did not show" or "Withdrew", add a **Note**, press **Record**.
-2. Meeting: say "I will give you a new case. You will not get hints or the earlier answers. Please think aloud." Do not show the earlier key.
-3. Open the transfer case; run **Predict** blind; then open **Field protocol** for this case (a NEW case key) and do the same protocol steps as M7.2 (cohort before outcomes, freeze, unaided explanation, 4/5 rule). Start a stopwatch for latency.
-4. Ask: "Would you release, hold or need more information? Why? What would change your mind?" A justified hold is allowed (note whether it was justified).
-5. Finalize the protocol assessment for the transfer case. Reviewer role: honest. Independent grading as in s7.3.D.
-6. In **Field records** -> **First day, return, use, proof** -> **Return on a different case (transfer)**: Learner; **Their first-day record**; **Transfer case (a different case)**; **Attempted on**; **The earlier answer key was shown** (tick only if true); **Hints used (blank if none)**; **What changed: industry surface**, **scarce resource**, **authority**; **Latency (minutes)**; **Their reasoning, in their words**; **Graded protocol assessment of this case**; **Justified hold** (Yes / No / Not applicable). Press **Record the return**.
-7. If the return did NOT pass: **What changed after a failed return** -> choose the **Failed return**, **What changed** (teaching, hint, retry, model change or nothing, from the list), describe it ("write 'nothing' if nothing changed") and press **Record what changed**. The form says only a graded, independent, failed return takes this record; a return that used the key or a hint has nothing to log against.
-
-### 8.4 Data to capture
-
-```
-Learner / first-day record id / declared delay / return due date / actual return date:
-Contact attempts (date, channel, outcome):  -> if none succeeded: event type + note
-Transfer case key (different from the first day?)  Y/N
-What changed vs the first case:  industry surface ___  scarce resource ___  authority ___
-Key shown? Y/N     Hints used? (exact words and time)
-Blind to key? Y/N   Arm (if counterbalanced): current tool first / v4 first
-Latency to a committed answer (minutes):   Total minutes:
-Reasoning, verbatim only if permitted:
-Justified hold: yes / no / not applicable   Why:
-Rubric (unaided) x5:  ...   Pass (>=4 + binding): Y/N     Grader (independent? Y/N):
-If failed: what changed afterwards (teaching/hint/retry/model change/nothing):
-Protocol assessment id linked:
-```
-
-### 8.5 Done
-
-- For each enrolled learner: either a graded, independent return record (passed or not passed) OR a recorded non-return/unreachable/withdrew event. The Counts tab shows "retention passes over due" and "non-returns" (`_learning_section`: due, returned, non_returns, passes_over_due).
-- One logged "what changed" for every failed return.
-
-**Does NOT count:** a return before the delay, with a key, with a hint or on the same case (the Counts tab calls these "not independent"); a transfer that you did not grade; a learner who "remembers the pack answer" supplies no independent transfer result (HB L504); dropping a non-returner from the count.
-
-### 8.6 Pitfalls and bias
-
-- Making the transfer case too similar: the handbook demands that surface, resource AND authority all change. Write the three differences before the session.
-- Helping "a little" during the hold decision: log it as a hint and the attempt becomes not independent. That is correct.
-- Counterbalancing: if you compare tools, randomize the order BEFORE enrolment and record it in **Assigned order** (this needs a comparison plan in the cohort). Equivalent assignments, distinct held-out cases, graders fixed before results (HB L519).
-- Late retries of unreachable people: decide the rule up front, so you do not chase only the likely successes.
-
-### 8.7 What to send me
-
-The s8.4 sheet per learner; the protocol assessment id of the transfer case; a screenshot of the Return form after saving and of the Counts retention lines; the non-return events (with attempts); the text of the transfer case and how it differs; notes on where the learner went wrong first. Folder: `...\AXIOM-field\M7.3\<initials>\`.
-
----
-
-## 9. M8.1 - Field-use qualification
-
-### 9.1 What it is and why it matters
-
-**HB L252:** "Have an operator choose a real decision, correct the model, and either run a bounded trial or decline. Record the most important missing observation and why. Separate the external-use gate from software release." **Acceptance:** "One dated operator decision and supporting evidence, including refusals or no access. A simulated pass cannot close this ticket."
-
-The external-use gate is separate from the software release: the release is "a qualified engineering artifact"; the gate stays CLOSED until this decision exists (QUAL; REL). A refusal with a reason is a perfectly valid result (RB s6; app text "a refusal with a reason is a valid result").
-
-### 9.2 Who and beforehand
-
-- **Operator** who owns a real, current decision (AP release/hold) and can say yes or no to a trial. Role in the app: **Operator**, **Lead** or **Other** (the form offers exactly these).
-- **For a trial:** an approver and a person who can stop it (may be the same person, but record both); a data custodian; an independent reviewer for the result (not the recorder).
-- **Disqualifies:** someone with no authority to start a trial; someone who would run it only in a "pretend" mode (that is the simulated pass).
-- **Need:** M2.1 done (it gives the real cases); a corrected model; a frozen comparison run; consent for the operator; a cohort of kind "Field-use decision (M8.1)".
-- **Time:** about 2 hours of session plus the trial period (RB s0).
-
-### 9.3 Procedure (RB s6)
-
-1. Fix the cohort: **What it is for** = Field-use decision (M8.1). Enrol the operator with consent.
-2. Sit with the operator at the real case (from M2.1). Say: "Please correct anything in this model that does not match how the case really works: route, units, costs, constraints, who has authority." Let them drive; you write down EVERY correction (what was wrong, what they changed). The corrections go in **How they corrected the model (write 'none' if none)**.
-3. Ask: "Which fact would you most need to see before you trusted this on a live case? Why can't you see it today?" -> **The most important missing observation** and **Why it is missing**.
-4. Ask for the decision, in words: "Would you run a small, time-limited trial on real cases, or decline? Either answer is useful." Do not push. (HB L252.)
-5. **If the operator declines or has no access:** write the reason in their words. In **Field-use decision (operator)** choose **Declined** or **No access**, fill **Why not (a refusal with a reason is a valid result)**.
-6. **If they agree to a bounded trial:** open **Trials** -> **Declare a bounded trial**. Fill (field names from the form): **Frozen run**; **Basis** (use "live trial" for a real trial; "synthetic example" and "operator replay" are labelled and do not close M8.1); **Owner role (who can approve and stop it)**; **Question**; **Eligible cohort**; **Excluded**; **Sample rule**; **Prediction (frozen now)**; **Rival explanation**; **Measures (one per line)**; **Stop if**; **Next review**; the controls **Who can approve it**, **Who can stop it**, **Period**, **Exception handling**, **Rollback**; and **Threshold**, **Baseline**, **Comparison method**, **Intended schedule**, **Data custodian**, **How shifted burden is measured**. A live trial needs every control filled; the message above the button names what is missing (RB s9). Press **Declare the trial**.
-7. Write down the trial id.
-8. In **Field records** -> **Field-use decision (operator)**: **Operator**, **Decided on**, **Decision** (Run a bounded trial / Declined / No access), **The decision they chose (reference)**, **How they corrected the model**, **The declared trial id** (trial) or **Why not** (refusal), **The most important missing observation**, **Why it is missing**, **Where the supporting evidence is held**. Press **Record the decision**.
-9. During/after the trial period (not in the first session): record observations in the trial (see G5), and ask an independent reviewer (not the recorder) to **Verify** or **Dispute**. Never delete a failed trial; it stays on record.
-
-### 9.4 Data to capture
-
-```
-Date of decision (dated!):                Operator (initials, role, authority):
-Decision: bounded trial / declined / no access
-Real decision chosen (reference, no names):
-Model corrections (list each: what was wrong -> what it became):
-Most important missing observation + why it is missing:
-If declined/no access: reason in the operator's words; who else could decide:
-If trial: trial id, frozen run id, basis (must be live trial), period, approver, stopper,
-          stop rule, rollback, exceptions, data custodian, measures with numerators/denominators,
-          prediction frozen on (date), rival explanation, eligible/excluded/sample rule
-Trial observation (when it exists): figure, denominator, period, source and row locator, who recorded it,
-          attribution limits, independent reviewer + verified/disputed + date
-Where supporting evidence is held:
-```
-
-For the typed observation (G5), send the developer this block so they can enter it:
-
-```
-Measurement definition: key, kind (cash_collected / customer_time / handling_time / calendar_delay /
-  contribution / conversion / throughput), unit, direction (higher/lower is better), eligible population,
-  inclusion, exclusion, time window, missing-data rule
-Measurement: role (baseline or intervention), period start/end, numerator, denominator (or quantity),
-  uncertainty (if any), attribution limits, source id + row locator, recorded by (not the reviewer)
-```
-
-### 9.5 Done
-
-One of:
-- a recorded field-use decision that is a **declared bounded live trial** with a trial id (then, to be a complete result, a dated review of the observed result by a different person: HB L505 "At the agreed trial close" and the field milestone, HB L521: "a real preregistered outcome or a dated inconclusive result"); or
-- a recorded **declined** / **no access** decision with the reason, the most important missing observation, and where the evidence is held.
-
-Either one is a dated operator decision on a real case.
-
-**Does NOT count:** a trial whose basis is "synthetic example" or "operator replay"; an operator who "agrees" but does not name an approver and stopper; a figure typed into the free-text observation as the whole evidence (historical report, G5); a reviewer who is the recorder (the app refuses it); the rehearsal flag.
-
-### 9.6 Pitfalls and bias
-
-- Do not argue the operator out of declining; it is a result. Never rephrase a decline as "not now" unless they said it.
-- Do not "correct the model" yourself; the operator's correction is the evidence (RB s6).
-- The prediction is frozen at declaration; do not edit it after seeing results (amendments are dated and need a reason).
-- Include the shifted burden (who gets extra work). A "win" that moves work elsewhere is not a win (HB L621 risk line, trial field **How shifted burden is measured**).
-- Keep a failed or stopped trial in the denominator; "stopped" and "inconclusive" are valid status values.
-
-### 9.7 What to send me
-
-The s9.4 sheet; the trial id and a screenshot of the declared trial; the corrections list; the date and wording of the decision; the typed-measurement block when results exist; the independent reviewer's verdict; where the evidence lives. Folder: `...\AXIOM-field\M8.1\`.
-
----
-
-## 10. M8.2 - Destination-specific proof
-
-### 10.1 What it is
-
-**HB L253:** "Use the pilot, product-transfer and interview protocols. Log paid, declined, refunded, no-response and missing outcomes. Archive only with an approved scope and retention basis." **Acceptance:** "A buyer receipt supports the cash event. An operator measurement supports a process result. A hiring reviewer supports the assessment they actually made. No record substitutes for another."
-
-The three protocols are the "Intended result" table in UX-10 (HB L511-515): (1) high-ticket workflow fix = pilot; (2) repeatable vertical product = product transfer; (3) career/interview. Each has its own artifact and its own observation list. The worked example is HB L573-579.
-
-### 10.2 Which outcomes each destination can have (from the app: `PROOF_OUTCOMES`, `PROOF_SPEAKER`)
-
-| Destination | Who may speak for it | Outcomes | What supports it |
-|---|---|---|---|
-| Pilot | **Buyer** | paid, declined, refunded, no response, missing | paid/refunded: the buyer's own cash receipt / refund record (a commercial artifact id) |
-| Product transfer | **Operator** | measured, declined, no response, missing | measured: the operator's recorded measurement (a trial measurement id) |
-| Interview | **Hiring reviewer** | assessed, declined, no response, missing | assessed: the hiring reviewer's own interview feedback (a commercial artifact id) |
-
-Declined, no response and missing carry NO receipt: they are recorded as themselves. A signed order or an invoice is not cash (`record_destination_proof`: "A payment needs the buyer's cash receipt; a signed agreement or an invoice is not cash").
-
-### 10.3 Who and beforehand
-
-- **Pilot:** a buyer (budget owner) with a real problem you can offer a bounded, paid pilot to. Offer artifact: HB L513 - one buyer-owned problem, baseline and exclusions, ordinary and held case, proposed change, price and scope, responsible approver, measurable success, stop rule and rollback; ask for a time-bounded paid pilot or a clear decline. Use the app's pilot document from **Export** (HB L509 builders; destination-specific export).
-- **Product transfer:** an operator at an independent site who will use a reviewed template; HB L514: permission-reviewed template with applicability envelope, operator role, local measurements, unsupported cases, setup effort, failure modes, version. A forked demo is NEVER a new paying account.
-- **Interview:** a dated real posting, an anonymized work sample, an unaided three-minute explanation, an adverse case and one question for the employer (HB L515); a hiring reviewer who will give feedback on the sample.
-- **For all:** permission and consent per destination (s3); a decided retention basis; separate people per destination (one buyer cannot speak for the interview, and vice versa).
-- **Disqualifies:** someone who is a friend doing a favour with a pretend payment (synthetic); anyone who cannot or will not confirm in their own words/record.
-- Create a cohort **What it is for** = Destination proof (M8.2) and enrol each speaker with the matching Role (Buyer / Operator / Hiring reviewer).
+| Control | Detail |
+|---|---|
+| Scheduled delay | On M7.2 day, put the return date in your calendar (7-14 days) with a **grace period** (for example 3 days) pre-registered. Past the grace it is a non-return: record it in **Withdrew, did not come, did not return** with note `SOLO PROXY`. Do not reschedule it away |
+| No review | Do not re-open M7.2 notes, key, pool or the first-day case during the delay (log any exception) |
+| Pre-written random transform | A table written and sealed on day 0, with at least four options for each of three slots: industry surface, scarce resource, authority. On the due day draw one option per slot with `Get-Random` (s3.3) and log it. Build the transfer case from a pre-written skeleton using the drawn values |
+| Distinct case | The app refuses a transfer on the same case as the first day (`invalid_transfer`); it must also be a different pool card, never one you saw on day 8 |
+| Blind grade | Anonymise (s3.5) and grade 3+ days later against a key written on day 0 for the skeleton |
+| Counterbalancing | Only if you compare arms; s3.8 |
 
 ### 10.4 Procedure
 
-1. **Prepare the artifact.** In **Export**, produce the document for the audience, check the claim wording (a hypothesis, a simulated margin, a self-report and a signed offer must not look like cash or verified learning; HB worker check "Check the claim"), and that the export carries the **synthetic** label if the case is synthetic. Do not send anything outward until the permission check passes.
-2. **Make the offer / submission.** Pilot: send the offer and say, in your own words, "This is a time-limited pilot at [price/scope]. A clear 'no' is just as useful as a 'yes'." Interview: submit the sample for the real posting. Do not pressure. Record the date.
-3. **Log every state, as it happens, as its own event**: use **Export** -> **Post-artifact tracking** (**Track after the artifact**: Paid pilot / Product transfer / Interview) to record **Decline** or **No response** with the **decision maker** named. For offers, orders, invoices, receipts and interview feedback there is no form (G4): keep the paper trail and send it to the developer (s10.7).
-4. **Silence.** Decide a follow-up rule in advance (for example two follow-ups, then record "no response" at 14 days). When you reach it, record "No response" and keep it in the denominator. Never delete.
-5. **Money (pilot).** Record separately: signed scope (not cash), invoice (not paid), receipt (the cash event, with the day it happened), refund (its own event, never netted out of sight), external delivery costs. The handbook worked example (HB L575): signed CAD 2,400 = signed scope, cash zero until paid; later 2,400 settled, 300 refunded, 450 external cost = CAD 1,650 before owner labour; valuing your own hours is a labelled assumption. Do not subtract labour twice. Every money row needs the day the event happened (`occurred_on`, required for invoice, payment and refund; the Counts tab buckets cash by that event month).
-6. **Product transfer.** The operator measures a process result (a numerator/denominator over a period with a source). You enter the measurement via the developer (G4/G5); then the destination proof outcome **measured**.
-7. **Interview.** After the reviewer's feedback, store their own feedback as the evidence (a source version, redacted); the proof outcome is **assessed**. Never attribute a job outcome to the app because it came after (HB L515).
-8. **Record each outcome** in **Field records** -> **First day, return, use, proof** -> **Destination proof**: **Who speaks for it** (must match the destination's role), **Destination**, **Outcome**, the receipt id or measurement id when the outcome needs one, **Observed on**, **Note**, **Approved scope (needed to archive)**, **Retention basis (needed to archive)**, **Archive location (blank to keep nothing)**. Press **Record the proof**.
-9. **Archive** only if scope AND retention basis are both written (the app refuses an archive location without them).
+1. **Day 0 (with M7.2).** Write the transfer skeleton (a structurally related decision with slots), the transform table and a key template that explains how each drawn combination changes the binding constraint. Seal.
+2. **Due day.** Draw the three slot values; log. Build the transfer case in the app (different case key). Do not open the M7.2 key.
+3. Say to yourself the pre-written line: "No hints and no earlier answers. Think aloud." Start recording and a stopwatch.
+4. **Predict** blind; then **Field protocol** for the new case: unaided explanation within the time you pre-set, answer "release, hold or need more information; why; what would change my mind" into `outputs\transfer-1.txt`. Latency is the time to a committed answer.
+5. **Later (3+ days).** Anonymise and grade against the key; finalize the assessment with Reviewer role **Self**.
+6. **Field records** -> **Return on a different case (transfer)**: **Their first-day record**, **Transfer case (a different case)**, **Attempted on**, **The earlier answer key was shown** (tick if you opened it; if so, it is not independent), **Hints used**, **What changed: industry surface**, **scarce resource**, **authority**, **Latency (minutes)**, **Their reasoning, in their words**, **Graded protocol assessment of this case**, **Justified hold**. **Record the return**.
+7. If it failed, **What changed after a failed return**: choose the failed return, the change (teaching, hint, retry, model change or nothing) and describe it. (The form says only a graded, independent, failed return takes this record; as the one-person run is not independent, (check) whether the form lets you log it. If not, log it in notes and bring that to the developer.)
 
-### 10.5 Data to capture (one row per outcome)
+### 10.5 Data to capture
 
-| Destination | Outcome | Date event happened | Amount + currency / measured result | Evidence (buyer receipt / operator measurement / reviewer feedback) | Who spoke | Scope approved | Retention basis | Archive location | Follow-ups made |
-|---|---|---|---|---|---|---|---|---|---|
-| pilot | paid / declined / refunded / no response / missing | | | | buyer | | | | |
-| product transfer | measured / declined / no response / missing | | | | operator | | | | |
-| interview | assessed / declined / no response / missing | | | | hiring reviewer | | | | |
+```
+SOLO PROXY - does not close M7.3
+Declared delay __ days, grace __ days; due __; actual return __; non-return? __
+Calendar reminder set on __
+Transfer case key (different from first day? Y/N)   Skeleton and transform table hashes:
+Draws logged (time, slot, options, result):
+What changed: surface __  scarce resource __  authority __
+Key shown? Y/N (opened sealed key during delay? when?)   Hints (exact words, time):
+Latency to a committed answer (min):   Total minutes:
+Justified hold: yes / no / not applicable   Why:
+Rubric (unaided) x5:  ...   Pass (>=4 + binding) Y/N   Graded blind on __ (days later __)
+If failed: what changed afterwards:
+Assessment id:   Recording and key timestamps:
+```
 
-Plus per pilot: offer date, decision maker, price and scope, signed date, invoice date and amount, receipt date and amount, refund date and amount, external costs with dates, delivery hours and elapsed time, buyer-confirmed outcome. Per product transfer: independent deployment count, acceptance, retention after the agreed window, setup/support effort, what each buyer declined. Per interview: posting date, submission, invitation, interview, follow-up, offer, interviewer feedback.
+### 10.6 Done (solo) and what does not count
 
-### 10.6 Done
+Done: either a graded self return record or a recorded non-return; one "what changed" for a failed return. Not counted: a return before the delay, with a key, with a hint or on the same case; dropping a non-return; calling a pass independent.
 
-- Each destination you ran has at least one recorded outcome with its OWN kind of evidence.
-- Declined / no response / missing are recorded as such, and counted.
-- Cash is reported as received over invoiced by currency and event month on the Counts tab; counts are given with any rate (HB L519).
+### 10.7 Bring back
 
-**Does NOT count:** a signed agreement or invoice standing for cash; a buyer's praise standing for a measured process result; an operator measurement standing for a hiring assessment (or any substitution; the app refuses `substitution_refused` and `outcome_not_for_destination`); a synthetic record backing a real participant (refused); forked demos as new accounts; one favourable case standing for "typical" results.
-
-### 10.7 Pitfalls and bias
-
-- Counting only the pilots that closed. Log every offer, including silence.
-- Timing: a job or payment arriving after your app is not caused by it (HB L515).
-- Mixing currencies or periods: do not average percentages with different denominators (HB L410).
-- Letting the buyer you know vouch for a different destination; the speaker role is enforced.
-- Privacy: a receipt can contain bank details; store a redacted description as the Source and keep the original in `...\raw\`.
-
-### 10.8 What to send me
-
-For every outcome: the s10.5 row; the redacted receipt/feedback text; the underlying private location; dates; the money chain with currency; the follow-up log; and, for product transfer, the numerator/denominator, period and source row locator (s9.4 block). Send even when the news is "declined" or "no response". Folder: `...\AXIOM-field\M8.2\<pilot|transfer|interview>\`.
+Filled s10.5 sheet; transform table and draws; the transfer skeleton; the assessment id; screenshots of the Return form and Counts; a note of how much you remembered of the first-day answer (honest, in minutes of recall); bugs; the "felt wrong" list.
 
 ---
 
-## 11. UX-11 - Test with people who did not build it
+## 11. M8.1 - Field-use qualification
 
-### 11.1 What it is
+### 11.1 The handbook text
+
+**HB L252:** "Have an operator choose a real decision, correct the model, and either run a bounded trial or decline. Record the most important missing observation and why. Separate the external-use gate from software release."
+
+**Acceptance:** "One dated operator decision and supporting evidence, including refusals or no access. A simulated pass cannot close this ticket."
+
+### 11.2 Can solo work close it?
+
+**No, and the handbook says so directly.** A simulated pass cannot close this ticket, and a builder choosing for themselves is not an independent operator decision. The external-use gate stays closed (QUAL; REL).
+
+**What the solo version establishes:** the model-correction capture works; a decline and a no-access record with reasons are accepted; a trial can be declared with every control, and a "synthetic example" basis is labelled and not counted as live; the typed-measurement path (G5) is identified. Label: `SOLO PROXY - does not close M8.1`.
+
+**If you own a real process or decision of your own** (for example how you decide which of your own client or project requests to accept): you may run it as a real bounded trial and record it as **builder-operated**. Decide in writing beforehand that it does not close M8.1 (recommended) and note it in the record. A real decision is not a simulation, but the builder is not an independent operator and the independent reviewer rule would be unmet. **Stays open:** an operator's decision. **Smallest outside step:** one operator who owns a real decision saying yes to a bounded trial or no with a reason.
+
+### 11.3 Roles and bias controls
+
+| Role | How |
+|---|---|
+| Model breaker (day 0) | Take a case in the app and write a sealed list of 5-8 planted errors (wrong route, unit, cost, constraint, authority) as the "operator's reality". Do not apply them to the app model; write them as the true facts and leave the app model as is. Seal the list |
+| Operator (day 7+) | Open the model, find what is wrong against the facts you can see in your public sources, but without reading the sealed list. Record every correction |
+| Reviewer | After, open the list and score: planted errors found, missed, and corrections you made that were not planted |
+
+### 11.4 Procedure
+
+1. **Day 0.** Write the planted-error list from a public case; seal.
+2. **Day 7+.** Fix a cohort **Field-use decision (M8.1)**; enrol `SELF` as Operator, Rehearsal ticked.
+3. Correct the model without opening the list. Write each correction as "was wrong -> became".
+4. Write the most important missing observation and why it is not visible today.
+5. **Run three records (each a separate record).** In **Field records** -> **Field-use decision (operator)**:
+   - **Declined**, with **Why not** in a pre-written line (invent a plausible reason and mark it `SYNTHETIC`).
+   - **No access**, with the reason.
+   - **Run a bounded trial**: in **Trials** -> **Declare a bounded trial**, fill every field (**Frozen run**, **Basis** = "synthetic example", **Owner role**, **Question**, **Eligible cohort**, **Excluded**, **Sample rule**, **Prediction (frozen now)**, **Rival explanation**, **Measures**, **Stop if**, **Next review**, **Who can approve it**, **Who can stop it**, **Period**, **Exception handling**, **Rollback**, **Threshold**, **Baseline**, **Comparison method**, **Intended schedule**, **Data custodian**, **How shifted burden is measured**). Then **Record the decision** with the trial id.
+   Do the three in the solo data directory, one per decision date.
+6. Note: a live basis must have every control filled; try leaving one blank to confirm the message names it. Choose basis "operator replay" once to see it is labelled and is not counted as live.
+7. Score the planted-error list and write the result.
+
+### 11.5 Data to capture
+
+```
+SOLO PROXY - does not close M8.1
+Planted errors: found __ / missed __ / extra corrections __   (list)
+Hashes and days between sealing and finding:
+Model corrections (was wrong -> became):
+Most important missing observation + why missing:
+Decline record, no-access record, trial record (trial id, basis, controls):
+Labels seen in the app: synthetic / replay / live
+Typed measurement block (send to developer, G5):
+  Measurement definition: key, kind (cash_collected / customer_time / handling_time /
+  calendar_delay / contribution / conversion / throughput), unit, direction, eligible population,
+  inclusion, exclusion, time window, missing-data rule
+  Measurement: role (baseline or intervention), period start/end, numerator, denominator,
+  uncertainty, attribution limits, source id + row locator, recorded by (not the reviewer)
+Anything the form refused:
+```
+
+### 11.6 Done (solo) and what does not count
+
+Done: three recorded decisions in the solo data directory; planted-error score. Not counted: any decision as an operator decision; a "synthetic example" or "operator replay" trial as live; reviewer = recorder (the app refuses it; do not evade with a second set of initials).
+
+### 11.7 Bring back
+
+The s11.5 sheet, trial id, screenshots, form refusals, the list of corrections that were not planted (those are model gaps), the real-decision note if you chose to run one.
+
+---
+
+## 12. M8.2 - Destination-specific proof
+
+### 12.1 The handbook text
+
+**HB L253:** "Use the pilot, product-transfer and interview protocols. Log paid, declined, refunded, no-response and missing outcomes. Archive only with an approved scope and retention basis."
+
+**Acceptance:** "A buyer receipt supports the cash event. An operator measurement supports a process result. A hiring reviewer supports the assessment they actually made. No record substitutes for another."
+
+### 12.2 Can solo work close it?
+
+**No.** Its acceptance is three kinds of receipt from three kinds of outside person: a buyer, an operator, a hiring reviewer. None can come from you. **The honest solo equivalent** is the full record path with synthetic artifacts to prove the bookkeeping: each outcome takes only its own kind of evidence, substitution is refused, silence stays counted, cash buckets by event month.
+
+**What stays open:** every real receipt, measurement and assessment. **Smallest outside step:** one real buyer, operator or hiring reviewer, for one destination at a time. Label: `SOLO PROXY - does not close M8.2`, every row `SYNTHETIC`.
+
+**Real self-owned case, only if it really exists:** if you are actually an operator of your own real process, or actually a buyer of something real, a real record of that is real, and you may record it honestly as `self-owned, builder-operated, not AXIOM pilot evidence`. If you are actually applying for jobs, feedback you really receive is real; record it as it arrives and never solicit or fabricate it. None of this is a buyer paying for AXIOM and none closes the ticket.
+
+### 12.3 Which outcomes each destination can have (`PROOF_OUTCOMES`, `PROOF_SPEAKER`)
+
+| Destination | Speaker role | Outcomes | What supports it |
+|---|---|---|---|
+| Pilot | **Buyer** | paid, declined, refunded, no response, missing | paid/refunded: a commercial artifact id (buyer cash receipt / refund record) |
+| Product transfer | **Operator** | measured, declined, no response, missing | measured: a typed trial measurement id |
+| Interview | **Hiring reviewer** | assessed, declined, no response, missing | assessed: a commercial artifact id for the reviewer's feedback |
+
+Declined, no response and missing carry no receipt. A signed order or an invoice is not cash (`record_destination_proof`).
+
+### 12.4 Roles and bias controls
+
+Author the scenarios first (day 0) as a written, sealed table of intended outcomes, then run them as the bookkeeper. Randomise which scenario receives which outcome (s3.3) so that the happy path is not always the one you test. Include the awkward ones on purpose: signed but not paid; invoiced but not paid; paid then refunded; a "praise" email offered as a receipt (should be refused for cash); an operator measurement offered for the interview destination (should be refused: `outcome_not_for_destination`, `substitution_refused`); a record with no response after the follow-up rule; a synthetic record trying to back a participant marked real (refused).
+
+Use public material for realism: a published pilot-style statement of work template, a public price list of a comparable service for scale, a public job posting for the interview scenario (HB L515: dated real posting). Do not use a real company's private data. Keep every row and file name starting `SYNTHETIC-`.
+
+### 12.5 Procedure
+
+1. **Day 0.** Write scenarios: 3 pilots (paid / refunded / declined), 1 pilot silent, 1 pilot missing; 2 product transfers (measured / no response); 2 interviews (assessed / declined). For each: offer date, decision maker role, price and scope, signed date, invoice date and amount, receipt date and amount, refund date and amount, external cost with date. Use the HB L575 chain as the reconciliation test: signed CAD 2,400; settled 2,400; refunded 300; external cost 450; result CAD 1,650 before owner labour; valuing your own hours is a labelled assumption; do not subtract labour twice. Seal the table.
+2. Fix a cohort **Destination proof (M8.2)** and enrol one `SELF` per destination with the matching role (Buyer / Operator / Hiring reviewer), Rehearsal ticked. (check) The speaker-role check will accept you filling several roles; if it does not, record the refusal.
+3. Build the audience-correct artifact in **Export** for each destination; check the claim wording (a hypothesis, a simulated margin and a signed offer must not look like cash) and that the export carries the synthetic label.
+4. Log declines and no responses with **Export** -> **Post-artifact tracking** (**Track after the artifact**: Paid pilot / Product transfer / Interview; **Decline** or **No response** with the decision maker). Apply your pre-registered follow-up rule (two follow-ups, then "no response" at 14 days) by date arithmetic, not by waiting.
+5. Receipts, invoices, refunds, feedback and measurements have no form (G4/G5). Write them as the facts block below and bring it to the developer, who keys them in; then you record the **Destination proof** (**Who speaks for it**, **Destination**, **Outcome**, receipt or measurement id, **Observed on**, **Note** starting `SOLO PROXY:`, **Approved scope (needed to archive)**, **Retention basis (needed to archive)**, **Archive location**) and read the Counts tab.
+6. Try each refusal on purpose (substitution, a signed order as cash, an archive path without scope or retention). Write each message.
+7. Check the Counts tab: cash received over invoiced by currency and event month; every silence and decline in the denominator; synthetic rows excluded from any real count.
+
+### 12.6 Data to capture (one row per scenario)
+
+| Destination | Outcome | Date event happened | Amount + currency / result | Evidence kind (buyer receipt / operator measurement / reviewer feedback, all SYNTHETIC) | Speaker role | Scope approved | Retention basis | Archive location | Follow-ups made | Refusals tried |
+|---|---|---|---|---|---|---|---|---|---|---|
+| pilot | | | | | Buyer | | | | | |
+| product transfer | | | | | Operator | | | | | |
+| interview | | | | | Hiring reviewer | | | | | |
+
+### 12.7 Done (solo) and what does not count
+
+Done: every outcome kind recorded once; every refusal observed; the HB L575 chain reconciles on the Counts tab (or the difference is written down). Not counted: any synthetic row as a receipt; signed scope as cash; forked demos as accounts; calling the table "pilot results".
+
+### 12.8 Bring back
+
+The s12.6 table; the facts block for each synthetic receipt, measurement and feedback (G4/G5) so they can be keyed in; screenshots of the refusals and the Counts tab; any wording that let a synthetic row look real.
+
+---
+
+## 13. UX-11 - Test with people who did not build it
+
+### 13.1 The handbook text
 
 **HB L517:** "For an initial formative round, recruit a domain operator, an unfamiliar learner and a buying or hiring reviewer. Repeat with independent participants as findings stabilize. Record prior familiarity, device, accessibility accommodations, version and seeded versus field data. Have each start unaided from the landing screen, find the bottleneck, identify which claim is private, fork and stress a change, explain a hold, and produce the right artifact. Do not name the buttons in the task. Log start/end, intervention, first wrong turn, completed/assisted/abandoned, errors and the participant's words. Have the reviewer inspect the artifact blind to the authoring method where feasible. Ask 'Which decision would you make with this? Which fact would you verify first?' Retest each material correction with new participants."
 
-Plain words: watch people who have never seen the app try to get real tasks done, without helping them, and write down exactly where they stumble. The result drives fixes; each material fix must be retested with NEW people. The method follows GOV.UK moderated usability testing (cited in HB L517).
+### 13.2 Can solo work close it?
 
-### 11.2 Who and beforehand
+**No.** The title is the requirement: "people who did not build it". You cannot unlearn your own product, and no wait makes you a stranger to it. **What the solo version establishes:** a defect list from two named inspection methods (cognitive walkthrough, heuristic evaluation) and a cold-start run that shows the first wrong turns, errors and times a builder still hits after forgetting. That is an expert review, valuable for fixing things before strangers see it, and a rehearsal of the facilitation. It is not a usability test. Label: `SOLO PROXY - does not close UX-11`.
 
-- **Round 1 (formative): three people, one per role** - a domain operator, an unfamiliar learner, and a buying or hiring reviewer (HB L517; the app's **Participant is** list: A domain operator / An unfamiliar learner / A buying reviewer / A hiring reviewer). Later rounds: new independent people (not the same ones) after each material fix.
-- **Disqualifies:** anyone who helped build, test, review or document AXIOM; anyone who has seen the app; anyone you coached beforehand.
-- **Accessibility:** ask for accommodations they use (their own device, screen magnification, keyboard-only, screen reader). The handbook also asks for a consenting screen-reader user on their usual device (HB L490, UX-07); a screen-reader participant is separately external (s12). Record accommodations even if "none" (the form requires text).
-- **Data:** decide per participant: **Seeded example** (a catalog pack) or **Field data** (a real, permitted case). Participants never see another person's real data.
-- **Device:** your laptop with the study copy (the app is loopback-only). Record its screen size/browser; if the participant uses their own device (needs screen sharing or a network setup the developer must provide), say so (check).
-- **Start state:** each participant must start "unaided from the landing screen". That screen ("Start with a decision") appears only when the database has no projects (UX plan: `#start-gate`; `Blueprint.tsx`). Practical pattern: run each participant session in a fresh, empty data directory (`serve --data-dir <new folder>`), and enter the Usability session record afterwards in your study project. Keep the participant's data directory with their session id.
-- **Roles in the room:** you are the facilitator; ask a second person to take notes if possible. Never say you built it.
-- **Materials:** consent text; a participant sheet with the five tasks (s11.3), worded as goals; a stopwatch; the notes template (s11.4); screen recording only with explicit permission.
-- **Time:** 45-60 minutes each.
+**Stays open:** whether three outsiders can do the tasks; screen-reader use (QUAL: "not run"). **Smallest outside step:** three outside people, 45-60 minutes each, then new people to retest each material fix.
 
-### 11.3 Procedure (script)
+### 13.3 Methods
 
-**Opening (5 min).** Read aloud:
+1. **Cognitive walkthrough** (day 1-2). For each of the five tasks, list the correct action sequence on the current build. At each step ask four questions: will the user try to achieve the right effect? will they notice the correct control is available? will they connect that control with the effect? will they see progress after acting? Any "no" is a defect with a screen reference. Do it with the app open, task by task.
+2. **Heuristic evaluation** (day 1-2). Walk the whole app twice against Nielsen's ten usability heuristics (visibility of system status, match with the real world, user control and freedom, consistency, error prevention, recognition rather than recall, flexibility, minimal design, error recovery, help). Log each violation with a severity (0 cosmetic ... 4 catastrophic) and a screenshot.
+3. **Cold start, unaided** (day 8 or later, after the wait). Described in the procedure.
 
-> "Thank you. This is a test of the software, not of you. Nothing you do is wrong; if something is confusing, that is a problem with the software and it helps me. I will not help you or answer questions about how it works, because I need to see what happens when you are on your own. Please think aloud: say what you are looking at, what you expect and what you are unsure of. You can stop at any time. [consent text, s3.2]"
+### 13.4 Procedure
 
-Ask the pre-session questions and record the answers verbatim: prior familiarity with decision tools or this workflow; device and browser; accommodations; whether they have seen AXIOM (must be no).
+**A. Day 0 - write the tasks and fix the rules, before the wait**
 
-**Task framing.** Give a one-line scenario, e.g. "You work in accounts payable. A supplier's invoice is stuck. Here is a notebook for the situation." Then give tasks ONE AT A TIME as spoken goals, not button names. Start the stopwatch at the first screen the participant sees (the landing screen).
+1. Write the task sheet on paper or in a file, in plain goals with no control names, from the app's five tasks (`USABILITY_TASKS`):
 
-The app's five tasks (`USABILITY_TASKS`) and spoken wording (do not name any control):
-
-| App key | Say exactly |
+| App key | Written wording |
 |---|---|
-| Find what limits the work | "Please tell me what is limiting how much work gets done here, and how you know." |
-| Say which claim is private | "Which of the statements in this notebook should NOT be shared outside the company, and how can you tell?" |
+| Find what limits the work | "Tell me what is limiting how much work gets done here, and how you know." |
+| Say which claim is private | "Which statements in this notebook should NOT be shared outside the company, and how can you tell?" |
 | Try a change and stress it | "Suppose you wanted to try a different way of working. Try it without damaging the original, and see whether it still holds up when conditions get worse." |
-| Explain why a case is held | "One case is on hold. Please explain to me why." |
-| Produce the right artifact for the reader | "Your reader is [the person who must approve / the buyer / the hiring reviewer]. Make something you could give them." |
+| Explain why a case is held | "One case is on hold. Explain why." |
+| Produce the right artifact for the reader | "Your reader is the person who must approve / the buyer / the hiring reviewer. Make something you could give them." |
 
-**Do NOT:** name a button, panel or tab; point at the screen; say "try clicking...", "use the Compare button", "that is under Sources"; explain terms. If they ask "where is...", say "What would you try?". If they are stuck for more than your pre-set limit (for example 3 minutes), give the smallest hint, write down exactly what you said and mark the task **Assisted**; if they give up, mark **Abandoned**.
+2. Pre-register (s3.1): per-task stuck limit (3 minutes, then log "assisted" and use the smallest hint, which for you is writing down what you would have tried), what counts as completed / assisted / abandoned, the screen-recording rule. Seal the sheet. Write nothing that names a button, panel or tab.
+3. Write the right answers (where the bottleneck is, which claims are private, what makes the hold) in a sealed `key.md`.
+4. Prepare a fresh data directory name for the run; do not open the app on it before the wait.
+5. Log the hashes. Put the cold-start date in your calendar: at least 7 days away (longer is better).
 
-**During each task, write:** clock start/end, every intervention (what you said, when), the **first wrong turn** (the first thing they did that moved away from the goal, and where), errors, and their words (verbatim, if permitted).
+**B. Day 8 or later - the cold-start run** (about 1.5 h)
 
-**After the tasks (5 min).** Ask open questions: "What was the most confusing moment?", "What would you tell a colleague this tool is for?", "What surprised you?" Do not defend the app.
+1. Start the app with a **new empty** data directory: `... serve --port 8000 --data-dir C:\Users\jerem\AXIOM-solo-ux1`. The landing screen ("Start with a decision", `#start-gate`) shows only when there are no projects, so this is how you "start unaided from the landing screen".
+2. Start screen-and-voice recording. Read the task sheet only, one task at a time. Think aloud. Start the stopwatch at the landing screen. Do not read this guide, the README or the handbook; if you open any help, log it as an intervention.
+3. Per task, note the clock times, interventions (what you looked up or told yourself), the **first wrong turn** (the first click or step that moved away from the goal, with a recording timestamp), errors, and your words.
+4. After the tasks, answer three questions into the recording: most confusing moment; what you would tell a colleague this tool is for; what surprised you.
+5. Save the artifact you produced to `UX-11\raw\` under the session id (G8).
 
-**Blind artifact review (separate person).** Give the reviewing person (buying or hiring reviewer; NOT the participant) the artifact the participant produced, and do not tell them whether it was made by a person, a template or you. Ask exactly: **"Which decision would you make with this? Which fact would you verify first?"** Record their words. "Blind to the authoring method where feasible" (HB L517): do not tell them which participant, whether they were assisted, or which method.
+**C. Record in the app** (solo data directory; shape of the form kept so the first real round is easy)
 
-### 11.4 Data to capture
+**Field records** -> **Cohorts and people**: cohort **Usability sessions (UX-11)**; enrol `SELF`, Role Usability participant, Rehearsal ticked. **Usability session** -> **Usability session (a person who did not build it)**: **Participant is** (nearest option; note "builder, not independent"), **Facilitator** (`SELF`), **Prior familiarity** ("built the product; cold-start after N days"), **Device**, **Accessibility accommodations (or none)**, **App version** (commit hash and chip), **Data** = **Seeded example**, **Started / Ended**, **Active minutes**, **Started unaided from the landing screen** (tick only if true), per task **Result**, **Interventions**, **What the facilitator did**, **First wrong turn**, **Errors**, **Their words**, **Outcome the facilitator observed**. Do not enter a "Completed" that was not. (check) Whether the form accepts a rehearsal participant.
 
-Record in the app: **Field records** -> **Usability session** -> **Usability session (a person who did not build it)**:
+**D. Blind artifact review** (3+ days later). Make two or three versions of the same artifact by different methods (the app's export, a hand-built version, one made from a template). Remove method labels, shuffle and rename by random id (s3.5). Later, review them as the "reviewer", writing for each: "Which decision would you make with this? Which fact would you verify first?" Then open the mapping. Report how many you could tell apart by authorship (you will usually recognise your own). Enter the review in **Review the artifact they produced** only for the one the app associates with the session (**Reviewer (not the participant)** will refuse a reviewer equal to the participant: that is the correct answer).
 
-| App field | What to put |
-|---|---|
-| **Participant** | enrolled in a **Usability sessions (UX-11)** cohort with role Usability participant |
-| **Participant is** | operator / learner / buying reviewer / hiring reviewer |
-| **Facilitator** | you |
-| **Prior familiarity** | verbatim |
-| **Device** | model, screen size, browser |
-| **Accessibility accommodations (or none)** | verbatim |
-| **App version** | commit hash AND the on-screen chip text |
-| **Data** | Seeded example / Field data |
-| **Started / Ended** | dates (clock times go in notes, G7) |
-| **Active minutes** | stopwatch |
-| **Started unaided from the landing screen** | tick only if true |
-| For each task: **Result** (Not attempted / Completed / Assisted / Abandoned), **Interventions** (count), **What the facilitator did**, **First wrong turn**, **Errors**, **Their words** | as logged |
-| **Outcome the facilitator observed** | Completed (all five completed AND started unaided; the app refuses otherwise) / Assisted / Abandoned |
-| **Review the artifact they produced**: **Session**, **Reviewer (not the participant)**, **Blind to how the artifact was made**, **Which decision would you make with this?**, **Which fact would you verify first?** | as asked above |
+### 13.5 Data to capture
 
-Paper/notes extras: clock time per task, screen recording reference, screenshots of the artifact (G8), the exact hint words, and any bug you saw (steps to reproduce, what you expected, what happened, screenshot).
+```
+SOLO PROXY - does not close UX-11
+Method: cognitive walkthrough / heuristic evaluation / cold start
+Hashes: task sheet __ key __   sealed on __   cold start on __   days between __
+App version (commit + chip): __   Device/browser/screen: __   Accommodations: __
+Seeded vs field data: seeded
+Per task: start/end mm:ss, result (completed/assisted/abandoned), interventions, first wrong turn (recording timestamp), errors, my words
+Defects: id | method | screen | what | severity 0-4 | evidence (screenshot or timestamp)
+Three closing questions (verbatim):
+Blind review: artifacts __  mapping hash __  recognised by authorship __/__  two answers per artifact:
+Bugs (steps, expected, actual, screenshot):
+```
 
-### 11.5 Done
+### 13.6 Done (solo) and what does not count
 
-- Round 1: all three role types completed a session each, with every field above recorded, honest result per task (no softening of "assisted"), and a blind review of at least the artifact tasks.
-- A prioritized list of issues, each tied to a first wrong turn or quote.
-- For each material correction the developer makes: a NEW round with NEW participants (HB L517 "Retest each material correction with new participants"). The ticket is not closed by round 1 alone.
+Done: walkthrough and heuristic defect lists; one cold-start run with every field; one blind artifact review. **Does not count:** any of it as a usability test; any "Completed" that needed a peek at a key or help; the two screen-reader, keyboard-only or magnification checks as a screen-reader user's result (QUAL: not run).
 
-**Does NOT count:** a session where you demonstrated the app first; a participant who built, tested or reviewed AXIOM; a "Completed" outcome with any task assisted; a retest with someone who already took part; a screen-reader claim without a screen-reader user (QUAL: not run).
+### 13.7 Pitfalls
 
-### 11.6 Pitfalls and bias
+- The cold start is optimistic. You still know where things are, and you will be tempted to "test" the wrong turn rather than take it. Take the first thing that seems natural from the task text, even if you know it is wrong.
+- Writing tasks with button names after the wait defeats the purpose; write them before.
+- Do not fix as you go; log, then fix after.
+- After any material fix, a retest is still only a solo retest. Say so.
 
-- **Leading:** naming buttons is the cardinal sin (HB L517). Also avoid "Did you notice the...?".
-- **Helping too much / too soon:** count silence as thinking; wait.
-- **Defensive reactions:** do not explain the design; write it down.
-- **Single participant fallacy:** a participant's quirk is not a finding until another stumbles at the same point; but note one-off severe failures.
-- **Seeded data hides problems that real data shows,** and the reverse: record which you used (the form has a field).
-- **Confusing blindness:** the blind review reader must not be the same person who watched the session.
-- **Time zone of "start":** the app takes only a date; keep clock times.
-- **Privacy:** screenshots may contain real case data; redact before sharing.
+### 13.8 Bring back
 
-### 11.7 What to send me
-
-For each session: the completed session in the app (or the paper sheet if entry was not possible), the five tasks with result, interventions, first wrong turn, errors and quotes, the participant's exact words about the most confusing moment, the blind reviewer's two answers, the produced artifact file, screenshots, bug reproductions, and an overall list of "places three people got stuck". Folder: `...\AXIOM-field\UX-11\round1\<P1..P3>\`.
+Defect lists with severities, the cold-start sheet, recording timestamps for each first wrong turn, the artifact files, the blind-review table, and your ranked list of "three most likely places a stranger will fail".
 
 ---
 
-## 12. Other external items (one paragraph each)
+## 14. Other external items (still not doable alone)
 
-- **Screen-reader user (UX-07 / UX-11).** The handbook asks for a consenting screen-reader user on their usual device (HB L490). QUAL records keyboard, 360/900/1366 px, 200% zoom, forced colours and reduced motion as passed and the screen-reader user as "**not run**". Run it as a UX-11 participant with that accommodation recorded; documented in QUAL "Assistive navigation (UX-07)" and `docs/v4/2026-12-10_DRIFT_REPORT.md`.
-- **Live hosted provider.** The hosted smoke has not been run; the gate clears provider settings and the app runs on the fixture adapter (QUAL; REL). How to check and spend is in `docs/v4/LIVE-PROVIDER.md` (`axiom smoke --check`, then `--action deconstruct`; needs a key and `AXIOM_LIVE_MODEL=1`; a $0.25 request cap and $1.00 daily cap by default). Only you can authorise spend and supply the key; never commit it.
-- **Real UCI / BPI / O*NET files.** The pinned recipes (`scripts/recipes/README.md`) run only against local copies; the CI fixtures are labelled synthetic and the public-data gate stays open until real copies are placed and the derived sample is independently reconciled (HB L204). You download the real datasets (check each licence), run the recipe commands in `scripts/recipes/README.md`, and send the provenance JSON.
-- **Blinded human reviewers (EVAL).** The model evaluation needs two human reviewers blind to the provider label to score usefulness, rival quality and entailment, with adjudication and inter-reviewer agreement recorded (HB EVAL-1, line 436-440 area; `EVALUATION-MEASURES.md` is generated and is a fixture smoke, N = 23, not a population rate). This is separate from the UX-11 blind artifact review.
-- **Weight tuning (EVAL-2).** Only justified by a repeatable residual behaviour and a dataset of independently reviewed examples with documented training permission (HB L442). Nothing in this guide authorises collecting training data; do not do so without the developer and explicit permission from each source.
+- **Screen-reader user (UX-07 / UX-11).** HB L490 asks for a consenting screen-reader user on their usual device; QUAL records it "not run". You may run the app yourself with a screen reader (Narrator or NVDA) as an expert check, labelled as such; that does not replace the user.
+- **Live hosted provider.** The hosted smoke has not been run (QUAL; REL; `docs/v4/LIVE-PROVIDER.md`: `axiom smoke --check`, then `--action deconstruct`, needs a key and `AXIOM_LIVE_MODEL=1`; $0.25 request cap, $1.00 daily cap). Only you can authorise spend and supply the key; never commit it. This is an owner action, not a solo proxy.
+- **Real UCI / BPI / O*NET files.** Download them yourself (check each licence), run the recipes in `scripts/recipes/README.md`, send the provenance JSON. The public-data gate stays open until the derived sample is independently reconciled (HB L204).
+- **Blinded human reviewers (EVAL).** Needs two human reviewers blind to provider label (HB EVAL-1; `EVALUATION-MEASURES.md` is a fixture smoke, N = 23). Not a solo task.
+- **Weight tuning (EVAL-2).** Needs independently reviewed examples with documented training permission (HB L442). Do not collect any.
 
 ---
 
-## 13. Where the handbook, the runbook and the app disagree (and how this guide handled it)
+## 15. Where the handbook, the runbook and the app disagree
 
 | # | Disagreement | Treatment |
 |---|---|---|
-| D1 | Runbook s3.2 says record the interview in **Field log** and the graph; the real instrument is **Field records** -> **Interview record** (the Field log is an observation log with Basis/Verdict/Share). | This guide uses Interview record; Field log optional. |
-| D2 | Runbook s4.3 lists Field protocol steps but says the pretest is run in "Predict" and the first-day link to the protocol; the web first-day form cannot link either (G1, G2). | Documented as gaps; developer to link. |
-| D3 | Runbook s6 says record the trial observation "figure, denominator, provenance" in the trial; the Trials panel box is free text and makes a "historical report" (G5). | Documented; typed measurement via developer/API. |
-| D4 | Runbook s7 (M8.2) implies receipts can be logged; the web app only logs decline / no response (G4). | Documented. |
-| D5 | Handbook UX-11 says "start/end" and "first wrong turn" per task; the app stores dates only (G3, G7). | Keep clock times in notes. |
-| D6 | Handbook L500 asks for a confidence rating at step 0; no field (G6). | Notes. |
-| D7 | `v4-completion` is merged into `master` (merge `592a75f`); the runbook pins the gate-receipt commit (`6cabf1e`), whose tree `master` contains. | Use `master` at or after the receipt commit; write the exact hash on each session sheet. |
-| D8 | Runbook says docs: "write the redacted evidence into docs/v4/ (one page per ticket)"; there is no `docs/v4/field/` folder today. | Private folder defined by RB s8; `docs/v4/field/<task>/` proposed only (check). |
-| D9 | Runbook Appendix B says "M7.2 pass: >=4 of 5 unaided and binding constraint"; code uses `PASS_THRESHOLD`. Handbook says "established 4/5 rule". | Consistent; threshold is 4. |
+| D1 | Runbook s3.2 says record the interview in **Field log**; the real instrument is **Field records** -> **Interview record**. | Use Interview record. |
+| D2 | Runbook s4.3 links the pretest and protocol to the first day; the web form cannot (G1, G2). | Documented gaps. |
+| D3 | Runbook s6 says record the trial observation in the trial; the Trials box is free text (G5). | Typed measurement via developer/API. |
+| D4 | Runbook s7 implies receipts can be logged; the web app logs only decline / no response (G4). | Documented. |
+| D5 | HB UX-11 wants start/end and first wrong turn per task; the app stores dates only (G3, G7). | Clock times in notes. |
+| D6 | HB L500 asks for a confidence rating; no field (G6). | Notes. |
+| D7 | `v4-completion` is merged into `master` (merge `592a75f`); the runbook pins the gate-receipt commit (`6cabf1e`). | Use the receipt commit; write the hash on each sheet. |
+| D8 | The runbook has no `docs/v4/field/` folder. | Private folder only; bring results to the developer, who writes redacted evidence into `docs/v4/`. |
+| D9 | Runbook Appendix B says "4 of 5 unaided and binding constraint"; code uses `PASS_THRESHOLD`. | Consistent; threshold is 4. |
+| D10 | The runbook assumes people. Solo runs use a self-participant flagged Rehearsal, so the Counts tab shows no solo row. | Intentional; the Counts tab staying empty is the correct result. |
 
 ---
 
-## 14. How to hand results back
+## 16. What to bring back to the developer session
 
-1. Back up the database (s2.4) and copy the backup to the private folder.
-2. Make sure each task folder has: the filled template, the consent record, the artifacts, screenshots. Redact names and customer data first.
-3. Send me, in one message per task: the folder path (or pasted numbers), the list of session ids/trial ids/assessment ids, the "What to send me" list for that task (sections 5.7, 6.7, 7.7, 8.7, 9.7, 10.8, 11.7), and a 5-line "what surprised me" note. Include the gaps G1-G8 you hit.
-4. I will: write the redacted evidence page per ticket in `docs/v4/`, link the first-day pass and pretest (G1-G2), key in the receipts/measurements (G4-G5), update `QUALIFICATION.md` and the release dossier, and leave open every claim a receipt does not support (RB s8).
-5. Do NOT commit the database, raw exports or personal data (RB s8). Do not remove the study copy until the evidence is recorded; then `git worktree remove C:\Users\jerem\AXIOM-field` after archiving the database.
+The point of the solo kit is to make the app and the first real study better. Bring:
+
+1. **Filled templates** per task (s7.5, 8.5, 9.5, 10.5, 11.5, 12.6, 13.5), each starting `SOLO PROXY - does not close <ticket>`.
+2. **Seal log and hashes** (`SEAL-LOG.txt`), the **randomisation log**, the pre-registrations, and for each blind grade the date the mapping was opened.
+3. **Recording notes**: timestamps of first wrong turns, help cues and peeks, not the recordings themselves unless asked.
+4. **Bugs with repro**: steps, expected, actual, screenshot, commit hash, data directory used.
+5. **The list of things that felt wrong**: labels you misread, forms that asked for the impossible, places you wanted a field that is missing (add G-numbers where they apply).
+6. **Anything the app refused** and the message, with whether the refusal was right.
+7. **Ranked top three things a stranger will most likely fail on**, from your defect lists.
+
+How each improves the product: bugs and refusals become fixes and regression tests; first wrong turns and defect lists become the UX changes to land before outsiders see it; G1-G8 confirmed in practice set the order for the missing links and forms (first-day link, receipt form, typed measurement form); the planted-error and walkable-case scores show whether the correction and interview flows are usable; the synthetic money chain becomes a fixture; the baselines (pretest, self-pass, latency) are the "before" figures for the first real learner; and the sealed materials (case set, exception pool, transform table, task sheet) are reusable for the first real session, so the first outside participant meets a rehearsed protocol.
+
+The developer will: write nothing as field evidence from these, keep solo records in their own labelled place, link the pass and pretest (G1-G2), key in the synthetic receipts (G4-G5) in the solo data directory only, and update `QUALIFICATION.md` only to say that the protocols were rehearsed solo and that every ticket remains open.
+
+Do not commit the databases, raw files or recordings. Keep `C:\Users\jerem\AXIOM-solo-data*` and `C:\Users\jerem\Documents\AXIOM-solo\` out of the repository.
 
 ---
 
-## 15. Checklists
+## 17. Checklists
+
+### Setup
+- [ ] Study copy at the receipt commit; solo data directory used for every solo run
+- [ ] Project `SOLO PROXY - not field evidence`; participant `SELF` flagged Rehearsal
+- [ ] `SEAL-LOG.txt` created; hashes emailed to yourself; calendar entries for each wait
+- [ ] Pre-registrations written for every task before its session
 
 ### M2.1
-- [ ] Study copy running; backup taken; study project created
-- [ ] Cohort fixed (Decision interview) before enrolling
-- [ ] Consent said and recorded; quote permission asked separately
-- [ ] Last ordinary release: case, artifact (date, location, shareable), owner, disposition
-- [ ] Last difficult hold: same + who could override
-- [ ] Contrary example; period covered; whose time is costly; stop errors
-- [ ] Friction sentence only if permitted (and by whom)
-- [ ] Interview recorded; ordinary and hold show "walkable"; reported practices labelled
-- [ ] Notes and artifacts filed privately; backup taken; sent to developer
+- [ ] Case set and key written, planted defects included, sealed
+- [ ] Waited 7+ days; walked without opening the key
+- [ ] Interview recorded; walkable lines read; defect flags scored
+- [ ] Labelled solo proxy; nothing described as real
 
 ### M2.4
-- [ ] One exception chosen; worker and acceptor interviewed separately
-- [ ] Two accounts recorded with evidence dates
-- [ ] Disagreement recorded: fields, date, next observation, scoped unknown
-- [ ] Nothing marked verified; both accounts visible in the exception list
+- [ ] Two independent published documents with URL, licence and date
+- [ ] Both accounts and the disagreement recorded; nothing marked verified
+- [ ] Source-version check done and written (steps and result)
 
 ### M7.2
-- [ ] Practitioner's unseen exception sealed; learning cohort fixed with declared delay
-- [ ] Learner consented; pretest done before teaching; confidence noted
-- [ ] Protocol steps 1-5 filled; unaided three-minute explanation with notes hidden
-- [ ] Rubric marked honestly; every hint logged; reviewer role honest; independent grader if possible
-- [ ] Assessment finalized; first-day record entered; omissions written
-- [ ] Enrolled/assessed/passes/help/time/omissions summary; no "mastered" claim
+- [ ] Domain chosen as unfamiliar; prior knowledge written; pool of 8 and keys sealed 7+ days earlier
+- [ ] Pretest before anything; confidence noted
+- [ ] Card drawn by `Get-Random` after the prediction, draw logged
+- [ ] Unaided explanation with notes closed; recording on; every cue logged
+- [ ] Graded blind 3+ days later against the sealed key; reviewer role Self
+- [ ] Finalized; first-day record entered; no "pass" or "mastered" wording
 
 ### M7.3
-- [ ] Return due date known; contact attempts logged
-- [ ] Different case prepared (surface, resource, authority differ); no key shown
-- [ ] Transfer protocol finalized and graded; return recorded with latency, reasoning, hold
-- [ ] Failed return -> "what changed" logged; non-returns recorded as events
-- [ ] Counts tab read and sent
+- [ ] Return date and grace period set on day 0; non-return recorded if missed
+- [ ] Transform table sealed; values drawn on the due day and logged
+- [ ] Different case; sealed key not opened; latency and reasoning captured
+- [ ] Blind-graded later; "what changed" logged for a failure or the gap noted
 
 ### M8.1
-- [ ] Field-use cohort fixed; operator enrolled; real decision chosen
-- [ ] Model corrections written; most important missing observation and why
-- [ ] Declined/no access with reason, OR live trial fully declared (all controls) with frozen run
-- [ ] Decision recorded with a date; evidence location written
-- [ ] After the period: typed observation sent; independent review done
+- [ ] Planted-error list sealed; corrections made without opening it
+- [ ] Declined, no-access and synthetic-trial records entered
+- [ ] Refusal behaviours tried (live trial with a blank control; replay basis)
+- [ ] Real self-owned decision recorded as builder-operated only if it exists
 
 ### M8.2
-- [ ] Destination cohort fixed; each speaker has the matching role
-- [ ] Artifact built with correct audience and synthetic labelling; permissions rechecked
-- [ ] Every offer logged; follow-up rule applied; silence recorded as no response
-- [ ] Money chain with event dates and currency; refunds separate; costs recorded
-- [ ] Each outcome recorded with its own kind of evidence; scope and retention basis before archiving
+- [ ] Scenarios sealed first; every outcome kind enacted; outcomes randomly assigned
+- [ ] Substitution and archive refusals tried and written
+- [ ] HB L575 chain reconciled; facts blocks ready for G4/G5
+- [ ] Every row `SYNTHETIC`; nothing in the real database
 
 ### UX-11
-- [ ] Participants independent of the build; three roles for round 1
-- [ ] Consent; familiarity, device, accommodations, version, data basis recorded
-- [ ] Started unaided from the landing screen; tasks spoken as goals; no button named
-- [ ] Per task: result, interventions, first wrong turn, errors, quotes, times
-- [ ] Blind artifact review with the two exact questions
-- [ ] Issue list sent; after each fix, retest with new participants
+- [ ] Task sheet (no control names) and key sealed before the wait
+- [ ] Walkthrough and heuristic lists done with severities
+- [ ] Fresh data directory; started at the landing screen; recorded; first wrong turns logged
+- [ ] Blind artifact review done after a delay
+- [ ] All labelled expert review, not usability test
 
 ---
 
-## 16. Source index
+## 18. Source index
 
-Handbook lines: M2.1 L202; M2.4 L205; M7.2 L245; M7.3 L246; M8.1 L252; M8.2 L253; UX-11 L517; one-day protocol L494-505; UX-09 L507; UX-10 L509-515; UX-12 L519; field milestone acceptance L521; PROOF-1 L396-402; PROOF-2 L404-408; worked example L573-579; field test table L621; fixtures L623; recruitment timing L172; external-use gate L252; "What counts as complete" L662.
+Handbook lines: M2.1 L202; M2.4 L205; M7.2 L245; M7.3 L246; M8.1 L252; M8.2 L253; UX-11 L517; one-day protocol L494-505; UX-09 L507; UX-10 L509-515; UX-12 L519; field milestone acceptance L521; PROOF-1 L396-402; PROOF-2 L404-408; worked example L573-579; field test table L621; fixtures L623; "What counts as complete" L662.
 
-Repository: `docs/v4/HUMAN-STUDY-RUNBOOK.md`; `docs/v4/QUALIFICATION.md`; `docs/v4/EVALUATION-MEASURES.md`; `docs/v4/2026-12-09_M2-EVIDENCE.md` (data repairs only; no field evidence), `..._M7-EVIDENCE.md`, `..._M8-EVIDENCE.md`; `docs/v4/UX-REDESIGN-PLAN.md` (covers UX-01...UX-08; it does not define UX-11 sessions); `docs/v4/2026-12-09_RELEASE.md`; `docs/v4/2026-12-10_DRIFT_REPORT.md`; `docs/v4/LIVE-PROVIDER.md`; `scripts/recipes/README.md`; `STATE.md`. Code: `web/src/panels/FieldRecordsPanel.tsx`, `FieldRoster.tsx`, `InterviewRecord.tsx`, `UsabilitySession.tsx`, `FieldSessions.tsx`, `FieldProtocolPanel.tsx`, `ProtocolPracticeFields.tsx`, `AssessorDecision.tsx`, `FieldTrialPanel.tsx`, `ArtifactTracking.tsx`, `FieldDenominators.tsx`; `web/src/domain/fieldRecords.ts`; `api/axiom/field.py`, `engagements.py`, `proof_routes.py`.
+Repository: `docs/v4/HUMAN-STUDY-RUNBOOK.md`; `docs/v4/QUALIFICATION.md`; `docs/v4/EVALUATION-MEASURES.md`; `docs/v4/2026-12-09_M2-EVIDENCE.md`, `..._M7-EVIDENCE.md`, `..._M8-EVIDENCE.md`; `docs/v4/UX-REDESIGN-PLAN.md`; `docs/v4/2026-12-09_RELEASE.md`; `docs/v4/2026-12-10_DRIFT_REPORT.md`; `docs/v4/LIVE-PROVIDER.md`; `scripts/recipes/README.md`; `STATE.md`. Code: `web/src/panels/FieldRecordsPanel.tsx`, `FieldRoster.tsx`, `InterviewRecord.tsx`, `UsabilitySession.tsx`, `FieldSessions.tsx`, `FieldProtocolPanel.tsx`, `ProtocolPracticeFields.tsx`, `AssessorDecision.tsx`, `FieldTrialPanel.tsx`, `ArtifactTracking.tsx`, `FieldDenominators.tsx`; `web/src/domain/fieldRecords.ts`; `api/axiom/field.py`, `engagements.py`, `proof_routes.py`, `cli.py`, `config.py`.
