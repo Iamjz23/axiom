@@ -51,6 +51,7 @@ def main() -> int:
             "data_cutoff": journey["data_cutoff"],
             "post_cutoff_edits": journey["post_cutoff_edits"],
             "journey": journey["journey"],
+            "code_digest": drills.ui_input_digest(),
         }
         (root / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(manifest))

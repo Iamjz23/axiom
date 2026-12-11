@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, platform as osPlatform, release as osRelease, totalmem } from "node:os";
 import { dirname, resolve } from "node:path";
 
@@ -28,31 +28,90 @@ import { dirname, resolve } from "node:path";
  * baseline. The gate must not mutate a tracked file, or its receipt is always dirty.
  */
 
-const BUDGET = {
-  /** A simple card-to-visible-total edit (handbook proposal). */
+/**
+ * Budgets (UX-08: "Set allowable p95 budgets from the baseline before implementing an
+ * optimization"). Four are the handbook's own proposals and never derived:
+ * edit p95 100 ms, the 400-point sweep p95 1 s, the sweep's main-thread task 100 ms and
+ * zero stale overlays. Every other budget is a pure function of the committed baseline
+ * (docs/v4/perf-baseline.json) and is computed by `deriveBudgets`:
+ *
+ *   time budget  = ceil5(2 x baseline p95)          (ms, rounded up to a multiple of 5)
+ *   count budget = max(2, baseline count + 1)       (dropped frames)
+ *   long task    = ceil5(2 x baseline rapid-edit longest task)
+ *
+ * The baseline values are read from the file's own recorded (2-decimal) statistics,
+ * so anyone can recompute the budgets from the committed numbers; the second test in
+ * this file does exactly that. A refresh run (AXIOM_PERF_BASELINE) writes new
+ * statistics and the budgets `deriveBudgets` gives for them; an ordinary run asserts
+ * against the budgets stored in the committed baseline.
+ */
+const FIXED_BUDGET = {
   editP95Ms: 100,
-  /** A 400-point sweep, off the interaction thread (handbook proposal). */
   sweepMs: 1_000,
-  /** The longest main-thread task while the sweep runs in its worker. */
   sweepMainThreadMs: 100,
-  /** Overlay elements whose generation disagrees with the board after rapid edits. */
   staleOverlays: 0,
-  // UX-08: "Set allowable p95 budgets from the baseline before implementing an
-  // optimization." The rest are set from the committed baseline
-  // (docs/v4/perf-baseline.json, Chromium 159 on a 20-core Windows desktop): twice the
-  // baseline p95 rounded up to 5 ms (warm open 345 -> 700, drag 17.1 -> 35, commit
-  // 574 -> 1150 because it includes the autosave debounce, keyboard 22.5 -> 45), and
-  // for counts the baseline plus one with a floor of two (dropped frames 0/1 -> 2).
-  // The rapid-edit long task is the 31-event burst itself, run as one synchronous
-  // task (751 ms in the baseline, 1505 allowed).
-  openWarmP95Ms: 700,
-  dragP95Ms: 35,
-  dragDroppedFrames: 2,
-  commitP95Ms: 1_150,
-  keyboardP95Ms: 45,
-  longestTaskMs: 1_505,
-  rapidDroppedFrames: 2,
 };
+
+type Measured = {
+  openWarmP95Ms: number;
+  dragP95Ms: number;
+  dragDroppedFrames: number;
+  commitP95Ms: number;
+  keyboardP95Ms: number;
+  rapidLongestTaskMs: number;
+  rapidDroppedFrames: number;
+  rapidInputToPaintP95Ms: number;
+  representativeCommitP95Ms: number;
+  representativeKeyboardP95Ms: number;
+};
+
+const ceil5 = (value: number) => Math.ceil(value / 5) * 5;
+const timeBudget = (p95: number) => ceil5(2 * p95);
+const countBudget = (count: number) => Math.max(2, count + 1);
+
+function deriveBudgets(measured: Measured) {
+  return {
+    ...FIXED_BUDGET,
+    openWarmP95Ms: timeBudget(measured.openWarmP95Ms),
+    dragP95Ms: timeBudget(measured.dragP95Ms),
+    dragDroppedFrames: countBudget(measured.dragDroppedFrames),
+    commitP95Ms: timeBudget(measured.commitP95Ms),
+    keyboardP95Ms: timeBudget(measured.keyboardP95Ms),
+    longestTaskMs: timeBudget(measured.rapidLongestTaskMs),
+    rapidDroppedFrames: countBudget(measured.rapidDroppedFrames),
+    rapidInputToPaintP95Ms: timeBudget(measured.rapidInputToPaintP95Ms),
+    representativeCommitP95Ms: timeBudget(measured.representativeCommitP95Ms),
+    representativeKeyboardP95Ms: timeBudget(measured.representativeKeyboardP95Ms),
+  };
+}
+
+type Budgets = ReturnType<typeof deriveBudgets>;
+
+/** The statistics a budget derives from, read from a baseline payload as recorded. */
+function measuredFrom(payload: Record<string, any>): Measured {
+  return {
+    openWarmP95Ms: payload.open.warm.p95Ms,
+    dragP95Ms: payload.drag.p95Ms,
+    dragDroppedFrames: payload.drag.droppedFrames,
+    commitP95Ms: payload.commit.p95Ms,
+    keyboardP95Ms: payload.keyboard.p95Ms,
+    rapidLongestTaskMs: payload.rapidEditViewport.longestTaskMs,
+    rapidDroppedFrames: payload.rapidEditViewport.droppedFrames,
+    rapidInputToPaintP95Ms: payload.rapidEditViewport.inputToPaint.p95Ms,
+    representativeCommitP95Ms: payload.representative.commit.p95Ms,
+    representativeKeyboardP95Ms: payload.representative.keyboard.p95Ms,
+  };
+}
+
+const BASELINE_PATH = resolve(process.cwd(), "docs/v4/perf-baseline.json");
+const REFRESHING = Boolean(process.env.AXIOM_PERF_BASELINE);
+
+function committedBudgets(): Budgets {
+  return JSON.parse(readFileSync(BASELINE_PATH, "utf8")).budgets as Budgets;
+}
+
+const BUDGET_BASIS =
+  "Handbook proposals where stated (edit p95 100 ms, 400-point sweep p95 1 s, sweep main-thread task 100 ms, zero stale overlays). Every other budget is derived from this file's own recorded statistics: time budget = ceil5(2 x p95), ceil5 rounding up to a multiple of 5 ms; dropped-frame budget = max(2, baseline count + 1); longestTaskMs = ceil5(2 x rapidEditViewport.longestTaskMs); rapidInputToPaintP95Ms = ceil5(2 x rapidEditViewport.inputToPaint.p95Ms); representative commit and keyboard budgets use the representative graph's own p95 (a 30-step board has its own baseline, it is not held to the 100-card board's). The probe recomputes this from the committed numbers (second test in perf-probe.spec.ts) and a refresh writes the budgets it computes. Revisit when the target laptop is measured.";
 
 const REVIEWER_A_SECONDS = 22_560; // 376 min
 const REVIEWER_B_SECONDS = 22_200; // 370 min
@@ -361,7 +420,13 @@ function statsOf(values: number[]) {
 const round = (value: number) => Number(value.toFixed(2));
 const summary = (values: number[]) => {
   const stats = statsOf(values);
-  return { n: stats.n, p50Ms: round(stats.p50), p95Ms: round(stats.p95), maxMs: round(stats.max) };
+  return {
+    n: stats.n,
+    p50Ms: round(stats.p50),
+    p95Ms: round(stats.p95),
+    maxMs: round(stats.max),
+    samplesMs: values.map(round),
+  };
 };
 
 /**
@@ -633,6 +698,9 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
 }) => {
   test.setTimeout(420_000);
   const SAMPLES = 20;
+  // A refresh derives budgets from what it measures; every other run asserts the
+  // budgets committed beside the baseline.
+  const stored = REFRESHING ? null : committedBudgets();
   const t0 = Date.now();
   const lap = (name: string) => console.log(`lap ${name} ${((Date.now() - t0) / 1000).toFixed(1)}s`);
 
@@ -666,7 +734,7 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
   // so the probe takes one confirmation run and keeps the better p95; a genuine
   // regression fails both.
   let editSamples = await measureEdits(page, "#field-active-minutes", "#pool-row-reviewer-a", 100);
-  if (statsOf(editSamples).p95 > BUDGET.editP95Ms) {
+  if (statsOf(editSamples).p95 > FIXED_BUDGET.editP95Ms) {
     const confirmation = await measureEdits(page, "#field-active-minutes", "#pool-row-reviewer-a", 100);
     if (statsOf(confirmation).p95 < statsOf(editSamples).p95) editSamples = confirmation;
   }
@@ -763,7 +831,7 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
     (boardGeneration === panelGeneration ? 0 : 1) +
     (boardChanged === panelChanged ? 0 : 1) +
     (badgeCount === boardChanged ? 0 : 1);
-  expect(staleOverlays).toBe(BUDGET.staleOverlays);
+  expect(staleOverlays).toBe(FIXED_BUDGET.staleOverlays);
   expect(boardChanged).toBe(1);
 
   lap("rapid");
@@ -848,6 +916,23 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
     total: summary(value.total),
   });
 
+  const dragDropped = dragPerf.frames.filter((gap) => gap > 50).length;
+  const rapidInput = sequence.input.input ?? [];
+  const measured: Measured = {
+    openWarmP95Ms: round(openWarm.p95),
+    dragP95Ms: round(dragStats.p95),
+    dragDroppedFrames: dragDropped,
+    commitP95Ms: round(commitStats.p95),
+    keyboardP95Ms: round(keyboardStats.p95),
+    rapidLongestTaskMs: round(sequence.longtasks.length ? Math.max(...sequence.longtasks) : 0),
+    rapidDroppedFrames: droppedFrames,
+    rapidInputToPaintP95Ms: round(statsOf(rapidInput).p95),
+    representativeCommitP95Ms: round(statsOf(representativeCommit).p95),
+    representativeKeyboardP95Ms: round(statsOf(representativeKeyboard.samples).p95),
+  };
+  expect(rapidInput.length).toBeGreaterThanOrEqual(SAMPLES);
+  const BUDGET: Budgets = stored ?? deriveBudgets(measured);
+
   const payload = {
     generatedAt: new Date().toISOString(),
     hardware,
@@ -877,8 +962,8 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
     warmStartMs: round(openWarm.p50),
     open: {
       description: "navigation to every card drawn and a visible result, 100-card routed case",
-      cold: { n: 1, ms: open.coldMs },
-      warm: { n: openWarm.n, p50Ms: round(openWarm.p50), p95Ms: round(openWarm.p95), maxMs: round(openWarm.max) },
+      cold: { n: 1, ms: open.coldMs, samplesMs: [open.coldMs] },
+      warm: summary(open.warm),
       budgetWarmP95Ms: BUDGET.openWarmP95Ms,
       passed: openWarm.p95 <= BUDGET.openWarmP95Ms,
     },
@@ -888,8 +973,11 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
       p50Ms: round(dragStats.p50),
       p95Ms: round(dragStats.p95),
       maxMs: round(dragStats.max),
+      samplesMs: dragMoves.map(round),
       frames: dragFrames.n,
       p95FrameMs: round(dragFrames.p95),
+      frameSamplesMs: dragPerf.frames.filter((gap) => gap > 0).map(round),
+      longTaskSamplesMs: dragPerf.longtasks.map(round),
       droppedFrames: dragPerf.frames.filter((gap) => gap > 50).length,
       longTasks: dragPerf.longtasks.length,
       longestTaskMs: round(dragPerf.longtasks.length ? Math.max(...dragPerf.longtasks) : 0),
@@ -918,6 +1006,7 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
       p50Ms: round(keyboardStats.p50),
       p95Ms: round(keyboardStats.p95),
       maxMs: round(keyboardStats.max),
+      samplesMs: keyboard.samples.map(round),
       longTasks: keyboard.perf.longtasks.length,
       budgetP95Ms: BUDGET.keyboardP95Ms,
       passed: keyboardStats.p95 <= BUDGET.keyboardP95Ms,
@@ -941,7 +1030,14 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
       droppedFrames,
       longTasks: sequence.longtasks.length,
       longestTaskMs: round(sequence.longtasks.length ? Math.max(...sequence.longtasks) : 0),
-      inputToPaint: summary(sequence.input.input ?? []),
+      inputToPaint: {
+        ...summary(rapidInput),
+        description: "each of the 31 input events to the first moment after the next presented frame: the time to a visibly correct result under rapid edits",
+        budgetP95Ms: BUDGET.rapidInputToPaintP95Ms,
+        passed: statsOf(rapidInput).p95 <= BUDGET.rapidInputToPaintP95Ms,
+      },
+      frameSamplesMs: sequence.frames.filter((gap) => gap > 0).map(round),
+      longTaskSamplesMs: sequence.longtasks.map(round),
       staleOverlays,
       budgetStaleOverlays: BUDGET.staleOverlays,
       budgetDroppedFrames: BUDGET.rapidDroppedFrames,
@@ -949,6 +1045,7 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
       passed:
         staleOverlays === BUDGET.staleOverlays &&
         droppedFrames <= BUDGET.rapidDroppedFrames &&
+        statsOf(rapidInput).p95 <= BUDGET.rapidInputToPaintP95Ms &&
         Math.max(0, ...sequence.longtasks) <= BUDGET.longestTaskMs,
       boardGeneration,
       panelGeneration,
@@ -998,19 +1095,18 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
       edit: { ...summary(representativeEdit), budgetMs: BUDGET.editP95Ms, passed: statsOf(representativeEdit).p95 <= BUDGET.editP95Ms },
       commit: {
         ...summary(representativeCommit),
-        budgetMs: BUDGET.commitP95Ms,
-        passed: statsOf(representativeCommit).p95 <= BUDGET.commitP95Ms,
+        budgetMs: BUDGET.representativeCommitP95Ms,
+        passed: statsOf(representativeCommit).p95 <= BUDGET.representativeCommitP95Ms,
       },
       keyboard: {
         ...summary(representativeKeyboard.samples),
         focusMoved: representativeKeyboard.moved,
-        budgetMs: BUDGET.keyboardP95Ms,
-        passed: statsOf(representativeKeyboard.samples).p95 <= BUDGET.keyboardP95Ms,
+        budgetMs: BUDGET.representativeKeyboardP95Ms,
+        passed: statsOf(representativeKeyboard.samples).p95 <= BUDGET.representativeKeyboardP95Ms,
       },
     },
     budgets: BUDGET,
-    budgetBasis:
-      "Handbook proposals where stated (edit p95 100 ms, 400-point sweep p95 1 s, zero stale overlays); every other budget is twice the p95 of the baseline recorded here, rounded up to 5 ms (counts: baseline plus one, minimum two), so a regression of that size fails while machine noise does not. Revisit when the target laptop is measured.",
+    budgetBasis: BUDGET_BASIS,
   };
   const written = writeBaseline(payload);
   console.log(`perf baseline written to ${written}`);
@@ -1031,4 +1127,48 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
   expect(droppedFrames).toBeLessThanOrEqual(BUDGET.rapidDroppedFrames);
   expect(Math.max(0, ...sequence.longtasks)).toBeLessThanOrEqual(BUDGET.longestTaskMs);
   expect(staleOverlays).toBe(0);
+  // Every budget the probe records is asserted: nothing may be committed as passed:false.
+  expect(statsOf(rapidInput).p95).toBeLessThanOrEqual(BUDGET.rapidInputToPaintP95Ms);
+  expect(statsOf(representativeEdit).p95).toBeLessThanOrEqual(BUDGET.editP95Ms);
+  expect(statsOf(representativeCommit).p95).toBeLessThanOrEqual(BUDGET.representativeCommitP95Ms);
+  expect(statsOf(representativeKeyboard.samples).p95).toBeLessThanOrEqual(BUDGET.representativeKeyboardP95Ms);
+  expect(dragDropped).toBeLessThanOrEqual(BUDGET.dragDroppedFrames);
+  expect(Math.max(0, ...dragPerf.longtasks)).toBeLessThanOrEqual(BUDGET.longestTaskMs);
+  expect(failedFlags(payload)).toEqual([]);
+});
+
+/** Paths of every `passed: false` in a recorded payload. */
+function failedFlags(value: unknown, path = "$"): string[] {
+  if (Array.isArray(value)) return [];
+  if (value && typeof value === "object") {
+    return Object.entries(value as Record<string, unknown>).flatMap(([key, child]) =>
+      key === "passed" && child === false ? [path] : failedFlags(child, `${path}.${key}`),
+    );
+  }
+  return [];
+}
+
+test("the committed budgets are the formula applied to the committed baseline", () => {
+  const committed = JSON.parse(readFileSync(BASELINE_PATH, "utf8"));
+  expect(committed.budgets).toEqual(deriveBudgets(measuredFrom(committed)));
+  expect(committed.budgetBasis).toBe(BUDGET_BASIS);
+  // The baseline is its own evidence: every recorded p95 is recomputable from raw samples.
+  const recompute = (block: { p95Ms: number; samplesMs: number[]; n: number }) => {
+    expect(block.samplesMs.length).toBe(block.n);
+    expect(round(statsOf(block.samplesMs).p95)).toBe(block.p95Ms);
+  };
+  recompute(committed.open.warm);
+  recompute({ ...committed.drag, n: committed.drag.moves });
+  recompute(committed.keyboard);
+  recompute(committed.commit);
+  recompute(committed.edit);
+  recompute(committed.rapidEditViewport.inputToPaint);
+  for (const part of ["evaluation", "paint", "total"]) {
+    recompute(committed.sweep[part]);
+    recompute(committed.representative.sweep[part]);
+  }
+  recompute(committed.representative.edit);
+  recompute(committed.representative.commit);
+  recompute(committed.representative.keyboard);
+  for (const budget of Object.values(committed.budgets)) expect(typeof budget).toBe("number");
 });

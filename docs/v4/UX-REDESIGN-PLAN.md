@@ -249,3 +249,15 @@ same wire selection and announces it, or says the wire is gone. Two annotations 
 role and process (approval, material) differ by text label and line pattern as well as colour.
 Tests: `tests/e2e/edge-source-return.spec.ts` (2), `web/tests/unit/edgeDetail.test.ts` (cohort and
 source cases).
+
+## 2026-12-10 — R1-B: UX-04 acceptance on one edge
+
+The handbook acceptance (isolate the affected cohort, open its source, return to the same
+selection) is now exercised on one wire, with no departure. Annotations carry no cohort by
+design, so the combination lives on a route (work) arm: `edge-source-return.spec.ts` attaches an
+anchored claim to the exception step of the AP pack, selects the split's exception arm, isolates
+its cohort (EXC-2061 in the case list), opens the claim's source at its span, and returns to the
+same wire with the cohort still isolated. No code change was needed: `describeEdge` already lists
+claims attached to either end of any wire, so a route arm whose far card has a claim offers
+"Open source" beside "Isolate this cohort". The annotation test still covers
+label/line-pattern/source/return for the two arrows between the same role and process.

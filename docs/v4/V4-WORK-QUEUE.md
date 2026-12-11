@@ -95,7 +95,7 @@ a continuation of the old closure statement. Its commits (`git log --oneline e66
 | Ticket | Commit(s) |
 |---|---|
 | W8a server-resolved, version-checked evidence manifest | `08c713c`, follow-up `0048d24` |
-| W8b routed release gates, missing-classification journey, observed routing mode | `c9bdc58` |
+| W8b routed release gates, missing-classification journey, observed routing mode (engine only: `routed.mjs` accepts an observed list, but no board or panel produces one, and it has no contradictory-annotation case) | `c9bdc58` |
 | W8c durable protocol UI (autosave, practice fields, finalize/amend, trial join, assessor decision) | `e213235`; W8c2 schema 36 typed practice columns and per-case drafts `284e7c6`; test-literal fix `48ffa7a` |
 | W8d buyer stress patches that can fail, structured counterexamples, loop retirement from the UI | `3d1c435`; W8d2 inspector gates editor and journeys `7f02f9d` |
 | W8e legacy amounts as historical reports, synthetic labels, DATA-2 projection, AI-1 Audit and Stress | `3cc39df` |
@@ -137,7 +137,6 @@ forks first and has a baseline-refusal leg.
 ## Follow-ups recorded during Wave 1
 
 - W5a: `validateConnection` must refuse an explicit `standard_out`/`exception_out` handle that is already taken; `connect` must forward `sourceHandle` and use `planConnect`/`planInsert` (P3).
-- W5/W2: no UI field yet sets `missingCases` on a split (engine, projection and API accept it).
 - W7c (D-18): the mutation harness credits a case when the intended test *name* appears in the output; require the named test to be reported failing. Web mutants need `NO_COLOR=1 FORCE_COLOR=0` in this shell.
 - `formatMoney` converts exact money strings through `Number`; display above 2^53 is inexact.
 - W4a.3: decide where the strip's period comes from (demand card period vs pack).

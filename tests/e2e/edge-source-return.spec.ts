@@ -90,7 +90,16 @@ test("two similar annotations are told apart without colour, open the source and
   await page.keyboard.press("Escape");
 });
 
-test("a route arm isolates its cohort from the selected wire", async ({ page }) => {
+/**
+ * UX-04 acceptance on ONE edge: a route (work) arm isolates its cohort, opens the
+ * source of a claim attached to the card it feeds, and returns to the same wire
+ * with the cohort still isolated. Annotations carry no cohort by design (first
+ * test); a route arm carries both a cohort and, once a claim is attached to the card
+ * it reaches, a source.
+ */
+test("one route arm isolates its cohort, opens its source and returns to the same selection", async ({
+  page,
+}) => {
   await page.goto("/");
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
@@ -100,13 +109,47 @@ test("a route arm isolates its cohort from the selected wire", async ({ page }) 
   await page.locator("#pack-ap-routed").click();
   await expect(page.locator("#feasible-units")).toHaveText("8 released");
   await page.locator("#layer-work").click();
-  await page.locator("#select-apr-apr-flow-split-exception").click();
+
+  // A claim with an anchored source, attached to the exception step the arm reaches.
+  await page.locator('.react-flow__node[data-id="apr-apr-exception"]').dispatchEvent("click");
+  await page.locator("#open-sources").click();
+  await page.locator("#source-title").fill("Exception policy");
+  await page.locator("#source-text").fill("The clerk holds every exception until the receipt is matched.");
+  await page.locator("#save-source").click();
+  await page.locator("#source-list button").first().click();
+  await page.evaluate(() => {
+    const body = document.querySelector<HTMLTextAreaElement>("#source-body");
+    if (!body) throw new Error("no source body");
+    body.focus();
+    body.setSelectionRange(4, 49);
+    body.dispatchEvent(new Event("select", { bubbles: true }));
+  });
+  await page.locator("#use-selection").click();
+  await expect(page.locator("#locate-result")).toContainText("matched");
+  await page.locator("#attach-claim").click();
+  await expect(page.locator("#attach-note")).toContainText("Attached as");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".drawer")).toHaveCount(0);
+
+  const wireId = "apr-apr-flow-split-exception";
+  await page.locator(`#select-${wireId}`).click();
   await expect(page.locator("#edge-cohort")).toHaveAttribute("data-cohort", "arm");
   await expect(page.locator("#edge-cohort-text")).toContainText("exception arm");
   await page.locator("#edge-isolate-cohort").click();
   await expect(page.locator("#route-case-set")).toContainText("EXC-2061");
-  await expect(page.locator("#edge-inspector")).toHaveAttribute(
-    "data-edge",
-    "apr-apr-flow-split-exception",
-  );
+
+  // The same edge now opens the claim's source at its span ...
+  await page.locator('[id^="edge-open-source-"]').first().click();
+  await expect(page.locator("#source-version")).toContainText("v1");
+  const selected = await page.evaluate(() => {
+    const body = document.querySelector<HTMLTextAreaElement>("#source-body");
+    return body ? body.value.slice(body.selectionStart, body.selectionEnd) : null;
+  });
+  expect(selected).toBe("clerk holds every exception until the receipt");
+  // ... and returns to the same wire, still showing the isolated cohort.
+  await page.locator("#return-to-connection").click();
+  await expect(page.locator(".drawer")).toHaveCount(0);
+  await expect(page.locator("#edge-inspector")).toHaveAttribute("data-edge", wireId);
+  await expect(page.locator("#edge-cohort")).toHaveAttribute("data-cohort", "arm");
+  await expect(page.locator("#route-case-set")).toContainText("EXC-2061");
 });

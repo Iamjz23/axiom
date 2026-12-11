@@ -28,13 +28,7 @@ from .db import SCHEMA_VERSION, Database, apply_migration, migration_script
 
 API_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path(__file__).resolve().parents[2]
-API_ROOT = Path(__file__).resolve().parents[1]
-REPO_ROOT = Path(__file__).resolve().parents[2]
 MIGRATIONS = Path(__file__).resolve().parent / "migrations"
-RELEASE_FIXTURES = REPO_ROOT / "fixtures" / "release"
-SCHEMA13_FIXTURE = RELEASE_FIXTURES / "schema13-ambiguous"
-SHADOW_RECORD = RELEASE_FIXTURES / "shadow" / "recorded.json"
-UI_RECORD = REPO_ROOT / "docs" / "v4" / "restore-drill-ui.json"
 RELEASE_FIXTURES = REPO_ROOT / "fixtures" / "release"
 SCHEMA13_FIXTURE = RELEASE_FIXTURES / "schema13-ambiguous"
 SHADOW_RECORD = RELEASE_FIXTURES / "shadow" / "recorded.json"
@@ -504,22 +498,27 @@ def record_before(path: str | Path) -> dict:
             if _has_table(connection, "field_logs")
             else None
         )
+        schema = connection.execute("PRAGMA user_version").fetchone()[0]
+        # Handbook step 1 asks for the trial observation and decision-run fingerprint
+        # before migration. The saved schema-13 notebook holds neither (it predates the
+        # trial and decision-run records), so the record says so with a typed status
+        # instead of a bare null; the facts are recorded after migration by the journey
+        # seed and compared after restore.
+        absent = {"status": "not_present_in_schema", "schema": schema}
         trial = None
         if _has_table(connection, "trial_observations"):
             trial = connection.execute(
                 "SELECT id, observed FROM trial_observations ORDER BY rowid LIMIT 1"
             ).fetchone()
-        run = (
-            connection.execute(
+        run = None
+        if _has_table(connection, "decision_runs"):
+            run = connection.execute(
                 "SELECT id, input_fingerprint FROM decision_runs ORDER BY rowid LIMIT 1"
             ).fetchone()
-            if _has_table(connection, "decision_runs")
-            else None
-        )
         return {
             "app_version": RELEASE_VERSION,
             "supported_schema": SCHEMA_VERSION,
-            "schema": connection.execute("PRAGMA user_version").fetchone()[0],
+            "schema": schema,
             "rows": _row_counts(connection),
             "graph": {"branch": graph["id"], "sha256": _text_sha(graph["graph_json"])} if graph else None,
             "source": {
@@ -540,10 +539,10 @@ def record_before(path: str | Path) -> dict:
             else None,
             "trial_observation": {"id": trial["id"], "sha256": _text_sha(trial["observed"])}
             if trial
-            else None,
+            else absent,
             "decision_run": {"id": run["id"], "input_fingerprint": run["input_fingerprint"]}
             if run
-            else None,
+            else absent,
         }
     finally:
         connection.close()
@@ -903,6 +902,18 @@ def seed_journey(path: str | Path) -> dict:
             break
     store.save_branch(database, JOURNEY_FORK, fork["rev"], GraphIn(**graph))
     candidate_rev = store.get_branch(database, JOURNEY_FORK)["rev"]
+    # The client's typed manifest: one evidence_card entry per evidence card on either
+    # board (the shape the web client sends). The same list goes to preview and freeze;
+    # the server resolves it and stores its own record. An absent manifest is unverified.
+    evidence_ids = sorted(
+        {
+            node["id"]
+            for board in (baseline["graph"], graph)
+            for node in board["nodes"]
+            if node["data"].get("family") == "evidence"
+        }
+    )
+    manifest = [{"kind": "evidence_card", "id": node_id} for node_id in evidence_ids]
     preview = store.preview_decision_run(
         database,
         JOURNEY_BLUEPRINT,
@@ -912,6 +923,7 @@ def seed_journey(path: str | Path) -> dict:
         candidate_rev=candidate_rev,
         metric="weekly_contribution_delta",
         engine_version=replay.SERIAL_ENGINE,
+        evidence_manifest=manifest,
     )
     replayed = replay.evaluate(
         baseline_graph=json.dumps(preview["baseline"]["graph"]),
@@ -935,7 +947,7 @@ def seed_journey(path: str | Path) -> dict:
         },
         expected_input_fingerprint=preview["input_fingerprint"],
         contract=preview["contract"],
-        evidence_manifest=preview["evidence_manifest"],
+        evidence_manifest=manifest,
         case_set=preview["case_set"],
     )
     trial = store.create_trial(
@@ -1063,17 +1075,69 @@ def journey_restore(root: str | Path) -> dict:
     }
 
 
+UI_INPUTS = (
+    "tests/e2e/restore-drill.spec.ts",
+    "scripts/restore_drill.py",
+    "api/axiom/drills.py",
+    "api/axiom/db.py",
+    "api/axiom/migrations",
+    "fixtures/release/schema13-ambiguous",
+    "web/index.html",
+    "web/package.json",
+    "web/src",
+)
+
+
+def ui_input_files(root: Path = REPO_ROOT) -> list[str]:
+    """Repo-relative paths of everything that determines the UI close, sorted."""
+    skip_dirs = {"__pycache__", "node_modules", "dist"}
+    found: list[str] = []
+    for entry in UI_INPUTS:
+        base = root / entry
+        if base.is_file():
+            found.append(entry)
+            continue
+        for file in sorted(base.rglob("*")) if base.is_dir() else []:
+            relative = file.relative_to(root)
+            if not file.is_file() or skip_dirs & set(relative.parts):
+                continue
+            if file.name.endswith((".test.ts", ".test.tsx", ".pyc")):
+                continue
+            found.append(relative.as_posix())
+    return sorted(found)
+
+
+def ui_input_digest(root: Path = REPO_ROOT) -> str:
+    """Digest over the code and fixture the browser journey exercises.
+
+    The UI close is a recorded run of one tree. This is that tree: the spec, the drill
+    and its CLI, the schema and migrations, the saved fixture, and the client source
+    the page is built from (unit tests excluded: they do not change what the browser
+    runs). Sorted path plus LF-normalised content, so a fresh checkout recomputes it.
+    """
+    digest = hashlib.sha256()
+    for relative in ui_input_files(root):
+        text = (root / relative).read_bytes().replace(b"\r\n", b"\n")
+        digest.update(f"{relative}\0{hashlib.sha256(text).hexdigest()}\n".encode("utf-8"))
+    return digest.hexdigest()
+
+
 def ui_close_recorded(path: str | Path = UI_RECORD) -> dict:
     """Step 6: the drill is not closed until a browser has done the journey.
 
     The record is written by `tests/e2e/restore-drill.spec.ts` when it is run with
     `AXIOM_DRILL_RECORD=1`. This only reads it: every step true, an observed time, a
-    data cutoff, and the lost/reconciled counts.
+    data cutoff, the lost/reconciled counts, and a digest of the code the run
+    exercised that equals the digest of the current tree (a stale record reopens
+    step 6).
     """
     path = Path(path)
     if not path.exists():
         return {"recorded": False, "reason": "no UI record"}
     record = json.loads(path.read_text(encoding="utf-8"))
+    current = ui_input_digest()
+    recorded_digest = (record.get("code") or {}).get("input_digest_sha256")
+    bound = recorded_digest == current
     required = (
         "open_project",
         "trace_original_case",
@@ -1087,7 +1151,8 @@ def ui_close_recorded(path: str | Path = UI_RECORD) -> dict:
     edits = record.get("edits", {})
     return {
         "recorded": bool(
-            complete
+            bound
+            and complete
             and isinstance(record.get("observed_ms"), (int, float))
             and record["observed_ms"] > 0
             and record.get("data_cutoff")
@@ -1099,6 +1164,12 @@ def ui_close_recorded(path: str | Path = UI_RECORD) -> dict:
         "edits": edits,
         "browser": record.get("browser"),
         "recorded_at": record.get("recorded_at"),
+        "bound_to_current_tree": bound,
+        "recorded_commit": (record.get("code") or {}).get("commit"),
+        "reason": None
+        if bound
+        else "the UI record was made on a different tree; re-run restore-drill.spec.ts with "
+        "AXIOM_DRILL_RECORD=1",
     }
 
 
@@ -1172,9 +1243,9 @@ def release_drill(root: str | Path, ui_record: str | Path = UI_RECORD) -> dict:
         "restored_keeps_graph_source_run_and_trial": restored["graph"] == seeded["graph"]
         and restored["source"] == seeded["source"]
         and restored["decision_run"] == seeded["decision_run"]
-        and restored["decision_run"] is not None
+        and "id" in (restored["decision_run"] or {})
         and restored["trial_observation"] == seeded["trial_observation"]
-        and restored["trial_observation"] is not None,
+        and "id" in (restored["trial_observation"] or {}),
         "restored_integrity": journey["restored_integrity"] == "ok",
         "shadow_old_vs_old_exact": shadow["old_vs_old_exact"],
         "shadow_no_unexplained_difference": shadow["unexplained"] == 0 and shadow["passed"],

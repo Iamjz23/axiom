@@ -318,6 +318,10 @@ def test_the_record_before_migration_holds_hashes_and_no_source_text(tmp_path: P
     assert record["source"]["version"] >= 1 and record["source"]["quote_present"] is True
     assert record["graph"]["sha256"]
     assert "renewal rate table" not in json.dumps(record)
+    # Schema 13 has no trial or decision-run tables: the record says so, not a bare null.
+    absent = {"status": "not_present_in_schema", "schema": 13}
+    assert record["trial_observation"] == absent
+    assert record["decision_run"] == absent
 
 
 def test_a_critical_discrepancy_names_the_label_the_format_and_the_channels() -> None:
@@ -361,6 +365,9 @@ def test_the_drill_is_not_closed_without_a_complete_ui_record(tmp_path: Path) ->
         {**complete, "observed_ms": 0},
         {**complete, "data_cutoff": ""},
         {**complete, "edits": {"lost": 1}},
+        # Bound to the tree it exercised: another digest, or none, reopens step 6.
+        {**complete, "code": {**complete.get("code", {}), "input_digest_sha256": "0" * 64}},
+        {key: value for key, value in complete.items() if key != "code"},
     ):
         path = tmp_path / "record.json"
         path.write_text(json.dumps(broken), encoding="utf-8")
@@ -374,3 +381,16 @@ def test_the_rollout_metrics_hold_no_source_text(tmp_path: Path) -> None:
     assert metrics["replay_mismatch_count"] == 0
     encoded = json.dumps(metrics)
     assert drills.SOURCE_TEXT not in encoded and "rate table" not in encoded
+
+
+def test_the_ui_digest_names_the_files_the_browser_close_depends_on() -> None:
+    files = drills.ui_input_files()
+    for needed in (
+        "tests/e2e/restore-drill.spec.ts",
+        "api/axiom/drills.py",
+        "api/axiom/db.py",
+    ):
+        assert needed in files
+    assert any(name.startswith("web/src/") for name in files)
+    assert not any(name.endswith(".test.tsx") or name.endswith(".test.ts") for name in files)
+    assert len(drills.ui_input_digest()) == 64

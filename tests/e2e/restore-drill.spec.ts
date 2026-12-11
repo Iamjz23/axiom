@@ -27,9 +27,18 @@ let manifest: {
   restored: string;
   data_cutoff: string;
   post_cutoff_edits: { lost: number; reconciled: number; live_rev: number; restored_rev: number };
+  code_digest: string;
   journey: { blueprint: string; baseline: string; fork: string; run: string; protocol_session: string };
 };
 let work = "";
+
+function git(args: string[]): string {
+  try {
+    return execFileSync("git", args, { cwd: process.cwd(), encoding: "utf8" }).trim();
+  } catch {
+    return "unavailable";
+  }
+}
 
 test.beforeAll(async () => {
   test.setTimeout(180_000);
@@ -192,6 +201,12 @@ test("the restored project opens, traces, forks, replays, withholds and reopens 
       lost: manifest.post_cutoff_edits.lost,
       reconciled: manifest.post_cutoff_edits.reconciled,
       note: "one fork save made on the live file after the backup is absent from the restore; it is kept in the separate post-upgrade copy for deliberate replay and was not reconciled",
+    },
+    code: {
+      commit: git(["rev-parse", "HEAD"]),
+      dirty: git(["status", "--porcelain"]) !== "",
+      input_digest_sha256: manifest.code_digest,
+      note: "digest over the files that determine the UI close (api/axiom/drills.py ui_input_files); a record whose digest differs from the current tree reopens drill step 6",
     },
     steps,
     browser: `${browser.browserType().name()} ${browser.version()}`,
