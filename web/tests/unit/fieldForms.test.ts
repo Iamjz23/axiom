@@ -23,6 +23,8 @@ import {
   type FirstDayDraft,
   type MeasurementDraft,
 } from "../../src/domain/fieldForms";
+import serverTable from "../../src/domain/currencyExponents.json";
+import { currencyExponent, formatMoney, isIsoCurrency } from "../../src/domain/format";
 
 const record = (patch: Partial<ArtifactRecord> = {}): ArtifactRecord => ({
   id: "art_1",
@@ -330,5 +332,31 @@ describe("W9-R1 money, flags and pickers", () => {
     expect(artifactMoneyLine(record({ amount_minor: "2400", currency: "JPY" }))).toBe("JPY 2,400");
     expect(artifactMoneyLine(record({ amount_minor: "2500", currency: "KWD" }))).toBe("KWD 2.5");
     expect(artifactBody({ ...draft, amount: "2400", currency: "JPY" }).amount_minor).toBe("2400");
+  });
+});
+
+describe("W9-R2 currency table and import scale", () => {
+  const cashDraft: ArtifactDraft = {
+    kind: "cash_receipt", engagementId: "", subject: "Pilot", counterpartyRole: "buyer", occurredOn: "2026-10-01",
+    amount: "2400", currency: "CAD", sourceId: "src_1", locator: "", synthetic: false, recorder: "Ana",
+  };
+
+  it("R2-5: a code that is not ISO 4217 is refused beside the field, an ISO one is accepted", () => {
+    expect(artifactProblem({ ...cashDraft, currency: "XYZ" })).toContain("not an ISO 4217");
+    expect(artifactProblem({ ...cashDraft, currency: "JPY" })).toBeNull();
+    expect(isIsoCurrency("XYZ")).toBe(false);
+  });
+
+  it("R2-3: the web exponent table agrees with the server table for every code", () => {
+    const entries = Object.entries(serverTable as Record<string, number>);
+    expect(entries.length).toBeGreaterThan(100);
+    for (const [code, exponent] of entries) expect(currencyExponent(code)).toBe(exponent);
+    expect([currencyExponent("JPY"), currencyExponent("UGX"), currencyExponent("IQD"), currencyExponent("KWD")]).toEqual([0, 0, 3, 3]);
+  });
+
+  it("R2-2: an import stored at the importer's scale reads as the price typed, not 100x", () => {
+    expect(formatMoney(1000, "JPY", 0)).toBe("JPY 1,000");
+    expect(formatMoney(100000, "JPY", 2)).toBe("JPY 1,000");
+    expect(formatMoney(100000, "CAD", 2)).toBe("CAD 1,000");
   });
 });

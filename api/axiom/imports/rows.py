@@ -108,8 +108,18 @@ MAX_QUANTITY = 10**9
 MAX_MINOR_UNITS = 10**13
 #: Longest numeric cell read at all; longer text cannot be a quantity or price.
 MAX_NUMBER_CHARS = 64
-#: Price precision: exactly two decimal places, never rounded.
-PRICE_SCALE = 100
+#: Price precision: exactly the currency's own decimal places, never rounded (W9-R2: JPY has none,
+#: KWD three). An import made before schema 38 was scaled by two places whatever its currency;
+#: `imports.price_exponent` records which scale a stored import uses.
+LEGACY_PRICE_EXPONENT = 2
+
+
+def default_price_exponent(currency: str | None) -> int:
+    """The decimal places a new import of this currency is scaled by (two for an unknown code)."""
+    from ..currency import currency_exponent
+
+    exponent = currency_exponent((currency or "").strip().upper())
+    return LEGACY_PRICE_EXPONENT if exponent is None else exponent
 
 _NUMBER = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$", re.ASCII)
 _NON_FINITE = {"inf", "infinity", "nan", "snan"}
@@ -250,8 +260,8 @@ def _whole(value: str) -> tuple[int | None, str | None]:
     return whole, None
 
 
-def _minor_units(value: str) -> tuple[int | None, str | None]:
-    """An exact two-decimal amount within +/-MAX_MINOR_UNITS, or a named reason. Never rounds."""
+def _minor_units(value: str, exponent: int = LEGACY_PRICE_EXPONENT) -> tuple[int | None, str | None]:
+    """An exact amount in the currency's minor units within +/-MAX_MINOR_UNITS, or a named reason. Never rounds."""
     amount, reason = _decimal(value, "price")
     if reason:
         return None, reason
@@ -260,9 +270,9 @@ def _minor_units(value: str) -> tuple[int | None, str | None]:
     # Any nonzero amount whose last significant digit is below the cent is
     # fractional, however far below (trailing zeros such as "10.0000" are not).
     if amount != 0:
-        sign, digits, exponent = amount.as_tuple()
+        sign, digits, exp = amount.as_tuple()
         trailing = len(digits) - len(("".join(map(str, digits))).rstrip("0"))
-        if isinstance(exponent, int) and exponent + trailing < -2:
+        if isinstance(exp, int) and exp + trailing < -exponent:
             return None, "fractional_price"
     try:
         # The ambient context rounds at 28 digits, which would let
@@ -270,7 +280,7 @@ def _minor_units(value: str) -> tuple[int | None, str | None]:
         with localcontext() as context:
             context.prec = 100
             context.traps[Underflow] = True
-            scaled = amount * PRICE_SCALE
+            scaled = amount * 10**exponent
             if scaled != scaled.to_integral_value():
                 return None, "fractional_price"
             minor = int(scaled)
@@ -311,6 +321,7 @@ def parse_rows(
     file_digest: str | None = None,
     source_version: int = 1,
     capacity=None,
+    price_exponent: int | None = None,
 ) -> list[ParsedRow]:
     """Parse once; every consumer reads this list rather than re-reading the file."""
     check_mapping(header, mapping)
@@ -319,6 +330,8 @@ def parse_rows(
     tracker = capacity or capacity_module.CapacityTracker(len(header), file_digest=file_digest)
     if tracker.file_digest is None:
         tracker.file_digest = file_digest
+    if price_exponent is None:
+        price_exponent = default_price_exponent(mapping.currency)
     mapping_version = mapping.version()
     observation_columns = [
         column
@@ -343,7 +356,7 @@ def parse_rows(
 
         price: int | None = None
         if mapping.unit_price:
-            price, reason = _minor_units((row.get(mapping.unit_price) or "").strip())
+            price, reason = _minor_units((row.get(mapping.unit_price) or "").strip(), price_exponent)
             if reason:
                 reasons.append(reason)
             elif price is not None and price < 0:

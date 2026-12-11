@@ -19,6 +19,7 @@ import json
 
 from .errors import ApiProblem
 from .identity import same_person
+from .proof import _instant
 from .store import _encoded, _new, _now
 
 RUBRIC_VERSION = "axiom-predict/1"
@@ -133,6 +134,7 @@ def create_assessment(db, blueprint_id: str, payload: dict) -> dict:
         raise ApiProblem(422, "invalid_follow_up", "A follow-up is pending, returned, expired or absent.")
     help_used = [str(item)[:120] for item in payload.get("help_used") or []][:8]
     assessment_id = payload.get("id") or _new("asm")
+    observed_at = _instant(payload.get("observed_at"), "observed_at") if payload.get("observed_at") else None
     with db.write() as connection:
         blueprint = connection.execute(
             "SELECT id FROM blueprints WHERE id=?", (blueprint_id,)
@@ -144,8 +146,8 @@ def create_assessment(db, blueprint_id: str, payload: dict) -> dict:
                 """INSERT INTO assessments(
                      id,blueprint_id,branch_id,session_id,case_key,question,answer,answer_label,
                      outcome_selected,score,binding_correct,rubric_version,revision,
-                     help_used_json,follow_up,first_answer,first_score,learner,learner_ref)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     help_used_json,follow_up,first_answer,first_score,learner,learner_ref,observed_at)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (
                 assessment_id,
                 blueprint_id,
@@ -166,6 +168,7 @@ def create_assessment(db, blueprint_id: str, payload: dict) -> dict:
                 score,
                 (str(payload.get("learner") or "").strip()[:120] or None),
                 (str(payload.get("learner_ref") or "").strip()[:120] or None),
+                observed_at,
             ),
             )
         except Exception as error:

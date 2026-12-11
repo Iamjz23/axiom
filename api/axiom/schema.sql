@@ -181,6 +181,9 @@ CREATE TABLE imports (
   share_scope TEXT NOT NULL DEFAULT 'private'
     CHECK (share_scope IN ('private', 'shareable')),
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- W9-R2: the decimal places the stored minor units were scaled by. Rows imported before schema
+  -- 38 were all scaled by two places, whatever their currency, and keep 2.
+  price_exponent INTEGER NOT NULL DEFAULT 2 CHECK (price_exponent BETWEEN 0 AND 3),
   UNIQUE (blueprint_id, fingerprint),
   FOREIGN KEY (blueprint_id, source_id) REFERENCES sources(blueprint_id, id)
 ) STRICT;
@@ -477,7 +480,9 @@ CREATE TABLE assessments (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   learner TEXT,
-  learner_ref TEXT
+  learner_ref TEXT,
+  -- W9-R2: when the answer was given, if that was before it was entered (paper before the session).
+  observed_at TEXT CHECK (observed_at IS NULL OR length(observed_at) >= 10)
 ) STRICT;
 
 CREATE INDEX assessments_by_case ON assessments(blueprint_id, case_key, created_at);

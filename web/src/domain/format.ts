@@ -1,26 +1,35 @@
 import type { BoardNode } from "./types";
+import currencyExponents from "./currencyExponents.json";
 
 /** Display formatting. Minor units become money only at the edge. */
 
-/** ISO 4217 minor-unit exponents (the same table the server reads); any other code is two decimals. */
-const ZERO_DECIMAL = new Set("BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF".split(" "));
-const THREE_DECIMAL = new Set("BHD IQD JOD KWD LYD OMR TND".split(" "));
+/**
+ * ISO 4217 minor-unit exponents. The table is currencyExponents.json, exported from the server's
+ * api/axiom/currency.py (a pytest fails if the two differ), so the form, the display and the ledger
+ * agree for every code.
+ */
+const EXPONENTS = currencyExponents as Record<string, number>;
+
+/** Whether a code is an ISO 4217 currency the server accepts. */
+export function isIsoCurrency(currency: string | null | undefined): boolean {
+  return Object.prototype.hasOwnProperty.call(EXPONENTS, (currency ?? "").trim());
+}
 
 export function currencyExponent(currency: string | null | undefined): number {
   const code = (currency ?? "").trim().toUpperCase();
-  if (ZERO_DECIMAL.has(code)) return 0;
-  if (THREE_DECIMAL.has(code)) return 3;
-  return 2;
+  return Object.prototype.hasOwnProperty.call(EXPONENTS, code) ? EXPONENTS[code] : 2;
 }
 
 export function formatMoney(
   cents: string | number | null | undefined,
   currency = "CAD",
+  /** The scale the minor units were stored in, when it is not the currency's own (a legacy import is x100). */
+  storedExponent?: number | null,
 ): string {
   if (cents === null || cents === undefined || cents === "") return "unknown";
   const value = typeof cents === "string" ? Number(cents) : cents;
   if (!Number.isFinite(value)) return "unknown";
-  const exponent = currencyExponent(currency);
+  const exponent = storedExponent ?? currencyExponent(currency);
   const amount = Math.abs(value) / 10 ** exponent;
   const text = amount.toLocaleString("en-CA", {
     minimumFractionDigits: 0,

@@ -305,6 +305,8 @@ export type ImportPreview = {
     units: number;
     value_minor: number;
     currency: string;
+    /** Decimal places the minor units are scaled by (W9-R2). */
+    price_exponent?: number;
     case_keys: string[];
   };
   cases: ImportCase[];
@@ -390,7 +392,7 @@ export type ImportReceipt = {
   status: string;
   created_at: string;
   totals: { rows: number; imported: number; excluded: number; quarantined: number };
-  cohort: { cases: number; units: number; value_minor: number; currency: string };
+  cohort: { cases: number; units: number; value_minor: number; currency: string; price_exponent?: number };
   /** DATA-1: the source currency stays visible; a comparison may be refused. */
   source_currency?: string;
   monetary?: ImportMonetary;
@@ -439,6 +441,7 @@ export type ImportChanges = {
   truncated: boolean;
   money: {
     currency: string;
+    price_exponent?: number;
     added_minor: number;
     removed_minor: number;
     corrected_before_minor: number;

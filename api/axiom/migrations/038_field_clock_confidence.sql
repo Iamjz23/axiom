@@ -25,3 +25,9 @@ ALTER TABLE field_destination_proofs ADD COLUMN ended_clock TEXT CHECK (ended_cl
 ALTER TABLE field_usability_sessions ADD COLUMN started_clock TEXT CHECK (started_clock IS NULL OR (length(started_clock) = 5 AND started_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(started_clock, 1, 2) < '24'));
 ALTER TABLE field_usability_sessions ADD COLUMN ended_clock TEXT CHECK (ended_clock IS NULL OR (length(ended_clock) = 5 AND ended_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(ended_clock, 1, 2) < '24'));
 ALTER TABLE field_usability_sessions ADD COLUMN artifact_ref TEXT CHECK (artifact_ref IS NULL OR (length(trim(artifact_ref)) > 0 AND length(artifact_ref) <= 300));
+
+-- W9-R2: an import records the decimal places its stored minor units use (a legacy row was scaled by
+-- two places whatever its currency, so it keeps 2), and an assessment may state when the answer was
+-- given, so a pretest done on paper before the first day is judged by that time, not by when it was typed.
+ALTER TABLE imports ADD COLUMN price_exponent INTEGER NOT NULL DEFAULT 2 CHECK (price_exponent BETWEEN 0 AND 3);
+ALTER TABLE assessments ADD COLUMN observed_at TEXT CHECK (observed_at IS NULL OR length(observed_at) >= 10);

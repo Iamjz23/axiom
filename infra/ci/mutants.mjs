@@ -1243,8 +1243,8 @@ export const CASES = [
     id: "R1-12-sub-cent-underflow",
     why: "a price below the cent is fractional however small, not an underflow to 0.00 (R1-12)",
     file: "api/axiom/imports/rows.py",
-    find: "        if isinstance(exponent, int) and exponent + trailing < -2:",
-    replace: "        if isinstance(exponent, int) and exponent + trailing < -999999999:",
+    find: "        if isinstance(exp, int) and exp + trailing < -exponent:",
+    replace: "        if isinstance(exp, int) and exp + trailing < -999999999:",
     test: "PY api/tests/test_import_integrity.py",
   },
   {
@@ -2255,6 +2255,22 @@ export const CASES = [
     replace: "    if False:",
     test: "PY api/tests/test_field_forms.py",
   },
+  {
+    id: "W9R2-absent-flag-refused-on-rehearsal-chain",
+    why: "a decline or no-response entered without a flag continues its chain, so a rehearsal chain can log them",
+    file: "api/axiom/engagements.py",
+    find: '            if payload.get("synthetic") is None:',
+    replace: "            if False:",
+    test: "PY api/tests/test_w9_r2.py",
+  },
+  {
+    id: "W9R2-importer-ignores-currency-exponent",
+    why: "an import scales a price by its currency's own decimal places, so 1000 JPY is 1000 and not 100000",
+    file: "api/axiom/imports/rows.py",
+    find: "            scaled = amount * 10**exponent",
+    replace: "            scaled = amount * 100",
+    test: "PY api/tests/test_w9_r2.py",
+  },
 ];
 
 
@@ -2266,6 +2282,8 @@ export const CASES = [
  * real case has one.
  */
 export const INTENDED_FAILURE = {
+  "W9R2-absent-flag-refused-on-rehearsal-chain": "test_r2_1_decline_and_no_response_on_a_rehearsal_chain_succeed",
+  "W9R2-importer-ignores-currency-exponent": "test_r2_2_a_jpy_price_is_scaled_by_its_own_exponent_and_cad_is_unchanged",
   "W9R1-zero-amount-states-real-money": "test_b1_a_zero_amount_money_record_is_refused_and_a_zero_offer_states_no_money",
   "W9R1-synthetic-flag-differs-from-chain": "test_b2_a_record_states_its_chains_flag",
   "W9R1-pretest-from-another-learner": "test_b3_a_pretest_is_this_learners_own_taken_before_the_first_day_and_used_once",

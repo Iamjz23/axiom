@@ -1280,7 +1280,7 @@ def _link_pretest(
     if not assessment_id:
         return
     row = connection.execute(
-        "SELECT case_key, learner, learner_ref, created_at FROM assessments WHERE id=? AND blueprint_id=?",
+        "SELECT case_key, learner, learner_ref, created_at, observed_at FROM assessments WHERE id=? AND blueprint_id=?",
         (assessment_id, blueprint_id),
     ).fetchone()
     if row is None:
@@ -1300,18 +1300,22 @@ def _link_pretest(
             "That pretest is not this learner's own: it names "
             + ("another learner." if row["learner"] else "no learner."),
         )
-    if str(row["created_at"])[:10] > started_at[:10]:
+    # W9-R2: judged by when the pretest was taken (observed_at, e.g. paper before the session),
+    # falling back to when it was entered for a record that never stated it.
+    taken_on = str(row["observed_at"] or row["created_at"])[:10]
+    if taken_on > started_at[:10]:
         raise ApiProblem(
-            422, "pretest_after_first_day", "A pretest is recorded on or before the day the first day starts."
+            422, "pretest_after_first_day", "A pretest is taken on or before the day the first day starts."
         )
+    # One assessment is one learner's pretest: it cannot also be another enrolment's. (A graded
+    # assessment is a protocol_assessments row, a different table, so no id can collide with it.)
     taken = connection.execute(
-        "SELECT 1 FROM field_first_day WHERE pretest_assessment_id=? AND enrolment_id<>? "
-        "OR protocol_assessment_id=?",
-        (assessment_id, enrolment["id"], assessment_id),
+        "SELECT 1 FROM field_first_day WHERE pretest_assessment_id=? AND enrolment_id<>?",
+        (assessment_id, enrolment["id"]),
     ).fetchone()
     if taken is not None:
         raise ApiProblem(
-            422, "pretest_already_used", "That assessment is already another record's pretest or graded assessment."
+            422, "pretest_already_used", "That assessment is already another record's pretest."
         )
 
 

@@ -1,5 +1,5 @@
 import type { ArtifactKind, ArtifactRecord, Engagement } from "../api/artifacts";
-import { currencyExponent, formatMoney } from "./format";
+import { currencyExponent, formatMoney, isIsoCurrency } from "./format";
 import type { FieldProof, FirstDayInput, ProofOutcome } from "./fieldRecords";
 import type { Measurement, ReviewRow } from "../api/artifacts";
 
@@ -204,11 +204,13 @@ export function artifactProblem(draft: ArtifactDraft): string | null {
   if (!draft.recorder.trim()) return "Name who is recording.";
   if (MONEY_RECORDS.includes(draft.kind)) {
     if (!draft.occurredOn) return "A money record states the day its event happened.";
+    if (!isIsoCurrency(draft.currency)) {
+      return `${draft.currency.trim() || "That"} is not an ISO 4217 currency code; use one such as CAD, USD or JPY.`;
+    }
     const places = currencyExponent(draft.currency);
     if (toMinorUnits(draft.amount, draft.currency) === null) {
       return `An amount is a number above zero with at most ${places} decimal${places === 1 ? "" : "s"} in ${draft.currency.trim() || "this currency"}, for example ${places ? "2400 or 12.50" : "2400"}.`;
     }
-    if (!/^[A-Z]{3}$/.test(draft.currency.trim())) return "A currency is three capital letters, for example CAD.";
   }
   if (NEEDS_SOURCE.includes(draft.kind) && !draft.sourceId) {
     return "This record claims an outcome: pick the source that shows it.";

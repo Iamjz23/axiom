@@ -23,6 +23,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ..currency import currency_exponent
+
 
 _OFFSET = re.compile(r"^(?:UTC)?(?P<sign>[+-])(?P<hours>\d{2}):(?P<minutes>\d{2})$")
 
@@ -689,6 +691,7 @@ def preview(
             "units": total_units,
             "value_minor": total_value,
             "currency": currency,
+            "price_exponent": 2 if currency_exponent(currency) is None else currency_exponent(currency),
             "open_cases": sum(1 for case in ordered if case.units == 0),
             "exception_cases": sum(1 for case in ordered if case.has_cancellation),
             "case_keys": [case.key for case in ordered[:MAX_PREVIEW_CASES]],
