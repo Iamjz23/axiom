@@ -742,7 +742,13 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         review: "unresolved",
       });
       note(`Re-anchored to version ${next.version}. Review it again, then freeze.`);
-      setStaleMoves((current) => current.filter((item) => item.id !== move.id));
+      // Other cards may still be bound to the old version of this source: keep its entry until none are (R4-3).
+      const stillBound = useBlueprint
+        .getState()
+        .nodes.some((node) => node.id !== cardId && node.data.sourceId === move.id);
+      if (!stillBound) {
+        setStaleMoves((current) => current.filter((item) => item.id !== move.id));
+      }
       await useBlueprint.getState().flushSave();
       await useBlueprint.getState().refreshSources();
       setRecomputed(

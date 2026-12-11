@@ -756,6 +756,8 @@ def finalize_session(db, blueprint_id: str, payload: dict) -> dict:
             raise ApiProblem(422, "invalid_reference", "That frozen run is not in this notebook.")
         record = json.loads(draft["record_json"]) if draft["record_json"] else None
         digest = _digest_of_row(connection, draft)
+        # The branch revision is deliberately not part of the replay digest: an autosave between a
+        # lost response and its retry must still return the one assessment (R4-2).
         content = hashlib.sha256(
             json.dumps(
                 [
@@ -763,7 +765,6 @@ def finalize_session(db, blueprint_id: str, payload: dict) -> dict:
                     case_key,
                     digest,
                     branch["id"],
-                    branch["rev"],
                     run_id,
                     payload["reviewer_role"],
                     observed_at,

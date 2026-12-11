@@ -195,6 +195,26 @@ def test_finalizing_freezes_the_typed_practice_and_its_evidence_links(tmp_path):
                 connection.execute(statement)
 
 
+def test_a_finalize_retry_after_an_autosave_returns_the_same_assessment(tmp_path):
+    """R4-2: a lost response followed by a branch save is a replay, not a different assessment."""
+    database, bp, branch, _ = make_db(tmp_path)
+    case = f"{bp}:{branch}"
+    protocol.save_session(database, bp, draft(case, branch))
+    made = protocol.finalize_session(database, bp, finalize(case, request_key="k1"))
+    with database.connection() as connection:
+        row = connection.execute("SELECT rev FROM branches WHERE id=?", (branch,)).fetchone()
+    store.save_branch(database, branch, row["rev"], GraphIn(nodes=[], edges=[]))
+    again = protocol.finalize_session(database, bp, finalize(case, request_key="k1"))
+    assert again["id"] == made["id"]
+    with database.connection() as connection:
+        assert connection.execute("SELECT COUNT(*) FROM protocol_assessments").fetchone()[0] == 1
+    # A genuinely different body under the same key is still refused.
+    other = problem(
+        protocol.finalize_session, database, bp, finalize(case, request_key="k1", observed_at="2026-12-10T11:00:00Z")
+    )
+    assert (other.status, other.code) == (409, "request_key_reuse")
+
+
 def test_the_assessor_may_decide_inconclusive_and_it_is_not_a_pass(tmp_path):
     database, bp, branch, _ = make_db(tmp_path)
     created = assessments.create_assessment(

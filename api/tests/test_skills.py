@@ -692,6 +692,24 @@ def test_phrase_cues_match_whole_words_only() -> None:
     assert "demand" in scrutiny.quote_topics("Buyers ask for it weekly")
 
 
+def test_a_hard_wrapped_refusal_is_not_demand() -> None:
+    """R4-1: a single line break (LF or CRLF) is a space; only a blank line ends a clause."""
+    from axiom import scrutiny
+
+    for wrapped in ("We would never\npay for it", "We would never\r\npay for it", "Customers won't\npay for this"):
+        assert "demand" not in scrutiny.quote_topics(wrapped), wrapped
+        assert "cash" not in scrutiny.quote_topics(wrapped), wrapped
+    args = {
+        "scenarios": [{"id": "b", "kind": "skeptical_buyer", "magnitude_bps": 0}],
+        "willingness_to_buy": {"excerpt_id": "ex_1"},
+    }
+    for wrapped in ("We would never\npay for it", "We would never\r\npay for it"):
+        out = scrutiny.stress_review(args, [{"excerpt_id": "ex_1", "quote": wrapped}])
+        assert out["results"][0]["outcome"] == "open_question" and out["obstacles"], wrapped
+    assert "demand" in scrutiny.quote_topics("Nobody objected.\n\nCustomers will pay $40 a month")
+    assert "demand" in scrutiny.quote_topics("Nobody objected.\r\n\r\nCustomers will pay $40 a month")
+
+
 def test_a_skeptical_buyer_needs_an_excerpt_about_willingness_to_buy() -> None:
     """R2 bug-3: an issued excerpt about the kitchen colour does not close the demand question."""
     from axiom import scrutiny
@@ -716,7 +734,7 @@ def test_negation_does_not_cross_a_sentence_boundary() -> None:
     assert "demand" in scrutiny.quote_topics("Nobody left. They would buy it again.")
     assert "demand" in scrutiny.quote_topics("There was no pushback. Demand is strong.")
     assert "demand" in scrutiny.quote_topics("Zero complaints; demand is rising.")
-    assert "demand" in scrutiny.quote_topics("I can't wait\nDemand is up")
+    assert "demand" in scrutiny.quote_topics("I can't wait\n\nDemand is up")
     # R2's negative controls still deny inside one sentence.
     assert "demand" not in scrutiny.quote_topics("We don\u2019t see any demand")
     assert "demand" not in scrutiny.quote_topics("No one is willing to pay")

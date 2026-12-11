@@ -75,7 +75,7 @@ def _negated(words: list[str], index: int) -> bool:
 
 #: Negation reaches only its own clause: a negator in an earlier sentence ("Nobody objected.
 #: Customers will pay.") does not deny a later cue (R3-2).
-_CLAUSE_BREAK = re.compile(r"[.!?;]+(?=\s|$)|[\r\n]+")
+_CLAUSE_BREAK = re.compile(r"[.!?;]+(?=\s|$)|\n\s*\n")
 
 
 def quote_topics(text: str) -> list[str]:

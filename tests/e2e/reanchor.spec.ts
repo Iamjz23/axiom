@@ -135,3 +135,48 @@ test("a quote that occurs twice in the new version is not guessed: the user choo
   await expect(page.locator("[data-reanchor-note]")).toContainText("Re-anchored to version 2");
   await expect(page.locator("#stale-evidence [data-stale-card]")).toHaveCount(0);
 });
+
+test("re-anchoring one card leaves the button on the other cards of the same stale source", async ({ page }) => {
+  await forkWithClaim(page);
+  const second = "Closing note.";
+  const start = V1.indexOf(second);
+  // The first claim left its own evidence card selected; attach the second to a model card.
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".drawer")).toHaveCount(0);
+  await page.locator('.react-flow__node[data-id="demand"]').click();
+  await page.locator("#open-sources").click();
+  await page.locator("#source-list button").first().click();
+  await expect(page.locator("#source-body")).toBeVisible();
+  await page.evaluate(
+    ({ from, length }) => {
+      const body = document.querySelector<HTMLTextAreaElement>("#source-body");
+      if (!body) throw new Error("no source body");
+      body.focus();
+      body.setSelectionRange(from, from + length);
+      body.dispatchEvent(new Event("select", { bubbles: true }));
+    },
+    { from: start, length: second.length },
+  );
+  await page.locator("#use-selection").click();
+  await expect(page.locator("#locate-result")).toContainText("matched");
+  await page.locator("#attach-claim").click();
+  await expect(page.locator("#attach-note")).toContainText("Attached as");
+  await page.keyboard.press("Escape");
+  await expect(page.locator(".drawer")).toHaveCount(0);
+  await expect(page.locator("#save-state")).toHaveText("Saved");
+  await page.locator("#open-sources").click();
+  await page.locator("#source-list button").first().click();
+  await newVersion(page, `A preface that moves everything. ${SENTENCE} ${second} A new closing paragraph.`);
+  await openCompare(page);
+
+  await page.locator("#freeze-comparison").click();
+  const cards = page.locator("#stale-evidence [data-stale-card]");
+  await expect(cards).toHaveCount(2);
+  await cards.first().getByRole("button", { name: "Re-anchor to current version" }).click();
+  await expect(page.locator("[data-reanchor-note]")).toHaveCount(1);
+  // The second card is still bound to version 1 and still offers its button.
+  await expect(cards).toHaveCount(1);
+  await cards.first().getByRole("button", { name: "Re-anchor to current version" }).click();
+  await expect(page.locator("[data-reanchor-note]")).toHaveCount(2);
+  await expect(cards).toHaveCount(0);
+});
