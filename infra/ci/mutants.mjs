@@ -768,7 +768,7 @@ export const CASES = [
     why: "the stage-to-receipt link must be written inside the import transaction",
     file: "api/axiom/imports/batches.py",
     find: "            _link_stage(connection, stage_id, import_id, mapping_digest(mapping))",
-    replace: "            pass",
+    replace: "            object.__setattr__(self, \"currency\", self.currency.strip())",
     test: "PY api/tests/test_import_integrity.py",
   },
   {
@@ -2271,6 +2271,14 @@ export const CASES = [
     replace: "            scaled = amount * 100",
     test: "PY api/tests/test_w9_r2.py",
   },
+  {
+    id: "W9R3-currency-case-ignored",
+    why: "a lower-case currency code is normalised once, so a jpy file previews, commits and reconciles at its own exponent",
+    file: "api/axiom/imports/mapping.py",
+    find: '            object.__setattr__(self, "currency", self.currency.strip().upper())',
+    replace: "            object.__setattr__(self, \"currency\", self.currency.strip())",
+    test: "PY api/tests/test_w9_r3.py",
+  },
 ];
 
 
@@ -2282,6 +2290,7 @@ export const CASES = [
  * real case has one.
  */
 export const INTENDED_FAILURE = {
+  "W9R3-currency-case-ignored": "test_r3_1_a_lower_case_currency_previews_commits_and_reconciles_at_its_exponent",
   "W9R2-absent-flag-refused-on-rehearsal-chain": "test_r2_1_decline_and_no_response_on_a_rehearsal_chain_succeed",
   "W9R2-importer-ignores-currency-exponent": "test_r2_2_a_jpy_price_is_scaled_by_its_own_exponent_and_cad_is_unchanged",
   "W9R1-zero-amount-states-real-money": "test_b1_a_zero_amount_money_record_is_refused_and_a_zero_offer_states_no_money",

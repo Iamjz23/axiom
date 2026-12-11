@@ -132,6 +132,11 @@ class Mapping:
         payload = json.dumps(asdict(self), sort_keys=True, default=str)
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
+    def __post_init__(self) -> None:
+        # W9-R3: the currency code is normalised once, here, so preview, commit and re-read agree.
+        if isinstance(self.currency, str):
+            object.__setattr__(self, "currency", self.currency.strip().upper())
+
     def fingerprint(self, file_digest: str) -> str:
         payload = json.dumps(
             {"mapping": asdict(self), "file": file_digest},
@@ -301,6 +306,12 @@ def _parse_time(value: str, mapping: Mapping) -> datetime:
     return parsed
 
 
+def _default_exponent(currency: str) -> int:
+    from .rows import default_price_exponent
+
+    return default_price_exponent(currency)
+
+
 def check_mapping(header: list[str], mapping: Mapping) -> None:
     # parent_key belongs here: a mapping that names a parent column the file does
     # not have imported every row with a NULL parent and no warning at all.
@@ -314,6 +325,10 @@ def check_mapping(header: list[str], mapping: Mapping) -> None:
         zone_policy(mapping.time_zone)
     if not mapping.currency or len(mapping.currency) != 3:
         raise MappingProblem("Declare the file's currency as a three-letter code; never relabel it.")
+    if currency_exponent(mapping.currency) is None:
+        raise MappingProblem(
+            f"\u201c{mapping.currency}\u201d is not an ISO 4217 currency code; declare the file's real currency."
+        )
     if mapping.delimiter not in {",", ";", "\t", "|"}:
         raise MappingProblem("Supported delimiters are comma, semicolon, tab and pipe.")
     # DATA-1/DATA-3: the object-grain columns and the stable item identity are
@@ -691,7 +706,7 @@ def preview(
             "units": total_units,
             "value_minor": total_value,
             "currency": currency,
-            "price_exponent": 2 if currency_exponent(currency) is None else currency_exponent(currency),
+            "price_exponent": _default_exponent(currency),
             "open_cases": sum(1 for case in ordered if case.units == 0),
             "exception_cases": sum(1 for case in ordered if case.has_cancellation),
             "case_keys": [case.key for case in ordered[:MAX_PREVIEW_CASES]],

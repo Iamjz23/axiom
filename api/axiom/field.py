@@ -1302,8 +1302,11 @@ def _link_pretest(
         )
     # W9-R2: judged by when the pretest was taken (observed_at, e.g. paper before the session),
     # falling back to when it was entered for a record that never stated it.
-    taken_on = str(row["observed_at"] or row["created_at"])[:10]
-    if taken_on > started_at[:10]:
+    from datetime import date
+
+    taken_on = date.fromisoformat(str(row["observed_at"] or row["created_at"])[:10])
+    from .proof import _parse_instant
+    if taken_on > _parse_instant(started_at).date():
         raise ApiProblem(
             422, "pretest_after_first_day", "A pretest is taken on or before the day the first day starts."
         )

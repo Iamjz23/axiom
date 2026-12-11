@@ -1,16 +1,16 @@
 {
-  "recorded_at": "2026-12-11T20:55:40.556Z",
-  "observed_ms": 1970,
-  "data_cutoff": "2026-12-11T20:55:36Z",
+  "recorded_at": "2026-12-11T21:09:10.461Z",
+  "observed_ms": 1947,
+  "data_cutoff": "2026-12-11T21:09:06Z",
   "edits": {
     "lost": 1,
     "reconciled": 0,
     "note": "one fork save made on the live file after the backup is absent from the restore; it is kept in the separate post-upgrade copy for deliberate replay and was not reconciled"
   },
   "code": {
-    "commit": "b9f84e3f95399c0899eaa9cff5336f93a908f7f1",
+    "commit": "dffa089a7d78b78a9a32fdd75ef6a67f54c4404c",
     "dirty": true,
-    "input_digest_sha256": "e6282f308069e8e183c181fd6dc8d0af57acfb2b264a1c10176d88358647bfdf",
+    "input_digest_sha256": "8df9ea44323de1369d2f28772c7cf05fa621349b9cdb17c4fc2c34f9bb15c885",
     "note": "digest over the files that determine the UI close (api/axiom/drills.py ui_input_files); a record whose digest differs from the current tree reopens drill step 6"
   },
   "steps": {
