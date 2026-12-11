@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-10T15:31:41.175Z",
-  "commit": "f5046a5efd670eaf84abfe4e2b27b71067d9a38f",
-  "caught": 236,
-  "real": 236,
+  "generated_at": "2026-12-11T04:53:47.607Z",
+  "commit": "6cabf1e4a524b89268f78712f4ea6ec5aa53d426",
+  "caught": 265,
+  "real": 265,
   "shards": 4,
   "contract": {
     "per_case": [
@@ -70,7 +70,7 @@
       "expected_failure": "the unchanged target still passes; a no-op is never caught",
       "observed": {
         "failing_test": null,
-        "failure_line": "✔ a tree without Git is a FAILED record, not a crash (378.4877ms)",
+        "failure_line": "✔ a tree without Git is a FAILED record, not a crash (285.1577ms)",
         "counts": {
           "passed": 28,
           "failed": 0
@@ -121,7 +121,7 @@
       "expected_failure": "undoing the rule \"the digest must not fold raw bytes (that made it machine-dependent)\" makes the named test fail, and the runner reports \"the shipped digest is the same for a CRLF tree and an LF tree\" as the failing test",
       "observed": {
         "failing_test": "the shipped digest is the same for a CRLF tree and an LF tree",
-        "failure_line": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.2004ms)",
+        "failure_line": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.4007ms)",
         "counts": {
           "passed": 27,
           "failed": 1
@@ -130,7 +130,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.2004ms)",
+      "detail": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.4007ms)",
       "clean": "28 passed",
       "restored": "28 passed"
     },
@@ -224,7 +224,7 @@
       "expected_failure": "undoing the rule \"the fingerprint must cover the contract, evidence and case set\" makes the named test fail, and the runner reports \"test_the_fingerprint_covers_contract_evidence_and_cases\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_decision_runs.py::test_the_fingerprint_covers_contract_evidence_and_cases",
-        "failure_line": "E       AssertionError: assert '5df18a2c890f2893acc2756f2918ed948d8080a3bc70162c746280f753dc4a39' != '5df18a2c890f2893acc2756f2918ed948d8080a3bc70162c746280f753dc4a39'",
+        "failure_line": "E       AssertionError: assert 'c17ba1d13c60e082ccdccec41cee10bdea0aed04095a0a166d1eac3b58030b2a' != 'c17ba1d13c60e082ccdccec41cee10bdea0aed04095a0a166d1eac3b58030b2a'",
         "counts": {
           "passed": 27,
           "failed": 2,
@@ -234,7 +234,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert '5df18a2c890f2893acc2756f2918ed948d8080a3bc70162c746280f753dc4a39' != '5df18a2c890f2893acc2756f2918ed948d8080a3bc70162c746280f753dc4a39'",
+      "detail": "E       AssertionError: assert 'c17ba1d13c60e082ccdccec41cee10bdea0aed04095a0a166d1eac3b58030b2a' != 'c17ba1d13c60e082ccdccec41cee10bdea0aed04095a0a166d1eac3b58030b2a'",
       "clean": "29 passed",
       "restored": "29 passed"
     },
@@ -301,20 +301,20 @@
       "intended_test": "test_a_case_with_a_source_produces_a_surviving_claim",
       "expected_failure": "undoing the rule \"a citation of a sent source must survive, read from the packet's real keys\" makes the named test fail, and the runner reports \"test_a_case_with_a_source_produces_a_surviving_claim\" as the failing test",
       "observed": {
-        "failing_test": "api\\tests\\test_evaluation.py::test_a_case_with_a_source_produces_a_surviving_claim",
-        "failure_line": "api\\tests\\test_evaluation.py:425: AssertionError",
+        "failing_test": "api\\tests\\test_evaluation.py::test_the_held_out_set_reports_every_measure_the_handbook_names",
+        "failure_line": "api\\tests\\test_evaluation.py:396: AssertionError",
         "counts": {
-          "passed": 11,
-          "failed": 1,
+          "passed": 10,
+          "failed": 3,
           "errors": 0
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "api\\tests\\test_evaluation.py:425: AssertionError",
-      "clean": "12 passed",
-      "restored": "12 passed"
+      "detail": "api\\tests\\test_evaluation.py:396: AssertionError",
+      "clean": "13 passed",
+      "restored": "13 passed"
     },
     {
       "id": "R53-measures-in-response",
@@ -328,7 +328,7 @@
       "expected_failure": "undoing the rule \"every action response reports the measures a release decision reads\" makes the named test fail, and the runner reports \"test_a_real_action_reports_the_measures\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_evaluation_measures.py::test_a_real_action_reports_the_measures",
-        "failure_line": "E       AssertionError: assert 'measures' in {'_measures_removed': {'aborted': False, 'abstained': False, 'abstention_reason': '', 'action': 'deconstruct', ...}, 'base_rev': 0, 'branch_id': 'br_c53226",
+        "failure_line": "E       AssertionError: assert 'measures' in {'_measures_removed': {'aborted': False, 'abstained': False, 'abstention_reason': '', 'action': 'deconstruct', ...}, 'base_rev': 0, 'branch_id': 'br_247171",
         "counts": {
           "passed": 8,
           "failed": 1,
@@ -338,7 +338,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert 'measures' in {'_measures_removed': {'aborted': False, 'abstained': False, 'abstention_reason': '', 'action': 'deconstruct', ...}, 'base_rev': 0, 'branch_id': 'br_c53226",
+      "detail": "E       AssertionError: assert 'measures' in {'_measures_removed': {'aborted': False, 'abstained': False, 'abstention_reason': '', 'action': 'deconstruct', ...}, 'base_rev': 0, 'branch_id': 'br_247171",
       "clean": "9 passed",
       "restored": "9 passed"
     },
@@ -629,6 +629,84 @@
       "restored": "6 passed"
     },
     {
+      "id": "W8c2-amend-drops-supersedes",
+      "status": "caught",
+      "policy": "an amendment names the assessment it supersedes, so the earlier one is never the current record again",
+      "fixture": {
+        "mutation_file": "web/src/panels/FieldProtocolPanel.tsx",
+        "test_target": "web/tests/unit/protocolPanel.test.tsx"
+      },
+      "intended_test": "an amendment names the assessment it supersedes",
+      "expected_failure": "undoing the rule \"an amendment names the assessment it supersedes, so the earlier one is never the current record again\" makes the named test fail, and the runner reports \"an amendment names the assessment it supersedes\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/protocolPanel.test.tsx > finalizing keeps its identity across attempts and amendments > an amendment names the assessment it supersedes",
+        "failure_line": "Tests  1 failed | 15 passed (16)",
+        "counts": {
+          "failed": 1,
+          "passed": 15,
+          "total": 16
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  1 failed | 15 passed (16)",
+      "clean": "16 passed",
+      "restored": "16 passed"
+    },
+    {
+      "id": "W8c2-request-key-per-attempt",
+      "status": "caught",
+      "policy": "a finalize retried after a lost response carries the same request key, so one record results",
+      "fixture": {
+        "mutation_file": "web/src/panels/FieldProtocolPanel.tsx",
+        "test_target": "web/tests/unit/protocolPanel.test.tsx"
+      },
+      "intended_test": "retries a finalize whose response was lost with the same request key",
+      "expected_failure": "undoing the rule \"a finalize retried after a lost response carries the same request key, so one record results\" makes the named test fail, and the runner reports \"retries a finalize whose response was lost with the same request key\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/protocolPanel.test.tsx > finalizing keeps its identity across attempts and amendments > retries a finalize whose response was lost with the same request key",
+        "failure_line": "Tests  1 failed | 15 passed (16)",
+        "counts": {
+          "failed": 1,
+          "passed": 15,
+          "total": 16
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  1 failed | 15 passed (16)",
+      "clean": "16 passed",
+      "restored": "16 passed"
+    },
+    {
+      "id": "W8c2-restore-drops-practice",
+      "status": "caught",
+      "policy": "a restored draft brings back its observer, assistance, time and evidence links",
+      "fixture": {
+        "mutation_file": "web/src/panels/FieldProtocolPanel.tsx",
+        "test_target": "web/tests/unit/protocolPanel.test.tsx"
+      },
+      "intended_test": "restores a stored draft and its practice record",
+      "expected_failure": "undoing the rule \"a restored draft brings back its observer, assistance, time and evidence links\" makes the named test fail, and the runner reports \"restores a stored draft and its practice record\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/protocolPanel.test.tsx > the draft autosaves and says so > restores a stored draft and its practice record",
+        "failure_line": "Tests  1 failed | 15 passed (16)",
+        "counts": {
+          "failed": 1,
+          "passed": 15,
+          "total": 16
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  1 failed | 15 passed (16)",
+      "clean": "16 passed",
+      "restored": "16 passed"
+    },
+    {
       "id": "M7.1-case-attribution",
       "status": "caught",
       "policy": "an assessment belongs to its own case; the lookup cannot merge cases",
@@ -640,7 +718,7 @@
       "expected_failure": "undoing the rule \"an assessment belongs to its own case; the lookup cannot merge cases\" makes the named test fail, and the runner reports \"test_each_case_keeps_its_own_answer_outcome_and_score\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_assessments.py::test_each_case_keeps_its_own_answer_outcome_and_score",
-        "failure_line": "E       AssertionError: assert ['asm_38fd1d5...53a4e2b77d76'] == ['asm_38fd1d5c5f67']",
+        "failure_line": "E       AssertionError: assert ['asm_5ae1a9e...e511e386788e'] == ['asm_5ae1a9ea80d5']",
         "counts": {
           "passed": 3,
           "failed": 2,
@@ -650,7 +728,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert ['asm_38fd1d5...53a4e2b77d76'] == ['asm_38fd1d5c5f67']",
+      "detail": "E       AssertionError: assert ['asm_5ae1a9e...e511e386788e'] == ['asm_5ae1a9ea80d5']",
       "clean": "5 passed",
       "restored": "5 passed"
     },
@@ -772,7 +850,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_an_independent_review_is_not_the_recorder_under_any_spelling",
         "failure_line": "E           AssertionError: ana",
         "counts": {
-          "passed": 28,
+          "passed": 30,
           "failed": 1,
           "errors": 0
         },
@@ -781,8 +859,8 @@
         "names_the_intended_test": true
       },
       "detail": "E           AssertionError: ana",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "M6.2-supersedes",
@@ -796,7 +874,7 @@
       "expected_failure": "undoing the rule \"a correction links to the entry it replaced rather than overwriting it\" makes the named test fail, and the runner reports \"test_a_correction_supersedes_but_never_erases\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_trials.py::test_a_correction_supersedes_but_never_erases",
-        "failure_line": "E       AssertionError: assert None == 'obs_c45fcc439a77'",
+        "failure_line": "E       AssertionError: assert None == 'obs_0ba9b536ebc7'",
         "counts": {
           "passed": 44,
           "failed": 1,
@@ -806,7 +884,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert None == 'obs_c45fcc439a77'",
+      "detail": "E       AssertionError: assert None == 'obs_0ba9b536ebc7'",
       "clean": "45 passed",
       "restored": "45 passed"
     },
@@ -902,8 +980,8 @@
         "failing_test": "api\\tests\\test_paired.py::test_a_table_missing_an_action_cannot_authorize_a_change",
         "failure_line": "FAILED api\\tests\\test_paired.py::test_a_table_missing_an_action_cannot_authorize_a_change",
         "counts": {
-          "passed": 5,
-          "failed": 1,
+          "passed": 6,
+          "failed": 2,
           "errors": 0
         },
         "exit": 1,
@@ -911,8 +989,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_paired.py::test_a_table_missing_an_action_cannot_authorize_a_change",
-      "clean": "6 passed",
-      "restored": "6 passed"
+      "clean": "8 passed",
+      "restored": "8 passed"
     },
     {
       "id": "M5.3-attempts",
@@ -926,19 +1004,19 @@
       "expected_failure": "undoing the rule \"attempted citations are counted before binding, separately from delivered ones\" makes the named test fail, and the runner reports \"test_the_summary_keeps_attempt_validation_fallback_and_abstention_apart\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_paired.py::test_the_summary_keeps_attempt_validation_fallback_and_abstention_apart",
-        "failure_line": "api\\tests\\test_paired.py:232: AssertionError",
+        "failure_line": "api\\tests\\test_paired.py:256: AssertionError",
         "counts": {
-          "passed": 5,
-          "failed": 1,
+          "passed": 6,
+          "failed": 2,
           "errors": 0
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "api\\tests\\test_paired.py:232: AssertionError",
-      "clean": "6 passed",
-      "restored": "6 passed"
+      "detail": "api\\tests\\test_paired.py:256: AssertionError",
+      "clean": "8 passed",
+      "restored": "8 passed"
     },
     {
       "id": "M5.2-budget",
@@ -952,6 +1030,84 @@
       "expected_failure": "undoing the rule \"the loop terminates on its declared replay budget instead of overspending\" makes the named test fail, and the runner reports \"terminates on budget and resumes without charging a settled replay twice\" as the failing test",
       "observed": {
         "failing_test": "web/tests/unit/loop.test.ts > the failure-seeking loop > terminates on budget and resumes without charging a settled replay twice",
+        "failure_line": "Tests  2 failed | 31 passed (33)",
+        "counts": {
+          "failed": 2,
+          "passed": 31,
+          "total": 33
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  2 failed | 31 passed (33)",
+      "clean": "33 passed",
+      "restored": "33 passed"
+    },
+    {
+      "id": "M5.2-evidence",
+      "status": "caught",
+      "policy": "unknown decisive evidence pauses the loop before any replay",
+      "fixture": {
+        "mutation_file": "web/src/domain/loop.ts",
+        "test_target": "web/tests/unit/loop.test.ts"
+      },
+      "intended_test": "pauses on unknown decisive evidence before any replay",
+      "expected_failure": "undoing the rule \"unknown decisive evidence pauses the loop before any replay\" makes the named test fail, and the runner reports \"pauses on unknown decisive evidence before any replay\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/loop.test.ts > the failure-seeking loop > pauses on unknown decisive evidence before any replay",
+        "failure_line": "Tests  2 failed | 31 passed (33)",
+        "counts": {
+          "failed": 2,
+          "passed": 31,
+          "total": 33
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  2 failed | 31 passed (33)",
+      "clean": "33 passed",
+      "restored": "33 passed"
+    },
+    {
+      "id": "M5.2-domination",
+      "status": "caught",
+      "policy": "a candidate dominated by an accepted one is eliminated, not accepted",
+      "fixture": {
+        "mutation_file": "web/src/domain/loop.ts",
+        "test_target": "web/tests/unit/loop.test.ts"
+      },
+      "intended_test": "accepts a decided design and retires the slower one",
+      "expected_failure": "undoing the rule \"a candidate dominated by an accepted one is eliminated, not accepted\" makes the named test fail, and the runner reports \"accepts a decided design and retires the slower one\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/loop.test.ts > the failure-seeking loop > accepts a decided design and retires the slower one",
+        "failure_line": "Tests  3 failed | 30 passed (33)",
+        "counts": {
+          "failed": 3,
+          "passed": 30,
+          "total": 33
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  3 failed | 30 passed (33)",
+      "clean": "33 passed",
+      "restored": "33 passed"
+    },
+    {
+      "id": "M5.1-order",
+      "status": "caught",
+      "policy": "the suite runs its patches in a deterministic, documented order",
+      "fixture": {
+        "mutation_file": "web/src/domain/stress.ts",
+        "test_target": "web/tests/unit/stress.test.ts"
+      },
+      "intended_test": "runs versioned patches against one frozen baseline, in one fixed order",
+      "expected_failure": "undoing the rule \"the suite runs its patches in a deterministic, documented order\" makes the named test fail, and the runner reports \"runs versioned patches against one frozen baseline, in one fixed order\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/stress.test.ts > the stress library > runs versioned patches against one frozen baseline, in one fixed order",
         "failure_line": "Tests  2 failed | 24 passed (26)",
         "counts": {
           "failed": 2,
@@ -967,17 +1123,17 @@
       "restored": "26 passed"
     },
     {
-      "id": "M5.2-evidence",
+      "id": "M5.1-breadth",
       "status": "caught",
-      "policy": "unknown decisive evidence pauses the loop before any replay",
+      "policy": "a patch over the run's maximum breadth is skipped with its reason, not run",
       "fixture": {
-        "mutation_file": "web/src/domain/loop.ts",
-        "test_target": "web/tests/unit/loop.test.ts"
+        "mutation_file": "web/src/domain/stress.ts",
+        "test_target": "web/tests/unit/stress.test.ts"
       },
-      "intended_test": "pauses on unknown decisive evidence before any replay",
-      "expected_failure": "undoing the rule \"unknown decisive evidence pauses the loop before any replay\" makes the named test fail, and the runner reports \"pauses on unknown decisive evidence before any replay\" as the failing test",
+      "intended_test": "counts skipped runs with their breadth reason",
+      "expected_failure": "undoing the rule \"a patch over the run's maximum breadth is skipped with its reason, not run\" makes the named test fail, and the runner reports \"counts skipped runs with their breadth reason\" as the failing test",
       "observed": {
-        "failing_test": "web/tests/unit/loop.test.ts > the failure-seeking loop > pauses on unknown decisive evidence before any replay",
+        "failing_test": "web/tests/unit/stress.test.ts > the stress library > counts skipped runs with their breadth reason, and caps the case ids",
         "failure_line": "Tests  1 failed | 25 passed (26)",
         "counts": {
           "failed": 1,
@@ -993,84 +1149,6 @@
       "restored": "26 passed"
     },
     {
-      "id": "M5.2-domination",
-      "status": "caught",
-      "policy": "a candidate dominated by an accepted one is eliminated, not accepted",
-      "fixture": {
-        "mutation_file": "web/src/domain/loop.ts",
-        "test_target": "web/tests/unit/loop.test.ts"
-      },
-      "intended_test": "accepts a decided design and retires the slower one",
-      "expected_failure": "undoing the rule \"a candidate dominated by an accepted one is eliminated, not accepted\" makes the named test fail, and the runner reports \"accepts a decided design and retires the slower one\" as the failing test",
-      "observed": {
-        "failing_test": "web/tests/unit/loop.test.ts > the failure-seeking loop > accepts a decided design and retires the slower one",
-        "failure_line": "Tests  3 failed | 23 passed (26)",
-        "counts": {
-          "failed": 3,
-          "passed": 23,
-          "total": 26
-        },
-        "exit": 1,
-        "timed_out": false,
-        "names_the_intended_test": true
-      },
-      "detail": "Tests  3 failed | 23 passed (26)",
-      "clean": "26 passed",
-      "restored": "26 passed"
-    },
-    {
-      "id": "M5.1-order",
-      "status": "caught",
-      "policy": "the suite runs its patches in a deterministic, documented order",
-      "fixture": {
-        "mutation_file": "web/src/domain/stress.ts",
-        "test_target": "web/tests/unit/stress.test.ts"
-      },
-      "intended_test": "runs versioned patches against one frozen baseline, in one fixed order",
-      "expected_failure": "undoing the rule \"the suite runs its patches in a deterministic, documented order\" makes the named test fail, and the runner reports \"runs versioned patches against one frozen baseline, in one fixed order\" as the failing test",
-      "observed": {
-        "failing_test": "web/tests/unit/stress.test.ts > the stress library > runs versioned patches against one frozen baseline, in one fixed order",
-        "failure_line": "Tests  2 failed | 13 passed (15)",
-        "counts": {
-          "failed": 2,
-          "passed": 13,
-          "total": 15
-        },
-        "exit": 1,
-        "timed_out": false,
-        "names_the_intended_test": true
-      },
-      "detail": "Tests  2 failed | 13 passed (15)",
-      "clean": "15 passed",
-      "restored": "15 passed"
-    },
-    {
-      "id": "M5.1-breadth",
-      "status": "caught",
-      "policy": "a patch over the run's maximum breadth is skipped with its reason, not run",
-      "fixture": {
-        "mutation_file": "web/src/domain/stress.ts",
-        "test_target": "web/tests/unit/stress.test.ts"
-      },
-      "intended_test": "counts skipped runs with their breadth reason",
-      "expected_failure": "undoing the rule \"a patch over the run's maximum breadth is skipped with its reason, not run\" makes the named test fail, and the runner reports \"counts skipped runs with their breadth reason\" as the failing test",
-      "observed": {
-        "failing_test": "web/tests/unit/stress.test.ts > the stress library > counts skipped runs with their breadth reason, and caps the case ids",
-        "failure_line": "Tests  1 failed | 14 passed (15)",
-        "counts": {
-          "failed": 1,
-          "passed": 14,
-          "total": 15
-        },
-        "exit": 1,
-        "timed_out": false,
-        "names_the_intended_test": true
-      },
-      "detail": "Tests  1 failed | 14 passed (15)",
-      "clean": "15 passed",
-      "restored": "15 passed"
-    },
-    {
       "id": "M5.1-applicability",
       "status": "caught",
       "policy": "a patch that does not apply is counted as inapplicable with its reason",
@@ -1082,19 +1160,19 @@
       "expected_failure": "undoing the rule \"a patch that does not apply is counted as inapplicable with its reason\" makes the named test fail, and the runner reports \"names an inapplicable patch with its typed reason\" as the failing test",
       "observed": {
         "failing_test": "web/tests/unit/stress.test.ts > the stress library > names an inapplicable patch with its typed reason",
-        "failure_line": "Tests  1 failed | 14 passed (15)",
+        "failure_line": "Tests  2 failed | 24 passed (26)",
         "counts": {
-          "failed": 1,
-          "passed": 14,
-          "total": 15
+          "failed": 2,
+          "passed": 24,
+          "total": 26
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "Tests  1 failed | 14 passed (15)",
-      "clean": "15 passed",
-      "restored": "15 passed"
+      "detail": "Tests  2 failed | 24 passed (26)",
+      "clean": "26 passed",
+      "restored": "26 passed"
     },
     {
       "id": "M4.3-compatibility",
@@ -1392,7 +1470,7 @@
       "expected_failure": "undoing the rule \"a schema-1 baseline cannot be upgraded to a split in place; the fork is the seam\" makes the named test fail, and the runner reports \"test_a_split_cannot_upgrade_the_baseline_in_place\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_release_dimensions.py::test_a_split_cannot_upgrade_the_baseline_in_place",
-        "failure_line": "E       AssertionError: {\"id\":\"br_4410d87f9d03\",\"rev\":1}",
+        "failure_line": "E       AssertionError: {\"id\":\"br_8d18d2613f2e\",\"rev\":1}",
         "counts": {
           "passed": 5,
           "failed": 1,
@@ -1402,7 +1480,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: {\"id\":\"br_4410d87f9d03\",\"rev\":1}",
+      "detail": "E       AssertionError: {\"id\":\"br_8d18d2613f2e\",\"rev\":1}",
       "clean": "6 passed",
       "restored": "6 passed"
     },
@@ -1418,19 +1496,19 @@
       "expected_failure": "undoing the rule \"only a split's own handle names an arm; a stale handle on another card must not\" makes the named test fail, and the runner reports \"a stale standard_out handle on a non-split card is not an arm\" as the failing test",
       "observed": {
         "failing_test": "web/tests/unit/edgeDetail.test.ts > describeEdge > a stale standard_out handle on a non-split card is not an arm",
-        "failure_line": "Tests  1 failed | 8 passed (9)",
+        "failure_line": "Tests  1 failed | 10 passed (11)",
         "counts": {
           "failed": 1,
-          "passed": 8,
-          "total": 9
+          "passed": 10,
+          "total": 11
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "Tests  1 failed | 8 passed (9)",
-      "clean": "9 passed",
-      "restored": "9 passed"
+      "detail": "Tests  1 failed | 10 passed (11)",
+      "clean": "11 passed",
+      "restored": "11 passed"
     },
     {
       "id": "W4a-fixed-costs-headline",
@@ -1522,19 +1600,19 @@
       "expected_failure": "undoing the rule \"a hold that names a gate no card records must be refused, not invented\" makes the named test fail, and the runner reports \"names a hold that names a gate no card records\" as the failing test",
       "observed": {
         "failing_test": "web/tests/unit/routedProjection.test.ts > the routed projection > names a hold that names a gate no card records",
-        "failure_line": "Tests  1 failed | 10 passed (11)",
+        "failure_line": "Tests  1 failed | 16 passed (17)",
         "counts": {
           "failed": 1,
-          "passed": 10,
-          "total": 11
+          "passed": 16,
+          "total": 17
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "Tests  1 failed | 10 passed (11)",
-      "clean": "11 passed",
-      "restored": "11 passed"
+      "detail": "Tests  1 failed | 16 passed (17)",
+      "clean": "17 passed",
+      "restored": "17 passed"
     },
     {
       "id": "M3.2-hold-placement",
@@ -1548,18 +1626,18 @@
       "expected_failure": "undoing the rule \"a hold must stop the exception arm before any review is charged\" makes the named test fail, and the runner reports \"a missing authority holds the exceptions, and its placement changes the work\" as the failing test",
       "observed": {
         "failing_test": "a missing authority holds the exceptions, and its placement changes the work",
-        "failure_line": "✖ a missing authority holds the exceptions, and its placement changes the work (0.9086ms)",
+        "failure_line": "✖ a missing authority holds the exceptions, and its placement changes the work (0.9717ms)",
         "counts": {
-          "passed": 14,
-          "failed": 4
+          "passed": 19,
+          "failed": 5
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.9086ms)",
-      "clean": "18 passed",
-      "restored": "18 passed"
+      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.9717ms)",
+      "clean": "24 passed",
+      "restored": "24 passed"
     },
     {
       "id": "M3.2-held-intake",
@@ -1573,18 +1651,18 @@
       "expected_failure": "undoing the rule \"a held case keeps the intake cost it consumed before it stopped\" makes the named test fail, and the runner reports \"a held case still pays for the intake it consumed\" as the failing test",
       "observed": {
         "failing_test": "a missing authority holds the exceptions, and its placement changes the work",
-        "failure_line": "✖ a missing authority holds the exceptions, and its placement changes the work (0.8658ms)",
+        "failure_line": "✖ a missing authority holds the exceptions, and its placement changes the work (1.329ms)",
         "counts": {
-          "passed": 15,
-          "failed": 3
+          "passed": 20,
+          "failed": 4
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.8658ms)",
-      "clean": "18 passed",
-      "restored": "18 passed"
+      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (1.329ms)",
+      "clean": "24 passed",
+      "restored": "24 passed"
     },
     {
       "id": "M3.2-null-rate",
@@ -1598,18 +1676,69 @@
       "expected_failure": "undoing the rule \"an absent labour rate is an unknown cost, never a free pool\" makes the named test fail, and the runner reports \"an absent labour rate is unknown, never zero\" as the failing test",
       "observed": {
         "failing_test": "an absent labour rate is unknown, never zero",
-        "failure_line": "✖ an absent labour rate is unknown, never zero (1.2634ms)",
+        "failure_line": "✖ an absent labour rate is unknown, never zero (1.0476ms)",
         "counts": {
-          "passed": 17,
+          "passed": 23,
           "failed": 1
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "✖ an absent labour rate is unknown, never zero (1.2634ms)",
-      "clean": "18 passed",
-      "restored": "18 passed"
+      "detail": "✖ an absent labour rate is unknown, never zero (1.0476ms)",
+      "clean": "24 passed",
+      "restored": "24 passed"
+    },
+    {
+      "id": "G1-required-gates",
+      "status": "caught",
+      "policy": "a failed or unknown release gate on a routed board must stop release, not be dropped from the plan",
+      "fixture": {
+        "mutation_file": "web/src/domain/routedProjection.ts",
+        "test_target": "web/tests/unit/routedProjection.test.ts"
+      },
+      "intended_test": "a failed release gate releases nothing and names the gate that refused",
+      "expected_failure": "undoing the rule \"a failed or unknown release gate on a routed board must stop release, not be dropped from the plan\" makes the named test fail, and the runner reports \"a failed release gate releases nothing and names the gate that refused\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/routedProjection.test.ts > release gates on a routed board > keeps the hold gate out of the release gates and releases as before when the gate passes",
+        "failure_line": "Tests  5 failed | 12 passed (17)",
+        "counts": {
+          "failed": 5,
+          "passed": 12,
+          "total": 17
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  5 failed | 12 passed (17)",
+      "clean": "17 passed",
+      "restored": "17 passed"
+    },
+    {
+      "id": "G3-unknown-observed-route",
+      "status": "caught",
+      "policy": "an observed case whose route is unknown follows the missing-data disposition, never the standard arm",
+      "fixture": {
+        "mutation_file": "web/src/engine/routed.mjs",
+        "test_target": "web/tests/engine/routed.test.mjs"
+      },
+      "intended_test": "observed mode: 7 standard, 2 exception, 1 unknown held, by hand",
+      "expected_failure": "undoing the rule \"an observed case whose route is unknown follows the missing-data disposition, never the standard arm\" makes the named test fail, and the runner reports \"observed mode: 7 standard, 2 exception, 1 unknown held, by hand\" as the failing test",
+      "observed": {
+        "failing_test": "observed mode: 7 standard, 2 exception, 1 unknown held, by hand",
+        "failure_line": "✖ observed mode: 7 standard, 2 exception, 1 unknown held, by hand (1.485ms)",
+        "counts": {
+          "passed": 21,
+          "failed": 3
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "✖ observed mode: 7 standard, 2 exception, 1 unknown held, by hand (1.485ms)",
+      "clean": "24 passed",
+      "restored": "24 passed"
     },
     {
       "id": "M3.2-capacity",
@@ -1623,18 +1752,18 @@
       "expected_failure": "undoing the rule \"a step must not consume more pool time than the pool has\" makes the named test fail, and the runner reports \"capacity of 19 completes eight standard and one exception, in arrival order\" as the failing test",
       "observed": {
         "failing_test": "the requested-load overlay shows demand even when capacity defers work",
-        "failure_line": "✖ the requested-load overlay shows demand even when capacity defers work (0.8081ms)",
+        "failure_line": "✖ the requested-load overlay shows demand even when capacity defers work (0.8488ms)",
         "counts": {
-          "passed": 13,
-          "failed": 5
+          "passed": 17,
+          "failed": 7
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "✖ the requested-load overlay shows demand even when capacity defers work (0.8081ms)",
-      "clean": "18 passed",
-      "restored": "18 passed"
+      "detail": "✖ the requested-load overlay shows demand even when capacity defers work (0.8488ms)",
+      "clean": "24 passed",
+      "restored": "24 passed"
     },
     {
       "id": "M2.3-sequence-known-only",
@@ -1767,7 +1896,7 @@
       "restored": "17 passed"
     },
     {
-      "id": "M2.1-fractional-quantity",
+      "id": "DATA1-fractional-quantity",
       "status": "caught",
       "policy": "a fractional whole-unit quantity must be quarantined, never truncated",
       "fixture": {
@@ -1793,7 +1922,7 @@
       "restored": "5 passed"
     },
     {
-      "id": "M2.1-event-purpose",
+      "id": "DATA1-event-purpose",
       "status": "caught",
       "policy": "an event from a quarantined row must carry trace_only and exclude its amount",
       "fixture": {
@@ -1908,17 +2037,17 @@
       "expected_failure": "undoing the rule \"a pasted company record must reach the store with the scope the author chose\" makes the named test fail, and the runner reports \"stores company material as private unless the author chooses otherwise\" as the failing test",
       "observed": {
         "failing_test": "web/tests/unit/pasteScope.test.ts > a pasted source keeps its scope and survives a failed write > stores company material as private unless the author chooses otherwise",
-        "failure_line": "Tests  1 failed | 4 passed (5)",
+        "failure_line": "Tests  2 failed | 3 passed (5)",
         "counts": {
-          "failed": 1,
-          "passed": 4,
+          "failed": 2,
+          "passed": 3,
           "total": 5
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "Tests  1 failed | 4 passed (5)",
+      "detail": "Tests  2 failed | 3 passed (5)",
       "clean": "5 passed",
       "restored": "5 passed"
     },
@@ -2001,6 +2130,84 @@
       "restored": "29 passed"
     },
     {
+      "id": "M1.3-evidence-superseded",
+      "status": "caught",
+      "policy": "a source whose pinned version is no longer the current one must refuse verified status",
+      "fixture": {
+        "mutation_file": "api/axiom/evidence.py",
+        "test_target": "api/tests/test_evidence_manifest.py"
+      },
+      "intended_test": "test_a_source_edited_to_a_new_version_after_the_preview_is_not_verified",
+      "expected_failure": "undoing the rule \"a source whose pinned version is no longer the current one must refuse verified status\" makes the named test fail, and the runner reports \"test_a_source_edited_to_a_new_version_after_the_preview_is_not_verified\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_evidence_manifest.py::test_a_source_edited_to_a_new_version_after_the_preview_is_not_verified",
+        "failure_line": "E       AssertionError: {\"id\":\"run_203da119f6b2\",\"blueprint_id\":\"bp_39ea657b831c\",\"baseline_branch_id\":\"br_0c8d3c287f68\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_evidence\",\"candidate_rev\":0,\"metric\"",
+        "counts": {
+          "passed": 14,
+          "failed": 6,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: {\"id\":\"run_203da119f6b2\",\"blueprint_id\":\"bp_39ea657b831c\",\"baseline_branch_id\":\"br_0c8d3c287f68\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_evidence\",\"candidate_rev\":0,\"metric\"",
+      "clean": "20 passed",
+      "restored": "20 passed"
+    },
+    {
+      "id": "M1.3-evidence-version-pin",
+      "status": "caught",
+      "policy": "a pin that names a version the stored source does not have must be refused",
+      "fixture": {
+        "mutation_file": "api/axiom/evidence.py",
+        "test_target": "api/tests/test_evidence_manifest.py"
+      },
+      "intended_test": "test_a_pin_that_names_the_wrong_version_is_a_conflict",
+      "expected_failure": "undoing the rule \"a pin that names a version the stored source does not have must be refused\" makes the named test fail, and the runner reports \"test_a_pin_that_names_the_wrong_version_is_a_conflict\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_evidence_manifest.py::test_a_pin_that_names_the_wrong_version_is_a_conflict",
+        "failure_line": "E       AssertionError: {\"input_fingerprint\":\"b54448b5e59051a494d0fc170d7245a2a7a43e2741be9a334e43f049d394a368\",\"evidence_manifest\":[{\"kind\":\"source\",\"id\":\"src_fb5c14f99bc8\",\"source_key\":\"supplier-not",
+        "counts": {
+          "passed": 19,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: {\"input_fingerprint\":\"b54448b5e59051a494d0fc170d7245a2a7a43e2741be9a334e43f049d394a368\",\"evidence_manifest\":[{\"kind\":\"source\",\"id\":\"src_fb5c14f99bc8\",\"source_key\":\"supplier-not",
+      "clean": "20 passed",
+      "restored": "20 passed"
+    },
+    {
+      "id": "M1.3-evidence-commit-recheck",
+      "status": "caught",
+      "policy": "the evidence is rechecked in the transaction that writes the run, not only before the runner",
+      "fixture": {
+        "mutation_file": "api/axiom/store.py",
+        "test_target": "api/tests/test_evidence_manifest.py"
+      },
+      "intended_test": "test_a_source_changed_while_the_runner_ran_is_caught_in_the_write_transaction",
+      "expected_failure": "undoing the rule \"the evidence is rechecked in the transaction that writes the run, not only before the runner\" makes the named test fail, and the runner reports \"test_a_source_changed_while_the_runner_ran_is_caught_in_the_write_transaction\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_evidence_manifest.py::test_a_source_changed_while_the_runner_ran_is_caught_in_the_write_transaction",
+        "failure_line": "E       AssertionError: {\"id\":\"run_bd2246f62ce9\",\"blueprint_id\":\"bp_8f00f9d285db\",\"baseline_branch_id\":\"br_0fa57988d281\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_evidence\",\"candidate_rev\":0,\"metric\"",
+        "counts": {
+          "passed": 18,
+          "failed": 2,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: {\"id\":\"run_bd2246f62ce9\",\"blueprint_id\":\"bp_8f00f9d285db\",\"baseline_branch_id\":\"br_0fa57988d281\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_evidence\",\"candidate_rev\":0,\"metric\"",
+      "clean": "20 passed",
+      "restored": "20 passed"
+    },
+    {
       "id": "M1.2-id-only-pool",
       "status": "caught",
       "policy": "the sweep must mutate the pool that validation resolved (resourceId ?? node.id)",
@@ -2064,7 +2271,7 @@
       "expected_failure": "undoing the rule \"the fixture check must not depend on line endings\" makes the named test fail, and the runner reports \"a manifest written with CRLF still matches its stamp\" as the failing test",
       "observed": {
         "failing_test": "a manifest written with CRLF still matches its stamp",
-        "failure_line": "✖ a manifest written with CRLF still matches its stamp (61.5034ms)",
+        "failure_line": "✖ a manifest written with CRLF still matches its stamp (53.9237ms)",
         "counts": {
           "passed": 6,
           "failed": 1
@@ -2073,7 +2280,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "✖ a manifest written with CRLF still matches its stamp (61.5034ms)",
+      "detail": "✖ a manifest written with CRLF still matches its stamp (53.9237ms)",
       "clean": "7 passed",
       "restored": "7 passed"
     },
@@ -2219,19 +2426,19 @@
       "expected_failure": "undoing the rule \"a migration that fails mid-file must roll back its earlier statements\" makes the named test fail, and the runner reports \"test_a_failing_statement_leaves_the_prior_schema_untouched\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_migration_atomicity.py::test_a_failing_statement_leaves_the_prior_schema_untouched[19]",
-        "failure_line": "api\\tests\\test_migration_atomicity.py:87: AssertionError",
+        "failure_line": "api\\tests\\test_migration_atomicity.py:88: AssertionError",
         "counts": {
           "passed": 8,
-          "failed": 4,
+          "failed": 6,
           "errors": 0
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "api\\tests\\test_migration_atomicity.py:87: AssertionError",
-      "clean": "12 passed",
-      "restored": "12 passed"
+      "detail": "api\\tests\\test_migration_atomicity.py:88: AssertionError",
+      "clean": "14 passed",
+      "restored": "14 passed"
     },
     {
       "id": "W1c-engine-allowlist",
@@ -2245,7 +2452,7 @@
       "expected_failure": "undoing the rule \"a run may name only an engine, currency, unit and policy the runner supports (D-10)\" makes the named test fail, and the runner reports \"test_an_unsupported_engine_unit_or_policy_is_a_422_naming_the_field\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_run_integrity.py::test_an_unsupported_engine_unit_or_policy_is_a_422_naming_the_field[overrides0-engine_version]",
-        "failure_line": "E       AssertionError: {\"id\":\"run_cb3a86539725\",\"blueprint_id\":\"bp_e810c5d77044\",\"baseline_branch_id\":\"br_23631548fdb2\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_child\",\"candidate_rev\":0,\"metric\":\"t",
+        "failure_line": "E       AssertionError: {\"id\":\"run_8861493fda8c\",\"blueprint_id\":\"bp_a88ea84d249e\",\"baseline_branch_id\":\"br_1c21c2ac4573\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_child\",\"candidate_rev\":0,\"metric\":\"t",
         "counts": {
           "passed": 28,
           "failed": 4,
@@ -2255,7 +2462,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: {\"id\":\"run_cb3a86539725\",\"blueprint_id\":\"bp_e810c5d77044\",\"baseline_branch_id\":\"br_23631548fdb2\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_child\",\"candidate_rev\":0,\"metric\":\"t",
+      "detail": "E       AssertionError: {\"id\":\"run_8861493fda8c\",\"blueprint_id\":\"bp_a88ea84d249e\",\"baseline_branch_id\":\"br_1c21c2ac4573\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_child\",\"candidate_rev\":0,\"metric\":\"t",
       "clean": "32 passed",
       "restored": "32 passed"
     },
@@ -2271,7 +2478,7 @@
       "expected_failure": "undoing the rule \"a runner timeout or crash must be a 503 that writes nothing, not a recorded status (D-11)\" makes the named test fail, and the runner reports \"test_a_runner_failure_persists_nothing_and_the_same_key_can_retry\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_run_integrity.py::test_each_failure_class_has_its_own_status_and_code",
-        "failure_line": "api\\tests\\test_run_integrity.py:193: AssertionError",
+        "failure_line": "api\\tests\\test_run_integrity.py:195: AssertionError",
         "counts": {
           "passed": 26,
           "failed": 6,
@@ -2281,7 +2488,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "api\\tests\\test_run_integrity.py:193: AssertionError",
+      "detail": "api\\tests\\test_run_integrity.py:195: AssertionError",
       "clean": "32 passed",
       "restored": "32 passed"
     },
@@ -2401,19 +2608,19 @@
       "expected_failure": "undoing the rule \"a hard gate with no value blocks pending evidence; only a known failure retires (D-41)\" makes the named test fail, and the runner reports \"blocks, and does not retire, a candidate whose hard gate has no value yet\" as the failing test",
       "observed": {
         "failing_test": "web/tests/unit/loop.test.ts > the failure-seeking loop > blocks, and does not retire, a candidate whose hard gate has no value yet",
-        "failure_line": "Tests  4 failed | 22 passed (26)",
+        "failure_line": "Tests  4 failed | 29 passed (33)",
         "counts": {
           "failed": 4,
-          "passed": 22,
-          "total": 26
+          "passed": 29,
+          "total": 33
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "Tests  4 failed | 22 passed (26)",
-      "clean": "26 passed",
-      "restored": "26 passed"
+      "detail": "Tests  4 failed | 29 passed (33)",
+      "clean": "33 passed",
+      "restored": "33 passed"
     },
     {
       "id": "W2c-named-pool-unknown-minutes",
@@ -2715,7 +2922,7 @@
         "failing_test": "api\\tests\\test_envelope.py::test_an_expired_print_is_refused_with_a_named_error",
         "failure_line": "api\\tests\\test_envelope.py:443: AssertionError",
         "counts": {
-          "passed": 24,
+          "passed": 25,
           "failed": 1,
           "errors": 0
         },
@@ -2724,8 +2931,8 @@
         "names_the_intended_test": true
       },
       "detail": "api\\tests\\test_envelope.py:443: AssertionError",
-      "clean": "25 passed",
-      "restored": "25 passed"
+      "clean": "26 passed",
+      "restored": "26 passed"
     },
     {
       "id": "W2b-print-generation-current",
@@ -2741,7 +2948,7 @@
         "failing_test": "api\\tests\\test_envelope.py::test_a_scope_change_after_preparing_refuses_the_print",
         "failure_line": "api\\tests\\test_envelope.py:466: AssertionError",
         "counts": {
-          "passed": 22,
+          "passed": 23,
           "failed": 3,
           "errors": 0
         },
@@ -2750,8 +2957,8 @@
         "names_the_intended_test": true
       },
       "detail": "api\\tests\\test_envelope.py:466: AssertionError",
-      "clean": "25 passed",
-      "restored": "25 passed"
+      "clean": "26 passed",
+      "restored": "26 passed"
     },
     {
       "id": "W2b-print-generation-named",
@@ -2767,7 +2974,7 @@
         "failing_test": "api\\tests\\test_envelope.py::test_a_different_generation_id_is_refused",
         "failure_line": "api\\tests\\test_envelope.py:454: AssertionError",
         "counts": {
-          "passed": 24,
+          "passed": 25,
           "failed": 1,
           "errors": 0
         },
@@ -2776,8 +2983,8 @@
         "names_the_intended_test": true
       },
       "detail": "api\\tests\\test_envelope.py:454: AssertionError",
-      "clean": "25 passed",
-      "restored": "25 passed"
+      "clean": "26 passed",
+      "restored": "26 passed"
     },
     {
       "id": "W2b-print-project-bound",
@@ -2793,7 +3000,7 @@
         "failing_test": "api\\tests\\test_envelope.py::test_only_a_prepared_print_can_be_released",
         "failure_line": "E       AssertionError: assert (404, 'not_found') == (404, 'print_unknown')",
         "counts": {
-          "passed": 24,
+          "passed": 25,
           "failed": 1,
           "errors": 0
         },
@@ -2802,8 +3009,8 @@
         "names_the_intended_test": true
       },
       "detail": "E       AssertionError: assert (404, 'not_found') == (404, 'print_unknown')",
-      "clean": "25 passed",
-      "restored": "25 passed"
+      "clean": "26 passed",
+      "restored": "26 passed"
     },
     {
       "id": "W2b-claim-chain-blocks",
@@ -2819,7 +3026,7 @@
         "failing_test": "api\\tests\\test_envelope.py::test_a_claim_card_survives_when_its_own_source_is_shareable",
         "failure_line": "E       AssertionError: assert ['claim-blocked', 'claim-ok'] == ['claim-ok']",
         "counts": {
-          "passed": 23,
+          "passed": 24,
           "failed": 2,
           "errors": 0
         },
@@ -2828,8 +3035,8 @@
         "names_the_intended_test": true
       },
       "detail": "E       AssertionError: assert ['claim-blocked', 'claim-ok'] == ['claim-ok']",
-      "clean": "25 passed",
-      "restored": "25 passed"
+      "clean": "26 passed",
+      "restored": "26 passed"
     },
     {
       "id": "W2b-generation-covers-policy",
@@ -2843,9 +3050,9 @@
       "expected_failure": "undoing the rule \"the generation ID must change when the sharing state changes (D-05)\" makes the named test fail, and the runner reports \"test_the_generation_changes_with_the_branch_scope_and_destination\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_envelope.py::test_the_generation_changes_with_the_branch_scope_and_destination",
-        "failure_line": "E       AssertionError: assert 'gen_f9643139955d68cb' != 'gen_f9643139955d68cb'",
+        "failure_line": "E       AssertionError: assert 'gen_48b6402a7fe24c0d' != 'gen_48b6402a7fe24c0d'",
         "counts": {
-          "passed": 22,
+          "passed": 23,
           "failed": 3,
           "errors": 0
         },
@@ -2853,9 +3060,9 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert 'gen_f9643139955d68cb' != 'gen_f9643139955d68cb'",
-      "clean": "25 passed",
-      "restored": "25 passed"
+      "detail": "E       AssertionError: assert 'gen_48b6402a7fe24c0d' != 'gen_48b6402a7fe24c0d'",
+      "clean": "26 passed",
+      "restored": "26 passed"
     },
     {
       "id": "W2b-envelope-expiry-client",
@@ -3027,7 +3234,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_inconclusive_is_a_decision_and_a_correction_supersedes_the_prior_status",
         "failure_line": "FAILED api\\tests\\test_proof.py::test_inconclusive_is_a_decision_and_a_correction_supersedes_the_prior_status",
         "counts": {
-          "passed": 28,
+          "passed": 30,
           "failed": 1,
           "errors": 0
         },
@@ -3036,8 +3243,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_proof.py::test_inconclusive_is_a_decision_and_a_correction_supersedes_the_prior_status",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "W3a-assessment-append-only",
@@ -3053,7 +3260,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_an_amendment_appends_a_version_and_the_first_answer_survives",
         "failure_line": "FAILED api\\tests\\test_proof.py::test_an_amendment_appends_a_version_and_the_first_answer_survives",
         "counts": {
-          "passed": 28,
+          "passed": 30,
           "failed": 1,
           "errors": 0
         },
@@ -3062,8 +3269,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_proof.py::test_an_amendment_appends_a_version_and_the_first_answer_survives",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "W3a-inconclusive-review",
@@ -3079,7 +3286,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_inconclusive_is_a_decision_and_a_correction_supersedes_the_prior_status",
         "failure_line": "FAILED api\\tests\\test_proof.py::test_inconclusive_is_a_decision_and_a_correction_supersedes_the_prior_status",
         "counts": {
-          "passed": 26,
+          "passed": 28,
           "failed": 3,
           "errors": 0
         },
@@ -3088,8 +3295,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_proof.py::test_inconclusive_is_a_decision_and_a_correction_supersedes_the_prior_status",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "W3a-inconclusive-trial-review",
@@ -3105,7 +3312,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_the_trial_review_path_can_be_inconclusive_and_appends_a_review_event",
         "failure_line": "FAILED api\\tests\\test_proof.py::test_the_trial_review_path_can_be_inconclusive_and_appends_a_review_event",
         "counts": {
-          "passed": 28,
+          "passed": 30,
           "failed": 1,
           "errors": 0
         },
@@ -3114,8 +3321,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_proof.py::test_the_trial_review_path_can_be_inconclusive_and_appends_a_review_event",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "W3a-inconclusive-trial-state",
@@ -3131,7 +3338,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_inconclusive_is_a_decision_and_a_correction_supersedes_the_prior_status",
         "failure_line": "E       AssertionError: assert 'observed' == 'inconclusive'",
         "counts": {
-          "passed": 27,
+          "passed": 29,
           "failed": 2,
           "errors": 0
         },
@@ -3140,8 +3347,8 @@
         "names_the_intended_test": true
       },
       "detail": "E       AssertionError: assert 'observed' == 'inconclusive'",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "W3a-evidence-required",
@@ -3157,7 +3364,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_an_outcome_cannot_be_claimed_without_its_linked_evidence",
         "failure_line": "E       AssertionError: assert (422, 'invalid_artifact') == (422, 'evidence_required')",
         "counts": {
-          "passed": 27,
+          "passed": 29,
           "failed": 2,
           "errors": 0
         },
@@ -3166,8 +3373,8 @@
         "names_the_intended_test": true
       },
       "detail": "E       AssertionError: assert (422, 'invalid_artifact') == (422, 'evidence_required')",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "W3a-evidence-required-schema",
@@ -3183,7 +3390,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_an_outcome_cannot_be_claimed_without_its_linked_evidence",
         "failure_line": "FAILED api\\tests\\test_proof.py::test_an_outcome_cannot_be_claimed_without_its_linked_evidence",
         "counts": {
-          "passed": 28,
+          "passed": 30,
           "failed": 1,
           "errors": 0
         },
@@ -3192,8 +3399,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_proof.py::test_an_outcome_cannot_be_claimed_without_its_linked_evidence",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "W3a-payment-separate-evidence",
@@ -3209,7 +3416,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_a_payment_is_separate_evidence_in_sql_too_and_a_permitted_excerpt_is_verbatim",
         "failure_line": "FAILED api\\tests\\test_proof.py::test_a_payment_is_separate_evidence_in_sql_too_and_a_permitted_excerpt_is_verbatim",
         "counts": {
-          "passed": 28,
+          "passed": 30,
           "failed": 1,
           "errors": 0
         },
@@ -3218,8 +3425,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_proof.py::test_a_payment_is_separate_evidence_in_sql_too_and_a_permitted_excerpt_is_verbatim",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "W3a-engagement-transition",
@@ -3235,7 +3442,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_the_buyer_and_career_machines_name_the_moves_that_may_follow",
         "failure_line": "E       AssertionError: assert None == {'allowed': ['budget_owner_interview', 'sample_shared'], 'current': 'customer_problem'}",
         "counts": {
-          "passed": 27,
+          "passed": 29,
           "failed": 2,
           "errors": 0
         },
@@ -3244,8 +3451,8 @@
         "names_the_intended_test": true
       },
       "detail": "E       AssertionError: assert None == {'allowed': ['budget_owner_interview', 'sample_shared'], 'current': 'customer_problem'}",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "W3a-engagement-transition-schema",
@@ -3261,7 +3468,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_the_buyer_and_career_machines_name_the_moves_that_may_follow",
         "failure_line": "FAILED api\\tests\\test_proof.py::test_the_buyer_and_career_machines_name_the_moves_that_may_follow",
         "counts": {
-          "passed": 28,
+          "passed": 30,
           "failed": 1,
           "errors": 0
         },
@@ -3270,8 +3477,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_proof.py::test_the_buyer_and_career_machines_name_the_moves_that_may_follow",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "W3a-measurement-prereg",
@@ -3287,7 +3494,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_a_measurement_follows_preregistration_and_stays_in_its_notebook",
         "failure_line": "E       AssertionError: assert (422, 'source_required') == (409, 'trial_...reregistered')",
         "counts": {
-          "passed": 28,
+          "passed": 30,
           "failed": 1,
           "errors": 0
         },
@@ -3296,8 +3503,8 @@
         "names_the_intended_test": true
       },
       "detail": "E       AssertionError: assert (422, 'source_required') == (409, 'trial_...reregistered')",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "W3a-assessor-not-learner",
@@ -3313,7 +3520,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_the_assessor_is_not_the_learner_and_a_later_decision_supersedes",
         "failure_line": "FAILED api\\tests\\test_proof.py::test_the_assessor_is_not_the_learner_and_a_later_decision_supersedes",
         "counts": {
-          "passed": 28,
+          "passed": 30,
           "failed": 1,
           "errors": 0
         },
@@ -3322,8 +3529,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_proof.py::test_the_assessor_is_not_the_learner_and_a_later_decision_supersedes",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "W3a-protocol-amend-reference",
@@ -3339,7 +3546,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_finalizing_appends_a_dated_assessment_with_its_links_and_an_amendment_supersedes",
         "failure_line": "E       AssertionError: assert (422, 'assessment_refused') == (409, 'assessment_exists')",
         "counts": {
-          "passed": 28,
+          "passed": 30,
           "failed": 1,
           "errors": 0
         },
@@ -3348,8 +3555,8 @@
         "names_the_intended_test": true
       },
       "detail": "E       AssertionError: assert (422, 'assessment_refused') == (409, 'assessment_exists')",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "W3a-protocol-consent",
@@ -3365,7 +3572,7 @@
         "failing_test": "api\\tests\\test_proof.py::test_finalize_needs_a_scored_current_record_consent_and_a_known_run",
         "failure_line": "E       AssertionError: assert 'not_scored' == 'consent_required'",
         "counts": {
-          "passed": 28,
+          "passed": 30,
           "failed": 1,
           "errors": 0
         },
@@ -3374,8 +3581,8 @@
         "names_the_intended_test": true
       },
       "detail": "E       AssertionError: assert 'not_scored' == 'consent_required'",
-      "clean": "29 passed",
-      "restored": "29 passed"
+      "clean": "31 passed",
+      "restored": "31 passed"
     },
     {
       "id": "R1-1-routed-eligibility",
@@ -3493,7 +3700,7 @@
       "expected_failure": "undoing the rule \"a freeze without the displayed fingerprint is refused unless the client declares it is legacy (R1-5 / D-02)\" makes the named test fail, and the runner reports \"test_a_freeze_without_the_fingerprint_is_refused_by_name\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_decision_runs.py::test_a_freeze_without_the_fingerprint_is_refused_by_name",
-        "failure_line": "E       AssertionError: {\"id\":\"run_dbd3095266d1\",\"blueprint_id\":\"bp_4a348cd9743d\",\"baseline_branch_id\":\"br_607e6164633e\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
+        "failure_line": "E       AssertionError: {\"id\":\"run_5ba40e9ec463\",\"blueprint_id\":\"bp_b450879eaa10\",\"baseline_branch_id\":\"br_a03dd6db4a82\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
         "counts": {
           "passed": 27,
           "failed": 2,
@@ -3503,7 +3710,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: {\"id\":\"run_dbd3095266d1\",\"blueprint_id\":\"bp_4a348cd9743d\",\"baseline_branch_id\":\"br_607e6164633e\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
+      "detail": "E       AssertionError: {\"id\":\"run_5ba40e9ec463\",\"blueprint_id\":\"bp_b450879eaa10\",\"baseline_branch_id\":\"br_a03dd6db4a82\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
       "clean": "29 passed",
       "restored": "29 passed"
     },
@@ -3545,19 +3752,19 @@
       "expected_failure": "undoing the rule \"a pool whose load is unknown makes the loop's total minutes unknown, not smaller (R1-6)\" makes the named test fail, and the runner reports \"totals every pool, and is null when any pool's load is unknown\" as the failing test",
       "observed": {
         "failing_test": "web/tests/unit/loop.test.ts > the failure-seeking loop > totals every pool, and is null when any pool's load is unknown",
-        "failure_line": "Tests  1 failed | 25 passed (26)",
+        "failure_line": "Tests  1 failed | 32 passed (33)",
         "counts": {
           "failed": 1,
-          "passed": 25,
-          "total": 26
+          "passed": 32,
+          "total": 33
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "Tests  1 failed | 25 passed (26)",
-      "clean": "26 passed",
-      "restored": "26 passed"
+      "detail": "Tests  1 failed | 32 passed (33)",
+      "clean": "33 passed",
+      "restored": "33 passed"
     },
     {
       "id": "R1-6-unknown-never-dominates",
@@ -3571,19 +3778,19 @@
       "expected_failure": "undoing the rule \"an unknown time neither dominates nor is dominated in the loop (R1-6)\" makes the named test fail, and the runner reports \"never lets an unknown measure dominate or be dominated\" as the failing test",
       "observed": {
         "failing_test": "web/tests/unit/loop.test.ts > the failure-seeking loop > never lets an unknown measure dominate or be dominated",
-        "failure_line": "Tests  1 failed | 25 passed (26)",
+        "failure_line": "Tests  1 failed | 32 passed (33)",
         "counts": {
           "failed": 1,
-          "passed": 25,
-          "total": 26
+          "passed": 32,
+          "total": 33
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "Tests  1 failed | 25 passed (26)",
-      "clean": "26 passed",
-      "restored": "26 passed"
+      "detail": "Tests  1 failed | 32 passed (33)",
+      "clean": "33 passed",
+      "restored": "33 passed"
     },
     {
       "id": "R1-9-invalid-encoding",
@@ -3857,7 +4064,7 @@
       "expected_failure": "undoing the rule \"a request flag alone cannot skip the stale check: the server must allow legacy_unchecked (R1-5)\" makes the named test fail, and the runner reports \"test_the_legacy_flag_is_refused_unless_the_server_allows_it\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_decision_runs.py::test_the_legacy_flag_is_refused_unless_the_server_allows_it",
-        "failure_line": "E       AssertionError: {\"id\":\"run_b8f78ec5cd82\",\"blueprint_id\":\"bp_ae9229a9bc49\",\"baseline_branch_id\":\"br_b75af7da7e52\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
+        "failure_line": "E       AssertionError: {\"id\":\"run_93c3713bf9f6\",\"blueprint_id\":\"bp_e699f21afe09\",\"baseline_branch_id\":\"br_b6d10812d166\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
         "counts": {
           "passed": 28,
           "failed": 1,
@@ -3867,7 +4074,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: {\"id\":\"run_b8f78ec5cd82\",\"blueprint_id\":\"bp_ae9229a9bc49\",\"baseline_branch_id\":\"br_b75af7da7e52\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
+      "detail": "E       AssertionError: {\"id\":\"run_93c3713bf9f6\",\"blueprint_id\":\"bp_e699f21afe09\",\"baseline_branch_id\":\"br_b6d10812d166\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
       "clean": "29 passed",
       "restored": "29 passed"
     },
@@ -4144,7 +4351,7 @@
         "failing_test": "api\\tests\\test_migration_atomicity.py::test_a_migration_another_process_already_went_past_converges",
         "failure_line": "FAILED api\\tests\\test_migration_atomicity.py::test_a_migration_another_process_already_went_past_converges",
         "counts": {
-          "passed": 11,
+          "passed": 13,
           "failed": 1,
           "errors": 0
         },
@@ -4153,8 +4360,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_migration_atomicity.py::test_a_migration_another_process_already_went_past_converges",
-      "clean": "12 passed",
-      "restored": "12 passed"
+      "clean": "14 passed",
+      "restored": "14 passed"
     },
     {
       "id": "R2-5-claim-ttl",
@@ -4532,7 +4739,7 @@
       "expected_failure": "undoing the rule \"derived labour is integer arithmetic with half a minor unit rounded up (D-73)\" makes the named test fail, and the runner reports \"test_money_is_whole_minor_units_and_a_float_is_refused\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_value_ledger.py::test_money_is_whole_minor_units_and_a_float_is_refused",
-        "failure_line": "api\\tests\\test_value_ledger.py:389: AssertionError",
+        "failure_line": "api\\tests\\test_value_ledger.py:390: AssertionError",
         "counts": {
           "passed": 14,
           "failed": 1,
@@ -4542,7 +4749,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "api\\tests\\test_value_ledger.py:389: AssertionError",
+      "detail": "api\\tests\\test_value_ledger.py:390: AssertionError",
       "clean": "15 passed",
       "restored": "15 passed"
     },
@@ -4636,7 +4843,7 @@
       "expected_failure": "undoing the rule \"a changed payer opens a separate buyer experiment (D-39)\" makes the named test fail, and the runner reports \"test_a_changed_payer_or_paid_unit_opens_a_separate_buyer_experiment\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_value_ledger.py::test_a_changed_payer_or_paid_unit_opens_a_separate_buyer_experiment",
-        "failure_line": "api\\tests\\test_value_ledger.py:654: AssertionError",
+        "failure_line": "api\\tests\\test_value_ledger.py:655: AssertionError",
         "counts": {
           "passed": 14,
           "failed": 1,
@@ -4646,7 +4853,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "api\\tests\\test_value_ledger.py:654: AssertionError",
+      "detail": "api\\tests\\test_value_ledger.py:655: AssertionError",
       "clean": "15 passed",
       "restored": "15 passed"
     },
@@ -4844,7 +5051,7 @@
       "expected_failure": "undoing the rule \"a built artifact that is not the version the API pins is a 503 with no run written, never a recorded mismatch (R3-1)\" makes the named test fail, and the runner reports \"test_a_stale_artifact_is_a_503_naming_both_versions_and_writes_nothing\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_run_integrity.py::test_a_stale_artifact_is_a_503_naming_both_versions_and_writes_nothing",
-        "failure_line": "api\\tests\\test_run_integrity.py:467: AssertionError",
+        "failure_line": "api\\tests\\test_run_integrity.py:469: AssertionError",
         "counts": {
           "passed": 29,
           "failed": 3,
@@ -4854,7 +5061,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "api\\tests\\test_run_integrity.py:467: AssertionError",
+      "detail": "api\\tests\\test_run_integrity.py:469: AssertionError",
       "clean": "32 passed",
       "restored": "32 passed"
     },
@@ -4948,7 +5155,7 @@
       "expected_failure": "undoing the rule \"previewing a stage must not refresh updated_at while a claim is set, or a dead claim looks alive again (R3-4)\" makes the named test fail, and the runner reports \"test_previewing_a_stage_with_a_dead_claim_does_not_revive_the_claim\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_staged_durability.py::test_previewing_a_stage_with_a_dead_claim_does_not_revive_the_claim",
-        "failure_line": "E       AssertionError: assert '2026-12-10T15:27:28Z' == '2000-01-01T00:00:00Z'",
+        "failure_line": "E       AssertionError: assert '2026-12-11T04:43:35Z' == '2000-01-01T00:00:00Z'",
         "counts": {
           "passed": 14,
           "failed": 1,
@@ -4958,7 +5165,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert '2026-12-10T15:27:28Z' == '2000-01-01T00:00:00Z'",
+      "detail": "E       AssertionError: assert '2026-12-11T04:43:35Z' == '2000-01-01T00:00:00Z'",
       "clean": "15 passed",
       "restored": "15 passed"
     },
@@ -5002,7 +5209,7 @@
         "failing_test": "api\\tests\\test_field.py::test_the_denominator_keeps_everyone_enrolled_including_non_returns",
         "failure_line": "api\\tests\\test_field.py:357: AssertionError",
         "counts": {
-          "passed": 20,
+          "passed": 23,
           "failed": 1,
           "errors": 0
         },
@@ -5011,8 +5218,8 @@
         "names_the_intended_test": true
       },
       "detail": "api\\tests\\test_field.py:357: AssertionError",
-      "clean": "21 passed",
-      "restored": "21 passed"
+      "clean": "24 passed",
+      "restored": "24 passed"
     },
     {
       "id": "W3d-no-auto-outcome",
@@ -5028,7 +5235,7 @@
         "failing_test": "api\\tests\\test_field.py::test_a_transfer_with_no_graded_assessment_is_not_graded_and_never_a_pass",
         "failure_line": "E       AssertionError: assert ('passed', False) == ('not graded', False)",
         "counts": {
-          "passed": 20,
+          "passed": 23,
           "failed": 1,
           "errors": 0
         },
@@ -5037,8 +5244,8 @@
         "names_the_intended_test": true
       },
       "detail": "E       AssertionError: assert ('passed', False) == ('not graded', False)",
-      "clean": "21 passed",
-      "restored": "21 passed"
+      "clean": "24 passed",
+      "restored": "24 passed"
     },
     {
       "id": "W3d-usability-overclaim",
@@ -5054,7 +5261,7 @@
         "failing_test": "api\\tests\\test_field.py::test_a_usability_session_cannot_claim_more_than_its_tasks_show",
         "failure_line": "FAILED api\\tests\\test_field.py::test_a_usability_session_cannot_claim_more_than_its_tasks_show",
         "counts": {
-          "passed": 20,
+          "passed": 23,
           "failed": 1,
           "errors": 0
         },
@@ -5063,8 +5270,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_field.py::test_a_usability_session_cannot_claim_more_than_its_tasks_show",
-      "clean": "21 passed",
-      "restored": "21 passed"
+      "clean": "24 passed",
+      "restored": "24 passed"
     },
     {
       "id": "W3d-pass-needs-binding-constraint",
@@ -5080,7 +5287,7 @@
         "failing_test": "api\\tests\\test_field.py::test_a_pass_is_read_from_the_marks_not_taken_from_a_stored_flag",
         "failure_line": "E       AssertionError: assert 'passed (4/5 ...aint correct)' == 'not passed'",
         "counts": {
-          "passed": 20,
+          "passed": 23,
           "failed": 1,
           "errors": 0
         },
@@ -5089,8 +5296,8 @@
         "names_the_intended_test": true
       },
       "detail": "E       AssertionError: assert 'passed (4/5 ...aint correct)' == 'not passed'",
-      "clean": "21 passed",
-      "restored": "21 passed"
+      "clean": "24 passed",
+      "restored": "24 passed"
     },
     {
       "id": "W3d-append-only-session",
@@ -5106,7 +5313,7 @@
         "failing_test": "api\\tests\\test_field.py::test_session_records_are_append_only_in_sql_and_a_correction_supersedes",
         "failure_line": "FAILED api\\tests\\test_field.py::test_session_records_are_append_only_in_sql_and_a_correction_supersedes",
         "counts": {
-          "passed": 20,
+          "passed": 23,
           "failed": 1,
           "errors": 0
         },
@@ -5115,8 +5322,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_field.py::test_session_records_are_append_only_in_sql_and_a_correction_supersedes",
-      "clean": "21 passed",
-      "restored": "21 passed"
+      "clean": "24 passed",
+      "restored": "24 passed"
     },
     {
       "id": "W3d-consent-required",
@@ -5132,7 +5339,7 @@
         "failing_test": "api\\tests\\test_field.py::test_consent_is_required_before_any_session_is_recorded",
         "failure_line": "E           AssertionError: assert (422, 'invalid_record') == (409, 'consent_required')",
         "counts": {
-          "passed": 19,
+          "passed": 22,
           "failed": 2,
           "errors": 0
         },
@@ -5141,8 +5348,8 @@
         "names_the_intended_test": true
       },
       "detail": "E           AssertionError: assert (422, 'invalid_record') == (409, 'consent_required')",
-      "clean": "21 passed",
-      "restored": "21 passed"
+      "clean": "24 passed",
+      "restored": "24 passed"
     },
     {
       "id": "R4-1-recheck-no-runner-503",
@@ -5156,7 +5363,7 @@
       "expected_failure": "undoing the rule \"a recheck with no runner built is a 503 that writes nothing; it never turns a verified run into historical_unverified (R4-1)\" makes the named test fail, and the runner reports \"test_a_missing_runner_on_recheck_is_a_503_and_never_downgrades_a_verified_run\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_run_integrity.py::test_a_missing_runner_on_recheck_is_a_503_and_never_downgrades_a_verified_run",
-        "failure_line": "api\\tests\\test_run_integrity.py:488: AssertionError",
+        "failure_line": "api\\tests\\test_run_integrity.py:490: AssertionError",
         "counts": {
           "passed": 31,
           "failed": 1,
@@ -5166,7 +5373,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "api\\tests\\test_run_integrity.py:488: AssertionError",
+      "detail": "api\\tests\\test_run_integrity.py:490: AssertionError",
       "clean": "32 passed",
       "restored": "32 passed"
     },
@@ -5936,19 +6143,19 @@
       "expected_failure": "undoing the rule \"the routed projection replays the card's declared arrival order\" makes the named test fail, and the runner reports \"replays the declared arrival order, not a hardcoded one\" as the failing test",
       "observed": {
         "failing_test": "web/tests/unit/routedProjection.test.ts > the routed projection > replays the declared arrival order, not a hardcoded one",
-        "failure_line": "Tests  1 failed | 10 passed (11)",
+        "failure_line": "Tests  1 failed | 16 passed (17)",
         "counts": {
           "failed": 1,
-          "passed": 10,
-          "total": 11
+          "passed": 16,
+          "total": 17
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "Tests  1 failed | 10 passed (11)",
-      "clean": "11 passed",
-      "restored": "11 passed"
+      "detail": "Tests  1 failed | 16 passed (17)",
+      "clean": "17 passed",
+      "restored": "17 passed"
     },
     {
       "id": "M0.2-edge-handles",
@@ -6042,7 +6249,7 @@
         "failing_test": "api\\tests\\test_friction_records.py::test_an_unpaired_surrogate_is_refused_before_sqlite",
         "failure_line": "FAILED api\\tests\\test_friction_records.py::test_an_unpaired_surrogate_is_refused_before_sqlite",
         "counts": {
-          "passed": 17,
+          "passed": 23,
           "failed": 1,
           "errors": 0
         },
@@ -6051,8 +6258,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_friction_records.py::test_an_unpaired_surrogate_is_refused_before_sqlite",
-      "clean": "18 passed",
-      "restored": "18 passed"
+      "clean": "24 passed",
+      "restored": "24 passed"
     },
     {
       "id": "M3.3-work-id-pool",
@@ -6091,20 +6298,20 @@
       "intended_test": "test_a_blanked_restored_copy_fails_the_restore_checks",
       "expected_failure": "undoing the rule \"the restore checks read the restored copy, not the upgraded one\" makes the named test fail, and the runner reports \"test_a_blanked_restored_copy_fails_the_restore_checks\" as the failing test",
       "observed": {
-        "failing_test": "api\\tests\\test_drills.py::test_a_blanked_restored_copy_fails_the_restore_checks",
-        "failure_line": "api\\tests\\test_drills.py:101: AssertionError",
+        "failing_test": "api\\tests\\test_drills.py::test_a_populated_v1_and_v13_notebook_restore_into_the_current_schema",
+        "failure_line": "E       AssertionError: {'backup_by_shipped_command': True, 'backup_opens_under_original_runtime': True, 'before_record_complete': True, 'blueprint_survived': True, ...}",
         "counts": {
-          "passed": 5,
-          "failed": 1,
+          "passed": 20,
+          "failed": 3,
           "errors": 0
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "api\\tests\\test_drills.py:101: AssertionError",
-      "clean": "6 passed",
-      "restored": "6 passed"
+      "detail": "E       AssertionError: {'backup_by_shipped_command': True, 'backup_opens_under_original_runtime': True, 'before_record_complete': True, 'blueprint_survived': True, ...}",
+      "clean": "23 passed",
+      "restored": "23 passed"
     },
     {
       "id": "W7c-friction-dedupe",
@@ -6120,7 +6327,7 @@
         "failing_test": "api\\tests\\test_friction_records.py::test_an_identical_purchase_is_stored_and_ranked_once",
         "failure_line": "E       AssertionError: assert 2 == 1",
         "counts": {
-          "passed": 16,
+          "passed": 22,
           "failed": 2,
           "errors": 0
         },
@@ -6129,8 +6336,8 @@
         "names_the_intended_test": true
       },
       "detail": "E       AssertionError: assert 2 == 1",
-      "clean": "18 passed",
-      "restored": "18 passed"
+      "clean": "24 passed",
+      "restored": "24 passed"
     },
     {
       "id": "W7c-conflict-two-sources",
@@ -6170,9 +6377,9 @@
       "expected_failure": "undoing the rule \"the paired table reads a measure’s useful property, not its __dict__\" makes the named test fail, and the runner reports \"test_a_measure_object_counts_its_useful_property\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_paired.py::test_a_measure_object_counts_its_useful_property",
-        "failure_line": "api\\tests\\test_paired.py:260: AssertionError",
+        "failure_line": "api\\tests\\test_paired.py:284: AssertionError",
         "counts": {
-          "passed": 5,
+          "passed": 7,
           "failed": 1,
           "errors": 0
         },
@@ -6180,9 +6387,9 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "api\\tests\\test_paired.py:260: AssertionError",
-      "clean": "6 passed",
-      "restored": "6 passed"
+      "detail": "api\\tests\\test_paired.py:284: AssertionError",
+      "clean": "8 passed",
+      "restored": "8 passed"
     },
     {
       "id": "W7c-friction-permission",
@@ -6198,7 +6405,7 @@
         "failing_test": "api\\tests\\test_friction_records.py::test_a_record_without_permission_is_refused_with_a_reason[]",
         "failure_line": "FAILED api\\tests\\test_friction_records.py::test_a_record_without_permission_is_refused_with_a_reason[]",
         "counts": {
-          "passed": 16,
+          "passed": 22,
           "failed": 2,
           "errors": 0
         },
@@ -6207,8 +6414,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_friction_records.py::test_a_record_without_permission_is_refused_with_a_reason[]",
-      "clean": "18 passed",
-      "restored": "18 passed"
+      "clean": "24 passed",
+      "restored": "24 passed"
     },
     {
       "id": "R6-6-history-status",
@@ -6235,6 +6442,552 @@
       "detail": "E       AssertionError: assert 'unavailable' == 'historical_unverified'",
       "clean": "34 passed",
       "restored": "34 passed"
+    },
+    {
+      "id": "W8d-budget-refusal-passes",
+      "status": "caught",
+      "policy": "a budget refusal with no sourced willingness to buy opens a demand question, never a pass",
+      "fixture": {
+        "mutation_file": "web/src/domain/stress.ts",
+        "test_target": "web/tests/unit/stress.test.ts"
+      },
+      "intended_test": "opens a demand question when no willingness to buy is sourced",
+      "expected_failure": "undoing the rule \"a budget refusal with no sourced willingness to buy opens a demand question, never a pass\" makes the named test fail, and the runner reports \"opens a demand question when no willingness to buy is sourced\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/stress.test.ts > buyer scenarios > opens a demand question when no willingness to buy is sourced",
+        "failure_line": "Tests  7 failed | 19 passed (26)",
+        "counts": {
+          "failed": 7,
+          "passed": 19,
+          "total": 26
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  7 failed | 19 passed (26)",
+      "clean": "26 passed",
+      "restored": "26 passed"
+    },
+    {
+      "id": "W8d-loop-ignores-hard-scenarios",
+      "status": "caught",
+      "policy": "the loop runs its declared hard stress scenarios on every candidate, so a failing one retires it",
+      "fixture": {
+        "mutation_file": "web/src/domain/loop.ts",
+        "test_target": "web/tests/unit/loop.test.ts"
+      },
+      "intended_test": "retires a known losing redesign with an exact counterexample the solver reproduces",
+      "expected_failure": "undoing the rule \"the loop runs its declared hard stress scenarios on every candidate, so a failing one retires it\" makes the named test fail, and the runner reports \"retires a known losing redesign with an exact counterexample the solver reproduces\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/loop.test.ts > the loop's hard stress scenarios > retires a known losing redesign with an exact counterexample the solver reproduces",
+        "failure_line": "Tests  3 failed | 30 passed (33)",
+        "counts": {
+          "failed": 3,
+          "passed": 30,
+          "total": 33
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  3 failed | 30 passed (33)",
+      "clean": "33 passed",
+      "restored": "33 passed"
+    },
+    {
+      "id": "W8d-panel-drops-hard-scenarios",
+      "status": "caught",
+      "policy": "the loop screen passes the board's hard scenarios to the loop, so a retirement is reachable there",
+      "fixture": {
+        "mutation_file": "web/src/panels/LoopPanel.tsx",
+        "test_target": "web/tests/unit/loopPanel.test.tsx"
+      },
+      "intended_test": "retires a candidate on a hard stress scenario and shows and stores its exact counterexample",
+      "expected_failure": "undoing the rule \"the loop screen passes the board's hard scenarios to the loop, so a retirement is reachable there\" makes the named test fail, and the runner reports \"retires a candidate on a hard stress scenario and shows and stores its exact counterexample\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/loopPanel.test.tsx > LoopPanel resume against the stored baseline (F-03/F-04) > retires a candidate on a hard stress scenario and shows and stores its exact counterexample",
+        "failure_line": "Tests  1 failed | 5 passed (6)",
+        "counts": {
+          "failed": 1,
+          "passed": 5,
+          "total": 6
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  1 failed | 5 passed (6)",
+      "clean": "6 passed",
+      "restored": "6 passed"
+    },
+    {
+      "id": "W8e-legacy-amount-observed",
+      "status": "caught",
+      "policy": "a legacy free-text amount (\"saved $2,000\") is a historical report, never an observed result",
+      "fixture": {
+        "mutation_file": "api/axiom/proof.py",
+        "test_target": "api/tests/test_proof.py"
+      },
+      "intended_test": "test_a_legacy_saved_two_thousand_reopens_verbatim_as_a_historical_report",
+      "expected_failure": "undoing the rule \"a legacy free-text amount (\"saved $2,000\") is a historical report, never an observed result\" makes the named test fail, and the runner reports \"test_a_legacy_saved_two_thousand_reopens_verbatim_as_a_historical_report\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_proof.py::test_a_legacy_saved_two_thousand_reopens_verbatim_as_a_historical_report",
+        "failure_line": "E       AssertionError: assert ('observed' == 'historical_report'",
+        "counts": {
+          "passed": 30,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: assert ('observed' == 'historical_report'",
+      "clean": "31 passed",
+      "restored": "31 passed"
+    },
+    {
+      "id": "W8e-export-drops-synthetic-label",
+      "status": "caught",
+      "policy": "every export of a synthetic case leads its subtitle with the synthetic label",
+      "fixture": {
+        "mutation_file": "web/src/domain/documents.ts",
+        "test_target": "web/tests/unit/syntheticLabel.test.ts"
+      },
+      "intended_test": "the built bytes and the printed view both say so",
+      "expected_failure": "undoing the rule \"every export of a synthetic case leads its subtitle with the synthetic label\" makes the named test fail, and the runner reports \"the built bytes and the printed view both say so\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/syntheticLabel.test.ts > a synthetic case carries its label in every export > interview for markdown: the built bytes and the printed view both say so",
+        "failure_line": "Tests  17 failed | 3 passed (20)",
+        "counts": {
+          "failed": 17,
+          "passed": 3,
+          "total": 20
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  17 failed | 3 passed (20)",
+      "clean": "20 passed",
+      "restored": "20 passed"
+    },
+    {
+      "id": "W8e-unreviewed-column-leaks",
+      "status": "caught",
+      "policy": "the shareable projection holds only the columns the operator reviewed as shareable",
+      "fixture": {
+        "mutation_file": "api/axiom/imports/projection.py",
+        "test_target": "api/tests/test_import_projection.py"
+      },
+      "intended_test": "test_a_mixed_scope_file_stays_private_and_its_projection_holds_only_reviewed_columns",
+      "expected_failure": "undoing the rule \"the shareable projection holds only the columns the operator reviewed as shareable\" makes the named test fail, and the runner reports \"test_a_mixed_scope_file_stays_private_and_its_projection_holds_only_reviewed_columns\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_import_projection.py::test_a_mixed_scope_file_stays_private_and_its_projection_holds_only_reviewed_columns",
+        "failure_line": "E       AssertionError: assert ['case_key', ...', 'supplier'] == ['case_key', 'quantity']",
+        "counts": {
+          "passed": 0,
+          "failed": 5,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: assert ['case_key', ...', 'supplier'] == ['case_key', 'quantity']",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "W8e-audit-accepts-quote-for-cash",
+      "status": "caught",
+      "policy": "a supported quote about wait time cannot support a claim about cash",
+      "fixture": {
+        "mutation_file": "api/axiom/scrutiny.py",
+        "test_target": "api/tests/test_skills.py"
+      },
+      "intended_test": "test_a_supported_wait_time_quote_cannot_support_a_cash_claim",
+      "expected_failure": "undoing the rule \"a supported quote about wait time cannot support a claim about cash\" makes the named test fail, and the runner reports \"test_a_supported_wait_time_quote_cannot_support_a_cash_claim\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_skills.py::test_a_supported_wait_time_quote_cannot_support_a_cash_claim",
+        "failure_line": "E       AssertionError: assert set() == {'s_cash'}",
+        "counts": {
+          "passed": 28,
+          "failed": 5,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: assert set() == {'s_cash'}",
+      "clean": "33 passed",
+      "restored": "33 passed"
+    },
+    {
+      "id": "W8f1-cash-by-entry-month",
+      "status": "caught",
+      "policy": "cash is bucketed by the month its event happened, not the month the record was entered",
+      "fixture": {
+        "mutation_file": "api/axiom/field.py",
+        "test_target": "api/tests/test_cash_event_period.py"
+      },
+      "intended_test": "test_a_refund_entered_in_march_for_a_february_event_lands_in_february",
+      "expected_failure": "undoing the rule \"cash is bucketed by the month its event happened, not the month the record was entered\" makes the named test fail, and the runner reports \"test_a_refund_entered_in_march_for_a_february_event_lands_in_february\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_cash_event_period.py::test_a_refund_entered_in_march_for_a_february_event_lands_in_february",
+        "failure_line": "E       AssertionError: assert {('CAD', '2027-03')} == {('CAD', '202...', '2027-02')}",
+        "counts": {
+          "passed": 3,
+          "failed": 5,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: assert {('CAD', '2027-03')} == {('CAD', '202...', '2027-02')}",
+      "clean": "8 passed",
+      "restored": "8 passed"
+    },
+    {
+      "id": "W8f1-repeated-mentions-independent",
+      "status": "caught",
+      "policy": "repeated mentions of one buyer or incident are one independent incident, not several demand signals",
+      "fixture": {
+        "mutation_file": "api/axiom/friction.py",
+        "test_target": "api/tests/test_friction_records.py"
+      },
+      "intended_test": "test_repeated_mentions_of_one_buyer_are_one_incident_not_independent_demand",
+      "expected_failure": "undoing the rule \"repeated mentions of one buyer or incident are one independent incident, not several demand signals\" makes the named test fail, and the runner reports \"test_repeated_mentions_of_one_buyer_are_one_incident_not_independent_demand\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_friction_records.py::test_repeated_mentions_of_one_buyer_are_one_incident_not_independent_demand",
+        "failure_line": "api\\tests\\test_friction_records.py:550: AssertionError",
+        "counts": {
+          "passed": 23,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "api\\tests\\test_friction_records.py:550: AssertionError",
+      "clean": "24 passed",
+      "restored": "24 passed"
+    },
+    {
+      "id": "W8f1-audit-trusts-caller-decided-rev",
+      "status": "caught",
+      "policy": "the audit reads a decision's age from the server's frozen runs; the caller's decided_rev can only narrow it",
+      "fixture": {
+        "mutation_file": "api/axiom/scrutiny.py",
+        "test_target": "api/tests/test_skills.py"
+      },
+      "intended_test": "test_audit_staleness_is_resolved_by_the_server_and_a_caller_can_only_narrow_it",
+      "expected_failure": "undoing the rule \"the audit reads a decision's age from the server's frozen runs; the caller's decided_rev can only narrow it\" makes the named test fail, and the runner reports \"test_audit_staleness_is_resolved_by_the_server_and_a_caller_can_only_narrow_it\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_skills.py::test_audit_staleness_is_resolved_by_the_server_and_a_caller_can_only_narrow_it",
+        "failure_line": "E       AssertionError: assert {'free_text_old'} == {'free_text_o...6fefa1293113'}",
+        "counts": {
+          "passed": 31,
+          "failed": 2,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: assert {'free_text_old'} == {'free_text_o...6fefa1293113'}",
+      "clean": "33 passed",
+      "restored": "33 passed"
+    },
+    {
+      "id": "W8f2-start-mode-from-radio",
+      "status": "caught",
+      "policy": "the intent's start mode comes from the start action, so a pasted private source is never stored as a sample",
+      "fixture": {
+        "mutation_file": "web/src/state/blueprint.ts",
+        "test_target": "web/tests/unit/startMode.test.ts"
+      },
+      "intended_test": "a private pasted source is never stored as a sample and the intent links the source",
+      "expected_failure": "undoing the rule \"the intent's start mode comes from the start action, so a pasted private source is never stored as a sample\" makes the named test fail, and the runner reports \"a private pasted source is never stored as a sample and the intent links the source\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/startMode.test.ts > UX-01 start_mode is derived from the start action > a private pasted source is never stored as a sample and the intent links the source",
+        "failure_line": "Tests  1 failed | 6 passed (7)",
+        "counts": {
+          "failed": 1,
+          "passed": 6,
+          "total": 7
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  1 failed | 6 passed (7)",
+      "clean": "7 passed",
+      "restored": "7 passed"
+    },
+    {
+      "id": "W8f2-pending-source-not-persisted",
+      "status": "caught",
+      "policy": "a source whose write failed is kept on this device under the project id, so a reload keeps the recoverable text",
+      "fixture": {
+        "mutation_file": "web/src/state/blueprint.ts",
+        "test_target": "web/tests/unit/startMode.test.ts"
+      },
+      "intended_test": "keeps the text under the project id and says the exact sentence",
+      "expected_failure": "undoing the rule \"a source whose write failed is kept on this device under the project id, so a reload keeps the recoverable text\" makes the named test fail, and the runner reports \"keeps the text under the project id and says the exact sentence\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/startMode.test.ts > UX-06 the pending source survives a reload and retries without a second project > keeps the text under the project id and says the exact sentence",
+        "failure_line": "Tests  3 failed | 4 passed (7)",
+        "counts": {
+          "failed": 3,
+          "passed": 4,
+          "total": 7
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  3 failed | 4 passed (7)",
+      "clean": "7 passed",
+      "restored": "7 passed"
+    },
+    {
+      "id": "W8g-drill-accepts-unexplained-shadow",
+      "status": "caught",
+      "policy": "the restore drill's shadow projection fails on any difference nobody classified as a policy change or a repaired defect",
+      "fixture": {
+        "mutation_file": "api/axiom/drills.py",
+        "test_target": "api/tests/test_drills.py"
+      },
+      "intended_test": "test_an_unexplained_shadow_difference_fails_the_drill",
+      "expected_failure": "undoing the rule \"the restore drill's shadow projection fails on any difference nobody classified as a policy change or a repaired defect\" makes the named test fail, and the runner reports \"test_an_unexplained_shadow_difference_fails_the_drill\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_drills.py::test_a_populated_v1_and_v13_notebook_restore_into_the_current_schema",
+        "failure_line": "E       AssertionError: {'backup_by_shipped_command': True, 'backup_opens_under_original_runtime': True, 'before_record_complete': True, 'blueprint_survived': True, ...}",
+        "counts": {
+          "passed": 19,
+          "failed": 4,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: {'backup_by_shipped_command': True, 'backup_opens_under_original_runtime': True, 'before_record_complete': True, 'blueprint_survived': True, ...}",
+      "clean": "23 passed",
+      "restored": "23 passed"
+    },
+    {
+      "id": "R1A-absent-manifest-verified",
+      "status": "caught",
+      "policy": "a freeze that sent no evidence manifest is stored as unverified, never labelled verified on evidence the server was not asked to resolve",
+      "fixture": {
+        "mutation_file": "api/axiom/store.py",
+        "test_target": "api/tests/test_evidence_manifest.py"
+      },
+      "intended_test": "test_a_freeze_without_a_manifest_says_so_and_is_never_verified",
+      "expected_failure": "undoing the rule \"a freeze that sent no evidence manifest is stored as unverified, never labelled verified on evidence the server was not asked to resolve\" makes the named test fail, and the runner reports \"test_a_freeze_without_a_manifest_says_so_and_is_never_verified\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_evidence_manifest.py::test_a_freeze_without_a_manifest_says_so_and_is_never_verified",
+        "failure_line": "E       AssertionError: assert 'verified' == 'historical_unverified'",
+        "counts": {
+          "passed": 19,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: assert 'verified' == 'historical_unverified'",
+      "clean": "20 passed",
+      "restored": "20 passed"
+    },
+    {
+      "id": "R1A-cash-ignores-as-of",
+      "status": "caught",
+      "policy": "the denominators report counts the cash and pilot records dated on or before the report date, so a back-dated report is reproducible",
+      "fixture": {
+        "mutation_file": "api/axiom/field.py",
+        "test_target": "api/tests/test_cash_event_period.py"
+      },
+      "intended_test": "test_cash_and_pilots_are_counted_as_of_the_report_date",
+      "expected_failure": "undoing the rule \"the denominators report counts the cash and pilot records dated on or before the report date, so a back-dated report is reproducible\" makes the named test fail, and the runner reports \"test_cash_and_pilots_are_counted_as_of_the_report_date\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_cash_event_period.py::test_cash_and_pilots_are_counted_as_of_the_report_date",
+        "failure_line": "E       AssertionError: assert [{'collected_...r': '0', ...}] == []",
+        "counts": {
+          "passed": 5,
+          "failed": 3,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: assert [{'collected_...r': '0', ...}] == []",
+      "clean": "8 passed",
+      "restored": "8 passed"
+    },
+    {
+      "id": "R2-curly-apostrophe-negation-ignored",
+      "status": "caught",
+      "policy": "a quote written with a curly apostrophe (\"don’t see any demand\") still denies the demand claim; the guard normalises apostrophes first",
+      "fixture": {
+        "mutation_file": "api/axiom/scrutiny.py",
+        "test_target": "api/tests/test_skills.py"
+      },
+      "intended_test": "test_negation_survives_curly_apostrophes_and_wider_negators",
+      "expected_failure": "undoing the rule \"a quote written with a curly apostrophe (\"don’t see any demand\") still denies the demand claim; the guard normalises apostrophes first\" makes the named test fail, and the runner reports \"test_negation_survives_curly_apostrophes_and_wider_negators\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_skills.py::test_negation_survives_curly_apostrophes_and_wider_negators",
+        "failure_line": "E           AssertionError: We don�t see any demand for it.",
+        "counts": {
+          "passed": 30,
+          "failed": 3,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E           AssertionError: We don�t see any demand for it.",
+      "clean": "33 passed",
+      "restored": "33 passed"
+    },
+    {
+      "id": "R2-trials-ignore-as-of",
+      "status": "caught",
+      "policy": "the denominators report counts only the trials that existed on the report date, so an earlier date is reproducible",
+      "fixture": {
+        "mutation_file": "api/axiom/field.py",
+        "test_target": "api/tests/test_field.py"
+      },
+      "intended_test": "test_trials_are_counted_as_of_the_report_date",
+      "expected_failure": "undoing the rule \"the denominators report counts only the trials that existed on the report date, so an earlier date is reproducible\" makes the named test fail, and the runner reports \"test_trials_are_counted_as_of_the_report_date\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_field.py::test_trials_are_counted_as_of_the_report_date",
+        "failure_line": "api\\tests\\test_field.py:1334: AssertionError",
+        "counts": {
+          "passed": 22,
+          "failed": 2,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "api\\tests\\test_field.py:1334: AssertionError",
+      "clean": "24 passed",
+      "restored": "24 passed"
+    },
+    {
+      "id": "R2-reanchor-picks-one-occurrence",
+      "status": "caught",
+      "policy": "a quote that occurs twice in the new version is reported with every occurrence so the user chooses; the finder never picks one",
+      "fixture": {
+        "mutation_file": "web/src/domain/reanchor.ts",
+        "test_target": "web/tests/unit/reanchor.test.ts"
+      },
+      "intended_test": "reports every occurrence and never picks one",
+      "expected_failure": "undoing the rule \"a quote that occurs twice in the new version is reported with every occurrence so the user chooses; the finder never picks one\" makes the named test fail, and the runner reports \"reports every occurrence and never picks one\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/reanchor.test.ts > finding the quote in the newer version > reports every occurrence and never picks one (R2 bug-4 repro)",
+        "failure_line": "Tests  1 failed | 7 passed (8)",
+        "counts": {
+          "failed": 1,
+          "passed": 7,
+          "total": 8
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  1 failed | 7 passed (8)",
+      "clean": "8 passed",
+      "restored": "8 passed"
+    },
+    {
+      "id": "R3-standing-reviews-use-todays-subjects",
+      "status": "caught",
+      "policy": "an as_of trial report reads the measurement subjects as they stood that day, so a later correction never changes it",
+      "fixture": {
+        "mutation_file": "api/axiom/proof.py",
+        "test_target": "api/tests/test_field.py"
+      },
+      "intended_test": "test_a_later_measurement_correction_never_changes_an_earlier_trial_report",
+      "expected_failure": "undoing the rule \"an as_of trial report reads the measurement subjects as they stood that day, so a later correction never changes it\" makes the named test fail, and the runner reports \"test_a_later_measurement_correction_never_changes_an_earlier_trial_report\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_field.py::test_a_later_measurement_correction_never_changes_an_earlier_trial_report",
+        "failure_line": "api\\tests\\test_field.py:1393: AssertionError",
+        "counts": {
+          "passed": 23,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "api\\tests\\test_field.py:1393: AssertionError",
+      "clean": "24 passed",
+      "restored": "24 passed"
+    },
+    {
+      "id": "R3-negation-crosses-sentences",
+      "status": "caught",
+      "policy": "a negator in an earlier sentence does not deny a demand cue in the next; negation is scoped to its own clause",
+      "fixture": {
+        "mutation_file": "api/axiom/scrutiny.py",
+        "test_target": "api/tests/test_skills.py"
+      },
+      "intended_test": "test_negation_does_not_cross_a_sentence_boundary",
+      "expected_failure": "undoing the rule \"a negator in an earlier sentence does not deny a demand cue in the next; negation is scoped to its own clause\" makes the named test fail, and the runner reports \"test_negation_does_not_cross_a_sentence_boundary\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_skills.py::test_a_hard_wrapped_refusal_is_not_demand",
+        "failure_line": "E       AssertionError: assert 'demand' in ['cash']",
+        "counts": {
+          "passed": 31,
+          "failed": 2,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: assert 'demand' in ['cash']",
+      "clean": "33 passed",
+      "restored": "33 passed"
+    },
+    {
+      "id": "R4-single-newline-breaks-clause",
+      "status": "caught",
+      "policy": "a hard-wrapped line break is a space, not a clause break, so a negator at the end of one line still denies the cue on the next",
+      "fixture": {
+        "mutation_file": "api/axiom/scrutiny.py",
+        "test_target": "api/tests/test_skills.py"
+      },
+      "intended_test": "test_a_hard_wrapped_refusal_is_not_demand",
+      "expected_failure": "undoing the rule \"a hard-wrapped line break is a space, not a clause break, so a negator at the end of one line still denies the cue on the next\" makes the named test fail, and the runner reports \"test_a_hard_wrapped_refusal_is_not_demand\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_skills.py::test_a_hard_wrapped_refusal_is_not_demand",
+        "failure_line": "E           AssertionError: We would never",
+        "counts": {
+          "passed": 32,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E           AssertionError: We would never",
+      "clean": "33 passed",
+      "restored": "33 passed"
     }
   ]
 }

@@ -98,3 +98,5 @@ overstates the tree. These gaps are confirmed:
 
 Still external, unchanged: M2.1/M2.4, M7.2/M7.3, M8.1/M8.2, UX-11, screen-reader user, live
 provider, real UCI/BPI/O*NET files, blinded human reviewers, weight tuning.
+
+Verification pass closed: final gate and mutation sweep receipts at `6cabf1e` (`gate-receipt.json`, `mutation-receipt.json`).

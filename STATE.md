@@ -15,12 +15,7 @@ evaluation over all eight served skills, the transfer-change form, stale counts 
 
 **UI close recorded:** `docs/v4/restore-drill-ui.json` was re-recorded at `5133946` with input digest `6df913d88fb1d1873c3259a593b71e7efa035f8cbdb25ecf31dc0f047182090f` (redo it after any later change to the server, web source or lockfiles). The W8 EGM review loop ran rounds 1-5 and stopped at its cap (`docs/v4/reviews/egm-loop-w8-r*.md`).
 
-**Pending (the orchestrator runs these next):** the final gate
-(`docs/v4/gate-receipt.json`) and the mutation sweep (`docs/v4/mutation-receipt.json`; its case ids
-now include the `M2.1-*` to `DATA1-*` rename), plus the external/human-gated list below. Until then the receipt
-numbers in the 2026-12-10 section below describe commit `f5046a5`, not the current tree, and
-this file asserts no current counts: read the two receipts. The human/external gates are
-unchanged.
+**Final gate and mutation sweep:** both ran on `6cabf1e` (clean tree): `docs/v4/gate-receipt.json` (CI OK, 228/228 browser journeys) and `docs/v4/mutation-receipt.json` (265/265 real cases caught; case ids include the `M2.1-*` to `DATA1-*` rename). **Still pending: only the external/human-gated list below**, unchanged.
 
 ---
 
@@ -32,11 +27,11 @@ unchanged.
 
 ## Final receipt
 
-- Gate: `docs/v4/gate-receipt.json` is **CI OK** at commit `f5046a5`, `dirty=false`, 499
-  inputs, digest `d105cb14…`: 36 engine, 720 Python + 21 subtests, 805 web unit,
-  196 browser journeys; bundle 1,229.01 kB (358.94 gzip); schema 35; release 4.0.0.
-- Mutation: `docs/v4/mutation-receipt.json` — **236/236** real cases caught, three no-op
-  controls not caught, merged from four shards with exact case coverage. Credit requires the
+- Gate: `docs/v4/gate-receipt.json` is **CI OK** at commit `6cabf1e4a524`, `dirty=false`, 540
+  inputs, digest `913bc38c8badfb276eb30fabb876e03874e5dfc518a77c9d8d3027799fb8c3e7`: 42 engine, 814 Python + 21 subtests,
+  914 web unit, 228 browser journeys (0 failed); bundle 1,321.45 kB (385.05 gzip); schema 37; release 4.0.0.
+- Mutation: `docs/v4/mutation-receipt.json` at `6cabf1e4a524` — **265/265** real cases caught, three no-op
+  controls (`CONTROL-no-op`, `-receipt`, `-web`) not caught, merged from four shards with exact case coverage. Credit requires the
   runner's own failing test name to contain the intended test.
 - Reviews: `docs/v4/reviews/waves-1-2-review.md` (rounds 1–7, clean),
   `wave3-goldfish-round1.md` (3 P1 fixed), `w4a-goldfish-round1.md` +

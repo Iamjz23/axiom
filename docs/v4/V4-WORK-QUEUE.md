@@ -84,7 +84,7 @@ then the evidence model, then the visual redesign, then mechanisms/AI, then rele
 | 5 | W5a route gestures, W5b layers/annotations, W5c.2 sensitivity worker and W5c.1/.3/.4 canvas diff/counterfactual/perf committed |
 | 6 | W6a six typed operators/five executable, real fork; W6b stress depth + persisted loop (schema 34, `loop_api`); W6c skill registry, evaluation corpora and stage repair — all committed |
 | 7 | W7a import depth, second-export preview and pinned UCI/BPI/O*NET recipes; W7b destination artifacts + post-artifact log; W7c release fixtures, interruption/permutation tests, reproducer catalog, ticket template and the updated dossier — all committed |
-| 8 | W8a-W8h committed (verification-pass fixes, schema 36-37); EGM rounds 1-5 committed; cap reached. Final gate and mutation sweep pending - see the paragraph below |
+| 8 | W8a-W8h committed (verification-pass fixes, schema 36-37); EGM rounds 1-5 committed (cap reached); final gate and mutation sweep green at `6cabf1e` - see the paragraph below |
 
 **State after the 2026-12-10 verification pass.** Waves 1-7 delivered the engineering scope. A
 full-handbook verification pass then re-audited the tree
@@ -106,10 +106,10 @@ a continuation of the old closure statement. Its commits (`git log --oneline e66
 | EGM round 2: reports and resolution | `1cf4c92`; fixes R2 (curly-apostrophe negation, trials and entries by as_of, skeptical buyer needs a demand excerpt, ambiguous re-anchor, UI-record digest over the server, `no_row` vs absent table, mutants, record corrections) are `f7f3da3` |
 | EGM round 3: reports and resolution | `1003f69`; fixes R3 `22ebdb2` (as_of trial reports read subjects as they stood, clause-scoped negation, code-point quote length, past as_of tests) |
 | EGM round 4: reports and resolution | `ef9a362`; fixes R4 `5133946` (single line break is not a clause break, finalize replay ignores branch revision, re-anchor keeps buttons for other cards on the same stale source) |
-| EGM round 5 (cap): bug and spec reports and resolution | `fa6c62f`; record fixes R5 in the R5 record commit after `fa6c62f` (budget cause, this table, UI-close figures, STATE, M5 limit, release rows and history) |
+| EGM round 5 (cap): bug and spec reports and resolution | `fa6c62f`; record fixes R5 `6cabf1e` (budget cause, this table, UI-close figures, STATE, M5 limit, release rows and history) |
 
-**The final gate and mutation sweep have not been rerun since the W8 fixes; the EGM loop reached its 5-round cap.** Until they are,
-this file states no counts: see `gate-receipt.json` for the gate (commit, input digest, every test
+**The EGM loop reached its 5-round cap; the final gate and mutation sweep are green at `6cabf1e`.**
+This file states no counts: see `gate-receipt.json` for the gate (commit, input digest, every test
 count, schema) and `mutation-receipt.json` for the mutation sweep, and treat any number in an
 older evidence page as that page's own date. The human/external gates in `QUALIFICATION.md`
 (operator interview, learner studies, buyer/hiring evidence, screen-reader user, live provider,

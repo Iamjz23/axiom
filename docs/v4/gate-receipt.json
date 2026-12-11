@@ -1,14 +1,14 @@
 {
   "receipt_version": 2,
-  "generated_at": "2026-12-10T15:11:28.739Z",
+  "generated_at": "2026-12-11T03:14:26.686Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "reasons": [],
   "gate": {
     "exit_code": 0,
-    "log": "docs/v4/gate-final-2026-12-10.log"
+    "log": "docs/v4/gate-latest.log"
   },
-  "elapsed_seconds": 480,
+  "elapsed_seconds": 583,
   "versions": {
     "release": "4.0.0",
     "manifests": {
@@ -16,7 +16,7 @@
       "web/package.json": "4.0.0",
       "api/pyproject.toml": "4.0.0"
     },
-    "schema": 35,
+    "schema": 37,
     "engine": "serial-week/1",
     "consistent": true,
     "reasons": []
@@ -28,7 +28,7 @@
   },
   "code": {
     "branch": "v4-completion",
-    "commit": "f5046a5efd670eaf84abfe4e2b27b71067d9a38f",
+    "commit": "6cabf1e4a524b89268f78712f4ea6ec5aa53d426",
     "dirty": false,
     "changed_files": 0,
     "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
@@ -58,9 +58,9 @@
     "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
   },
   "inputs": {
-    "digest_sha256": "d105cb1433c2d2c8f645ba44dd514f226da04aa97615efcaa5c2a9ccf26a9d90",
+    "digest_sha256": "913bc38c8badfb276eb30fabb876e03874e5dfc518a77c9d8d3027799fb8c3e7",
     "missing": [],
-    "file_count": 499,
+    "file_count": 540,
     "scope": [
       "web/src",
       "web/tests",
@@ -84,17 +84,17 @@
     "note": "Sorted path + canonical-content digest (line endings normalised to LF) over the tracked and untracked working input, excluding generated and vendored files. Normalising is what lets a fresh clone recompute it."
   },
   "tests": {
-    "engine": 36,
-    "python": 720,
+    "engine": 42,
+    "python": 814,
     "python_subtests": 21,
-    "web_unit": 805,
-    "browser_journeys": 196,
+    "web_unit": 914,
+    "browser_journeys": 228,
     "failed": 0
   },
   "build": {
     "tool": "vite",
-    "bundle_kb": 1229.01,
-    "bundle_gzip_kb": 358.94
+    "bundle_kb": 1321.45,
+    "bundle_gzip_kb": 385.05
   },
   "browser": {
     "engine": "chromium",
@@ -106,30 +106,30 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 16.7,
-      "p95_ms": 18
+      "p50_ms": 16.8,
+      "p95_ms": 17.6
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 11,
-        "p95_ms": 12.9,
-        "max_ms": 15.6
+        "p50_ms": 9.6,
+        "p95_ms": 11.3,
+        "max_ms": 15.7
       },
       "first_painted_frame": {
-        "p50_ms": 14.1,
-        "p95_ms": 16.6,
-        "max_ms": 19.2,
+        "p50_ms": 14.6,
+        "p95_ms": 15.6,
+        "max_ms": 19,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 8.1,
-        "p95_ms": 9.1,
-        "max_ms": 9.8
+        "p50_ms": 7.1,
+        "p95_ms": 8.3,
+        "max_ms": 11.6
       },
-      "worst_frame_gap_ms": 27.2
+      "worst_frame_gap_ms": 30.1
     }
   },
   "omissions": [
