@@ -2279,6 +2279,14 @@ export const CASES = [
     replace: "            object.__setattr__(self, \"currency\", self.currency.strip())",
     test: "PY api/tests/test_w9_r3.py",
   },
+  {
+    id: "W9R4-reread-refuses-non-iso-committed-currency",
+    why: "re-reading a committed import uses its stored price exponent and never refuses on its currency code",
+    file: "api/axiom/imports/rows.py",
+    find: "    check_mapping(header, mapping, iso=price_exponent is None)",
+    replace: "    check_mapping(header, mapping)",
+    test: "PY api/tests/test_w9_r4.py",
+  },
 ];
 
 
@@ -2290,6 +2298,7 @@ export const CASES = [
  * real case has one.
  */
 export const INTENDED_FAILURE = {
+  "W9R4-reread-refuses-non-iso-committed-currency": "test_r4_1_a_committed_import_with_a_non_table_code_still_reads_and_diffs",
   "W9R3-currency-case-ignored": "test_r3_1_a_lower_case_currency_previews_commits_and_reconciles_at_its_exponent",
   "W9R2-absent-flag-refused-on-rehearsal-chain": "test_r2_1_decline_and_no_response_on_a_rehearsal_chain_succeed",
   "W9R2-importer-ignores-currency-exponent": "test_r2_2_a_jpy_price_is_scaled_by_its_own_exponent_and_cad_is_unchanged",

@@ -324,7 +324,7 @@ def parse_rows(
     price_exponent: int | None = None,
 ) -> list[ParsedRow]:
     """Parse once; every consumer reads this list rather than re-reading the file."""
-    check_mapping(header, mapping)
+    check_mapping(header, mapping, iso=price_exponent is None)
     from . import capacity as capacity_module
 
     tracker = capacity or capacity_module.CapacityTracker(len(header), file_digest=file_digest)

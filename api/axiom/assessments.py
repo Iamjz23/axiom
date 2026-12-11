@@ -145,7 +145,7 @@ def _observed_at(value) -> str | None:
         raise ApiProblem(422, "invalid_time", "observed_at must be an ISO date or time.") from error
     if instant.tzinfo is not None:
         instant = instant.astimezone(timezone.utc).replace(tzinfo=None)
-    if instant > datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=1 if len(normal) == 10 else 0):
+    if instant > datetime.now(timezone.utc).replace(tzinfo=None) + (timedelta(days=1) if len(normal) == 10 else timedelta(minutes=5)):
         raise ApiProblem(422, "observed_in_future", "observed_at cannot be later than now.")
     return normal
 

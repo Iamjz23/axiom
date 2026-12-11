@@ -312,7 +312,7 @@ def _default_exponent(currency: str) -> int:
     return default_price_exponent(currency)
 
 
-def check_mapping(header: list[str], mapping: Mapping) -> None:
+def check_mapping(header: list[str], mapping: Mapping, *, iso: bool = True) -> None:
     # parent_key belongs here: a mapping that names a parent column the file does
     # not have imported every row with a NULL parent and no warning at all.
     for role in ("case_key", "quantity", "unit_price", "activity", "timestamp", "parent_key", "role"):
@@ -325,7 +325,9 @@ def check_mapping(header: list[str], mapping: Mapping) -> None:
         zone_policy(mapping.time_zone)
     if not mapping.currency or len(mapping.currency) != 3:
         raise MappingProblem("Declare the file's currency as a three-letter code; never relabel it.")
-    if currency_exponent(mapping.currency) is None:
+    # W9-R4: the ISO refusal is for a NEW mapping (preview, commit); a committed import is re-read at
+    # its stored price_exponent whatever its code, so saved data never becomes unreadable.
+    if iso and currency_exponent(mapping.currency) is None:
         raise MappingProblem(
             f"\u201c{mapping.currency}\u201d is not an ISO 4217 currency code; declare the file's real currency."
         )
@@ -396,7 +398,8 @@ def preview(
     are independent. Every payload block is derived from the same parsed list, so
     the preview, the row reader and the receipt cannot disagree about a row.
     """
-    check_mapping(header, mapping)
+    # parsed rows come from parse_rows, which already applied the ISO refusal to a new mapping only
+    check_mapping(header, mapping, iso=parsed is None)
     from . import capacity as capacity_module
     from .rows import (
         AMBIGUOUS,
