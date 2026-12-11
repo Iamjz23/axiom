@@ -20,6 +20,7 @@ from __future__ import annotations
 import re
 import sqlite3
 
+from .currency import currency_exponent
 from .errors import ApiProblem
 from .identity import same_person
 from .proof import (
@@ -67,6 +68,7 @@ OUTCOME_KINDS = (
     "acceptance",
 )
 MONEY_KINDS = ("invoice", "cash_receipt", "refund")
+
 OPTIONAL_MONEY_KINDS = ("scoped_offer", "signed_order")
 SUPPORTS = {
     "customer_problem": "customer problem reported",
@@ -161,6 +163,12 @@ def _record(connection, row) -> dict:
         "amount_minor": row["amount_minor"],
         "currency": row["currency"],
         "synthetic": bool(row["synthetic"]),
+        # A rehearsal record states no real money, whatever amount it names (W9).
+        # W9-R1: a zero amount is not money ("0" is a truthy string), so the integer decides.
+        "states_real_money": row["amount_minor"] is not None
+        and int(row["amount_minor"]) > 0
+        and not row["synthetic"],
+        "currency_exponent": currency_exponent(row["currency"]) if row["currency"] else None,
         "occurred_on": row["occurred_on"],
         "created_by": row["created_by"],
         "created_at": row["created_at"],
@@ -258,6 +266,10 @@ def record_artifact(db, blueprint_id: str, payload: dict) -> dict:
         currency = str(payload.get("currency") or "").strip()
         if not _CURRENCY.match(currency):
             raise ApiProblem(422, "invalid_decimal", "An amount names its currency (for example USD).")
+        if currency_exponent(currency) is None:
+            raise ApiProblem(
+                422, "invalid_currency", f"{currency} is not an ISO 4217 currency code."
+            )
     elif payload.get("currency"):
         raise ApiProblem(422, "invalid_decimal", "A currency needs an amount.")
     artifact_id = _new("art")
@@ -272,6 +284,19 @@ def record_artifact(db, blueprint_id: str, payload: dict) -> dict:
             if payload.get("track") and payload["track"] != track:
                 raise ApiProblem(
                     422, "invalid_artifact", f"That engagement is a {track} engagement."
+                )
+            # W9-R1: a chain is wholly real or wholly rehearsal, so a record states its chain's flag.
+            # W9-R2: an absent flag inherits the chain's; only an explicit contradiction is refused.
+            if payload.get("synthetic") is None:
+                payload = {**payload, "synthetic": bool(history[0]["synthetic"])}
+            if bool(payload.get("synthetic")) != bool(history[0]["synthetic"]):
+                raise ApiProblem(
+                    422,
+                    "synthetic_mismatch",
+                    "This chain is a "
+                    + ("rehearsal" if history[0]["synthetic"] else "real")
+                    + " chain; every record in it carries the same flag.",
+                    {"chain_synthetic": bool(history[0]["synthetic"])},
                 )
         else:
             track = payload.get("track")
@@ -340,6 +365,12 @@ def record_artifact(db, blueprint_id: str, payload: dict) -> dict:
                 422,
                 "amount_required",
                 f"A {kind.replace('_', ' ')} records its amount and currency.",
+            )
+        if kind in MONEY_KINDS and int(amount) <= 0:
+            raise ApiProblem(
+                422,
+                "invalid_decimal",
+                f"A {kind.replace('_', ' ')} states an amount above zero; a zero amount is no money.",
             )
         if amount is not None and kind not in MONEY_KINDS + OPTIONAL_MONEY_KINDS:
             raise ApiProblem(422, "invalid_artifact", f"A {kind} carries no amount.")

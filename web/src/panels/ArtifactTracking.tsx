@@ -122,6 +122,8 @@ export function ArtifactTracking({ title }: { title: string }) {
         scope: `${conversation} · ${kind === "declined" ? "declined" : "no response"} · decision maker: ${decisionMaker.trim()}`,
         evidence_label: `${kind === "declined" ? "Decline" : "No response"} recorded by ${recorder.trim()}`,
         created_by: recorder.trim(),
+        // W9-R2: the answer continues the chain, so it carries the chain's own flag.
+        synthetic: Boolean(chosen.synthetic),
       });
       setNotice(`${kind === "declined" ? "Decline" : "No response"} recorded as its own dated event.`);
       setSelected("");

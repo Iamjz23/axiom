@@ -1,5 +1,16 @@
 import { useEffect, useState } from "react";
-import { api, type ProtocolAssessment } from "../api/client";
+import { api, type Assessment, type ProtocolAssessment } from "../api/client";
+import { listEngagements, listMeasurements, listReviews, type Engagement, type Measurement, type ReviewRow } from "../api/artifacts";
+import {
+  clockFields,
+  clockProblem,
+  confidenceProblem,
+  firstDayInput,
+  pickableArtifacts,
+  pickableMeasurements,
+  effectiveChoice,
+  pretestChoices,
+} from "../domain/fieldForms";
 import {
   PROOF_OUTCOMES,
   PROOF_SPEAKER,
@@ -12,7 +23,8 @@ import {
   type ProofOutcome,
   type TransferChangeKind,
 } from "../domain/fieldRecords";
-import { AreaField, CheckField, Fieldset, SelectField, TextField } from "./fieldForm";
+import { CommercialArtifactForm } from "./CommercialArtifactForm";
+import { AreaField, CheckField, ClockFields, Fieldset, SelectField, TextField } from "./fieldForm";
 
 type Props = {
   blueprintId: string;
@@ -51,6 +63,13 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
   const [fdPerson, setFdPerson] = useState("");
   const [fdCase, setFdCase] = useState("");
   const [fdStart, setFdStart] = useState("");
+  const [fdClockStart, setFdClockStart] = useState("");
+  const [fdClockEnd, setFdClockEnd] = useState("");
+  const [fdConfidence, setFdConfidence] = useState("");
+  const [fdAssessment, setFdAssessment] = useState("");
+  const [fdPretest, setFdPretest] = useState("");
+  const [fdAssessments, setFdAssessments] = useState<ProtocolAssessment[]>([]);
+  const [fdPretests, setFdPretests] = useState<Assessment[]>([]);
   const [fdWhole, setFdWhole] = useState("");
   const [fdExplain, setFdExplain] = useState("");
   const [fdPractitioner, setFdPractitioner] = useState(true);
@@ -62,6 +81,8 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
   const [trFirst, setTrFirst] = useState("");
   const [trCase, setTrCase] = useState("");
   const [trAt, setTrAt] = useState("");
+  const [trClockStart, setTrClockStart] = useState("");
+  const [trClockEnd, setTrClockEnd] = useState("");
   const [trKey, setTrKey] = useState(false);
   const [trHints, setTrHints] = useState("");
   const [trSurface, setTrSurface] = useState("");
@@ -82,6 +103,8 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
   const operators = peopleOf(overview, ["field_use"], ["operator", "lead", "other"]);
   const [udPerson, setUdPerson] = useState("");
   const [udOn, setUdOn] = useState("");
+  const [udClockStart, setUdClockStart] = useState("");
+  const [udClockEnd, setUdClockEnd] = useState("");
   const [udDecision, setUdDecision] = useState<"bounded_trial" | "declined" | "no_access">("declined");
   const [udRef, setUdRef] = useState("");
   const [udCorrections, setUdCorrections] = useState("");
@@ -99,6 +122,11 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
   const [dpArtifact, setDpArtifact] = useState("");
   const [dpMeasurement, setDpMeasurement] = useState("");
   const [dpOn, setDpOn] = useState("");
+  const [dpClockStart, setDpClockStart] = useState("");
+  const [dpClockEnd, setDpClockEnd] = useState("");
+  const [engagements, setEngagements] = useState<Engagement[]>([]);
+  const [measurements, setMeasurements] = useState<Measurement[]>([]);
+  const [measurementReviews, setMeasurementReviews] = useState<Record<string, ReviewRow[]>>({});
   const [dpNote, setDpNote] = useState("");
   const [dpScope, setDpScope] = useState("");
   const [dpBasis, setDpBasis] = useState("");
@@ -126,6 +154,58 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
     };
   }, [blueprintId, trCaseKey]);
 
+  // The first-day pass is read from a finalized protocol assessment of the case and the pretest from a
+  // recorded pretest of it, so the form offers the ones that exist for the case typed above.
+  const fdCaseKey = fdCase.trim();
+  useEffect(() => {
+    let live = true;
+    setFdAssessment("");
+    setFdPretest("");
+    if (!fdCaseKey) {
+      setFdAssessments([]);
+      setFdPretests([]);
+      return;
+    }
+    void api
+      .listProtocolAssessments(blueprintId, { case_key: fdCaseKey })
+      .then((result) => live && setFdAssessments(result.items.filter((item) => item.current)))
+      .catch(() => live && setFdAssessments([]));
+    void api
+      .listAssessments(blueprintId, { case_key: fdCaseKey })
+      .then((result) => live && setFdPretests(result.items))
+      .catch(() => live && setFdPretests([]));
+    return () => {
+      live = false;
+    };
+  }, [blueprintId, fdCaseKey]);
+
+  // The buyer's and the reviewer's own records, and the operator's typed measurements, that a proof is read from.
+  const [artifactTick, setArtifactTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void Promise.all([listEngagements(blueprintId, "buyer"), listEngagements(blueprintId, "career")])
+      .then(([buyer, career]) => live && setEngagements([...buyer.items, ...career.items]))
+      .catch(() => live && setEngagements([]));
+    void api
+      .listTrials(blueprintId)
+      .then((trials) => Promise.all(trials.items.map((trial) => listMeasurements(trial.id).catch(() => ({ items: [] as Measurement[] })))))
+      .then(async (lists) => {
+        const observed = lists.flatMap((list) => list.items).filter((item) => item.status === "observed");
+        // Only a figure an independent reviewer reproduced can back a process result, so read the reviews.
+        const standing = await Promise.all(
+          observed.map(async (item) => [item.id, (await listReviews(blueprintId, "trial_measurement", item.id).catch(() => ({ items: [] as ReviewRow[] }))).items] as const),
+        );
+        if (live) {
+          setMeasurements(observed);
+          setMeasurementReviews(Object.fromEntries(standing));
+        }
+      })
+      .catch(() => live && setMeasurements([]));
+    return () => {
+      live = false;
+    };
+  }, [blueprintId, artifactTick, overview]);
+
   const failedTransfers = overview.transfers.filter(
     (entry) => entry.current && entry.result === "not passed",
   );
@@ -133,6 +213,25 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
     (entry) => entry.current && entry.enrolment_id === trPerson,
   );
   const support = proofSupport(dpOutcome);
+  const dpSpeaker = speakers.find((person) => person.id === dpPerson);
+  const pickable = pickableArtifacts(
+    dpOutcome,
+    dpSpeaker?.synthetic ?? false,
+    engagements,
+    overview.destination_proofs,
+    dpPerson,
+  );
+  const verifiedMeasurements = pickableMeasurements(measurements, measurementReviews);
+  const fdLearner = learners.find((person) => person.id === fdPerson);
+  const pretests = pretestChoices(fdPretests, fdLearner?.participant_label ?? "", fdStart, overview.first_day, fdPerson);
+  const dpArtifactChoice = effectiveChoice(dpArtifact, pickable);
+  const dpMeasurementChoice = effectiveChoice(dpMeasurement, verifiedMeasurements);
+  const fdPretestChoice = effectiveChoice(fdPretest, pretests);
+  const fdTimeProblem = clockProblem(fdClockStart, fdClockEnd);
+  const trTimeProblem = clockProblem(trClockStart, trClockEnd);
+  const udTimeProblem = clockProblem(udClockStart, udClockEnd);
+  const dpTimeProblem = clockProblem(dpClockStart, dpClockEnd);
+  const fdConfidenceProblem = confidenceProblem(fdConfidence);
   const outcomes = PROOF_OUTCOMES[dpDestination];
 
   const run = async (action: () => Promise<unknown>, message: string) => {
@@ -167,6 +266,41 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
         {fdPerson && !fdGate.ok && <p className="hint" id="fd-gate">{fdGate.reason}</p>}
         <TextField id="fd-case" label="Case" value={fdCase} onChange={setFdCase} />
         <TextField id="fd-started" label="Started on" type="date" value={fdStart} onChange={setFdStart} />
+        <ClockFields idPrefix="fd" start={fdClockStart} end={fdClockEnd} onStart={setFdClockStart} onEnd={setFdClockEnd} problem={fdTimeProblem} />
+        <SelectField
+          id="fd-assessment"
+          label="Graded protocol assessment of this case (blank leaves the day not graded)"
+          value={fdAssessment}
+          onChange={setFdAssessment}
+          options={fdAssessments.map((item) => ({
+            value: item.id,
+            label: `${item.case_key}, ${item.observed_at.slice(0, 10)}, ${item.reviewer_role}`,
+          }))}
+          placeholder={fdCaseKey && !fdAssessments.length ? "No finalized assessment for this case" : "Not graded"}
+        />
+        <SelectField
+          id="fd-pretest"
+          label="Pretest of this case (blank records none)"
+          value={fdPretestChoice}
+          onChange={setFdPretest}
+          options={pretests.map((item) => ({
+            value: item.id,
+            label: `${item.case_key}, score ${item.score ?? "not scored"}, ${item.created_at.slice(0, 10)}`,
+          }))}
+          placeholder={fdCaseKey && !pretests.length ? "No pretest of this learner recorded before this day" : "No pretest"}
+        />
+        <TextField
+          id="fd-confidence"
+          label="Learner's own confidence before the example was opened (0-100, blank if not taken)"
+          type="number"
+          value={fdConfidence}
+          onChange={setFdConfidence}
+        />
+        {fdConfidenceProblem && (
+          <p id="fd-confidence-problem" role="status" className="small error-text">
+            {fdConfidenceProblem}
+          </p>
+        )}
         <TextField id="fd-whole" label="Whole session (minutes, blank if unknown)" type="number" value={fdWhole} onChange={setFdWhole} />
         <TextField id="fd-explain" label="Unaided explanation (minutes, blank if unknown)" type="number" value={fdExplain} onChange={setFdExplain} />
         <CheckField id="fd-practitioner" label="A practitioner prepared the unseen exception" checked={fdPractitioner} onChange={setFdPractitioner} />
@@ -176,22 +310,34 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           id="fd-submit"
           type="button"
           className="button"
-          disabled={needsRecorder || !fdGate.ok || !fdCase.trim() || !fdStart || !fdOmissions.trim()}
+          disabled={
+            needsRecorder || !fdGate.ok || !fdCase.trim() || !fdStart || !fdOmissions.trim() ||
+            fdTimeProblem !== null || fdConfidenceProblem !== null
+          }
           onClick={() =>
             void run(async () => {
-              await api.recordFirstDay(blueprintId, {
-                enrolment_id: fdPerson,
-                case_key: fdCase.trim(),
-                started_at: fdStart,
-                whole_session_minutes: fdWhole ? Number(fdWhole) : null,
-                explanation_minutes: fdExplain ? Number(fdExplain) : null,
-                practitioner_exception: fdPractitioner,
-                help_used: fdHelp.split(",").map((item) => item.trim()).filter(Boolean),
-                omissions: fdOmissions.trim(),
-                recorded_by: recorder,
-              });
+              await api.recordFirstDay(
+                blueprintId,
+                firstDayInput({
+                  enrolmentId: fdPerson,
+                  caseKey: fdCase,
+                  startedOn: fdStart,
+                  startClock: fdClockStart,
+                  endClock: fdClockEnd,
+                  wholeMinutes: fdWhole,
+                  explainMinutes: fdExplain,
+                  confidence: fdConfidence,
+                  assessmentId: fdAssessment,
+                  pretestId: fdPretestChoice,
+                  practitioner: fdPractitioner,
+                  help: fdHelp,
+                  omissions: fdOmissions,
+                  recorder,
+                }),
+              );
               setFdCase("");
               setFdOmissions("");
+              setFdConfidence("");
             }, "First-day session recorded. Its pass is read from an assessment, not typed here.")
           }
         >
@@ -222,6 +368,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
         />
         <TextField id="tr-case" label="Transfer case (a different case)" value={trCase} onChange={setTrCase} />
         <TextField id="tr-at" label="Attempted on" type="date" value={trAt} onChange={setTrAt} />
+        <ClockFields idPrefix="tr" start={trClockStart} end={trClockEnd} onStart={setTrClockStart} onEnd={setTrClockEnd} problem={trTimeProblem} />
         <CheckField id="tr-key" label="The earlier answer key was shown" checked={trKey} onChange={setTrKey} />
         <TextField id="tr-hints" label="Hints used (blank if none)" value={trHints} onChange={setTrHints} />
         <TextField id="tr-surface" label="What changed: industry surface" value={trSurface} onChange={setTrSurface} />
@@ -256,7 +403,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           type="button"
           className="button"
           disabled={
-            needsRecorder || !trGate.ok || !trFirst || !trCase.trim() || !trAt || !trSurface.trim() ||
+            needsRecorder || !trGate.ok || trTimeProblem !== null || !trFirst || !trCase.trim() || !trAt || !trSurface.trim() ||
             !trResource.trim() || !trAuthority.trim() || trLatency === "" || !trReasoning.trim()
           }
           onClick={() =>
@@ -266,6 +413,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
                 first_day_id: trFirst,
                 transfer_case_key: trCase.trim(),
                 attempted_at: trAt,
+                ...clockFields(trClockStart, trClockEnd),
                 key_shown: trKey,
                 hints_used: orNull(trHints),
                 changed_surface: trSurface.trim(),
@@ -342,6 +490,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
         />
         {udPerson && !udGate.ok && <p className="hint" id="ud-gate">{udGate.reason}</p>}
         <TextField id="ud-on" label="Decided on" type="date" value={udOn} onChange={setUdOn} />
+        <ClockFields idPrefix="ud" start={udClockStart} end={udClockEnd} onStart={setUdClockStart} onEnd={setUdClockEnd} problem={udTimeProblem} />
         <SelectField
           id="ud-decision"
           label="Decision"
@@ -368,7 +517,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           type="button"
           className="button"
           disabled={
-            needsRecorder || !udGate.ok || !udOn || !udRef.trim() || !udCorrections.trim() || !udMissing.trim() ||
+            needsRecorder || !udGate.ok || udTimeProblem !== null || !udOn || !udRef.trim() || !udCorrections.trim() || !udMissing.trim() ||
             !udMissingWhy.trim() || !udHeld.trim() ||
             (udDecision === "bounded_trial" ? !udTrial.trim() : !udRefusal.trim())
           }
@@ -377,6 +526,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
               await api.recordUseDecision(blueprintId, {
                 enrolment_id: udPerson,
                 decided_on: udOn,
+                ...clockFields(udClockStart, udClockEnd),
                 decision: udDecision,
                 decision_ref: udRef.trim(),
                 model_corrections: udCorrections.trim(),
@@ -395,6 +545,17 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           Record the decision
         </button>
       </Fieldset>
+
+      <CommercialArtifactForm
+        blueprintId={blueprintId}
+        recorder={recorder}
+        engagements={engagements}
+        onRecorded={async (message) => {
+          setArtifactTick((tick) => tick + 1);
+          await onChange(message);
+        }}
+        onError={onError}
+      />
 
       <Fieldset id="destination-proof-form" legend="Destination proof">
         <SelectField
@@ -432,10 +593,33 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           options={outcomes.map((outcome) => ({ value: outcome, label: outcome.replace("_", " ") }))}
         />
         {support === "receipt" && (
-          <TextField id="dp-artifact" label="The buyer or reviewer's own record (id)" value={dpArtifact} onChange={setDpArtifact} />
+          <SelectField
+            id="dp-artifact"
+            label="The buyer or reviewer's own record"
+            value={dpArtifactChoice}
+            onChange={setDpArtifact}
+            options={pickable.map((item) => ({ value: item.id, label: item.label }))}
+            placeholder={
+              pickable.length ? "Choose the record" : "No matching record yet: record it in the commercial record form above"
+            }
+          />
         )}
         {support === "measurement" && (
-          <TextField id="dp-measurement" label="The operator's observed measurement (id)" value={dpMeasurement} onChange={setDpMeasurement} />
+          <SelectField
+            id="dp-measurement"
+            label="The operator's verified measurement (after the change, reproduced by an independent reviewer)"
+            value={dpMeasurementChoice}
+            onChange={setDpMeasurement}
+            options={verifiedMeasurements.map((item) => ({
+              value: item.id,
+              label: `${item.role}, ${item.period_start.slice(0, 10)}, ${item.value ?? "unknown"}`,
+            }))}
+            placeholder={
+              verifiedMeasurements.length
+                ? "Choose the measurement"
+                : "No verified measurement yet: record an after-the-change figure in the Trials panel and have an independent reviewer reproduce it"
+            }
+          />
         )}
         {support === "none" && (
           <p className="small muted" id="dp-no-record">
@@ -443,6 +627,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           </p>
         )}
         <TextField id="dp-on" label="Observed on" type="date" value={dpOn} onChange={setDpOn} />
+        <ClockFields idPrefix="dp" start={dpClockStart} end={dpClockEnd} onStart={setDpClockStart} onEnd={setDpClockEnd} problem={dpTimeProblem} />
         <AreaField id="dp-note" label="Note" value={dpNote} onChange={setDpNote} />
         <TextField id="dp-scope" label="Approved scope (needed to archive)" value={dpScope} onChange={setDpScope} />
         <TextField id="dp-basis" label="Retention basis (needed to archive)" value={dpBasis} onChange={setDpBasis} />
@@ -452,9 +637,9 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           type="button"
           className="button"
           disabled={
-            needsRecorder || !dpGate.ok || !dpOn ||
-            (support === "receipt" && !dpArtifact.trim()) ||
-            (support === "measurement" && !dpMeasurement.trim())
+            needsRecorder || !dpGate.ok || dpTimeProblem !== null || !dpOn ||
+            (support === "receipt" && !dpArtifactChoice) ||
+            (support === "measurement" && !dpMeasurementChoice)
           }
           onClick={() =>
             void run(async () => {
@@ -462,9 +647,10 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
                 enrolment_id: dpPerson,
                 destination: dpDestination,
                 outcome: dpOutcome,
-                commercial_artifact_id: support === "receipt" ? orNull(dpArtifact) : null,
-                trial_measurement_id: support === "measurement" ? orNull(dpMeasurement) : null,
+                commercial_artifact_id: support === "receipt" ? orNull(dpArtifactChoice) : null,
+                trial_measurement_id: support === "measurement" ? orNull(dpMeasurementChoice) : null,
                 observed_on: dpOn,
+                ...clockFields(dpClockStart, dpClockEnd),
                 note: orNull(dpNote),
                 approved_scope: orNull(dpScope),
                 retention_basis: orNull(dpBasis),
@@ -472,6 +658,8 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
                 recorded_by: recorder,
               });
               setDpNote("");
+              setDpArtifact("");
+              setDpMeasurement("");
             }, "Destination proof recorded.")
           }
         >

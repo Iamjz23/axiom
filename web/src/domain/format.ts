@@ -1,33 +1,56 @@
 import type { BoardNode } from "./types";
+import currencyExponents from "./currencyExponents.json";
 
 /** Display formatting. Minor units become money only at the edge. */
+
+/**
+ * ISO 4217 minor-unit exponents. The table is currencyExponents.json, exported from the server's
+ * api/axiom/currency.py (a pytest fails if the two differ), so the form, the display and the ledger
+ * agree for every code.
+ */
+const EXPONENTS = currencyExponents as Record<string, number>;
+
+/** Whether a code is an ISO 4217 currency the server accepts. */
+export function isIsoCurrency(currency: string | null | undefined): boolean {
+  return Object.prototype.hasOwnProperty.call(EXPONENTS, (currency ?? "").trim());
+}
+
+export function currencyExponent(currency: string | null | undefined): number {
+  const code = (currency ?? "").trim().toUpperCase();
+  return Object.prototype.hasOwnProperty.call(EXPONENTS, code) ? EXPONENTS[code] : 2;
+}
 
 export function formatMoney(
   cents: string | number | null | undefined,
   currency = "CAD",
+  /** The scale the minor units were stored in, when it is not the currency's own (a legacy import is x100). */
+  storedExponent?: number | null,
 ): string {
   if (cents === null || cents === undefined || cents === "") return "unknown";
   const value = typeof cents === "string" ? Number(cents) : cents;
   if (!Number.isFinite(value)) return "unknown";
-  const amount = Math.abs(value) / 100;
+  const exponent = storedExponent ?? currencyExponent(currency);
+  const amount = Math.abs(value) / 10 ** exponent;
   const text = amount.toLocaleString("en-CA", {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: exponent,
   });
   return `${value < 0 ? "-" : ""}${currency} ${text}`;
 }
 
 /**
- * The same text `formatMoney` writes for a whole number of cents, from an exact
- * integer. `Number` stops separating cents above 2^53; a delta between two such
+ * The same text `formatMoney` writes for a whole number of minor units, from an exact
+ * integer. `Number` stops separating units above 2^53; a delta between two such
  * amounts must not be rounded by the display (R2-9).
  */
 export function formatCentsExact(cents: bigint, currency = "CAD"): string {
   const negative = cents < 0n;
   const magnitude = negative ? -cents : cents;
-  const whole = magnitude / 100n;
-  const remainder = magnitude % 100n;
-  const fraction = remainder === 0n ? "" : remainder.toString().padStart(2, "0").replace(/0$/, "");
+  const exponent = currencyExponent(currency);
+  const scale = 10n ** BigInt(exponent);
+  const whole = magnitude / scale;
+  const remainder = magnitude % scale;
+  const fraction = exponent === 0 || remainder === 0n ? "" : remainder.toString().padStart(exponent, "0").replace(/0+$/, "");
   const text = `${whole.toLocaleString("en-CA")}${fraction ? `.${fraction}` : ""}`;
   return `${negative ? "-" : ""}${currency} ${text}`;
 }

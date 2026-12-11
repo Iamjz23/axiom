@@ -78,6 +78,28 @@ def raw(database, sql, params=()):
         connection.close()
 
 
+def legacy_mixed_record(database, blueprint_id, engagement_id, kind, *, synthetic, source_id, amount, currency="CAD"):
+    """A record whose synthetic flag differs from its chain's, written the way a notebook from before
+    W9-R1 holds one (record_artifact now refuses it), so the readers of such history stay covered."""
+    connection = sqlite3.connect(database.path)
+    connection.execute("PRAGMA foreign_keys = ON")
+    try:
+        seq, track = connection.execute(
+            "SELECT COUNT(*) + 1, MAX(track) FROM commercial_artifacts WHERE engagement_id=?", (engagement_id,)
+        ).fetchone()
+        artifact_id = f"art_legacy_{kind}"
+        connection.execute(
+            """INSERT INTO commercial_artifacts(id,blueprint_id,engagement_id,seq,track,kind,scope,
+                 evidence_source_id,evidence_label,amount_minor,currency,synthetic,created_by,created_at,occurred_on)
+               VALUES(?,?,?,?,?,?,'Legacy mixed chain',?,'Notes',?,?,?,'Ana','2026-12-01T00:00:00Z','2026-12-01')""",
+            (artifact_id, blueprint_id, engagement_id, seq, track, kind, source_id, str(amount), currency, int(synthetic)),
+        )
+        connection.commit()
+        return artifact_id
+    finally:
+        connection.close()
+
+
 def problem(call, *args, **kwargs) -> ApiProblem:
     with pytest.raises(ApiProblem) as error:
         call(*args, **kwargs)
@@ -908,6 +930,7 @@ def test_no_record_substitutes_for_another_destination_proof(tmp_path):
     )
     receipt_for_process = problem(proof_of, operator, "product_transfer", "measured", commercial_artifact_id=chain["cash_receipt"])
     assert receipt_for_process.code == "substitution_refused"
+    verify_measurement(database, blueprint_id, measured)
     process = proof_of(operator, "product_transfer", "measured", trial_measurement_id=measured["id"])
     assert (process["support_kind"], process["trial_measurement_id"]) == ("operator_measurement", measured["id"])
     archive = problem(proof_of, operator, "product_transfer", "declined", archive_location="Private folder / AP", supersedes_id=process["id"], correction_reason="x")
@@ -971,6 +994,7 @@ def test_a_usability_session_cannot_claim_more_than_its_tasks_show(tmp_path):
         "accommodations": "Large text", "app_version": "4.0.0+w3d", "data_basis": "seeded",
         "started_at": "2026-12-04T09:00:00Z", "ended_at": "2026-12-04T09:52:00Z", "active_minutes": 41,
         "started_unaided": True, "outcome": "completed", "recorded_by": "Ana",
+        "artifact_ref": "export:exp_2026-12-04_packet.pdf",
     }
     short = problem(field.record_usability, database, blueprint_id, {**base, "tasks": tasks[:4]})
     assert (short.status, short.code) == (422, "outcome_overclaim")
@@ -1127,6 +1151,18 @@ def review_of(recorded, **extra) -> dict:
     }
 
 
+def verify_measurement(database, blueprint_id, recorded, quantity="9.5") -> dict:
+    """An independent reviewer reproduces the figure and accepts it (W9-R1: what a process result cites)."""
+    return proof.record_review(
+        database,
+        blueprint_id,
+        review_of(
+            recorded, reviewer_role="independent", reviewer="Priya Nair", decision="accepted",
+            rationale="Reproduced from the export rows.", reproduced_quantity=quantity,
+        ),
+    )
+
+
 def test_an_operator_inconclusive_review_is_not_counted_as_independently_reviewed(tmp_path):
     """F-02: the UX-12 trial total reads independence from the standing review events, so an
     operator's own inconclusive decision is not "independently reviewed"; an independent
@@ -1212,12 +1248,18 @@ def test_a_rehearsal_receipt_inside_a_real_chain_is_listed_apart_not_cash(tmp_pa
                 **extra,
                 "evidence_source_id": add_source(database, blueprint_id, f"{kind} evidence")["id"],
             }
+        if kind == "refund":
+            legacy_mixed_record(
+                database, blueprint_id, engagement_id, "refund", synthetic=True,
+                source_id=extra["evidence_source_id"], amount=extra["amount_minor"],
+            )
+            continue
         row = engagements.record_artifact(
             database,
             blueprint_id,
             {
                 "track": "buyer", "kind": kind, "scope": "Real pilot", "evidence_label": "Notes",
-                "engagement_id": engagement_id, "synthetic": kind == "refund",
+                "engagement_id": engagement_id, "synthetic": False,
                 **({"occurred_on": "2026-12-01"} if kind in ("invoice", "cash_receipt", "refund") else {}), **extra,
             },
         )

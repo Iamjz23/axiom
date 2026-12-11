@@ -23,6 +23,8 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal, InvalidOperation
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from ..currency import currency_exponent
+
 
 _OFFSET = re.compile(r"^(?:UTC)?(?P<sign>[+-])(?P<hours>\d{2}):(?P<minutes>\d{2})$")
 
@@ -129,6 +131,11 @@ class Mapping:
         """The mapping version: a digest of every mapping decision, file-free."""
         payload = json.dumps(asdict(self), sort_keys=True, default=str)
         return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+    def __post_init__(self) -> None:
+        # W9-R3: the currency code is normalised once, here, so preview, commit and re-read agree.
+        if isinstance(self.currency, str):
+            object.__setattr__(self, "currency", self.currency.strip().upper())
 
     def fingerprint(self, file_digest: str) -> str:
         payload = json.dumps(
@@ -299,7 +306,13 @@ def _parse_time(value: str, mapping: Mapping) -> datetime:
     return parsed
 
 
-def check_mapping(header: list[str], mapping: Mapping) -> None:
+def _default_exponent(currency: str) -> int:
+    from .rows import default_price_exponent
+
+    return default_price_exponent(currency)
+
+
+def check_mapping(header: list[str], mapping: Mapping, *, iso: bool = True) -> None:
     # parent_key belongs here: a mapping that names a parent column the file does
     # not have imported every row with a NULL parent and no warning at all.
     for role in ("case_key", "quantity", "unit_price", "activity", "timestamp", "parent_key", "role"):
@@ -312,6 +325,12 @@ def check_mapping(header: list[str], mapping: Mapping) -> None:
         zone_policy(mapping.time_zone)
     if not mapping.currency or len(mapping.currency) != 3:
         raise MappingProblem("Declare the file's currency as a three-letter code; never relabel it.")
+    # W9-R4: the ISO refusal is for a NEW mapping (preview, commit); a committed import is re-read at
+    # its stored price_exponent whatever its code, so saved data never becomes unreadable.
+    if iso and currency_exponent(mapping.currency) is None:
+        raise MappingProblem(
+            f"\u201c{mapping.currency}\u201d is not an ISO 4217 currency code; declare the file's real currency."
+        )
     if mapping.delimiter not in {",", ";", "\t", "|"}:
         raise MappingProblem("Supported delimiters are comma, semicolon, tab and pipe.")
     # DATA-1/DATA-3: the object-grain columns and the stable item identity are
@@ -379,7 +398,8 @@ def preview(
     are independent. Every payload block is derived from the same parsed list, so
     the preview, the row reader and the receipt cannot disagree about a row.
     """
-    check_mapping(header, mapping)
+    # parsed rows come from parse_rows, which already applied the ISO refusal to a new mapping only
+    check_mapping(header, mapping, iso=parsed is None)
     from . import capacity as capacity_module
     from .rows import (
         AMBIGUOUS,
@@ -689,6 +709,7 @@ def preview(
             "units": total_units,
             "value_minor": total_value,
             "currency": currency,
+            "price_exponent": _default_exponent(currency),
             "open_cases": sum(1 for case in ordered if case.units == 0),
             "exception_cases": sum(1 for case in ordered if case.has_cancellation),
             "case_keys": [case.key for case in ordered[:MAX_PREVIEW_CASES]],

@@ -663,7 +663,7 @@ def record_answer(db, blueprint_id: str, payload: dict) -> dict:
     with db.connection() as connection:
         _blueprint_or_404(connection, blueprint_id)
         root = connection.execute(
-            "SELECT track FROM commercial_artifacts WHERE id=? AND blueprint_id=? AND seq=1",
+            "SELECT track, synthetic FROM commercial_artifacts WHERE id=? AND blueprint_id=? AND seq=1",
             (engagement_id, blueprint_id),
         ).fetchone()
         if root is None:
@@ -685,6 +685,8 @@ def record_answer(db, blueprint_id: str, payload: dict) -> dict:
             # still records when the operator entered it.
             "observed_on": observed_on,
             "created_by": payload.get("recorded_by"),
+            # W9-R2: the answer continues the chain, so it carries the chain's own flag.
+            "synthetic": bool(root["synthetic"]),
         },
     )
     return {"record": record, "tracking": tracking(db, blueprint_id, audience)}

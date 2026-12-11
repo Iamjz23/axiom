@@ -16,19 +16,21 @@ from ..errors import ApiProblem
 from . import capacity as capacity_module
 from .csv_reader import CsvProblem, read_csv
 from .mapping import Mapping, MappingProblem, monetary_policy
-from .rows import parse_rows
+from .rows import default_price_exponent, parse_rows
 
 MAX_CHANGES = 50
 
 
-def _parse(text: str, mapping: Mapping):
+def _parse(text: str, mapping: Mapping, price_exponent: int | None = None):
     """One deliberate parse per file, under that file's own mapping."""
     header, rows = read_csv(text, mapping.delimiter)
     tracker = capacity_module.CapacityTracker(
         len(header), file_digest=hashlib.sha256(text.encode("utf-8")).hexdigest()
     )
     tracker.byte_length = len(text.encode("utf-8"))
-    parsed = parse_rows(header, rows, mapping, file_digest=tracker.file_digest, capacity=tracker)
+    parsed = parse_rows(
+        header, rows, mapping, file_digest=tracker.file_digest, capacity=tracker, price_exponent=price_exponent
+    )
     return header, rows, parsed
 
 
@@ -147,8 +149,11 @@ def second_export_changes(
     new_digest = hashlib.sha256(text.encode("utf-8")).hexdigest()
     baseline_digest = hashlib.sha256(source["source_text"].encode("utf-8")).hexdigest()
     try:
-        _, _, before = _parse(source["source_text"], stored_mapping)
-        _, _, after = _parse(text, current_mapping)
+        stored_exponent = row["price_exponent"]
+        # The same currency is compared at the stored scale, so a legacy import is not read as changed.
+        same_currency = current_mapping.currency == stored_mapping.currency
+        _, _, before = _parse(source["source_text"], stored_mapping, stored_exponent)
+        _, _, after = _parse(text, current_mapping, stored_exponent if same_currency else None)
     except (CsvProblem, MappingProblem, capacity_module.CapacityProblem) as error:
         raise ApiProblem(422, "invalid_import", str(error)) from error
 
@@ -249,6 +254,7 @@ def second_export_changes(
         ),
         "money": {
             "currency": current_mapping.currency,
+            "price_exponent": stored_exponent if same_currency else default_price_exponent(current_mapping.currency),
             # The components a reviewer can re-add: additions + the signed change
             # on corrected rows - exclusions = the cohort movement.
             "added_minor": added_value,

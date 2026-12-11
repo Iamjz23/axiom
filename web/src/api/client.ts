@@ -305,6 +305,8 @@ export type ImportPreview = {
     units: number;
     value_minor: number;
     currency: string;
+    /** Decimal places the minor units are scaled by (W9-R2). */
+    price_exponent?: number;
     case_keys: string[];
   };
   cases: ImportCase[];
@@ -390,7 +392,7 @@ export type ImportReceipt = {
   status: string;
   created_at: string;
   totals: { rows: number; imported: number; excluded: number; quarantined: number };
-  cohort: { cases: number; units: number; value_minor: number; currency: string };
+  cohort: { cases: number; units: number; value_minor: number; currency: string; price_exponent?: number };
   /** DATA-1: the source currency stays visible; a comparison may be refused. */
   source_currency?: string;
   monetary?: ImportMonetary;
@@ -439,6 +441,7 @@ export type ImportChanges = {
   truncated: boolean;
   money: {
     currency: string;
+    price_exponent?: number;
     added_minor: number;
     removed_minor: number;
     corrected_before_minor: number;
@@ -786,6 +789,8 @@ export type Assessment = {
   assessor_at: string | null;
   /** D-46: who answered; null when the learner was not recorded. */
   learner?: string | null;
+  /** When the answer was given, if that was before it was typed in; the server prefers it to created_at. */
+  observed_at?: string | null;
   /** Every independent decision, oldest first; the last one stands. */
   decisions?: AssessorDecisionRecord[];
   created_at: string;
@@ -1616,6 +1621,9 @@ export const api = {
       rationale: string;
       /** F-01: the figure the reviewer got. The server compares it with the original. */
       reproduced_quantity?: string;
+      /** A ratio is reproduced as the two numbers it is made of. */
+      reproduced_numerator?: string;
+      reproduced_denominator?: string;
       /** F-01: evidence that cuts against the figure. */
       contrary_evidence?: string;
       decision: "accepted" | "rejected" | "inconclusive";

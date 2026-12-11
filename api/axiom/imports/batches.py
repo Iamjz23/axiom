@@ -127,6 +127,7 @@ def _receipt(row, depth: dict | None = None, projection: dict | None = None) -> 
             "units": row["units"],
             "value_minor": row["value_minor"],
             "currency": row["currency"],
+            "price_exponent": row["price_exponent"],
         },
         # DATA-1: the source currency is visible on every receipt, and the
         # monetary policy travels with it.
@@ -297,8 +298,8 @@ def commit_import(
         connection.execute(
             """INSERT INTO imports(id,blueprint_id,fingerprint,mapping_json,source_id,status,
                                    rows_total,rows_imported,rows_excluded,rows_quarantined,
-                                   cases,units,value_minor,currency,share_scope)
-               VALUES(?,?,?,?,?, 'committed', ?,?,?,?,?,?,?,?,?)""",
+                                   cases,units,value_minor,currency,share_scope,price_exponent)
+               VALUES(?,?,?,?,?, 'committed', ?,?,?,?,?,?,?,?,?,?)""",
             (
                 import_id,
                 blueprint_id,
@@ -314,6 +315,7 @@ def commit_import(
                 cohort["value_minor"],
                 cohort["currency"],
                 mapping.share_scope(header),
+                cohort["price_exponent"],
             ),
         )
         # The observed trace is written in the same transaction as the receipt:
@@ -550,7 +552,12 @@ def _depth(
             )
             tracker.byte_length = len(text.encode("utf-8"))
             parsed = parse_rows(
-                header, rows, mapping, file_digest=tracker.file_digest, capacity=tracker
+                header,
+                rows,
+                mapping,
+                file_digest=tracker.file_digest,
+                capacity=tracker,
+                price_exponent=row["price_exponent"],
             )
             normalised = normalise(
                 header,
@@ -652,7 +659,12 @@ def import_rows(
         )
         tracker.byte_length = len(text.encode("utf-8"))
         parsed = parse_rows(
-            header, records, mapping, file_digest=tracker.file_digest, capacity=tracker
+            header,
+            records,
+            mapping,
+            file_digest=tracker.file_digest,
+            capacity=tracker,
+            price_exponent=row["price_exponent"],
         )
         normalised = normalise(
             header,
@@ -704,7 +716,7 @@ def import_rows(
         "grain": {"column": mapping.effective_grain, "declared": bool(mapping.grain)},
         "dispositions": normalised.dispositions,
         "totals": normalised.totals,
-        "cohort": normalised.cohort,
+        "cohort": {**normalised.cohort, "price_exponent": row["price_exponent"]},
         "cancellations": normalised.cancellations,
         "capacity": tracker.report(),
         "reconciliation": reconciliation,

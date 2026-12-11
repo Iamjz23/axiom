@@ -1,4 +1,5 @@
 import { cohortLines, rateLine, type FieldOverview } from "../domain/fieldRecords";
+import { whenLine } from "../domain/fieldForms";
 
 /**
  * The UX-12 counts. Everyone enrolled stays in the denominator: the person who
@@ -79,13 +80,19 @@ export function FieldDenominators({ overview }: { overview: FieldOverview }) {
         <ul className="log-list">
           {overview.first_day.map((entry) => (
             <li key={entry.id} data-first-day={entry.id} data-current={entry.current ? "yes" : "no"}>
-              First day, {entry.case_key}: {entry.result}. Return due {entry.return_due_on}. Pretest {entry.pretest_status}.
+              First day, {entry.case_key}: {entry.result}. Return due {entry.return_due_on}. Pretest {entry.pretest_status}
+              {entry.pretest?.score !== undefined && entry.pretest?.score !== null ? ` (score ${entry.pretest.score})` : ""}.
+              {" "}Held {whenLine(entry.started_at, entry.started_clock, entry.ended_clock)}.
+              {entry.learner_confidence !== undefined && entry.learner_confidence !== null
+                ? ` Learner confidence ${entry.learner_confidence} of 100.`
+                : " Learner confidence not taken."}
             </li>
           ))}
           {overview.transfers.map((entry) => (
             <li key={entry.id} data-transfer={entry.id} data-result={entry.result} data-current={entry.current ? "yes" : "no"}>
               Return on {entry.transfer_case_key}: {entry.result}
               {entry.counts_as_transfer ? "" : " (supplies no independent transfer result)"}.
+              {" "}Held {whenLine(entry.attempted_at, entry.started_clock, entry.ended_clock)}.
               {(entry.changes ?? []).map((change) => (
                 <span key={change.id} data-transfer-change={change.id} data-kind={change.change_kind}>
                   {" "}
@@ -96,7 +103,7 @@ export function FieldDenominators({ overview }: { overview: FieldOverview }) {
           ))}
           {overview.use_decisions.map((entry) => (
             <li key={entry.id} data-use-decision={entry.id} data-closes={entry.closes_ticket ? "yes" : "no"}>
-              Field-use decision {entry.decided_on}: {entry.decision.replace("_", " ")}. {entry.closes_ticket_because}.
+              Field-use decision {whenLine(entry.decided_on, entry.started_clock, entry.ended_clock)}: {entry.decision.replace("_", " ")}. {entry.closes_ticket_because}.
             </li>
           ))}
           {overview.destination_proofs.map((entry) => (
@@ -104,6 +111,7 @@ export function FieldDenominators({ overview }: { overview: FieldOverview }) {
               {entry.destination.replace("_", " ")}: {entry.outcome.replace("_", " ")}
               {entry.support_kind ? ` (${entry.support_kind.replace("_", " ")})` : ""}
               {entry.amount_minor ? ` ${entry.currency} ${entry.amount_minor} minor units` : ""}
+              {" "}on {whenLine(entry.observed_on, entry.started_clock, entry.ended_clock)}
             </li>
           ))}
         </ul>

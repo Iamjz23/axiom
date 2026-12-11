@@ -555,7 +555,7 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
               {preview.totals.rows} rows · {preview.totals.imported} imported ·{" "}
               {preview.totals.excluded} excluded · {preview.totals.quarantined} quarantined ·{" "}
               {preview.cohort.cases} case(s) · {preview.cohort.units} unit(s) ·{" "}
-              {formatMoney(preview.cohort.value_minor, preview.cohort.currency)}
+              {formatMoney(preview.cohort.value_minor, preview.cohort.currency, preview.cohort.price_exponent)}
             </p>
             <p className="small muted">
               Detected: {Object.entries(preview.detected).map(([role, kind]) => `${role} ${kind}`).join(", ")}
@@ -575,7 +575,7 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
                     <th scope="row">{row.key}</th>
                     <td>{row.lines}</td>
                     <td>{row.units}</td>
-                    <td>{formatMoney(row.value_minor, preview.cohort.currency)}</td>
+                    <td>{formatMoney(row.value_minor, preview.cohort.currency, preview.cohort.price_exponent)}</td>
                     <td>
                       <button
                         type="button"
@@ -744,21 +744,26 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
                     ? `Value movement ${formatMoney(
                         changes.money.delta_minor,
                         changes.money.currency,
+                        changes.money.price_exponent,
                       )} (added ${formatMoney(
                         changes.money.added_minor,
                         changes.money.currency,
+                        changes.money.price_exponent,
                       )}, corrected ${formatMoney(
                         changes.money.corrected_change_minor,
                         changes.money.currency,
+                        changes.money.price_exponent,
                       )}, excluded ${formatMoney(
                         changes.money.removed_minor,
                         changes.money.currency,
+                        changes.money.price_exponent,
                       )}).`
                     : `Money comparison suppressed: ${
                         changes.money.reason ?? "no tested currency policy"
                       }. The source value stays ${formatMoney(
                         changes.money.source_value_after_minor,
                         changes.money.currency,
+                        changes.money.price_exponent,
                       )}.`}
                 </p>
                 <ul className="log-list" id="import-changes-items">

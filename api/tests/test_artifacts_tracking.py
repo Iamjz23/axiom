@@ -386,6 +386,17 @@ def test_a_product_deployment_counts_an_operator_measurement_and_excludes_a_rehe
             "sources": [{"source_id": source["id"], "row_locator": "rows 2-40"}],
         },
     )
+    # A process result cites a measurement an independent reviewer reproduced (W9-R1).
+    proof.record_review(
+        database,
+        blueprint_id,
+        {
+            "subject_type": "trial_measurement", "subject_id": measurement["id"],
+            "proposed_verdict": "9.5 minutes mean handling time", "signed_off_scope": "Four weeks, one site",
+            "reviewer_role": "independent", "reviewer": "Priya Nair", "decision": "accepted",
+            "rationale": "Reproduced from the export rows.", "reproduced_quantity": "9.5",
+        },
+    )
     # The buyer chain links the trial, so the same measurement is the support effort.
     signed_source = store.add_source(database, blueprint_id, title="Signed scope", text="signed scope")
     buyer_chain(

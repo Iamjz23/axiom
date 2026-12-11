@@ -84,7 +84,8 @@ then the evidence model, then the visual redesign, then mechanisms/AI, then rele
 | 5 | W5a route gestures, W5b layers/annotations, W5c.2 sensitivity worker and W5c.1/.3/.4 canvas diff/counterfactual/perf committed |
 | 6 | W6a six typed operators/five executable, real fork; W6b stress depth + persisted loop (schema 34, `loop_api`); W6c skill registry, evaluation corpora and stage repair — all committed |
 | 7 | W7a import depth, second-export preview and pinned UCI/BPI/O*NET recipes; W7b destination artifacts + post-artifact log; W7c release fixtures, interruption/permutation tests, reproducer catalog, ticket template and the updated dossier — all committed |
-| 8 | W8a-W8h committed (verification-pass fixes, schema 36-37); EGM rounds 1-5 committed (cap reached); final gate and mutation sweep green at `6cabf1e` - see the paragraph below |
+| 8 | W8a-W8h committed (verification-pass fixes, schema 36-37); EGM rounds 1-5 committed (cap reached); W8 gate and sweep were green at `6cabf1e`, superseded by the W9 final run - see the paragraph below |
+| 9 | committed; EGM rounds 1-5 (cap reached); gate and sweep green at `05d12c7` - see the W9 table below |
 
 **State after the 2026-12-10 verification pass.** Waves 1-7 delivered the engineering scope. A
 full-handbook verification pass then re-audited the tree
@@ -108,7 +109,21 @@ a continuation of the old closure statement. Its commits (`git log --oneline e66
 | EGM round 4: reports and resolution | `ef9a362`; fixes R4 `5133946` (single line break is not a clause break, finalize replay ignores branch revision, re-anchor keeps buttons for other cards on the same stale source) |
 | EGM round 5 (cap): bug and spec reports and resolution | `fa6c62f`; record fixes R5 `6cabf1e` (budget cause, this table, UI-close figures, STATE, M5 limit, release rows and history) |
 
-**The EGM loop reached its 5-round cap; the final gate and mutation sweep are green at `6cabf1e`.**
+### Wave 9 - field-recording forms (schema 38)
+
+Forms that close the gaps the human-gated guide exposed. Status of every row: committed; EGM rounds 1-5 (cap reached); gate and sweep green at `05d12c7`.
+
+| Item | Commit |
+|---|---|
+| W9: first-day assessment and pretest links, clock times, learner confidence, commercial artifact form, typed trial measurements, usability artifact link (schema 38) | `9c7e66e` |
+| EGM round 1: bug report and resolution | `fbefa17`; fixes W9-R1 `fb0b6cc` (positive money, chain-consistent rehearsal flag, learner-bound pretest, verified measured proofs, usability names its artifact, one receipt per paid proof, ISO exponents, task times inside the session) |
+| EGM round 2: bug report and resolution | `b9f84e3`; fixes W9-R2 `781e6c9` (absent rehearsal flag inherits the chain, import prices scaled by exponent, one shared exponent table, pretest judged by when taken, ISO check in the form) |
+| EGM round 3: bug report and resolution | `dffa089`; fixes W9-R3 `3a380df` (currency normalised once with ISO check, pretest observed_at normalised, validated, not in the future, exposed) |
+| EGM round 4: bug report and resolution | `f0776b7`; fixes W9-R4 `02de6e5` (committed imports re-read at stored scale, missing ISO codes, five-minute clock skew) |
+| EGM round 5 (cap): bug report and resolution | `10a3848`; fixes W9-R5 `abb61dd` (four-place exponents committable, pickers submit only a choice still on offer, pretest picker uses when taken) |
+| Beginner-friendly solo guide (`HUMAN-GATED-TASKS-GUIDE.md`) | `05d12c7` |
+
+**The W8 EGM loop reached its 5-round cap (gate and sweep were green at `6cabf1e`); after W9 the final gate and mutation sweep are green at `05d12c7`.**
 This file states no counts: see `gate-receipt.json` for the gate (commit, input digest, every test
 count, schema) and `mutation-receipt.json` for the mutation sweep, and treat any number in an
 older evidence page as that page's own date. The human/external gates in `QUALIFICATION.md`

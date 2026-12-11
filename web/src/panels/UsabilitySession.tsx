@@ -9,7 +9,8 @@ import {
   type TaskResult,
   type UsabilityOutcome,
 } from "../domain/fieldRecords";
-import { AreaField, CheckField, Fieldset, SelectField, TextField } from "./fieldForm";
+import { clockFields, clockProblem, taskTimeProblem, whenLine } from "../domain/fieldForms";
+import { AreaField, CheckField, ClockFields, Fieldset, SelectField, TextField } from "./fieldForm";
 
 type Props = {
   blueprintId: string;
@@ -26,9 +27,12 @@ type TaskDraft = {
   wrongTurn: string;
   errors: string;
   words: string;
+  /** mm:ss into the session, or a timestamp; both or neither. */
+  start: string;
+  end: string;
 };
 
-const BLANK: TaskDraft = { result: "not_attempted", interventions: "0", note: "", wrongTurn: "", errors: "", words: "" };
+const BLANK: TaskDraft = { result: "not_attempted", interventions: "0", note: "", wrongTurn: "", errors: "", words: "", start: "", end: "" };
 
 /**
  * The usability-session instrument (handbook UX-11): a moderated session with a person
@@ -53,6 +57,9 @@ export function UsabilitySession({ blueprintId, overview, recorder, onChange, on
   const [basis, setBasis] = useState<"seeded" | "field">("seeded");
   const [startedAt, setStartedAt] = useState("");
   const [endedAt, setEndedAt] = useState("");
+  const [clockStart, setClockStart] = useState("");
+  const [clockEnd, setClockEnd] = useState("");
+  const [artifactRef, setArtifactRef] = useState("");
   const [active, setActive] = useState("");
   const [unaided, setUnaided] = useState(true);
   const [outcome, setOutcome] = useState<UsabilityOutcome>("assisted");
@@ -72,7 +79,10 @@ export function UsabilitySession({ blueprintId, overview, recorder, onChange, on
     TaskKey,
     TaskResult
   >;
-  const check = usabilityOutcomeCheck(outcome, unaided, results);
+  const check = usabilityOutcomeCheck(outcome, unaided, results, artifactRef);
+  const timeProblem = clockProblem(clockStart, clockEnd);
+  const taskProblems = USABILITY_TASKS.map((task) => taskTimeProblem(tasks[task.key].start, tasks[task.key].end));
+  const taskTimesOk = taskProblems.every((entry) => entry === null);
 
   const update = (key: TaskKey, patch: Partial<TaskDraft>) =>
     setTasks((current) => ({ ...current, [key]: { ...current[key], ...patch } }));
@@ -90,6 +100,8 @@ export function UsabilitySession({ blueprintId, overview, recorder, onChange, on
         data_basis: basis,
         started_at: startedAt,
         ended_at: endedAt || null,
+        ...clockFields(clockStart, clockEnd),
+        artifact_ref: artifactRef.trim() || null,
         active_minutes: active.trim() ? Number(active) : null,
         started_unaided: unaided,
         outcome,
@@ -100,6 +112,8 @@ export function UsabilitySession({ blueprintId, overview, recorder, onChange, on
               task_key: task.key,
               result: draft.result,
               interventions: Number(draft.interventions) || 0,
+              started_at: draft.start.trim() || null,
+              ended_at: draft.end.trim() || null,
               intervention_note: draft.note.trim() || null,
               first_wrong_turn: draft.wrongTurn.trim() || null,
               errors: draft.errors.trim() || null,
@@ -177,10 +191,17 @@ export function UsabilitySession({ blueprintId, overview, recorder, onChange, on
           <TextField id="usability-start" label="Started" type="date" value={startedAt} onChange={setStartedAt} />
           <TextField id="usability-end" label="Ended" type="date" value={endedAt} onChange={setEndedAt} />
         </div>
+        <ClockFields idPrefix="usability" start={clockStart} end={clockEnd} onStart={setClockStart} onEnd={setClockEnd} problem={timeProblem} />
         <TextField id="usability-active" label="Active minutes" type="number" value={active} onChange={setActive} />
+        <TextField
+          id="usability-artifact"
+          label="The artifact they produced (free text: an export id or a file reference; required when completed)"
+          value={artifactRef}
+          onChange={setArtifactRef}
+        />
         <CheckField id="usability-unaided" label="Started unaided from the landing screen" checked={unaided} onChange={setUnaided} />
 
-        {USABILITY_TASKS.map((task) => {
+        {USABILITY_TASKS.map((task, taskIndex) => {
           const draft = tasks[task.key];
           return (
             <div key={task.key} data-task={task.key} className="field-record-set">
@@ -214,6 +235,27 @@ export function UsabilitySession({ blueprintId, overview, recorder, onChange, on
                   />
                 </>
               )}
+              <div className="two-up">
+                <TextField
+                  id={`task-${task.key}-start`}
+                  label="Task start (mm:ss or timestamp)"
+                  placeholder="00:00"
+                  value={draft.start}
+                  onChange={(value) => update(task.key, { start: value })}
+                />
+                <TextField
+                  id={`task-${task.key}-end`}
+                  label="Task end (mm:ss or timestamp)"
+                  placeholder="04:30"
+                  value={draft.end}
+                  onChange={(value) => update(task.key, { end: value })}
+                />
+              </div>
+              {taskProblems[taskIndex] && (
+                <p id={`task-${task.key}-time-problem`} role="status" className="small error-text">
+                  {taskProblems[taskIndex]}
+                </p>
+              )}
               <TextField id={`task-${task.key}-wrong-turn`} label="First wrong turn" value={draft.wrongTurn} onChange={(value) => update(task.key, { wrongTurn: value })} />
               <TextField id={`task-${task.key}-errors`} label="Errors" value={draft.errors} onChange={(value) => update(task.key, { errors: value })} />
               <AreaField id={`task-${task.key}-words`} label="Their words" value={draft.words} onChange={(value) => update(task.key, { words: value })} />
@@ -241,7 +283,7 @@ export function UsabilitySession({ blueprintId, overview, recorder, onChange, on
           id="usability-submit"
           type="button"
           className="button"
-          disabled={!gate.ok || !check.ok || !startedAt || !familiarity.trim() || !device.trim() || !accommodations.trim() || !version.trim()}
+          disabled={!gate.ok || !check.ok || timeProblem !== null || !taskTimesOk || !startedAt || !familiarity.trim() || !device.trim() || !accommodations.trim() || !version.trim()}
           onClick={() => void submit()}
         >
           Record the session
@@ -251,13 +293,15 @@ export function UsabilitySession({ blueprintId, overview, recorder, onChange, on
       <ul id="usability-list" className="log-list">
         {overview.usability.map((entry) => (
           <li key={entry.id} data-usability-session={entry.id} data-outcome={entry.outcome} data-current={entry.current ? "yes" : "no"}>
-            {entry.participant_role.replace("_", " ")} · {entry.outcome} · {entry.device} · v{entry.app_version} · {entry.data_basis} data
+            {entry.participant_role.replace("_", " ")} · {whenLine(entry.started_at, entry.started_clock, entry.ended_clock)} · {entry.outcome} · {entry.device} · v{entry.app_version} · {entry.data_basis} data
             · {entry.started_unaided ? "started unaided" : "started with help"}
+            {entry.artifact_ref ? ` · artifact: ${entry.artifact_ref}` : " · no artifact attached"}
             {entry.reviews.length ? ` · ${entry.reviews.length} artifact review(s)` : ""}
             <ul>
               {entry.tasks.map((task) => (
                 <li key={task.task_key} data-task-result={task.result}>
                   {task.task_key.replace(/_/g, " ")}: {task.result}
+                  {task.started_at && task.ended_at ? ` (${task.started_at} to ${task.ended_at})` : ""}
                   {task.interventions ? ` (${task.interventions} intervention(s))` : ""}
                   {task.participant_words ? ` — “${task.participant_words}”` : ""}
                 </li>
@@ -277,6 +321,13 @@ export function UsabilitySession({ blueprintId, overview, recorder, onChange, on
           placeholder="choose one"
           options={overview.usability.map((entry) => ({ value: entry.id, label: `${entry.participant_role.replace("_", " ")} (${entry.id.slice(-4)})` }))}
         />
+        {reviewSession && (
+          <p id="usability-review-artifact" className="small">
+            {overview.usability.find((entry) => entry.id === reviewSession)?.artifact_ref
+              ? `Artifact to inspect: ${overview.usability.find((entry) => entry.id === reviewSession)?.artifact_ref}`
+              : "This session has no artifact attached; the reviewer has nothing to inspect."}
+          </p>
+        )}
         <SelectField
           id="usability-reviewer"
           label="Reviewer (not the participant)"

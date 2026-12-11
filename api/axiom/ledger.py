@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import sqlite3
 
+from .currency import currency_exponent
 from .errors import ApiProblem
 from .proof import _CURRENCY, _blueprint_or_404, _integrity, _text, canonical_decimal
 from .store import _new, _now
@@ -88,13 +89,14 @@ _MEASURED_METRIC = {
     "throughput": "completed_work",
     "contribution": "modelled_incremental_contribution",
 }
-_EXPONENT = {"JPY": 0, "KRW": 0, "VND": 0, "CLP": 0, "ISK": 0, "BHD": 3, "KWD": 3, "OMR": 3, "JOD": 3, "TND": 3}
 
 
 def format_minor(amount: int, currency: str | None) -> str:
     """Whole minor units as a display string such as 'CAD 1,650.00'."""
     code = currency or ""
-    exponent = _EXPONENT.get(code, 2)
+    exponent = currency_exponent(code)
+    if exponent is None:
+        exponent = 2
     sign = "-" if amount < 0 else ""
     digits = abs(amount)
     if exponent == 0:

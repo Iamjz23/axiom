@@ -702,6 +702,8 @@ class AssessmentIn(StrictModel):
     # D-46: who answered, so an assessor can be checked against the learner.
     learner: str | None = Field(default=None, max_length=120)
     learner_ref: str | None = Field(default=None, max_length=120)
+    # W9-R2: when the answer was given, if before it was entered (a paper pretest).
+    observed_at: str | None = Field(default=None, max_length=40)
 
 
 class AssessmentPatch(StrictModel):

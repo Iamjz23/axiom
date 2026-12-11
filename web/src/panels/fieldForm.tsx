@@ -6,7 +6,7 @@ export function TextField(props: {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  type?: "text" | "date" | "number";
+  type?: "text" | "date" | "number" | "time";
   placeholder?: string;
 }) {
   return (
@@ -70,6 +70,7 @@ export function CheckField(props: {
   id: string;
   label: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
@@ -78,6 +79,7 @@ export function CheckField(props: {
         id={props.id}
         type="checkbox"
         checked={props.checked}
+        disabled={props.disabled}
         onChange={(event) => props.onChange(event.target.checked)}
       />
       <span>{props.label}</span>
@@ -91,5 +93,33 @@ export function Fieldset(props: { id: string; legend: string; children: ReactNod
       <legend>{props.legend}</legend>
       {props.children}
     </fieldset>
+  );
+}
+
+/**
+ * A session's clock start and end (HH:MM). Optional as a pair: leave both blank to keep a
+ * date-only record. A half-given or backwards pair is announced beside the fields and blocks the
+ * button, the same refusal the server makes.
+ */
+export function ClockFields(props: {
+  idPrefix: string;
+  start: string;
+  end: string;
+  onStart: (value: string) => void;
+  onEnd: (value: string) => void;
+  problem: string | null;
+}) {
+  return (
+    <>
+      <div className="two-up">
+        <TextField id={`${props.idPrefix}-clock-start`} label="Clock start (optional)" type="time" value={props.start} onChange={props.onStart} />
+        <TextField id={`${props.idPrefix}-clock-end`} label="Clock end (optional)" type="time" value={props.end} onChange={props.onEnd} />
+      </div>
+      {props.problem && (
+        <p id={`${props.idPrefix}-clock-problem`} role="status" className="small error-text">
+          {props.problem}
+        </p>
+      )}
+    </>
   );
 }

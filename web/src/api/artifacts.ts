@@ -40,6 +40,10 @@ export type ArtifactRecord = {
   amount_minor: string | null;
   currency: string | null;
   synthetic: boolean;
+  /** False for a rehearsal record, whatever amount it names (W9). */
+  states_real_money?: boolean;
+  /** Decimal places of the currency's major unit (ISO 4217), so amount_minor is read in its own units. */
+  currency_exponent?: number | null;
   occurred_on?: string | null;
   created_by: string | null;
   created_at: string;
@@ -107,6 +111,11 @@ export type Measurement = {
   period_end: string;
   status: "observed" | "unknown";
   quantity: string | null;
+  numerator?: string | null;
+  denominator?: string | null;
+  recorded_by?: string | null;
+  current?: boolean;
+  sources?: Array<{ source_id: string; row_locator: string }>;
   value: string | null;
   unknown_reason: string | null;
   attribution_limits: string;
@@ -165,6 +174,8 @@ export type RecordArtifactInput = {
   evidence_source_id?: string | null;
   amount_minor?: string | null;
   currency?: string | null;
+  /** A rehearsal record: it states no real money and counts toward no real total. */
+  synthetic?: boolean;
   /** The day the event happened (YYYY-MM-DD); required for an invoice, a payment and a refund. */
   occurred_on?: string | null;
   created_by?: string | null;
@@ -179,6 +190,75 @@ export function recordArtifact(
     method: "POST",
     body: JSON.stringify(input),
   });
+}
+
+export type MeasurementDefinition = {
+  id: string;
+  definition_key: string;
+  version: number;
+  kind: string;
+  unit: string;
+  direction: string;
+};
+
+export type DefinitionInput = {
+  definition_key: string;
+  kind: "conversion" | "throughput";
+  unit?: string | null;
+  direction: "higher_is_better" | "lower_is_better" | "neutral";
+  eligible_population: string;
+  inclusion: string;
+  exclusion?: string;
+  time_window: string;
+  missing_data: "exclude_and_report" | "report_unknown" | "carry_forward" | "fail_measurement";
+  created_by?: string | null;
+};
+
+export type MeasurementInput = {
+  definition_id: string;
+  role: "baseline" | "intervention";
+  period_start: string;
+  period_end: string;
+  status: "observed";
+  numerator: string;
+  denominator: string;
+  attribution_limits: string;
+  sources: Array<{ source_id: string; row_locator: string }>;
+  recorded_by?: string | null;
+};
+
+export function listDefinitions(blueprintId: string): Promise<{ items: MeasurementDefinition[] }> {
+  return read(`/api/blueprints/${encodeURIComponent(blueprintId)}/measurement-definitions`);
+}
+
+export function createDefinition(blueprintId: string, input: DefinitionInput): Promise<MeasurementDefinition> {
+  return read(`/api/blueprints/${encodeURIComponent(blueprintId)}/measurement-definitions`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function recordMeasurement(trialId: string, input: MeasurementInput): Promise<Measurement> {
+  return read(`/api/trials/${encodeURIComponent(trialId)}/measurements`, {
+    method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export type ReviewRow = {
+  id: string;
+  subject_id: string;
+  reviewer: string;
+  reviewer_role: "operator" | "independent";
+  independent: boolean;
+  decision: "accepted" | "rejected" | "inconclusive";
+  value_match: boolean | null;
+  current: boolean;
+};
+
+export function listReviews(blueprintId: string, subjectType: string, subjectId: string): Promise<{ items: ReviewRow[] }> {
+  const query = new URLSearchParams({ subject_type: subjectType, subject_id: subjectId });
+  return read(`/api/blueprints/${encodeURIComponent(blueprintId)}/reviews?${query.toString()}`);
 }
 
 export type { FieldProof };
