@@ -1,8 +1,8 @@
-# Loop state - AXIOM v4 - 2026-12-10 (session 2): verification pass and W8
+# Loop state - AXIOM v4 - 2026-12-11: verification pass, W8 and W9
 
 **Pause:** false
-**Pattern:** verification pass / fix queue (W8)
-**Last updated:** 2026-12-10 (session 2)
+**Pattern:** verification pass / fix queue (W8, W9)
+**Last updated:** 2026-12-11
 
 The engineering "CLOSED" statement below was written before a full-handbook verification pass.
 That pass (`docs/v4/2026-12-10_DRIFT_REPORT.md`, `docs/v4/reviews/drift-2026-12-10-verify-{a,b,c}.md`)
@@ -15,7 +15,9 @@ evaluation over all eight served skills, the transfer-change form, stale counts 
 
 **UI close recorded:** `docs/v4/restore-drill-ui.json` was re-recorded at `5133946` with input digest `6df913d88fb1d1873c3259a593b71e7efa035f8cbdb25ecf31dc0f047182090f` (redo it after any later change to the server, web source or lockfiles). The W8 EGM review loop ran rounds 1-5 and stopped at its cap (`docs/v4/reviews/egm-loop-w8-r*.md`).
 
-**Final gate and mutation sweep:** both ran on `6cabf1e` (clean tree): `docs/v4/gate-receipt.json` (CI OK, 228/228 browser journeys) and `docs/v4/mutation-receipt.json` (265/265 real cases caught; case ids include the `M2.1-*` to `DATA1-*` rename). **Still pending: only the external/human-gated list below**, unchanged.
+**W9 (field-recording forms, schema 38):** forms that close guide gaps (first-day assessment and pretest links, clock times, learner confidence, commercial artifact form, typed trial measurements, usability artifact link; migration `038_field_clock_confidence.sql`). The human-gated tasks are still open; `docs/v4/HUMAN-GATED-TASKS-GUIDE.md` is the solo beginner guide. The W9 EGM loop ran bug-axis rounds 1-5 (`docs/v4/reviews/egm-loop-w9-r*.md`) and stopped at its cap without two consecutive clean rounds, so it is not formally converged; the round-5 fixes are verified by regression tests, the gate and the mutation sweep.
+
+**Final gate and mutation sweep:** both ran on `05d12c7` (clean tree): `docs/v4/gate-receipt.json` (CI OK, 232/232 browser journeys, schema 38) and `docs/v4/mutation-receipt.json` (278/278 real cases caught, each naming its intended test; three no-op controls not caught; 4 shards). **Still pending: only the external/human-gated list below**, unchanged.
 
 ---
 
@@ -27,10 +29,10 @@ evaluation over all eight served skills, the transfer-change form, stale counts 
 
 ## Final receipt
 
-- Gate: `docs/v4/gate-receipt.json` is **CI OK** at commit `6cabf1e4a524`, `dirty=false`, 540
-  inputs, digest `913bc38c8badfb276eb30fabb876e03874e5dfc518a77c9d8d3027799fb8c3e7`: 42 engine, 814 Python + 21 subtests,
-  914 web unit, 228 browser journeys (0 failed); bundle 1,321.45 kB (385.05 gzip); schema 37; release 4.0.0.
-- Mutation: `docs/v4/mutation-receipt.json` at `6cabf1e4a524` — **265/265** real cases caught, three no-op
+- Gate: `docs/v4/gate-receipt.json` is **CI OK** at commit `05d12c765f8d`, `dirty=false`, 553
+  inputs, digest `5154f30880817b2153f91fb68a967873c72e114cfb9232545bd0d3758844c720`: 42 engine, 862 Python + 21 subtests,
+  941 web unit, 232 browser journeys (0 failed); bundle 1,346.85 kB (393.71 gzip); schema 38; release 4.0.0.
+- Mutation: `docs/v4/mutation-receipt.json` at `05d12c765f8d` — **278/278** real cases caught, three no-op
   controls (`CONTROL-no-op`, `-receipt`, `-web`) not caught, merged from four shards with exact case coverage. Credit requires the
   runner's own failing test name to contain the intended test.
 - Reviews: `docs/v4/reviews/waves-1-2-review.md` (rounds 1–7, clean),

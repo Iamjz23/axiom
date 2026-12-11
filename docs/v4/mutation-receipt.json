@@ -1,8 +1,8 @@
 {
-  "generated_at": "2026-12-11T04:53:47.607Z",
-  "commit": "6cabf1e4a524b89268f78712f4ea6ec5aa53d426",
-  "caught": 265,
-  "real": 265,
+  "generated_at": "2026-12-11T22:13:59.390Z",
+  "commit": "05d12c765f8d2193416ae96bac9ab16a6f4983ab",
+  "caught": 278,
+  "real": 278,
   "shards": 4,
   "contract": {
     "per_case": [
@@ -70,7 +70,7 @@
       "expected_failure": "the unchanged target still passes; a no-op is never caught",
       "observed": {
         "failing_test": null,
-        "failure_line": "✔ a tree without Git is a FAILED record, not a crash (285.1577ms)",
+        "failure_line": "✔ a tree without Git is a FAILED record, not a crash (293.477ms)",
         "counts": {
           "passed": 28,
           "failed": 0
@@ -121,7 +121,7 @@
       "expected_failure": "undoing the rule \"the digest must not fold raw bytes (that made it machine-dependent)\" makes the named test fail, and the runner reports \"the shipped digest is the same for a CRLF tree and an LF tree\" as the failing test",
       "observed": {
         "failing_test": "the shipped digest is the same for a CRLF tree and an LF tree",
-        "failure_line": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.4007ms)",
+        "failure_line": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.1151ms)",
         "counts": {
           "passed": 27,
           "failed": 1
@@ -130,7 +130,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.4007ms)",
+      "detail": "✖ the shipped digest is the same for a CRLF tree and an LF tree (4.1151ms)",
       "clean": "28 passed",
       "restored": "28 passed"
     },
@@ -224,7 +224,7 @@
       "expected_failure": "undoing the rule \"the fingerprint must cover the contract, evidence and case set\" makes the named test fail, and the runner reports \"test_the_fingerprint_covers_contract_evidence_and_cases\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_decision_runs.py::test_the_fingerprint_covers_contract_evidence_and_cases",
-        "failure_line": "E       AssertionError: assert 'c17ba1d13c60e082ccdccec41cee10bdea0aed04095a0a166d1eac3b58030b2a' != 'c17ba1d13c60e082ccdccec41cee10bdea0aed04095a0a166d1eac3b58030b2a'",
+        "failure_line": "E       AssertionError: assert '689b61fd2feb2e110eebeb72edf9a3f51cfe7fa6e815a7bdbb0d7aee70690611' != '689b61fd2feb2e110eebeb72edf9a3f51cfe7fa6e815a7bdbb0d7aee70690611'",
         "counts": {
           "passed": 27,
           "failed": 2,
@@ -234,7 +234,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert 'c17ba1d13c60e082ccdccec41cee10bdea0aed04095a0a166d1eac3b58030b2a' != 'c17ba1d13c60e082ccdccec41cee10bdea0aed04095a0a166d1eac3b58030b2a'",
+      "detail": "E       AssertionError: assert '689b61fd2feb2e110eebeb72edf9a3f51cfe7fa6e815a7bdbb0d7aee70690611' != '689b61fd2feb2e110eebeb72edf9a3f51cfe7fa6e815a7bdbb0d7aee70690611'",
       "clean": "29 passed",
       "restored": "29 passed"
     },
@@ -328,7 +328,7 @@
       "expected_failure": "undoing the rule \"every action response reports the measures a release decision reads\" makes the named test fail, and the runner reports \"test_a_real_action_reports_the_measures\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_evaluation_measures.py::test_a_real_action_reports_the_measures",
-        "failure_line": "E       AssertionError: assert 'measures' in {'_measures_removed': {'aborted': False, 'abstained': False, 'abstention_reason': '', 'action': 'deconstruct', ...}, 'base_rev': 0, 'branch_id': 'br_247171",
+        "failure_line": "E       AssertionError: assert 'measures' in {'_measures_removed': {'aborted': False, 'abstained': False, 'abstention_reason': '', 'action': 'deconstruct', ...}, 'base_rev': 0, 'branch_id': 'br_02b8c4",
         "counts": {
           "passed": 8,
           "failed": 1,
@@ -338,7 +338,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert 'measures' in {'_measures_removed': {'aborted': False, 'abstained': False, 'abstention_reason': '', 'action': 'deconstruct', ...}, 'base_rev': 0, 'branch_id': 'br_247171",
+      "detail": "E       AssertionError: assert 'measures' in {'_measures_removed': {'aborted': False, 'abstained': False, 'abstention_reason': '', 'action': 'deconstruct', ...}, 'base_rev': 0, 'branch_id': 'br_02b8c4",
       "clean": "9 passed",
       "restored": "9 passed"
     },
@@ -718,7 +718,7 @@
       "expected_failure": "undoing the rule \"an assessment belongs to its own case; the lookup cannot merge cases\" makes the named test fail, and the runner reports \"test_each_case_keeps_its_own_answer_outcome_and_score\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_assessments.py::test_each_case_keeps_its_own_answer_outcome_and_score",
-        "failure_line": "E       AssertionError: assert ['asm_5ae1a9e...e511e386788e'] == ['asm_5ae1a9ea80d5']",
+        "failure_line": "E       AssertionError: assert ['asm_7969919...a9e4382f2676'] == ['asm_7969919f8198']",
         "counts": {
           "passed": 3,
           "failed": 2,
@@ -728,7 +728,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert ['asm_5ae1a9e...e511e386788e'] == ['asm_5ae1a9ea80d5']",
+      "detail": "E       AssertionError: assert ['asm_7969919...a9e4382f2676'] == ['asm_7969919f8198']",
       "clean": "5 passed",
       "restored": "5 passed"
     },
@@ -874,7 +874,7 @@
       "expected_failure": "undoing the rule \"a correction links to the entry it replaced rather than overwriting it\" makes the named test fail, and the runner reports \"test_a_correction_supersedes_but_never_erases\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_trials.py::test_a_correction_supersedes_but_never_erases",
-        "failure_line": "E       AssertionError: assert None == 'obs_0ba9b536ebc7'",
+        "failure_line": "E       AssertionError: assert None == 'obs_0ff8d865a282'",
         "counts": {
           "passed": 44,
           "failed": 1,
@@ -884,7 +884,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert None == 'obs_0ba9b536ebc7'",
+      "detail": "E       AssertionError: assert None == 'obs_0ff8d865a282'",
       "clean": "45 passed",
       "restored": "45 passed"
     },
@@ -1470,7 +1470,7 @@
       "expected_failure": "undoing the rule \"a schema-1 baseline cannot be upgraded to a split in place; the fork is the seam\" makes the named test fail, and the runner reports \"test_a_split_cannot_upgrade_the_baseline_in_place\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_release_dimensions.py::test_a_split_cannot_upgrade_the_baseline_in_place",
-        "failure_line": "E       AssertionError: {\"id\":\"br_8d18d2613f2e\",\"rev\":1}",
+        "failure_line": "E       AssertionError: {\"id\":\"br_383ab155fead\",\"rev\":1}",
         "counts": {
           "passed": 5,
           "failed": 1,
@@ -1480,7 +1480,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: {\"id\":\"br_8d18d2613f2e\",\"rev\":1}",
+      "detail": "E       AssertionError: {\"id\":\"br_383ab155fead\",\"rev\":1}",
       "clean": "6 passed",
       "restored": "6 passed"
     },
@@ -1626,7 +1626,7 @@
       "expected_failure": "undoing the rule \"a hold must stop the exception arm before any review is charged\" makes the named test fail, and the runner reports \"a missing authority holds the exceptions, and its placement changes the work\" as the failing test",
       "observed": {
         "failing_test": "a missing authority holds the exceptions, and its placement changes the work",
-        "failure_line": "✖ a missing authority holds the exceptions, and its placement changes the work (0.9717ms)",
+        "failure_line": "✖ a missing authority holds the exceptions, and its placement changes the work (0.8858ms)",
         "counts": {
           "passed": 19,
           "failed": 5
@@ -1635,7 +1635,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.9717ms)",
+      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.8858ms)",
       "clean": "24 passed",
       "restored": "24 passed"
     },
@@ -1651,7 +1651,7 @@
       "expected_failure": "undoing the rule \"a held case keeps the intake cost it consumed before it stopped\" makes the named test fail, and the runner reports \"a held case still pays for the intake it consumed\" as the failing test",
       "observed": {
         "failing_test": "a missing authority holds the exceptions, and its placement changes the work",
-        "failure_line": "✖ a missing authority holds the exceptions, and its placement changes the work (1.329ms)",
+        "failure_line": "✖ a missing authority holds the exceptions, and its placement changes the work (0.9289ms)",
         "counts": {
           "passed": 20,
           "failed": 4
@@ -1660,7 +1660,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (1.329ms)",
+      "detail": "✖ a missing authority holds the exceptions, and its placement changes the work (0.9289ms)",
       "clean": "24 passed",
       "restored": "24 passed"
     },
@@ -1676,7 +1676,7 @@
       "expected_failure": "undoing the rule \"an absent labour rate is an unknown cost, never a free pool\" makes the named test fail, and the runner reports \"an absent labour rate is unknown, never zero\" as the failing test",
       "observed": {
         "failing_test": "an absent labour rate is unknown, never zero",
-        "failure_line": "✖ an absent labour rate is unknown, never zero (1.0476ms)",
+        "failure_line": "✖ an absent labour rate is unknown, never zero (0.8974ms)",
         "counts": {
           "passed": 23,
           "failed": 1
@@ -1685,7 +1685,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "✖ an absent labour rate is unknown, never zero (1.0476ms)",
+      "detail": "✖ an absent labour rate is unknown, never zero (0.8974ms)",
       "clean": "24 passed",
       "restored": "24 passed"
     },
@@ -1727,7 +1727,7 @@
       "expected_failure": "undoing the rule \"an observed case whose route is unknown follows the missing-data disposition, never the standard arm\" makes the named test fail, and the runner reports \"observed mode: 7 standard, 2 exception, 1 unknown held, by hand\" as the failing test",
       "observed": {
         "failing_test": "observed mode: 7 standard, 2 exception, 1 unknown held, by hand",
-        "failure_line": "✖ observed mode: 7 standard, 2 exception, 1 unknown held, by hand (1.485ms)",
+        "failure_line": "✖ observed mode: 7 standard, 2 exception, 1 unknown held, by hand (1.3456ms)",
         "counts": {
           "passed": 21,
           "failed": 3
@@ -1736,7 +1736,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "✖ observed mode: 7 standard, 2 exception, 1 unknown held, by hand (1.485ms)",
+      "detail": "✖ observed mode: 7 standard, 2 exception, 1 unknown held, by hand (1.3456ms)",
       "clean": "24 passed",
       "restored": "24 passed"
     },
@@ -1752,7 +1752,7 @@
       "expected_failure": "undoing the rule \"a step must not consume more pool time than the pool has\" makes the named test fail, and the runner reports \"capacity of 19 completes eight standard and one exception, in arrival order\" as the failing test",
       "observed": {
         "failing_test": "the requested-load overlay shows demand even when capacity defers work",
-        "failure_line": "✖ the requested-load overlay shows demand even when capacity defers work (0.8488ms)",
+        "failure_line": "✖ the requested-load overlay shows demand even when capacity defers work (0.9285ms)",
         "counts": {
           "passed": 17,
           "failed": 7
@@ -1761,7 +1761,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "✖ the requested-load overlay shows demand even when capacity defers work (0.8488ms)",
+      "detail": "✖ the requested-load overlay shows demand even when capacity defers work (0.9285ms)",
       "clean": "24 passed",
       "restored": "24 passed"
     },
@@ -2141,7 +2141,7 @@
       "expected_failure": "undoing the rule \"a source whose pinned version is no longer the current one must refuse verified status\" makes the named test fail, and the runner reports \"test_a_source_edited_to_a_new_version_after_the_preview_is_not_verified\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_evidence_manifest.py::test_a_source_edited_to_a_new_version_after_the_preview_is_not_verified",
-        "failure_line": "E       AssertionError: {\"id\":\"run_203da119f6b2\",\"blueprint_id\":\"bp_39ea657b831c\",\"baseline_branch_id\":\"br_0c8d3c287f68\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_evidence\",\"candidate_rev\":0,\"metric\"",
+        "failure_line": "E       AssertionError: {\"id\":\"run_350878a5c292\",\"blueprint_id\":\"bp_4a289da99572\",\"baseline_branch_id\":\"br_ceba38cf648b\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_evidence\",\"candidate_rev\":0,\"metric\"",
         "counts": {
           "passed": 14,
           "failed": 6,
@@ -2151,7 +2151,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: {\"id\":\"run_203da119f6b2\",\"blueprint_id\":\"bp_39ea657b831c\",\"baseline_branch_id\":\"br_0c8d3c287f68\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_evidence\",\"candidate_rev\":0,\"metric\"",
+      "detail": "E       AssertionError: {\"id\":\"run_350878a5c292\",\"blueprint_id\":\"bp_4a289da99572\",\"baseline_branch_id\":\"br_ceba38cf648b\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_evidence\",\"candidate_rev\":0,\"metric\"",
       "clean": "20 passed",
       "restored": "20 passed"
     },
@@ -2167,7 +2167,7 @@
       "expected_failure": "undoing the rule \"a pin that names a version the stored source does not have must be refused\" makes the named test fail, and the runner reports \"test_a_pin_that_names_the_wrong_version_is_a_conflict\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_evidence_manifest.py::test_a_pin_that_names_the_wrong_version_is_a_conflict",
-        "failure_line": "E       AssertionError: {\"input_fingerprint\":\"b54448b5e59051a494d0fc170d7245a2a7a43e2741be9a334e43f049d394a368\",\"evidence_manifest\":[{\"kind\":\"source\",\"id\":\"src_fb5c14f99bc8\",\"source_key\":\"supplier-not",
+        "failure_line": "E       AssertionError: {\"input_fingerprint\":\"6ad8a080699a679346f2fd7fda9b996fe850e2e7cc42381ff756021fb88bf0f3\",\"evidence_manifest\":[{\"kind\":\"source\",\"id\":\"src_60c5918ebf53\",\"source_key\":\"supplier-not",
         "counts": {
           "passed": 19,
           "failed": 1,
@@ -2177,7 +2177,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: {\"input_fingerprint\":\"b54448b5e59051a494d0fc170d7245a2a7a43e2741be9a334e43f049d394a368\",\"evidence_manifest\":[{\"kind\":\"source\",\"id\":\"src_fb5c14f99bc8\",\"source_key\":\"supplier-not",
+      "detail": "E       AssertionError: {\"input_fingerprint\":\"6ad8a080699a679346f2fd7fda9b996fe850e2e7cc42381ff756021fb88bf0f3\",\"evidence_manifest\":[{\"kind\":\"source\",\"id\":\"src_60c5918ebf53\",\"source_key\":\"supplier-not",
       "clean": "20 passed",
       "restored": "20 passed"
     },
@@ -2193,7 +2193,7 @@
       "expected_failure": "undoing the rule \"the evidence is rechecked in the transaction that writes the run, not only before the runner\" makes the named test fail, and the runner reports \"test_a_source_changed_while_the_runner_ran_is_caught_in_the_write_transaction\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_evidence_manifest.py::test_a_source_changed_while_the_runner_ran_is_caught_in_the_write_transaction",
-        "failure_line": "E       AssertionError: {\"id\":\"run_bd2246f62ce9\",\"blueprint_id\":\"bp_8f00f9d285db\",\"baseline_branch_id\":\"br_0fa57988d281\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_evidence\",\"candidate_rev\":0,\"metric\"",
+        "failure_line": "E       AssertionError: {\"id\":\"run_5eb5cb7552f9\",\"blueprint_id\":\"bp_071542a0cbff\",\"baseline_branch_id\":\"br_4eeccda55501\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_evidence\",\"candidate_rev\":0,\"metric\"",
         "counts": {
           "passed": 18,
           "failed": 2,
@@ -2203,7 +2203,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: {\"id\":\"run_bd2246f62ce9\",\"blueprint_id\":\"bp_8f00f9d285db\",\"baseline_branch_id\":\"br_0fa57988d281\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_evidence\",\"candidate_rev\":0,\"metric\"",
+      "detail": "E       AssertionError: {\"id\":\"run_5eb5cb7552f9\",\"blueprint_id\":\"bp_071542a0cbff\",\"baseline_branch_id\":\"br_4eeccda55501\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_evidence\",\"candidate_rev\":0,\"metric\"",
       "clean": "20 passed",
       "restored": "20 passed"
     },
@@ -2271,7 +2271,7 @@
       "expected_failure": "undoing the rule \"the fixture check must not depend on line endings\" makes the named test fail, and the runner reports \"a manifest written with CRLF still matches its stamp\" as the failing test",
       "observed": {
         "failing_test": "a manifest written with CRLF still matches its stamp",
-        "failure_line": "✖ a manifest written with CRLF still matches its stamp (53.9237ms)",
+        "failure_line": "✖ a manifest written with CRLF still matches its stamp (58.9869ms)",
         "counts": {
           "passed": 6,
           "failed": 1
@@ -2280,7 +2280,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "✖ a manifest written with CRLF still matches its stamp (53.9237ms)",
+      "detail": "✖ a manifest written with CRLF still matches its stamp (58.9869ms)",
       "clean": "7 passed",
       "restored": "7 passed"
     },
@@ -2374,17 +2374,17 @@
       "expected_failure": "undoing the rule \"the stage-to-receipt link must be written inside the import transaction\" makes the named test fail, and the runner reports \"test_the_link_is_written_by_the_import_transaction_itself\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_import_integrity.py::test_an_identical_retry_after_the_bytes_are_deleted_returns_the_same_receipt",
-        "failure_line": "E       AssertionError: assert ('currency' in 'That staged import was already committed with a different mapping (the claim holds mapping digest 6a62267bac04, this ...8f4acf57). Retry with the origina",
+        "failure_line": "FAILED api\\tests\\test_import_integrity.py::test_an_identical_retry_after_the_bytes_are_deleted_returns_the_same_receipt",
         "counts": {
-          "passed": 10,
-          "failed": 4,
+          "passed": 9,
+          "failed": 5,
           "errors": 0
         },
         "exit": 1,
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert ('currency' in 'That staged import was already committed with a different mapping (the claim holds mapping digest 6a62267bac04, this ...8f4acf57). Retry with the origina",
+      "detail": "FAILED api\\tests\\test_import_integrity.py::test_an_identical_retry_after_the_bytes_are_deleted_returns_the_same_receipt",
       "clean": "14 passed",
       "restored": "14 passed"
     },
@@ -2429,7 +2429,7 @@
         "failure_line": "api\\tests\\test_migration_atomicity.py:88: AssertionError",
         "counts": {
           "passed": 8,
-          "failed": 6,
+          "failed": 7,
           "errors": 0
         },
         "exit": 1,
@@ -2437,8 +2437,8 @@
         "names_the_intended_test": true
       },
       "detail": "api\\tests\\test_migration_atomicity.py:88: AssertionError",
-      "clean": "14 passed",
-      "restored": "14 passed"
+      "clean": "15 passed",
+      "restored": "15 passed"
     },
     {
       "id": "W1c-engine-allowlist",
@@ -2452,7 +2452,7 @@
       "expected_failure": "undoing the rule \"a run may name only an engine, currency, unit and policy the runner supports (D-10)\" makes the named test fail, and the runner reports \"test_an_unsupported_engine_unit_or_policy_is_a_422_naming_the_field\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_run_integrity.py::test_an_unsupported_engine_unit_or_policy_is_a_422_naming_the_field[overrides0-engine_version]",
-        "failure_line": "E       AssertionError: {\"id\":\"run_8861493fda8c\",\"blueprint_id\":\"bp_a88ea84d249e\",\"baseline_branch_id\":\"br_1c21c2ac4573\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_child\",\"candidate_rev\":0,\"metric\":\"t",
+        "failure_line": "E       AssertionError: {\"id\":\"run_132a84de9eca\",\"blueprint_id\":\"bp_7283f155d59c\",\"baseline_branch_id\":\"br_db4c359d0abb\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_child\",\"candidate_rev\":0,\"metric\":\"t",
         "counts": {
           "passed": 28,
           "failed": 4,
@@ -2462,7 +2462,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: {\"id\":\"run_8861493fda8c\",\"blueprint_id\":\"bp_a88ea84d249e\",\"baseline_branch_id\":\"br_1c21c2ac4573\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_child\",\"candidate_rev\":0,\"metric\":\"t",
+      "detail": "E       AssertionError: {\"id\":\"run_132a84de9eca\",\"blueprint_id\":\"bp_7283f155d59c\",\"baseline_branch_id\":\"br_db4c359d0abb\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_child\",\"candidate_rev\":0,\"metric\":\"t",
       "clean": "32 passed",
       "restored": "32 passed"
     },
@@ -3050,7 +3050,7 @@
       "expected_failure": "undoing the rule \"the generation ID must change when the sharing state changes (D-05)\" makes the named test fail, and the runner reports \"test_the_generation_changes_with_the_branch_scope_and_destination\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_envelope.py::test_the_generation_changes_with_the_branch_scope_and_destination",
-        "failure_line": "E       AssertionError: assert 'gen_48b6402a7fe24c0d' != 'gen_48b6402a7fe24c0d'",
+        "failure_line": "E       AssertionError: assert 'gen_58f8fd387d19384a' != 'gen_58f8fd387d19384a'",
         "counts": {
           "passed": 23,
           "failed": 3,
@@ -3060,7 +3060,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert 'gen_48b6402a7fe24c0d' != 'gen_48b6402a7fe24c0d'",
+      "detail": "E       AssertionError: assert 'gen_58f8fd387d19384a' != 'gen_58f8fd387d19384a'",
       "clean": "26 passed",
       "restored": "26 passed"
     },
@@ -3700,7 +3700,7 @@
       "expected_failure": "undoing the rule \"a freeze without the displayed fingerprint is refused unless the client declares it is legacy (R1-5 / D-02)\" makes the named test fail, and the runner reports \"test_a_freeze_without_the_fingerprint_is_refused_by_name\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_decision_runs.py::test_a_freeze_without_the_fingerprint_is_refused_by_name",
-        "failure_line": "E       AssertionError: {\"id\":\"run_5ba40e9ec463\",\"blueprint_id\":\"bp_b450879eaa10\",\"baseline_branch_id\":\"br_a03dd6db4a82\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
+        "failure_line": "E       AssertionError: {\"id\":\"run_22acc6c563c2\",\"blueprint_id\":\"bp_84b686888572\",\"baseline_branch_id\":\"br_8ce1ef94031c\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
         "counts": {
           "passed": 27,
           "failed": 2,
@@ -3710,7 +3710,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: {\"id\":\"run_5ba40e9ec463\",\"blueprint_id\":\"bp_b450879eaa10\",\"baseline_branch_id\":\"br_a03dd6db4a82\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
+      "detail": "E       AssertionError: {\"id\":\"run_22acc6c563c2\",\"blueprint_id\":\"bp_84b686888572\",\"baseline_branch_id\":\"br_8ce1ef94031c\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
       "clean": "29 passed",
       "restored": "29 passed"
     },
@@ -4064,7 +4064,7 @@
       "expected_failure": "undoing the rule \"a request flag alone cannot skip the stale check: the server must allow legacy_unchecked (R1-5)\" makes the named test fail, and the runner reports \"test_the_legacy_flag_is_refused_unless_the_server_allows_it\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_decision_runs.py::test_the_legacy_flag_is_refused_unless_the_server_allows_it",
-        "failure_line": "E       AssertionError: {\"id\":\"run_93c3713bf9f6\",\"blueprint_id\":\"bp_e699f21afe09\",\"baseline_branch_id\":\"br_b6d10812d166\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
+        "failure_line": "E       AssertionError: {\"id\":\"run_5f80d3b904d7\",\"blueprint_id\":\"bp_c2c6c0800e78\",\"baseline_branch_id\":\"br_0742a6e68899\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
         "counts": {
           "passed": 28,
           "failed": 1,
@@ -4074,7 +4074,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: {\"id\":\"run_93c3713bf9f6\",\"blueprint_id\":\"bp_e699f21afe09\",\"baseline_branch_id\":\"br_b6d10812d166\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
+      "detail": "E       AssertionError: {\"id\":\"run_5f80d3b904d7\",\"blueprint_id\":\"bp_c2c6c0800e78\",\"baseline_branch_id\":\"br_0742a6e68899\",\"baseline_rev\":0,\"candidate_branch_id\":\"br_route\",\"candidate_rev\":0,\"metric\":\"t",
       "clean": "29 passed",
       "restored": "29 passed"
     },
@@ -4351,7 +4351,7 @@
         "failing_test": "api\\tests\\test_migration_atomicity.py::test_a_migration_another_process_already_went_past_converges",
         "failure_line": "FAILED api\\tests\\test_migration_atomicity.py::test_a_migration_another_process_already_went_past_converges",
         "counts": {
-          "passed": 13,
+          "passed": 14,
           "failed": 1,
           "errors": 0
         },
@@ -4360,8 +4360,8 @@
         "names_the_intended_test": true
       },
       "detail": "FAILED api\\tests\\test_migration_atomicity.py::test_a_migration_another_process_already_went_past_converges",
-      "clean": "14 passed",
-      "restored": "14 passed"
+      "clean": "15 passed",
+      "restored": "15 passed"
     },
     {
       "id": "R2-5-claim-ttl",
@@ -5155,7 +5155,7 @@
       "expected_failure": "undoing the rule \"previewing a stage must not refresh updated_at while a claim is set, or a dead claim looks alive again (R3-4)\" makes the named test fail, and the runner reports \"test_previewing_a_stage_with_a_dead_claim_does_not_revive_the_claim\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_staged_durability.py::test_previewing_a_stage_with_a_dead_claim_does_not_revive_the_claim",
-        "failure_line": "E       AssertionError: assert '2026-12-11T04:43:35Z' == '2000-01-01T00:00:00Z'",
+        "failure_line": "E       AssertionError: assert '2026-12-11T22:04:57Z' == '2000-01-01T00:00:00Z'",
         "counts": {
           "passed": 14,
           "failed": 1,
@@ -5165,7 +5165,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert '2026-12-11T04:43:35Z' == '2000-01-01T00:00:00Z'",
+      "detail": "E       AssertionError: assert '2026-12-11T22:04:57Z' == '2000-01-01T00:00:00Z'",
       "clean": "15 passed",
       "restored": "15 passed"
     },
@@ -5207,7 +5207,7 @@
       "expected_failure": "undoing the rule \"a person due for a return who did not come back stays in the retention denominator (D-47, UX-12)\" makes the named test fail, and the runner reports \"test_the_denominator_keeps_everyone_enrolled_including_non_returns\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_field.py::test_the_denominator_keeps_everyone_enrolled_including_non_returns",
-        "failure_line": "api\\tests\\test_field.py:357: AssertionError",
+        "failure_line": "api\\tests\\test_field.py:379: AssertionError",
         "counts": {
           "passed": 23,
           "failed": 1,
@@ -5217,7 +5217,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "api\\tests\\test_field.py:357: AssertionError",
+      "detail": "api\\tests\\test_field.py:379: AssertionError",
       "clean": "24 passed",
       "restored": "24 passed"
     },
@@ -6689,7 +6689,7 @@
       "expected_failure": "undoing the rule \"the audit reads a decision's age from the server's frozen runs; the caller's decided_rev can only narrow it\" makes the named test fail, and the runner reports \"test_audit_staleness_is_resolved_by_the_server_and_a_caller_can_only_narrow_it\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_skills.py::test_audit_staleness_is_resolved_by_the_server_and_a_caller_can_only_narrow_it",
-        "failure_line": "E       AssertionError: assert {'free_text_old'} == {'free_text_o...6fefa1293113'}",
+        "failure_line": "E       AssertionError: assert {'free_text_old'} == {'free_text_o...e1da062771ee'}",
         "counts": {
           "passed": 31,
           "failed": 2,
@@ -6699,7 +6699,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "E       AssertionError: assert {'free_text_old'} == {'free_text_o...6fefa1293113'}",
+      "detail": "E       AssertionError: assert {'free_text_old'} == {'free_text_o...e1da062771ee'}",
       "clean": "33 passed",
       "restored": "33 passed"
     },
@@ -6871,7 +6871,7 @@
       "expected_failure": "undoing the rule \"the denominators report counts only the trials that existed on the report date, so an earlier date is reproducible\" makes the named test fail, and the runner reports \"test_trials_are_counted_as_of_the_report_date\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_field.py::test_trials_are_counted_as_of_the_report_date",
-        "failure_line": "api\\tests\\test_field.py:1334: AssertionError",
+        "failure_line": "api\\tests\\test_field.py:1376: AssertionError",
         "counts": {
           "passed": 22,
           "failed": 2,
@@ -6881,7 +6881,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "api\\tests\\test_field.py:1334: AssertionError",
+      "detail": "api\\tests\\test_field.py:1376: AssertionError",
       "clean": "24 passed",
       "restored": "24 passed"
     },
@@ -6923,7 +6923,7 @@
       "expected_failure": "undoing the rule \"an as_of trial report reads the measurement subjects as they stood that day, so a later correction never changes it\" makes the named test fail, and the runner reports \"test_a_later_measurement_correction_never_changes_an_earlier_trial_report\" as the failing test",
       "observed": {
         "failing_test": "api\\tests\\test_field.py::test_a_later_measurement_correction_never_changes_an_earlier_trial_report",
-        "failure_line": "api\\tests\\test_field.py:1393: AssertionError",
+        "failure_line": "api\\tests\\test_field.py:1435: AssertionError",
         "counts": {
           "passed": 23,
           "failed": 1,
@@ -6933,7 +6933,7 @@
         "timed_out": false,
         "names_the_intended_test": true
       },
-      "detail": "api\\tests\\test_field.py:1393: AssertionError",
+      "detail": "api\\tests\\test_field.py:1435: AssertionError",
       "clean": "24 passed",
       "restored": "24 passed"
     },
@@ -6988,6 +6988,344 @@
       "detail": "E           AssertionError: We would never",
       "clean": "33 passed",
       "restored": "33 passed"
+    },
+    {
+      "id": "W9-first-day-link-ignored",
+      "status": "caught",
+      "policy": "the first-day record stores the graded assessment it was linked to; without it the pass in Counts can never be read from a real link",
+      "fixture": {
+        "mutation_file": "api/axiom/field.py",
+        "test_target": "api/tests/test_field_forms.py"
+      },
+      "intended_test": "test_a_first_day_pass_is_read_from_the_linked_assessment",
+      "expected_failure": "undoing the rule \"the first-day record stores the graded assessment it was linked to; without it the pass in Counts can never be read from a real link\" makes the named test fail, and the runner reports \"test_a_first_day_pass_is_read_from_the_linked_assessment\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_field_forms.py::test_a_first_day_pass_is_read_from_the_linked_assessment",
+        "failure_line": "E       AssertionError: assert None == 'pas_fa12125ea6d5'",
+        "counts": {
+          "passed": 26,
+          "failed": 2,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: assert None == 'pas_fa12125ea6d5'",
+      "clean": "28 passed",
+      "restored": "28 passed"
+    },
+    {
+      "id": "W9-rehearsal-counted",
+      "status": "caught",
+      "policy": "a rehearsal participant is listed but never counted toward a first-day claim",
+      "fixture": {
+        "mutation_file": "api/axiom/field.py",
+        "test_target": "api/tests/test_field_forms.py"
+      },
+      "intended_test": "test_a_rehearsal_learners_first_day_is_listed_and_never_counted",
+      "expected_failure": "undoing the rule \"a rehearsal participant is listed but never counted toward a first-day claim\" makes the named test fail, and the runner reports \"test_a_rehearsal_learners_first_day_is_listed_and_never_counted\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_field_forms.py::test_a_rehearsal_learners_first_day_is_listed_and_never_counted",
+        "failure_line": "api\\tests\\test_field_forms.py:88: AssertionError",
+        "counts": {
+          "passed": 27,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "api\\tests\\test_field_forms.py:88: AssertionError",
+      "clean": "28 passed",
+      "restored": "28 passed"
+    },
+    {
+      "id": "W9-synthetic-artifact-states-real-money",
+      "status": "caught",
+      "policy": "a rehearsal commercial record states no real money whatever amount it names; the record says so itself",
+      "fixture": {
+        "mutation_file": "api/axiom/engagements.py",
+        "test_target": "api/tests/test_field_forms.py"
+      },
+      "intended_test": "test_a_rehearsal_record_states_no_real_money_whatever_amount_it_names",
+      "expected_failure": "undoing the rule \"a rehearsal commercial record states no real money whatever amount it names; the record says so itself\" makes the named test fail, and the runner reports \"test_a_rehearsal_record_states_no_real_money_whatever_amount_it_names\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_field_forms.py::test_a_rehearsal_record_states_no_real_money_whatever_amount_it_names",
+        "failure_line": "E       AssertionError: assert ('240000', True) == ('240000', False)",
+        "counts": {
+          "passed": 27,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "E       AssertionError: assert ('240000', True) == ('240000', False)",
+      "clean": "28 passed",
+      "restored": "28 passed"
+    },
+    {
+      "id": "W9-form-drops-the-assessment-link",
+      "status": "caught",
+      "policy": "the first-day form sends the graded assessment and the pretest it was given, so the pass is read from the link",
+      "fixture": {
+        "mutation_file": "web/src/domain/fieldForms.ts",
+        "test_target": "web/tests/unit/fieldForms.test.ts"
+      },
+      "intended_test": "sends the graded assessment and the pretest links so the pass is read, never typed",
+      "expected_failure": "undoing the rule \"the first-day form sends the graded assessment and the pretest it was given, so the pass is read from the link\" makes the named test fail, and the runner reports \"sends the graded assessment and the pretest links so the pass is read, never typed\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/fieldForms.test.ts > the first-day record > sends the graded assessment and the pretest links so the pass is read, never typed",
+        "failure_line": "Tests  1 failed | 26 passed (27)",
+        "counts": {
+          "failed": 1,
+          "passed": 26,
+          "total": 27
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  1 failed | 26 passed (27)",
+      "clean": "27 passed",
+      "restored": "27 passed"
+    },
+    {
+      "id": "W9-form-shows-rehearsal-money",
+      "status": "caught",
+      "policy": "the form never presents a rehearsal record's amount as money",
+      "fixture": {
+        "mutation_file": "web/src/domain/fieldForms.ts",
+        "test_target": "web/tests/unit/fieldForms.test.ts"
+      },
+      "intended_test": "states no real money for a rehearsal record, whatever amount it names",
+      "expected_failure": "undoing the rule \"the form never presents a rehearsal record's amount as money\" makes the named test fail, and the runner reports \"states no real money for a rehearsal record, whatever amount it names\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/fieldForms.test.ts > commercial records > states no real money for a rehearsal record, whatever amount it names",
+        "failure_line": "Tests  1 failed | 26 passed (27)",
+        "counts": {
+          "failed": 1,
+          "passed": 26,
+          "total": 27
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  1 failed | 26 passed (27)",
+      "clean": "27 passed",
+      "restored": "27 passed"
+    },
+    {
+      "id": "W9R1-zero-amount-states-real-money",
+      "status": "caught",
+      "policy": "a zero amount is no money: the text \"0\" is truthy, so the integer must decide whether a record states real money",
+      "fixture": {
+        "mutation_file": "api/axiom/engagements.py",
+        "test_target": "api/tests/test_field_forms.py"
+      },
+      "intended_test": "test_b1_a_zero_amount_money_record_is_refused_and_a_zero_offer_states_no_money",
+      "expected_failure": "undoing the rule \"a zero amount is no money: the text \"0\" is truthy, so the integer must decide whether a record states real money\" makes the named test fail, and the runner reports \"test_b1_a_zero_amount_money_record_is_refused_and_a_zero_offer_states_no_money\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_field_forms.py::test_b1_a_zero_amount_money_record_is_refused_and_a_zero_offer_states_no_money",
+        "failure_line": "api\\tests\\test_field_forms.py:432: AssertionError",
+        "counts": {
+          "passed": 27,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "api\\tests\\test_field_forms.py:432: AssertionError",
+      "clean": "28 passed",
+      "restored": "28 passed"
+    },
+    {
+      "id": "W9R1-synthetic-flag-differs-from-chain",
+      "status": "caught",
+      "policy": "a record carries its chain's synthetic flag, so a real receipt cannot sit in a rehearsal chain (or the reverse) and state real money",
+      "fixture": {
+        "mutation_file": "api/axiom/engagements.py",
+        "test_target": "api/tests/test_field_forms.py"
+      },
+      "intended_test": "test_b2_a_record_states_its_chains_flag",
+      "expected_failure": "undoing the rule \"a record carries its chain's synthetic flag, so a real receipt cannot sit in a rehearsal chain (or the reverse) and state real money\" makes the named test fail, and the runner reports \"test_b2_a_record_states_its_chains_flag\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_field_forms.py::test_b2_a_record_states_its_chains_flag",
+        "failure_line": "FAILED api\\tests\\test_field_forms.py::test_b2_a_record_states_its_chains_flag",
+        "counts": {
+          "passed": 27,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "FAILED api\\tests\\test_field_forms.py::test_b2_a_record_states_its_chains_flag",
+      "clean": "28 passed",
+      "restored": "28 passed"
+    },
+    {
+      "id": "W9R1-pretest-from-another-learner",
+      "status": "caught",
+      "policy": "a first day's pretest is that learner's own assessment; another learner's score never reads as this learner's prior knowledge",
+      "fixture": {
+        "mutation_file": "api/axiom/field.py",
+        "test_target": "api/tests/test_field_forms.py"
+      },
+      "intended_test": "test_b3_a_pretest_is_this_learners_own_taken_before_the_first_day_and_used_once",
+      "expected_failure": "undoing the rule \"a first day's pretest is that learner's own assessment; another learner's score never reads as this learner's prior knowledge\" makes the named test fail, and the runner reports \"test_b3_a_pretest_is_this_learners_own_taken_before_the_first_day_and_used_once\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_field_forms.py::test_b3_a_pretest_is_this_learners_own_taken_before_the_first_day_and_used_once",
+        "failure_line": "FAILED api\\tests\\test_field_forms.py::test_b3_a_pretest_is_this_learners_own_taken_before_the_first_day_and_used_once",
+        "counts": {
+          "passed": 27,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "FAILED api\\tests\\test_field_forms.py::test_b3_a_pretest_is_this_learners_own_taken_before_the_first_day_and_used_once",
+      "clean": "28 passed",
+      "restored": "28 passed"
+    },
+    {
+      "id": "W9R2-absent-flag-refused-on-rehearsal-chain",
+      "status": "caught",
+      "policy": "a decline or no-response entered without a flag continues its chain, so a rehearsal chain can log them",
+      "fixture": {
+        "mutation_file": "api/axiom/engagements.py",
+        "test_target": "api/tests/test_w9_r2.py"
+      },
+      "intended_test": "test_r2_1_decline_and_no_response_on_a_rehearsal_chain_succeed",
+      "expected_failure": "undoing the rule \"a decline or no-response entered without a flag continues its chain, so a rehearsal chain can log them\" makes the named test fail, and the runner reports \"test_r2_1_decline_and_no_response_on_a_rehearsal_chain_succeed\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_w9_r2.py::test_r2_1_decline_and_no_response_on_a_rehearsal_chain_succeed",
+        "failure_line": "FAILED api\\tests\\test_w9_r2.py::test_r2_1_decline_and_no_response_on_a_rehearsal_chain_succeed",
+        "counts": {
+          "passed": 7,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "FAILED api\\tests\\test_w9_r2.py::test_r2_1_decline_and_no_response_on_a_rehearsal_chain_succeed",
+      "clean": "8 passed",
+      "restored": "8 passed"
+    },
+    {
+      "id": "W9R2-importer-ignores-currency-exponent",
+      "status": "caught",
+      "policy": "an import scales a price by its currency's own decimal places, so 1000 JPY is 1000 and not 100000",
+      "fixture": {
+        "mutation_file": "api/axiom/imports/rows.py",
+        "test_target": "api/tests/test_w9_r2.py"
+      },
+      "intended_test": "test_r2_2_a_jpy_price_is_scaled_by_its_own_exponent_and_cad_is_unchanged",
+      "expected_failure": "undoing the rule \"an import scales a price by its currency's own decimal places, so 1000 JPY is 1000 and not 100000\" makes the named test fail, and the runner reports \"test_r2_2_a_jpy_price_is_scaled_by_its_own_exponent_and_cad_is_unchanged\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_w9_r2.py::test_r2_2_a_jpy_price_is_scaled_by_its_own_exponent_and_cad_is_unchanged",
+        "failure_line": "api\\tests\\test_w9_r2.py:76: AssertionError",
+        "counts": {
+          "passed": 7,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "api\\tests\\test_w9_r2.py:76: AssertionError",
+      "clean": "8 passed",
+      "restored": "8 passed"
+    },
+    {
+      "id": "W9R3-currency-case-ignored",
+      "status": "caught",
+      "policy": "a lower-case currency code is normalised once, so a jpy file previews, commits and reconciles at its own exponent",
+      "fixture": {
+        "mutation_file": "api/axiom/imports/mapping.py",
+        "test_target": "api/tests/test_w9_r3.py"
+      },
+      "intended_test": "test_r3_1_a_lower_case_currency_previews_commits_and_reconciles_at_its_exponent",
+      "expected_failure": "undoing the rule \"a lower-case currency code is normalised once, so a jpy file previews, commits and reconciles at its own exponent\" makes the named test fail, and the runner reports \"test_r3_1_a_lower_case_currency_previews_commits_and_reconciles_at_its_exponent\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_w9_r3.py::test_r3_1_a_lower_case_currency_previews_commits_and_reconciles_at_its_exponent",
+        "failure_line": "FAILED api\\tests\\test_w9_r3.py::test_r3_1_a_lower_case_currency_previews_commits_and_reconciles_at_its_exponent",
+        "counts": {
+          "passed": 4,
+          "failed": 1,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "FAILED api\\tests\\test_w9_r3.py::test_r3_1_a_lower_case_currency_previews_commits_and_reconciles_at_its_exponent",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "W9R4-reread-refuses-non-iso-committed-currency",
+      "status": "caught",
+      "policy": "re-reading a committed import uses its stored price exponent and never refuses on its currency code",
+      "fixture": {
+        "mutation_file": "api/axiom/imports/rows.py",
+        "test_target": "api/tests/test_w9_r4.py"
+      },
+      "intended_test": "test_r4_1_a_committed_import_with_a_non_table_code_still_reads_and_diffs",
+      "expected_failure": "undoing the rule \"re-reading a committed import uses its stored price exponent and never refuses on its currency code\" makes the named test fail, and the runner reports \"test_r4_1_a_committed_import_with_a_non_table_code_still_reads_and_diffs\" as the failing test",
+      "observed": {
+        "failing_test": "api\\tests\\test_w9_r4.py::test_r4_1_a_committed_import_with_a_non_table_code_still_reads_and_diffs[HRK]",
+        "failure_line": "FAILED api\\tests\\test_w9_r4.py::test_r4_1_a_committed_import_with_a_non_table_code_still_reads_and_diffs[HRK]",
+        "counts": {
+          "passed": 3,
+          "failed": 2,
+          "errors": 0
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "FAILED api\\tests\\test_w9_r4.py::test_r4_1_a_committed_import_with_a_non_table_code_still_reads_and_diffs[HRK]",
+      "clean": "5 passed",
+      "restored": "5 passed"
+    },
+    {
+      "id": "W9R5-proof-form-keeps-stale-artifact",
+      "status": "caught",
+      "policy": "a picker's submitted value is dropped once it is no longer among the options on offer",
+      "fixture": {
+        "mutation_file": "web/src/domain/fieldForms.ts",
+        "test_target": "web/tests/unit/fieldForms.test.ts"
+      },
+      "intended_test": "a choice survives only while it is still on offer",
+      "expected_failure": "undoing the rule \"a picker's submitted value is dropped once it is no longer among the options on offer\" makes the named test fail, and the runner reports \"a choice survives only while it is still on offer\" as the failing test",
+      "observed": {
+        "failing_test": "web/tests/unit/fieldForms.test.ts > W9-R1 money, flags and pickers > W9-R5: a choice survives only while it is still on offer",
+        "failure_line": "Tests  1 failed | 26 passed (27)",
+        "counts": {
+          "failed": 1,
+          "passed": 26,
+          "total": 27
+        },
+        "exit": 1,
+        "timed_out": false,
+        "names_the_intended_test": true
+      },
+      "detail": "Tests  1 failed | 26 passed (27)",
+      "clean": "27 passed",
+      "restored": "27 passed"
     }
   ]
 }
