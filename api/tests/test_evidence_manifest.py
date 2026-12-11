@@ -525,13 +525,33 @@ def test_an_older_free_form_manifest_is_kept_but_never_verified(client):
     assert rechecked["verification"]["evidence_manifest"]["status"] == "unverified_legacy"
 
 
-def test_a_freeze_without_a_manifest_says_so(client):
+def test_a_freeze_without_a_manifest_says_so_and_is_never_verified(client):
+    """B1: an old client that sends no manifest gets the same unverified label as a
+    free-form one; the server does not vouch for evidence it was never asked to resolve."""
     notebook = Notebook(client)
+    source = notebook.add_source()
+    notebook.bind_card(source["id"])
+    notebook.add_source(text="The supplier now confirms stock on order.")  # same key: v2
+    # With a typed manifest the stale card is refused ...
+    assert notebook.preview([]).status_code == 409
+    # ... and leaving the field out must not slip past that check into "verified".
     preview = notebook.preview(None).json()
     assert preview["evidence_manifest"] is None
     run = notebook.freeze(preview, None).json()
+    assert run["verification_status"] == "historical_unverified"
+    assert run["verification"]["status"] == "unverified_manifest"
     assert run["verification"]["evidence_manifest"] == {"status": "not_supplied"}
     assert run["evidence_manifest"] is None
+    # A recheck never promotes it.
+    rechecked = client.post(f"/api/decision-runs/{run['id']}/replay").json()
+    assert rechecked["verification_status"] == "historical_unverified"
+
+
+def test_a_typed_empty_manifest_stays_verifiable(client):
+    notebook = Notebook(client)
+    preview = notebook.preview([]).json()
+    run = notebook.freeze(preview, []).json()
+    assert run["verification_status"] == "verified"
 
 
 # --- retry ---------------------------------------------------------------------------

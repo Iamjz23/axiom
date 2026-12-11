@@ -2128,7 +2128,12 @@ PERIOD_BASIS = "month the event happened (occurred_on)"
 PERIOD_BASIS_UNKNOWN = "event date unknown: the record states none, so it is not assigned a month"
 
 
-def _pilots_and_cash(connection, blueprint_id: str) -> tuple[dict, list[dict]]:
+def _pilots_and_cash(connection, blueprint_id: str, as_of: str | None = None) -> tuple[dict, list[dict]]:
+    """Pilot chains and cash buckets as they stood on `as_of` (a YYYY-MM-DD day).
+
+    A record counts only if its event date (`occurred_on`) is on or before `as_of`. A
+    record with no stated event date cannot be placed by it, so it is admitted by the
+    day it was entered and reported in the `unknown` bucket, never assigned a month."""
     rows = connection.execute(
         """SELECT engagement_id, seq, kind, amount_minor, currency, synthetic, created_at,
                   occurred_on
@@ -2138,6 +2143,8 @@ def _pilots_and_cash(connection, blueprint_id: str) -> tuple[dict, list[dict]]:
     ).fetchall()
     engagements: dict[str, list[sqlite3.Row]] = {}
     for row in rows:
+        if as_of is not None and (row["occurred_on"] or row["created_at"])[:10] > as_of:
+            continue
         engagements.setdefault(row["engagement_id"], []).append(row)
     pilots = {
         "offered": 0,
@@ -2265,7 +2272,7 @@ def denominators(db, blueprint_id: str, as_of: str | None = None) -> dict:
         cohorts = connection.execute(
             "SELECT * FROM field_cohorts WHERE blueprint_id=? ORDER BY created_at, rowid", (blueprint_id,)
         ).fetchall()
-        pilots, cash = _pilots_and_cash(connection, blueprint_id)
+        pilots, cash = _pilots_and_cash(connection, blueprint_id, today)
         return {
             "as_of": today,
             "cohorts": [_cohort_report(connection, cohort, today) for cohort in cohorts],

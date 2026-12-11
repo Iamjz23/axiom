@@ -153,6 +153,7 @@ def test_the_fixture_and_offline_paths_produce_a_paired_table(tmp_path: Path) ->
         secondary_name="offline",
         primary_config={"provider": "fixture", "prompts_sha256": "a" * 64},
         secondary_config={"provider": "offline", "prompts_sha256": "a" * 64},
+        actions=ACTIONS,  # these helpers run the five original actions only
     )
     require_complete(table)
     assert table["config"]["primary"]["provider"] == "fixture"
@@ -189,10 +190,33 @@ def test_the_fixture_and_offline_paths_produce_a_paired_table(tmp_path: Path) ->
 def test_a_table_missing_an_action_cannot_authorize_a_change(tmp_path: Path) -> None:
     client, created = make_client(tmp_path)
     rows = run_actions(client, created, "partial")
-    table = compare(rows[:-1], rows, primary_name="a", secondary_name="b")
+    table = compare(rows[:-1], rows, primary_name="a", secondary_name="b", actions=ACTIONS)
     assert table["guard"]["complete"] is False
     assert table["guard"]["missing_actions"] == [ACTIONS[-1]]
     with pytest.raises(ValueError):
+        require_complete(table)
+
+
+def test_the_default_table_covers_every_served_skill(tmp_path: Path) -> None:
+    """B5: five actions' rows are not a complete table for a server that serves eight skills."""
+    from axiom.paired import SERVED_SKILLS
+
+    client, created = make_client(tmp_path)
+    rows = run_actions(client, created, "default")
+    table = compare(rows, rows, primary_name="a", secondary_name="b")
+    assert table["actions"] == list(SERVED_SKILLS)
+    assert table["guard"]["complete"] is False
+    assert table["guard"]["missing_actions"] == ["audit", "stress", "teach-defend"]
+
+
+def test_a_measure_for_an_unlisted_action_is_flagged_not_dropped(tmp_path: Path) -> None:
+    client, created = make_client(tmp_path)
+    rows = run_actions(client, created, "unlisted")
+    extra = [*rows, {"action": "audit", "calls": 1, "attempted": True, "validated": True}]
+    table = compare(extra, extra, primary_name="a", secondary_name="b", actions=ACTIONS)
+    assert table["guard"]["unlisted_actions"] == ["audit"]
+    assert table["guard"]["complete"] is False
+    with pytest.raises(ValueError, match="audit"):
         require_complete(table)
 
 

@@ -628,3 +628,37 @@ def test_a_provider_audit_that_calls_a_stale_run_fresh_is_replaced(tmp_path: Pat
     body = _audit_with(client, context, rev, [{"id": run["id"], "decided_rev": rev}], "req-audit-lenient")
     assert body["measures"]["fallback"] is True
     assert [item["decision_id"] for item in body["payload"]["stale_decisions"]] == [run["id"]]
+
+
+def _audit_claim(client: TestClient, context: dict, request_id: str, topic: str, quote: str) -> list[str]:
+    """Audit one statement against one quote through the route; returns the unsupported ids."""
+    source = _source(client, context, f"Quote {request_id}", quote)
+    args = {
+        "scope": "evidence",
+        "statements": [{"id": "s1", "claim_topic": topic, "text": "A claim.", "excerpt_id": "ex_1"}],
+        "decisions": [],
+    }
+    response = _post(
+        client, context, "audit", request_id, args,
+        [{"source_id": source["id"], "start": 0, "end": len(quote)}],
+    )
+    assert response.status_code == 200, response.text
+    return [item["statement_id"] for item in response.json()["payload"]["unsupported_statements"]]
+
+
+def test_an_incidental_word_does_not_make_a_quote_support_a_demand_or_capacity_claim(tmp_path: Path) -> None:
+    client = client_with_skills(tmp_path)
+    context = branch_with_source(client)
+    # B3: "customer" is a generic noun, and a complaint about waiting says nothing about demand.
+    assert _audit_claim(client, context, "r-dem", "demand", "The customer said the wait is too long.") == ["s1"]
+    # "slow" and "staff" are about waiting and people, not about capacity.
+    assert _audit_claim(
+        client, context, "r-cap", "capacity", "We are slow on Mondays; the staff is tired."
+    ) == ["s1"]
+    # A denial does not support the positive claim.
+    assert _audit_claim(client, context, "r-neg", "demand", "There is no demand for the rush tier.") == ["s1"]
+    # Positive controls: claim-specific cues still support.
+    assert _audit_claim(client, context, "r-dem-ok", "demand", "Two shops said they would buy the rush tier.") == []
+    assert _audit_claim(client, context, "r-cap-ok", "capacity", "The Monday backlog is above our capacity.") == []
+    assert _audit_claim(client, context, "r-wait-ok", "wait_time", WAIT_QUOTE) == []
+    assert _audit_claim(client, context, "r-cash-no", "cash", WAIT_QUOTE) == ["s1"]

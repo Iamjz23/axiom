@@ -268,6 +268,55 @@ describe("the draft autosaves and says so", () => {
   });
 });
 
+describe("the frozen-run picker (UX-09: the record links the run it is about)", () => {
+  const run = (id: string, metric: string) =>
+    ({
+      id,
+      blueprint_id: "bp1",
+      metric,
+      created_at: "2026-12-09T10:00:00Z",
+    }) as unknown as Awaited<ReturnType<typeof api.listDecisionRuns>>["items"][number];
+
+  it("is absent when the notebook has no frozen run", async () => {
+    vi.spyOn(api, "listDecisionRuns").mockResolvedValue({ items: [] });
+    render(<FieldProtocolPanel onClose={() => undefined} />);
+    await screen.findByLabelText(/1 · One real decision/);
+    expect(document.getElementById("protocol-run")).toBeNull();
+  });
+
+  it("lists the runs, saves the chosen run id and clears it again", async () => {
+    vi.spyOn(api, "listDecisionRuns").mockResolvedValue({
+      items: [run("run_a", "throughput"), run("run_b", "weekly_contribution_delta")],
+    });
+    const save = vi.spyOn(api, "saveProtocolSession");
+    save.mockResolvedValue(session({ version: 1 }));
+    const user = userEvent.setup();
+    render(<FieldProtocolPanel onClose={() => undefined} />);
+    const picker = await screen.findByLabelText(/Frozen run this practice is about/);
+    expect(picker).toHaveValue("");
+    expect(screen.getByRole("option", { name: /run_b · weekly_contribution_delta/ })).toBeInTheDocument();
+
+    await user.selectOptions(picker, "run_b");
+    await waitFor(() => expect(save).toHaveBeenCalled(), { timeout: 4000 });
+    expect(save.mock.calls.at(-1)![1].context?.decision_run_id).toBe("run_b");
+
+    await user.selectOptions(picker, "");
+    await waitFor(() => expect(save.mock.calls.at(-1)![1].context?.decision_run_id).toBeNull(), {
+      timeout: 4000,
+    });
+  });
+
+  it("restores the run a stored draft was linked to", async () => {
+    vi.spyOn(api, "listDecisionRuns").mockResolvedValue({ items: [run("run_a", "throughput")] });
+    vi.mocked(api.getProtocolSession).mockResolvedValue({
+      session: session({ decision_run_id: "run_a", context: { decision_run_id: "run_a" } }),
+    });
+    render(<FieldProtocolPanel onClose={() => undefined} />);
+    const picker = await screen.findByLabelText(/Frozen run this practice is about/);
+    await waitFor(() => expect(picker).toHaveValue("run_a"));
+  });
+});
+
 describe("a finalized assessment is read-only and amendable", () => {
   it("shows the dated record with assistance, observer and evidence, and no form", async () => {
     vi.mocked(api.listProtocolAssessments).mockResolvedValue({ items: [finalized()] });

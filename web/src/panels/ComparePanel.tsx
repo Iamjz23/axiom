@@ -10,6 +10,7 @@ import {
   type Dominance,
 } from "../domain/compare";
 import { buildEvidenceManifest } from "../domain/evidenceManifest";
+import { evidenceRefusal, findQuoteSpan, type SourceMove } from "../domain/reanchor";
 import { branchCurrency, pluralUnit } from "../domain/format";
 import { historicalRunView, policyDigestsSweep, verificationLabel } from "../domain/historicalRun";
 import { routedCaseCounts } from "../domain/routedProjection";
@@ -82,6 +83,10 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const [freezeError, setFreezeError] = useState<string | null>(null);
   const [freezing, setFreezing] = useState(false);
   const [recomputed, setRecomputed] = useState<string | null>(null);
+  // The sources the server said moved under a card (409 evidence_stale), so the stale
+  // cards can offer "Re-anchor to current version" instead of leaving the user stuck.
+  const [staleMoves, setStaleMoves] = useState<SourceMove[]>([]);
+  const [reanchorNote, setReanchorNote] = useState<Record<string, string>>({});
   const [reloadToken, setReloadToken] = useState(0);
   const [runs, setRuns] = useState<DecisionRun[]>([]);
   const [replayError, setReplayError] = useState<string | null>(null);
@@ -472,6 +477,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     setFreezing(true);
     setFreezeError(null);
     setRecomputed(null);
+    setStaleMoves([]);
     // A new attempt never leaves the last run's banner on screen: if this one
     // fails or is withheld, the old "Frozen run" line would read as its result.
     setFrozen(null);
@@ -634,15 +640,14 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     } catch (problem) {
       const message = problem instanceof Error ? problem.message : "The run did not freeze.";
       setFreezeError(message);
-      if (problem instanceof ApiError && problem.code.startsWith("evidence_")) {
+      const refusal = problem instanceof ApiError ? evidenceRefusal(problem.code, problem.body) : null;
+      if (refusal) {
         // The evidence the screen showed is not what the server holds (a source
         // re-versioned, a log re-read). Nothing was frozen; reload the records so
         // the next attempt pins what is current, and say what the server found.
-        setRecomputed(
-          "The evidence changed or could not be resolved, so nothing was frozen. " +
-            "The sources were reloaded; check the evidence cards and freeze again.",
-        );
+        setRecomputed(refusal.notice);
         void useBlueprint.getState().refreshSources();
+        setStaleMoves(refusal.moves);
       } else if (/revision|Recompute/i.test(message)) {
         setRecomputed(
           "The branches moved while this panel was open; reloading the saved revisions. " +
@@ -654,6 +659,69 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
       setFreezing(false);
     }
   };
+
+  /**
+   * Point a stale card at the current version of its source: find the quoted text in the new
+   * version, re-locate it through the same grounding route a new claim uses, and reset the
+   * review. If the quote no longer exists the card stays bound to the old version (and so
+   * stale); the user is told, never silently re-bound to text that says something else.
+   */
+  const reanchor = async (cardId: string, move: SourceMove) => {
+    const card = useBlueprint.getState().nodes.find((node) => node.id === cardId);
+    if (!card || !move.current_id) return;
+    const note = (text: string) => setReanchorNote((current) => ({ ...current, [cardId]: text }));
+    try {
+      const quote = card.data.quote ?? "";
+      const next = await api.readSource(move.current_id);
+      const found = findQuoteSpan(next.text, quote, card.data.sourceStart ?? 0);
+      if (!found) {
+        note(
+          `The quoted text is not in version ${move.current_version} of ${move.title ?? "the source"}. ` +
+            "The card stays on the old version and freezing stays refused: edit the quote or remove the card.",
+        );
+        return;
+      }
+      const located = await api.locate(next.id, { start: found.start, end: found.end, quote });
+      if (located.status !== "matched" || !located.span) {
+        note(
+          located.status === "ambiguous"
+            ? "The quote appears more than once in the current version; attach the exact passage as a new claim."
+            : `The quoted text is not in version ${move.current_version}. The card stays stale.`,
+        );
+        return;
+      }
+      useBlueprint.getState().updateNodeData(cardId, {
+        sourceId: next.id,
+        sourceTitle: next.title,
+        sourceStart: located.span.start,
+        sourceEnd: located.span.end,
+        sourceSha256: located.source_sha256,
+        quoteContext: located.context
+          ? `${located.context.prefix}${located.context.match}${located.context.suffix}`
+          : card.data.quoteContext,
+        // The reader has not re-read the passage in its new setting.
+        review: "unresolved",
+      });
+      note(`Re-anchored to version ${next.version}. Review it again, then freeze.`);
+      setStaleMoves((current) => current.filter((item) => item.id !== move.id));
+      await useBlueprint.getState().flushSave();
+      await useBlueprint.getState().refreshSources();
+      setRecomputed(
+        "A stale card was re-anchored to the current source version. The comparison was recomputed; freeze again to record it.",
+      );
+      setReloadToken((token) => token + 1);
+    } catch (problem) {
+      note(problem instanceof Error ? problem.message : "The card could not be re-anchored.");
+    }
+  };
+
+  const staleCards = nodes
+    .filter((node) => node.data.family === "evidence" && node.data.sourceId)
+    .map((node) => ({ node, move: staleMoves.find((item) => item.id === node.data.sourceId) }))
+    .filter((entry): entry is { node: typeof entry.node; move: SourceMove } => Boolean(entry.move));
+  const staleElsewhere = staleMoves.filter(
+    (move) => !nodes.some((node) => node.data.sourceId === move.id),
+  );
 
   return (
     <div className="drawer" role="dialog" aria-modal="true" aria-label="Compare branches" id="compare-panel">
@@ -781,6 +849,40 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
               <p id="compare-recomputed" className="banner" role="status">
                 {recomputed}
               </p>
+            )}
+            {(staleCards.length > 0 || staleElsewhere.length > 0 || Object.keys(reanchorNote).length > 0) && (
+              <section id="stale-evidence" aria-label="Evidence on an older source version">
+                <h3>Evidence on an older version</h3>
+                <ul>
+                  {staleCards.map(({ node, move }) => (
+                    <li key={node.id} data-stale-card={node.id}>
+                      <span>
+                        {node.data.title} is anchored to {move.title ?? "a source"} version{" "}
+                        {move.pinned_version}; version {move.current_version} is current.
+                      </span>{" "}
+                      <button
+                        type="button"
+                        className="button button--quiet"
+                        id={`reanchor-${node.id}`}
+                        onClick={() => void reanchor(node.id, move)}
+                      >
+                        Re-anchor to current version
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {Object.entries(reanchorNote).map(([cardId, text]) => (
+                  <p key={cardId} className="banner" role="status" data-reanchor-note={cardId}>
+                    {text}
+                  </p>
+                ))}
+                {staleElsewhere.length > 0 && (
+                  <p className="hint">
+                    {staleElsewhere.map((move) => move.title ?? move.id).join(", ")}: the stale card is
+                    on the other branch of this comparison. Open that branch to re-anchor it.
+                  </p>
+                )}
+              </section>
             )}
             <section id="frozen-runs" aria-label="Frozen runs">
               <h3>Frozen runs</h3>

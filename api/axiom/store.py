@@ -1889,8 +1889,9 @@ def create_decision_run(
         engine_version,
         started_under["policy_version"],
     )
-    if manifest_kind == "legacy" and verification_status == "verified":
-        # A manifest the server cannot resolve is a caller's claim: the arithmetic
+    if manifest_kind in ("legacy", "absent") and verification_status == "verified":
+        # A manifest the server cannot resolve (or one never sent, as an older
+        # client does) is a caller's claim: the arithmetic
         # may agree, but the evidence behind it is not something the server stands
         # behind, so the run is not labelled verified on that strength.
         verification_status = "historical_unverified"
@@ -2129,7 +2130,8 @@ def _plan_recheck(row, status: str, replayed: dict):
     previous = _json_or_none(row["verification_json"]) or {}
     if (
         status == "verified"
-        and (previous.get("evidence_manifest") or {}).get("status") == evidence.UNVERIFIED_LEGACY
+        and (previous.get("evidence_manifest") or {}).get("status")
+        in (evidence.UNVERIFIED_LEGACY, evidence.NOT_SUPPLIED)
     ):
         # The arithmetic agrees, but this run was frozen on a manifest the server
         # could not resolve; a recheck never promotes it.

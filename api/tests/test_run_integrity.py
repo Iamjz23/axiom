@@ -80,6 +80,8 @@ def run_body(baseline_id: str, child_id: str, **overrides) -> dict:
         "engine_version": "serial-week/1",
         "output": {"rows": [], "currency": "CAD", "requested_units": 6},
         "case_set": [6],
+        # A typed (empty) manifest: an absent one is frozen as unverified.
+        "evidence_manifest": [],
         # These tests are about the engine, the runner and the policy, not the stale
         # check; the fingerprint's own tests are in test_decision_runs.py (D-02).
         "legacy_unchecked": True,

@@ -112,9 +112,12 @@ def compare(
     secondary_name: str,
     primary_config: dict | None = None,
     secondary_config: dict | None = None,
-    actions: tuple[str, ...] = ACTIONS,
+    actions: tuple[str, ...] = SERVED_SKILLS,
 ) -> dict:
-    """The paired table plus the guard a provider change must pass."""
+    """The paired table plus the guard a provider change must pass.
+
+    The default is every served skill. A measure for an action outside `actions` is never
+    dropped: it is listed under `guard.unlisted_actions` and the table is not complete."""
     left = summarise(primary, actions)
     right = summarise(secondary, actions)
     rows = []
@@ -142,6 +145,7 @@ def compare(
             }
         )
     missing = [action for action in actions if left[action]["calls"] == 0 or right[action]["calls"] == 0]
+    unlisted = sorted((set(left) | set(right)) - set(actions))
     return {
         "primary": primary_name,
         "secondary": secondary_name,
@@ -152,12 +156,17 @@ def compare(
         "actions": list(actions),
         "rows": rows,
         "guard": {
-            "complete": not missing,
+            "complete": not missing and not unlisted,
             "missing_actions": missing,
+            "unlisted_actions": unlisted,
             "note": (
                 f"Both runs cover the same {len(actions)} actions; the change may be considered."
-                if not missing
+                if not missing and not unlisted
                 else "A paired table is required before changing a prompt or provider."
+                if not unlisted
+                else "Measures exist for actions the table does not list: "
+                + ", ".join(unlisted)
+                + ". Name them in `actions` before changing a prompt or provider."
             ),
         },
     }
@@ -169,6 +178,7 @@ def require_complete(table: dict) -> None:
         raise ValueError(
             "A paired table is required before changing a prompt or provider; missing: "
             + ", ".join(guard.get("missing_actions", []))
+            + ("; unlisted: " + ", ".join(guard["unlisted_actions"]) if guard.get("unlisted_actions") else "")
         )
 
 

@@ -1887,7 +1887,15 @@ export const api = {
     ),
 
   runAction: (
-    action: "deconstruct" | "challenge" | "rewire" | "drill" | "battle-card",
+    action:
+      | "deconstruct"
+      | "challenge"
+      | "rewire"
+      | "drill"
+      | "battle-card"
+      | "audit"
+      | "stress"
+      | "teach-defend",
     input: {
       request_id: string;
       blueprint_id: string;

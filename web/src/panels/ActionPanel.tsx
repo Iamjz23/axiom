@@ -13,10 +13,11 @@ import type { BoardNode } from "../domain/types";
 import { operatorById } from "../domain/operators";
 import { useBlueprint } from "../state/blueprint";
 import { useWorkspace } from "../state/workspace";
+import { AuditForm, StressForm, TeachForm } from "./ScrutinyForms";
 
 const LENS_MODE = { business: "business", role: "career", workflow: "workflow" } as const;
 
-type Tab = "deconstruct" | "challenge" | "rewire";
+type Tab = "deconstruct" | "challenge" | "rewire" | "audit" | "stress" | "teach-defend";
 
 /**
  * T14/T15: every preview has an origin, a revision and a warning list.
@@ -290,6 +291,15 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
           <button id="action-rewire" type="button" aria-pressed={tab === "rewire"} onClick={() => { setTab("rewire"); setResult(null); }}>
             Re-Wire
           </button>
+          <button id="action-audit" type="button" aria-pressed={tab === "audit"} onClick={() => { setTab("audit"); setResult(null); }}>
+            Audit
+          </button>
+          <button id="action-stress" type="button" aria-pressed={tab === "stress"} onClick={() => { setTab("stress"); setResult(null); }}>
+            Stress
+          </button>
+          <button id="action-teach" type="button" aria-pressed={tab === "teach-defend"} onClick={() => { setTab("teach-defend"); setResult(null); }}>
+            Teach/defend
+          </button>
         </div>
 
         <div className="row" id="action-skill-contracts-row">
@@ -535,6 +545,39 @@ export function ActionPanel({ onClose }: { onClose: () => void }) {
                 </button>
               </div>
             )}
+          </>
+        )}
+
+        {(tab === "audit" || tab === "stress" || tab === "teach-defend") && (
+          <>
+            {tab === "audit" && (
+              <AuditForm
+                busy={busy}
+                run={(action, args, targetId) => void run(action, args, targetId)}
+                payload={payload}
+                hasPassage={contextSpans.length > 0}
+                target={processTarget}
+              />
+            )}
+            {tab === "stress" && (
+              <StressForm
+                busy={busy}
+                run={(action, args, targetId) => void run(action, args, targetId)}
+                payload={payload}
+                hasPassage={contextSpans.length > 0}
+                target={processTarget}
+              />
+            )}
+            {tab === "teach-defend" && (
+              <TeachForm
+                busy={busy}
+                run={(action, args, targetId) => void run(action, args, targetId)}
+                payload={payload}
+                hasPassage={contextSpans.length > 0}
+                target={processTarget}
+              />
+            )}
+            <p className="hint">Audit, Stress and Teach/defend read the branch and change nothing on it.</p>
           </>
         )}
 

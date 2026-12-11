@@ -421,6 +421,7 @@ def test_a_replayed_run_is_verified_and_a_disagreement_is_a_mismatch(tmp_path, m
         candidate_rev=0,
         metric="throughput",
         engine_version="serial-week/1",
+        evidence_manifest=[],
         output=output,
     )
     verified = store.create_decision_run(database, blueprint_id, **arguments, legacy_unchecked=True)
@@ -467,6 +468,7 @@ def test_a_saved_run_is_rechecked_from_its_snapshots_after_restart(tmp_path, mon
         candidate_rev=0,
         metric="throughput",
         engine_version="serial-week/1",
+        evidence_manifest=[],
         output=output,
         legacy_unchecked=True,
     )
@@ -578,6 +580,7 @@ def test_the_freeze_does_not_hold_the_write_lock_across_the_replay(tmp_path, mon
         candidate_rev=0,
         metric="throughput",
         engine_version="serial-week/1",
+        evidence_manifest=[],
         output={"rows": []},
         legacy_unchecked=True,
     )
@@ -686,6 +689,7 @@ def _freeze_arguments(baseline_id: str, child_id: str) -> dict:
         metric="throughput",
         engine_version="serial-week/1",
         output={"rows": [], "currency": "CAD", "requested_units": 0},
+        evidence_manifest=[],
     )
 
 
@@ -716,7 +720,7 @@ def test_a_fingerprinted_freeze_records_a_checked_stale_test(tmp_path):
     database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
     arguments = _freeze_arguments(baseline_id, child_id)
     preview_keys = (
-        "baseline_branch_id baseline_rev candidate_branch_id candidate_rev metric engine_version"
+        "baseline_branch_id baseline_rev candidate_branch_id candidate_rev metric engine_version evidence_manifest"
     ).split()
     preview = store.preview_decision_run(
         database, blueprint_id, **{key: arguments[key] for key in preview_keys}
@@ -866,6 +870,7 @@ def _real_serial_output(database, blueprint_id, baseline_id, child_id):
         candidate_rev=0,
         metric="throughput",
         engine_version="serial-week/1",
+        evidence_manifest=[],
     )
     import json
 
@@ -901,6 +906,7 @@ def test_the_sweep_is_digested_so_an_edited_sweep_is_a_mismatch(tmp_path):
         candidate_rev=0,
         metric="throughput",
         engine_version="serial-week/1",
+        evidence_manifest=[],
         expected_input_fingerprint=preview["input_fingerprint"],
     )
     honest = store.create_decision_run(database, blueprint_id, output=output, **arguments)
@@ -938,6 +944,7 @@ def test_a_run_from_before_the_sweep_was_digested_still_re_derives(tmp_path):
         candidate_rev=0,
         metric="throughput",
         engine_version="serial-week/1",
+        evidence_manifest=[],
         output={**older, "sweep": {"summary": "recorded from the render"}},
         expected_input_fingerprint=preview["input_fingerprint"],
     )

@@ -19,34 +19,71 @@ import re
 from typing import Any
 
 #: The subject a quote or a claim is about. A statement is supported only by a quote whose
-#: subject set contains the claim's subject.
+#: subject set contains the claim's subject. The match is lexical, and each subject lists only
+#: cues that name it: generic nouns ("customer", "order", "staff", "days") appear in quotes
+#: about anything, so they are not cues and never make a quote "about" demand or capacity.
 TOPICS: dict[str, tuple[str, ...]] = {
     "wait_time": (
         "wait", "waits", "waiting", "waited", "delay", "delays", "delayed", "late", "queue",
-        "turnaround", "days", "hours", "minutes", "slow",
+        "queued", "turnaround", "slow", "slowly",
     ),
     "cash": (
         "cash", "paid", "pay", "payment", "payments", "collected", "collect", "invoice",
         "invoiced", "receipt", "refund", "refunded", "revenue", "dollars", "usd",
     ),
-    "capacity": ("capacity", "workload", "staff", "headcount", "throughput", "backlog", "overtime"),
+    "capacity": (
+        "capacity", "workload", "headcount", "throughput", "backlog", "overtime",
+        "understaffed", "overloaded", "bottleneck",
+    ),
     "demand": (
-        "demand", "buy", "buyer", "buyers", "customer", "customers", "order", "orders",
-        "willing", "willingness", "subscribe",
+        "demand", "willing", "willingness", "subscribe", "subscribes", "purchase", "purchases",
+        "preorder", "preorders",
     ),
     "quality": ("error", "errors", "defect", "defects", "rework", "reject", "rejected", "quality"),
 }
+#: Multi-word cues: a bare "buy" or "short" is incidental, the phrase is not.
+PHRASES: dict[str, tuple[str, ...]] = {
+    "capacity": ("short staffed", "short-staffed", "not enough staff", "at capacity", "out of capacity"),
+    "demand": (
+        "would buy", "will buy", "want to buy", "wants to buy", "wanted to buy", "ready to buy",
+        "pay for it", "asked for it", "ask for it",
+    ),
+}
 CLAIM_TOPICS = (*TOPICS, "other")
 
-_WORD = re.compile(r"[a-z]+")
+_WORD = re.compile(r"[a-z']+")
 _MONEY = re.compile(r"[$€£]\s?\d")
+#: A cue within this many words after a negator is denied, not asserted ("no demand", "not
+#: willing"): such a quote cannot support the positive claim. Deliberately simple; it is not
+#: a reading of the sentence.
+_NEGATORS = {"no", "not", "never", "without", "none", "neither", "nor", "cannot", "hardly"}
+_NEGATION_WINDOW = 3
+
+
+def _negated(words: list[str], index: int) -> bool:
+    return any(
+        word in _NEGATORS or word.endswith("n't")
+        for word in words[max(0, index - _NEGATION_WINDOW) : index]
+    )
 
 
 def quote_topics(text: str) -> list[str]:
-    """The topics a quote is about, read from its own words (a fixed, ordered lexicon)."""
+    """The topics a quote is affirmatively about, from its own words (a fixed, ordered lexicon)."""
     lowered = (text or "").lower()
-    words = set(_WORD.findall(lowered))
-    found = [topic for topic, vocabulary in TOPICS.items() if words & set(vocabulary)]
+    words = _WORD.findall(lowered)
+    squashed = " ".join(words)
+    found = []
+    for topic, vocabulary in TOPICS.items():
+        cues = set(vocabulary)
+        hit = any(word in cues and not _negated(words, index) for index, word in enumerate(words))
+        if not hit:
+            for phrase in PHRASES.get(topic, ()):
+                position = squashed.find(" ".join(re.findall(r"[a-z']+", phrase)))
+                if position >= 0 and not _negated(squashed[:position].split(), len(squashed[:position].split())):
+                    hit = True
+                    break
+        if hit:
+            found.append(topic)
     if _MONEY.search(lowered) and "cash" not in found:
         found.append("cash")
     return found

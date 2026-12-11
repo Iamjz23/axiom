@@ -2127,6 +2127,22 @@ export const CASES = [
     replace: '                        "class": matched["class"] if matched else "policy_change",',
     test: "PY api/tests/test_drills.py",
   },
+  {
+    id: "R1A-absent-manifest-verified",
+    why: "a freeze that sent no evidence manifest is stored as unverified, never labelled verified on evidence the server was not asked to resolve",
+    file: "api/axiom/store.py",
+    find: '    if manifest_kind in ("legacy", "absent") and verification_status == "verified":',
+    replace: '    if manifest_kind == "legacy" and verification_status == "verified":',
+    test: "PY api/tests/test_evidence_manifest.py",
+  },
+  {
+    id: "R1A-cash-ignores-as-of",
+    why: "the denominators report counts the cash and pilot records dated on or before the report date, so a back-dated report is reproducible",
+    file: "api/axiom/field.py",
+    find: '        if as_of is not None and (row["occurred_on"] or row["created_at"])[:10] > as_of:',
+    replace: "        if False:",
+    test: "PY api/tests/test_cash_event_period.py",
+  },
 ];
 
 
@@ -2138,6 +2154,8 @@ export const CASES = [
  * real case has one.
  */
 export const INTENDED_FAILURE = {
+  "R1A-absent-manifest-verified": "test_a_freeze_without_a_manifest_says_so_and_is_never_verified",
+  "R1A-cash-ignores-as-of": "test_cash_and_pilots_are_counted_as_of_the_report_date",
   "W8g-drill-accepts-unexplained-shadow": "test_an_unexplained_shadow_difference_fails_the_drill",
   "W8f2-start-mode-from-radio": "a private pasted source is never stored as a sample and the intent links the source",
   "W8f2-pending-source-not-persisted": "keeps the text under the project id and says the exact sentence",

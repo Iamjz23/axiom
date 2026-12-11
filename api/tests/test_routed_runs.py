@@ -162,6 +162,7 @@ def freeze_arguments(baseline_id: str, child_id: str, **overrides) -> dict:
         metric="throughput",
         engine_version="routed-week/1",
         output=routed_output(),
+        evidence_manifest=[],
     )
     arguments.update(overrides)
     return arguments
@@ -629,6 +630,7 @@ def test_the_routes_report_the_documented_codes(tmp_path, monkeypatch):
         "metric": "throughput",
         "engine_version": "routed-week/1",
         "output": routed_output(),
+        "evidence_manifest": [],
         "legacy_unchecked": True,
     }
     url = f"/api/blueprints/{blueprint_id}/decision-runs"
@@ -672,6 +674,7 @@ def test_an_out_of_range_step_freezes_as_an_undetermined_run_that_verifies(tmp_p
         candidate_rev=1,
         metric="throughput",
         engine_version="routed-week/1",
+        evidence_manifest=[],
     )
     import json
 

@@ -168,3 +168,45 @@ def test_migration_037_keeps_legacy_rows_with_a_null_event_date(tmp_path):
                VALUES('a2','bp','a1',2,'buyer','sample_shared','s','n','not a date')"""
         )
     check.close()
+
+
+def test_cash_and_pilots_are_counted_as_of_the_report_date(tmp_path, monkeypatch):
+    """B2: a back-dated report shows only the money and pilots that existed by then."""
+    database, blueprint_id = make(tmp_path)
+    monkeypatch.setattr(engagements, "_now", lambda: "2027-03-30T10:00:00.000Z")
+    chain(database, blueprint_id, "CAD", [
+        ("invoice", 100000, "2027-01-20"),
+        ("cash_receipt", 100000, "2027-03-28"),
+    ])
+    early = field.denominators(database, blueprint_id, "2027-02-01")
+    assert {(row["period"], row["invoiced_minor"], row["collected_minor"]) for row in early["cash"]} == {
+        ("2027-01", "100000", "0")
+    }
+    # The pilot chain was entered on 30 March: nothing of it existed on 1 February.
+    assert early["pilots"]["offered"] == 0
+    before_any = field.denominators(database, blueprint_id, "2026-12-31")
+    assert before_any["cash"] == []
+    late = field.denominators(database, blueprint_id, "2027-12-31")
+    assert {(row["period"], row["collected_minor"]) for row in late["cash"]} == {
+        ("2027-01", "0"),
+        ("2027-03", "100000"),
+    }
+    assert late["pilots"]["offered"] == 1
+
+
+def test_a_cash_row_with_no_event_date_stays_in_the_unknown_bucket_as_of(tmp_path):
+    database, blueprint_id = make(tmp_path)
+    engagement_id = chain(database, blueprint_id, "CAD", [("invoice", 1000, "2027-02-01")])
+    source_id = source(database, blueprint_id, "legacy receipt")
+    with database.write() as connection:
+        connection.execute("DROP TRIGGER commercial_artifacts_event_date")
+        connection.execute(
+            """INSERT INTO commercial_artifacts(id,blueprint_id,engagement_id,seq,track,kind,scope,
+                 evidence_source_id,amount_minor,currency,created_at)
+               VALUES('legacy',?,?,6,'buyer','cash_receipt','s',?,'50000','CAD','2027-02-10T10:00:00.000Z')""",
+            (blueprint_id, engagement_id, source_id),
+        )
+    early = by_period(field.denominators(database, blueprint_id, "2027-02-05"))
+    assert ("CAD", "unknown") not in early, "not yet entered on that date"
+    late = by_period(field.denominators(database, blueprint_id, "2027-02-20"))
+    assert late[("CAD", "unknown")]["event_date_known"] is False
