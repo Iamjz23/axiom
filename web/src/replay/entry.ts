@@ -1,0 +1,191 @@
+import { compareSides, dominance, sideOf, type CompareResult } from "../domain/compare";
+import {
+  ROUTED_ENGINE_VERSION,
+  SERIAL_ENGINE_VERSION,
+  evaluateRoutedRun,
+  type RoutedRunOutput,
+} from "../domain/routedRun";
+import { hasDecisionCard } from "../domain/routedProjection";
+import { fromGraphPayload, type GraphPayload } from "../domain/snapshot";
+import { comparisonSweep, sweepRecord } from "../domain/sweep";
+
+/**
+ * The local authoritative replay (handbook M1.3, "delivery boundary").
+ *
+ * This is the SAME domain code the browser runs: the panel computes the numbers
+ * with `compareSides`/`dominance`, and this entry computes them again from the
+ * canonical snapshots the server stored. It is bundled by
+ * `vite.replay.config.ts` into `web/replay-dist/replay.mjs` and invoked by
+ * `infra/replay/run.mjs`, so "verified" means two independent processes ran one
+ * implementation over the same input, not that a client labelled its own output.
+ */
+/**
+ * R3-1: the version of this bundle's output. `api/axiom/replay.py` pins the same
+ * string and refuses a built artifact that reports another (503), so a stale
+ * `replay.mjs` can never record a `mismatch` for a run it could not reproduce.
+ * Bump both together whenever the replayed output changes shape.
+ */
+export const REPLAY_RUNNER_VERSION = "axiom-replay/4";
+
+/**
+ * R4-7: the shape of the replayed output, kept next to the version it belongs to.
+ * `infra/replay/replay.test.mjs` runs a real pair through each engine and fails when
+ * the keys it gets differ from these, and pins this table per version; changing the
+ * output without bumping the version above therefore fails the gate instead of
+ * relying on someone remembering to edit a string. The API also records a short hash
+ * of the built bundle (`run.mjs --version`) with every verification.
+ *
+ * Sorted. `routed.comparison` is the nested object the routed digest covers.
+ */
+export const REPLAY_OUTPUT_KEYS = {
+  serial: [
+    "comparable",
+    "currency",
+    "reasons",
+    "requested_units",
+    "rows",
+    "sweep",
+    "verdict",
+    "verdict_reason",
+  ],
+  routed: [
+    "comparable",
+    "comparison",
+    "currency",
+    "diagnostics",
+    "eligibility",
+    "engine_version",
+    "ledgers",
+    "reasons",
+    "requested_units",
+    "rows",
+    "verdict",
+    "verdict_reason",
+  ],
+  "routed.comparison": [
+    "baseline_step_seconds",
+    "basis",
+    "basis_text",
+    "coverage",
+    "new_minutes",
+    "new_units",
+    "old_minutes",
+    "old_route_seconds",
+    "old_units",
+    "pinned_note",
+    "pool",
+    "released_minutes",
+    "reversal",
+    "sweep",
+    "throughput_delta",
+  ],
+} as const;
+
+export type ReplayRequest = {
+  baseline: GraphPayload;
+  candidate: GraphPayload;
+  /**
+   * The engine the run was frozen under. Absent means `serial-week/1`, so a
+   * request written before the routed engine existed still replays unchanged.
+   */
+  engine_version?: string;
+  /** The names the displayed comparison used; the verdict text quotes them. */
+  baseline_name?: string;
+  candidate_name?: string;
+};
+
+export type ReplayOutput = {
+  comparable: boolean;
+  reasons: string[];
+  verdict: string;
+  verdict_reason: string;
+  rows: CompareResult["rows"];
+  currency: string;
+  requested_units: number;
+  /**
+   * R2-1: the volume sweep, computed here from the two snapshots with the same
+   * `comparisonSweep` the panel shows. Runs frozen under `axiom-run-policy/4` and
+   * later digest it, so "verified" covers the summary, limits and coverage shown
+   * under it. A run from an earlier policy never digested it.
+   */
+  sweep: ReturnType<typeof sweepRecord>;
+};
+
+/**
+ * The request cannot be replayed by this entry (an engine it does not know, or a
+ * board that does not belong to the named engine). `infra/replay/run.mjs` turns
+ * it into exit 2, which the API reports as 422 `replay_unsupported_format`,
+ * distinct from a crash (exit 1, 503 `replay_unavailable`).
+ */
+export class ReplayRequestError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ReplayRequestError";
+  }
+}
+
+export type ReplayResult = ReplayOutput | RoutedRunOutput;
+
+/** Dispatch on the engine the run names; never on the shape of the answer. */
+export function evaluateRun(request: ReplayRequest): ReplayResult {
+  const engine = request.engine_version ?? SERIAL_ENGINE_VERSION;
+  if (engine === SERIAL_ENGINE_VERSION) return evaluateSerialRun(request);
+  if (engine === ROUTED_ENGINE_VERSION) return evaluateRoutedReplay(request);
+  throw new ReplayRequestError("engine_version " + JSON.stringify(engine) + " has no replay in this build");
+}
+
+function evaluateRoutedReplay(request: ReplayRequest): RoutedRunOutput {
+  let baseline: ReturnType<typeof fromGraphPayload>;
+  let candidate: ReturnType<typeof fromGraphPayload>;
+  try {
+    baseline = fromGraphPayload(request.baseline);
+    candidate = fromGraphPayload(request.candidate);
+  } catch {
+    // A stored snapshot that is not a graph is a fact about the input; retrying
+    // cannot change it (D-11: 422, never 503).
+    throw new ReplayRequestError("a stored snapshot is not a readable graph");
+  }
+  if (!hasDecisionCard(candidate.nodes)) {
+    throw new ReplayRequestError(
+      "routed-week/1 replays a board with a split; the candidate has none",
+    );
+  }
+  return evaluateRoutedRun({
+    baseline: { name: request.baseline_name, nodes: baseline.nodes, edges: baseline.edges },
+    candidate: { name: request.candidate_name, nodes: candidate.nodes, edges: candidate.edges },
+  });
+}
+
+export function evaluateSerialRun(request: ReplayRequest): ReplayOutput {
+  const leftGraph = fromGraphPayload(request.baseline);
+  const rightGraph = fromGraphPayload(request.candidate);
+  const left = sideOf({
+    name: request.baseline_name || "baseline",
+    nodes: leftGraph.nodes,
+    edges: leftGraph.edges,
+    requestedUnits: leftGraph.requestedUnits,
+  });
+  const right = sideOf({
+    name: request.candidate_name || "candidate",
+    nodes: rightGraph.nodes,
+    edges: rightGraph.edges,
+    requestedUnits: rightGraph.requestedUnits,
+  });
+  const comparison = compareSides(left, right);
+  const verdict = dominance(left, right);
+  const sweep = comparisonSweep(
+    { name: left.name, nodes: left.nodes, edges: left.edges, requestedUnits: rightGraph.requestedUnits },
+    { name: right.name, nodes: right.nodes, edges: right.edges, requestedUnits: rightGraph.requestedUnits },
+    rightGraph.requestedUnits,
+  );
+  return {
+    comparable: comparison.comparable,
+    reasons: comparison.reasons,
+    verdict: verdict.verdict,
+    verdict_reason: verdict.reason,
+    rows: comparison.rows,
+    currency: right.currency,
+    requested_units: rightGraph.requestedUnits,
+    sweep: sweepRecord(sweep),
+  };
+}

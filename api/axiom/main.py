@@ -1,0 +1,140 @@
+"""FastAPI application factory.
+
+One origin in production: the built client is mounted at `/` after `/api`. In
+development Vite proxies `/api` here, so the browser never needs a second origin
+and no CORS configuration exists to get wrong.
+
+Mutations are accepted only from loopback Hosts and documented loopback Origins.
+That is the whole access model for this release: one operator, one laptop.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi import FastAPI, Request
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+
+from . import __version__
+from .actions import PreviewCache, router as actions_router
+from .artifacts_api import router as artifacts_router
+from .import_depth_api import router as import_depth_router
+from .config import Settings
+from .db import Database
+from .drawer import router as drawer_router
+from .envelope import router as envelope_router
+from .errors import ApiProblem
+from .field import router as field_router
+from .friction_api import router as friction_router
+from .loop_api import router as loop_router
+from .skills_api import router as skills_router
+from .llm import provider_for
+from .proof_routes import router as proof_router
+from .routes import router as api_router
+
+ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
+LOOPBACK_ORIGINS = {"127.0.0.1", "localhost", "::1"}
+DOCUMENTED_DEV_ORIGINS = {
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+}
+MUTATIONS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _allowed_origin(origin: str, host: str) -> bool:
+    """The app's own origin, plus the two documented dev origins (handbook 205).
+
+    A packaged release is served from one origin, so the browser's own Origin
+    equals the Host it connects to; that is allowed on any port. In development
+    the Vite origin posts to the API, so the two documented origins stay
+    allowed. Any other page on this machine is a different origin and is
+    refused, which is the CSRF boundary the strict list was protecting.
+    """
+    try:
+        parsed = urlsplit(origin)
+    except ValueError:
+        return False
+    if parsed.scheme not in {"http", "https"} or parsed.hostname not in LOOPBACK_ORIGINS:
+        return False
+    if origin.rstrip("/") in DOCUMENTED_DEV_ORIGINS:
+        return True
+    return parsed.netloc.lower() == host.lower()
+
+
+def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    database = Database(settings.db_path)
+    database.initialize()
+    # Completed imports leave no temporary bytes; a crash between commit and
+    # unlink is retried here rather than leaking a file per restart.
+    try:
+        from . import store as _store
+
+        _store.sweep_staging(database)
+    except Exception:  # noqa: BLE001 - a sweep must never block startup
+        pass
+
+    app = FastAPI(
+        title="AXIOM",
+        version=__version__,
+        docs_url="/api/docs",
+        openapi_url="/api/openapi.json",
+    )
+    app.state.settings = settings
+    app.state.database = database
+    app.state.provider = provider or provider_for(settings)
+    app.state.preview_cache = PreviewCache()
+
+    @app.middleware("http")
+    async def loopback_guard(request: Request, call_next):
+        if request.method in MUTATIONS:
+            host = (request.headers.get("host") or "").split(":")[0]
+            if host not in ALLOWED_HOSTS:
+                return JSONResponse(
+                    status_code=403,
+                    content={"code": "forbidden_host", "message": "This app serves loopback only."},
+                )
+            origin = request.headers.get("origin")
+            if origin and not _allowed_origin(origin, request.headers.get("host") or ""):
+                return JSONResponse(
+                    status_code=403,
+                    content={"code": "forbidden_origin", "message": "Unexpected origin for a mutation."},
+                )
+        return await call_next(request)
+
+    @app.exception_handler(ApiProblem)
+    async def problem_handler(_request: Request, problem: ApiProblem) -> JSONResponse:
+        content: dict[str, object] = {"code": problem.code, "message": problem.message}
+        if problem.details:
+            content["details"] = problem.details
+        return JSONResponse(status_code=problem.status, content=content)
+
+    app.include_router(api_router)
+    app.include_router(actions_router)
+    app.include_router(envelope_router)
+    app.include_router(proof_router)
+    app.include_router(drawer_router)
+    app.include_router(field_router)
+    app.include_router(loop_router)
+    app.include_router(friction_router)
+    app.include_router(artifacts_router)
+    app.include_router(import_depth_router)
+    app.include_router(skills_router)
+
+    dist = Path(settings.web_dist)
+    if dist.is_dir():
+        app.mount("/", StaticFiles(directory=str(dist), html=True), name="web")
+    else:
+
+        @app.get("/")
+        def development_root() -> dict[str, str]:
+            return {
+                "app": "axiom",
+                "version": __version__,
+                "note": "web/dist is not built; run `pnpm build` or use the Vite dev server",
+            }
+
+    return app

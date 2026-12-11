@@ -2,6 +2,7 @@
 node_modules/
 .pnpm-store/
 dist/
+replay-dist/
 build/
 .venv/
 __pycache__/
@@ -11,10 +12,26 @@ __pycache__/
 coverage/
 playwright-report/
 test-results/
+.e2e-data/
 .env
 .env.local
-# Local runtime state for the pinned PostgreSQL instance
-.local/
 *.log
-# Agent tooling state (verify manifest); the build must not depend on it
+# Local runtime database — never committed
+data/*.db
+data/*.db-*
+# Agent tooling state; the build must not depend on it
 .hermes/
+.local/
+# Temporary v2→v3 salvage (removed once the switch commit is made)
+.v3-reference/
+.v3-salvage/
+# Review artifacts and local debug probes (kept on disk, never committed)
+.review-data*/
+.persona-data*/
+.e2e-review/
+.review-data-spec-*.diff
+probe-*.mjs
+rehearsal-dry-run.mjs
+docs/v3/review-2026-12-06/
+# A failed gate run writes its evidence beside the receipt; it is never released.
+docs/v4/gate-receipt.json.failed.json

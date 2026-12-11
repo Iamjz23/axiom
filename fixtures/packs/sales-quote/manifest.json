@@ -1,0 +1,68 @@
+{
+  "id": "sales-quote",
+  "version": 1,
+  "industry": "Industrial sales",
+  "decision": "Can we quote a delivery date we can keep?",
+  "beneficiary": "Plant (buyer)",
+  "unit": "qualified quote",
+  "releaseOwner": "Sales manager",
+  "mainMetric": {
+    "kind": "throughput",
+    "unit": "qualified quote",
+    "period": "week"
+  },
+  "artifact": "a dated delivery promise on the quotation",
+  "exception": "RFQ-2214: purchasing confirmed availability two days after the buyer's requested date, so the quote was held.",
+  "rival": "Purchasing confirms on time and the delay is the specialist's compatibility review.",
+  "reversingObservation": "Purchasing confirms dated availability inside one day for both routes, while the specialist review stays the same; then intake work is not what limits the promise.",
+  "stopCondition": "Stop the fast path if it releases an unsupported combination or consumes more partner time than the agreed burden.",
+  "limitations": "Prices, margins and win rates are unknown. The case measures qualified quotes completed in a week, not revenue.",
+  "sources": [
+    {
+      "key": "policy",
+      "title": "Delivery date policy (synthetic)",
+      "attribution": "AXIOM training fixture (synthetic); no real employer or record was inspected",
+      "capturedAt": "2026-12-06",
+      "allowedUse": "synthetic"
+    }
+  ],
+  "examples": [
+    {
+      "key": "rfq-2201",
+      "kind": "ordinary",
+      "unit": "qualified quote",
+      "outcome": "complete specification, availability confirmed in one day, quoted on the requested date"
+    },
+    {
+      "key": "rfq-2214",
+      "kind": "exception",
+      "unit": "qualified quote",
+      "outcome": "availability confirmed after the requested date; the quote was held and the buyer told"
+    },
+    {
+      "key": "rfq-2230",
+      "kind": "held-out",
+      "unit": "qualified quote",
+      "outcome": "outcome withheld for the transfer item"
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "structured-intake",
+      "nodeId": "quote",
+      "field": "activeSeconds",
+      "operator": "standardize_artifact",
+      "owner": "Account representative",
+      "anticipatedFailure": "The form shifts work to the buyer and adds abandonment; the specialist still binds."
+    },
+    {
+      "id": "reserve-specialist",
+      "nodeId": "fit",
+      "field": "activeSeconds",
+      "operator": "change_ownership",
+      "owner": "Sales engineer lead",
+      "anticipatedFailure": "Shorter reviews may release an unsupported combination."
+    }
+  ],
+  "note": "Generated from web/src/domain/packs by packs-write.test.ts. Edit the pack, not this file."
+}

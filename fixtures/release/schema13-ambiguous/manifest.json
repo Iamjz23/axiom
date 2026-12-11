@@ -1,0 +1,33 @@
+{
+  "id": "schema13-ambiguous-renewal",
+  "kind": "saved project",
+  "schema": 13,
+  "schema_source": "000_baseline.sql + migrations 002-013, applied one at a time by axiom.db.apply_migration",
+  "files": {
+    "graph.v1.json": "0968b0320bd3da469b46407a3a535cafefd267809fdc9cb93da58fe0586e99c6",
+    "project.sql": "1128320099deb3fa936b549e467b5d7da4aed1aae6f401b7c141c574982b50c7"
+  },
+  "tables": {
+    "blueprints": 1,
+    "branches": 1,
+    "sources": 2,
+    "claim_dependencies": 2
+  },
+  "graph_schema_version": 1,
+  "ambiguity": {
+    "node": "econ-renewal",
+    "field": "variableCentsPerUnit",
+    "stored_value": null,
+    "variable_basis": "absent (a pre-M1.1 record; the client wrote no basis)",
+    "expected_reading": "legacy_unspecified: contribution and break-even stay withheld until someone declares the intent"
+  },
+  "evidence_chain": {
+    "restricted_source": "src-private-memo",
+    "restricted_link": "dep-renewal-fee",
+    "shareable_source": "src-shareable-policy",
+    "shareable_link": "dep-renewal-fixed"
+  },
+  "attribution": "synthetic: every name, amount and sentence in this fixture was written for the test suite; no ledger, supplier or employer was inspected",
+  "licence": "repo licence (synthetic test data)",
+  "geography": "none (synthetic)"
+}

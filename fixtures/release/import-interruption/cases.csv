@@ -1,0 +1,6 @@
+case,activity,qty,price,actor
+AP-9001,submit,1,120.00,clerk
+AP-9002,approve,1,80.00,lead
+AP-9003,submit,1,not-a-number,clerk
+AP-9004,approve,2,45.50,lead
+AP-9005,submit,1,15.25,clerk

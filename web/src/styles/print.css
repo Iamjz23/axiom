@@ -1,0 +1,97 @@
+/* The printable card is the product's second output: one page, Letter or A4. */
+
+.print-sheet { display: none; }
+.print-stamp { display: none; }
+#print-sheet-neutral { display: none; }
+
+/*
+ * M1.4: the workspace never prints itself. A prepared sheet prints only while
+ * `data-print-ready` is set by the one action that ran the permission check;
+ * a keyboard or browser print with no preparation gets the neutral page.
+ */
+@media print {
+  @page { margin: 11mm; }
+
+  html, body {
+    background: #fff;
+    color: #111;
+    font-size: 10.5pt;
+  }
+
+  .app-shell { display: none !important; }
+  .drawer { display: none !important; }
+
+  body:not([data-print-ready="true"]) #print-sheet,
+  body:not([data-print-ready="true"]) #print-stamp { display: none !important; }
+  body:not([data-print-ready="true"]) #print-sheet-neutral { display: block; }
+  body[data-print-ready="true"] #print-sheet-neutral { display: none !important; }
+
+  .print-sheet {
+    display: block;
+    width: 100%;
+    max-width: 7.3in;
+    margin: 0 auto;
+    color: #111;
+    font-family: var(--sans);
+  }
+
+  .print-sheet header {
+    border-bottom: 2px solid #111;
+    padding-bottom: 4pt;
+    margin-bottom: 6pt;
+  }
+
+  .print-sheet .print-kicker {
+    font-size: 7.5pt;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    margin: 0 0 4pt;
+    color: #444;
+  }
+
+  .print-sheet h1 {
+    font-family: var(--serif);
+    font-size: 16pt;
+    line-height: 1.12;
+    margin: 0 0 2pt;
+  }
+
+  body[data-print-ready="true"] .print-stamp {
+    display: block;
+    max-width: 7.3in;
+    margin: 6pt auto 0;
+    font-size: 7.5pt;
+    color: #555;
+  }
+
+  .print-sheet .print-meta {
+    font-size: 8pt;
+    color: #555;
+    margin: 0;
+  }
+
+  .print-sheet section {
+    break-inside: avoid;
+    margin: 0 0 3pt;
+  }
+
+  .print-sheet h2 {
+    font-family: var(--sans);
+    font-size: 7pt;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    margin: 0 0 1pt;
+    color: #333;
+  }
+
+  /* W7b: the three destination pages carry every required section, so the sheet
+     is set a little tighter; one page at Letter and A4 is still the contract. */
+  .print-sheet p {
+    font-size: 8.4pt;
+    line-height: 1.2;
+    margin: 0;
+    max-width: none;
+  }
+
+  .print-sheet a { color: inherit; text-decoration: none; }
+}

@@ -1,0 +1,279 @@
+#!/usr/bin/env node
+/**
+ * The local replay contract (handbook M1.3).
+ *
+ * The runner is only useful if it is deterministic, bounded, and the same
+ * implementation the browser uses. These tests drive the built artifact
+ * directly and through the CLI, so a stale or missing bundle fails the gate
+ * rather than silently downgrading every freeze to "historical".
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import { REPLAY_OUTPUT_KEYS, REPLAY_RUNNER_VERSION, evaluateRun } from "../../web/replay-dist/replay.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "..", "..");
+const artifact = join(root, "web", "replay-dist", "replay.mjs");
+const runner = join(here, "run.mjs");
+
+const empty = () => ({ schema_version: 1, nodes: [], edges: [] });
+
+test("the replay bundle is built", () => {
+  assert.ok(existsSync(artifact), "run the web build before the replay contract test");
+});
+
+test("an empty pair is evaluated without a crash and without a verdict", () => {
+  const output = evaluateRun({ baseline: empty(), candidate: empty() });
+  assert.equal(output.comparable, false);
+  assert.ok(Array.isArray(output.rows) && output.rows.length > 0);
+  assert.ok(output.verdict.length > 0);
+  assert.equal(output.currency, "CAD");
+});
+
+test("the same input produces the same output twice", () => {
+  const request = { baseline: empty(), candidate: empty() };
+  assert.deepEqual(evaluateRun(request), evaluateRun(request));
+});
+
+test("the CLI and the direct call agree", () => {
+  const directory = mkdtempSync(join(tmpdir(), "axiom-replay-"));
+  const requestPath = join(directory, "request.json");
+  writeFileSync(requestPath, JSON.stringify({ baseline: empty(), candidate: empty() }), "utf8");
+  const cli = JSON.parse(
+    execFileSync(process.execPath, [runner, requestPath], { cwd: root, encoding: "utf8" }),
+  );
+  assert.deepEqual(cli, evaluateRun({ baseline: empty(), candidate: empty() }));
+});
+
+test("a request without both graphs is refused by the CLI", () => {
+  const directory = mkdtempSync(join(tmpdir(), "axiom-replay-"));
+  const requestPath = join(directory, "request.json");
+  writeFileSync(requestPath, JSON.stringify({ baseline: empty() }), "utf8");
+  let status = 0;
+  try {
+    execFileSync(process.execPath, [runner, requestPath], { cwd: root, encoding: "utf8", stdio: "pipe" });
+  } catch (error) {
+    status = error.status ?? 1;
+  }
+  assert.equal(status, 2);
+});
+
+// --- W2a: version dispatch -------------------------------------------------------
+
+const card = (id, family, data = {}) => ({
+  id,
+  type: "card",
+  position: { x: 0, y: 0 },
+  data: { family, title: id, ...data },
+});
+const wire = (id, source, target, sourceHandle = "volume_out") => ({
+  id,
+  source,
+  target,
+  sourceHandle,
+  targetHandle: "volume_in",
+  relation: "flows_to",
+});
+const routed = () => ({
+  schema_version: 2,
+  nodes: [
+    card("demand", "demand", { requestedUnits: 10 }),
+    card("split", "decision", {
+      holdGate: "authorized_release",
+      standardCases: 8,
+      exceptionCases: 2,
+      baselineSeconds: 180,
+    }),
+    card("std", "process", {
+      activeSeconds: 60,
+      resourceId: "reviewer",
+      gates: [{ id: "authorized_release", state: "pass" }],
+    }),
+    card("exc", "process", { activeSeconds: 360, resourceId: "reviewer" }),
+    card("reviewer", "constraint", { resourceId: "reviewer", availableSeconds: 1140 }),
+    card("score", "economics", { currency: "CAD", fixedWeeklyCents: 0 }),
+  ],
+  edges: [
+    wire("e1", "demand", "split"),
+    wire("e2", "split", "std", "standard_out"),
+    wire("e3", "split", "exc", "exception_out"),
+    wire("e4", "std", "score"),
+    wire("e5", "exc", "score"),
+  ],
+});
+
+function runCli(request) {
+  const directory = mkdtempSync(join(tmpdir(), "axiom-replay-"));
+  const requestPath = join(directory, "request.json");
+  writeFileSync(requestPath, JSON.stringify(request), "utf8");
+  try {
+    const stdout = execFileSync(process.execPath, [runner, requestPath], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+    return { status: 0, stdout };
+  } catch (error) {
+    return { status: error.status ?? 1, stdout: "" };
+  }
+}
+
+test("a routed request is replayed by the routed engine, through the CLI too", () => {
+  const request = { baseline: empty(), candidate: routed(), engine_version: "routed-week/1" };
+  const direct = evaluateRun(request);
+  assert.equal(direct.engine_version, "routed-week/1");
+  assert.equal(direct.ledgers.candidate.ledger.arrived, 10);
+  const viaCli = runCli(request);
+  assert.equal(viaCli.status, 0);
+  assert.deepEqual(JSON.parse(viaCli.stdout), direct);
+});
+
+test("a request with no engine is still the serial comparison", () => {
+  const output = evaluateRun({ baseline: empty(), candidate: empty() });
+  assert.equal(output.ledgers, undefined);
+  assert.equal(output.verdict.length > 0, true);
+});
+
+test("an unknown engine, or a routed replay of a plain board, is a request problem (exit 2)", () => {
+  assert.equal(
+    runCli({ baseline: empty(), candidate: empty(), engine_version: "serial-week/9" }).status,
+    2,
+  );
+  assert.equal(
+    runCli({ baseline: empty(), candidate: empty(), engine_version: "routed-week/1" }).status,
+    2,
+  );
+});
+
+// --- R1-2: a step above the engine's range is a recorded result, not a crash -------
+
+test("a step above one day is an undetermined output with a named reason, exit 0", () => {
+  const board = routed();
+  board.nodes.find((entry) => entry.id === "exc").data.activeSeconds = 1_000_000;
+  const request = { baseline: empty(), candidate: board, engine_version: "routed-week/1" };
+  const direct = evaluateRun(request);
+  assert.equal(direct.verdict, "undetermined");
+  assert.equal(direct.comparable, false);
+  assert.match(direct.reasons.join(" "), /86400/);
+  assert.equal(direct.ledgers.candidate, null);
+  // Through the CLI: exit 0 with the same answer. Exit 1 would be a 503 retry for
+  // an input no retry can fix.
+  const viaCli = runCli(request);
+  assert.equal(viaCli.status, 0);
+  assert.deepEqual(JSON.parse(viaCli.stdout), direct);
+});
+
+test("an unreadable snapshot is a request problem (exit 2), never a crash (exit 1)", () => {
+  const request = {
+    baseline: { nodes: null, edges: [] },
+    candidate: routed(),
+    engine_version: "routed-week/1",
+  };
+  assert.equal(runCli(request).status, 2);
+});
+
+// --- R3-1: the artifact reports its own version -------------------------------------
+
+test("the runner reports the version the API pins, so a stale bundle is refused", () => {
+  const line = execFileSync(process.execPath, [runner, "--version"], {
+    cwd: root,
+    encoding: "utf8",
+  }).trim();
+  // R4-7: "<version> <12 hex of the bundle>".
+  const [reported, hash, ...rest] = line.split(" ");
+  assert.equal(rest.length, 0);
+  assert.equal(reported, REPLAY_RUNNER_VERSION);
+  assert.match(hash ?? "", /^[0-9a-f]{12}$/);
+  assert.equal(
+    hash,
+    createHash("sha256").update(readFileSync(artifact)).digest("hex").slice(0, 12),
+    "the hash is of the built bundle itself",
+  );
+  const pinned = /RUNNER_VERSION = "([^"]+)"/.exec(
+    readFileSync(join(root, "api", "axiom", "replay.py"), "utf8"),
+  );
+  assert.ok(pinned, "api/axiom/replay.py pins RUNNER_VERSION");
+  assert.equal(reported, pinned[1], "bump entry.ts and replay.py together");
+});
+
+// --- R4-7: the output shape is bound to the version -----------------------------------
+
+/**
+ * Every version of the runner and the shape of what it emits. A version already in
+ * this table keeps its shape: changing the output means a NEW version and a new row,
+ * not an edit of an old one. (axiom-replay/3 changed values nested under
+ * routed.comparison and the tie sentence, not the top level; /2 and /3 share a shape.)
+ */
+const SHAPES = {
+  "axiom-replay/2": {
+    serial: ["comparable", "currency", "reasons", "requested_units", "rows", "sweep", "verdict", "verdict_reason"],
+    routed: [
+      "comparable", "comparison", "currency", "diagnostics", "eligibility", "engine_version",
+      "ledgers", "reasons", "requested_units", "rows", "verdict", "verdict_reason",
+    ],
+  },
+  "axiom-replay/3": {
+    serial: ["comparable", "currency", "reasons", "requested_units", "rows", "sweep", "verdict", "verdict_reason"],
+    routed: [
+      "comparable", "comparison", "currency", "diagnostics", "eligibility", "engine_version",
+      "ledgers", "reasons", "requested_units", "rows", "verdict", "verdict_reason",
+    ],
+    "routed.comparison": [
+      "baseline_step_seconds", "basis", "basis_text", "coverage", "new_minutes", "new_units",
+      "old_minutes", "old_route_seconds", "old_units", "pinned_note", "pool", "released_minutes",
+      "reversal", "sweep", "throughput_delta",
+    ],
+  },
+  // /4 changes a VALUE nested under routed.comparison (each sweep row gains
+  // released_minutes); the top-level and comparison shapes are unchanged.
+  "axiom-replay/4": {
+    serial: ["comparable", "currency", "reasons", "requested_units", "rows", "sweep", "verdict", "verdict_reason"],
+    routed: [
+      "comparable", "comparison", "currency", "diagnostics", "eligibility", "engine_version",
+      "ledgers", "reasons", "requested_units", "rows", "verdict", "verdict_reason",
+    ],
+    "routed.comparison": [
+      "baseline_step_seconds", "basis", "basis_text", "coverage", "new_minutes", "new_units",
+      "old_minutes", "old_route_seconds", "old_units", "pinned_note", "pool", "released_minutes",
+      "reversal", "sweep", "throughput_delta",
+    ],
+    "routed.comparison.sweep": [
+      "exceptions", "new_completed", "new_seconds", "released_minutes", "verdict",
+    ],
+  },
+};
+
+test("the output keys of the current version are the ones pinned for it", () => {
+  const pinned = SHAPES[REPLAY_RUNNER_VERSION];
+  assert.ok(
+    pinned,
+    `${REPLAY_RUNNER_VERSION} has no row in SHAPES: a new runner version needs its output shape recorded here`,
+  );
+  const serial = evaluateRun({ baseline: empty(), candidate: empty() });
+  const routedOutput = evaluateRun({ baseline: empty(), candidate: routed(), engine_version: "routed-week/1" });
+  assert.ok(routedOutput.comparison, "the routed fixture produces a comparison");
+  assert.deepEqual(Object.keys(serial).sort(), pinned.serial, "bump RUNNER_VERSION when the serial keys change");
+  assert.deepEqual(Object.keys(routedOutput).sort(), pinned.routed, "bump RUNNER_VERSION when the routed keys change");
+  assert.deepEqual(
+    Object.keys(routedOutput.comparison).sort(),
+    pinned["routed.comparison"],
+    "bump RUNNER_VERSION when the routed comparison keys change",
+  );
+  if (pinned["routed.comparison.sweep"]) {
+    assert.deepEqual(
+      Object.keys(routedOutput.comparison.sweep[0]).sort(),
+      pinned["routed.comparison.sweep"],
+      "bump RUNNER_VERSION when a routed comparison sweep row changes",
+    );
+  }
+  // The list shipped beside the version constant is the same one.
+  assert.deepEqual([...REPLAY_OUTPUT_KEYS.serial], pinned.serial);
+  assert.deepEqual([...REPLAY_OUTPUT_KEYS.routed], pinned.routed);
+  assert.deepEqual([...REPLAY_OUTPUT_KEYS["routed.comparison"]], pinned["routed.comparison"]);
+});

@@ -1,0 +1,68 @@
+{
+  "id": "ap-exception",
+  "version": 1,
+  "industry": "Finance operations",
+  "decision": "Release or hold an invoice exception?",
+  "beneficiary": "Finance function",
+  "unit": "invoice exception",
+  "releaseOwner": "AP lead",
+  "mainMetric": {
+    "kind": "throughput",
+    "unit": "exception",
+    "period": "week"
+  },
+  "artifact": "a dated disposition memo for the exception",
+  "exception": "EXC-2055: a duplicate-flag exception with a matched receipt, held for the AP lead.",
+  "rival": "The hold is caused by an inaccurate supplier reference, not by the missing receipt.",
+  "reversingObservation": "Reviewer minutes available before the weekly cutoff stay at 42 while receipts arrive complete; then the prefilled route cannot win on throughput.",
+  "stopCondition": "Any unapproved release or unresolved matching discrepancy stops the redesign; a confirmed duplicate must never be released.",
+  "limitations": "Invoice amounts, currencies and any cash effect are not modeled. The case measures released exceptions per week and reviewer minutes; releasing a confirmed duplicate remains a stop condition, not a modeled cost.",
+  "sources": [
+    {
+      "key": "ap-release-policy",
+      "title": "Release policy (synthetic)",
+      "attribution": "AXIOM training fixture (synthetic); no real ledger or supplier was inspected",
+      "capturedAt": "2026-12-06",
+      "allowedUse": "synthetic"
+    }
+  ],
+  "examples": [
+    {
+      "key": "exc-2041",
+      "kind": "ordinary",
+      "unit": "invoice exception",
+      "outcome": "receipt matched on the first pass and the reviewer released it in two minutes"
+    },
+    {
+      "key": "exc-2055",
+      "kind": "exception",
+      "unit": "invoice exception",
+      "outcome": "duplicate flagged, receipt missing, held for the AP lead"
+    },
+    {
+      "key": "exc-2066",
+      "kind": "held-out",
+      "unit": "invoice exception",
+      "outcome": "outcome withheld for the transfer item"
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "prefill-evidence",
+      "nodeId": "match",
+      "field": "activeSeconds",
+      "operator": "collect_earlier",
+      "owner": "AP clerk",
+      "anticipatedFailure": "Applied alone the faster match moves the bottleneck to the reviewer; only with the added review time counted does the pair complete 14 cases at 42 reviewer minutes, one fewer than the baseline."
+    },
+    {
+      "id": "added-review",
+      "nodeId": "release",
+      "field": "activeSeconds",
+      "operator": "assist_and_review",
+      "owner": "AP reviewer",
+      "anticipatedFailure": "The route only wins once reviewer availability reaches 48 minutes; at 45 to 47 minutes the two routes tie."
+    }
+  ],
+  "note": "Generated from web/src/domain/packs by packs-write.test.ts. Edit the pack, not this file."
+}

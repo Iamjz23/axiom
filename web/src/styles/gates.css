@@ -1,0 +1,26 @@
+/* The gates editor (inspector). State is always written as text next to the badge,
+   so no colour alone carries it; forced colours keep the borders. */
+.gates-editor { margin: 0.9rem 0 0; padding: 0.6rem 0.7rem; border: 1px solid var(--line-strong, #b9b2a1); border-radius: var(--radius, 3px); }
+.gates-editor legend { font-size: 0.72rem; letter-spacing: 0.08em; text-transform: uppercase; padding: 0 0.3rem; }
+.gates-editor__list { list-style: none; margin: 0.4rem 0; padding: 0; display: grid; gap: 0.6rem; }
+.gates-editor__list li { border-left: 3px solid var(--line-strong, #b9b2a1); padding-left: 0.55rem; display: grid; gap: 0.3rem; }
+.gates-editor__list li[data-state="pass"] { border-left-color: var(--good, #3d6b45); }
+.gates-editor__list li[data-state="fail"] { border-left-color: var(--danger, #8f3a2c); }
+.gates-editor__list li[data-state="unknown"] { border-left-color: var(--warn, #7d5a10); }
+.gates-editor__head { display: flex; gap: 0.5rem; align-items: center; margin: 0; }
+.gates-editor__add { display: grid; gap: 0.4rem; margin-top: 0.6rem; border-top: 1px solid var(--line, #d8d2c4); padding-top: 0.6rem; }
+.gates-editor__quick { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; }
+.gates-editor button { min-height: 34px; }
+
+@media (forced-colors: active) {
+  .gates-editor,
+  .gates-editor__add { border-color: CanvasText; }
+  .gates-editor__list li { border-left-color: CanvasText; }
+  .gates-editor__list li[data-state="fail"] { border-left-style: double; border-left-width: 5px; }
+  .gates-editor__list li[data-state="unknown"] { border-left-style: dashed; }
+  .gates-editor .error-text { color: CanvasText; text-decoration: underline; }
+  .gates-editor select,
+  .gates-editor input { background: Canvas; color: CanvasText; border-color: CanvasText; }
+  .gates-editor button { background: ButtonFace; color: ButtonText; border: 1px solid ButtonText; }
+  .gates-editor :focus-visible { outline: 3px solid Highlight; outline-offset: 2px; }
+}

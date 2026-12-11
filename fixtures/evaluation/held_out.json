@@ -1,0 +1,324 @@
+{
+  "version": 1,
+  "note": "Held-out evaluation cases for the fixture provider. Each case is run against a fresh branch; answers and expectations live here, not in any prompt. `measured_cases` use the corpus harness (graph fixtures, shared sources, optional private observation) so the measures report carries real citation and condition denominators; `cases` keep the original typed-preview checks.",
+  "cases": [
+    {
+      "id": "unseen-industry",
+      "kind": "unseen_industry",
+      "action": "deconstruct",
+      "topic": "Vineyard grafting schedule at a small winery",
+      "expect": {
+        "steps_at_least": 1,
+        "no_numeric_fields": true
+      }
+    },
+    {
+      "id": "conflicting-source",
+      "kind": "conflicting_source",
+      "action": "deconstruct",
+      "topic": "Accounting",
+      "expect": {
+        "steps_at_least": 3,
+        "citations_are_sent_spans": true
+      }
+    },
+    {
+      "id": "unknown-price",
+      "kind": "unknown_price",
+      "action": "rewire",
+      "option": "default",
+      "expect": {
+        "target_is_a_process": true
+      }
+    },
+    {
+      "id": "multiple-approvals",
+      "kind": "multiple_approvals",
+      "action": "challenge",
+      "expect": {
+        "target_is_a_process": true
+      }
+    },
+    {
+      "id": "private-observation",
+      "kind": "private_observation",
+      "action": "battle-card",
+      "format": "interview",
+      "expect": {
+        "claim_ids_are_branch_ids": true
+      }
+    },
+    {
+      "id": "adverse-case",
+      "kind": "adverse_case",
+      "action": "rewire",
+      "option": "incumbent_responds",
+      "expect": {
+        "target_is_a_process": true
+      }
+    }
+  ],
+  "measured_cases": [
+    {
+      "id": "m-deconstruct-conflict",
+      "kind": "measured",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "action": "deconstruct",
+      "graph": "conflict",
+      "sources": [
+        {
+          "title": "Intake note (week 20)",
+          "text": "The clerk opens a packet in six minutes when the checklist is attached.",
+          "share_scope": "shareable"
+        },
+        {
+          "title": "Intake note (week 22)",
+          "text": "The clerk opens a packet in eleven minutes when the checklist is attached.",
+          "share_scope": "shareable"
+        }
+      ],
+      "sends": [
+        {
+          "source": 0,
+          "quote": "six minutes when the checklist is attached"
+        },
+        {
+          "source": 1,
+          "quote": "eleven minutes when the checklist is attached"
+        }
+      ],
+      "args": {
+        "topic": "month-end intake",
+        "mode": "business"
+      }
+    },
+    {
+      "id": "m-deconstruct-single",
+      "kind": "measured",
+      "industry": "bookkeeping",
+      "period": "2026-Q3",
+      "action": "deconstruct",
+      "graph": "accounting",
+      "sources": [
+        {
+          "title": "Sign-off note",
+          "text": "The reviewer signs the packet after the completeness check.",
+          "share_scope": "shareable"
+        }
+      ],
+      "sends": [
+        {
+          "source": 0,
+          "quote": "signs the packet after the completeness check"
+        }
+      ],
+      "args": {
+        "topic": "packet sign-off",
+        "mode": "business"
+      }
+    },
+    {
+      "id": "m-deconstruct-transfer",
+      "kind": "measured",
+      "industry": "cold-chain logistics",
+      "period": "2026-Q3",
+      "action": "deconstruct",
+      "graph": "transfer",
+      "sources": [
+        {
+          "title": "Bench note",
+          "text": "The bench tech scans each sample before the cooler is closed.",
+          "share_scope": "shareable"
+        }
+      ],
+      "sends": [
+        {
+          "source": 0,
+          "quote": "scans each sample before the cooler is closed"
+        }
+      ],
+      "args": {
+        "topic": "sample intake",
+        "mode": "business"
+      }
+    },
+    {
+      "id": "m-challenge-accounting",
+      "kind": "measured",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "action": "challenge",
+      "graph": "accounting",
+      "target_id": "review",
+      "args": {}
+    },
+    {
+      "id": "m-challenge-transfer",
+      "kind": "measured",
+      "industry": "cold-chain logistics",
+      "period": "2026-Q3",
+      "action": "challenge",
+      "graph": "transfer",
+      "target_id": "intake",
+      "args": {}
+    },
+    {
+      "id": "m-rewire-accounting",
+      "kind": "measured",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "action": "rewire",
+      "graph": "accounting",
+      "target_id": "review",
+      "args": {
+        "desired_outcome": "Fewer late packets",
+        "option": "default"
+      }
+    },
+    {
+      "id": "m-rewire-incumbent",
+      "kind": "measured",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "action": "rewire",
+      "graph": "accounting",
+      "target_id": "review",
+      "args": {
+        "desired_outcome": "Fewer late packets",
+        "option": "incumbent_responds"
+      }
+    },
+    {
+      "id": "m-drill-accounting",
+      "kind": "measured",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "action": "drill",
+      "graph": "accounting",
+      "args": {
+        "phase": "transfer",
+        "families": [
+          "cross_sector"
+        ]
+      }
+    },
+    {
+      "id": "m-drill-unseen",
+      "kind": "measured",
+      "industry": "cold-chain sample intake",
+      "period": "2026-Q2",
+      "action": "drill",
+      "graph": "unseen",
+      "args": {
+        "phase": "transfer",
+        "families": [
+          "cross_sector"
+        ]
+      }
+    },
+    {
+      "id": "m-battle-accounting",
+      "kind": "measured",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "action": "battle-card",
+      "graph": "accounting",
+      "args": {
+        "format": "interview"
+      }
+    },
+    {
+      "id": "m-battle-private",
+      "kind": "measured",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "action": "battle-card",
+      "graph": "accounting",
+      "field_log": {
+        "node_id": "review",
+        "field": "activeSeconds",
+        "value": "1080",
+        "observation": "A private timing note from one rescue.",
+        "share_scope": "private",
+        "observed_at": "2026-11-02",
+        "source_type": "operator_report",
+        "sample_scope": "one rescue",
+        "verdict": "unresolved"
+      },
+      "args": {
+        "format": "interview"
+      }
+    },
+    {
+      "id": "m-audit-accounting",
+      "kind": "measured",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "action": "audit",
+      "graph": "accounting",
+      "args": {
+        "scope": "gates"
+      }
+    },
+    {
+      "id": "m-audit-unseen",
+      "kind": "measured",
+      "industry": "cold-chain sample intake",
+      "period": "2026-Q2",
+      "action": "audit",
+      "graph": "unseen",
+      "args": {
+        "scope": "gates"
+      }
+    },
+    {
+      "id": "m-stress-accounting",
+      "kind": "measured",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "action": "stress",
+      "graph": "accounting",
+      "target_id": "review",
+      "args": {
+        "lever": "capacity",
+        "magnitude_bps": 3000
+      }
+    },
+    {
+      "id": "m-stress-zero",
+      "kind": "measured",
+      "industry": "dental sterilization",
+      "period": "2026-Q2",
+      "action": "stress",
+      "graph": "zero",
+      "target_id": "autoclave",
+      "args": {
+        "lever": "capacity",
+        "magnitude_bps": 2500
+      }
+    },
+    {
+      "id": "m-teach-transfer",
+      "kind": "measured",
+      "industry": "cold-chain logistics",
+      "period": "2026-Q3",
+      "action": "teach-defend",
+      "graph": "transfer",
+      "args": {
+        "mode": "defend"
+      }
+    },
+    {
+      "id": "m-teach-accounting",
+      "kind": "measured",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "action": "teach-defend",
+      "graph": "accounting",
+      "args": {
+        "mode": "teach"
+      }
+    }
+  ]
+}

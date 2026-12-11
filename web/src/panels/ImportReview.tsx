@@ -1,0 +1,912 @@
+import { useMemo, useState } from "react";
+import {
+  api,
+  type ImportChanges,
+  type ImportMapping,
+  type ImportPreview,
+  type ImportReceipt,
+  type ImportRowFact,
+  type ObservedSequences,
+} from "../api/client";
+import { formatMoney } from "../domain/format";
+import {
+  RECORD_COUNT_CAVEAT,
+  recordLabel,
+  recordRange,
+  recordText,
+  sourceLines,
+} from "../domain/importLocator";
+import { useBlueprint } from "../state/blueprint";
+
+const EMPTY: ImportMapping = {
+  case_key: "",
+  currency: "GBP",
+  quantity: "",
+  unit_price: "",
+  activity: "",
+  parent_key: "",
+  timestamp: "",
+  time_format: "",
+  time_zone: "",
+  locale: "en-CA",
+  delimiter: ",",
+  // DATA-1/DATA-3: empty until the file actually names an item, an object or a
+  // shared-event grain. Empty extended keys are stripped before the request, so
+  // an ordinary import still travels the ordinary route.
+  item_key: "",
+  object_keys: {},
+  grain: "",
+};
+
+/** Strip the depth additions when the operator did not choose them. */
+export function wireMapping(mapping: ImportMapping): ImportMapping {
+  const next: ImportMapping = { ...mapping };
+  if (!next.item_key) delete next.item_key;
+  if (!next.grain) delete next.grain;
+  if (!next.object_keys || Object.keys(next.object_keys).length === 0) delete next.object_keys;
+  return next;
+}
+
+const DISPOSITION_ORDER = [
+  "eligible",
+  "late",
+  "duplicate",
+  "ambiguous",
+  "cancellation",
+  "unknown",
+  "quarantined",
+  "excluded",
+] as const;
+
+/** "3 eligible · 1 late" — only the dispositions the file actually produced. */
+export function dispositionSummary(dispositions: Record<string, number>): string {
+  return DISPOSITION_ORDER.filter((name) => (dispositions[name] ?? 0) > 0)
+    .map((name) => `${dispositions[name]} ${name}`)
+    .join(" · ");
+}
+
+/** F/C/R: the independent per-use flags, never the disposition count. */
+function useFlags(row: ImportRowFact): string {
+  return (
+    (row.uses.finances ? "F" : "-") +
+    (row.uses.chronology ? "C" : "-") +
+    (row.uses.role ? "R" : "-")
+  );
+}
+
+/** What a row's disposition means, in the file's own terms. */
+function rowNote(row: ImportRowFact): string {
+  if (row.cancellation) {
+    const of = row.cancellation.of_ordinal ? ` of #${row.cancellation.of_ordinal}` : "";
+    return `${row.cancellation.status ?? "cancellation"}${of} · ${row.cancellation.units} unit(s)`;
+  }
+  if (row.duplicate_of !== null) return `same as record ${row.duplicate_of}`;
+  if (row.reversed_units > 0) return `${row.reversed_units} unit(s) reversed`;
+  if (row.reasons.length > 0) return row.reasons.join(", ");
+  return "—";
+}
+
+/**
+ * Column names are read from the pasted header so the mapping is a choice, not a guess.
+ * The first record is read the way the server reads it: quotes keep a delimiter inside
+ * one name, a leading byte-order mark is dropped (R6-4), and a lone `\r` ends a line.
+ */
+export function columnsOf(text: string, delimiter: string): string[] {
+  const source = text.replace(/^\ufeff/, "").replace(/\r(?!\n)/g, "\n");
+  const names: string[] = [];
+  let cell = "";
+  let quoted = false;
+  let started = false;
+  for (let index = 0; index < source.length; index += 1) {
+    const char = source[index];
+    if (quoted) {
+      if (char === '"' && source[index + 1] === '"') {
+        cell += '"';
+        index += 1;
+      } else if (char === '"') {
+        quoted = false;
+      } else {
+        cell += char;
+      }
+    } else if (char === '"' && cell === "") {
+      quoted = true;
+    } else if (char === delimiter) {
+      names.push(cell.trim());
+      cell = "";
+      started = true;
+    } else if (char === "\n" || char === "\r") {
+      if (cell.trim() === "" && !started) continue; // blank leading lines
+      break;
+    } else {
+      cell += char;
+    }
+  }
+  names.push(cell.trim());
+  return names.filter(Boolean);
+}
+
+/**
+ * Handbook section 4/9 item 4: a preview names detected types, collisions,
+ * missing counts, exclusions and the projected cohort, and writes nothing.
+ * Acceptance stores the file as one immutable source version and one receipt;
+ * the same file and mapping return that receipt instead of importing twice.
+ */
+export function ImportReview({ onClose }: { onClose: () => void }) {
+  const blueprintId = useBlueprint((state) => state.blueprintId);
+  const refreshSources = useBlueprint((state) => state.refreshSources);
+  const [text, setText] = useState("");
+  // A streamed file is staged on the service; the text box is the small path.
+  const [staged, setStaged] = useState<{ id: string; bytes: number; sha256: string } | null>(null);
+  const [mapping, setMapping] = useState<ImportMapping>(EMPTY);
+  const [preview, setPreview] = useState<ImportPreview | null>(null);
+  const [receipt, setReceipt] = useState<ImportReceipt | null>(null);
+  // DATA-3: observed order from the stored trace, never a causal claim.
+  const [sequences, setSequences] = useState<ObservedSequences | null>(null);
+  const [sequencesError, setSequencesError] = useState<string | null>(null);
+  // Handbook 5 step 7: "A reviewer can reopen a source or row behind a claim."
+  const [reopened, setReopened] = useState<{
+    caseKey: string;
+    rows: Array<{ locator: string; activity: string; text: string; recordCount: boolean }>;
+    sourceTitle: string;
+    sourceVersion: number | null;
+    ordering: string;
+    parentKey: string | null;
+    siblings: string[];
+  } | null>(null);
+  // DATA-2: a second export is a dry run against the last committed receipt.
+  const [changes, setChanges] = useState<ImportChanges | null>(null);
+  const [changesError, setChangesError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  // A staged file's header is read from its own first bytes, so the mapping is a
+  // choice for a streamed file too.
+  const [header, setHeader] = useState("");
+  const columns = useMemo(
+    () => columnsOf(text || header, mapping.delimiter ?? ","),
+    [text, header, mapping.delimiter],
+  );
+  // DATA-3: one row can name a business object (a shipment's order). The API
+  // takes a column -> type map; the panel edits one entry, which is enough for
+  // the object-grain journeys and keeps the mapping a choice.
+  const objectColumn = Object.keys(mapping.object_keys ?? {})[0] ?? "";
+  const objectType = objectColumn ? mapping.object_keys?.[objectColumn] ?? "order" : "";
+
+  /**
+   * Read the stored events for one case and the exact lines they came from, so
+   * a reviewer can check the row behind a claim rather than trusting a count.
+   */
+  const reopenCase = async (caseKey: string) => {
+    if (!blueprintId) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const trace = await api.readImportTrace(blueprintId, caseKey);
+      // A case can sit in more than one import (a weekly re-export): each event is
+      // read against the file ITS import froze, not the first event's file.
+      const sources = new Map<string, { lines: string[]; title: string; version: number | null }>();
+      for (const importId of new Set(trace.events.map((event) => event.import_id))) {
+        const detail = await api.readImportReceipt(blueprintId, importId);
+        if (detail.source) {
+          sources.set(importId, {
+            lines: sourceLines(detail.source.text),
+            title: detail.source.title,
+            version: detail.source.version,
+          });
+        }
+      }
+      const first = sources.get(trace.events[0]?.import_id ?? "");
+      setReopened({
+        caseKey,
+        ordering: trace.ordering,
+        parentKey: trace.parent_key,
+        siblings: (trace.siblings ?? []).map((sibling) => sibling.case_key),
+        sourceTitle:
+          sources.size > 1
+            ? `${sources.size} imported files`
+            : (first?.title ?? "the imported file"),
+        sourceVersion: sources.size > 1 ? null : (first?.version ?? null),
+        rows: trace.events.map((event) => ({
+          // R5-1: the whole record, which may span several physical lines.
+          locator: recordLabel(event),
+          activity: event.activity,
+          text: recordText(sources.get(event.import_id)?.lines ?? [], event),
+          // R6-1: an event whose line range could not be recovered says so.
+          recordCount: recordRange(event)?.legacy === true,
+        })),
+      });
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The case could not be reopened.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const patch = (next: Partial<ImportMapping>) => {
+    setMapping((current) => ({ ...current, ...next }));
+    setPreview(null);
+    setReceipt(null);
+    setChanges(null);
+    setChangesError(null);
+    setSequences(null);
+    setSequencesError(null);
+  };
+
+  const runPreview = async () => {
+    if (!blueprintId) return;
+    setBusy(true);
+    setError(null);
+    setReceipt(null);
+    try {
+      const wire = wireMapping(mapping);
+      const result = staged
+        ? await api.previewStaged(blueprintId, staged.id, wire)
+        : await api.previewImport(blueprintId, { text, mapping: wire });
+      setPreview(result);
+      // A new preview invalidates a diff against the previous text.
+      setChanges(null);
+      setChangesError(null);
+    } catch (problem) {
+      setPreview(null);
+      setError(problem instanceof Error ? problem.message : "The preview did not run.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const runCommit = async () => {
+    if (!blueprintId || !preview) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const wire = wireMapping(mapping);
+      const result = staged
+        ? await api.commitStaged(blueprintId, staged.id, {
+            mapping: wire,
+            preview_fingerprint: preview.preview_fingerprint,
+          })
+        : await api.commitImport(blueprintId, {
+            text,
+            mapping: wire,
+            preview_fingerprint: preview.preview_fingerprint,
+          });
+      setReceipt(result);
+      // The baseline moved: a diff computed against the previous receipt is stale.
+      setChanges(null);
+      setChangesError(null);
+      // DATA-3: the stored trace now has order evidence for this notebook.
+      await api
+        .readSequences(blueprintId, result.id)
+        .then((evidence) => {
+          setSequences(evidence);
+          setSequencesError(null);
+        })
+        .catch((problem: unknown) => {
+          setSequences(null);
+          setSequencesError(
+            problem instanceof Error
+              ? "Order evidence unavailable: " + problem.message
+              : "Order evidence unavailable.",
+          );
+        });
+      // A committed import consumes its staging file, so the receipt goes too.
+      if (staged) {
+        setStaged(null);
+        setHeader("");
+      }
+      await refreshSources();
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The import did not commit.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /**
+   * DATA-2: what would the next export from the same company change? The service
+   * compares against the last committed receipt, names additions, corrections and
+   * exclusions, and writes nothing.
+   */
+  const runChanges = async () => {
+    if (!blueprintId || !text.trim()) return;
+    setBusy(true);
+    setChanges(null);
+    setChangesError(null);
+    try {
+      setChanges(
+        await api.previewImportChanges(blueprintId, {
+          text,
+          mapping: wireMapping(mapping),
+        }),
+      );
+    } catch (problem) {
+      setChangesError(
+        problem instanceof Error ? problem.message : "The second export could not be compared.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const chooseFile = async (file: File | null) => {
+    if (!blueprintId || !file) return;
+    setBusy(true);
+    setError(null);
+    setPreview(null);
+    setReceipt(null);
+    setChanges(null);
+    setChangesError(null);
+    try {
+      const receipt = await api.stageImport(blueprintId, file);
+      setStaged({ id: receipt.id, bytes: receipt.bytes, sha256: receipt.sha256 });
+      setText("");
+      setHeader(await file.slice(0, 4096).text());
+      // A staged file travels the staged routes, which carry no object grain.
+      setMapping((current) => ({ ...current, item_key: "", grain: "", object_keys: {} }));
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The file could not be staged.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const cancelStaged = async () => {
+    if (!staged || !blueprintId) return;
+    setBusy(true);
+    try {
+      await api.cancelStaged(blueprintId, staged.id);
+      setStaged(null);
+      setHeader("");
+      setPreview(null);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "The staged file stayed behind.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const columnSelect = (
+    id: string,
+    label: string,
+    field: keyof ImportMapping,
+    optional = true,
+  ) => (
+    <label className="mini-field" htmlFor={id}>
+      <span>{label}</span>
+      <select
+        id={id}
+        value={(mapping[field] as string | null | undefined) ?? ""}
+        onChange={(event) => patch({ [field]: event.target.value } as Partial<ImportMapping>)}
+      >
+        {optional && <option value="">none</option>}
+        {columns.map((column) => (
+          <option key={column} value={column}>
+            {column}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+
+  return (
+    <div className="drawer" role="dialog" aria-modal="true" aria-label="Import review" id="import-panel">
+      <header className="drawer__head">
+        <h2>Import a file</h2>
+        <button type="button" className="quiet small" onClick={onClose}>
+          Close
+        </button>
+      </header>
+      <section className="drawer__body">
+        <label className="mini-field" htmlFor="import-text">
+          <span>Paste CSV rows (the header must name the columns)</span>
+          <textarea
+            id="import-text"
+            rows={6}
+            value={text}
+            onChange={(event) => {
+              setText(event.target.value);
+              setPreview(null);
+              setReceipt(null);
+            }}
+          />
+        </label>
+        <label className="mini-field" htmlFor="import-file">
+          <span>Or stream a file to the service</span>
+          <input
+            id="import-file"
+            type="file"
+            accept=".csv,text/csv,text/plain"
+            onChange={(event) => void chooseFile(event.target.files?.[0] ?? null)}
+          />
+        </label>
+        {staged && (
+          <p id="import-staged" className="small">
+            Staged {staged.bytes.toLocaleString("en-CA")} bytes · sha {staged.sha256.slice(0, 12)}… ·
+            nothing is parsed until the preview runs.{" "}
+            <button id="import-cancel" type="button" className="quiet small" onClick={() => void cancelStaged()}>
+              Remove the staged file
+            </button>
+          </p>
+        )}
+
+        <div className="two-up">
+          <label className="mini-field" htmlFor="import-delimiter">
+            <span>Delimiter</span>
+            <select
+              id="import-delimiter"
+              value={mapping.delimiter ?? ","}
+              onChange={(event) => patch({ delimiter: event.target.value })}
+            >
+              <option value=",">comma</option>
+              <option value=";">semicolon</option>
+              <option value={"\t"}>tab</option>
+              <option value="|">pipe</option>
+            </select>
+          </label>
+          <label className="mini-field" htmlFor="import-currency">
+            <span>Currency (three letters, never relabelled)</span>
+            <input
+              id="import-currency"
+              type="text"
+              maxLength={3}
+              value={mapping.currency}
+              onChange={(event) => patch({ currency: event.target.value.toUpperCase() })}
+            />
+          </label>
+        </div>
+
+        {columns.length > 0 && (
+          <>
+            {columnSelect("import-case-key", "Case key", "case_key", false)}
+            {columnSelect("import-quantity", "Quantity", "quantity")}
+            {columnSelect("import-unit-price", "Unit price", "unit_price")}
+            {columnSelect("import-activity", "Activity", "activity")}
+            {/* Handbook 4 line 191: an item's order, an offer's application. */}
+            {columnSelect("import-parent", "Parent object (optional)", "parent_key")}
+            {/* Handbook 4: the actor a row names; an empty cell stays empty. */}
+            {columnSelect("import-role", "Actor / role (optional)", "role")}
+            {/* DATA-1: the stable item a cancellation reverses. */}
+            {columnSelect("import-item-key", "Item key (cancellation identity)", "item_key")}
+            {/* DATA-3: the object column one row names, and the shared-event grain. */}
+            <div className="two-up">
+              <label className="mini-field" htmlFor="import-object-column">
+                <span>Object column (optional)</span>
+                <select
+                  id="import-object-column"
+                  value={objectColumn}
+                  onChange={(event) =>
+                    patch({
+                      object_keys: event.target.value
+                        ? { [event.target.value]: objectType || "order" }
+                        : {},
+                    })
+                  }
+                >
+                  <option value="">none</option>
+                  {columns.map((column) => (
+                    <option key={column} value={column}>
+                      {column}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label className="mini-field" htmlFor="import-object-type">
+                <span>Object type</span>
+                <input
+                  id="import-object-type"
+                  type="text"
+                  maxLength={40}
+                  placeholder="order"
+                  value={objectType}
+                  onChange={(event) =>
+                    patch({
+                      object_keys: objectColumn
+                        ? { [objectColumn]: event.target.value }
+                        : {},
+                    })
+                  }
+                />
+              </label>
+            </div>
+            {columnSelect(
+              "import-grain",
+              "Shared-event grain (one shipment, one event)",
+              "grain",
+            )}
+            {columnSelect("import-timestamp", "Timestamp", "timestamp")}
+            <div className="two-up">
+              <label className="mini-field" htmlFor="import-time-format">
+                <span>Time format (strptime)</span>
+                <input
+                  id="import-time-format"
+                  type="text"
+                  placeholder="%Y-%m-%d %H:%M"
+                  value={mapping.time_format ?? ""}
+                  onChange={(event) => patch({ time_format: event.target.value })}
+                />
+              </label>
+              <label className="mini-field" htmlFor="import-time-zone">
+                <span>Zone policy (offset like +00:00)</span>
+                <input
+                  id="import-time-zone"
+                  type="text"
+                  value={mapping.time_zone ?? ""}
+                  onChange={(event) => patch({ time_zone: event.target.value })}
+                />
+              </label>
+            </div>
+          </>
+        )}
+
+        <button
+          id="import-preview"
+          type="button"
+          className="button"
+          disabled={busy || (!text.trim() && !staged) || !mapping.case_key}
+          onClick={() => void runPreview()}
+        >
+          Preview the import
+        </button>
+
+        {preview && (
+          <div id="import-preview-result" className="action-preview">
+            <h3>Projected cohort</h3>
+            <p id="import-summary">
+              {preview.totals.rows} rows · {preview.totals.imported} imported ·{" "}
+              {preview.totals.excluded} excluded · {preview.totals.quarantined} quarantined ·{" "}
+              {preview.cohort.cases} case(s) · {preview.cohort.units} unit(s) ·{" "}
+              {formatMoney(preview.cohort.value_minor, preview.cohort.currency)}
+            </p>
+            <p className="small muted">
+              Detected: {Object.entries(preview.detected).map(([role, kind]) => `${role} ${kind}`).join(", ")}
+            </p>
+            <table className="compare-table" id="import-cases">
+              <thead>
+                <tr>
+                  <th scope="col">Case</th>
+                  <th scope="col">Lines</th>
+                  <th scope="col">Units</th>
+                  <th scope="col">Value</th>
+                </tr>
+              </thead>
+              <tbody>
+                {preview.cases.slice(0, 8).map((row) => (
+                  <tr key={row.key} data-case={row.key}>
+                    <th scope="row">{row.key}</th>
+                    <td>{row.lines}</td>
+                    <td>{row.units}</td>
+                    <td>{formatMoney(row.value_minor, preview.cohort.currency)}</td>
+                    <td>
+                      <button
+                        type="button"
+                        className="button button--quiet"
+                        id={`reopen-${row.key}`}
+                        disabled={!receipt || busy}
+                        onClick={() => void reopenCase(row.key)}
+                      >
+                        Reopen rows
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {/* DATA-1: every record's own disposition, beside the independent
+                per-use flags; the counts above are read from the same parse. */}
+            {(preview.dispositions !== undefined || (preview.rows?.length ?? 0) > 0) && (
+              <section id="import-rows" aria-label="Row dispositions">
+                <h3>Row dispositions</h3>
+                <p className="small" id="import-dispositions">
+                  {preview.dispositions ? dispositionSummary(preview.dispositions) : ""}
+                </p>
+                {(preview.rows?.length ?? 0) > 0 && (
+                  <table className="compare-table" id="import-row-table">
+                    <thead>
+                      <tr>
+                        <th scope="col">Row</th>
+                        <th scope="col">Case</th>
+                        <th scope="col">Disposition</th>
+                        <th scope="col">Uses</th>
+                        <th scope="col">Note</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {(preview.rows ?? []).slice(0, 12).map((row) => (
+                        <tr
+                          key={row.ordinal}
+                          data-row={row.ordinal}
+                          data-disposition={row.disposition}
+                        >
+                          <th scope="row">{row.locator}</th>
+                          <td>{row.case_key ?? "—"}</td>
+                          <td>{row.disposition}</td>
+                          <td>{useFlags(row)}</td>
+                          <td>{rowNote(row)}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
+                {(preview.rows?.length ?? 0) > 12 && (
+                  <p className="small muted">
+                    Showing the first 12 of {preview.rows?.length} previewed row(s).
+                  </p>
+                )}
+                {(preview.questions?.length ?? 0) > 0 && (
+                  <ul id="import-questions" className="log-list">
+                    {(preview.questions ?? []).slice(0, 8).map((question) => (
+                      <li key={`${question.code}-${question.line ?? "any"}-${question.case_key ?? ""}`}>
+                        {question.case_key ? `Case ${question.case_key}` : "File"}: {question.message}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+            {reopened && (
+              <section id="reopened-case" className="card" aria-label="Reopened case">
+                <h3>Case {reopened.caseKey}</h3>
+                <p className="small" id="reopened-parent">
+                  Parent: {reopened.parentKey ?? "none recorded"} ·{" "}
+                  {reopened.siblings.length === 0
+                    ? "no sibling cases"
+                    : `${reopened.siblings.length} sibling case(s): ${reopened.siblings.join(", ")}`}
+                </p>
+                <p className="small">
+                  Read from {reopened.sourceTitle}
+                  {reopened.sourceVersion !== null ? ` (version ${reopened.sourceVersion})` : ""}, the
+                  version this import froze. Ordering: {reopened.ordering}.
+                </p>
+                <ol className="log-list">
+                  {reopened.rows.map((row) => (
+                    <li key={`${reopened.caseKey}-${row.locator}-${row.activity}`}>
+                      <strong>{row.locator}</strong> · {row.activity} · <code style={{ whiteSpace: "pre-wrap" }}>{row.text}</code>
+                      {row.recordCount && (
+                        <span className="small muted" data-caveat="record-count" role="note">
+                          {" "}
+                          {RECORD_COUNT_CAVEAT}
+                        </span>
+                      )}
+                    </li>
+                  ))}
+                </ol>
+                <button
+                  type="button"
+                  className="button button--quiet"
+                  id="close-reopened"
+                  onClick={() => setReopened(null)}
+                >
+                  Close
+                </button>
+              </section>
+            )}
+            {preview.problems.length > 0 && (
+              <ul id="import-problems" className="log-list">
+                {preview.problems.slice(0, 8).map((problem) => (
+                  <li key={`${problem.row}-${problem.code}`}>
+                    Line {problem.row}: {problem.reason}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {preview.warnings.map((warning) => (
+              <p key={warning} className="banner" role="status">
+                {warning}
+              </p>
+            ))}
+            <button
+              id="import-accept"
+              type="button"
+              className="button"
+              disabled={busy || preview.totals.imported === 0}
+              onClick={() => void runCommit()}
+            >
+              Accept as one batch
+            </button>
+            {preview.totals.imported === 0 && (
+              <p id="import-nothing-eligible" className="small muted">
+                No row is financially eligible, so there is nothing to accept. The problems above
+                say why.
+              </p>
+            )}
+            {/* DATA-2: a second export from the same company is compared with the
+                committed receipt; the preview names what moved and writes nothing. */}
+            <button
+              id="import-changes-run"
+              type="button"
+              className="button button--quiet"
+              disabled={busy || !text.trim()}
+              onClick={() => void runChanges()}
+            >
+              Preview changes in the next export
+            </button>
+            {changesError && (
+              <p id="import-changes-error" role="status" className="error-text">
+                {changesError}
+              </p>
+            )}
+            {changes && (
+              <section id="import-changes" className="card" aria-label="Second export preview">
+                <h3>Second export</h3>
+                <p className="small" id="import-changes-baseline">
+                  Compared with the committed import{" "}
+                  <strong>{changes.baseline.import_id}</strong> (source version{" "}
+                  {changes.baseline.source_version}, {changes.baseline.currency}); nothing was
+                  written.
+                </p>
+                <p id="import-changes-summary">
+                  {changes.summary.added} added · {changes.summary.corrected} corrected ·{" "}
+                  {changes.summary.removed} removed · {changes.summary.unchanged} unchanged
+                  {changes.same_file ? " · the bytes match the committed export" : ""}
+                </p>
+                <p className="small" id="import-changes-money">
+                  {changes.money.comparison_allowed && changes.money.delta_minor !== null
+                    ? `Value movement ${formatMoney(
+                        changes.money.delta_minor,
+                        changes.money.currency,
+                      )} (added ${formatMoney(
+                        changes.money.added_minor,
+                        changes.money.currency,
+                      )}, corrected ${formatMoney(
+                        changes.money.corrected_change_minor,
+                        changes.money.currency,
+                      )}, excluded ${formatMoney(
+                        changes.money.removed_minor,
+                        changes.money.currency,
+                      )}).`
+                    : `Money comparison suppressed: ${
+                        changes.money.reason ?? "no tested currency policy"
+                      }. The source value stays ${formatMoney(
+                        changes.money.source_value_after_minor,
+                        changes.money.currency,
+                      )}.`}
+                </p>
+                <ul className="log-list" id="import-changes-items">
+                  {changes.added.map((entry) => (
+                    <li key={`added-${entry.row.ordinal}`} data-change="added">
+                      Added case {entry.row.case_key} at {entry.row.locator}
+                    </li>
+                  ))}
+                  {changes.corrected.map((entry) => (
+                    <li key={`corrected-${entry.after.ordinal}`} data-change="corrected">
+                      Corrected case {entry.after.case_key} at {entry.after.locator}:{" "}
+                      {entry.fields.join(", ")}
+                    </li>
+                  ))}
+                  {changes.removed.map((entry) => (
+                    <li key={`removed-${entry.row.ordinal}`} data-change="removed">
+                      No longer in the export: case {entry.row.case_key} at {entry.row.locator}
+                    </li>
+                  ))}
+                  {changes.added.length +
+                    changes.corrected.length +
+                    changes.removed.length ===
+                    0 && <li className="hint">No addition, correction or exclusion.</li>}
+                </ul>
+                {changes.warnings.map((warning) => (
+                  <p key={warning} className="banner" role="status">
+                    {warning}
+                  </p>
+                ))}
+              </section>
+            )}
+          </div>
+        )}
+
+        {receipt && (
+          <p id="import-receipt" role="status" className="good-text">
+            {receipt.replayed ? "Replayed receipt" : "Committed receipt"} {receipt.id} ·{" "}
+            {receipt.totals.imported} row(s) as one immutable source version ({receipt.source_id}).
+            The branch was not changed.
+          </p>
+        )}
+        {receipt?.depth && (
+          <section id="import-depth" aria-label="Committed row depth">
+            <h3>Committed facts</h3>
+            <p className="small" id="import-depth-source">
+              Source version {receipt.depth.source.version} · sha{" "}
+              {receipt.depth.source.digest.slice(0, 12)}… · mapping{" "}
+              {receipt.depth.source.mapping_version.slice(0, 12)}… · grain{" "}
+              {receipt.depth.source.grain.column}
+              {receipt.depth.source.grain.declared ? " (declared)" : " (case key)"}
+            </p>
+            <p className="small" id="import-depth-dispositions">
+              {dispositionSummary(receipt.depth.dispositions ?? {})}
+            </p>
+            <p className="small" id="import-depth-monetary">
+              {receipt.depth.source.currency} source currency ·{" "}
+              {receipt.depth.monetary?.comparison_allowed
+                ? "money comparison available"
+                : `money comparison suppressed: ${
+                    receipt.depth.monetary?.reason ?? "no tested currency policy"
+                  }`}
+            </p>
+            <p className="small" id="import-depth-reconciliation">
+              Reconciliation {receipt.depth.reconciliation.ok ? "agrees" : "differs"}:{" "}
+              {receipt.depth.reconciliation.trace_events} stored event(s)
+              {receipt.depth.reconciliation.differences.length > 0
+                ? ` — ${receipt.depth.reconciliation.differences.join("; ")}`
+                : ""}
+              .
+            </p>
+            <table className="compare-table" id="import-depth-rows">
+              <thead>
+                <tr>
+                  <th scope="col">Row</th>
+                  <th scope="col">Case</th>
+                  <th scope="col">Disposition</th>
+                  <th scope="col">Event</th>
+                  <th scope="col">Note</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(receipt.depth.rows ?? []).slice(0, 12).map((row) => (
+                  <tr key={row.ordinal} data-row={row.ordinal} data-disposition={row.disposition}>
+                    <th scope="row">{row.locator}</th>
+                    <td>{row.case_key ?? "—"}</td>
+                    <td>
+                      {row.disposition}
+                      {row.stored_disposition !== row.disposition
+                        ? ` (stored ${row.stored_disposition})`
+                        : ""}
+                    </td>
+                    <td>{row.event?.id ?? "no event"}</td>
+                    <td>{rowNote(row)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </section>
+        )}
+        {sequencesError && (
+          <p id="import-sequences-error" role="status" className="error-text">
+            {sequencesError}
+          </p>
+        )}
+        {sequences && (
+          <section id="import-sequences" aria-label="Observed order">
+            <h3>Observed order</h3>
+            <p className="small muted" id="import-sequences-statement">
+              {sequences.statement}
+              {sequences.import_id ? " Import " + sequences.import_id + "." : ""}
+            </p>
+            <p className="small" id="import-sequences-coverage">
+              {sequences.known_order_cases} of {sequences.cases} cases have known ordering;{" "}
+              {sequences.missing_order_cases} missing
+              {sequences.missing_order_case_keys.length > 0
+                ? " (" + sequences.missing_order_case_keys.join(", ") + ")"
+                : ""}
+              ;{" "}
+              {sequences.single_event_cases} with a single event
+              {sequences.single_event_case_keys.length > 0
+                ? " (" + sequences.single_event_case_keys.join(", ") + ")"
+                : ""}
+              .
+            </p>
+            <ul className="log-list" id="import-sequences-edges">
+              {sequences.edges.map((edge) => (
+                <li key={edge.from + ">" + edge.to} data-edge={edge.from + ">" + edge.to}>
+                  {edge.from} → {edge.to}: {edge.count} case(s)
+                  {edge.cases.length > 0 ? " (" + edge.cases.join(", ") + ")" : ""}
+                </li>
+              ))}
+              {sequences.edges.length === 0 && (
+                <li className="hint">No edge yet: no case has a known order.</li>
+              )}
+            </ul>
+          </section>
+        )}
+        {error && (
+          <p id="import-error" role="alert" className="error-text">
+            {error}
+          </p>
+        )}
+        <p className="hint">
+          A preview writes nothing. Accepting stores the pasted file as one immutable source
+          version and one receipt; an identical retry returns that receipt instead of importing
+          twice.
+        </p>
+      </section>
+    </div>
+  );
+}

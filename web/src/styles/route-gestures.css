@@ -1,0 +1,141 @@
+/* ---- route gestures (W5a) and layers (W5b) ----------------------------- */
+
+.route-edge-label {
+  position: absolute;
+  display: flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.1rem 0.3rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: rgba(247, 244, 237, 0.96);
+  color: var(--graphite-strong);
+  font-size: 0.7rem;
+  line-height: 1.2;
+  pointer-events: all;
+  white-space: nowrap;
+}
+
+.route-edge-label__decision {
+  max-width: 320px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.route-edge-label__count {
+  min-height: 24px;
+  padding: 0.05rem 0.4rem;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: #fffdf8;
+  font-size: 0.69rem;
+  font-weight: 600;
+}
+
+.route-edge-label__add {
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid var(--ink);
+  border-radius: 50%;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1;
+}
+
+.route-edge-label__add:hover,
+.route-edge-label__count:hover {
+  background: var(--ink);
+  color: var(--paper);
+}
+
+.edge-annotation--money { stroke-dasharray: 9 3; }
+.edge-annotation--information { stroke-dasharray: 2 4; }
+.edge-annotation--material { stroke-dasharray: 12 2 2 2; }
+.edge-annotation--decision { stroke-dasharray: 6 3 2 3; }
+
+.pending-connection,
+.insert-menu,
+.route-case-set {
+  position: absolute;
+  z-index: 12;
+  max-width: min(460px, calc(100% - 1.6rem));
+  padding: 0.7rem 0.8rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--paper);
+  box-shadow: 0 10px 30px rgba(42, 38, 30, 0.18);
+}
+
+.pending-connection {
+  top: 3.4rem;
+  left: 0.6rem;
+  right: auto;
+}
+
+.pending-connection p { margin: 0 0 0.45rem; font-size: 0.8rem; }
+.pending-connection__targets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem;
+  margin-bottom: 0.45rem;
+}
+.pending-connection__targets .button { font-size: 0.74rem; }
+
+.insert-menu {
+  bottom: 0.8rem;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(520px, calc(100% - 1.6rem));
+}
+.insert-menu__head h3 { margin: 0 0 0.2rem; font-size: 0.92rem; }
+.insert-menu__choices { display: flex; gap: 0.4rem; margin: 0.5rem 0; }
+.insert-menu__choices .button[aria-pressed="true"] { background: var(--ink); color: var(--paper); }
+.insert-menu__preview {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+  padding: 0.45rem 0;
+  font-size: 0.76rem;
+}
+.insert-menu__preview h4 { margin: 0 0 0.2rem; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.07em; }
+.insert-menu__preview ul { margin: 0; padding-left: 1rem; }
+.insert-menu__preview p { margin: 0; }
+.insert-menu__actions { display: flex; align-items: center; gap: 0.45rem; margin-top: 0.5rem; }
+
+.route-case-set {
+  top: 3.4rem;
+  right: 0.6rem;
+  width: min(420px, calc(100% - 1.6rem));
+}
+.route-case-set header { display: flex; align-items: start; justify-content: space-between; gap: 0.5rem; }
+.route-case-set h3 { margin: 0 0 0.35rem; font-size: 0.9rem; }
+.route-case-set ul { margin: 0 0 0.4rem; padding-left: 1rem; font-size: 0.76rem; line-height: 1.45; }
+
+.money-chain {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.35rem;
+  font-size: 0.78rem;
+}
+.money-chain li { display: grid; grid-template-columns: 4.2rem 1fr; gap: 0.35rem; }
+.money-chain__step { color: var(--graphite); text-transform: uppercase; font-size: 0.66rem; letter-spacing: 0.07em; }
+.money-measures { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; margin: 0.6rem 0 0; }
+.money-measures dt { font-size: 0.66rem; text-transform: uppercase; letter-spacing: 0.07em; color: var(--graphite); }
+.money-measures dd { margin: 0; font-weight: 600; }
+
+.annotation-edit { display: contents; }
+
+@media (forced-colors: active) {
+  .route-edge-label,
+  .pending-connection,
+  .insert-menu,
+  .route-case-set { border: 1px solid CanvasText; background: Canvas; }
+  .route-edge-label__add,
+  .route-edge-label__count { border: 1px solid ButtonText; }
+}

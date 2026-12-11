@@ -1,0 +1,194 @@
+{
+  "schema_version": 1,
+  "nodes": [
+    {
+      "id": "demand-renewals",
+      "type": "card",
+      "position": {
+        "x": 40,
+        "y": 120
+      },
+      "data": {
+        "family": "demand",
+        "title": "Renewal quotes",
+        "subtitle": "synthetic cohort",
+        "requestedUnits": 40,
+        "unitLabel": "quote",
+        "unitPriceCents": 12000,
+        "period": "week",
+        "cohort": "small commercial renewals",
+        "outcomeDefinition": "quote issued",
+        "elapsedDays": 3
+      }
+    },
+    {
+      "id": "process-estimate",
+      "type": "card",
+      "position": {
+        "x": 320,
+        "y": 120
+      },
+      "data": {
+        "family": "process",
+        "title": "Estimate and check",
+        "artifactIn": "renewal request",
+        "artifactOut": "quoted renewal",
+        "owner": "Estimator",
+        "activeSeconds": 900,
+        "resourceId": "pool-estimator",
+        "failure": "a stale rate reaches the quote"
+      }
+    },
+    {
+      "id": "constraint-desk",
+      "type": "card",
+      "position": {
+        "x": 320,
+        "y": 400
+      },
+      "data": {
+        "family": "constraint",
+        "title": "Estimator desk",
+        "resourceId": "pool-estimator",
+        "resourceLabel": "Estimator desk",
+        "availableSeconds": 32400
+      }
+    },
+    {
+      "id": "econ-renewal",
+      "type": "card",
+      "position": {
+        "x": 620,
+        "y": 120
+      },
+      "data": {
+        "family": "economics",
+        "title": "Renewal outcome",
+        "currency": "CAD",
+        "fixedWeeklyCents": 40000,
+        "perspective": "seller",
+        "lossCondition": "a re-quote after issue",
+        "variableCentsPerUnit": null,
+        "candidates": [
+          {
+            "id": "cand-renewal-check",
+            "mechanism": "Check the rate table before quoting",
+            "rival": "The desk is slow because the rate table is stale, not because checking is slow",
+            "nextTest": "Quote ten renewals from the current table and time the check",
+            "stopIf": "Any quote issued from a stale table",
+            "sampleAccess": "unknown",
+            "metric": "weekly_contribution_delta",
+            "owner": "Estimator",
+            "payer": "Finance function",
+            "burdenOwner": "Estimator",
+            "newBurden": "one table refresh a week",
+            "requiredClaimIds": [
+              "ev-margin"
+            ],
+            "requiredConditions": [
+              "approval"
+            ],
+            "cases": {
+              "low": "rates move weekly",
+              "base": "rates move monthly",
+              "high": "rates are fixed"
+            },
+            "caseUnit": "quote",
+            "poolId": "pool-estimator",
+            "kind": "workflow"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ev-margin",
+      "type": "card",
+      "position": {
+        "x": 620,
+        "y": 420
+      },
+      "data": {
+        "family": "evidence",
+        "title": "Margin memo",
+        "review": "supported",
+        "sourceId": "src-private-memo",
+        "sourceTitle": "Supplier memo (synthetic)",
+        "sourceStart": 0,
+        "sourceEnd": 58,
+        "reviewer": "legacy import",
+        "quote": "The renewal rate table was last refreshed in the previous quarter.",
+        "subject": "renewal rate table",
+        "period": "last quarter",
+        "units": "one table",
+        "eligibility": "small commercial renewals",
+        "direction": "stale"
+      }
+    },
+    {
+      "id": "ev-policy",
+      "type": "card",
+      "position": {
+        "x": 900,
+        "y": 420
+      },
+      "data": {
+        "family": "evidence",
+        "title": "Release policy",
+        "review": "supported",
+        "sourceId": "src-shareable-policy",
+        "sourceTitle": "Release policy (synthetic)",
+        "sourceStart": 0,
+        "sourceEnd": 40,
+        "reviewer": "legacy import",
+        "quote": "A renewal quote is issued only after the rate table is checked.",
+        "subject": "release policy",
+        "period": "current",
+        "units": "one policy",
+        "eligibility": "all quotes",
+        "direction": "requires a check"
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "e-demand-process",
+      "source": "demand-renewals",
+      "target": "process-estimate",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "e-constraint-process",
+      "source": "constraint-desk",
+      "target": "process-estimate",
+      "relation": "uses_resource",
+      "sourceHandle": "resource_out",
+      "targetHandle": "resource_in"
+    },
+    {
+      "id": "e-process-econ",
+      "source": "process-estimate",
+      "target": "econ-renewal",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "e-ev-margin",
+      "source": "ev-margin",
+      "target": "econ-renewal",
+      "relation": "attaches_evidence",
+      "sourceHandle": "evidence_out",
+      "targetHandle": "evidence_in"
+    },
+    {
+      "id": "e-ev-policy",
+      "source": "ev-policy",
+      "target": "econ-renewal",
+      "relation": "attaches_evidence",
+      "sourceHandle": "evidence_out",
+      "targetHandle": "evidence_in"
+    }
+  ]
+}

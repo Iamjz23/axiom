@@ -1,0 +1,26 @@
+{
+  "recorded_at": "2026-12-11T02:48:40.793Z",
+  "observed_ms": 2344,
+  "data_cutoff": "2026-12-11T02:48:36Z",
+  "edits": {
+    "lost": 1,
+    "reconciled": 0,
+    "note": "one fork save made on the live file after the backup is absent from the restore; it is kept in the separate post-upgrade copy for deliberate replay and was not reconciled"
+  },
+  "code": {
+    "commit": "ef9a36213e4f771a7ae7dbcc0a12c14730c33fb0",
+    "dirty": true,
+    "input_digest_sha256": "6df913d88fb1d1873c3259a593b71e7efa035f8cbdb25ecf31dc0f047182090f",
+    "note": "digest over the files that determine the UI close (api/axiom/drills.py ui_input_files); a record whose digest differs from the current tree reopens drill step 6"
+  },
+  "steps": {
+    "open_project": true,
+    "trace_original_case": true,
+    "edit_fork": true,
+    "reproduce_known_run": true,
+    "withheld_export_stays_withheld": true,
+    "reopen_protocol_session": true
+  },
+  "browser": "chromium 159.0.8154.6",
+  "restored_schema_note": "saved schema-13 release fixture, migrated, seeded, backed up and restored"
+}

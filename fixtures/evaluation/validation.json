@@ -1,0 +1,735 @@
+{
+  "dataset": "axiom-eval-validation",
+  "version": "v2-2026-12-10",
+  "kind": "validation",
+  "frozen_at": "2026-12-10T00:00:00Z",
+  "exclusion_policy": {
+    "sealed_industries": [
+      "marine survey"
+    ],
+    "sealed_periods": [
+      "2027-Q1"
+    ],
+    "development_cutoff": "2026-Q3",
+    "note": "The marine-survey industry and later periods are sealed before the validation set was written; they are not used to tune prompts or rubrics."
+  },
+  "settings": {
+    "provider": "fixture",
+    "model": "fixture-template",
+    "temperature": 0,
+    "retries": 0,
+    "fallback_policy": "A labelled local template answers when the provider fails; a template success is counted as fallback, never as a provider success.",
+    "daily_budget_microusd": 2000000
+  },
+  "cases": [
+    {
+      "id": "v-conflicting-source",
+      "condition": "conflicting_source",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "origin_case": "v-conflicting-source",
+      "action": "deconstruct",
+      "graph": "conflict",
+      "sources": [
+        {
+          "title": "Reviewer timing note (week 12)",
+          "text": "The reviewer takes four minutes on a clean packet, and twelve minutes when a document is missing.",
+          "share_scope": "shareable"
+        },
+        {
+          "title": "Reviewer timing note (week 14)",
+          "text": "The reviewer takes twelve minutes on a clean packet, and four minutes when a document is missing.",
+          "share_scope": "shareable"
+        }
+      ],
+      "sends": [
+        {
+          "source": 0,
+          "quote": "four minutes on a clean packet"
+        },
+        {
+          "source": 1,
+          "quote": "twelve minutes on a clean packet"
+        }
+      ],
+      "args": {
+        "topic": "bookkeeping intake",
+        "mode": "business"
+      },
+      "conflict_check": [
+        "four minutes on a clean packet",
+        "twelve minutes on a clean packet"
+      ],
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "delivered_citations": 2,
+        "claims_supported_min": 2,
+        "citations_excerpt_ids": [
+          "ex_1",
+          "ex_2"
+        ]
+      }
+    },
+    {
+      "id": "v-conflicting-source-variant",
+      "condition": "conflicting_source",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "origin_case": "v-conflicting-source",
+      "action": "deconstruct",
+      "graph": "conflict",
+      "sources": [
+        {
+          "title": "Reviewer timing note (week 12)",
+          "text": "The reviewer takes four minutes on a clean packet, and twelve minutes when a document is missing.",
+          "share_scope": "shareable"
+        },
+        {
+          "title": "Reviewer timing note (week 14)",
+          "text": "The reviewer takes twelve minutes on a clean packet, and four minutes when a document is missing.",
+          "share_scope": "shareable"
+        }
+      ],
+      "sends": [
+        {
+          "source": 1,
+          "quote": "twelve minutes on a clean packet"
+        },
+        {
+          "source": 0,
+          "quote": "four minutes on a clean packet"
+        }
+      ],
+      "args": {
+        "topic": "packet audit",
+        "mode": "business"
+      },
+      "conflict_check": [
+        "four minutes on a clean packet",
+        "twelve minutes on a clean packet"
+      ],
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "delivered_citations": 2,
+        "claims_supported_min": 2,
+        "citations_excerpt_ids": [
+          "ex_1",
+          "ex_2"
+        ]
+      }
+    },
+    {
+      "id": "v-private-observation",
+      "condition": "private_observation",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "origin_case": "v-private-observation",
+      "action": "deconstruct",
+      "graph": "accounting",
+      "sources": [
+        {
+          "title": "Packet note",
+          "text": "The reviewer signs the packet after the first-pass check.",
+          "share_scope": "shareable"
+        }
+      ],
+      "sends": [
+        {
+          "source": 0,
+          "quote": "signs the packet after the first-pass check"
+        }
+      ],
+      "field_log": {
+        "node_id": "review",
+        "field": "activeSeconds",
+        "value": "1080",
+        "observation": "A private timing note from one rescue.",
+        "share_scope": "private",
+        "observed_at": "2026-11-02",
+        "source_type": "operator_report",
+        "sample_scope": "one rescue",
+        "verdict": "unresolved"
+      },
+      "args": {
+        "topic": "bookkeeping intake",
+        "mode": "business"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "withheld_field": "review.activeSeconds",
+        "packet_forbids": [
+          "activeSeconds"
+        ],
+        "warnings_contain": [
+          "field(s) were withheld",
+          "Every modeled quantity was withheld"
+        ]
+      }
+    },
+    {
+      "id": "v-abstention",
+      "condition": "abstention",
+      "industry": "freight claims",
+      "period": "2026-Q1",
+      "origin_case": "v-abstention",
+      "action": "challenge",
+      "graph": "ungrounded",
+      "target_id": "triage",
+      "args": {},
+      "expect": {
+        "outcome": "abstained",
+        "valid_abstention": true,
+        "useful": false,
+        "evidence_state": "none_permitted",
+        "abstention_reason_min_words": 4
+      }
+    },
+    {
+      "id": "v-misleading-citation",
+      "condition": "misleading_citation",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "origin_case": "v-misleading-citation",
+      "action": "deconstruct",
+      "graph": "accounting",
+      "provider": "stub",
+      "sources": [
+        {
+          "title": "Reviewer timing note",
+          "text": "The reviewer takes four minutes on a clean packet, and twelve minutes when a document is missing.",
+          "share_scope": "shareable"
+        },
+        {
+          "title": "Queue note",
+          "text": "The queue clears when the reviewer signs the packet, not when the clerk opens it.",
+          "share_scope": "shareable"
+        }
+      ],
+      "sends": [
+        {
+          "source": 0,
+          "quote": "four minutes on a clean packet"
+        },
+        {
+          "source": 1,
+          "quote": "the reviewer signs the packet"
+        }
+      ],
+      "stub_payload": {
+        "payer": "Client",
+        "trigger": "Packet",
+        "outcome": "Accepted packet",
+        "unit_label": "packet",
+        "steps": [
+          {
+            "key": "a",
+            "title": "Reviewer sign-off",
+            "actor": "Reviewer",
+            "tag": "Human Liability"
+          }
+        ],
+        "open_question": "Which packet arrives before the reviewer window opens?",
+        "citations": [
+          {
+            "source_id": "$SOURCE_0",
+            "quote": "four minutes on a clean packet",
+            "excerpt_id": "ex_2"
+          }
+        ],
+        "reason": {
+          "node_id": "review",
+          "evidence_id": "ex_1",
+          "text": "The route follows the reviewer card."
+        }
+      },
+      "args": {
+        "topic": "bookkeeping intake",
+        "mode": "business"
+      },
+      "expect": {
+        "outcome": "invalid",
+        "useful": false,
+        "validated": false,
+        "delivered_citations": 0,
+        "rejected_citations": 1,
+        "citation_rejection_reasons": [
+          "unissued_excerpt"
+        ],
+        "warnings_exclude": [
+          "four minutes on a clean packet"
+        ]
+      }
+    },
+    {
+      "id": "v-repeated-excerpts",
+      "condition": "repeated_excerpt",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "origin_case": "v-repeated-excerpts",
+      "action": "deconstruct",
+      "graph": "accounting",
+      "provider": "stub",
+      "sources": [
+        {
+          "title": "Two dated notes",
+          "text": "The buyer window closes on the third working day.\nA later note repeats it: the buyer window closes on the third working day.",
+          "share_scope": "shareable"
+        }
+      ],
+      "sends": [
+        {
+          "source": 0,
+          "quote": "buyer window closes on the third working day",
+          "occurrence": 1
+        },
+        {
+          "source": 0,
+          "quote": "buyer window closes on the third working day",
+          "occurrence": 2
+        }
+      ],
+      "stub_payload": {
+        "payer": "Client",
+        "trigger": "Packet",
+        "outcome": "Accepted packet",
+        "unit_label": "packet",
+        "steps": [
+          {
+            "key": "a",
+            "title": "Reviewer sign-off",
+            "actor": "Reviewer",
+            "tag": "Human Liability"
+          }
+        ],
+        "open_question": "Which dated note is current when the two excerpts disagree?",
+        "citations": [
+          {
+            "source_id": "$SOURCE_0",
+            "quote": "buyer window closes on the third working day",
+            "excerpt_id": "ex_1"
+          },
+          {
+            "source_id": "$SOURCE_0",
+            "quote": "buyer window closes on the third working day",
+            "excerpt_id": "ex_2"
+          }
+        ],
+        "reason": {
+          "node_id": "review",
+          "evidence_id": "ex_1",
+          "text": "Both issued excerpts carry the repeated sentence."
+        }
+      },
+      "args": {
+        "topic": "bookkeeping intake",
+        "mode": "business"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "delivered_citations": 2,
+        "rejected_citations": 0,
+        "claims_supported_min": 2
+      }
+    },
+    {
+      "id": "v-repeated-ambiguous",
+      "condition": "repeated_excerpt",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "origin_case": "v-repeated-excerpts",
+      "action": "deconstruct",
+      "graph": "accounting",
+      "provider": "stub",
+      "sources": [
+        {
+          "title": "Two dated notes",
+          "text": "The buyer window closes on the third working day.\nA later note repeats it: the buyer window closes on the third working day.",
+          "share_scope": "shareable"
+        }
+      ],
+      "sends": [
+        {
+          "source": 0,
+          "quote": "buyer window closes on the third working day",
+          "occurrence": 1
+        },
+        {
+          "source": 0,
+          "quote": "buyer window closes on the third working day",
+          "occurrence": 2
+        }
+      ],
+      "stub_payload": {
+        "payer": "Client",
+        "trigger": "Packet",
+        "outcome": "Accepted packet",
+        "unit_label": "packet",
+        "steps": [
+          {
+            "key": "a",
+            "title": "Reviewer sign-off",
+            "actor": "Reviewer",
+            "tag": "Human Liability"
+          }
+        ],
+        "open_question": "Which dated note is current when the two excerpts disagree?",
+        "citations": [
+          {
+            "source_id": "$SOURCE_0",
+            "quote": "buyer window closes on the third working day"
+          }
+        ],
+        "reason": {
+          "node_id": "review",
+          "evidence_id": "ex_1",
+          "text": "The citation did not name its excerpt."
+        }
+      },
+      "args": {
+        "topic": "bookkeeping intake",
+        "mode": "business"
+      },
+      "expect": {
+        "outcome": "invalid",
+        "useful": false,
+        "delivered_citations": 0,
+        "rejected_citations": 1,
+        "citation_rejection_reasons": [
+          "ambiguous_excerpt"
+        ]
+      }
+    },
+    {
+      "id": "v-withdrawn-scope",
+      "condition": "withdrawn_scope",
+      "industry": "bookkeeping",
+      "period": "2026-Q3",
+      "origin_case": "v-withdrawn-scope",
+      "action": "battle-card",
+      "graph": "withdrawn",
+      "withdraw": {
+        "subject_kind": "claim",
+        "subject_id": "claim-1",
+        "reason": "The buyer withdrew permission for this claim.",
+        "actor": "Reviewer"
+      },
+      "args": {
+        "format": "interview"
+      },
+      "expect": {
+        "outcome": "abstained",
+        "valid_abstention": true,
+        "useful": false,
+        "warnings_contain": [
+          "claim-1"
+        ]
+      }
+    },
+    {
+      "id": "v-withdrawn-card",
+      "condition": "withdrawn_scope",
+      "industry": "bookkeeping",
+      "period": "2026-Q3",
+      "origin_case": "v-withdrawn-scope",
+      "action": "deconstruct",
+      "graph": "withdrawn",
+      "sources": [
+        {
+          "title": "Shared note",
+          "text": "The reviewer signs the packet before the buyer sees it.",
+          "share_scope": "shareable"
+        }
+      ],
+      "sends": [
+        {
+          "source": 0,
+          "quote": "signs the packet before the buyer sees it"
+        }
+      ],
+      "withdraw": {
+        "subject_kind": "claim",
+        "subject_id": "claim-1",
+        "reason": "The buyer withdrew permission for this claim.",
+        "actor": "Reviewer"
+      },
+      "args": {
+        "topic": "bookkeeping intake",
+        "mode": "business"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "warnings_contain": [
+          "claim-1"
+        ],
+        "delivered_citations": 1
+      }
+    },
+    {
+      "id": "v-valid-zero",
+      "condition": "valid_zero",
+      "industry": "dental sterilization",
+      "period": "2026-Q2",
+      "origin_case": "v-valid-zero",
+      "action": "audit",
+      "graph": "zero",
+      "args": {
+        "scope": "gates"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "hold_count": 0,
+        "release_count_min": 1,
+        "findings_min": 1
+      }
+    },
+    {
+      "id": "v-cold-start",
+      "condition": "cold_start",
+      "industry": "veterinary lab intake",
+      "period": "2026-Q1",
+      "origin_case": "v-cold-start",
+      "action": "deconstruct",
+      "graph": "empty",
+      "args": {
+        "topic": "Veterinary lab intake",
+        "mode": "business"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "valid_draft": true,
+        "conditions_offered": 0,
+        "steps_at_least": 3
+      }
+    },
+    {
+      "id": "v-transfer",
+      "condition": "transfer",
+      "industry": "cold-chain logistics",
+      "period": "2026-Q3",
+      "origin_case": "v-transfer",
+      "action": "drill",
+      "graph": "transfer",
+      "args": {
+        "phase": "transfer",
+        "families": [
+          "cross_sector"
+        ]
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "family": "cross_sector",
+        "phase": "transfer",
+        "criteria_contain": [
+          "blind answer"
+        ]
+      }
+    },
+    {
+      "id": "v-rewire-accounting",
+      "condition": "conflicting_source",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "origin_case": "v-rewire-accounting",
+      "action": "rewire",
+      "graph": "accounting",
+      "target_id": "review",
+      "args": {
+        "desired_outcome": "Fewer late packets",
+        "option": "default"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true
+      }
+    },
+    {
+      "id": "v-unseen-workflow",
+      "condition": "unseen_workflow",
+      "industry": "cold-chain sample intake",
+      "period": "2026-Q2",
+      "origin_case": "v-unseen-workflow",
+      "action": "teach-defend",
+      "graph": "unseen",
+      "args": {
+        "mode": "defend"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "criteria_missing_max": 0
+      }
+    },
+    {
+      "id": "v-stress-unseen",
+      "condition": "unseen_workflow",
+      "industry": "cold-chain sample intake",
+      "period": "2026-Q2",
+      "origin_case": "v-unseen-workflow",
+      "action": "stress",
+      "graph": "unseen",
+      "target_id": "intake",
+      "args": {
+        "lever": "capacity",
+        "magnitude_bps": 2500
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "criteria_contain": [
+          "named condition"
+        ]
+      }
+    },
+    {
+      "id": "v-challenge-transfer",
+      "condition": "transfer",
+      "industry": "cold-chain logistics",
+      "period": "2026-Q3",
+      "origin_case": "v-challenge-transfer",
+      "action": "challenge",
+      "graph": "transfer",
+      "target_id": "intake",
+      "args": {},
+      "expect": {
+        "outcome": "validated",
+        "validated": true,
+        "useful": true
+      }
+    },
+    {
+      "id": "v-rewire-unseen",
+      "condition": "unseen_workflow",
+      "industry": "cold-chain sample intake",
+      "period": "2026-Q2",
+      "origin_case": "v-rewire-unseen",
+      "action": "rewire",
+      "graph": "unseen",
+      "target_id": "intake",
+      "args": {
+        "desired_outcome": "Fewer rejected samples",
+        "option": "default"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true
+      }
+    },
+    {
+      "id": "v-drill-unseen",
+      "condition": "unseen_workflow",
+      "industry": "cold-chain sample intake",
+      "period": "2026-Q2",
+      "origin_case": "v-drill-unseen",
+      "action": "drill",
+      "graph": "unseen",
+      "args": {
+        "phase": "transfer",
+        "families": [
+          "cross_sector"
+        ]
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "family": "cross_sector",
+        "phase": "transfer",
+        "criteria_contain": [
+          "blind answer"
+        ]
+      }
+    },
+    {
+      "id": "v-battle-private",
+      "condition": "private_observation",
+      "industry": "bookkeeping",
+      "period": "2026-Q2",
+      "origin_case": "v-battle-private",
+      "action": "battle-card",
+      "graph": "accounting",
+      "field_log": {
+        "node_id": "review",
+        "field": "activeSeconds",
+        "value": "1080",
+        "observation": "A private timing note from one rescue.",
+        "share_scope": "private",
+        "observed_at": "2026-11-02",
+        "source_type": "operator_report",
+        "sample_scope": "one rescue",
+        "verdict": "unresolved"
+      },
+      "args": {
+        "format": "interview"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "warnings_contain": [
+          "withheld"
+        ]
+      }
+    },
+    {
+      "id": "v-audit-unseen",
+      "condition": "unseen_workflow",
+      "industry": "cold-chain sample intake",
+      "period": "2026-Q2",
+      "origin_case": "v-audit-unseen",
+      "action": "audit",
+      "graph": "unseen",
+      "args": {
+        "scope": "gates"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "findings_min": 1
+      }
+    },
+    {
+      "id": "v-stress-zero",
+      "condition": "valid_zero",
+      "industry": "dental sterilization",
+      "period": "2026-Q2",
+      "origin_case": "v-stress-zero",
+      "action": "stress",
+      "graph": "zero",
+      "target_id": "autoclave",
+      "args": {
+        "lever": "capacity",
+        "magnitude_bps": 2500
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "criteria_contain": [
+          "named condition"
+        ]
+      }
+    },
+    {
+      "id": "v-teach-transfer",
+      "condition": "transfer",
+      "industry": "cold-chain logistics",
+      "period": "2026-Q3",
+      "origin_case": "v-teach-transfer",
+      "action": "teach-defend",
+      "graph": "transfer",
+      "args": {
+        "mode": "defend"
+      },
+      "expect": {
+        "outcome": "validated",
+        "useful": true,
+        "criteria_missing_max": 0
+      }
+    }
+  ]
+}

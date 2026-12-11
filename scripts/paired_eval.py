@@ -1,0 +1,140 @@
+"""Generate the paired evaluation table before a prompt or provider change.
+
+The table compares two sides on the same frozen validation corpus, case by case:
+the local template fallback (the offline/manual baseline) and the deterministic
+fixture provider (the candidate path). A hosted candidate plugs in by replacing
+the candidate provider; the corpus, packet allowlist, settings, retry/token budget
+and fallback policy are recorded so the comparison cannot be rerun under different
+terms and still be called the same measurement.
+
+Usage:
+  python scripts/paired_eval.py --out docs/v4/paired-evaluation.json
+  python scripts/paired_eval.py --candidate fixture --corpus validation
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+import tempfile
+from dataclasses import replace
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "api"))
+
+from axiom import prompts  # noqa: E402
+from axiom.config import Settings  # noqa: E402
+from axiom.llm import FixtureProvider  # noqa: E402
+from axiom.paired import SERVED_SKILLS, compare, require_complete  # noqa: E402
+from tests.corpus_harness import CapturingFixture, run_case  # noqa: E402
+
+CORPUS = ROOT / "fixtures" / "evaluation"
+
+
+class OfflineProvider:
+    """The provider is down: every call falls back to the labelled template."""
+
+    name = "offline"
+
+    def generate(self, action, packet, response_schema=None, settings=None):
+        raise TimeoutError("provider deadline unavailable in the paired baseline")
+
+
+def load_corpus(name: str) -> dict:
+    path = CORPUS / f"{name}.json"
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def run_side(cases: list[dict], root: Path, provider, label: str) -> tuple[list, set[str]]:
+    measures = []
+    packet_fields: set[str] = set()
+    for case in cases:
+        if case.get("action") not in SERVED_SKILLS:
+            continue
+        run = run_case(case, root / label / case["id"], provider=provider())
+        if run.measures is None:
+            raise SystemExit(f"{case['id']} ({label}) produced no measures: {run.status} {run.body}")
+        measures.append(run.measures)
+        for packet in run.provider_packets:
+            packet_fields.update(packet.keys())
+    return measures, packet_fields
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--out", default=str(ROOT / "docs/v4/paired-evaluation.json"))
+    parser.add_argument("--corpus", default="validation", choices=["validation", "sealed_test"])
+    parser.add_argument("--candidate", default="fixture", choices=["fixture", "offline"])
+    parser.add_argument("--baseline", default="template", choices=["template", "offline"])
+    args = parser.parse_args()
+    if args.corpus == "sealed_test" and args.candidate != "fixture":
+        parser.error("the sealed corpus is reserved for the frozen-label gate; run fixture candidates only")
+
+    corpus = load_corpus(args.corpus)
+    cases = corpus["cases"]
+    with tempfile.TemporaryDirectory() as tmp:
+        baseline_provider = OfflineProvider
+        candidate_provider = CapturingFixture if args.candidate == "fixture" else OfflineProvider
+        baseline, _baseline_fields = run_side(cases, Path(tmp), baseline_provider, "baseline")
+        candidate, packet_fields = run_side(cases, Path(tmp), candidate_provider, "candidate")
+
+    prompts_hash = hashlib.sha256(Path(prompts.__file__).read_bytes()).hexdigest()
+    settings = Settings.for_test(Path(tempfile.gettempdir()) / "paired-settings")
+    budget = {
+        "temperature": 0,
+        "retries": 0,
+        "fallback_policy": (
+            "A labelled local template answers when the provider fails; a template "
+            "success is counted as fallback, never as a provider success."
+        ),
+        "request_budget_microusd": settings.request_budget_microusd,
+        "daily_budget_microusd": settings.daily_budget_microusd,
+        "max_output_tokens": settings.max_output_tokens,
+        "provider_timeout_seconds": settings.provider_timeout_seconds,
+    }
+    table = compare(
+        baseline,
+        candidate,
+        primary_name=args.baseline,
+        secondary_name=args.candidate,
+        primary_config={"provider": args.baseline, "prompts_sha256": prompts_hash, **budget},
+        actions=SERVED_SKILLS,
+        secondary_config={
+            "provider": args.candidate,
+            "prompts_sha256": prompts_hash,
+            "packet_fields": sorted(packet_fields),
+            **budget,
+        },
+    )
+    if args.candidate == "fixture" and not packet_fields:
+        raise SystemExit(
+            "the fixture candidate captured no packet: the allowlist would be empty "
+            "and the table could not be re-derived"
+        )
+    table["corpus"] = {
+        "name": args.corpus,
+        "dataset": corpus.get("dataset"),
+        "version": corpus.get("version"),
+        "digest": hashlib.sha256(
+            json.dumps(corpus, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        ).hexdigest(),
+        "cases": len(cases),
+        "cases_by_action": {
+            action: sum(1 for case in cases if case.get("action") == action)
+            for action in SERVED_SKILLS
+        },
+    }
+    require_complete(table)
+    thin = [row["action"] for row in table["rows"] if row["secondary"]["calls"] < 2]
+    if thin:
+        raise SystemExit(f"fewer than two paired cases for: {', '.join(thin)}")
+    Path(args.out).write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps({"guard": table["guard"], "rows": len(table["rows"])}))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

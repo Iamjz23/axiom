@@ -1,0 +1,697 @@
+{
+  "primary": "template",
+  "secondary": "fixture",
+  "config": {
+    "primary": {
+      "provider": "template",
+      "prompts_sha256": "9734e00925c5c3f3be107d92390121c971d5cd4ff476b3de1e5a1dc94d915fad",
+      "temperature": 0,
+      "retries": 0,
+      "fallback_policy": "A labelled local template answers when the provider fails; a template success is counted as fallback, never as a provider success.",
+      "request_budget_microusd": 250000,
+      "daily_budget_microusd": 1000000,
+      "max_output_tokens": 65536,
+      "provider_timeout_seconds": 900
+    },
+    "secondary": {
+      "provider": "fixture",
+      "prompts_sha256": "9734e00925c5c3f3be107d92390121c971d5cd4ff476b3de1e5a1dc94d915fad",
+      "packet_fields": [
+        "args",
+        "base_rev",
+        "blueprint_id",
+        "branch_id",
+        "nodes",
+        "request_id",
+        "retrieval",
+        "spans",
+        "target"
+      ],
+      "temperature": 0,
+      "retries": 0,
+      "fallback_policy": "A labelled local template answers when the provider fails; a template success is counted as fallback, never as a provider success.",
+      "request_budget_microusd": 250000,
+      "daily_budget_microusd": 1000000,
+      "max_output_tokens": 65536,
+      "provider_timeout_seconds": 900
+    }
+  },
+  "actions": [
+    "deconstruct",
+    "challenge",
+    "rewire",
+    "drill",
+    "battle-card",
+    "audit",
+    "stress",
+    "teach-defend"
+  ],
+  "rows": [
+    {
+      "action": "deconstruct",
+      "primary": {
+        "calls": 8,
+        "valid_drafts": 8,
+        "attempted": 8,
+        "validated": 0,
+        "abstained": 0,
+        "claims_attempted": 19,
+        "claims_supported": 19,
+        "conditions_offered": 7,
+        "conditions_preserved": 7,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 12,
+        "validated_citations": 12,
+        "rejected_citations": 0,
+        "fallbacks": 8,
+        "abstentions": 0,
+        "supported_outputs": 7,
+        "useful": 0,
+        "latency_ms_total": 55,
+        "latency_ms_max": 7,
+        "charge_microusd": 2000000,
+        "charge_known": false,
+        "charge_states": {
+          "uncertain": 8
+        },
+        "origins": {
+          "template": 8
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "secondary": {
+        "calls": 8,
+        "valid_drafts": 8,
+        "attempted": 8,
+        "validated": 8,
+        "abstained": 0,
+        "claims_attempted": 19,
+        "claims_supported": 19,
+        "conditions_offered": 7,
+        "conditions_preserved": 7,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 12,
+        "validated_citations": 12,
+        "rejected_citations": 0,
+        "fallbacks": 0,
+        "abstentions": 0,
+        "supported_outputs": 7,
+        "useful": 8,
+        "latency_ms_total": 59,
+        "latency_ms_max": 8,
+        "charge_microusd": 8000,
+        "charge_known": true,
+        "charge_states": {
+          "settled": 8
+        },
+        "origins": {
+          "fixture": 8
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "delta": {
+        "useful": 8,
+        "validated": 8,
+        "conditions_preserved": 0,
+        "fallbacks": -8,
+        "abstentions": 0,
+        "latency_ms_total": 4,
+        "charge_microusd": null
+      }
+    },
+    {
+      "action": "challenge",
+      "primary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 0,
+        "abstained": 1,
+        "claims_attempted": 0,
+        "claims_supported": 0,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 2,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 0,
+        "latency_ms_total": 14,
+        "latency_ms_max": 7,
+        "charge_microusd": 500000,
+        "charge_known": false,
+        "charge_states": {
+          "uncertain": 2
+        },
+        "origins": {
+          "template": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "secondary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 1,
+        "abstained": 1,
+        "claims_attempted": 0,
+        "claims_supported": 0,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 0,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 1,
+        "latency_ms_total": 14,
+        "latency_ms_max": 7,
+        "charge_microusd": 2000,
+        "charge_known": true,
+        "charge_states": {
+          "settled": 2
+        },
+        "origins": {
+          "fixture": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "delta": {
+        "useful": 1,
+        "validated": 1,
+        "conditions_preserved": 0,
+        "fallbacks": -2,
+        "abstentions": 0,
+        "latency_ms_total": 0,
+        "charge_microusd": null
+      }
+    },
+    {
+      "action": "rewire",
+      "primary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 0,
+        "abstained": 0,
+        "claims_attempted": 0,
+        "claims_supported": 0,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 2,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 0,
+        "latency_ms_total": 16,
+        "latency_ms_max": 8,
+        "charge_microusd": 500000,
+        "charge_known": false,
+        "charge_states": {
+          "uncertain": 2
+        },
+        "origins": {
+          "template": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "secondary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 2,
+        "abstained": 0,
+        "claims_attempted": 0,
+        "claims_supported": 0,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 0,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 2,
+        "latency_ms_total": 17,
+        "latency_ms_max": 9,
+        "charge_microusd": 2000,
+        "charge_known": true,
+        "charge_states": {
+          "settled": 2
+        },
+        "origins": {
+          "fixture": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "delta": {
+        "useful": 2,
+        "validated": 2,
+        "conditions_preserved": 0,
+        "fallbacks": -2,
+        "abstentions": 0,
+        "latency_ms_total": 1,
+        "charge_microusd": null
+      }
+    },
+    {
+      "action": "drill",
+      "primary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 0,
+        "abstained": 0,
+        "claims_attempted": 0,
+        "claims_supported": 0,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 2,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 0,
+        "latency_ms_total": 14,
+        "latency_ms_max": 7,
+        "charge_microusd": 500000,
+        "charge_known": false,
+        "charge_states": {
+          "uncertain": 2
+        },
+        "origins": {
+          "template": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "secondary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 2,
+        "abstained": 0,
+        "claims_attempted": 0,
+        "claims_supported": 0,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 0,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 2,
+        "latency_ms_total": 14,
+        "latency_ms_max": 7,
+        "charge_microusd": 2000,
+        "charge_known": true,
+        "charge_states": {
+          "settled": 2
+        },
+        "origins": {
+          "fixture": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "delta": {
+        "useful": 2,
+        "validated": 2,
+        "conditions_preserved": 0,
+        "fallbacks": -2,
+        "abstentions": 0,
+        "latency_ms_total": 0,
+        "charge_microusd": null
+      }
+    },
+    {
+      "action": "battle-card",
+      "primary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 0,
+        "abstained": 1,
+        "claims_attempted": 1,
+        "claims_supported": 1,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 2,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 0,
+        "latency_ms_total": 15,
+        "latency_ms_max": 8,
+        "charge_microusd": 500000,
+        "charge_known": false,
+        "charge_states": {
+          "uncertain": 2
+        },
+        "origins": {
+          "template": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "secondary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 1,
+        "abstained": 1,
+        "claims_attempted": 1,
+        "claims_supported": 1,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 0,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 1,
+        "latency_ms_total": 14,
+        "latency_ms_max": 7,
+        "charge_microusd": 2000,
+        "charge_known": true,
+        "charge_states": {
+          "settled": 2
+        },
+        "origins": {
+          "fixture": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "delta": {
+        "useful": 1,
+        "validated": 1,
+        "conditions_preserved": 0,
+        "fallbacks": -2,
+        "abstentions": 0,
+        "latency_ms_total": -1,
+        "charge_microusd": null
+      }
+    },
+    {
+      "action": "audit",
+      "primary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 0,
+        "abstained": 0,
+        "claims_attempted": 1,
+        "claims_supported": 1,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 2,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 0,
+        "latency_ms_total": 14,
+        "latency_ms_max": 7,
+        "charge_microusd": 500000,
+        "charge_known": false,
+        "charge_states": {
+          "uncertain": 2
+        },
+        "origins": {
+          "template": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "secondary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 2,
+        "abstained": 0,
+        "claims_attempted": 1,
+        "claims_supported": 1,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 0,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 2,
+        "latency_ms_total": 14,
+        "latency_ms_max": 7,
+        "charge_microusd": 2000,
+        "charge_known": true,
+        "charge_states": {
+          "settled": 2
+        },
+        "origins": {
+          "fixture": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "delta": {
+        "useful": 2,
+        "validated": 2,
+        "conditions_preserved": 0,
+        "fallbacks": -2,
+        "abstentions": 0,
+        "latency_ms_total": 0,
+        "charge_microusd": null
+      }
+    },
+    {
+      "action": "stress",
+      "primary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 0,
+        "abstained": 0,
+        "claims_attempted": 0,
+        "claims_supported": 0,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 2,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 0,
+        "latency_ms_total": 13,
+        "latency_ms_max": 7,
+        "charge_microusd": 500000,
+        "charge_known": false,
+        "charge_states": {
+          "uncertain": 2
+        },
+        "origins": {
+          "template": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "secondary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 2,
+        "abstained": 0,
+        "claims_attempted": 0,
+        "claims_supported": 0,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 0,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 2,
+        "latency_ms_total": 14,
+        "latency_ms_max": 7,
+        "charge_microusd": 2000,
+        "charge_known": true,
+        "charge_states": {
+          "settled": 2
+        },
+        "origins": {
+          "fixture": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "delta": {
+        "useful": 2,
+        "validated": 2,
+        "conditions_preserved": 0,
+        "fallbacks": -2,
+        "abstentions": 0,
+        "latency_ms_total": 1,
+        "charge_microusd": null
+      }
+    },
+    {
+      "action": "teach-defend",
+      "primary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 0,
+        "abstained": 0,
+        "claims_attempted": 0,
+        "claims_supported": 0,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 2,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 0,
+        "latency_ms_total": 13,
+        "latency_ms_max": 7,
+        "charge_microusd": 500000,
+        "charge_known": false,
+        "charge_states": {
+          "uncertain": 2
+        },
+        "origins": {
+          "template": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "secondary": {
+        "calls": 2,
+        "valid_drafts": 2,
+        "attempted": 2,
+        "validated": 2,
+        "abstained": 0,
+        "claims_attempted": 0,
+        "claims_supported": 0,
+        "conditions_offered": 0,
+        "conditions_preserved": 0,
+        "conditions_contradicted": 0,
+        "conditions_omitted": 0,
+        "attempted_citations": 0,
+        "validated_citations": 0,
+        "rejected_citations": 0,
+        "fallbacks": 0,
+        "abstentions": 0,
+        "supported_outputs": 0,
+        "useful": 2,
+        "latency_ms_total": 14,
+        "latency_ms_max": 7,
+        "charge_microusd": 2000,
+        "charge_known": true,
+        "charge_states": {
+          "settled": 2
+        },
+        "origins": {
+          "fixture": 2
+        },
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0
+      },
+      "delta": {
+        "useful": 2,
+        "validated": 2,
+        "conditions_preserved": 0,
+        "fallbacks": -2,
+        "abstentions": 0,
+        "latency_ms_total": 1,
+        "charge_microusd": null
+      }
+    }
+  ],
+  "guard": {
+    "complete": true,
+    "missing_actions": [],
+    "note": "Both runs cover the same 8 actions; the change may be considered."
+  },
+  "corpus": {
+    "name": "validation",
+    "dataset": "axiom-eval-validation",
+    "version": "v2-2026-12-10",
+    "digest": "b9f6b6ad2a87cf44d419a32c457e2b9ec2b840ef182e09942ddffc752d90e361",
+    "cases": 22,
+    "cases_by_action": {
+      "deconstruct": 8,
+      "challenge": 2,
+      "rewire": 2,
+      "drill": 2,
+      "battle-card": 2,
+      "audit": 2,
+      "stress": 2,
+      "teach-defend": 2
+    }
+  }
+}

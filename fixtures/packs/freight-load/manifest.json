@@ -1,0 +1,68 @@
+{
+  "id": "freight-load",
+  "version": 1,
+  "industry": "Freight brokerage",
+  "decision": "Can this load be accepted at these terms?",
+  "beneficiary": "Shipper (pays the brokerage)",
+  "unit": "load",
+  "releaseOwner": "Load coordinator",
+  "mainMetric": {
+    "kind": "contribution",
+    "currency": "USD",
+    "period": "week"
+  },
+  "artifact": "a written rate confirmation",
+  "exception": "LOAD-7719: the carrier's quote expired before commitment, so the load was re-quoted.",
+  "rival": "The shipper's appointment window moved after the carrier confirmed, which is outside the brokerage's control.",
+  "reversingObservation": "Carrier quotes expire for both routes at the same rate and appointments move after confirmation; then sourcing sequence is not what limits acceptance.",
+  "stopCondition": "Stop the sourcing change if it releases a confirmed duplicate, loses a required approval, or raises uncovered loads.",
+  "limitations": "Accessorials, collection timing and carrier replacement exposure are not modeled. The contribution uses the quoted buy rate only, in USD.",
+  "sources": [
+    {
+      "key": "policy",
+      "title": "Rate confirmation policy (synthetic)",
+      "attribution": "AXIOM training fixture (synthetic); no real employer or record was inspected",
+      "capturedAt": "2026-12-06",
+      "allowedUse": "synthetic"
+    }
+  ],
+  "examples": [
+    {
+      "key": "load-7702",
+      "kind": "ordinary",
+      "unit": "load",
+      "outcome": "carrier confirmed in writing inside the quoted rate and delivered on the promised day"
+    },
+    {
+      "key": "load-7719",
+      "kind": "exception",
+      "unit": "load",
+      "outcome": "quote expired before commitment; the load was re-quoted and the margin narrowed"
+    },
+    {
+      "key": "load-7740",
+      "kind": "held-out",
+      "unit": "load",
+      "outcome": "outcome withheld for the transfer item"
+    }
+  ],
+  "alternatives": [
+    {
+      "id": "carrier-shortlist",
+      "nodeId": "confirm",
+      "field": "activeSeconds",
+      "operator": "collect_earlier",
+      "owner": "Load coordinator",
+      "anticipatedFailure": "The shortlist increases carrier concentration and replacement exposure."
+    },
+    {
+      "id": "quote-before-check",
+      "nodeId": "verify",
+      "field": "activeSeconds",
+      "operator": "change_offer",
+      "owner": "Load coordinator",
+      "anticipatedFailure": "Skipping the window check accepts loads the carrier cannot serve."
+    }
+  ],
+  "note": "Generated from web/src/domain/packs by packs-write.test.ts. Edit the pack, not this file."
+}

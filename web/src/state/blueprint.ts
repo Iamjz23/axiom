@@ -1,0 +1,2437 @@
+import { create } from "zustand";
+import {
+  applyEdgeChanges,
+  applyNodeChanges,
+  type EdgeChange,
+  type NodeChange,
+} from "@xyflow/react";
+import { api, ApiError, type BranchMeta, type BlueprintListItem, type DecisionRun, type DrillAttempt, type FieldLog, type SourceSummary } from "../api/client";
+import { relationForHandles } from "../domain/connections";
+import { convertQuantity, isQuantity } from "../domain/fieldlog";
+import { freezePrediction, type PredictionCase, type PredictionKey } from "../domain/predict";
+import { applyPreview, previewMechanism } from "../domain/mechanisms";
+import { seedEdges, seedNodes } from "../domain/seed";
+import { startModeOf, type Intent, type IntentFields, type IntentSaveResult } from "../domain/intent";
+import {
+  PENDING_SOURCE_NOTICE,
+  clearLibraryDraft,
+  clearPendingSource,
+  newSourceIdentity,
+  pendingStateFor,
+  savePendingSource,
+  type PendingSource,
+} from "./pendingSource";
+import { detectPack, packRef } from "../domain/packs";
+import type { PackRef } from "../domain/packs/manifest";
+import { seedFor, seedFromPack, type Seed, type SeedKind } from "../domain/seeds";
+import { fromGraphPayload, toGraphPayload } from "../domain/snapshot";
+import {
+  applyPlan,
+  describeRejection,
+  legalTargets,
+  planConnect,
+  planInsert,
+  type RouteGraph,
+  type RoutePlan,
+} from "../domain/routeEdit";
+import type { BoardEdge, BoardNode, CardData, ContextLabel, Lens, Relation } from "../domain/types";
+import { useWorkspace } from "./workspace";
+import { nearestSurvivor, survivorMessage } from "../domain/survivor";
+
+/** The selected wire belongs to the board on screen; any change of board or edit drops it. */
+function clearSelectedEdge(): void {
+  useWorkspace.getState().setSelectedEdge(null);
+}
+
+/**
+ * W4a.6: when the selected card (or wire) is removed, the nearest survivor in
+ * the previous graph becomes the selection, a focus request is queued for the
+ * survivor card, and the survivor message waits for the live region. Pure
+ * inputs in, workspace requests out: DOM focus itself stays in Blueprint.tsx.
+ * No selection, or a selection that survived, requests nothing.
+ */
+function rescueSelection(input: {
+  prevNodes: BoardNode[];
+  prevEdges: BoardEdge[];
+  prevSelectedId: string | null;
+  prevSelectedEdgeId: string | null;
+  removedIds: string[];
+  nextNodes: BoardNode[];
+  nextEdges: BoardEdge[];
+  cause?: "removed" | "refresh";
+}): { survivorId: string | null; requested: boolean } {
+  const selected = input.prevSelectedId ?? input.prevSelectedEdgeId;
+  if (!selected) return { survivorId: null, requested: false };
+  if (input.prevSelectedId && input.nextNodes.some((node) => node.id === input.prevSelectedId)) {
+    return { survivorId: input.prevSelectedId, requested: false };
+  }
+  if (!input.prevSelectedId && input.nextEdges.some((edge) => edge.id === input.prevSelectedEdgeId)) {
+    return { survivorId: null, requested: false };
+  }
+  const prev = { nodes: input.prevNodes, edges: input.prevEdges, selectedId: selected };
+  const survivorId = nearestSurvivor(prev, input.removedIds, { nodes: input.nextNodes });
+  const ws = useWorkspace.getState();
+  ws.setPendingAnnouncement(
+    survivorMessage({
+      prev,
+      removedIds: input.removedIds,
+      survivorId,
+      next: { nodes: input.nextNodes },
+      cause: input.cause,
+    }),
+  );
+  if (survivorId) ws.requestNodeFocus(survivorId);
+  return { survivorId, requested: true };
+}
+
+export type Route = "individual" | "pooled";
+export type Prediction = PredictionKey;
+export type SaveState = "idle" | "saving" | "saved" | "unsaved" | "conflict" | "error";
+
+/** One reversible graph edit. A slider drag coalesces into one entry. */
+export type GraphSnapshot = {
+  nodes: BoardNode[];
+  edges: BoardEdge[];
+  requestedUnits: number;
+  nextNodeNumber: number;
+};
+
+const HISTORY_LIMIT = 20;
+const EDIT_COALESCE_MS = 600;
+
+export const ROUTE_PRESETS: Record<Route, Partial<CardData>> = {
+  individual: {
+    title: "Print labels",
+    batchSize: 1,
+    activeSeconds: 720,
+    setupSeconds: 0,
+    unitCents: 2700,
+    setupCents: 0,
+  },
+  pooled: {
+    title: "Print labels — pooled run",
+    batchSize: 10,
+    activeSeconds: 480,
+    setupSeconds: 960,
+    unitCents: 2100,
+    setupCents: 7200,
+  },
+};
+
+const ROUTE_PROMISE: Record<Route, number> = { individual: 2, pooled: 5 };
+
+let saveTimer: ReturnType<typeof setTimeout> | null = null;
+let inFlight = false;
+let pendingSave = false;
+let lastSaved = "";
+let saveEpoch = 0;
+/** Resolves flushSave as soon as the current write lands, however long it takes. */
+let saveWaiters: Array<() => void> = [];
+
+/**
+ * One write of a pending source. The id and key were chosen before the first
+ * attempt, so a retry after a lost response finds the row already there (409
+ * `exists`) and counts it as saved instead of storing the text twice.
+ */
+async function writePendingSource(pending: PendingSource): Promise<void> {
+  try {
+    await api.addSource(pending.blueprintId, {
+      title: pending.title,
+      text: pending.text,
+      source_type: pending.sourceType,
+      share_scope: pending.shareScope,
+      source_id: pending.sourceId,
+      source_key: pending.sourceKey,
+      author: pending.author,
+      url: pending.url,
+    });
+  } catch (error) {
+    if (error instanceof ApiError && error.code === "exists") return;
+    throw error;
+  }
+}
+
+/**
+ * UX-01: the intent names the source the board began from. The source row is
+ * written after the board, so the link is a second, compare-and-swap write; a
+ * failure leaves the intent as declared rather than failing the start.
+ */
+async function linkIntentToSource(blueprintId: string, sourceId: string): Promise<void> {
+  try {
+    const stored = await api.readIntent(blueprintId);
+    const current = stored.intent;
+    if (!current || stored.rev === null || current.source_id) return;
+    if (current.start_mode !== "private") return;
+    const saved = await api.saveIntent(blueprintId, {
+      path: current.path,
+      decision: current.decision,
+      decision_owner: current.decision_owner,
+      evidence: current.evidence,
+      day_end_artifact: current.day_end_artifact,
+      start_mode: current.start_mode,
+      pack_id: current.pack_id,
+      source_id: sourceId,
+      base_rev: stored.rev,
+    });
+    if (useBlueprint.getState().blueprintId === blueprintId) {
+      useBlueprint.setState({ intent: saved.intent, intentRev: saved.rev });
+    }
+  } catch {
+    // The declaration stays valid without the link.
+  }
+}
+
+const RECENTS_KEY = "axiom:recents";
+
+function readRecents(): Record<string, number> {
+  if (typeof localStorage === "undefined") return {};
+  try {
+    return JSON.parse(localStorage.getItem(RECENTS_KEY) ?? "{}") as Record<string, number>;
+  } catch {
+    return {};
+  }
+}
+
+function rememberProject(id: string | null | undefined): void {
+  if (!id || typeof localStorage === "undefined") return;
+  try {
+    const recents = readRecents();
+    recents[id] = Date.now();
+    localStorage.setItem(RECENTS_KEY, JSON.stringify(recents));
+  } catch {
+    // Local storage is optional; the API order remains the fallback.
+  }
+}
+
+function clearSaveTimer() {
+  if (saveTimer) {
+    clearTimeout(saveTimer);
+    saveTimer = null;
+  }
+}
+
+function emptyProjectState() {
+  return {
+    hydrated: true,
+    blueprintId: null,
+    branchId: null,
+    title: "",
+    nodes: [],
+    edges: [],
+    requestedUnits: 0,
+    route: "individual" as const,
+    selectedId: null,
+    predictOpen: false,
+    prediction: null,
+    predictCase: null,
+    branches: [],
+    sources: [],
+    logs: [],
+    drills: [],
+    privateLogCount: 0,
+    history: [],
+    future: [],
+    intent: null,
+    intentRev: null,
+    latestRun: null,
+    saveState: "idle" as const,
+    saveError: null,
+  };
+}
+
+/**
+ * A saved graph names its catalog case by id prefix, so a reload, a fork or a
+ * project switch restores the industry, unit and metric without a second record.
+ */
+function packRefOf(nodes: BoardNode[]): PackRef | null {
+  const pack = detectPack(nodes);
+  // The whole case contract travels with the project: the artifact, the
+  // exception, the rival, the reversing observation and the limits.
+  return pack ? packRef(pack) : null;
+}
+
+function message(error: unknown): string {
+  return error instanceof Error ? error.message : "Something went wrong.";
+}
+
+function snapshot(nodes: BoardNode[], edges: BoardEdge[]): string {
+  return JSON.stringify(toGraphPayload(nodes, edges));
+}
+
+function routeOf(nodes: BoardNode[]): Route {
+  const process = nodes.find((node) => node.data.family === "process");
+  return (process?.data.batchSize ?? 1) > 1 ? "pooled" : "individual";
+}
+
+function nextNodeNumberFrom(nodes: BoardNode[]): number {
+  let next = 1;
+  for (const node of nodes) {
+    const match = node.id.match(/^(?:step|review|evidence|question)-(\d+)$/);
+    if (match) next = Math.max(next, Number(match[1]) + 1);
+  }
+  return next;
+}
+
+type InsertKind = "process" | "split";
+
+/** One previewed insertion. A null plan always carries the sentence to announce. */
+export type InsertPreview = {
+  kind: InsertKind;
+  plan: RoutePlan | null;
+  error: string | null;
+};
+
+function titleOf(nodes: BoardNode[], id: string | null | undefined): string {
+  const node = id ? nodes.find((candidate) => candidate.id === id) : undefined;
+  const title = node?.data.title;
+  return typeof title === "string" && title.trim() ? title : (id ?? "a card");
+}
+
+function freshEdgeId(base: string, edges: BoardEdge[]): string {
+  let id = base;
+  let counter = 2;
+  const taken = new Set(edges.map((edge) => edge.id));
+  while (taken.has(id)) {
+    id = `${base}-${counter}`;
+    counter += 1;
+  }
+  return id;
+}
+
+function processNodeFor(
+  nodes: BoardNode[],
+  edge: BoardEdge,
+  number: number,
+): BoardNode {
+  const target = nodes.find((node) => node.id === edge.target);
+  const source = nodes.find((node) => node.id === edge.source);
+  const pool = nodes.find((node) => node.data.family === "constraint");
+  const resourceId = target?.data.resourceId ?? pool?.data.resourceId ?? pool?.id ?? "operator";
+  const x =
+    source && target ? Math.round((source.position.x + target.position.x) / 2) : (target?.position.x ?? 40) + 40;
+  const y =
+    source && target ? Math.round((source.position.y + target.position.y) / 2) + 24 : (target?.position.y ?? 40) + 80;
+  return {
+    id: `step-${number}`,
+    type: "card",
+    position: { x, y },
+    data: {
+      family: "process",
+      title: `New step ${number}`,
+      actor: target?.data.actor ?? "Shop operator",
+      tag: "Rule Check",
+      artifactIn: target?.data.artifactIn ?? "Order detail",
+      artifactOut: "Checked order",
+      owner: target?.data.owner ?? "Shop operator",
+      resourceId,
+      batchSize: 1,
+      activeSeconds: 300,
+      setupSeconds: 0,
+      rateCentsPerHour: target?.data.rateCentsPerHour ?? 4500,
+      reworkBps: 0,
+      unitCents: 0,
+      repeatCents: 0,
+      setupCents: 0,
+    },
+  };
+}
+
+/**
+ * W5a: a process insertion reuses planInsert, then attaches the new step to the
+ * same pool the wire used. One plan means one record() and one undo.
+ */
+function planProcessInsertion(
+  nodes: BoardNode[],
+  edges: BoardEdge[],
+  edge: BoardEdge,
+  number: number,
+): InsertPreview {
+  const node = processNodeFor(nodes, edge, number);
+  const planned = planInsert({ nodes, edges }, edge.id, node);
+  if (!planned.ok) {
+    return { kind: "process", plan: null, error: describeRejection(planned) };
+  }
+  const pool = nodes.find(
+    (candidate) =>
+      candidate.data.family === "constraint" &&
+      (candidate.data.resourceId ?? candidate.id) === node.data.resourceId,
+  );
+  if (pool) {
+    planned.addEdges.push({
+      id: freshEdgeId(`pool-${node.id}`, [...edges, ...planned.addEdges]),
+      source: pool.id,
+      target: node.id,
+      sourceHandle: "resource_out",
+      targetHandle: "resource_in",
+      relation: "uses_resource",
+    });
+  }
+  return { kind: "process", plan: planned, error: null };
+}
+
+/**
+ * W5a: a split insertion keeps the first free arm on the destination step and
+ * adds the exception arm beside it, so the compiler sees the whole triage in
+ * one plan. This is the wire-specific form of the M3.3 gesture.
+ */
+function planSplitInsertion(
+  nodes: BoardNode[],
+  edges: BoardEdge[],
+  edge: BoardEdge,
+  number: number,
+  requestedUnits: number,
+): InsertPreview {
+  const target = nodes.find((node) => node.id === edge.target);
+  const source = nodes.find((node) => node.id === edge.source);
+  if (!target || !source) {
+    return { kind: "split", plan: null, error: "That wire is no longer on the board." };
+  }
+  if (target.data.family !== "process") {
+    return {
+      kind: "split",
+      plan: null,
+      error: `A split can sit on a volume wire into a process step, not into “${titleOf(nodes, target.id)}”.`,
+    };
+  }
+  if (nodes.some((node) => node.data.family === "decision")) {
+    return {
+      kind: "split",
+      plan: null,
+      error: "This version models one split per week; edit the existing split instead.",
+    };
+  }
+  const outgoing = edges.find((candidate) => candidate.relation === "flows_to" && candidate.source === target.id);
+  const economics = nodes.find((node) => node.data.family === "economics");
+  const after = outgoing?.target ?? economics?.id;
+  if (!after) {
+    return { kind: "split", plan: null, error: "Add the outcome card first, so both arms have somewhere to end." };
+  }
+  const splitId = `split-${number}`;
+  const exceptionId = `step-${number}`;
+  const split: BoardNode = {
+    id: splitId,
+    type: "card",
+    position: { x: target.position.x - 200, y: target.position.y - 120 },
+    data: {
+      family: "decision",
+      title: "Route by receipt match",
+      attribute: "receipt_match",
+      standardWhen: "verified",
+      missing: "hold",
+      holdGate: "",
+      holdPlacement: "before_exception",
+      standardCases: requestedUnits,
+      exceptionCases: 0,
+      baselineSeconds: target.data.activeSeconds ?? 300,
+    },
+  };
+  const exceptionStep: BoardNode = {
+    ...target,
+    id: exceptionId,
+    position: { x: target.position.x, y: target.position.y + 190 },
+    data: {
+      ...target.data,
+      title: "Exception path",
+      activeSeconds: (target.data.activeSeconds ?? 300) * 3,
+      batchSize: 1,
+      setupSeconds: 0,
+      reworkBps: 0,
+    },
+  };
+  const planned = planInsert({ nodes, edges }, edge.id, split);
+  if (!planned.ok) {
+    return { kind: "split", plan: null, error: describeRejection(planned) };
+  }
+  const pool =
+    nodes.find(
+      (node) =>
+        node.data.family === "constraint" &&
+        (node.data.resourceId ?? node.id) === (target.data.resourceId ?? ""),
+    ) ?? nodes.find((node) => node.data.family === "constraint");
+  planned.addNodes.push(exceptionStep);
+  // The plan is only half-built at this point. Every additional wire goes through
+  // the same connection contract as a drag or the two-select form: if the
+  // validator would refuse the wire by hand, the insertion refuses it with the
+  // same sentence instead of appending an edge the manual gesture cannot make.
+  const wiring: RouteGraph = {
+    nodes: [...nodes, ...planned.addNodes],
+    edges: [
+      ...edges.filter((candidate) => !planned.removeEdges.includes(candidate.id)),
+      ...planned.addEdges,
+    ],
+  };
+  const append = (
+    sourceId: string,
+    sourceHandle: string,
+    targetId: string,
+    targetHandle: string,
+    relation: "flows_to" | "uses_resource",
+  ): string | null => {
+    const wire = planConnect(wiring, sourceId, sourceHandle, targetId, targetHandle, relation);
+    if (!wire.ok) return describeRejection(wire);
+    const edge = wire.addEdges[0];
+    planned.addEdges.push(edge);
+    wiring.edges.push(edge);
+    return null;
+  };
+  const exceptionArm = append(splitId, "exception_out", exceptionId, "volume_in", "flows_to");
+  if (exceptionArm) return { kind: "split", plan: null, error: exceptionArm };
+  const exitArm = append(exceptionId, "volume_out", after, "volume_in", "flows_to");
+  if (exitArm) return { kind: "split", plan: null, error: exitArm };
+  if (pool) {
+    const poolWire = append(pool.id, "resource_out", exceptionId, "resource_in", "uses_resource");
+    if (poolWire) return { kind: "split", plan: null, error: poolWire };
+  }
+  planned.selectId = splitId;
+  planned.summary = `Route by receipt match inserted between ${titleOf(nodes, source.id)} and ${titleOf(nodes, target.id)}; “${titleOf(nodes, target.id)}” stays the standard arm and “Exception path” is added.`;
+  planned.preview.after = [
+    ...planned.preview.after,
+    "Route by receipt match (exception arm) → Exception path",
+    `Exception path (volume out) → ${titleOf(nodes, after)}`,
+  ];
+  return { kind: "split", plan: planned, error: null };
+}
+
+type BlueprintState = {
+  title: string;
+  route: Route;
+  requestedUnits: number;
+  nodes: BoardNode[];
+  edges: BoardEdge[];
+  selectedId: string | null;
+  predictOpen: boolean;
+  prediction: PredictionKey | null;
+  predictCase: PredictionCase | null;
+  connectError: string | null;
+  nextNodeNumber: number;
+  focusMode: boolean;
+  lens: Lens;
+
+  hydrated: boolean;
+  blueprintId: string | null;
+  branchId: string | null;
+  rev: number;
+  saveState: SaveState;
+  saveError: string | null;
+  /** A pasted source that failed to save after its project was created (M1.4). */
+  pendingSource: PendingSource | null;
+  sourceNotice: string | null;
+  sources: SourceSummary[];
+  logs: FieldLog[];
+  drills: DrillAttempt[];
+  privateLogCount: number;
+  branches: BranchMeta[];
+  branchName: string;
+  parentId: string | null;
+  projects: BlueprintListItem[];
+  /** The catalog case this project came from, when it came from one. */
+  pack: PackRef | null;
+  /** UX-01: the promise the board was started for, or null on a legacy board. */
+  intent: Intent | null;
+  /** The intent revision last read; the base for the next compare-and-swap. */
+  intentRev: number | null;
+  /** The latest frozen decision run, for the return banner and screen. */
+  latestRun: DecisionRun | null;
+
+  hydrate: () => Promise<void>;
+  startSeed: (kind?: SeedKind, word?: string, intent?: IntentFields) => Promise<void>;
+  startPack: (packId: string, intent?: IntentFields) => Promise<void>;
+  startCustomCase: (
+    input: {
+      word: string;
+      sourceTitle: string;
+      text: string;
+      shareScope: "private" | "shareable";
+      /** Where the text came from; a public document carries its attribution. */
+      origin?: "own" | "public";
+      author?: string;
+      url?: string;
+    },
+    intent?: IntentFields,
+  ) => Promise<void>;
+  createProject: (input: {
+    seed: Seed;
+    word: string;
+    title: string;
+    synthetic: string[];
+    source?: {
+      title: string;
+      text: string;
+      shareScope: "private" | "shareable";
+      origin?: "own" | "public";
+      author?: string;
+      url?: string;
+    };
+    /** Attached to the creation call, in the same transaction as the board. */
+    intent?: IntentFields;
+  }) => Promise<void>;
+  refreshIntent: () => Promise<void>;
+  saveIntent: (fields: IntentFields, baseRev: number | null) => Promise<IntentSaveResult>;
+  markIntentSeen: () => Promise<boolean>;
+  refreshLatestRun: () => Promise<void>;
+  retryPendingSource: () => Promise<boolean>;
+  dismissSourceNotice: () => void;
+  refreshProjects: () => Promise<void>;
+  renameProject: (id: string, title: string) => Promise<boolean>;
+  deleteProject: (id: string) => Promise<boolean>;
+  openBlueprint: (id: string) => Promise<boolean>;
+  refreshBranches: () => Promise<void>;
+  switchBranch: (id: string) => Promise<void>;
+  forkCurrent: (name: string) => Promise<string | null>;
+  forkFrom: (branchId: string, name: string) => Promise<string | null>;
+  forkPrepared: (input: {
+    name: string;
+    baseRev: number;
+    nodes: BoardNode[];
+    edges: BoardEdge[];
+  }) => Promise<string | null>;
+  touch: () => void;
+  saveNow: () => Promise<void>;
+  flushSave: () => Promise<void>;
+  retrySave: () => Promise<void>;
+  reloadSaved: () => Promise<void>;
+  /** Both return the snapshot they just read, so a caller can build an
+   * outward artifact from the SAME read instead of from a later render. */
+  refreshSources: () => Promise<SourceSummary[]>;
+  refreshLogs: () => Promise<FieldLog[]>;
+  refreshDrills: () => Promise<void>;
+  addDrill: (input: {
+    node_id: string;
+    phase: "mechanism" | "transfer";
+    family: string;
+    variant_id: string;
+    input_fingerprint: string;
+    answers: Array<string | number>;
+    score: number;
+    assisted: boolean;
+    /** Handbook 8: captured before the answer was revealed. */
+    confidence?: "guess" | "unsure" | "fairly" | "certain" | null;
+    practice_case_id?: string | null;
+    explanation?: string | null;
+  }) => Promise<DrillAttempt>;
+  addSource: (input: {
+    title: string;
+    text: string;
+    author?: string | null;
+    source_type?: string;
+    captured_at?: string | null;
+    as_of?: string | null;
+    url?: string | null;
+    share_scope?: "private" | "shareable";
+    source_key?: string | null;
+    purpose?: string | null;
+    region?: string | null;
+    applicable_period?: string | null;
+    owner_role?: string | null;
+    refresh_policy?: string | null;
+  }) => Promise<SourceSummary>;
+  addLog: (input: {
+    node_id: string;
+    input_key?: string | null;
+    source_id?: string | null;
+    observed_at: string;
+    contact_role?: string | null;
+    question_id?: string | null;
+    source_type: string;
+    sample_scope: string;
+    observation: string;
+    value_text?: string | null;
+    unit?: string | null;
+    numerator?: number | null;
+    denominator?: number | null;
+    verdict: "supported" | "contradicted" | "unresolved";
+    share_scope?: "private" | "shareable";
+  }) => Promise<FieldLog>;
+  applyLogInput: (log: FieldLog) => void;
+
+  setRequestedUnits: (units: number) => void;
+  setRoute: (route: Route) => void;
+  setLens: (lens: Lens) => void;
+  select: (id: string | null) => void;
+  /** Select a wire for the inspector. Clears the selected card. */
+  selectEdge: (id: string | null) => void;
+  toggleFocus: () => void;
+  onNodesChange: (changes: NodeChange<BoardNode>[]) => void;
+  onEdgesChange: (changes: EdgeChange<BoardEdge>[]) => void;
+  updateNodeData: (id: string, patch: Partial<CardData>) => void;
+  /**
+   * Move one card by a fixed offset: the pointer-free alternative to dragging
+   * (W4c). One record() per press, so each nudge is one undo step.
+   */
+  nudgeNode: (id: string, dx: number, dy: number) => void;
+  history: GraphSnapshot[];
+  future: GraphSnapshot[];
+  lastEditKey: string | null;
+  lastEditAt: number;
+  record: (key?: string) => void;
+  undo: () => void;
+  redo: () => void;
+  applyGraph: (graph: {
+    nodes: BoardNode[];
+    edges: BoardEdge[];
+    nextNodeNumber: number;
+  }) => void;
+  addEvidence: (input: {
+    title: string;
+    quote: string;
+    sourceId: string;
+    sourceTitle: string;
+    sourceStart: number;
+    sourceEnd: number;
+    sourceSha256: string;
+    quoteContext: string;
+    attachTo: string | null;
+  }) => string;
+  addProcess: () => string;
+  /** Insert one split with a completed standard and exception arm (M3.3). */
+  addDecision: () => string | null;
+  /** W5a: preview the insertion a wire's "+" menu would commit. */
+  previewInsert: (edgeId: string, kind: InsertKind) => InsertPreview;
+  /** W5a: insert a process (or a completed split) on one wire, one transaction. */
+  insertProcess: (edgeId: string) => string | null;
+  insertSplit: (edgeId?: string) => string | null;
+  /** Apply one previewed route plan: one record(), one touch(), one undo. */
+  applyRoutePlan: (plan: RoutePlan) => void;
+  /** W5a: finish a click-click or keyboard connection from two pins. */
+  connectPins: (
+    first: { nodeId: string; handle: string; title: string; direction: "in" | "out" },
+    second: { nodeId: string; handle: string; title: string; direction: "in" | "out" },
+  ) => boolean;
+  /** W5b: edit a context annotation without touching the arithmetic. */
+  setEdgeContextLabel: (edgeId: string, label: ContextLabel) => void;
+  /** Preview and apply a mechanism preset on this route (M4.1). */
+  applyMechanism: (
+    presetId: string,
+    options?: { fork?: boolean },
+  ) => {
+    status: "applied" | "already_applied" | "fork_previewed" | "rejected";
+    previewId: string | null;
+    reasons: string[];
+  };
+  addQuestionCard: (targetId: string, text: string) => string | null;
+  deleteNode: (id: string) => void;
+  deleteEdge: (id: string) => void;
+  connect: (
+    sourceId: string,
+    targetId: string,
+    relation: Relation,
+    contextLabel?: ContextLabel,
+    sourceHandle?: string | null,
+    targetHandle?: string | null,
+  ) => boolean;
+  connectFromConnection: (connection: {
+    source: string | null;
+    target: string | null;
+    sourceHandle?: string | null;
+    targetHandle?: string | null;
+  }) => boolean;
+  clearConnectError: () => void;
+  openPredict: () => void;
+  answerPredict: (prediction: PredictionKey) => void;
+};
+
+export const useBlueprint = create<BlueprintState>((set, get) => ({
+  title: "Shelf labels — one week",
+  route: "individual",
+  requestedUnits: 6,
+  nodes: seedNodes,
+  edges: seedEdges,
+  history: [],
+  future: [],
+  lastEditKey: null,
+  lastEditAt: 0,
+  selectedId: null,
+  predictOpen: false,
+  prediction: null,
+  predictCase: null,
+  connectError: null,
+  nextNodeNumber: 1,
+  focusMode: false,
+  lens: "business",
+
+  hydrated: false,
+  blueprintId: null,
+  branchId: null,
+  rev: 0,
+  saveState: "idle",
+  saveError: null,
+  pendingSource: null,
+  sourceNotice: null,
+  sources: [],
+  logs: [],
+  drills: [],
+  privateLogCount: 0,
+  branches: [],
+  branchName: "Baseline",
+  parentId: null,
+  projects: [],
+  pack: null,
+  intent: null,
+  intentRev: null,
+  latestRun: null,
+
+  hydrate: async () => {
+    try {
+      const storedBlueprint =
+        typeof localStorage !== "undefined"
+          ? localStorage.getItem("axiom:blueprint")
+          : null;
+      if (storedBlueprint) {
+        const opened = await get().openBlueprint(storedBlueprint);
+        if (opened) return;
+        if (typeof localStorage !== "undefined") {
+          localStorage.removeItem("axiom:blueprint");
+        }
+      }
+      const state = await api.state();
+      if (!state.blueprint || !state.branch) {
+        set({
+          hydrated: true,
+          blueprintId: null,
+          branchId: null,
+          intent: null,
+          intentRev: null,
+          latestRun: null,
+          saveState: "idle",
+        });
+        return;
+      }
+      let branch = state.branch;
+      rememberProject(state.blueprint.id);
+      const storageKey = `axiom:branch:${state.blueprint.id}`;
+      const stored =
+        typeof localStorage !== "undefined" ? localStorage.getItem(storageKey) : null;
+      if (stored && stored !== branch.id) {
+        try {
+          const candidate = await api.readBranch(stored);
+          if (candidate.blueprint_id === state.blueprint.id) branch = candidate;
+        } catch {
+          // A deleted or unreadable branch falls back to the baseline.
+        }
+      }
+      const graph = fromGraphPayload(branch.graph);
+      lastSaved = snapshot(graph.nodes, graph.edges);
+      clearSaveTimer();
+      saveEpoch += 1;
+      set({
+        hydrated: true,
+        blueprintId: state.blueprint.id,
+        branchId: branch.id,
+        rev: branch.rev,
+        title: state.blueprint.title,
+        nodes: graph.nodes,
+        edges: graph.edges,
+        requestedUnits: graph.requestedUnits,
+        route: routeOf(graph.nodes),
+        nextNodeNumber: nextNodeNumberFrom(graph.nodes),
+        sources: state.sources,
+        privateLogCount: state.private_logs,
+        saveState: "saved",
+        saveError: null,
+        selectedId: null,
+        predictOpen: false,
+        prediction: null,
+        branchName: branch.name,
+        parentId: branch.parent_id,
+        branches: [],
+        pack: packRefOf(graph.nodes),
+        intent: null,
+        intentRev: null,
+        latestRun: null,
+        ...pendingStateFor(state.blueprint.id),
+      });
+      const detail = await api.readBlueprint(state.blueprint.id);
+      set({ branches: detail.branches });
+      await get().refreshIntent();
+      await get().refreshLatestRun();
+      await get().refreshLogs();
+      await get().refreshDrills();
+      await get().refreshProjects();
+    } catch (error) {
+      set({ hydrated: true, saveState: "error", saveError: message(error) });
+    }
+  },
+
+  startSeed: async (kind = "shelf", word, intent) => {
+    const seed = seedFor(kind);
+    const trimmedWord = word?.trim() ?? "";
+    // Handbook 723: three short synthetic source texts the learner can select,
+    // so the rescue case does not have to be retyped.
+    const synthetic =
+      kind === "accounting"
+        ? [
+            "Of four packets, two were complete on first pass and three were accepted by cutoff.",
+            "The reviewer checks job specifications before releasing a packet to the client.",
+            "A signed schedule arrived after the first check; the packet waited for it.",
+          ]
+        : [];
+    const title =
+      kind === "blank"
+        ? trimmedWord
+          ? `${trimmedWord} — one week`
+          : "One-word start"
+        : seed.title;
+    await get().createProject({
+      seed,
+      word: kind === "blank" ? trimmedWord : "",
+      title,
+      synthetic,
+      // The mode comes from the start action, never from the form.
+      intent:
+        intent && {
+          ...intent,
+          start_mode: startModeOf(
+            kind === "blank" ? { kind: "blank" } : { kind: "seed", seed: kind },
+          ),
+        },
+    });
+  },
+
+  startPack: async (packId, intent) => {
+    const seed = seedFromPack(packId);
+    if (!seed) {
+      set({ saveState: "error", saveError: "That case is not in this release of the catalog." });
+      return;
+    }
+    await get().createProject({
+      seed,
+      word: "",
+      title: seed.title,
+      synthetic: [],
+      intent: intent && { ...intent, start_mode: startModeOf({ kind: "pack" }) },
+    });
+  },
+
+  startCustomCase: async ({ word, sourceTitle, text, shareScope, origin, author, url }, intent) => {
+    const trimmed = word.trim();
+    await get().createProject({
+      seed: seedFor("blank"),
+      word: trimmed,
+      title: trimmed ? `${trimmed} — one week` : "One-word start",
+      synthetic: [],
+      // Company material defaults to private; the caller has to choose to share.
+      source: {
+        title: sourceTitle.trim() || "My source",
+        text: text.trim(),
+        shareScope,
+        origin,
+        author,
+        url,
+      },
+      // A pasted source is the person's own material: never stored as "sample".
+      intent: intent && { ...intent, start_mode: startModeOf({ kind: "source" }) },
+    });
+  },
+
+  /**
+   * One creation path for every start: the three original seeds, a catalog pack,
+   * or a pasted source. The demand title keeps the person's own wording, and a
+   * pasted source is stored as a shareable version so the reader can bind spans.
+   */
+  createProject: async ({ seed, word, title, synthetic, source, intent }) => {
+    await get().flushSave();
+    // A refused save on an open board blocks a new start; a failed first
+    // creation (offline, server down) must not, or the retry would do nothing.
+    if (get().blueprintId && (get().saveState === "conflict" || get().saveState === "error")) {
+      return;
+    }
+    const seedGraphNodes =
+      seed.pack || !word
+        ? seed.nodes
+        : seed.nodes.map((node) =>
+            node.data.family === "demand"
+              ? {
+                  ...node,
+                  data: { ...node.data, title: word, subtitle: "starting hypothesis" },
+                }
+              : node,
+          );
+    const payload = toGraphPayload(seedGraphNodes, seed.edges);
+    const demand = seedGraphNodes.find((node) => node.data.family === "demand");
+    try {
+      // UX-01: a complete intent travels with the creation call, in the same
+      // transaction. An incomplete form starts anyway; the board then says so.
+      const created = await api.createBlueprint({
+        title,
+        mode: seed.mode,
+        graph: payload,
+        ...(intent ? { intent } : {}),
+      });
+      lastSaved = JSON.stringify(payload);
+      rememberProject(created.blueprint.id);
+      clearSaveTimer();
+      saveEpoch += 1;
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem(`axiom:branch:${created.blueprint.id}`, created.branch_id);
+        localStorage.setItem("axiom:blueprint", created.blueprint.id);
+      }
+      set({
+        hydrated: true,
+        blueprintId: created.blueprint.id,
+        branchId: created.branch_id,
+        rev: created.rev,
+        title: created.blueprint.title,
+        nodes: seedGraphNodes,
+        edges: seed.edges,
+        requestedUnits:
+          typeof demand?.data.requestedUnits === "number" ? demand.data.requestedUnits : 0,
+        route: routeOf(seedGraphNodes),
+        nextNodeNumber: nextNodeNumberFrom(seedGraphNodes),
+        selectedId: null,
+        predictOpen: false,
+        prediction: null,
+        predictCase: null,
+        connectError: null,
+        focusMode: false,
+        sources: [],
+        logs: [],
+        drills: [],
+        privateLogCount: 0,
+        pack: seed.pack ?? null,
+        branches: [
+          { id: created.branch_id, name: "Baseline", parent_id: null, rev: created.rev },
+        ],
+        branchName: "Baseline",
+        parentId: null,
+        intent: null,
+        intentRev: null,
+        latestRun: null,
+        pendingSource: null,
+        sourceNotice: null,
+        saveState: "saved",
+        saveError: null,
+      });
+      clearLibraryDraft();
+      if (intent) {
+        // The creation response carries no intent, so the stored row is read
+        // back: the server, not this render, is the authority on what was saved.
+        try {
+          const stored = await api.readIntent(created.blueprint.id);
+          set({ intent: stored.intent, intentRev: stored.rev });
+        } catch {
+          // A read that failed still leaves the declaration this call sent.
+          set({
+            intent: {
+              ...intent,
+              created_at: "",
+              updated_at: "",
+              seen_branch_id: null,
+              seen_rev: null,
+              seen_run_id: null,
+              seen_at: null,
+            },
+            intentRev: 0,
+          });
+        }
+      }
+      void get().refreshProjects();
+      for (const [index, body] of synthetic.entries()) {
+        try {
+          await api.addSource(created.blueprint.id, {
+            title: `Synthetic packet note ${index + 1}`,
+            text: body,
+            source_type: "synthetic",
+            share_scope: "shareable",
+          });
+        } catch {
+          // The seed remains usable even if a test environment blocks writes.
+        }
+      }
+      if (source) {
+        // Handbook M1.4: a pasted company record is private unless its author
+        // chooses otherwise, the limit is disclosed rather than silent, and a
+        // failed write keeps the text here so the project is recoverable.
+        const limit = 200_000;
+        const text = source.text.slice(0, limit);
+        const truncated = source.text.length > limit;
+        const pending: PendingSource = {
+          blueprintId: created.blueprint.id,
+          ...newSourceIdentity(),
+          title: source.title.slice(0, 200),
+          text,
+          shareScope: source.shareScope ?? "private",
+          sourceType: source.origin === "public" ? "public_document" : "pasted",
+          author:
+            source.origin === "public" && source.author?.trim()
+              ? source.author.trim().slice(0, 120)
+              : null,
+          url:
+            source.origin === "public" && source.url?.trim()
+              ? source.url.trim().slice(0, 2000)
+              : null,
+          truncated,
+        };
+        // Written before the first attempt: a reload or a crash in the middle of
+        // the request still finds the text. Cleared only when the write lands.
+        savePendingSource(pending);
+        try {
+          await writePendingSource(pending);
+          clearPendingSource(pending.blueprintId);
+          await linkIntentToSource(pending.blueprintId, pending.sourceId);
+          if (truncated) {
+            set({
+              sourceNotice:
+                "The source was longer than 200,000 characters; the stored version keeps the first 200,000 and says so here.",
+            });
+          }
+        } catch {
+          set({ pendingSource: pending, sourceNotice: PENDING_SOURCE_NOTICE });
+        }
+      }
+      if (synthetic.length > 0 || source) await get().refreshSources();
+    } catch (error) {
+      set({
+        saveState: "error",
+        saveError:
+          typeof navigator !== "undefined" && navigator.onLine === false
+            ? "You are offline. Nothing was saved; your draft is kept on this device and can be started again when the connection returns."
+            : message(error),
+      });
+    }
+  },
+
+  refreshProjects: async () => {
+    try {
+      const response = await api.listBlueprints();
+      const recents = readRecents();
+      set({
+        projects: [...response.items].sort(
+          (left, right) => (recents[right.id] ?? 0) - (recents[left.id] ?? 0),
+        ),
+      });
+    } catch {
+      // A project list failure must not block the working blueprint.
+    }
+  },
+
+  renameProject: async (id, title) => {
+    try {
+      await api.renameBlueprint(id, title.trim());
+      await get().refreshProjects();
+      if (get().blueprintId === id) set({ title: title.trim() });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  deleteProject: async (id) => {
+    try {
+      await api.deleteBlueprint(id);
+      if (typeof localStorage !== "undefined") {
+        const recents = readRecents();
+        delete recents[id];
+        localStorage.setItem(RECENTS_KEY, JSON.stringify(recents));
+        localStorage.removeItem(`axiom:branch:${id}`);
+        if (localStorage.getItem("axiom:blueprint") === id) {
+          localStorage.removeItem("axiom:blueprint");
+        }
+      }
+      await get().refreshProjects();
+      if (get().blueprintId === id) {
+        clearSaveTimer();
+        saveEpoch += 1;
+        pendingSave = false;
+        set(emptyProjectState());
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  openBlueprint: async (id) => {
+    await get().flushSave();
+    if (get().saveState === "conflict" || get().saveState === "error") return false;
+    try {
+      const detail = await api.readBlueprint(id);
+      const baseline =
+        detail.branches.find((branch) => branch.parent_id === null) ?? detail.branches[0];
+      if (!baseline) return false;
+      let branch = await api.readBranch(baseline.id);
+      const storedBranch =
+        typeof localStorage !== "undefined"
+          ? localStorage.getItem(`axiom:branch:${id}`)
+          : null;
+      if (storedBranch && storedBranch !== baseline.id) {
+        try {
+          const candidate = await api.readBranch(storedBranch);
+          if (candidate.blueprint_id === id) branch = candidate;
+        } catch {
+          // The saved child was deleted; fall back to the baseline.
+        }
+      }
+      const graph = fromGraphPayload(branch.graph);
+      lastSaved = snapshot(graph.nodes, graph.edges);
+      clearSaveTimer();
+      saveEpoch += 1;
+      if (typeof localStorage !== "undefined") {
+        localStorage.setItem("axiom:blueprint", id);
+        rememberProject(id);
+        localStorage.setItem(`axiom:branch:${id}`, branch.id);
+      }
+      set({
+        hydrated: true,
+        blueprintId: id,
+        branchId: branch.id,
+        rev: branch.rev,
+        title: detail.blueprint.title,
+        nodes: graph.nodes,
+        edges: graph.edges,
+        requestedUnits: graph.requestedUnits,
+        route: routeOf(graph.nodes),
+        nextNodeNumber: nextNodeNumberFrom(graph.nodes),
+        sources: detail.sources,
+        branches: detail.branches,
+        privateLogCount: detail.private_logs,
+        branchName: branch.name,
+        parentId: branch.parent_id,
+        saveState: "saved",
+        saveError: null,
+        selectedId: null,
+        predictOpen: false,
+        prediction: null,
+        predictCase: null,
+        connectError: null,
+        pack: packRefOf(graph.nodes),
+        intent: null,
+        intentRev: null,
+        latestRun: null,
+        ...pendingStateFor(id),
+      });
+      await get().refreshIntent();
+      await get().refreshLatestRun();
+      await get().refreshLogs();
+      await get().refreshDrills();
+      await get().refreshProjects();
+      return true;
+    } catch (error) {
+      set({ hydrated: true, saveState: "error", saveError: message(error) });
+      return false;
+    }
+  },
+
+  refreshIntent: async () => {
+    const blueprintId = get().blueprintId;
+    if (!blueprintId) {
+      set({ intent: null, intentRev: null });
+      return;
+    }
+    try {
+      const stored = await api.readIntent(blueprintId);
+      set({ intent: stored.intent, intentRev: stored.rev });
+    } catch {
+      // A failed read keeps what the board already shows; a save is authority.
+    }
+  },
+
+  saveIntent: async (fields, baseRev) => {
+    const blueprintId = get().blueprintId;
+    if (!blueprintId) {
+      return { ok: false, message: "Open a case before saving an intent." };
+    }
+    try {
+      const stored = await api.saveIntent(blueprintId, { ...fields, base_rev: baseRev });
+      set({ intent: stored.intent, intentRev: stored.rev });
+      return { ok: true, message: "Saved at revision " + stored.rev + "." };
+    } catch (error) {
+      if (error instanceof ApiError && error.code === "intent_conflict") {
+        // The caller read a revision the server has moved past. Show it and
+        // offer a reload; never write over the newer declaration.
+        const details = error.body.details as { current?: number | null } | undefined;
+        return {
+          ok: false,
+          conflict: true,
+          current: details?.current ?? null,
+          message: error.message,
+        };
+      }
+      return { ok: false, message: message(error) };
+    }
+  },
+
+  markIntentSeen: async () => {
+    const { blueprintId, branchId, rev, latestRun } = get();
+    if (!blueprintId || !branchId) return false;
+    try {
+      const stored = await api.markIntentSeen(blueprintId, {
+        branch_id: branchId,
+        rev,
+        run_id: latestRun?.id ?? null,
+      });
+      set({ intent: stored.intent, intentRev: stored.rev });
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  refreshLatestRun: async () => {
+    const blueprintId = get().blueprintId;
+    if (!blueprintId) {
+      set({ latestRun: null });
+      return;
+    }
+    try {
+      const runs = await api.listDecisionRuns(blueprintId);
+      set({ latestRun: runs.items[0] ?? null });
+    } catch {
+      // No frozen run is knowable from a failed read; the banner stays quiet.
+    }
+  },
+
+  refreshBranches: async () => {
+    const blueprintId = get().blueprintId;
+    if (!blueprintId) return;
+    const detail = await api.readBlueprint(blueprintId);
+    set({ branches: detail.branches });
+  },
+
+  switchBranch: async (id) => {
+    await get().flushSave();
+    if (get().saveState === "conflict" || get().saveState === "error") return;
+    const branch = await api.readBranch(id);
+    const graph = fromGraphPayload(branch.graph);
+    lastSaved = snapshot(graph.nodes, graph.edges);
+    clearSaveTimer();
+    saveEpoch += 1;
+    if (typeof localStorage !== "undefined") {
+      localStorage.setItem(`axiom:branch:${branch.blueprint_id}`, branch.id);
+    }
+    set({
+      branchId: branch.id,
+      branchName: branch.name,
+      parentId: branch.parent_id,
+      rev: branch.rev,
+      nodes: graph.nodes,
+      edges: graph.edges,
+      requestedUnits: graph.requestedUnits,
+      route: routeOf(graph.nodes),
+      nextNodeNumber: nextNodeNumberFrom(graph.nodes),
+      selectedId: null,
+      saveState: "saved",
+      saveError: null,
+      predictOpen: false,
+      prediction: null,
+      predictCase: null,
+      pack: packRefOf(graph.nodes),
+    });
+    await get().refreshLogs();
+    await get().refreshDrills();
+  },
+
+  forkCurrent: async (name) => {
+    await get().flushSave();
+    const state = get();
+    if (!state.branchId) return null;
+    if (state.saveState === "conflict" || state.saveState === "error") return null;
+    const childId = `br_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    try {
+      const child = await api.forkBranch(state.branchId, {
+        child_id: childId,
+        name,
+        base_rev: state.rev,
+        graph: toGraphPayload(state.nodes, state.edges),
+      });
+      await get().refreshBranches();
+      await get().switchBranch(child.id);
+      return child.id;
+    } catch (error) {
+      // An ambiguous timeout may have created the child anyway; adopt it
+      // instead of minting a duplicate on the next retry.
+      try {
+        const existing = await api.readBranch(childId);
+        if (existing?.id) {
+          await get().refreshBranches();
+          await get().switchBranch(existing.id);
+          return existing.id;
+        }
+      } catch {
+        // Not created; report the original failure below.
+      }
+      set({ saveState: "error", saveError: message(error) });
+      return null;
+    }
+  },
+
+  forkFrom: async (branchId, name) => {
+    await get().flushSave();
+    let baseRev: number | null = null;
+    try {
+      // The branch list can lag behind saves; the fork CAS needs the live rev.
+      const parent = await api.readBranch(branchId);
+      baseRev = parent.rev;
+    } catch (error) {
+      const known = get().branches.find((branch) => branch.id === branchId);
+      if (known) baseRev = known.rev;
+      else {
+        set({ saveState: "error", saveError: message(error) });
+        return null;
+      }
+    }
+    const childId = `br_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    try {
+      // No graph payload: the server copies the named parent's stored graph.
+      const child = await api.forkBranch(branchId, {
+        child_id: childId,
+        name,
+        base_rev: baseRev,
+      });
+      await get().refreshBranches();
+      await get().switchBranch(child.id);
+      return child.id;
+    } catch (error) {
+      // An ambiguous timeout may have created the child anyway; adopt it
+      // instead of minting a duplicate on the next retry.
+      try {
+        const existing = await api.readBranch(childId);
+        if (existing?.id) {
+          await get().refreshBranches();
+          await get().switchBranch(existing.id);
+          return existing.id;
+        }
+      } catch {
+        // Not created; report the original failure below.
+      }
+      set({ saveState: "error", saveError: message(error) });
+      return null;
+    }
+  },
+
+  /**
+   * One transactional fork of a complete candidate graph at the captured
+   * revision. It deliberately does not flush, save or apply edits afterwards:
+   * the child either carries the whole prepared graph or does not exist.
+   */
+  forkPrepared: async (input) => {
+    const state = get();
+    if (!state.branchId) return null;
+    const childId = `br_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
+    try {
+      const child = await api.forkBranch(state.branchId, {
+        child_id: childId,
+        name: input.name,
+        base_rev: input.baseRev,
+        graph: toGraphPayload(input.nodes, input.edges),
+      });
+      await get().refreshBranches();
+      await get().switchBranch(child.id);
+      return child.id;
+    } catch (error) {
+      // An ambiguous timeout may have created this exact child; adopt it so a
+      // retry does not mint a duplicate with the same payload.
+      try {
+        const existing = await api.readBranch(childId);
+        if (existing?.id) {
+          await get().refreshBranches();
+          await get().switchBranch(existing.id);
+          return existing.id;
+        }
+      } catch {
+        // Not created: report the failure and stay on the parent.
+      }
+      set({ saveState: "error", saveError: message(error) });
+      return null;
+    }
+  },
+
+  touch: () => {
+    if (!get().branchId) return;
+    set({ saveState: "unsaved" });
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      void get().saveNow();
+    }, 500);
+  },
+
+  saveNow: async () => {
+    const state = get();
+    if (!state.branchId) return;
+    const branchId = state.branchId;
+    const epoch = saveEpoch;
+    const payload = toGraphPayload(state.nodes, state.edges);
+    const fingerprint = JSON.stringify(payload);
+    if (fingerprint === lastSaved) {
+      set({ saveState: "saved", saveError: null });
+      return;
+    }
+    if (inFlight) {
+      pendingSave = true;
+      return;
+    }
+    inFlight = true;
+    set({ saveState: "saving", saveError: null });
+    let succeeded = false;
+    let stale = false;
+    try {
+      const response = await api.saveBranch(branchId, state.rev, payload);
+      if (epoch !== saveEpoch || get().branchId !== branchId) {
+        stale = true;
+        pendingSave = false;
+        return;
+      }
+      lastSaved = fingerprint;
+      set({ rev: response.rev, saveState: "saved" });
+      succeeded = true;
+    } catch (error) {
+      if (epoch !== saveEpoch || get().branchId !== branchId) {
+        stale = true;
+        pendingSave = false;
+        return;
+      }
+      // Only a moved branch is a conflict. A refused upgrade (D-06) needs the
+      // operator to fork, and calling that a conflict would suggest a reload
+      // resolves it.
+      if (error instanceof ApiError && error.status === 409 && error.code === "revision_conflict") {
+        set({ saveState: "conflict", saveError: error.message });
+      } else {
+        set({ saveState: "error", saveError: message(error) });
+      }
+      pendingSave = false;
+    } finally {
+      inFlight = false;
+      const waiters = saveWaiters;
+      saveWaiters = [];
+      for (const waiter of waiters) waiter();
+    }
+    if (stale) return;
+    const again = pendingSave || (succeeded && snapshot(get().nodes, get().edges) !== lastSaved);
+    pendingSave = false;
+    if (again) {
+      void get().saveNow();
+    }
+  },
+
+  flushSave: async () => {
+    await get().saveNow();
+    // Wait for the actual write instead of abandoning a queued draft after a
+    // fixed poll. Each in-flight save wakes the waiters; a new save loops.
+    for (let attempt = 0; attempt < 60; attempt += 1) {
+      const state = get();
+      // A queued write (pendingSave) has not started yet, so `inFlight` is false
+      // and the state can still read "saved" while an edit is unsaved. Waiting
+      // only on those two returned before the edit landed, which is how a
+      // comparison could read a branch one revision behind the canvas.
+      if (
+        !inFlight &&
+        !pendingSave &&
+        state.saveState !== "saving" &&
+        state.saveState !== "unsaved"
+      ) {
+        return;
+      }
+      await new Promise<void>((resolve) => {
+        saveWaiters.push(resolve);
+        setTimeout(resolve, 1_000);
+      });
+    }
+  },
+
+  retrySave: async () => {
+    const state = get();    if (!state.branchId) return;
+    try {
+      const branch = await api.readBranch(state.branchId);
+      set({ rev: branch.rev, saveState: "unsaved", saveError: null });
+      await get().saveNow();
+    } catch (error) {
+      set({ saveState: "error", saveError: message(error) });
+    }
+  },
+
+  reloadSaved: async () => {
+    const state = get();
+    if (!state.branchId) return;
+    const prevEdgeId = useWorkspace.getState().selectedEdgeId;
+    try {
+      const branch = await api.readBranch(state.branchId);
+      const graph = fromGraphPayload(branch.graph);
+      lastSaved = snapshot(graph.nodes, graph.edges);
+      clearSaveTimer();
+      saveEpoch += 1;
+      set({
+        rev: branch.rev,
+        nodes: graph.nodes,
+        edges: graph.edges,
+        requestedUnits: graph.requestedUnits,
+        route: routeOf(graph.nodes),
+        nextNodeNumber: nextNodeNumberFrom(graph.nodes),
+        saveState: "saved",
+        saveError: null,
+        selectedId: null,
+      });
+      clearSelectedEdge();
+      // UX-02: a refresh that drops the selected object owes the same rescue as a
+      // delete, with wording that says the saved graph no longer has it.
+      const removed = state.nodes
+        .filter((node) => !graph.nodes.some((kept) => kept.id === node.id))
+        .map((node) => node.id);
+      const rescue = rescueSelection({
+        prevNodes: state.nodes,
+        prevEdges: state.edges,
+        prevSelectedId: state.selectedId,
+        prevSelectedEdgeId: prevEdgeId,
+        removedIds: removed,
+        nextNodes: graph.nodes,
+        nextEdges: graph.edges,
+        cause: "refresh",
+      });
+      if (rescue.requested && rescue.survivorId) set({ selectedId: rescue.survivorId });
+    } catch (error) {
+      set({ saveState: "error", saveError: message(error) });
+    }
+  },
+
+  refreshSources: async () => {
+    const blueprintId = get().blueprintId;
+    if (!blueprintId) return [];
+    const response = await api.listSources(blueprintId);
+    set({ sources: response.items });
+    return response.items;
+  },
+
+  refreshLogs: async () => {
+    const state = get();
+    if (!state.branchId) return [];
+    const response = await api.listLogs(state.branchId);
+    let privateLogCount = state.privateLogCount;
+    if (state.blueprintId) {
+      try {
+        const detail = await api.readBlueprint(state.blueprintId);
+        privateLogCount = detail.private_logs;
+      } catch {
+        // Keep the last known count if the detail read fails.
+      }
+    }
+    set({ logs: response.items, privateLogCount });
+    return response.items;
+  },
+
+  refreshDrills: async () => {
+    const branchId = get().branchId;
+    if (!branchId) return;
+    const response = await api.listDrills(branchId);
+    set({ drills: response.items });
+  },
+
+  addDrill: async (input) => {
+    await get().saveNow();
+    const state = get();
+    if (!state.branchId) throw new Error("Start a blueprint before practicing.");
+    const attempt = await api.addDrill(state.branchId, { ...input, base_rev: state.rev });
+    await get().refreshDrills();
+    return attempt;
+  },
+
+  retryPendingSource: async () => {
+    const pending = get().pendingSource;
+    if (!pending) return false;
+    try {
+      await writePendingSource(pending);
+      clearPendingSource(pending.blueprintId);
+      await linkIntentToSource(pending.blueprintId, pending.sourceId);
+      await get().refreshSources();
+      set({
+        pendingSource: null,
+        sourceNotice: pending.truncated
+          ? "Source saved (truncated to 200,000 characters)."
+          : "Source saved.",
+      });
+      return true;
+    } catch {
+      set({
+        sourceNotice:
+          typeof navigator !== "undefined" && navigator.onLine === false
+            ? "You are offline. The project is safe and your text is kept on this device for another retry."
+            : "The source still could not be saved. The project is safe and your text is kept here for another retry.",
+      });
+      return false;
+    }
+  },
+
+  dismissSourceNotice: () => set({ sourceNotice: null }),
+
+  addSource: async (input) => {
+    const blueprintId = get().blueprintId;
+    if (!blueprintId) throw new Error("Start a blueprint before adding a source.");
+    const source = await api.addSource(blueprintId, input);
+    await get().refreshSources();
+    return source;
+  },
+
+  addLog: async (input) => {
+    await get().saveNow();
+    const state = get();
+    if (!state.branchId) throw new Error("Start a blueprint before adding a log.");
+    const log = await api.addLog(state.branchId, { ...input, base_rev: state.rev });
+    await get().refreshLogs();
+    return log;
+  },
+
+  /**
+   * Applying an observation is a second, explicit act. It carries the unit's
+   * canonical value *and* the lineage of the field it wrote: an export can then
+   * tell which observation produced a number, and withhold it when that record
+   * is private or gone. An unresolved dimension writes nothing.
+   */
+  applyLogInput: (log) => {
+    if (!isQuantity(log.input_key)) return;
+    const node = get().nodes.find((candidate) => candidate.id === log.node_id);
+    if (!node) return;
+    const currency =
+      get().nodes.find((candidate) => candidate.data.family === "economics")?.data.currency ===
+      "USD"
+        ? "USD"
+        : "CAD";
+    const conversion = convertQuantity({
+      key: log.input_key,
+      text: log.value_text,
+      unit: log.unit,
+      currency,
+    });
+    if (conversion.status !== "ok") return;
+    const value = conversion.value;
+    const patch: Partial<CardData> = {};
+    if (log.input_key === "activeSeconds") patch.activeSeconds = value;
+    else if (log.input_key === "setupSeconds") patch.setupSeconds = value;
+    else if (log.input_key === "availableSeconds") patch.availableSeconds = value;
+    else if (log.input_key === "unitPriceCents") patch.unitPriceCents = value;
+    else if (log.input_key === "fixedWeeklyCents") patch.fixedWeeklyCents = value;
+    else if (log.input_key === "elapsedDays") patch.elapsedDays = value;
+    else if (log.input_key === "requestedUnits") {
+      patch.requestedUnits = value;
+      set({ requestedUnits: value });
+    } else return;
+    patch.fieldMeta = {
+      ...(node.data.fieldMeta ?? {}),
+      [log.input_key]: { unit: conversion.canonical, claimId: log.id },
+    };
+    patch.provenance = {
+      ...(node.data.provenance ?? {}),
+      [log.input_key]: "observed",
+    };
+    get().updateNodeData(log.node_id, patch);
+  },
+
+  setRequestedUnits: (units) => {
+    get().record("units");
+    const clamped = Math.max(0, Math.min(10_000, Math.trunc(units) || 0));
+    set((state) => ({
+      requestedUnits: clamped,
+      nodes: state.nodes.map((node) =>
+        node.data.family === "demand"
+          ? { ...node, data: { ...node.data, requestedUnits: clamped } }
+          : node,
+      ),
+    }));
+    get().touch();
+  },
+
+  setRoute: (route) => {
+    const state = get();
+    if (state.route === route) return;
+    const firstProcess = state.nodes.find((node) => node.data.family === "process");
+    const demand = state.nodes.find((node) => node.data.family === "demand");
+    if (firstProcess) {
+      const preset = ROUTE_PRESETS[state.route];
+      const edited = Object.entries(preset).some(
+        ([key, value]) => firstProcess.data[key] !== value,
+      );
+      const promiseEdited =
+        demand?.data.promisedDays !== ROUTE_PROMISE[state.route];
+      if (
+        (edited || promiseEdited) &&
+        typeof window !== "undefined" &&
+        !window.confirm(
+          "Switching the route applies its preset and replaces the edited title, timing, batch, materials, setup fee and service promise on this branch. Keep the edit as a separate fork if you need both. Continue?",
+        )
+      ) {
+        return;
+      }
+    }
+    get().record();
+    set((state) => {
+      // By family, not by the seed's literal ids: a renamed or hydrated card
+      // must still be the route the toggle changes.
+      const firstProcess = state.nodes.find((node) => node.data.family === "process");
+      return {
+        route,
+        nodes: state.nodes.map((node) => {
+          if (node.data.family === "demand") {
+            return { ...node, data: { ...node.data, promisedDays: ROUTE_PROMISE[route] } };
+          }
+          if (firstProcess && node.id === firstProcess.id) {
+            return { ...node, data: { ...node.data, ...ROUTE_PRESETS[route] } };
+          }
+          return node;
+        }),
+      };
+    });
+    get().touch();
+  },
+
+  select: (id) => {
+    set({ selectedId: id });
+    clearSelectedEdge();
+  },
+  selectEdge: (id) => {
+    if (id !== null && !get().edges.some((edge) => edge.id === id)) return;
+    if (id !== null) set({ selectedId: null });
+    useWorkspace.getState().setSelectedEdge(id);
+  },
+  setLens: (lens) => set({ lens }),
+  toggleFocus: () => set((state) => ({ focusMode: !state.focusMode })),
+
+  onNodesChange: (changes) => {
+    // React Flow has no delete key here (deleteKeyCode is null), so a removal
+    // change has no producer; deletes go through deleteNode, which owns the rescue.
+    if (changes.some((change) => ["remove", "add", "replace"].includes(change.type))) {
+      get().record();
+    }
+    set((state) => ({ nodes: applyNodeChanges<BoardNode>(changes, state.nodes) }));
+    if (changes.some((change) => ["position", "remove", "add", "replace"].includes(change.type))) {
+      get().touch();
+    }
+  },
+
+  onEdgesChange: (changes) => {
+    // Selection is workspace state, not graph state: a click or Enter on a
+    // focused wire arrives here as a select change. It selects the wire for the
+    // inspector and never touches the saved edges. No remove change has a
+    // producer (deleteKeyCode is null); deleteEdge owns that path.
+    for (const change of changes) {
+      if (change.type === "select") {
+        const current = useWorkspace.getState().selectedEdgeId;
+        if (change.selected) get().selectEdge(change.id);
+        else if (current === change.id) clearSelectedEdge();
+      }
+    }
+    changes = changes.filter((change) => change.type !== "select");
+    if (changes.length === 0) return;
+    if (changes.some((change) => ["remove", "add", "replace"].includes(change.type))) {
+      get().record();
+    }
+    set((state) => ({ edges: applyEdgeChanges<BoardEdge>(changes, state.edges) }));
+    if (changes.some((change) => ["remove", "add", "replace"].includes(change.type))) {
+      get().touch();
+    }
+  },
+
+  record: (key) => {
+    const state = get();
+    const now = Date.now();
+    if (
+      key &&
+      key === state.lastEditKey &&
+      now - state.lastEditAt < EDIT_COALESCE_MS
+    ) {
+      set({ lastEditAt: now });
+      return;
+    }
+    const snapshot: GraphSnapshot = {
+      nodes: state.nodes,
+      edges: state.edges,
+      requestedUnits: state.requestedUnits,
+      nextNodeNumber: state.nextNodeNumber,
+    };
+    set({
+      history: [...state.history, snapshot].slice(-HISTORY_LIMIT),
+      future: [],
+      lastEditKey: key ?? null,
+      lastEditAt: now,
+    });
+  },
+
+  undo: () => {
+    const state = get();
+    const previous = state.history[state.history.length - 1];
+    if (!previous) return;
+    const current: GraphSnapshot = {
+      nodes: state.nodes,
+      edges: state.edges,
+      requestedUnits: state.requestedUnits,
+      nextNodeNumber: state.nextNodeNumber,
+    };
+    set({
+      history: state.history.slice(0, -1),
+      future: [current, ...state.future].slice(0, HISTORY_LIMIT),
+      nodes: previous.nodes,
+      edges: previous.edges,
+      requestedUnits: previous.requestedUnits,
+      nextNodeNumber: previous.nextNodeNumber,
+      selectedId: null,
+      lastEditKey: null,
+    });
+    clearSelectedEdge();
+    const undoRescue = rescueSelection({
+      prevNodes: state.nodes, prevEdges: state.edges,
+      prevSelectedId: state.selectedId, prevSelectedEdgeId: null,
+      removedIds: state.nodes.filter((node) => !previous.nodes.some((kept) => kept.id === node.id)).map((node) => node.id),
+      nextNodes: previous.nodes, nextEdges: previous.edges,
+    });
+    if (undoRescue.requested && undoRescue.survivorId) set({ selectedId: undoRescue.survivorId });
+    get().touch();
+  },
+
+  redo: () => {
+    const state = get();
+    const next = state.future[0];
+    if (!next) return;
+    const current: GraphSnapshot = {
+      nodes: state.nodes,
+      edges: state.edges,
+      requestedUnits: state.requestedUnits,
+      nextNodeNumber: state.nextNodeNumber,
+    };
+    set({
+      history: [...state.history, current].slice(-HISTORY_LIMIT),
+      future: state.future.slice(1),
+      nodes: next.nodes,
+      edges: next.edges,
+      requestedUnits: next.requestedUnits,
+      nextNodeNumber: next.nextNodeNumber,
+      selectedId: null,
+      lastEditKey: null,
+    });
+    clearSelectedEdge();
+    const redoRescue = rescueSelection({
+      prevNodes: state.nodes, prevEdges: state.edges,
+      prevSelectedId: state.selectedId, prevSelectedEdgeId: null,
+      removedIds: state.nodes.filter((node) => !next.nodes.some((kept) => kept.id === node.id)).map((node) => node.id),
+      nextNodes: next.nodes, nextEdges: next.edges,
+    });
+    if (redoRescue.requested && redoRescue.survivorId) set({ selectedId: redoRescue.survivorId });
+    get().touch();
+  },
+
+  updateNodeData: (id, patch) => {
+    get().record(`node:${id}:${Object.keys(patch).sort().join(",")}`);
+    set((state) => ({
+      nodes: state.nodes.map((node) =>
+        node.id === id ? { ...node, data: { ...node.data, ...patch } } : node,
+      ),
+    }));
+    get().touch();
+  },
+
+  nudgeNode: (id, dx, dy) => {
+    const node = get().nodes.find((candidate) => candidate.id === id);
+    if (!node) return;
+    // No edit key: two nudges a moment apart are two moves to undo, unlike the
+    // hundreds of position changes a drag reports.
+    get().record();
+    set((state) => ({
+      nodes: state.nodes.map((candidate) =>
+        candidate.id === id
+          ? {
+              ...candidate,
+              position: { x: candidate.position.x + dx, y: candidate.position.y + dy },
+            }
+          : candidate,
+      ),
+    }));
+    get().touch();
+  },
+
+  applyGraph: (graph) => {
+    get().record();
+    set({
+      nodes: graph.nodes,
+      edges: graph.edges,
+      nextNodeNumber: graph.nextNodeNumber,
+      selectedId: null,
+      connectError: null,
+    });
+    clearSelectedEdge();
+    get().touch();
+  },
+
+  addEvidence: (input) => {
+    get().record();
+    const state = get();
+    const taken = new Set(state.nodes.map((node) => node.id));
+    let number = state.nextNodeNumber;
+    while (taken.has(`evidence-${number}`)) number += 1;
+    const id = `evidence-${number}`;
+    const lane = state.nodes.filter((node) => node.data.family === "evidence").length;
+    const node: BoardNode = {
+      id,
+      type: "card",
+      position: { x: 40, y: 300 + lane * 140 },
+      data: {
+        family: "evidence",
+        title: input.title,
+        quote: input.quote,
+        sourceTitle: input.sourceTitle,
+        review: "unresolved",
+        sourceId: input.sourceId,
+        sourceStart: input.sourceStart,
+        sourceEnd: input.sourceEnd,
+        sourceSha256: input.sourceSha256,
+        quoteContext: input.quoteContext,
+      },
+    };
+    const anchor =
+      input.attachTo && state.nodes.some((candidate) => candidate.id === input.attachTo)
+        ? input.attachTo
+        : null;
+    const edges = anchor
+      ? [
+          ...state.edges,
+          {
+            id: `evidence-${id}`,
+            source: id,
+            target: anchor,
+            sourceHandle: "evidence_out",
+            targetHandle: "evidence_in",
+            relation: "attaches_evidence",
+          } as BoardEdge,
+        ]
+      : state.edges;
+    set({
+      nodes: [...state.nodes, node],
+      edges,
+      nextNodeNumber: number + 1,
+      selectedId: id,
+      connectError: null,
+    });
+    clearSelectedEdge();
+    get().touch();
+    return id;
+  },
+
+  addProcess: () => {
+    get().record();
+    const number = get().nextNodeNumber;
+    const id = `step-${number}`;
+    const state = get();
+    const pool = state.nodes.find((node) => node.data.family === "constraint");
+    const resourceId = pool?.data.resourceId ?? pool?.id ?? "operator";
+    const selected = state.nodes.find((node) => node.id === state.selectedId);
+    const anchor =
+      selected?.data.family === "process"
+        ? selected
+        : [...state.nodes].reverse().find((node) => node.data.family === "process");
+    const outgoing = anchor
+      ? state.edges.find(
+          (edge) => edge.relation === "flows_to" && edge.source === anchor.id,
+        )
+      : undefined;
+    const economics = state.nodes.find((node) => node.data.family === "economics");
+    const node: BoardNode = {
+      id,
+      type: "card",
+      position: anchor
+        ? { x: anchor.position.x + 20, y: anchor.position.y + 170 }
+        : { x: 120 + (number - 1) * 36, y: 440 },
+      data: {
+        family: "process",
+        title: `New step ${number}`,
+        actor: "Shop operator",
+        tag: "Rule Check",
+        artifactIn: anchor?.data.artifactOut ?? "Order detail",
+        artifactOut: "Checked order",
+        owner: "Shop operator",
+        resourceId,
+        batchSize: 1,
+        activeSeconds: 300,
+        setupSeconds: 0,
+        rateCentsPerHour: 4500,
+        reworkBps: 0,
+        unitCents: 0,
+        repeatCents: 0,
+        setupCents: 0,
+      },
+    };
+    set((current) => {
+      let edges = current.edges.filter((edge) => edge.id !== outgoing?.id);
+      if (pool) {
+        edges = [
+          ...edges,
+          {
+            id: `pool-${id}`,
+            source: pool.id,
+            target: id,
+            sourceHandle: "resource_out",
+            targetHandle: "resource_in",
+            relation: "uses_resource",
+          } as BoardEdge,
+        ];
+      }
+      if (anchor) {
+        edges = [
+          ...edges,
+          {
+            id: `flow-add-${id}`,
+            source: anchor.id,
+            target: id,
+            sourceHandle: "volume_out",
+            targetHandle: "volume_in",
+            relation: "flows_to",
+          } as BoardEdge,
+        ];
+        const next = outgoing?.target;
+        const after = next ?? economics?.id;
+        if (after) {
+          edges = [
+            ...edges,
+            {
+              id: `flow-add-out-${id}`,
+              source: id,
+              target: after,
+              sourceHandle: "volume_out",
+              targetHandle: "volume_in",
+              relation: "flows_to",
+            } as BoardEdge,
+          ];
+        }
+      }
+      return {
+        nodes: [...current.nodes, node],
+        edges,
+        selectedId: id,
+        nextNodeNumber: number + 1,
+        connectError: null,
+      };
+    });
+    clearSelectedEdge();
+    get().touch();
+    return id;
+  },
+
+  previewInsert: (edgeId, kind) => {
+    const state = get();
+    const edge = state.edges.find((candidate) => candidate.id === edgeId);
+    if (!edge) {
+      return { kind, plan: null, error: "That wire is no longer on the board." };
+    }
+    let number = state.nextNodeNumber;
+    while (
+      state.nodes.some((node) => node.id === `step-${number}` || node.id === `split-${number}`)
+    ) {
+      number += 1;
+    }
+    const demand = state.nodes.find((node) => node.data.family === "demand");
+    const requested =
+      typeof demand?.data.requestedUnits === "number"
+        ? demand.data.requestedUnits
+        : state.requestedUnits;
+    return kind === "process"
+      ? planProcessInsertion(state.nodes, state.edges, edge, number)
+      : planSplitInsertion(state.nodes, state.edges, edge, number, requested);
+  },
+
+  applyRoutePlan: (plan) => {
+    const state = get();
+    const next = applyPlan({ nodes: state.nodes, edges: state.edges }, plan);
+    // One record() and one touch() for the whole gesture: a drag, a click-click
+    // pair, the form and an insertion each undo in one command.
+    get().record();
+    set({
+      nodes: next.nodes,
+      edges: next.edges,
+      nextNodeNumber: nextNodeNumberFrom(next.nodes),
+      selectedId: plan.selectId,
+      connectError: null,
+    });
+    clearSelectedEdge();
+    useWorkspace.getState().setPendingAnnouncement(plan.summary);
+    get().touch();
+  },
+
+  insertProcess: (edgeId) => {
+    const preview = get().previewInsert(edgeId, "process");
+    if (!preview.plan) {
+      set({ connectError: preview.error });
+      useWorkspace.getState().setPendingAnnouncement(preview.error ?? "Cannot insert a step there.");
+      return null;
+    }
+    get().applyRoutePlan(preview.plan);
+    return preview.plan.addNodes.find((node) => node.data.family === "process")?.id ?? null;
+  },
+
+  insertSplit: (edgeId) => {
+    if (!edgeId) {
+      const state = get();
+      if (state.nodes.some((node) => node.data.family === "decision")) {
+        set({ connectError: "This version models one split per week; edit the existing split instead." });
+        return null;
+      }
+      const selected = state.nodes.find((node) => node.id === state.selectedId);
+      const anchor =
+        selected?.data.family === "process"
+          ? selected
+          : [...state.nodes].reverse().find((node) => node.data.family === "process");
+      if (!anchor) {
+        set({ connectError: "Select a process step first; the split is inserted before it." });
+        return null;
+      }
+      const incoming = state.edges.find(
+        (edge) => edge.relation === "flows_to" && edge.target === anchor.id,
+      );
+      if (!incoming) {
+        set({
+          connectError:
+            "The selected step has no incoming volume wire; the split is inserted on its input path.",
+        });
+        return null;
+      }
+      return get().insertSplit(incoming.id);
+    }
+    const preview = get().previewInsert(edgeId, "split");
+    if (!preview.plan) {
+      set({ connectError: preview.error });
+      useWorkspace.getState().setPendingAnnouncement(preview.error ?? "Cannot insert a split there.");
+      return null;
+    }
+    get().applyRoutePlan(preview.plan);
+    return preview.plan.selectId;
+  },
+
+  connectPins: (first, second) => {
+    if (first.direction === second.direction) {
+      const text =
+        first.direction === "out"
+          ? `Cannot connect two source pins. Next: choose a target pin, or press Escape to cancel.`
+          : `Cannot connect two target pins. Next: choose a source pin, or press Escape to cancel.`;
+      set({ connectError: text });
+      useWorkspace.getState().setPendingAnnouncement(text);
+      useWorkspace.getState().clearPendingConnection();
+      return false;
+    }
+    const source = first.direction === "out" ? first : second;
+    const target = first.direction === "out" ? second : first;
+    const connected = get().connectFromConnection({
+      source: source.nodeId,
+      sourceHandle: source.handle,
+      target: target.nodeId,
+      targetHandle: target.handle,
+    });
+    useWorkspace.getState().clearPendingConnection();
+    return connected;
+  },
+
+  setEdgeContextLabel: (edgeId, label) => {
+    const state = get();
+    const edge = state.edges.find((candidate) => candidate.id === edgeId);
+    if (!edge || edge.relation !== "context") {
+      set({ connectError: "Only an annotation wire carries a context label." });
+      return;
+    }
+    if ((edge.contextLabel ?? "information") === label) return;
+    get().record();
+    set({
+      edges: state.edges.map((candidate) =>
+        candidate.id === edgeId ? { ...candidate, contextLabel: label } : candidate,
+      ),
+      connectError: null,
+    });
+    get().touch();
+  },
+
+  addDecision: () => get().insertSplit(),
+
+  applyMechanism: (presetId, options = {}) => {
+    const preview = previewMechanism(get().nodes, get().edges, presetId, options);
+    if (!preview) {
+      return {
+        status: "rejected" as const,
+        previewId: null,
+        reasons: ["That mechanism is not in this release."],
+      };
+    }
+    if (!preview.applicability.ok) {
+      return {
+        status: "rejected" as const,
+        previewId: preview.previewId,
+        reasons: preview.applicability.reasons,
+      };
+    }
+    if (preview.alreadyApplied) {
+      // A fork is a distinct proposal, not a second mutation of the same route.
+      return {
+        status: options.fork ? ("fork_previewed" as const) : ("already_applied" as const),
+        previewId: preview.previewId,
+        reasons: [],
+      };
+    }
+    get().record(`mechanism:${presetId}`);
+    const next = applyPreview(get().nodes, get().edges, preview);
+    set({ nodes: next.nodes, edges: next.edges, connectError: null });
+    clearSelectedEdge();
+    get().touch();
+    return { status: "applied" as const, previewId: preview.previewId, reasons: [] };
+  },
+
+  addQuestionCard: (targetId, text) => {
+    get().record();
+    const state = get();
+    const target = state.nodes.find((node) => node.id === targetId);
+    if (!target) return null;
+    const number = state.nextNodeNumber;
+    const id = `question-${number}`;
+    const node: BoardNode = {
+      id,
+      type: "card",
+      position: { x: target.position.x + 40, y: target.position.y + 220 },
+      data: {
+        family: "action",
+        title: "Open question",
+        verb: "Challenge",
+        detail: text,
+      },
+    };
+    const edge: BoardEdge = {
+      id: `target-${id}`,
+      source: id,
+      target: targetId,
+      sourceHandle: "action_out",
+      targetHandle: "action_in",
+      relation: "targets",
+    };
+    set({
+      nodes: [...state.nodes, node],
+      edges: [...state.edges, edge],
+      nextNodeNumber: number + 1,
+      selectedId: id,
+      connectError: null,
+    });
+    clearSelectedEdge();
+    get().touch();
+    return id;
+  },
+
+  deleteNode: (id) => {
+    const before = get();
+    const prevEdgeId = useWorkspace.getState().selectedEdgeId;
+    get().record();
+    set((state) => ({
+      nodes: state.nodes.filter((node) => node.id !== id),
+      edges: state.edges.filter((edge) => edge.source !== id && edge.target !== id),
+      selectedId: state.selectedId === id ? null : state.selectedId,
+    }));
+    const now = get();
+    const rescue = rescueSelection({
+      prevNodes: before.nodes, prevEdges: before.edges,
+      prevSelectedId: before.selectedId, prevSelectedEdgeId: prevEdgeId,
+      removedIds: [id], nextNodes: now.nodes, nextEdges: now.edges,
+    });
+    if (rescue.requested && rescue.survivorId) set({ selectedId: rescue.survivorId });
+    if (prevEdgeId && !now.edges.some((edge) => edge.id === prevEdgeId)) clearSelectedEdge();
+    get().touch();
+  },
+
+  deleteEdge: (id) => {
+    const before = get();
+    get().record();
+    set((state) => ({
+      edges: state.edges.filter((edge) => edge.id !== id),
+      connectError: null,
+    }));
+    if (useWorkspace.getState().selectedEdgeId === id) {
+      const now = get();
+      const rescue = rescueSelection({
+        prevNodes: before.nodes, prevEdges: before.edges,
+        prevSelectedId: before.selectedId, prevSelectedEdgeId: id,
+        removedIds: [id], nextNodes: now.nodes, nextEdges: now.edges,
+      });
+      if (rescue.requested && rescue.survivorId) set({ selectedId: rescue.survivorId });
+      clearSelectedEdge();
+    }
+    get().touch();
+  },
+
+  connect: (sourceId, targetId, relation, contextLabel, sourceHandle, targetHandle) => {
+    const state = get();
+    // One plan for every input mode: the form names no port, a drag names both,
+    // and a click-click pair names the pins the person actually chose. The plan
+    // forwards sourceHandle instead of letting the validator guess an arm.
+    const planned = planConnect(
+      { nodes: state.nodes, edges: state.edges },
+      sourceId,
+      sourceHandle ?? null,
+      targetId,
+      targetHandle ?? null,
+      relation,
+      contextLabel,
+    );
+    if (!planned.ok) {
+      const text = describeRejection(planned);
+      set({ connectError: text });
+      useWorkspace.getState().setPendingAnnouncement(text);
+      return false;
+    }
+    get().applyRoutePlan(planned);
+    return true;
+  },
+
+  connectFromConnection: (connection) => {
+    if (!connection.source || !connection.target) {
+      const text = "A wire needs both ends. Next: choose a source pin and a target pin.";
+      set({ connectError: text });
+      useWorkspace.getState().setPendingAnnouncement(text);
+      return false;
+    }
+    const relation = relationForHandles(connection.sourceHandle, connection.targetHandle);
+    if (!relation) {
+      const state = get();
+      const sourceTitle =
+        state.nodes.find((node) => node.id === connection.source)?.data.title ?? connection.source;
+      const targetTitle =
+        state.nodes.find((node) => node.id === connection.target)?.data.title ?? connection.target;
+      const sourcePin = connection.sourceHandle ?? "that pin";
+      const targetPin = connection.targetHandle ?? "that pin";
+      const legal = connection.sourceHandle
+        ? legalTargets(
+            { nodes: state.nodes, edges: state.edges },
+            { nodeId: connection.source, handle: connection.sourceHandle },
+          )
+        : [];
+      const names = legal.slice(0, 3).map((target) => `“${target.title}”`);
+      const next =
+        names.length > 0
+          ? `Next: connect “${sourceTitle}” (${sourcePin}) to ${names.join(", ")} instead.`
+          : "Next: join a source pin to a pin of the same wire kind (volume, minutes, claim, action or context).";
+      const text = `Cannot connect “${sourceTitle}” (${sourcePin}) to “${targetTitle}” (${targetPin}). Those pins carry different wire kinds. ${next}`;
+      set({ connectError: text });
+      useWorkspace.getState().setPendingAnnouncement(text);
+      return false;
+    }
+    return get().connect(
+      connection.source,
+      connection.target,
+      relation,
+      relation === "context" ? "information" : undefined,
+      connection.sourceHandle,
+      connection.targetHandle,
+    );
+  },
+
+  clearConnectError: () => set({ connectError: null }),
+
+  /**
+   * Freeze the question on the saved case. The denominator is the requested
+   * volume as it stands, and the answer key is computed by the engine once, so
+   * a later edit cannot quietly re-grade the answer.
+   */
+  openPredict: () => {
+    const state = get();
+    const demand = state.nodes.find((node) => node.data.family === "demand");
+    const caseFile = freezePrediction({
+      nodes: state.nodes,
+      edges: state.edges,
+      units: state.requestedUnits,
+      unitLabel: demand?.data.unitLabel,
+    });
+    set({ predictOpen: true, prediction: null, predictCase: caseFile });
+  },
+  answerPredict: (prediction) => set({ prediction }),
+}));
+
+// Opening another project or branch replaces the whole board: a wire id from the
+// old board must not select a wire of the same name on the new one.
+useBlueprint.subscribe((state, previous) => {
+  if (state.blueprintId !== previous.blueprintId || state.branchId !== previous.branchId) {
+    clearSelectedEdge();
+  }
+});

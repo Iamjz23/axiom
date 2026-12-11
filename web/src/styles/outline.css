@@ -1,0 +1,50 @@
+/* ---- graph outline (W4a.4, W4c) ------------------------------------------ */
+.outline-list { list-style: none; margin: 0.4rem 0 0; padding: 0; display: grid; gap: 0.15rem; }
+.outline__row {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 0.12rem;
+  width: 100%; text-align: left; padding: 0.35rem 0.45rem;
+  border: 1px solid transparent; border-radius: 0.35rem; background: transparent;
+  color: inherit; cursor: pointer; overflow-wrap: anywhere;
+}
+.outline__row:hover { border-color: var(--line, #c9c2b2); }
+.outline__row:focus-visible { outline: 2px solid var(--accent, #31572c); outline-offset: 1px; }
+/* The selected row is marked by a border AND by weight, so the cue survives
+   forced colours. */
+.outline__row[aria-current="true"] { border-color: var(--accent, #31572c); font-weight: 600; }
+
+/* W4c: a row reads on its own: unit, both volume wires, its issue, a summary. */
+.outline__head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0.35rem; width: 100%; }
+.outline__index { font-family: var(--mono); font-size: 0.7rem; color: var(--graphite); }
+.outline__title { font-size: 0.85rem; }
+.outline__unit {
+  font-size: 0.66rem; letter-spacing: 0.05em; text-transform: uppercase; color: var(--graphite);
+}
+.outline__volume { font-size: 0.72rem; color: var(--graphite-strong); line-height: 1.35; }
+.outline__issue { font-size: 0.72rem; line-height: 1.35; padding-left: 0.4rem; border-left: 3px solid transparent; }
+.outline__issue--error { border-left-color: var(--danger); color: var(--danger); }
+.outline__issue--note { border-left-color: var(--warn); color: var(--warn); }
+.outline__issue--none { color: var(--graphite); }
+.outline__desc { font-size: 0.7rem; color: var(--graphite); line-height: 1.35; }
+
+/* One bar, outside the list, for the roving-active row. */
+.outline-actions { display: grid; gap: 0.3rem; margin-top: 0.5rem; }
+.outline-actions__buttons { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.outline-actions__buttons button {
+  min-height: 32px; padding: 0.2rem 0.5rem; font-size: 0.72rem; flex: 1 1 auto;
+}
+/* Unavailable, not hidden: the move stays in place, keeps focus and says why. */
+.outline-actions__buttons button[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+.outline-actions .hint { margin: 0; }
+
+@media (forced-colors: active) {
+  .outline__row:focus-visible { outline: 2px solid Highlight; }
+  .outline__row[aria-current="true"] { border-color: Highlight; }
+  .outline__issue--error,
+  .outline__issue--note,
+  .outline__unit,
+  .outline__desc,
+  .outline__volume { color: CanvasText; }
+  .outline__issue--error,
+  .outline__issue--note { border-left-color: Highlight; }
+  .outline-actions__buttons button[aria-disabled="true"] { color: GrayText; border-color: GrayText; opacity: 1; }
+}

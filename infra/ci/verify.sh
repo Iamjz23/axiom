@@ -1,157 +1,101 @@
 #!/usr/bin/env bash
-# CI gate: types, contract drift, domain + integration tests, one browser smoke.
-# The same script runs locally and in CI; both use the pinned PostgreSQL.
+# AXIOM gate: the one authority. It builds the client, starts its own server on
+# 8011 with a throwaway data directory, and runs the journey against that
+# origin. No external PostgreSQL, no worker, no ambient credentials.
+#
+# Every stage is teed into docs/v4/gate-latest.log, and the run ends by writing
+# docs/v4/gate-receipt.json: commit, working-input digest, dirty flag, counts,
+# browser and build identity, elapsed time and latency (handbook section 2,
+# "Release record repair"). The receipt is part of the gate, so a release
+# cannot pass without one.
+#
+# The result is evidence, not inference: the receipt gets the gate's own exit
+# code through the EXIT trap, so a stage that aborts still produces a FAILED
+# record at docs/v4/gate-receipt.json.failed.json and never a publishable one.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 ROOT="$PWD"
+LOG="${AXIOM_GATE_LOG:-$ROOT/docs/v4/gate-latest.log}"
+RECEIPT="$ROOT/docs/v4/gate-receipt.json"
+mkdir -p "$(dirname "$LOG")"
 
-# A harness that exports PYTHONPATH (Hermes, some CI wrappers) puts its own
-# site-packages ahead of the project venv, whose pyvenv.cfg deliberately sets
-# include-system-site-packages=false. A foreign pydantic then shadows the pinned
-# one and the suite dies in an unrelated ImportError. Drop it for this gate so
-# the result describes the repo, not the caller's shell.
-unset PYTHONPATH
+# Never let a previous run's receipt speak for this one. A stale "CI OK" left on
+# disk is exactly the failure the receipt exists to prevent.
+rm -f "$RECEIPT" "$RECEIPT.failed.json" "$RECEIPT.tmp" "$RECEIPT.failed.json.tmp"
+: > "$LOG"
+START=$(date +%s)
 
-echo "== contract generation =="
-python3 packages/contracts/generate.py --check
+# Record which credentials were present, then clear them, so the receipt can
+# say the gate ran without a hosted key instead of merely implying it.
+CREDENTIALS=""
+for name in AXIOM_LIVE_MODEL OPENCODE_API_KEY GEMINI_API_KEY AXIOM_PROVIDER \
+            AXIOM_PROVIDER_KEY AXIOM_PROVIDER_BASE_URL AXIOM_PROVIDER_MODEL; do
+  if printenv "$name" > /dev/null 2>&1; then CREDENTIALS="${CREDENTIALS:+$CREDENTIALS,}$name"; fi
+  unset "$name" || true
+done
+unset PYTHONPATH AXIOM_E2E_BASE AXIOM_DB AXIOM_WEB_DIST
 
-echo "== python types =="
-if [ -x services/api/.venv/Scripts/python.exe ]; then
-  PY="services/api/.venv/Scripts/python.exe"
+GATE_STATUS=0
+finish() {
+  local status=$?
+  local elapsed=$(( $(date +%s) - START ))
+  node infra/ci/receipt.mjs --log "$LOG" --elapsed "$elapsed" --exit "$status" \
+    --credentials-present "$CREDENTIALS" | tee -a "$LOG" || GATE_STATUS=$?
+  exit "$GATE_STATUS"
+}
+trap finish EXIT
+
+if command -v pnpm > /dev/null 2>&1; then
+  PNPM="pnpm"
 else
-  PY="services/api/.venv/bin/python"
-fi
-"$PY" -m compileall -q services/api/axiom
-
-echo "== python unit + acceptance (real PostgreSQL) =="
-(cd services/api && "$OLDPWD/$PY" -m pytest -q)
-
-echo "== web typecheck =="
-pnpm --filter web typecheck
-
-echo "== web unit =="
-pnpm --filter web test
-
-echo "== browser journeys =="
-if [ "${AXIOM_SKIP_E2E:-0}" = "1" ]; then
-  echo "skipped (AXIOM_SKIP_E2E=1)"
-else
-  # The stack must be reachable: the specs drive the built client on one origin.
-  # Redirect to a real file: `-o /dev/null` returns curl exit 23 under MSYS, which
-  # would report a healthy server as absent.
-  if ! curl -sf --max-time 5 "${AXIOM_E2E_BASE:-http://127.0.0.1:8000}/healthz" > /dev/null; then
-    echo "FAIL: no server at ${AXIOM_E2E_BASE:-http://127.0.0.1:8000}; start it before the gate" >&2
-    exit 1
-  fi
-
-  # ANOTHER PYTEST RUN AGAINST THE SAME DATABASE IS NOT A HARMLESS NEIGHBOUR.
-  # Two acceptance suites share one PostgreSQL and one notebook corpus; the slower run's
-  # journeys then starve on rendering and report a product failure that is really load.
-  # This happened on 2026-12-05: a 9-minute acceptance suite overlapped a 3-minute gate
-  # and the gate reported `accounting_journey.spec.ts:142` timing out at 45s on
-  # `#topic-input` — a spec that passes in 4.3s alone and passed the next gate. The
-  # costly part was not the time lost, it was nearly opening a bug hunt into a screen
-  # that was fine. So the gate refuses to start while another suite is running, and says
-  # which pid to wait for.
-  concurrent_suites() {
-    if command -v powershell.exe > /dev/null 2>&1; then
-      powershell.exe -NoProfile -Command \
-        "(Get-CimInstance Win32_Process -Filter \"name='python.exe'\" | Where-Object { \$_.CommandLine -match 'pytest' -and \$_.CommandLine -match 'axiom' } | Measure-Object).Count" \
-        2>/dev/null | tr -d '\r\n '
-    else
-      pgrep -f "pytest.*axiom" 2>/dev/null | wc -l | tr -d ' '
-    fi
-  }
-  others="$(concurrent_suites || echo 0)"
-  case "$others" in ''|*[!0-9]*) others=0 ;; esac
-  if [ "$others" -gt 0 ]; then
-    echo "FAIL: $others pytest process(es) already running against this PostgreSQL." >&2
-    echo "      Two suites at once starve the journeys and produce false product failures." >&2
-    echo "      Wait for them to finish, then run the gate alone." >&2
-    exit 1
-  fi
-
-  # The WORKER is a separate process that nothing supervises, and without it a
-  # drafted run never leaves the queue: every spec that waits for drafted objects
-  # then times out at the same ~44s and the gate reports eight unrelated failures.
-  # That happened three times before this check existed, each time costing a full
-  # gate run and a false accusation against whatever was last edited. The gate owns
-  # the precondition now: if no worker is running it starts one and cleans it up.
-  #
-  # NOTE for anyone running `pnpm exec playwright test` directly: this precondition is
-  # NOT covered there. A bare runner with no worker produces the same eight-failure
-  # cascade and it is easy to mistake for a regression — one such loop in this repo's
-  # history reported "3 clean, 1 broken" when the fourth run simply had no worker.
-  # Either go through this gate, or start a worker first.
-  worker_count() {
-    if command -v powershell.exe > /dev/null 2>&1; then
-      powershell.exe -NoProfile -Command \
-        "(Get-CimInstance Win32_Process -Filter \"name='python.exe'\" | Where-Object { \$_.CommandLine -match 'axiom.cli worker' } | Measure-Object).Count" \
-        2>/dev/null | tr -d '\r' | head -n1
-    else
-      pgrep -f "axiom.cli worker" 2>/dev/null | wc -l | tr -d ' '
-    fi
-  }
-  start_worker() {
-    if command -v powershell.exe > /dev/null 2>&1; then
-      powershell.exe -NoProfile -Command \
-        "Start-Process -WindowStyle Hidden -FilePath '$(cygpath -w "$ROOT/$PY" 2>/dev/null || echo "$ROOT/$PY")' -ArgumentList '-m','axiom.cli','worker' -WorkingDirectory '$(cygpath -w "$ROOT/services/api" 2>/dev/null || echo "$ROOT/services/api")'" \
-        > /dev/null 2>&1
-    else
-      ( cd "$ROOT/services/api" && nohup "$ROOT/$PY" -m axiom.cli worker > /dev/null 2>&1 & )
-    fi
-  }
-  stop_worker() {
-    if command -v powershell.exe > /dev/null 2>&1; then
-      powershell.exe -NoProfile -Command \
-        "Get-CimInstance Win32_Process -Filter \"name='python.exe'\" | Where-Object { \$_.CommandLine -match 'axiom.cli worker' } | ForEach-Object { Stop-Process -Id \$_.ProcessId -Force -ErrorAction SilentlyContinue }" \
-        > /dev/null 2>&1 || true
-    else
-      pkill -f "axiom.cli worker" 2>/dev/null || true
-    fi
-  }
-
-  started_worker=0
-  running="$(worker_count || echo 0)"
-  case "$running" in
-    ''|*[!0-9]*) running=0 ;;
-  esac
-  if [ "$running" -eq 0 ]; then
-    echo "  worker: none running — starting one for the journeys"
-    start_worker
-    started_worker=1
-    trap 'if [ "$started_worker" = "1" ]; then stop_worker; fi' EXIT
-    ready=0
-    for _ in $(seq 1 40); do
-      sleep 0.5
-      count="$(worker_count || echo 0)"
-      case "$count" in ''|*[!0-9]*) count=0 ;; esac
-      if [ "$count" -gt 0 ]; then ready=1; break; fi
-    done
-    if [ "$ready" -ne 1 ]; then
-      echo "FAIL: could not start a worker; the journeys would time out at ~44s" >&2
-      exit 1
-    fi
-    echo "  worker: started"
-  else
-    # A DUPLICATED WORKER IS NOT A HARMLESS SURPLUS. Two workers race to claim the same queued
-    # run; the loser's write arrives on a schedule the journey is not polling for, and the
-    # journey times out on a value that was never written. Measured on canvas_projection.spec.ts:86
-    # with nothing else changed: one worker 10/10 clean, two workers 7/10. So this is a refused
-    # precondition rather than a warning — a gate that runs anyway reports a product failure that
-    # is really an extra process. Two processes per worker is normal (launcher -> interpreter).
-    if [ "$running" -gt 2 ]; then
-      echo "FAIL: $running axiom.cli worker processes are running, which is more than one worker." >&2
-      echo "      Two workers race for the same run and make the journeys fail intermittently." >&2
-      echo "      Kill them by command line (a launcher's child survives its parent):" >&2
-      echo "        powershell -c \"Get-CimInstance Win32_Process -Filter \\\"name='python.exe'\\\" | Where-Object { \\\$_.CommandLine -match 'axiom.cli worker' } | ForEach-Object { Stop-Process -Id \\\$_.ProcessId -Force }\"" >&2
-      exit 1
-    fi
-    echo "  worker: already running"
-  fi
-
-  # Not --grep: an untagged suite would report success while running nothing.
-  pnpm exec playwright test
+  PNPM="corepack pnpm"
 fi
 
-echo "CI OK"
+if command -v uv > /dev/null 2>&1; then
+  PYTHON="uv run --project api python"
+elif [ -x api/.venv/Scripts/python.exe ]; then
+  PYTHON="api/.venv/Scripts/python.exe"
+elif [ -x api/.venv/bin/python ]; then
+  PYTHON="api/.venv/bin/python"
+else
+  PYTHON=python
+fi
+
+run() {
+  local label="$1"
+  shift
+  echo "== $label ==" | tee -a "$LOG"
+  set +e
+  "$@" 2>&1 | tee -a "$LOG"
+  local status=${PIPESTATUS[0]}
+  set -e
+  if [ "$status" -ne 0 ]; then
+    echo "FAIL: $label exited $status" | tee -a "$LOG" >&2
+    exit "$status"
+  fi
+}
+
+run "receipt self-test" node --test infra/ci/receipt.test.mjs
+run "pack fixture check" node --test infra/ci/packs.test.mjs
+run "pack fixtures" node infra/ci/packs.mjs --check
+run "mutation harness self-test" node --test infra/ci/mutants.test.mjs
+run "engine (Node, reference kit)" node --test web/tests/engine/simulate.test.mjs web/tests/engine/quote-desk.test.mjs web/tests/engine/routed.test.mjs
+# The Python replay tests execute web/replay-dist; build it from this tree first,
+# or they verify against whatever an earlier run left behind.
+run "replay artifact" $PNPM --filter web build:replay
+run "python (storage, grounding, routes)" $PYTHON -m pytest api/tests
+run "restore drill (v3 -> current, backup -> restore)" $PYTHON scripts/restore_drill.py
+run "web typecheck" $PNPM --filter web typecheck
+run "web unit" $PNPM --filter web test
+run "web build" $PNPM --filter web build
+run "replay contract" node --test infra/replay/replay.test.mjs
+
+echo "== browser journey and print proof ==" | tee -a "$LOG"
+rm -rf "$ROOT/.e2e-data"
+if curl -sf --max-time 2 "http://127.0.0.1:8011/api/health" > /dev/null 2>&1; then
+  echo "FAIL: something is already serving on 8011; the gate needs a free port" | tee -a "$LOG" >&2
+  exit 1
+fi
+run "browser journeys and print proof" $PNPM exec playwright test tests/e2e
+
+exit 0

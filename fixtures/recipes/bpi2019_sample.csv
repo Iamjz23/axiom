@@ -1,0 +1,9 @@
+purchase_item,activity,timestamp,user
+PO-1,create_po,2019-01-01T08:00:00Z,user-a
+PO-1,goods_receipt,2019-01-02T09:00:00Z,system-batch
+PO-1,invoice_received,2019-01-03T10:00:00Z,user-b
+PO-1,release,2019-01-04T11:00:00Z,user-b
+PO-2,create_po,2019-02-01T08:00:00Z,user-a
+PO-2,invoice_received,2019-02-02T10:00:00Z,user-b
+PO-2,goods_receipt,2019-02-03T09:00:00Z,system-batch
+PO-2,release,2019-02-04T11:00:00Z,user-b

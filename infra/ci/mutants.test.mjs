@@ -1,0 +1,488 @@
+#!/usr/bin/env node
+/**
+ * The mutation harness catches checks that cannot fail, so it gets its own check:
+ * every case's anchor must exist in the file it names today. An anchor that has
+ * drifted makes the case vacuous while still reporting "caught".
+ *
+ * The cases are imported, not string-parsed: a regex over source cannot see JS
+ * string escapes, which is how the first version of this test mis-read one anchor.
+ */
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import test from "node:test";
+import {
+  CASES,
+  INTENDED_FAILURE,
+  countsIn,
+  expectedFailureOf,
+  failingTestName,
+  fixtureOf,
+  inLineEndingsOf,
+  judgeClean,
+  judgeMutated,
+  looksLikeSetupError,
+  receiptEntry,
+} from "./mutants.mjs";
+
+const here = dirname(fileURLToPath(import.meta.url));
+const root = resolve(here, "..", "..");
+
+test("the harness has a real case list", () => {
+  assert.ok(Array.isArray(CASES));
+  assert.ok(CASES.length >= 6, `only ${CASES.length} cases`);
+  const real = CASES.filter((caseSpec) => !caseSpec.control);
+  const controls = CASES.filter((caseSpec) => caseSpec.control);
+  // A no-op control per runner family: a broken interpreter, a stale build, a
+  // Git-free copy or a broken node_modules junction must show up as a control
+  // failure instead of making a real case look caught. The previous single
+  // control exercised only the pack suite (handbook F11).
+  assert.ok(controls.length >= 3, `only ${controls.length} control case(s)`);
+  for (const control of controls) {
+    assert.equal(control.find, control.replace, `${control.id} must be a no-op`);
+    assert.ok(!control.expect, `${control.id} must not name an intended failure`);
+  }
+  const controlRunners = new Set(controls.map((control) => control.test.split(" ")[0]));
+  assert.ok(controlRunners.size >= 2, "controls must not all exercise one runner");
+  assert.ok(real.length >= 6, `only ${real.length} real cases`);
+  for (const caseSpec of real) {
+    assert.ok(caseSpec.id && caseSpec.file && caseSpec.find && caseSpec.replace && caseSpec.test);
+    assert.notEqual(caseSpec.find, caseSpec.replace, `${caseSpec.id}: mutation changes nothing`);
+  }
+});
+
+test("every anchor exists in the file it names", () => {
+  for (const caseSpec of CASES) {
+    const text = readFileSync(join(root, caseSpec.file), "utf8");
+    const find = inLineEndingsOf(text, caseSpec.find);
+    const replace = inLineEndingsOf(text, caseSpec.replace);
+    assert.ok(text.includes(find), `${caseSpec.id}: anchor not found in ${caseSpec.file}`);
+    // And the mutated form must not already be there, or the case proves nothing.
+    assert.ok(
+      !text.includes(replace) || replace.includes(find),
+      `${caseSpec.id}: the un-fixed form is already present`,
+    );
+  }
+});
+
+test("every case names a test that exists", () => {
+  for (const caseSpec of CASES) {
+    const spec = caseSpec.test;
+    if (spec.startsWith("PY ")) continue;
+    const path = spec.startsWith("WEB ")
+      ? join("web", spec.slice(4))
+      : spec.replace(/^node --test /, "");
+    assert.doesNotThrow(
+      () => readFileSync(join(root, path), "utf8"),
+      `${caseSpec.id}: ${path} does not exist`,
+    );
+  }
+});
+
+/**
+ * F-01 exposed the same class from the other side: an intended name that drifted
+ * from the test's real name turned a genuine catch into "a different test failed".
+ * Every intended name must appear in the test source it names.
+ */
+test("every intended test name appears in the file it names", () => {
+  for (const caseSpec of CASES.filter((entry) => !entry.control)) {
+    const spec = caseSpec.test;
+    const path = spec.startsWith("PY ")
+      ? spec.slice(3)
+      : spec.startsWith("WEB ")
+        ? join("web", spec.slice(4))
+        : spec.replace(/^node --test /, "");
+    const source = readFileSync(join(root, path), "utf8");
+    assert.ok(
+      source.includes(caseSpec.expect),
+      `${caseSpec.id}: the intended test "${caseSpec.expect}" is not in ${path}`,
+    );
+  }
+});
+
+/**
+ * F11: a failing command is not a caught mutation. The review found the harness
+ * counting setup errors (a Git-free copy, a broken interpreter) as proof and a
+ * no-op control that only exercised one suite. These tests pin the judgement
+ * functions and the CLI's refusal to run nothing.
+ */
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+
+test("a passing target is not a caught mutation", () => {
+  const run = { status: 0, timedOut: false, output: "5 passed in 0.21s" };
+  assert.equal(judgeClean("pytest", run).ok, true);
+  assert.equal(judgeMutated("pytest", { ...run, status: 1, output: "1 failed, 4 passed" }).caught, true);
+});
+
+test("the node runner's own summary is read, not any passing word", () => {
+  const clean = { status: 0, timedOut: false, output: "\u2139 tests 18\n\u2139 pass 18\n\u2139 fail 0" };
+  assert.equal(judgeClean("node", clean).ok, true);
+  const caught = judgeMutated("node", {
+    status: 1,
+    timedOut: false,
+    output: [
+      "\u2139 tests 18",
+      "\u2139 pass 17",
+      "\u2139 fail 1",
+      "\u2716 the digest is the same (2ms)",
+      "AssertionError [ERR_ASSERTION]: the digest must be deterministic",
+    ].join("\n"),
+  });
+  assert.equal(caught.caught, true);
+  // The record names the failing test even when the assertion line follows it.
+  assert.match(caught.detail, /\u2716 the digest is the same|AssertionError/);
+});
+
+test("a vitest failure is counted from its summary line", () => {
+  const clean = { status: 0, timedOut: false, output: " Tests  6 passed (6)" };
+  assert.equal(judgeClean("vitest", clean).ok, true);
+  const caught = judgeMutated("vitest", {
+    status: 1,
+    timedOut: false,
+    output: " Tests  1 failed | 5 passed (6)\n FAIL  tests/unit/x.test.ts > names the rule",
+  });
+  assert.equal(caught.caught, true);
+  assert.equal(countsIn("vitest", caught.detail).failed, 1);
+});
+
+test("a git-free copy is a setup error, never a caught mutation", () => {
+  // The exact shape the review found being credited as R48's proof.
+  const run = {
+    status: 1,
+    timedOut: false,
+    output: "fatal: not a git repository (or any of the parent directories): .git\n2 failed, 12 passed",
+  };
+  assert.equal(looksLikeSetupError(run.output), true);
+  assert.equal(judgeMutated("pytest", run).caught, false);
+  assert.match(judgeMutated("pytest", run).reason, /setup error/);
+});
+
+test("a non-zero exit with no failing test is not evidence", () => {
+  const run = { status: 1, timedOut: false, output: "Something went wrong\n" };
+  assert.equal(judgeMutated("node", run).caught, false);
+  assert.match(judgeMutated("node", run).reason, /no failing test/);
+});
+
+test("a target that never ran cannot be a clean control", () => {
+  const run = { status: 5, timedOut: false, output: "no tests ran in 0.01s" };
+  assert.equal(judgeClean("pytest", run).ok, false);
+  assert.match(judgeClean("pytest", run).reason, /could not run/);
+});
+
+test("a timeout is an infrastructure failure in both directions", () => {
+  const run = { status: null, timedOut: true, output: "" };
+  assert.equal(judgeClean("node", run).ok, false);
+  assert.equal(judgeMutated("node", run).caught, false);
+});
+
+test("an unknown mutation id is rejected instead of running nothing", () => {
+  let status = 0;
+  let stderr = "";
+  try {
+    execFileSync(process.execPath, [join(root, "infra", "ci", "mutants.mjs"), "--only", "NO-SUCH-CASE"], {
+      cwd: root,
+      encoding: "utf8",
+      stdio: "pipe",
+    });
+  } catch (error) {
+    status = error.status ?? 1;
+    stderr = String(error.stderr ?? "");
+  }
+  assert.equal(status, 2);
+  assert.match(stderr, /no case named NO-SUCH-CASE/);
+});
+
+/**
+ * F11: "require the intended assertion to change". A count of failed tests is
+ * satisfied by a load error or by a different test; the case must name the
+ * assertion its regression owns.
+ */
+test("every real case names the assertion it must break", () => {
+  for (const caseSpec of CASES.filter((entry) => !entry.control)) {
+    assert.ok(caseSpec.expect, `${caseSpec.id} names no intended failure`);
+    assert.equal(
+      INTENDED_FAILURE[caseSpec.id],
+      caseSpec.expect,
+      `${caseSpec.id} is missing from INTENDED_FAILURE`,
+    );
+  }
+  const ids = new Set(CASES.map((entry) => entry.id));
+  for (const id of Object.keys(INTENDED_FAILURE)) {
+    assert.ok(ids.has(id), `INTENDED_FAILURE names an unknown case ${id}`);
+  }
+});
+
+test("the intended test among several failing tests is credited", () => {
+  // One mutation can break a shared message used by more than one regression;
+  // the intended test must appear among the FAILING names, regardless of order.
+  const pytest = {
+    status: 1,
+    timedOut: false,
+    output: [
+      "FAILED api/tests/test_x.py::test_other_control - AssertionError",
+      "FAILED api/tests/test_x.py::test_intended - AssertionError",
+      "2 failed in 0.30s",
+    ].join("\n"),
+  };
+  assert.equal(judgeMutated("pytest", pytest, "test_intended").caught, true);
+
+  const node = {
+    status: 1,
+    timedOut: false,
+    output: [
+      "\u2716 other control (2ms)",
+      "\u2716 intended test (2ms)",
+      "\u2139 tests 2",
+      "\u2139 pass 0",
+      "\u2139 fail 2",
+    ].join("\n"),
+  };
+  assert.equal(judgeMutated("node", node, "intended test").caught, true);
+});
+
+test("a different failing test is not a caught mutation", () => {
+  const run = {
+    status: 1,
+    timedOut: false,
+    output: "✖ a different test entirely (2ms)\nℹ pass 4\nℹ fail 1",
+  };
+  const verdict = judgeMutated("node", run, "the digest is the same");
+  assert.equal(verdict.caught, false);
+  assert.match(verdict.reason, /different test failed/);
+});
+
+/**
+ * F-01: the intended test may print as a PASS line. Credit must come from the
+ * runner's own failing-test name, so a different failure cannot borrow it. All
+ * three runners print passing tests in their default output.
+ */
+test("a passing intended test does not credit another test's failure", () => {
+  const node = {
+    status: 1,
+    timedOut: false,
+    output: [
+      "\u2714 intended test (1ms)",
+      "\u2716 different test (2ms)",
+      "\u2139 tests 2",
+      "\u2139 pass 1",
+      "\u2139 fail 1",
+    ].join("\n"),
+  };
+  const nodeVerdict = judgeMutated("node", node, "intended test");
+  assert.equal(nodeVerdict.caught, false);
+  assert.match(nodeVerdict.reason, /different test failed/);
+
+  const pytest = {
+    status: 1,
+    timedOut: false,
+    output: [
+      "PASSED api/tests/test_x.py::test_intended",
+      "FAILED api/tests/test_x.py::test_different - AssertionError",
+      "1 failed, 1 passed in 0.20s",
+    ].join("\n"),
+  };
+  assert.equal(judgeMutated("pytest", pytest, "test_intended").caught, false);
+
+  const vitest = {
+    status: 1,
+    timedOut: false,
+    output: [
+      " \u2713 tests/unit/x.test.ts > intended test",
+      " FAIL  tests/unit/x.test.ts > different test",
+      " Tests  1 failed | 1 passed (2)",
+    ].join("\n"),
+  };
+  assert.equal(judgeMutated("vitest", vitest, "intended test").caught, false);
+});
+
+test("a null parsed failing name is not a caught mutation", () => {
+  const run = {
+    status: 1,
+    timedOut: false,
+    output: "\u2139 tests 2\n\u2139 pass 1\n\u2139 fail 1\nprocess exited with an error",
+  };
+  assert.equal(failingTestName("node", run.output), null);
+  const verdict = judgeMutated("node", run, "intended test");
+  assert.equal(verdict.caught, false);
+  assert.match(verdict.reason, /named no failing test/);
+});
+
+test("the parsed failing name still credits a real catch for every runner", () => {
+  const node = {
+    status: 1,
+    timedOut: false,
+    output: "\u2714 another test\n\u2716 intended test (1ms)\n\u2139 fail 1",
+  };
+  assert.equal(judgeMutated("node", node, "intended test").caught, true);
+  const pytest = {
+    status: 1,
+    timedOut: false,
+    output: "FAILED api/tests/test_x.py::test_intended - AssertionError\n1 failed, 1 passed",
+  };
+  assert.equal(judgeMutated("pytest", pytest, "test_intended").caught, true);
+  const vitest = {
+    status: 1,
+    timedOut: false,
+    output: " FAIL  tests/unit/x.test.ts > intended test\n Tests  1 failed (1)",
+  };
+  assert.equal(judgeMutated("vitest", vitest, "intended test").caught, true);
+});
+
+test("a receipt observation does not set names_the_intended_test from a passing line", () => {
+  const caseSpec = CASES.find((entry) => entry.id === "R48-digest-canonical");
+  const run = {
+    status: 1,
+    timedOut: false,
+    output: [
+      "\u2714 the shipped digest is the same for a CRLF tree and an LF tree (1ms)",
+      "\u2716 a different test entirely (2ms)",
+      "\u2139 fail 1",
+    ].join("\n"),
+  };
+  const verdict = judgeMutated("node", run, caseSpec.expect);
+  assert.equal(verdict.caught, false);
+  const entry = receiptEntry(caseSpec, { status: "NOT CAUGHT", detail: verdict.reason, run });
+  assert.equal(entry.observed.failing_test, "a different test entirely");
+  assert.equal(entry.observed.names_the_intended_test, false);
+});
+
+test("a syntax error reports a failing test but is not a caught mutation", () => {
+  const run = {
+    status: 1,
+    timedOut: false,
+    output: "SyntaxError: Unexpected token\nℹ pass 0\nℹ fail 1",
+  };
+  assert.equal(judgeMutated("node", run, "anything").caught, false);
+});
+
+test("a multi-line anchor matches a CRLF checkout as well as an LF one", () => {
+  const lf = "a\n  b\n";
+  const crlf = "a\r\n  b\r\n";
+  assert.equal(inLineEndingsOf(lf, "a\n  b"), "a\n  b");
+  assert.equal(inLineEndingsOf(crlf, "a\n  b"), "a\r\n  b");
+  assert.ok(crlf.includes(inLineEndingsOf(crlf, "a\n  b")));
+});
+/**
+ * D-18: a receipt entry is not the word "caught". It carries the policy the
+ * mutation removes, the file and test target it edits, the intended test, the
+ * expected failure and what the runner actually reported.
+ */
+test("a receipt entry records the policy, fixture, intended test and expected failure", () => {
+  const caseSpec = CASES.find((entry) => entry.id === "R49-policy-version");
+  const output = [
+    "FAILED api/tests/test_decision_runs.py::test_the_policy_version_names_the_fingerprint_algorithm - AssertionError",
+    "1 failed, 5 passed in 0.21s",
+  ].join("\n");
+  const entry = receiptEntry(caseSpec, {
+    status: "caught",
+    detail: "FAILED api/tests/test_decision_runs.py::test_the_policy_version_names_the_fingerprint_algorithm",
+    run: { status: 1, timedOut: false, output },
+    clean: "6 passed",
+    restored: "6 passed",
+  });
+  assert.equal(entry.id, "R49-policy-version");
+  assert.equal(entry.status, "caught");
+  assert.equal(entry.policy, caseSpec.why);
+  assert.deepEqual(entry.fixture, {
+    mutation_file: "api/axiom/store.py",
+    test_target: "api/tests/test_decision_runs.py",
+  });
+  assert.equal(entry.intended_test, INTENDED_FAILURE["R49-policy-version"]);
+  assert.match(entry.expected_failure, /makes the named test fail/);
+  assert.match(entry.expected_failure, /axiom-run-policy\/4|fingerprint algorithm/);
+  assert.equal(entry.observed.names_the_intended_test, true);
+  assert.equal(
+    entry.observed.failing_test,
+    "api/tests/test_decision_runs.py::test_the_policy_version_names_the_fingerprint_algorithm",
+  );
+  assert.equal(entry.observed.counts.failed, 1);
+  assert.equal(entry.observed.counts.passed, 5);
+  assert.equal(entry.observed.exit, 1);
+  assert.equal(entry.observed.timed_out, false);
+});
+
+test("a receipt entry for a miss records the test that actually failed", () => {
+  const caseSpec = CASES.find((entry) => entry.id === "R49-policy-version");
+  const output = [
+    "FAILED api/tests/test_decision_runs.py::test_a_retry_after_a_later_save_returns_the_recorded_run - AssertionError",
+    "1 failed, 5 passed in 0.21s",
+  ].join("\n");
+  const run = { status: 1, timedOut: false, output };
+  const verdict = judgeMutated("pytest", run, caseSpec.expect);
+  assert.equal(verdict.caught, false);
+  const entry = receiptEntry(caseSpec, { status: "NOT CAUGHT", detail: verdict.reason, run });
+  assert.equal(entry.observed.names_the_intended_test, false);
+  assert.equal(
+    entry.observed.failing_test,
+    "api/tests/test_decision_runs.py::test_a_retry_after_a_later_save_returns_the_recorded_run",
+  );
+  assert.match(entry.detail, /different test failed/);
+});
+
+test("every case can be written as a receipt entry with its own policy and fixture", () => {
+  for (const caseSpec of CASES) {
+    const entry = receiptEntry(caseSpec, { status: "caught" });
+    assert.ok(entry.policy && entry.policy.length > 10, caseSpec.id + " has no policy sentence");
+    assert.ok(entry.fixture.mutation_file, caseSpec.id + " names no mutation file");
+    assert.ok(entry.fixture.test_target, caseSpec.id + " names no test target");
+    assert.ok(entry.expected_failure.length > 10, caseSpec.id + " has no expected failure");
+    assert.equal(entry.observed, null, caseSpec.id + " invented an observation");
+    if (caseSpec.control) {
+      assert.equal(entry.intended_test, null, caseSpec.id + " is a control with an intended test");
+      assert.match(entry.expected_failure, /never caught/);
+    } else {
+      assert.equal(entry.intended_test, INTENDED_FAILURE[caseSpec.id], caseSpec.id);
+    }
+  }
+});
+
+test("the three runners' failing test names are parsed from their own output", () => {
+  assert.equal(
+    failingTestName("pytest", "FAILED api/tests/test_x.py::test_y - AssertionError\n1 failed, 2 passed"),
+    "api/tests/test_x.py::test_y",
+  );
+  assert.equal(
+    failingTestName("pytest", "_______________ test_alone _______________\n1 failed"),
+    "test_alone",
+  );
+  assert.equal(
+    failingTestName("vitest", " FAIL  tests/unit/x.test.ts > names the rule\n Tests  1 failed | 5 passed (6)"),
+    "tests/unit/x.test.ts > names the rule",
+  );
+  assert.equal(failingTestName("node", "\u2716 the digest is the same (2ms)\n\u2139 fail 1"), "the digest is the same");
+  assert.equal(failingTestName("node", "not ok 3 - the digest is the same"), "the digest is the same");
+  assert.equal(failingTestName("pytest", "no tests ran in 0.01s"), null);
+});
+
+test("the CLI writes the extended entry, not a bare status", () => {
+  const directory = mkdtempSync(join(tmpdir(), "axiom-mutants-receipt-"));
+  const receiptPath = join(directory, "receipt.json");
+  try {
+    execFileSync(
+      process.execPath,
+      [join(root, "infra", "ci", "mutants.mjs"), "--only", "CONTROL-no-op", "--json", receiptPath],
+      { cwd: root, encoding: "utf8", stdio: "pipe" },
+    );
+    const receipt = JSON.parse(readFileSync(receiptPath, "utf8"));
+    assert.equal(receipt.real, 0);
+    assert.equal(receipt.cases.length, 1);
+    const entry = receipt.cases[0];
+    assert.equal(entry.id, "CONTROL-no-op");
+    assert.ok(entry.policy, "the receipt has no policy sentence");
+    assert.equal(entry.fixture.mutation_file, "infra/ci/packs.mjs");
+    assert.equal(entry.expected_failure, expectedFailureOf({ ...CASES[0], control: true }));
+    // A no-op control is never credited. It normally reports NOT CAUGHT with a
+    // passing baseline; a tree another worker is mid-edit can make the baseline
+    // fail, which is recorded as BASELINE-FAILED and is still not a catch.
+    assert.notEqual(entry.status, "caught");
+    assert.ok(entry.observed, "the control recorded no observation");
+    assert.equal(entry.observed.names_the_intended_test, false);
+    assert.ok(entry.observed.counts, "the control recorded no counts");
+    assert.ok(receipt.contract.per_case.includes("observed.failing_test"));
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});

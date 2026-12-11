@@ -1,0 +1,91 @@
+{
+  "recorded_with": "axiom-replay/4",
+  "note": "Digests of the semantic output each fixture pair produced when this record was written. A new difference is classified in `classifications`, never overwritten here.",
+  "cases": [
+    {
+      "id": "schema13-ambiguous",
+      "engine_version": "serial-week/1",
+      "output_digest": "91e7345ba1f92ff33751d1a8d149124d3ae4e140499e04511f356b00af0d30ef",
+      "key_digests": {
+        "comparable": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+        "reasons": "6f78d6c8c36d5eb2688069824ea9951daf695453243b8b2053c58b8c98d5a3af",
+        "verdict": "6bdce43a57d630fae0151a310207898fae4a10ec5b62f7ab3e63ff9de6db9080",
+        "verdict_reason": "8510ac33ebf35882b99ec2a1d082746c000ce3c06485a3cc8c9a5d4ec60fda90",
+        "rows": "b393db6c6c784095558087918a0c4ef824ca2f160bac037bc0363e74b2ae1eae",
+        "currency": "deeb1fdd78c104c4127f5bfb946e3d859f578fc95fe9018b6f4d5dec4909ac36",
+        "requested_units": "d59eced1ded07f84c145592f65bdf854358e009c5cd705f5215bf18697fed103"
+      }
+    },
+    {
+      "id": "duplicate-title",
+      "engine_version": "serial-week/1",
+      "output_digest": "30d828cd3d5bd9c6c187dc40cd982dbc54f751a757970f08560ed3454a5ded93",
+      "key_digests": {
+        "comparable": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "reasons": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "verdict": "6bdce43a57d630fae0151a310207898fae4a10ec5b62f7ab3e63ff9de6db9080",
+        "verdict_reason": "0fd5e158f02045f4287321404f743b648bb447c1e2fa5474a2013c4f22bd0905",
+        "rows": "96600b3a4fc853a47e51965f307cbb5c29df44b5c59c3dff0028dfa6412fc8ff",
+        "currency": "deeb1fdd78c104c4127f5bfb946e3d859f578fc95fe9018b6f4d5dec4909ac36",
+        "requested_units": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+      }
+    },
+    {
+      "id": "fee-new-unknown",
+      "engine_version": "serial-week/1",
+      "output_digest": "e1aa93b7806c57b8764cb55768f5ddeae389a9758ff711acbf709023d7a51150",
+      "key_digests": {
+        "comparable": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "reasons": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "verdict": "6bdce43a57d630fae0151a310207898fae4a10ec5b62f7ab3e63ff9de6db9080",
+        "verdict_reason": "0fd5e158f02045f4287321404f743b648bb447c1e2fa5474a2013c4f22bd0905",
+        "rows": "3f5e8fe5af4074a6b5e184fdfdeb47c3e8bcb80d64fb65d8336a746096dfda00",
+        "currency": "deeb1fdd78c104c4127f5bfb946e3d859f578fc95fe9018b6f4d5dec4909ac36",
+        "requested_units": "4a44dc15364204a80fe80e9039455cc1608281820fe2b24f1e5233ade6af1dd5"
+      }
+    },
+    {
+      "id": "fee-new-excluded",
+      "engine_version": "serial-week/1",
+      "output_digest": "e1aa93b7806c57b8764cb55768f5ddeae389a9758ff711acbf709023d7a51150",
+      "key_digests": {
+        "comparable": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "reasons": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "verdict": "6bdce43a57d630fae0151a310207898fae4a10ec5b62f7ab3e63ff9de6db9080",
+        "verdict_reason": "0fd5e158f02045f4287321404f743b648bb447c1e2fa5474a2013c4f22bd0905",
+        "rows": "3f5e8fe5af4074a6b5e184fdfdeb47c3e8bcb80d64fb65d8336a746096dfda00",
+        "currency": "deeb1fdd78c104c4127f5bfb946e3d859f578fc95fe9018b6f4d5dec4909ac36",
+        "requested_units": "4a44dc15364204a80fe80e9039455cc1608281820fe2b24f1e5233ade6af1dd5"
+      }
+    },
+    {
+      "id": "fee-new-known-zero",
+      "engine_version": "serial-week/1",
+      "output_digest": "e1aa93b7806c57b8764cb55768f5ddeae389a9758ff711acbf709023d7a51150",
+      "key_digests": {
+        "comparable": "b5bea41b6c623f7c09f1bf24dcae58ebab3c0cdd90ad966bc43a45b44867e12b",
+        "reasons": "4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945",
+        "verdict": "6bdce43a57d630fae0151a310207898fae4a10ec5b62f7ab3e63ff9de6db9080",
+        "verdict_reason": "0fd5e158f02045f4287321404f743b648bb447c1e2fa5474a2013c4f22bd0905",
+        "rows": "3f5e8fe5af4074a6b5e184fdfdeb47c3e8bcb80d64fb65d8336a746096dfda00",
+        "currency": "deeb1fdd78c104c4127f5bfb946e3d859f578fc95fe9018b6f4d5dec4909ac36",
+        "requested_units": "4a44dc15364204a80fe80e9039455cc1608281820fe2b24f1e5233ade6af1dd5"
+      }
+    },
+    {
+      "id": "restore-drill",
+      "engine_version": "serial-week/1",
+      "output_digest": "d3c72cc3ebd2fb9a80c7a204cb53f980bf2e7574a15f0d3f022902c5b197e5ee",
+      "key_digests": {
+        "comparable": "fcbcf165908dd18a9e49f7ff27810176db8e9f63b4352213741664245224f8aa",
+        "reasons": "6f78d6c8c36d5eb2688069824ea9951daf695453243b8b2053c58b8c98d5a3af",
+        "verdict": "6bdce43a57d630fae0151a310207898fae4a10ec5b62f7ab3e63ff9de6db9080",
+        "verdict_reason": "8510ac33ebf35882b99ec2a1d082746c000ce3c06485a3cc8c9a5d4ec60fda90",
+        "rows": "ae56919da2487143a1f41fb6a6b13de07d2cf0b57f86d351188594e62b97df98",
+        "currency": "deeb1fdd78c104c4127f5bfb946e3d859f578fc95fe9018b6f4d5dec4909ac36",
+        "requested_units": "e7f6c011776e8db7cd330b54174fd76f7d0216b612387a5ffcfb81e6f0919683"
+      }
+    }
+  ],
+  "classifications": []
+}

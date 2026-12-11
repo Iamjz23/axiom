@@ -1,0 +1,70 @@
+{
+  "fixture": "schema13-ambiguous-renewal",
+  "version": 1,
+  "checked_at": "2026-12-10",
+  "synthetic": true,
+  "note": "Expected facts after the saved schema-13 project is upgraded by every ordered migration. A change here is a release decision, not a test edit.",
+  "baseline_schema_at_release": 34,
+  "upgrade": {
+    "ordered": "one script per version from 14 to axiom.db.SCHEMA_VERSION, no skips",
+    "graph_json": "byte-identical to graph.v1.json after every step",
+    "tables_kept": {
+      "blueprints": 1,
+      "branches": 1,
+      "sources": 2,
+      "claim_dependencies": 2
+    },
+    "integrity": "ok"
+  },
+  "legacy_fee": {
+    "node": "econ-renewal",
+    "variableCentsPerUnit": null,
+    "variable_basis_key": "absent from the stored record",
+    "expected_reading": "legacy_unspecified",
+    "reading_asserted_by": "web/tests/unit/releaseFixtures.test.ts",
+    "money": "withheld until someone declares excluded, zero, known or unknown"
+  },
+  "evidence_chain": {
+    "restricted": true,
+    "blocked": [
+      "field:econ-renewal"
+    ],
+    "blocked_reason_names": [
+      "src-private-memo",
+      "private"
+    ],
+    "withheld_fact_ids": [
+      "requested_units",
+      "served",
+      "contribution",
+      "minutes",
+      "price",
+      "capacity",
+      "rate",
+      "fee",
+      "money_summary",
+      "selection",
+      "assumptions",
+      "bottlenecks"
+    ],
+    "permitted_fact_ids": [
+      "claims"
+    ],
+    "permitted_claim_ids": [
+      "ev-policy"
+    ],
+    "withheld_claim_ids": [
+      "ev-margin"
+    ],
+    "other_link_not_blocked": "dep-renewal-fixed (shareable source and shareable permission)"
+  },
+  "fee_variants": {
+    "file": "fixtures/release/fee-variants/graphs.json",
+    "round_trip": [
+      "unknown",
+      "excluded",
+      "known"
+    ],
+    "note": "known-zero keeps its amount; excluded and unknown keep no amount and no charge"
+  }
+}

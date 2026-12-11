@@ -1,0 +1,424 @@
+"""Local authoritative replay (handbook M1.3).
+
+The API hands the pinned runner two canonical graph snapshots and the runner
+evaluates them with the same bundled domain code the browser runs. A run earns
+the label `verified` only when the digest of the submitted output equals the
+digest of what that runner computed from the stored inputs. The caller cannot
+assign the label itself, and a missing runner is recorded as unavailable rather
+than silently treated as a pass.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import Any
+
+ROOT = Path(__file__).resolve().parents[2]
+RUNNER = ROOT / "infra" / "replay" / "run.mjs"
+ARTIFACT = ROOT / "web" / "replay-dist" / "replay.mjs"
+#: /2 (R3-1): the runner started emitting `sweep`, which a /4 freeze digests, so
+#: an artifact built before that change disagrees with every /4 run. The built
+#: artifact reports its own version (`node infra/replay/run.mjs --version`) and
+#: `evaluate` refuses one that is not this value instead of recording a mismatch.
+#: Runs stored under /1 keep their recorded runner string; replaying one records
+#: the current runner, exactly as before.
+#: /3 (R4-4, R5-9): a routed tie names only the measures it compared, and the
+#: routed comparison records the pinned old-route time and the baseline's own step
+#: time. `infra/replay/replay.test.mjs` pins the output keys per version (R4-7).
+RUNNER_VERSION = "axiom-replay/4"
+MAX_INPUT_BYTES = 4_000_000
+TIMEOUT_SECONDS = 20
+
+#: R6-5: the status a RECHECK reports when the current runner answers differently from
+#: the stored output only in keys that a later runner version changed. It is never
+#: stored as a run's status (the column keeps its three values).
+FROZEN_EARLIER_RUNNER = "frozen_under_earlier_runner"
+
+SERIAL_ENGINE = "serial-week/1"
+ROUTED_ENGINE = "routed-week/1"
+
+#: The part of a serial output that is the arithmetic. Identity fields (names,
+#: revisions) are provenance, not the result the runner can reproduce. Unchanged
+#: since the first verified run, so every stored serial digest stays comparable.
+SEMANTIC_KEYS = (
+    "comparable",
+    "reasons",
+    "verdict",
+    "verdict_reason",
+    "rows",
+    "currency",
+    "requested_units",
+)
+
+#: R2-1: the volume sweep a serial run shows under "verified" (its summary,
+#: limits and coverage) is computed by the replay entry from the two snapshots
+#: and digested from this policy on. A run from an earlier policy recorded the
+#: sweep from the displayed render and never digested it, so it is shown as
+#: "recorded, not replayed" and still re-derives under its own, shorter key set.
+SWEEP_DIGEST_FROM_POLICY = 4
+
+
+def digests_sweep(policy: str | None) -> bool:
+    """Whether a run frozen under `policy` covers its sweep with the digest."""
+    try:
+        number = int(str(policy).rsplit("/", 1)[1])
+    except (IndexError, ValueError):
+        return False
+    return number >= SWEEP_DIGEST_FROM_POLICY
+
+
+#: A routed week can be wrong while the headline table looks right (D-08): the
+#: case ledgers (completed, held, rejected, deferred, capacity-unknown and the
+#: money that follows from them), the eligibility decision and the compiler
+#: diagnostics all feed the verified digest, as does the one-solver comparison.
+ROUTED_SEMANTIC_KEYS = SEMANTIC_KEYS + (
+    "engine_version",
+    "ledgers",
+    "eligibility",
+    "diagnostics",
+    "comparison",
+)
+
+#: The semantic keys of each engine. An engine absent here has no replay.
+ENGINE_SEMANTIC_KEYS: dict[str, tuple[str, ...]] = {
+    SERIAL_ENGINE: SEMANTIC_KEYS,
+    ROUTED_ENGINE: ROUTED_SEMANTIC_KEYS,
+}
+
+
+#: R6-5: for each engine, the top-level semantic keys whose VALUE a runner version
+#: changed or added (the versions' shapes are pinned in `infra/replay/replay.test.mjs`).
+#: A run frozen under runner N that differs now only in keys listed for a version
+#: above N was not wrong when it was frozen; it was frozen under an earlier runner.
+#: /3 changed what sits under `comparison` (the pinned old-route time, the baseline's
+#: own step time) and the routed tie sentence in `verdict_reason`. /4 adds
+#: `released_minutes` to each comparison sweep row (minutes at the same completions),
+#: so every routed run recorded before it differs only under `comparison`. A key
+#: changed by a later version hides nothing else: any other differing key is still a
+#: mismatch.
+RUNNER_VALUE_CHANGES: dict[str, dict[int, tuple[str, ...]]] = {
+    ROUTED_ENGINE: {3: ("comparison", "verdict_reason"), 4: ("comparison",)},
+}
+
+
+def runner_number(runner: str | None) -> int | None:
+    """`3` for `axiom-replay/3`; None for anything that is not that shape."""
+    try:
+        return int(str(runner).rsplit("/", 1)[1])
+    except (IndexError, ValueError):
+        return None
+
+
+def keys_changed_since(engine_version: str, recorded_runner: str | None) -> frozenset[str] | None:
+    """Keys a runner newer than `recorded_runner` changed, or None when it is not older."""
+    recorded, current = runner_number(recorded_runner), runner_number(RUNNER_VERSION)
+    if recorded is None or current is None or recorded >= current:
+        return None
+    changed: set[str] = set()
+    for number, keys in RUNNER_VALUE_CHANGES.get(engine_version, {}).items():
+        if recorded < number <= current:
+            changed.update(keys)
+    return frozenset(changed)
+
+
+#: Engines a frozen run may name (handbook "Version boundaries", D-10). The value
+#: says whether the pinned local runner can REPLAY that engine. Both are replayed
+#: by `web/src/replay/entry.ts`, which dispatches on `engine_version`; a run is
+#: given a verified label only when its output digest equals the runner's.
+SUPPORTED_ENGINES: dict[str, bool] = {SERIAL_ENGINE: True, ROUTED_ENGINE: True}
+
+
+class ReplayProblem(Exception):
+    """The runner could not be used; the run keeps its recorded inputs."""
+
+
+class ReplayUnavailable(ReplayProblem):
+    """A TEMPORARY runner failure: timeout, crash, unreadable output.
+
+    D-11. The input may be perfectly good, so this is never turned into a
+    recorded status. The route answers 503 `replay_unavailable` and writes
+    nothing; the same request key can be retried once the runner works.
+    """
+
+
+class ReplayStaleArtifact(ReplayUnavailable):
+    """The built `replay.mjs` is not the version this API expects (R3-1).
+
+    A stale bundle computes different output than the runner this API pins, so
+    comparing digests would record a false `mismatch`. It is a 503 with no run
+    written; rebuilding the artifact clears it.
+    """
+
+    def __init__(self, found: str, expected: str):
+        self.found = found
+        self.expected = expected
+        super().__init__(
+            f"artifact version {found}, expected {expected}; run `npm run build:replay` in web/"
+        )
+
+
+class ReplayUnsupported(ReplayProblem):
+    """The input cannot be replayed by this runner at all (422, not a retry)."""
+
+
+def node_executable() -> str | None:
+    return shutil.which("node")
+
+
+def available() -> bool:
+    return bool(node_executable() and RUNNER.is_file() and ARTIFACT.is_file())
+
+
+_VERSION_CACHE: dict[str, Any] = {}
+
+
+def artifact_version() -> str:
+    """The version the built artifact reports, read through the pinned runner.
+
+    Cached per artifact file state (mtime and size), so a rebuild is noticed and
+    a request does not pay for a second process. A bundle built before the
+    version existed reports `unversioned`.
+    """
+    return _artifact_identity()[0]
+
+
+def artifact_hash() -> str | None:
+    """R4-7: the short content hash of the built bundle (`run.mjs --version`).
+
+    The version string is maintained by hand; the hash is of the bytes that ran.
+    A runner that predates the hash reports none. Never raises: a verification is
+    not refused because its provenance line could not be read.
+    """
+    try:
+        return _artifact_identity()[1]
+    except ReplayProblem:
+        return None
+
+
+def _artifact_identity() -> tuple[str, str | None]:
+    try:
+        stat = ARTIFACT.stat()
+    except OSError as exc:
+        raise ReplayUnavailable("no local replay runner is built") from exc
+    key = (stat.st_mtime_ns, stat.st_size)
+    if _VERSION_CACHE.get("key") == key:
+        return _VERSION_CACHE["version"], _VERSION_CACHE.get("hash")
+    try:
+        result = subprocess.run(
+            [node_executable() or "node", str(RUNNER), "--version"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ReplayUnavailable("the replay version check timed out") from exc
+    except OSError as exc:
+        raise ReplayUnavailable(f"the replay runner could not be started ({type(exc).__name__})") from exc
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "the version check failed").strip()[:300]
+        raise ReplayUnavailable(f"the replay version check failed: {detail}")
+    # "<version> <short hash>"; a runner from before R4-7 prints the version alone.
+    words = result.stdout.split()
+    version = words[0] if words else "unversioned"
+    content_hash = words[1] if len(words) > 1 else None
+    _VERSION_CACHE["key"] = key
+    _VERSION_CACHE["version"] = version
+    _VERSION_CACHE["hash"] = content_hash
+    return version, content_hash
+
+
+def check_artifact() -> None:
+    """Refuse a built artifact that is not the version this API pins (R3-1)."""
+    found = artifact_version()
+    if found != RUNNER_VERSION:
+        raise ReplayStaleArtifact(found, RUNNER_VERSION)
+
+
+def canonical(value: Any) -> str:
+    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def digest(value: Any) -> str:
+    return hashlib.sha256(canonical(value).encode("utf-8")).hexdigest()
+
+
+def semantic_output(
+    output: dict, engine_version: str = SERIAL_ENGINE, policy: str | None = None
+) -> dict:
+    """The keys of `output` the engine's digest covers (D-08).
+
+    An unknown engine falls back to the serial keys: such a run is never replayed,
+    so the choice only matters for the idempotency comparison. A serial run under
+    a policy that digests the sweep (R2-1) adds `sweep` to the keys.
+    """
+    keys = ENGINE_SEMANTIC_KEYS.get(engine_version, SEMANTIC_KEYS)
+    if engine_version == SERIAL_ENGINE and digests_sweep(policy):
+        keys = keys + ("sweep",)
+    return {key: output.get(key) for key in keys}
+
+
+def evaluate(
+    *,
+    baseline_graph: str,
+    candidate_graph: str,
+    baseline_name: str | None = None,
+    candidate_name: str | None = None,
+    engine_version: str = SERIAL_ENGINE,
+) -> dict:
+    """Run the pinned local entry point over both stored snapshots.
+
+    The names travel because the verdict sentence quotes them; everything that
+    changes a number comes from the two graphs. `engine_version` selects the
+    evaluator inside the runner (version dispatch), so a routed run is replayed by
+    the routed solver and never by the serial comparison.
+    """
+    if not available():
+        raise ReplayUnavailable("no local replay runner is built")
+    check_artifact()
+    try:
+        payload = {
+            "baseline": json.loads(baseline_graph),
+            "candidate": json.loads(candidate_graph),
+            "baseline_name": baseline_name,
+            "candidate_name": candidate_name,
+            "engine_version": engine_version,
+        }
+    except (TypeError, ValueError) as exc:
+        raise ReplayUnsupported("a stored snapshot is not readable JSON") from exc
+    encoded = canonical(payload)
+    if len(encoded.encode("utf-8")) > MAX_INPUT_BYTES:
+        raise ReplayUnsupported("the pair is too large to replay within the bound")
+    handle = tempfile.NamedTemporaryFile(
+        "w", suffix=".json", delete=False, encoding="utf-8"
+    )
+    name = handle.name
+    try:
+        handle.write(encoded)
+        handle.close()
+        result = subprocess.run(
+            [node_executable() or "node", str(RUNNER), name],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            timeout=TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ReplayUnavailable("the replay timed out") from exc
+    except OSError as exc:
+        raise ReplayUnavailable(f"the replay runner could not be started ({type(exc).__name__})") from exc
+    finally:
+        try:
+            os.unlink(name)
+        except OSError:
+            pass
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "the replay failed").strip()[:300]
+        # Exit 2 is the runner saying the REQUEST is not acceptable; anything
+        # else is the runner failing on its own.
+        if result.returncode == 2:
+            raise ReplayUnsupported(detail)
+        raise ReplayUnavailable(detail)
+    try:
+        return json.loads(result.stdout)
+    except ValueError as exc:
+        raise ReplayUnavailable("the replay returned unreadable output") from exc
+
+
+def verify(
+    *,
+    baseline_graph: str,
+    candidate_graph: str,
+    output: dict,
+    engine_version: str = SERIAL_ENGINE,
+    policy: str | None = None,
+    recorded_runner: str | None = None,
+) -> tuple[str, dict]:
+    """The recorded status and the evidence behind it.
+
+    `recorded_runner` is given only by a RECHECK of a stored run: when the answer
+    differs solely in keys a later runner version changed, the result is
+    `FROZEN_EARLIER_RUNNER` (R6-5) instead of `mismatch`.
+
+    `verified` requires a digest match; `mismatch` keeps the disagreement
+    inspectable; `historical_unverified` records a FACT that no replay was
+    possible for this run (no runner is built, or the engine has no replay) and
+    is never a pass.
+
+    A temporary runner failure is deliberately not a status: it raises
+    `ReplayUnavailable` (D-11), which the caller turns into HTTP 503 without
+    writing anything, so a flaky runner cannot leave a run that looks settled.
+    Handbook "delivery boundary" says an unavailable replay saves an unverified
+    draft; the draft is the CLIENT's displayed comparison, which stays on screen
+    and is retried with the same request key. Nothing unverified is written on
+    the server for a failure that may clear in seconds.
+    """
+    if not SUPPORTED_ENGINES.get(engine_version, False):
+        return "historical_unverified", {
+            "status": "unavailable",
+            "reason": f"{engine_version} has no local replay; the run is recorded unverified",
+            "runner": RUNNER_VERSION,
+            "engine_version": engine_version,
+        }
+    if not available():
+        return "historical_unverified", {
+            "status": "unavailable",
+            "reason": "no local replay runner is built",
+            "runner": RUNNER_VERSION,
+        }
+    baseline = output.get("baseline") if isinstance(output, dict) else None
+    candidate = output.get("candidate") if isinstance(output, dict) else None
+    replayed = evaluate(
+        baseline_graph=baseline_graph,
+        candidate_graph=candidate_graph,
+        baseline_name=(baseline or {}).get("name") if isinstance(baseline, dict) else None,
+        candidate_name=(candidate or {}).get("name") if isinstance(candidate, dict) else None,
+        engine_version=engine_version,
+    )
+    # Both sides are reduced to the engine's semantic keys, so a key the runner
+    # reports that the digest does not cover cannot make two equal answers differ.
+    submitted_digest = digest(semantic_output(output, engine_version, policy))
+    replay_digest = digest(semantic_output(replayed, engine_version, policy))
+    status = "verified" if submitted_digest == replay_digest else "mismatch"
+    differing: list[str] = []
+    if status == "mismatch":
+        submitted_keys = semantic_output(output, engine_version, policy)
+        replayed_keys = semantic_output(replayed, engine_version, policy)
+        differing = sorted(
+            key
+            for key in submitted_keys
+            if canonical(submitted_keys[key]) != canonical(replayed_keys.get(key))
+        )
+        later = keys_changed_since(engine_version, recorded_runner)
+        if later is not None and differing and set(differing) <= later:
+            return FROZEN_EARLIER_RUNNER, {
+                "status": FROZEN_EARLIER_RUNNER,
+                "output_digest": submitted_digest,
+                "replay_digest": replay_digest,
+                "runner": RUNNER_VERSION,
+                "recorded_runner": recorded_runner,
+                "differing_keys": differing,
+                "engine_version": engine_version,
+            }
+    evidence = {
+        "status": status,
+        "output_digest": submitted_digest,
+        "replay_digest": replay_digest,
+        "runner": RUNNER_VERSION,
+        "engine_version": engine_version,
+    }
+    # R4-7: which build of the bundle answered, beside the version it claims.
+    runner_hash = artifact_hash()
+    if runner_hash:
+        evidence["runner_hash"] = runner_hash
+    return status, evidence

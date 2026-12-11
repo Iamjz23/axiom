@@ -1,0 +1,14 @@
+{
+  "note": "Generated with the manifests. Checked by infra/ci/packs.mjs.",
+  "digests": {
+    "ap-exception": "9360ad6dcde5e9f6d7e16761fc52366ea93152e88495795bc64e4695aab2ac35",
+    "ap-routed": "27fd9c3521a370a8c42658405e555e44f13ef8cd7c41091b38787a8a458e1fce",
+    "fde-acceptance": "2539ff142e6f48b4b701ebefdbb53e084313de12f4fd7a93dc8ea78af10b87f3",
+    "freight-load": "de24208b2b483b9f9a50069ea2b0e0b091012078efefb606221c9ed38e9082b1",
+    "glazing-release": "4bfead0a50a2da01762a4d6bcf292d7612af7068676470fefc95444177850568",
+    "presales-config": "f187b475e5d32a37db43fcccef72c635c142b41b44afa001ea73709c616f2723",
+    "renewal-window": "b9f3af0a69feb4350abf0887afe37dcf87de38ef3905782c48686c0dd2c840a9",
+    "retail-order": "f6a6e032e5161d49da12a3df283cd00530a5d7d8cd4321f07dbe693a8af7fa90",
+    "sales-quote": "6a073d7c342f49ebb3991571f1769249ae200ee233ea76747391d17552d05e39"
+  }
+}
