@@ -706,3 +706,18 @@ def test_a_skeptical_buyer_needs_an_excerpt_about_willingness_to_buy() -> None:
     assert denied["results"][0]["outcome"] == "open_question"
     ok = scrutiny.stress_review(args, [{"excerpt_id": "ex_1", "quote": "Buyers confirmed they will pay 40 dollars per packet."}])
     assert ok["results"][0]["outcome"] == "pass", ok
+
+
+def test_negation_does_not_cross_a_sentence_boundary() -> None:
+    """R3-2: a negator in an earlier sentence does not deny a cue in the next one."""
+    from axiom import scrutiny
+
+    assert "demand" in scrutiny.quote_topics("Nobody objected. Customers will pay $40 a month.")
+    assert "demand" in scrutiny.quote_topics("Nobody left. They would buy it again.")
+    assert "demand" in scrutiny.quote_topics("There was no pushback. Demand is strong.")
+    assert "demand" in scrutiny.quote_topics("Zero complaints; demand is rising.")
+    assert "demand" in scrutiny.quote_topics("I can't wait\nDemand is up")
+    # R2's negative controls still deny inside one sentence.
+    assert "demand" not in scrutiny.quote_topics("We don\u2019t see any demand")
+    assert "demand" not in scrutiny.quote_topics("No one is willing to pay")
+    assert "demand" not in scrutiny.quote_topics("It is great. There was zero demand.")

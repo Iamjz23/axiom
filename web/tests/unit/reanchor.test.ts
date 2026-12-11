@@ -72,6 +72,8 @@ describe("finding the quote in the newer version", () => {
   it("refuses a quote the locator would reject for its length", () => {
     expect(quoteLengthRefusal("short")).toContain("8 to 240");
     expect(quoteLengthRefusal("x".repeat(241))).toContain("8 to 240");
+    // R3-3: four emoji are 8 UTF-16 units but 4 code points, as the server counts them.
+    expect(quoteLengthRefusal("😀😀😀😀")).toContain("8 to 240");
     expect(quoteLengthRefusal("A perfectly good quote.")).toBeNull();
   });
 });

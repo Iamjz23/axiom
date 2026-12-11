@@ -73,23 +73,38 @@ def _negated(words: list[str], index: int) -> bool:
     )
 
 
+#: Negation reaches only its own clause: a negator in an earlier sentence ("Nobody objected.
+#: Customers will pay.") does not deny a later cue (R3-2).
+_CLAUSE_BREAK = re.compile(r"[.!?;]+(?=\s|$)|[\r\n]+")
+
+
 def quote_topics(text: str) -> list[str]:
     """The topics a quote is affirmatively about, from its own words (a fixed, ordered lexicon)."""
     lowered = (text or "").translate(_APOSTROPHES).lower()
-    words = _WORD.findall(lowered)
-    squashed = " ".join(words)
+    clauses = []
+    for clause in _CLAUSE_BREAK.split(lowered):
+        words = _WORD.findall(clause)
+        if words:
+            clauses.append((words, " ".join(words)))
     found = []
     for topic, vocabulary in TOPICS.items():
         cues = set(vocabulary)
-        hit = any(word in cues and not _negated(words, index) for index, word in enumerate(words))
+        hit = any(
+            word in cues and not _negated(words, index)
+            for words, _ in clauses
+            for index, word in enumerate(words)
+        )
         if not hit:
             for phrase in PHRASES.get(topic, ()):
                 needle = " ".join(re.findall(r"[a-z']+", phrase))
                 pattern = rf"(?<![a-z']){re.escape(needle)}(?![a-z'])"
-                for match in re.finditer(pattern, squashed):
-                    before = squashed[: match.start()].split()
-                    if not _negated(before, len(before)):
-                        hit = True
+                for _, squashed in clauses:
+                    for match in re.finditer(pattern, squashed):
+                        before = squashed[: match.start()].split()
+                        if not _negated(before, len(before)):
+                            hit = True
+                            break
+                    if hit:
                         break
                 if hit:
                     break

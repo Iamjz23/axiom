@@ -1333,3 +1333,102 @@ def test_trials_are_counted_as_of_the_report_date(tmp_path):
     live_trial(database, blueprint_id, run_id)
     assert field.denominators(database, blueprint_id, "2020-01-01")["trials"]["eligible_live_trials"] == 0
     assert field.denominators(database, blueprint_id, "2099-01-01")["trials"]["eligible_live_trials"] == 1
+
+
+def backdate_trial_records(database, trial_id: str, day: str) -> None:
+    """A throwaway rewrite of a trial's dates (triggers dropped on the copy only), so a past
+    report date can be read against records that really were entered then."""
+    connection = sqlite3.connect(database.path)
+    try:
+        for trigger in ("trial_measurements_no_update", "review_events_no_update"):
+            connection.execute(f"DROP TRIGGER {trigger}")
+        stamp = f"{day}T09:00:00.000Z"
+        connection.execute("UPDATE trials SET created_at=? WHERE id=?", (stamp, trial_id))
+        connection.execute("UPDATE trial_measurements SET recorded_at=? WHERE trial_id=?", (stamp, trial_id))
+        connection.execute("UPDATE review_events SET recorded_at=?", (stamp,))
+        connection.commit()
+    finally:
+        connection.close()
+
+
+def test_a_later_measurement_correction_never_changes_an_earlier_trial_report(tmp_path):
+    """R3-1: the subjects a review stands on are read as they stood on the report date, so
+    correcting the measurement afterwards leaves the January report at "1 of 1"."""
+    database, blueprint_id, _, run_id = make_db(tmp_path, "asof_amend")
+    recorded = measured_live_trial(database, blueprint_id, run_id)
+    proof.record_review(
+        database,
+        blueprint_id,
+        review_of(
+            recorded, reviewer_role="independent", reviewer="Priya Nair",
+            decision="inconclusive", rationale="Two shifts are missing from the export.",
+        ),
+    )
+    backdate_trial_records(database, recorded["trial_id"], "2026-01-05")
+    before = field.denominators(database, blueprint_id, "2026-01-10")["trials"]
+    assert before["independently_reviewed_inconclusive"] == 1
+    assert before["reviewed_over_eligible"]["text"] == "1 of 1"
+
+    connection = sqlite3.connect(database.path)
+    connection.row_factory = sqlite3.Row
+    try:
+        original = connection.execute("SELECT * FROM trial_measurements WHERE id=?", (recorded["id"],)).fetchone()
+        source = connection.execute(
+            "SELECT * FROM trial_measurement_sources WHERE measurement_id=?", (recorded["id"],)
+        ).fetchone()
+    finally:
+        connection.close()
+    proof.record_measurement(
+        database,
+        recorded["trial_id"],
+        {
+            "definition_id": original["definition_id"], "role": original["role"],
+            "period_start": original["period_start"], "period_end": original["period_end"],
+            "quantity": "9.7", "attribution_limits": "Single site; no comparator",
+            "recorded_by": "Ana", "supersedes_id": recorded["id"],
+            "sources": [{"source_id": source["source_id"], "row_locator": "rows 2-41"}],
+        },
+    )
+    after = field.denominators(database, blueprint_id, "2026-01-10")["trials"]
+    assert after["independently_reviewed_inconclusive"] == 1
+    assert after["reviewed_over_eligible"]["text"] == "1 of 1"
+    # Today the correction stands and nobody has reviewed it yet.
+    now = field.denominators(database, blueprint_id, "2099-12-31")["trials"]
+    assert now["independently_reviewed_inconclusive"] == 0
+    assert now["reviewed_over_eligible"]["text"] == "0 of 1"
+
+
+def test_pilots_and_cash_read_at_a_past_date_ignore_later_entries(tmp_path, monkeypatch):
+    """R3-4: a past as_of against entry-dated records (not only 2099): the December report
+    holds the December chain; a chain entered in January, and a refund entered later, change
+    nothing in it."""
+    database, blueprint_id, _, _ = make_db(tmp_path, "asof_past")
+
+    def chain(kinds, label):
+        engagement_id = None
+        for kind in kinds:
+            extra = {"amount_minor": 100000, "currency": "CAD"} if kind in ("scoped_offer", "invoice", "cash_receipt", "refund") else {}
+            if kind in ("signed_order", "invoice", "cash_receipt", "refund"):
+                extra["evidence_source_id"] = add_source(database, blueprint_id, f"{label} {kind}")["id"]
+            if kind in ("invoice", "cash_receipt", "refund"):
+                extra["occurred_on"] = "2026-12-01"
+            row = engagements.record_artifact(
+                database, blueprint_id,
+                {"track": "buyer", "kind": kind, "scope": "Pilot", "evidence_label": "Notes",
+                 "engagement_id": engagement_id, "synthetic": False, **extra},
+            )
+            engagement_id = engagement_id or row["id"]
+        return engagement_id
+
+    monkeypatch.setattr(engagements, "_now", lambda: "2026-12-05T10:00:00.000Z")
+    chain(["customer_problem", "sample_shared", "scoped_offer", "signed_order", "invoice", "cash_receipt"], "dec")
+    december = field.denominators(database, blueprint_id, "2026-12-10")
+    assert december["pilots"]["offered"] == 1 and december["pilots"]["started"] == 1
+    assert [(row["period"], row["collected_minor"]) for row in december["cash"]] == [("2026-12", "100000")]
+    assert field.denominators(database, blueprint_id, "2026-11-30")["cash"] == []
+
+    monkeypatch.setattr(engagements, "_now", lambda: "2027-01-05T10:00:00.000Z")
+    chain(["customer_problem", "sample_shared", "scoped_offer", "declined"], "jan")
+    again = field.denominators(database, blueprint_id, "2026-12-10")
+    assert again["pilots"] == december["pilots"] and again["cash"] == december["cash"]
+    assert field.denominators(database, blueprint_id, "2027-01-10")["pilots"]["offered"] == 2

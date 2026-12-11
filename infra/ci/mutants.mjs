@@ -2167,6 +2167,22 @@ export const CASES = [
     replace: "  return spans.slice(0, 1);",
     test: "WEB tests/unit/reanchor.test.ts",
   },
+  {
+    id: "R3-standing-reviews-use-todays-subjects",
+    why: "an as_of trial report reads the measurement subjects as they stood that day, so a later correction never changes it",
+    file: "api/axiom/proof.py",
+    find: "for subject_type, subject_id in current_subjects(connection, trial_id, as_of):",
+    replace: "for subject_type, subject_id in current_subjects(connection, trial_id):",
+    test: "PY api/tests/test_field.py",
+  },
+  {
+    id: "R3-negation-crosses-sentences",
+    why: "a negator in an earlier sentence does not deny a demand cue in the next; negation is scoped to its own clause",
+    file: "api/axiom/scrutiny.py",
+    find: '_CLAUSE_BREAK = re.compile(r"[.!?;]+(?=\\s|$)|[\\r\\n]+")',
+    replace: '_CLAUSE_BREAK = re.compile(r"(?!)")',
+    test: "PY api/tests/test_skills.py",
+  },
 ];
 
 
@@ -2183,6 +2199,8 @@ export const INTENDED_FAILURE = {
   "R2-curly-apostrophe-negation-ignored": "test_negation_survives_curly_apostrophes_and_wider_negators",
   "R2-trials-ignore-as-of": "test_trials_are_counted_as_of_the_report_date",
   "R2-reanchor-picks-one-occurrence": "reports every occurrence and never picks one",
+  "R3-standing-reviews-use-todays-subjects": "test_a_later_measurement_correction_never_changes_an_earlier_trial_report",
+  "R3-negation-crosses-sentences": "test_negation_does_not_cross_a_sentence_boundary",
   "W8g-drill-accepts-unexplained-shadow": "test_an_unexplained_shadow_difference_fails_the_drill",
   "W8f2-start-mode-from-radio": "a private pasted source is never stored as a sample and the intent links the source",
   "W8f2-pending-source-not-persisted": "keeps the text under the project id and says the exact sentence",

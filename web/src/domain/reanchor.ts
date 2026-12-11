@@ -13,7 +13,7 @@ export const QUOTE_MAX_CHARS = 240;
 
 export function quoteLengthRefusal(quote: string): string | null {
   const length = Array.from(quote).length;
-  if (quote.trim().length < QUOTE_MIN_CHARS || length > QUOTE_MAX_CHARS) {
+  if (Array.from(quote.trim()).length < QUOTE_MIN_CHARS || length > QUOTE_MAX_CHARS) {
     return (
       `The quoted text is in the new version, but the locator only accepts a quote of ` +
       `${QUOTE_MIN_CHARS} to ${QUOTE_MAX_CHARS} characters (this one has ${length}). ` +

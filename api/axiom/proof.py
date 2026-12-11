@@ -511,19 +511,30 @@ def list_measurements(db, trial_id: str) -> dict:
 
 
 # ------------------------------------------------------------ trial evidence
-def current_subjects(connection, trial_id: str) -> list[tuple[str, str]]:
+def current_subjects(
+    connection, trial_id: str, as_of: str | None = None
+) -> list[tuple[str, str]]:
     """The subjects whose review stands: the current measurement revisions and the
-    observations no reviewed record supersedes."""
+    observations no reviewed record supersedes.
+
+    With `as_of` (a YYYY-MM-DD day) the subjects are those as they stood that day: rows
+    recorded on or before it, not replaced by a correction also recorded on or before it
+    (R3-1), so a later amendment never changes an earlier report.
+    """
+    cutoff = as_of or "9999-12-31"
     measurements = connection.execute(
-        """SELECT id FROM trial_measurements m WHERE trial_id=?
-             AND NOT EXISTS (SELECT 1 FROM trial_measurements n WHERE n.supersedes_id = m.id)""",
-        (trial_id,),
+        """SELECT id FROM trial_measurements m WHERE trial_id=? AND substr(m.recorded_at,1,10) <= ?
+             AND NOT EXISTS (SELECT 1 FROM trial_measurements n WHERE n.supersedes_id = m.id
+                             AND substr(n.recorded_at,1,10) <= ?)""",
+        (trial_id, cutoff, cutoff),
     ).fetchall()
     observations = connection.execute(
         """SELECT * FROM trial_observations o WHERE trial_id=? AND o.reviewed_at IS NULL
+             AND substr(o.recorded_at,1,10) <= ?
              AND NOT EXISTS (SELECT 1 FROM trial_observations n
-                             WHERE n.supersedes = o.id AND n.reviewed_at IS NULL)""",
-        (trial_id,),
+                             WHERE n.supersedes = o.id AND n.reviewed_at IS NULL
+                               AND substr(n.recorded_at,1,10) <= ?)""",
+        (trial_id, cutoff, cutoff),
     ).fetchall()
     # PROOF-2: an untyped, unattributed text is a historical report, not evidence.
     observations = [
@@ -570,7 +581,7 @@ def standing_reviews(
     """
     reviews: dict[tuple[str, str], list[sqlite3.Row]] = {}
     cutoff = as_of or "9999-12-31"
-    for subject_type, subject_id in current_subjects(connection, trial_id):
+    for subject_type, subject_id in current_subjects(connection, trial_id, as_of):
         reviews[(subject_type, subject_id)] = connection.execute(
             """SELECT decision, independence, value_match FROM review_events r
                WHERE subject_type=? AND subject_id=? AND substr(r.recorded_at,1,10) <= ?
