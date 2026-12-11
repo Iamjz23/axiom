@@ -1,6 +1,7 @@
 import type { ArtifactKind, ArtifactRecord, Engagement } from "../api/artifacts";
-import { formatMoney } from "./format";
-import type { FirstDayInput, ProofOutcome } from "./fieldRecords";
+import { currencyExponent, formatMoney } from "./format";
+import type { FieldProof, FirstDayInput, ProofOutcome } from "./fieldRecords";
+import type { Measurement, ReviewRow } from "../api/artifacts";
 
 /**
  * W9: the field forms for the gaps the first field notes found (G1-G8). Pure rules only; the
@@ -105,6 +106,30 @@ export function firstDayInput(draft: FirstDayDraft): FirstDayInput {
   };
 }
 
+/**
+ * The pretests a first day may link: this learner's own (by name), recorded on or before the day the
+ * first day starts, and not already another learner's pretest. The server enforces the same rules.
+ */
+export function pretestChoices<T extends { id: string; learner?: string | null; created_at: string }>(
+  assessments: T[],
+  learnerLabel: string,
+  startedOn: string,
+  firstDays: Array<{ enrolment_id: string; pretest?: { assessment_id: string } | null }>,
+  enrolmentId: string,
+): T[] {
+  const name = learnerLabel.trim().toLowerCase();
+  if (!name) return [];
+  const taken = new Set(
+    firstDays.filter((day) => day.enrolment_id !== enrolmentId && day.pretest).map((day) => day.pretest?.assessment_id),
+  );
+  return assessments.filter(
+    (item) =>
+      (item.learner ?? "").trim().toLowerCase() === name &&
+      (!startedOn || item.created_at.slice(0, 10) <= startedOn) &&
+      !taken.has(item.id),
+  );
+}
+
 // ------------------------------------------------------------------ commercial artifacts
 export type ArtifactChoice = { kind: ArtifactKind; label: string; track: "buyer" | "career"; money: boolean };
 
@@ -136,12 +161,18 @@ export const MONEY_RECORDS: ArtifactKind[] = ["invoice", "cash_receipt", "refund
 /** The kinds that claim an outcome and so need a source version, not just a label. */
 export const NEEDS_SOURCE: ArtifactKind[] = ["signed_order", "invoice", "cash_receipt", "refund", "interview_feedback"];
 
-/** Exact whole minor units from a typed amount (no floats): "2400" -> "240000", "12.5" -> "1250". */
-export function toMinorUnits(text: string): string | null {
-  const match = /^(\d{1,12})(?:\.(\d{1,2}))?$/.exec(text.trim());
+/**
+ * Exact whole minor units from a typed amount (no floats), in the currency's own ISO 4217 exponent:
+ * "2400" CAD -> "240000", "2400" JPY -> "2400", "2.5" KWD -> "2500". Zero is not an amount.
+ */
+export function toMinorUnits(text: string, currency = "CAD"): string | null {
+  const exponent = currencyExponent(currency);
+  const match = /^(\d{1,12})(?:\.(\d+))?$/.exec(text.trim());
   if (!match) return null;
-  const minor = BigInt(match[1]) * 100n + BigInt((match[2] ?? "").padEnd(2, "0") || "0");
-  return minor.toString();
+  const fraction = match[2] ?? "";
+  if (fraction.length > exponent) return null;
+  const minor = BigInt(match[1]) * 10n ** BigInt(exponent) + BigInt(fraction.padEnd(exponent, "0") || "0");
+  return minor > 0n ? minor.toString() : null;
 }
 
 /** The counterparty is named by role, never by a person's name, inside the record's scope text. */
@@ -173,7 +204,10 @@ export function artifactProblem(draft: ArtifactDraft): string | null {
   if (!draft.recorder.trim()) return "Name who is recording.";
   if (MONEY_RECORDS.includes(draft.kind)) {
     if (!draft.occurredOn) return "A money record states the day its event happened.";
-    if (toMinorUnits(draft.amount) === null) return "An amount is a number with at most two decimals, for example 2400 or 12.50.";
+    const places = currencyExponent(draft.currency);
+    if (toMinorUnits(draft.amount, draft.currency) === null) {
+      return `An amount is a number above zero with at most ${places} decimal${places === 1 ? "" : "s"} in ${draft.currency.trim() || "this currency"}, for example ${places ? "2400 or 12.50" : "2400"}.`;
+    }
     if (!/^[A-Z]{3}$/.test(draft.currency.trim())) return "A currency is three capital letters, for example CAD.";
   }
   if (NEEDS_SOURCE.includes(draft.kind) && !draft.sourceId) {
@@ -194,7 +228,7 @@ export function artifactBody(draft: ArtifactDraft) {
     scope: scopeWithCounterparty(draft.subject, draft.counterpartyRole),
     evidence_source_id: draft.sourceId || null,
     evidence_label: draft.locator.trim() || null,
-    amount_minor: money ? toMinorUnits(draft.amount) : null,
+    amount_minor: money ? toMinorUnits(draft.amount, draft.currency.trim()) : null,
     currency: money ? draft.currency.trim() : null,
     occurred_on: draft.occurredOn || null,
     synthetic: draft.synthetic,
@@ -204,7 +238,9 @@ export function artifactBody(draft: ArtifactDraft) {
 
 /** What a commercial record states about money. A rehearsal record states none, whatever amount it names. */
 export function artifactMoneyLine(record: Pick<ArtifactRecord, "amount_minor" | "currency" | "synthetic">): string {
-  if (!record.amount_minor) return "no amount";
+  // The integer decides: the text "0" is truthy, and a zero amount is no money.
+  if (record.amount_minor === null || record.amount_minor === undefined || !/^\d+$/.test(record.amount_minor)) return "no amount";
+  if (BigInt(record.amount_minor) <= 0n) return "no amount";
   if (record.synthetic) return "rehearsal: states no real money";
   return formatMoney(record.amount_minor, record.currency ?? "CAD");
 }
@@ -225,16 +261,48 @@ export function pickableArtifacts(
   outcome: ProofOutcome,
   participantSynthetic: boolean,
   engagements: Engagement[],
+  proofs: Array<Pick<FieldProof, "enrolment_id" | "commercial_artifact_id" | "current">> = [],
+  participantId = "",
 ): PickableArtifact[] {
   const wanted = WANTED[outcome];
   if (!wanted) return [];
+  // A record already backing another participant's current proof is not offered (one record, one proof).
+  const taken = new Set(
+    proofs
+      .filter((proof) => proof.current && proof.commercial_artifact_id && proof.enrolment_id !== participantId)
+      .map((proof) => proof.commercial_artifact_id),
+  );
   return engagements
     .flatMap((engagement) => engagement.history)
-    .filter((record) => record.kind === wanted && record.synthetic === participantSynthetic)
+    .filter((record) => record.kind === wanted && record.synthetic === participantSynthetic && !taken.has(record.id))
     .map((record) => ({
       id: record.id,
       label: `${record.kind.replace(/_/g, " ")}, ${record.occurred_on ?? "date unknown"}, ${artifactMoneyLine(record)}${record.synthetic ? " (rehearsal)" : ""} · ${record.scope}`,
     }));
+}
+
+/** The synthetic flag a new record must carry: the chain's own when continuing one, else what the user chose. */
+export function recordSynthetic(chain: Pick<Engagement, "synthetic"> | undefined, chosen: boolean): boolean {
+  return chain ? chain.synthetic : chosen;
+}
+
+/**
+ * A process result may cite only the after-the-change (intervention) figure that an independent
+ * reviewer reproduced and accepted, and which no later correction has replaced.
+ */
+export function pickableMeasurements(
+  measurements: Measurement[],
+  reviews: Record<string, ReviewRow[]>,
+): Measurement[] {
+  return measurements.filter(
+    (item) =>
+      item.status === "observed" &&
+      item.role === "intervention" &&
+      item.current !== false &&
+      (reviews[item.id] ?? []).some(
+        (entry) => entry.current && entry.independent && entry.decision === "accepted" && entry.value_match,
+      ),
+  );
 }
 
 /** The records an engagement may take next; a new chain may only start where the server lets one start. */

@@ -18,6 +18,9 @@ from axiom.db import SCHEMA_VERSION, Database
 
 from test_field import (
     ALL,
+    legacy_mixed_record,
+    verify_measurement,
+    measured_live_trial,
     cohort,
     enrol,
     first_day,
@@ -30,12 +33,15 @@ from test_field import (
 from test_migration_atomicity import v1_database
 
 
-def pretest(database, blueprint_id, case_key="case-a"):
+LATER = "2099-01-01T10:00:00Z"  # an assessment is stamped when entered, so a first day that follows it is later
+
+
+def pretest(database, blueprint_id, case_key="case-a", learner="L1", session_id="pre-1"):
     return assessments.create_assessment(
         database,
         blueprint_id,
         {
-            "session_id": "pre-1", "case_key": case_key, "question": "Before the example, what limits it?",
+            "learner": learner, "session_id": session_id, "case_key": case_key, "question": "Before the example, what limits it?",
             "answer": "serves", "score": 2, "binding_correct": False, "revision": 1, "help_used": [],
         },
     )
@@ -53,7 +59,9 @@ def test_a_first_day_pass_is_read_from_the_linked_assessment(tmp_path):
     assessment = graded(database, blueprint_id, branch_id, "r-A", "case-a", ALL)
     pre = pretest(database, blueprint_id)
 
-    linked = first_day(database, blueprint_id, real["id"], assessment["id"], pretest_assessment_id=pre["id"])
+    linked = first_day(
+        database, blueprint_id, real["id"], assessment["id"], pretest_assessment_id=pre["id"], started_at=LATER
+    )
     assert linked["protocol_assessment_id"] == assessment["id"]
     assert linked["pretest"]["score"] == 2 and linked["pretest_status"] == "recorded"
     assert linked["result"].startswith("passed")
@@ -92,7 +100,9 @@ def test_a_first_day_refuses_a_link_that_is_not_its_own_case_or_notebook(tmp_pat
     assert problem(first_day, database, blueprint_id, person["id"], wrong_case["id"]).code == "case_mismatch"
     assert problem(first_day, database, blueprint_id, person["id"], "pa_missing").code == "invalid_reference"
     other_pretest = pretest(database, blueprint_id, "case-b")
-    mismatch = problem(first_day, database, blueprint_id, person["id"], pretest_assessment_id=other_pretest["id"])
+    mismatch = problem(
+        first_day, database, blueprint_id, person["id"], pretest_assessment_id=other_pretest["id"], started_at=LATER
+    )
     assert mismatch.code == "case_mismatch"
     missing = problem(first_day, database, blueprint_id, person["id"], pretest_assessment_id="asm_missing")
     assert missing.code == "invalid_reference"
@@ -367,3 +377,204 @@ def test_migration_038_keeps_every_legacy_row_and_reads_it_as_a_date_only_record
     with pytest.raises(sqlite3.IntegrityError):
         check.execute("UPDATE field_first_day SET started_clock = '09:30' WHERE id = 'f1'")
     check.close()
+
+
+# ============================================================ W9-R1 (EGM round 1)
+def chain_through(database, blueprint_id, through, synthetic):
+    """An open buyer chain (its engagement id) stopped after `through`."""
+    from test_field import buyer_chain
+
+    buyer_chain(database, blueprint_id, through, synthetic=synthetic)
+    items = engagements.list_engagements(database, blueprint_id, "buyer")["items"]
+    return next(item for item in items if item["synthetic"] == synthetic)["id"]
+
+
+def receipt(database, blueprint_id, engagement_id, **extra):
+    from test_field import add_source
+
+    return engagements.record_artifact(
+        database, blueprint_id,
+        {
+            "track": "buyer", "kind": "cash_receipt", "scope": "Pilot", "evidence_label": "Notes",
+            "engagement_id": engagement_id, "occurred_on": "2026-12-02", "amount_minor": 100,
+            "currency": "CAD", "evidence_source_id": add_source(database, blueprint_id, f"r{extra}")["id"],
+            **extra,
+        },
+    )
+
+
+def open_offer(database, blueprint_id, currency, amount, **extra):
+    """A scoped offer opened from scratch; returns its record."""
+    engagement = engagements.record_artifact(
+        database, blueprint_id, {"track": "buyer", "kind": "customer_problem", "scope": currency, "evidence_label": "n", **extra}
+    )
+    engagements.record_artifact(
+        database, blueprint_id,
+        {"track": "buyer", "kind": "sample_shared", "scope": "s", "evidence_label": "n", "engagement_id": engagement["id"], **extra},
+    )
+    return engagements.record_artifact(
+        database, blueprint_id,
+        {
+            "track": "buyer", "kind": "scoped_offer", "scope": "s", "evidence_label": "n",
+            "engagement_id": engagement["id"], "amount_minor": amount, "currency": currency, **extra,
+        },
+    )["history"][-1]
+
+
+def test_b1_a_zero_amount_money_record_is_refused_and_a_zero_offer_states_no_money(tmp_path):
+    """W9-R1 B1: a zero cash receipt or invoice is a 422 (it used to state real money because the
+    text "0" is truthy); a zero-amount offer is kept but states no money."""
+    database, blueprint_id, _, _ = make_db(tmp_path)
+    engagement_id = chain_through(database, blueprint_id, "invoice", False)
+    refused = problem(receipt, database, blueprint_id, engagement_id, amount_minor=0)
+    assert (refused.status, refused.code) == (422, "invalid_decimal")
+    zero_offer = open_offer(database, blueprint_id, "CAD", 0)
+    assert zero_offer["states_real_money"] is False
+    assert open_offer(database, blueprint_id, "CAD", 2400)["states_real_money"] is True
+
+
+def test_b2_a_record_states_its_chains_flag(tmp_path):
+    """W9-R1 B2: a real receipt in a rehearsal chain, and a rehearsal one in a real chain, are each
+    a 422 synthetic_mismatch; a record with the chain's own flag is accepted."""
+    database, blueprint_id, _, _ = make_db(tmp_path)
+    rehearsal = chain_through(database, blueprint_id, "invoice", True)
+    refused = problem(receipt, database, blueprint_id, rehearsal, synthetic=False)
+    assert (refused.status, refused.code) == (422, "synthetic_mismatch")
+    real = chain_through(database, blueprint_id, "invoice", False)
+    assert problem(receipt, database, blueprint_id, real, synthetic=True).code == "synthetic_mismatch"
+    assert receipt(database, blueprint_id, rehearsal, synthetic=True)["synthetic"] is True
+    assert receipt(database, blueprint_id, real, synthetic=False)["synthetic"] is False
+
+
+def test_b3_a_pretest_is_this_learners_own_taken_before_the_first_day_and_used_once(tmp_path):
+    """W9-R1 B3: another learner's pretest, one with no learner, one recorded after the first day
+    and one already linked to another learner's first day are each refused; the learner's own is kept."""
+    database, blueprint_id, _, _ = make_db(tmp_path)
+    learning = cohort(database, blueprint_id)
+    one = enrol(database, blueprint_id, learning["id"], "learner", "L1")
+    two = enrol(database, blueprint_id, learning["id"], "learner", "L2")
+    mine = pretest(database, blueprint_id, learner="L1", session_id="p1")
+    anonymous = pretest(database, blueprint_id, learner="", session_id="p2")
+    refused = problem(first_day, database, blueprint_id, two["id"], pretest_assessment_id=mine["id"], started_at=LATER)
+    assert (refused.status, refused.code) == (422, "pretest_not_this_learner")
+    assert problem(first_day, database, blueprint_id, one["id"], pretest_assessment_id=anonymous["id"], started_at=LATER).code == "pretest_not_this_learner"
+    late = problem(first_day, database, blueprint_id, one["id"], pretest_assessment_id=mine["id"], started_at="2020-01-01T10:00:00Z")
+    assert late.code == "pretest_after_first_day"
+    kept = first_day(database, blueprint_id, one["id"], pretest_assessment_id=mine["id"], started_at=LATER)
+    assert kept["pretest"]["score"] == 2
+    # The same assessment cannot be a second learner's pretest even when the names are made to match.
+    twin = enrol(database, blueprint_id, learning["id"], "learner", "L1", participant_ref="other-person")
+    assert problem(first_day, database, blueprint_id, twin["id"], pretest_assessment_id=mine["id"], started_at=LATER).code in (
+        "pretest_not_this_learner", "pretest_already_used",
+    )
+    assert len(field.overview(database, blueprint_id)["first_day"]) == 1
+
+
+def baseline_of(database, blueprint_id, recorded):
+    from axiom import proof
+
+    definition_id = sqlite3.connect(database.path).execute(
+        "SELECT definition_id FROM trial_measurements WHERE id=?", (recorded["id"],)
+    ).fetchone()[0]
+    return proof.record_measurement(
+        database,
+        recorded["trial_id"],
+        {
+            "definition_id": definition_id, "role": "baseline", "period_start": "2026-10-01",
+            "period_end": "2026-10-28", "quantity": "12", "attribution_limits": "Single site",
+            "recorded_by": "Ana", "sources": [{"source_id": item["source_id"], "row_locator": item["row_locator"]} for item in recorded["sources"]],
+        },
+    )
+
+
+def test_b4_a_measured_proof_needs_an_independently_reproduced_non_baseline_measurement(tmp_path):
+    """W9-R1 B4: a baseline, even one an independent reviewer accepted, and an intervention figure
+    nobody reproduced are each refused; a reproduced and accepted intervention figure backs it."""
+    database, blueprint_id, _, run_id = make_db(tmp_path)
+    destination = cohort(database, blueprint_id, "destination")
+    operator = enrol(database, blueprint_id, destination["id"], "operator", "OP")
+    recorded = measured_live_trial(database, blueprint_id, run_id)
+    body = {
+        "enrolment_id": operator["id"], "destination": "product_transfer", "outcome": "measured",
+        "observed_on": "2026-12-08", "recorded_by": "Ana", "trial_measurement_id": recorded["id"],
+    }
+    unverified = problem(field.record_destination_proof, database, blueprint_id, body)
+    assert (unverified.status, unverified.code) == (422, "measurement_not_verified")
+    baseline = baseline_of(database, blueprint_id, recorded)
+    verify_measurement(database, blueprint_id, baseline, "12")
+    refused = problem(field.record_destination_proof, database, blueprint_id, {**body, "trial_measurement_id": baseline["id"]})
+    assert refused.code == "measurement_not_verified"
+    verify_measurement(database, blueprint_id, recorded)
+    assert field.record_destination_proof(database, blueprint_id, body)["support_kind"] == "operator_measurement"
+
+
+def test_b5_a_completed_usability_session_names_the_artifact(tmp_path):
+    """W9-R1 B5: outcome completed without an artifact_ref is a 422 artifact_required and stores
+    nothing; with one it is kept."""
+    database, blueprint_id, _, _ = make_db(tmp_path)
+    usability = cohort(database, blueprint_id, "usability")
+    learner = enrol(database, blueprint_id, usability["id"], "usability_participant", "UL")
+    tasks = [{"task_key": key, "result": "completed"} for key in field.TASK_KEYS]
+    body = {**usability_base(learner["id"]), "outcome": "completed", "tasks": tasks}
+    refused = problem(field.record_usability, database, blueprint_id, body)
+    assert (refused.status, refused.code) == (422, "artifact_required")
+    assert field.overview(database, blueprint_id)["usability"] == []
+    kept = field.record_usability(database, blueprint_id, {**body, "artifact_ref": "export:exp_1"})
+    assert kept["artifact_ref"] == "export:exp_1"
+
+
+def test_b6_one_receipt_backs_one_participants_paid_proof(tmp_path):
+    """W9-R1 B6: a receipt that already backs one buyer's current paid proof is refused for a second
+    buyer; the first buyer may still correct their own proof with it."""
+    database, blueprint_id, _, _ = make_db(tmp_path)
+    destination = cohort(database, blueprint_id, "destination")
+    first = enrol(database, blueprint_id, destination["id"], "buyer", "B1")
+    second = enrol(database, blueprint_id, destination["id"], "buyer", "B2")
+    from test_field import buyer_chain
+
+    chain = buyer_chain(database, blueprint_id, "cash_receipt")
+    body = {
+        "destination": "pilot", "outcome": "paid", "observed_on": "2026-12-08", "recorded_by": "Ana",
+        "commercial_artifact_id": chain["cash_receipt"],
+    }
+    paid = field.record_destination_proof(database, blueprint_id, {**body, "enrolment_id": first["id"]})
+    refused = problem(field.record_destination_proof, database, blueprint_id, {**body, "enrolment_id": second["id"]})
+    assert (refused.status, refused.code) == (422, "receipt_already_used")
+    again = field.record_destination_proof(
+        database, blueprint_id,
+        {**body, "enrolment_id": first["id"], "supersedes_id": paid["id"], "correction_reason": "Date fixed"},
+    )
+    assert again["id"] != paid["id"]
+
+
+def test_b7_an_amount_is_in_the_currencys_own_minor_units_and_an_unknown_currency_is_refused(tmp_path):
+    """W9-R1 B7: each record states its currency exponent (JPY 0, KWD 3, CAD 2); a code that is not
+    an ISO 4217 currency is a 422 invalid_currency."""
+    database, blueprint_id, _, _ = make_db(tmp_path)
+    for currency, exponent in (("JPY", 0), ("KWD", 3), ("CAD", 2)):
+        assert open_offer(database, blueprint_id, currency, 2400)["currency_exponent"] == exponent, currency
+    bad = problem(open_offer, database, blueprint_id, "ZZZ", 5)
+    assert (bad.status, bad.code) == (422, "invalid_currency")
+
+
+def test_b8_a_task_offset_fits_inside_a_session_that_has_clocks(tmp_path):
+    """W9-R1 B8: with clock times, a task's mm:ss end cannot run past the session's length; one that
+    fits, and any task time on a session with no clocks, is kept."""
+    database, blueprint_id, _, _ = make_db(tmp_path)
+    usability = cohort(database, blueprint_id, "usability")
+    learner = enrol(database, blueprint_id, usability["id"], "usability_participant", "UL")
+    other = enrol(database, blueprint_id, usability["id"], "usability_participant", "UL2")
+    task = lambda end: [{"task_key": "find_bottleneck", "result": "completed", "started_at": "00:00", "ended_at": end}]
+    clocks = {"started_clock": "09:00", "ended_clock": "09:10"}
+    refused = problem(
+        field.record_usability, database, blueprint_id,
+        {**usability_base(learner["id"]), **clocks, "tasks": task("999:59")},
+    )
+    assert (refused.status, refused.code) == (422, "invalid_period")
+    kept = field.record_usability(
+        database, blueprint_id, {**usability_base(learner["id"]), **clocks, "tasks": task("10:00")}
+    )
+    assert kept["tasks"][0]["ended_at"] == "10:00"
+    assert field.record_usability(
+        database, blueprint_id, {**usability_base(other["id"]), "tasks": task("999:59")}
+    )["tasks"][0]["ended_at"] == "999:59"

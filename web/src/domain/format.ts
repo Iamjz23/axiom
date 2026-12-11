@@ -2,6 +2,17 @@ import type { BoardNode } from "./types";
 
 /** Display formatting. Minor units become money only at the edge. */
 
+/** ISO 4217 minor-unit exponents (the same table the server reads); any other code is two decimals. */
+const ZERO_DECIMAL = new Set("BIF CLP DJF GNF ISK JPY KMF KRW PYG RWF UGX UYI VND VUV XAF XOF XPF".split(" "));
+const THREE_DECIMAL = new Set("BHD IQD JOD KWD LYD OMR TND".split(" "));
+
+export function currencyExponent(currency: string | null | undefined): number {
+  const code = (currency ?? "").trim().toUpperCase();
+  if (ZERO_DECIMAL.has(code)) return 0;
+  if (THREE_DECIMAL.has(code)) return 3;
+  return 2;
+}
+
 export function formatMoney(
   cents: string | number | null | undefined,
   currency = "CAD",
@@ -9,25 +20,28 @@ export function formatMoney(
   if (cents === null || cents === undefined || cents === "") return "unknown";
   const value = typeof cents === "string" ? Number(cents) : cents;
   if (!Number.isFinite(value)) return "unknown";
-  const amount = Math.abs(value) / 100;
+  const exponent = currencyExponent(currency);
+  const amount = Math.abs(value) / 10 ** exponent;
   const text = amount.toLocaleString("en-CA", {
     minimumFractionDigits: 0,
-    maximumFractionDigits: 2,
+    maximumFractionDigits: exponent,
   });
   return `${value < 0 ? "-" : ""}${currency} ${text}`;
 }
 
 /**
- * The same text `formatMoney` writes for a whole number of cents, from an exact
- * integer. `Number` stops separating cents above 2^53; a delta between two such
+ * The same text `formatMoney` writes for a whole number of minor units, from an exact
+ * integer. `Number` stops separating units above 2^53; a delta between two such
  * amounts must not be rounded by the display (R2-9).
  */
 export function formatCentsExact(cents: bigint, currency = "CAD"): string {
   const negative = cents < 0n;
   const magnitude = negative ? -cents : cents;
-  const whole = magnitude / 100n;
-  const remainder = magnitude % 100n;
-  const fraction = remainder === 0n ? "" : remainder.toString().padStart(2, "0").replace(/0$/, "");
+  const exponent = currencyExponent(currency);
+  const scale = 10n ** BigInt(exponent);
+  const whole = magnitude / scale;
+  const remainder = magnitude % scale;
+  const fraction = exponent === 0 || remainder === 0n ? "" : remainder.toString().padStart(exponent, "0").replace(/0+$/, "");
   const text = `${whole.toLocaleString("en-CA")}${fraction ? `.${fraction}` : ""}`;
   return `${negative ? "-" : ""}${currency} ${text}`;
 }

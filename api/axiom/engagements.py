@@ -67,6 +67,34 @@ OUTCOME_KINDS = (
     "acceptance",
 )
 MONEY_KINDS = ("invoice", "cash_receipt", "refund")
+
+# W9-R1: ISO 4217 minor-unit exponents. An amount is stored in the currency's own minor units, so
+# 2400 JPY is 2400 and 2.400 KWD is 2400; every other known currency has two decimals. A code
+# that is not an ISO 4217 currency is refused rather than guessed at.
+_ZERO_DECIMAL = {
+    "BIF", "CLP", "DJF", "GNF", "ISK", "JPY", "KMF", "KRW", "PYG", "RWF", "UGX", "UYI", "VND",
+    "VUV", "XAF", "XOF", "XPF",
+}
+_THREE_DECIMAL = {"BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"}
+_TWO_DECIMAL = set(
+    "AED AFN ALL AMD ANG AOA ARS AUD AWG AZN BAM BBD BDT BGN BMD BND BOB BRL BSD BTN BWP BYN BZD "
+    "CAD CDF CHF CNY COP CRC CUP CVE CZK DKK DOP DZD EGP ERN ETB EUR FJD FKP GBP GEL GHS GIP GMD "
+    "GTQ GYD HKD HNL HTG HUF IDR ILS INR IRR JMD KES KGS KHR KPW KYD KZT LAK LBP LKR LRD LSL MAD "
+    "MDL MGA MKD MMK MNT MOP MRU MUR MVR MWK MXN MYR MZN NAD NGN NIO NOK NPR NZD PAB PEN PGK PHP "
+    "PKR PLN QAR RON RSD RUB SAR SBD SCR SDG SEK SGD SHP SLE SOS SRD SSP STN SVC SYP SZL THB TJS "
+    "TMT TOP TRY TTD TWD TZS UAH USD UYU UZS VES WST XCD YER ZAR ZMW ZWL".split()
+)
+
+
+def currency_exponent(code: str | None) -> int | None:
+    """The decimal places of a currency's major unit, or None for a code that is not ISO 4217."""
+    if code in _ZERO_DECIMAL:
+        return 0
+    if code in _THREE_DECIMAL:
+        return 3
+    if code in _TWO_DECIMAL:
+        return 2
+    return None
 OPTIONAL_MONEY_KINDS = ("scoped_offer", "signed_order")
 SUPPORTS = {
     "customer_problem": "customer problem reported",
@@ -162,7 +190,11 @@ def _record(connection, row) -> dict:
         "currency": row["currency"],
         "synthetic": bool(row["synthetic"]),
         # A rehearsal record states no real money, whatever amount it names (W9).
-        "states_real_money": bool(row["amount_minor"]) and not row["synthetic"],
+        # W9-R1: a zero amount is not money ("0" is a truthy string), so the integer decides.
+        "states_real_money": row["amount_minor"] is not None
+        and int(row["amount_minor"]) > 0
+        and not row["synthetic"],
+        "currency_exponent": currency_exponent(row["currency"]) if row["currency"] else None,
         "occurred_on": row["occurred_on"],
         "created_by": row["created_by"],
         "created_at": row["created_at"],
@@ -260,6 +292,10 @@ def record_artifact(db, blueprint_id: str, payload: dict) -> dict:
         currency = str(payload.get("currency") or "").strip()
         if not _CURRENCY.match(currency):
             raise ApiProblem(422, "invalid_decimal", "An amount names its currency (for example USD).")
+        if currency_exponent(currency) is None:
+            raise ApiProblem(
+                422, "invalid_currency", f"{currency} is not an ISO 4217 currency code."
+            )
     elif payload.get("currency"):
         raise ApiProblem(422, "invalid_decimal", "A currency needs an amount.")
     artifact_id = _new("art")
@@ -274,6 +310,16 @@ def record_artifact(db, blueprint_id: str, payload: dict) -> dict:
             if payload.get("track") and payload["track"] != track:
                 raise ApiProblem(
                     422, "invalid_artifact", f"That engagement is a {track} engagement."
+                )
+            # W9-R1: a chain is wholly real or wholly rehearsal, so a record states its chain's flag.
+            if bool(payload.get("synthetic")) != bool(history[0]["synthetic"]):
+                raise ApiProblem(
+                    422,
+                    "synthetic_mismatch",
+                    "This chain is a "
+                    + ("rehearsal" if history[0]["synthetic"] else "real")
+                    + " chain; every record in it carries the same flag.",
+                    {"chain_synthetic": bool(history[0]["synthetic"])},
                 )
         else:
             track = payload.get("track")
@@ -342,6 +388,12 @@ def record_artifact(db, blueprint_id: str, payload: dict) -> dict:
                 422,
                 "amount_required",
                 f"A {kind.replace('_', ' ')} records its amount and currency.",
+            )
+        if kind in MONEY_KINDS and int(amount) <= 0:
+            raise ApiProblem(
+                422,
+                "invalid_decimal",
+                f"A {kind.replace('_', ' ')} states an amount above zero; a zero amount is no money.",
             )
         if amount is not None and kind not in MONEY_KINDS + OPTIONAL_MONEY_KINDS:
             raise ApiProblem(422, "invalid_artifact", f"A {kind} carries no amount.")

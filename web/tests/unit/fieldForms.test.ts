@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { ArtifactRecord, Engagement } from "../../src/api/artifacts";
+import type { ArtifactRecord, Engagement, Measurement, ReviewRow } from "../../src/api/artifacts";
 import {
   artifactBody,
   artifactMoneyLine,
@@ -12,6 +12,9 @@ import {
   measurementProblem,
   nextChoices,
   pickableArtifacts,
+  pickableMeasurements,
+  pretestChoices,
+  recordSynthetic,
   scopeWithCounterparty,
   taskTimeProblem,
   toMinorUnits,
@@ -261,5 +264,71 @@ describe("a typed trial measurement", () => {
       denominator: "150",
       sources: [{ source_id: "src_1", row_locator: "row 14" }],
     });
+  });
+});
+
+describe("W9-R1 money, flags and pickers", () => {
+  const draft: ArtifactDraft = {
+    kind: "cash_receipt", engagementId: "", subject: "Pilot", counterpartyRole: "buyer", occurredOn: "2026-12-01",
+    amount: "2400", currency: "CAD", sourceId: "src_1", locator: "", synthetic: false, recorder: "Ana",
+  };
+
+  it("B1: a zero amount is not an amount, and a zero record states no money", () => {
+    expect(toMinorUnits("0")).toBeNull();
+    expect(toMinorUnits("0.00")).toBeNull();
+    expect(artifactProblem({ ...draft, amount: "0" })).toContain("above zero");
+    expect(artifactMoneyLine(record({ amount_minor: "0" }))).toBe("no amount");
+    expect(artifactMoneyLine(record({ amount_minor: "240000" }))).toBe("CAD 2,400");
+  });
+
+  it("B2: continuing a chain inherits its flag", () => {
+    expect(recordSynthetic({ synthetic: true }, false)).toBe(true);
+    expect(recordSynthetic({ synthetic: false }, true)).toBe(false);
+    expect(recordSynthetic(undefined, true)).toBe(true);
+  });
+
+  it("B3: only this learner's earlier, unused pretests are offered", () => {
+    const items = [
+      { id: "mine", learner: "L1", created_at: "2026-12-01T09:00:00Z" },
+      { id: "theirs", learner: "L2", created_at: "2026-12-01T09:00:00Z" },
+      { id: "late", learner: "L1", created_at: "2026-12-09T09:00:00Z" },
+      { id: "used", learner: "L1", created_at: "2026-12-01T09:00:00Z" },
+      { id: "none", learner: null, created_at: "2026-12-01T09:00:00Z" },
+    ];
+    const days = [{ enrolment_id: "other", pretest: { assessment_id: "used" } }];
+    expect(pretestChoices(items, "l1", "2026-12-05", days, "me").map((item) => item.id)).toEqual(["mine"]);
+    expect(pretestChoices(items, "", "2026-12-05", days, "me")).toEqual([]);
+  });
+
+  it("B4: only a reproduced and accepted intervention measurement is offered", () => {
+    const measurement = (id: string, role: "baseline" | "intervention"): Measurement =>
+      ({ id, role, status: "observed", current: true }) as Measurement;
+    const accepted = { current: true, independent: true, decision: "accepted", value_match: true } as ReviewRow;
+    const reviews = {
+      good: [accepted],
+      base: [accepted],
+      open: [],
+      self: [{ ...accepted, independent: false }],
+      miss: [{ ...accepted, value_match: false }],
+    };
+    const list = ["good", "open", "self", "miss"].map((id) => measurement(id, "intervention")).concat(measurement("base", "baseline"));
+    expect(pickableMeasurements(list, reviews).map((item) => item.id)).toEqual(["good"]);
+  });
+
+  it("B6: a record already backing another participant's proof is not offered", () => {
+    const chain = engagement([record({ id: "cash" }), record({ id: "cash2" })]);
+    const proofs = [{ enrolment_id: "b1", commercial_artifact_id: "cash", current: true }];
+    expect(pickableArtifacts("paid", false, [chain], proofs, "b2").map((item) => item.id)).toEqual(["cash2"]);
+    expect(pickableArtifacts("paid", false, [chain], proofs, "b1").map((item) => item.id)).toEqual(["cash", "cash2"]);
+  });
+
+  it("B7: amounts are read in the currency's own minor units", () => {
+    expect(toMinorUnits("2400", "JPY")).toBe("2400");
+    expect(toMinorUnits("2400.5", "JPY")).toBeNull();
+    expect(toMinorUnits("2.5", "KWD")).toBe("2500");
+    expect(toMinorUnits("2.5555", "KWD")).toBeNull();
+    expect(artifactMoneyLine(record({ amount_minor: "2400", currency: "JPY" }))).toBe("JPY 2,400");
+    expect(artifactMoneyLine(record({ amount_minor: "2500", currency: "KWD" }))).toBe("KWD 2.5");
+    expect(artifactBody({ ...draft, amount: "2400", currency: "JPY" }).amount_minor).toBe("2400");
   });
 });

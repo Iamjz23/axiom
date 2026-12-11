@@ -523,6 +523,7 @@ export function usabilityOutcomeCheck(
   outcome: UsabilityOutcome,
   startedUnaided: boolean,
   results: Partial<Record<TaskKey, TaskResult>>,
+  artifactRef = "unchecked",
 ): { ok: boolean; reason: string | null } {
   if (outcome !== "completed") return { ok: true, reason: null };
   if (!startedUnaided) {
@@ -534,6 +535,9 @@ export function usabilityOutcomeCheck(
       ok: false,
       reason: `Completed needs all five tasks logged completed; not yet: ${open.map((task) => task.label.toLowerCase()).join("; ")}.`,
     };
+  }
+  if (!artifactRef.trim()) {
+    return { ok: false, reason: "Completed needs the artifact the participant produced (an export id or a file reference)." };
   }
   return { ok: true, reason: null };
 }

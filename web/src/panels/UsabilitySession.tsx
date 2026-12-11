@@ -79,7 +79,7 @@ export function UsabilitySession({ blueprintId, overview, recorder, onChange, on
     TaskKey,
     TaskResult
   >;
-  const check = usabilityOutcomeCheck(outcome, unaided, results);
+  const check = usabilityOutcomeCheck(outcome, unaided, results, artifactRef);
   const timeProblem = clockProblem(clockStart, clockEnd);
   const taskProblems = USABILITY_TASKS.map((task) => taskTimeProblem(tasks[task.key].start, tasks[task.key].end));
   const taskTimesOk = taskProblems.every((entry) => entry === null);
@@ -195,7 +195,7 @@ export function UsabilitySession({ blueprintId, overview, recorder, onChange, on
         <TextField id="usability-active" label="Active minutes" type="number" value={active} onChange={setActive} />
         <TextField
           id="usability-artifact"
-          label="The artifact they produced (an export id or a file reference)"
+          label="The artifact they produced (free text: an export id or a file reference; required when completed)"
           value={artifactRef}
           onChange={setArtifactRef}
         />

@@ -69,6 +69,9 @@ describe("a usability session cannot claim more than its tasks show", () => {
     expect(short.ok).toBe(false);
     expect(short.reason).toContain("explain why a case is held");
     expect(usabilityOutcomeCheck("completed", true, {}).ok).toBe(false);
+    // W9-R1 B5: a completed session names the artifact.
+    expect(usabilityOutcomeCheck("completed", true, all, "").reason).toContain("artifact");
+    expect(usabilityOutcomeCheck("completed", true, all, "export:exp_1").ok).toBe(true);
   });
   it("never blocks an under-claim", () => {
     expect(usabilityOutcomeCheck("assisted", false, {}).ok).toBe(true);

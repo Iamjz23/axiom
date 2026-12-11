@@ -4,6 +4,7 @@ import {
   artifactBody,
   artifactMoneyLine,
   artifactProblem,
+  recordSynthetic,
   nextChoices,
   MONEY_RECORDS,
   type ArtifactDraft,
@@ -49,6 +50,8 @@ export function CommercialArtifactForm({ blueprintId, recorder, engagements, onR
     if (!choices.some((choice) => choice.kind === kind)) setKind(choices[0]?.kind ?? "customer_problem");
   }, [choices, kind]);
 
+  // A chain is wholly real or wholly rehearsal: continuing one inherits its flag, and the box is locked.
+  const effectiveSynthetic = recordSynthetic(chosen, synthetic);
   const draft: ArtifactDraft = {
     kind,
     engagementId,
@@ -59,7 +62,7 @@ export function CommercialArtifactForm({ blueprintId, recorder, engagements, onR
     currency,
     sourceId,
     locator,
-    synthetic,
+    synthetic: effectiveSynthetic,
     recorder,
   };
   const problem = choices.length ? artifactProblem(draft) : "This chain has ended; start another.";
@@ -73,7 +76,7 @@ export function CommercialArtifactForm({ blueprintId, recorder, engagements, onR
       setAmount("");
       setLocator("");
       await onRecorded(
-        synthetic
+        effectiveSynthetic
           ? "Rehearsal record saved. It states no real money and counts toward no real total."
           : "Commercial record saved as its own dated event.",
       );
@@ -124,7 +127,7 @@ export function CommercialArtifactForm({ blueprintId, recorder, engagements, onR
       />
       {money && (
         <div className="two-up">
-          <TextField id="ca-amount" label="Amount (major units, for example 2400.00)" value={amount} onChange={setAmount} />
+          <TextField id="ca-amount" label="Amount (major units, for example 2400.00; above zero)" value={amount} onChange={setAmount} />
           <TextField id="ca-currency" label="Currency (three letters)" value={currency} onChange={(value) => setCurrency(value.toUpperCase())} />
         </div>
       )}
@@ -137,8 +140,14 @@ export function CommercialArtifactForm({ blueprintId, recorder, engagements, onR
         options={sources.map((source) => ({ value: source.id, label: `${source.title} v${source.version}` }))}
       />
       <TextField id="ca-locator" label="Where the evidence is held (locator)" value={locator} onChange={setLocator} />
-      <CheckField id="ca-synthetic" label="A rehearsal record: it states no real money" checked={synthetic} onChange={setSynthetic} />
-      {synthetic && (
+      <CheckField
+        id="ca-synthetic"
+        label={chosen ? "A rehearsal record (set by the chain)" : "A rehearsal record: it states no real money"}
+        checked={effectiveSynthetic}
+        disabled={Boolean(chosen)}
+        onChange={setSynthetic}
+      />
+      {effectiveSynthetic && (
         <p id="ca-synthetic-note" className="small muted">
           A rehearsal record is listed apart. It never counts as cash, and a real participant cannot be backed by it.
         </p>

@@ -729,9 +729,11 @@ def test_a_rehearsal_receipt_adds_nothing_to_recorded_collections(tmp_path):
         terms(fee_minor=250000, currency="CAD", engagement_id=engagement_id),
     )
     rehearsal = source(database, blueprint_id, "Rehearsal settlement")
-    step(
-        database, blueprint_id, "cash_receipt", engagement_id,
-        evidence_source_id=rehearsal, amount_minor=240000, currency="CAD", synthetic=True,
+    from test_field import legacy_mixed_record
+
+    legacy_mixed_record(
+        database, blueprint_id, engagement_id, "cash_receipt", synthetic=True,
+        source_id=rehearsal, amount=240000,
     )
     assert offers.list_offers(database, blueprint_id)["experiments"][0]["recorded_collections"] == []
     settled = source(database, blueprint_id, "Real settlement")

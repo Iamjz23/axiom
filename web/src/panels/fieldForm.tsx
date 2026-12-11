@@ -70,6 +70,7 @@ export function CheckField(props: {
   id: string;
   label: string;
   checked: boolean;
+  disabled?: boolean;
   onChange: (checked: boolean) => void;
 }) {
   return (
@@ -78,6 +79,7 @@ export function CheckField(props: {
         id={props.id}
         type="checkbox"
         checked={props.checked}
+        disabled={props.disabled}
         onChange={(event) => props.onChange(event.target.checked)}
       />
       <span>{props.label}</span>

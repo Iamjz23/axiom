@@ -95,6 +95,7 @@ test("a first day with a linked assessment, pretest, confidence and clock times 
   const pretest = await page.request.post(`/api/blueprints/${blueprintId}/assessments`, {
     data: {
       session_id: "w9-pretest",
+      learner: "L1",
       case_key: "case-a",
       question: "Before the example, what limits the day?",
       answer: "serves",
@@ -109,7 +110,8 @@ test("a first day with a linked assessment, pretest, confidence and clock times 
   await page.locator("#field-tab-sessions").click();
   await page.locator("#fd-person").selectOption({ label: "L1 (learner)" });
   await page.locator("#fd-case").fill("case-a");
-  await page.locator("#fd-started").fill("2026-12-01");
+  // An assessment is stamped when it is entered, so the first day it precedes is dated after it.
+  await page.locator("#fd-started").fill("2099-01-01");
 
   // A half-given clock pair is announced and blocks the button; a backwards pair is too.
   await page.locator("#fd-omissions").fill("Skipped the cost step");
@@ -145,7 +147,7 @@ test("a first day with a linked assessment, pretest, confidence and clock times 
   await page.locator("#field-tab-counts").click();
   const day = page.locator("[data-first-day]").filter({ hasText: "Learner confidence 70 of 100" });
   await expect(day).toContainText("passed");
-  await expect(day).toContainText("Held 2026-12-01 09:30-13:05");
+  await expect(day).toContainText("Held 2099-01-01 09:30-13:05");
   await expect(day).toContainText("Pretest recorded (score 2)");
   const report = page.locator("[data-cohort-report]").filter({ hasText: "December first day" });
   await expect(report.locator('[data-line="first_day_recorded"]')).toHaveText("1 first-day session(s) recorded");

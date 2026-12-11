@@ -2211,8 +2211,8 @@ export const CASES = [
     id: "W9-synthetic-artifact-states-real-money",
     why: "a rehearsal commercial record states no real money whatever amount it names; the record says so itself",
     file: "api/axiom/engagements.py",
-    find: '"states_real_money": bool(row["amount_minor"]) and not row["synthetic"],',
-    replace: '"states_real_money": bool(row["amount_minor"]),',
+    find: '        and not row["synthetic"],\n        "currency_exponent"',
+    replace: '        and True,\n        "currency_exponent"',
     test: "PY api/tests/test_field_forms.py",
   },
   {
@@ -2231,6 +2231,30 @@ export const CASES = [
     replace: '  if (record.synthetic) return formatMoney(record.amount_minor, record.currency ?? "CAD");',
     test: "WEB tests/unit/fieldForms.test.ts",
   },
+  {
+    id: "W9R1-zero-amount-states-real-money",
+    why: "a zero amount is no money: the text \"0\" is truthy, so the integer must decide whether a record states real money",
+    file: "api/axiom/engagements.py",
+    find: '        and int(row["amount_minor"]) > 0\n',
+    replace: '        and row["amount_minor"]\n',
+    test: "PY api/tests/test_field_forms.py",
+  },
+  {
+    id: "W9R1-synthetic-flag-differs-from-chain",
+    why: "a record carries its chain's synthetic flag, so a real receipt cannot sit in a rehearsal chain (or the reverse) and state real money",
+    file: "api/axiom/engagements.py",
+    find: '            if bool(payload.get("synthetic")) != bool(history[0]["synthetic"]):',
+    replace: "            if False:",
+    test: "PY api/tests/test_field_forms.py",
+  },
+  {
+    id: "W9R1-pretest-from-another-learner",
+    why: "a first day's pretest is that learner's own assessment; another learner's score never reads as this learner's prior knowledge",
+    file: "api/axiom/field.py",
+    find: '    if not same_person(row["learner"], owner_name, row["learner_ref"], owner_ref):',
+    replace: "    if False:",
+    test: "PY api/tests/test_field_forms.py",
+  },
 ];
 
 
@@ -2242,6 +2266,9 @@ export const CASES = [
  * real case has one.
  */
 export const INTENDED_FAILURE = {
+  "W9R1-zero-amount-states-real-money": "test_b1_a_zero_amount_money_record_is_refused_and_a_zero_offer_states_no_money",
+  "W9R1-synthetic-flag-differs-from-chain": "test_b2_a_record_states_its_chains_flag",
+  "W9R1-pretest-from-another-learner": "test_b3_a_pretest_is_this_learners_own_taken_before_the_first_day_and_used_once",
   "W9-first-day-link-ignored": "test_a_first_day_pass_is_read_from_the_linked_assessment",
   "W9-rehearsal-counted": "test_a_rehearsal_learners_first_day_is_listed_and_never_counted",
   "W9-synthetic-artifact-states-real-money": "test_a_rehearsal_record_states_no_real_money_whatever_amount_it_names",

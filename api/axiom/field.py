@@ -43,7 +43,7 @@ from fastapi import APIRouter, Request
 from pydantic import Field
 
 from .errors import ApiProblem
-from .identity import normalize_identity
+from .identity import normalize_identity, same_person
 from .proof import (
     _blueprint_or_404,
     _instant,
@@ -1268,17 +1268,51 @@ def _link_protocol_assessment(connection, blueprint_id: str, assessment_id: str 
         raise ApiProblem(422, "case_mismatch", "That protocol assessment is for a different case.")
 
 
-def _link_pretest(connection, blueprint_id: str, assessment_id: str | None, case_key: str) -> None:
-    """A pretest is a recorded assessment of the same case in this notebook; nothing else is one."""
+def _link_pretest(
+    connection, blueprint_id: str, assessment_id: str | None, case_key: str, enrolment, started_at: str
+) -> None:
+    """A pretest is this learner's own recorded assessment of the case, taken before the first day.
+
+    It must carry the same learner as the enrolment's learning record (an assessment with no
+    learner is refused), have been recorded on or before the first day's date, and not be the
+    pretest or the graded assessment of anyone else's record.
+    """
     if not assessment_id:
         return
     row = connection.execute(
-        "SELECT case_key FROM assessments WHERE id=? AND blueprint_id=?", (assessment_id, blueprint_id)
+        "SELECT case_key, learner, learner_ref, created_at FROM assessments WHERE id=? AND blueprint_id=?",
+        (assessment_id, blueprint_id),
     ).fetchone()
     if row is None:
         raise ApiProblem(422, "invalid_reference", "That pretest is not in this notebook.")
     if row["case_key"] != case_key:
         raise ApiProblem(422, "case_mismatch", "That pretest is for a different case.")
+    owner = connection.execute(
+        "SELECT learner, learner_ref FROM learning_records WHERE id=? AND blueprint_id=?",
+        (enrolment["learning_id"], blueprint_id),
+    ).fetchone()
+    owner_name = owner["learner"] if owner else enrolment["participant_label"]
+    owner_ref = owner["learner_ref"] if owner else enrolment["participant_ref"]
+    if not same_person(row["learner"], owner_name, row["learner_ref"], owner_ref):
+        raise ApiProblem(
+            422,
+            "pretest_not_this_learner",
+            "That pretest is not this learner's own: it names "
+            + ("another learner." if row["learner"] else "no learner."),
+        )
+    if str(row["created_at"])[:10] > started_at[:10]:
+        raise ApiProblem(
+            422, "pretest_after_first_day", "A pretest is recorded on or before the day the first day starts."
+        )
+    taken = connection.execute(
+        "SELECT 1 FROM field_first_day WHERE pretest_assessment_id=? AND enrolment_id<>? "
+        "OR protocol_assessment_id=?",
+        (assessment_id, enrolment["id"], assessment_id),
+    ).fetchone()
+    if taken is not None:
+        raise ApiProblem(
+            422, "pretest_already_used", "That assessment is already another record's pretest or graded assessment."
+        )
 
 
 def record_first_day(db, blueprint_id: str, payload: dict) -> dict:
@@ -1307,7 +1341,7 @@ def record_first_day(db, blueprint_id: str, payload: dict) -> dict:
         delay = int(cohort["declared_delay_days"])
         due = (date.fromisoformat(started_at[:10]) + timedelta(days=delay)).isoformat()
         _link_protocol_assessment(connection, blueprint_id, payload.get("protocol_assessment_id"), case_key)
-        _link_pretest(connection, blueprint_id, payload.get("pretest_assessment_id"), case_key)
+        _link_pretest(connection, blueprint_id, payload.get("pretest_assessment_id"), case_key, enrolment, started_at)
         supersedes, reason = _correction(connection, "field_first_day", blueprint_id, payload)
         _require_supersede(
             connection, "field_first_day", "enrolment_id=? AND case_key=?",
@@ -1677,6 +1711,18 @@ def _proof_view(connection, row, current: bool) -> dict:
     }
 
 
+def measurement_verified(connection, measurement_id: str) -> bool:
+    """A current measurement with a standing independent acceptance that reproduced its figure."""
+    return connection.execute(
+        """SELECT 1 FROM trial_measurements m
+           JOIN review_events r ON r.subject_type='trial_measurement' AND r.subject_id=m.id
+           WHERE m.id=? AND r.decision='accepted' AND r.independence='checked' AND r.value_match=1
+             AND NOT EXISTS (SELECT 1 FROM review_events n WHERE n.supersedes_review_id = r.id)
+             AND NOT EXISTS (SELECT 1 FROM trial_measurements x WHERE x.supersedes_id = m.id)""",
+        (measurement_id,),
+    ).fetchone() is not None
+
+
 def record_destination_proof(db, blueprint_id: str, payload: dict) -> dict:
     destination, outcome = payload.get("destination"), payload.get("outcome")
     if destination not in DESTINATIONS:
@@ -1749,13 +1795,35 @@ def record_destination_proof(db, blueprint_id: str, payload: dict) -> dict:
                     "substitution_refused",
                     "A synthetic record cannot back a real participant's outcome, or the reverse.",
                 )
-        if measurement_id and connection.execute(
-            "SELECT 1 FROM trial_measurements WHERE id=? AND blueprint_id=? AND status='observed'",
-            (measurement_id, blueprint_id),
-        ).fetchone() is None:
-            raise ApiProblem(
-                422, "invalid_reference", "That measurement is not an observed measurement in this notebook."
-            )
+            # W9-R1: one record backs one participant's outcome, so the same cash is never counted twice.
+            if connection.execute(
+                """SELECT 1 FROM field_destination_proofs p
+                   WHERE p.commercial_artifact_id=? AND p.enrolment_id<>?
+                     AND NOT EXISTS (SELECT 1 FROM field_destination_proofs n WHERE n.supersedes_id = p.id)""",
+                (artifact_id, payload.get("enrolment_id")),
+            ).fetchone():
+                raise ApiProblem(
+                    422, "receipt_already_used", "That record already backs another participant's proof."
+                )
+        if measurement_id:
+            measurement = connection.execute(
+                "SELECT role FROM trial_measurements m WHERE id=? AND blueprint_id=? AND status='observed'",
+                (measurement_id, blueprint_id),
+            ).fetchone()
+            if measurement is None:
+                raise ApiProblem(
+                    422, "invalid_reference", "That measurement is not an observed measurement in this notebook."
+                )
+            if measurement["role"] != "intervention":
+                raise ApiProblem(
+                    422, "measurement_not_verified", "A process result is the after-the-change figure, not a baseline."
+                )
+            if not measurement_verified(connection, measurement_id):
+                raise ApiProblem(
+                    422,
+                    "measurement_not_verified",
+                    "A process result cites a measurement an independent reviewer reproduced and accepted.",
+                )
         supersedes, reason = _correction(connection, "field_destination_proofs", blueprint_id, payload)
         _require_supersede(
             connection, "field_destination_proofs", "enrolment_id=? AND destination=?",
@@ -1928,6 +1996,22 @@ def record_usability(db, blueprint_id: str, payload: dict) -> dict:
             raise ApiProblem(422, "invalid_period", "A task's start and end are both mm:ss or both timestamps.")
         if task["started_at"] is not None and _task_sort(task["ended_at"]) < _task_sort(task["started_at"]):
             raise ApiProblem(422, "invalid_period", "A task ends before it starts.")
+    if payload["outcome"] == "completed" and not artifact_ref:
+        raise ApiProblem(
+            422,
+            "artifact_required",
+            "A completed session names the artifact the participant produced (free text: an export id "
+            "or a file reference; the app cannot check it exists).",
+        )
+    if clock_start is not None:
+        # W9-R1: with clocks, a task's mm:ss offsets fit inside the session's length.
+        length = (int(clock_end[:2]) * 60 + int(clock_end[3:])) - (int(clock_start[:2]) * 60 + int(clock_start[3:]))
+        for task in tasks:
+            if task["ended_at"] is not None and _TASK_OFFSET.fullmatch(task["ended_at"]):
+                if _task_sort(task["ended_at"]) > length * 60:
+                    raise ApiProblem(
+                        422, "invalid_period", "A task runs past the end of the session (the clock times say how long it was)."
+                    )
     _check_outcome(payload["outcome"], payload["started_unaided"], tasks)
     session_id = _new("fus")
     with db.write() as connection:

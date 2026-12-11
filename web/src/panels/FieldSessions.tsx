@@ -1,12 +1,14 @@
 import { useEffect, useState } from "react";
 import { api, type Assessment, type ProtocolAssessment } from "../api/client";
-import { listEngagements, listMeasurements, type Engagement, type Measurement } from "../api/artifacts";
+import { listEngagements, listMeasurements, listReviews, type Engagement, type Measurement, type ReviewRow } from "../api/artifacts";
 import {
   clockFields,
   clockProblem,
   confidenceProblem,
   firstDayInput,
   pickableArtifacts,
+  pickableMeasurements,
+  pretestChoices,
 } from "../domain/fieldForms";
 import {
   PROOF_OUTCOMES,
@@ -123,6 +125,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
   const [dpClockEnd, setDpClockEnd] = useState("");
   const [engagements, setEngagements] = useState<Engagement[]>([]);
   const [measurements, setMeasurements] = useState<Measurement[]>([]);
+  const [measurementReviews, setMeasurementReviews] = useState<Record<string, ReviewRow[]>>({});
   const [dpNote, setDpNote] = useState("");
   const [dpScope, setDpScope] = useState("");
   const [dpBasis, setDpBasis] = useState("");
@@ -185,7 +188,17 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
     void api
       .listTrials(blueprintId)
       .then((trials) => Promise.all(trials.items.map((trial) => listMeasurements(trial.id).catch(() => ({ items: [] as Measurement[] })))))
-      .then((lists) => live && setMeasurements(lists.flatMap((list) => list.items).filter((item) => item.status === "observed")))
+      .then(async (lists) => {
+        const observed = lists.flatMap((list) => list.items).filter((item) => item.status === "observed");
+        // Only a figure an independent reviewer reproduced can back a process result, so read the reviews.
+        const standing = await Promise.all(
+          observed.map(async (item) => [item.id, (await listReviews(blueprintId, "trial_measurement", item.id).catch(() => ({ items: [] as ReviewRow[] }))).items] as const),
+        );
+        if (live) {
+          setMeasurements(observed);
+          setMeasurementReviews(Object.fromEntries(standing));
+        }
+      })
       .catch(() => live && setMeasurements([]));
     return () => {
       live = false;
@@ -200,7 +213,16 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
   );
   const support = proofSupport(dpOutcome);
   const dpSpeaker = speakers.find((person) => person.id === dpPerson);
-  const pickable = pickableArtifacts(dpOutcome, dpSpeaker?.synthetic ?? false, engagements);
+  const pickable = pickableArtifacts(
+    dpOutcome,
+    dpSpeaker?.synthetic ?? false,
+    engagements,
+    overview.destination_proofs,
+    dpPerson,
+  );
+  const verifiedMeasurements = pickableMeasurements(measurements, measurementReviews);
+  const fdLearner = learners.find((person) => person.id === fdPerson);
+  const pretests = pretestChoices(fdPretests, fdLearner?.participant_label ?? "", fdStart, overview.first_day, fdPerson);
   const fdTimeProblem = clockProblem(fdClockStart, fdClockEnd);
   const trTimeProblem = clockProblem(trClockStart, trClockEnd);
   const udTimeProblem = clockProblem(udClockStart, udClockEnd);
@@ -257,11 +279,11 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           label="Pretest of this case (blank records none)"
           value={fdPretest}
           onChange={setFdPretest}
-          options={fdPretests.map((item) => ({
+          options={pretests.map((item) => ({
             value: item.id,
             label: `${item.case_key}, score ${item.score ?? "not scored"}, ${item.created_at.slice(0, 10)}`,
           }))}
-          placeholder={fdCaseKey && !fdPretests.length ? "No pretest recorded for this case" : "No pretest"}
+          placeholder={fdCaseKey && !pretests.length ? "No pretest of this learner recorded before this day" : "No pretest"}
         />
         <TextField
           id="fd-confidence"
@@ -581,15 +603,17 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
         {support === "measurement" && (
           <SelectField
             id="dp-measurement"
-            label="The operator's observed measurement"
+            label="The operator's verified measurement (after the change, reproduced by an independent reviewer)"
             value={dpMeasurement}
             onChange={setDpMeasurement}
-            options={measurements.map((item) => ({
+            options={verifiedMeasurements.map((item) => ({
               value: item.id,
               label: `${item.role}, ${item.period_start.slice(0, 10)}, ${item.value ?? "unknown"}`,
             }))}
             placeholder={
-              measurements.length ? "Choose the measurement" : "No observed measurement yet: record one in the Trials panel"
+              verifiedMeasurements.length
+                ? "Choose the measurement"
+                : "No verified measurement yet: record an after-the-change figure in the Trials panel and have an independent reviewer reproduce it"
             }
           />
         )}

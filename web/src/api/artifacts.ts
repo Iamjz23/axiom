@@ -42,6 +42,8 @@ export type ArtifactRecord = {
   synthetic: boolean;
   /** False for a rehearsal record, whatever amount it names (W9). */
   states_real_money?: boolean;
+  /** Decimal places of the currency's major unit (ISO 4217), so amount_minor is read in its own units. */
+  currency_exponent?: number | null;
   occurred_on?: string | null;
   created_by: string | null;
   created_at: string;
