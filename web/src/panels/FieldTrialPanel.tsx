@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { api, type Trial } from "../api/client";
 import { useBlueprint } from "../state/blueprint";
+import { TrialMeasurementForm } from "./TrialMeasurementForm";
 import { HISTORICAL_LABEL, historicalOnly, isHistoricalEntry, observationHeading } from "../domain/trialEvidence";
 import {
   AMENDABLE_FIELDS,
@@ -690,6 +691,7 @@ export function FieldTrialPanel({ onClose }: { onClose: () => void }) {
                   Dispute
                 </button>
               </div>
+              <TrialMeasurementForm trialId={trial.id} />
             </li>
           ))}
           {trials.length === 0 && <li className="hint">No trial declared yet.</li>}

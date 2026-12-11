@@ -1777,6 +1777,9 @@ CREATE TABLE field_interviews (
   correction_reason TEXT,
   recorded_by TEXT NOT NULL CHECK (length(trim(recorded_by)) > 0),
   recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- W9 (schema 38): clock time of the session and, where named, confidence / produced artifact.
+  started_clock TEXT CHECK (started_clock IS NULL OR (length(started_clock) = 5 AND started_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(started_clock, 1, 2) < '24')),
+  ended_clock TEXT CHECK (ended_clock IS NULL OR (length(ended_clock) = 5 AND ended_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(ended_clock, 1, 2) < '24')),
   UNIQUE (blueprint_id, id),
   FOREIGN KEY (blueprint_id, enrolment_id) REFERENCES field_enrolments(blueprint_id, id) ON DELETE CASCADE,
   FOREIGN KEY (blueprint_id, supersedes_id) REFERENCES field_interviews(blueprint_id, id),
@@ -1977,6 +1980,10 @@ CREATE TABLE field_first_day (
   correction_reason TEXT,
   recorded_by TEXT NOT NULL CHECK (length(trim(recorded_by)) > 0),
   recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- W9 (schema 38): clock time of the session and, where named, confidence / produced artifact.
+  started_clock TEXT CHECK (started_clock IS NULL OR (length(started_clock) = 5 AND started_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(started_clock, 1, 2) < '24')),
+  ended_clock TEXT CHECK (ended_clock IS NULL OR (length(ended_clock) = 5 AND ended_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(ended_clock, 1, 2) < '24')),
+  learner_confidence INTEGER CHECK (learner_confidence IS NULL OR learner_confidence BETWEEN 0 AND 100),
   UNIQUE (blueprint_id, id),
   FOREIGN KEY (blueprint_id, enrolment_id) REFERENCES field_enrolments(blueprint_id, id) ON DELETE CASCADE,
   FOREIGN KEY (blueprint_id, pretest_assessment_id) REFERENCES assessments(blueprint_id, id),
@@ -2047,6 +2054,9 @@ CREATE TABLE field_transfer_attempts (
   correction_reason TEXT,
   recorded_by TEXT NOT NULL CHECK (length(trim(recorded_by)) > 0),
   recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- W9 (schema 38): clock time of the session and, where named, confidence / produced artifact.
+  started_clock TEXT CHECK (started_clock IS NULL OR (length(started_clock) = 5 AND started_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(started_clock, 1, 2) < '24')),
+  ended_clock TEXT CHECK (ended_clock IS NULL OR (length(ended_clock) = 5 AND ended_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(ended_clock, 1, 2) < '24')),
   UNIQUE (blueprint_id, id),
   FOREIGN KEY (blueprint_id, enrolment_id) REFERENCES field_enrolments(blueprint_id, id) ON DELETE CASCADE,
   FOREIGN KEY (blueprint_id, first_day_id) REFERENCES field_first_day(blueprint_id, id) ON DELETE CASCADE,
@@ -2145,6 +2155,9 @@ CREATE TABLE field_use_decisions (
   correction_reason TEXT,
   recorded_by TEXT NOT NULL CHECK (length(trim(recorded_by)) > 0),
   recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- W9 (schema 38): clock time of the session and, where named, confidence / produced artifact.
+  started_clock TEXT CHECK (started_clock IS NULL OR (length(started_clock) = 5 AND started_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(started_clock, 1, 2) < '24')),
+  ended_clock TEXT CHECK (ended_clock IS NULL OR (length(ended_clock) = 5 AND ended_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(ended_clock, 1, 2) < '24')),
   UNIQUE (blueprint_id, id),
   FOREIGN KEY (blueprint_id, enrolment_id) REFERENCES field_enrolments(blueprint_id, id) ON DELETE CASCADE,
   FOREIGN KEY (blueprint_id, trial_id) REFERENCES trials(blueprint_id, id),
@@ -2213,6 +2226,9 @@ CREATE TABLE field_destination_proofs (
   correction_reason TEXT,
   recorded_by TEXT NOT NULL CHECK (length(trim(recorded_by)) > 0),
   recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- W9 (schema 38): clock time of the session and, where named, confidence / produced artifact.
+  started_clock TEXT CHECK (started_clock IS NULL OR (length(started_clock) = 5 AND started_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(started_clock, 1, 2) < '24')),
+  ended_clock TEXT CHECK (ended_clock IS NULL OR (length(ended_clock) = 5 AND ended_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(ended_clock, 1, 2) < '24')),
   UNIQUE (blueprint_id, id),
   FOREIGN KEY (blueprint_id, enrolment_id) REFERENCES field_enrolments(blueprint_id, id) ON DELETE CASCADE,
   FOREIGN KEY (blueprint_id, commercial_artifact_id) REFERENCES commercial_artifacts(blueprint_id, id),
@@ -2312,6 +2328,10 @@ CREATE TABLE field_usability_sessions (
   correction_reason TEXT,
   recorded_by TEXT NOT NULL CHECK (length(trim(recorded_by)) > 0),
   recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  -- W9 (schema 38): clock time of the session and, where named, confidence / produced artifact.
+  started_clock TEXT CHECK (started_clock IS NULL OR (length(started_clock) = 5 AND started_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(started_clock, 1, 2) < '24')),
+  ended_clock TEXT CHECK (ended_clock IS NULL OR (length(ended_clock) = 5 AND ended_clock GLOB '[0-2][0-9]:[0-5][0-9]' AND substr(ended_clock, 1, 2) < '24')),
+  artifact_ref TEXT CHECK (artifact_ref IS NULL OR (length(trim(artifact_ref)) > 0 AND length(artifact_ref) <= 300)),
   UNIQUE (blueprint_id, id),
   FOREIGN KEY (blueprint_id, enrolment_id) REFERENCES field_enrolments(blueprint_id, id) ON DELETE CASCADE,
   FOREIGN KEY (blueprint_id, supersedes_id) REFERENCES field_usability_sessions(blueprint_id, id),
@@ -2728,4 +2748,4 @@ END;
 
 COMMIT;
 
-PRAGMA user_version = 37;
+PRAGMA user_version = 38;

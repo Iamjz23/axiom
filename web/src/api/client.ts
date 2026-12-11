@@ -1616,6 +1616,9 @@ export const api = {
       rationale: string;
       /** F-01: the figure the reviewer got. The server compares it with the original. */
       reproduced_quantity?: string;
+      /** A ratio is reproduced as the two numbers it is made of. */
+      reproduced_numerator?: string;
+      reproduced_denominator?: string;
       /** F-01: evidence that cuts against the figure. */
       contrary_evidence?: string;
       decision: "accepted" | "rejected" | "inconclusive";

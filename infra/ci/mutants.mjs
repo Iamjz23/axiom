@@ -2191,6 +2191,46 @@ export const CASES = [
     replace: '_CLAUSE_BREAK = re.compile(r"[.!?;]+(?=\\s|$)|[\\r\\n]+")',
     test: "PY api/tests/test_skills.py",
   },
+  {
+    id: "W9-first-day-link-ignored",
+    why: "the first-day record stores the graded assessment it was linked to; without it the pass in Counts can never be read from a real link",
+    file: "api/axiom/field.py",
+    find: '                    payload.get("pretest_assessment_id") or None,\n                    payload.get("protocol_assessment_id") or None,\n                    payload.get("frozen_run_id") or None,',
+    replace: '                    payload.get("pretest_assessment_id") or None,\n                    None,\n                    payload.get("frozen_run_id") or None,',
+    test: "PY api/tests/test_field_forms.py",
+  },
+  {
+    id: "W9-rehearsal-counted",
+    why: "a rehearsal participant is listed but never counted toward a first-day claim",
+    file: "api/axiom/field.py",
+    find: '    real = [row for row in enrolments if not row["synthetic"]]',
+    replace: "    real = list(enrolments)",
+    test: "PY api/tests/test_field_forms.py",
+  },
+  {
+    id: "W9-synthetic-artifact-states-real-money",
+    why: "a rehearsal commercial record states no real money whatever amount it names; the record says so itself",
+    file: "api/axiom/engagements.py",
+    find: '"states_real_money": bool(row["amount_minor"]) and not row["synthetic"],',
+    replace: '"states_real_money": bool(row["amount_minor"]),',
+    test: "PY api/tests/test_field_forms.py",
+  },
+  {
+    id: "W9-form-drops-the-assessment-link",
+    why: "the first-day form sends the graded assessment and the pretest it was given, so the pass is read from the link",
+    file: "web/src/domain/fieldForms.ts",
+    find: "    protocol_assessment_id: draft.assessmentId || null,",
+    replace: "    protocol_assessment_id: null,",
+    test: "WEB tests/unit/fieldForms.test.ts",
+  },
+  {
+    id: "W9-form-shows-rehearsal-money",
+    why: "the form never presents a rehearsal record's amount as money",
+    file: "web/src/domain/fieldForms.ts",
+    find: '  if (record.synthetic) return "rehearsal: states no real money";',
+    replace: '  if (record.synthetic) return formatMoney(record.amount_minor, record.currency ?? "CAD");',
+    test: "WEB tests/unit/fieldForms.test.ts",
+  },
 ];
 
 
@@ -2202,6 +2242,11 @@ export const CASES = [
  * real case has one.
  */
 export const INTENDED_FAILURE = {
+  "W9-first-day-link-ignored": "test_a_first_day_pass_is_read_from_the_linked_assessment",
+  "W9-rehearsal-counted": "test_a_rehearsal_learners_first_day_is_listed_and_never_counted",
+  "W9-synthetic-artifact-states-real-money": "test_a_rehearsal_record_states_no_real_money_whatever_amount_it_names",
+  "W9-form-drops-the-assessment-link": "sends the graded assessment and the pretest links so the pass is read, never typed",
+  "W9-form-shows-rehearsal-money": "states no real money for a rehearsal record, whatever amount it names",
   "R1A-absent-manifest-verified": "test_a_freeze_without_a_manifest_says_so_and_is_never_verified",
   "R1A-cash-ignores-as-of": "test_cash_and_pilots_are_counted_as_of_the_report_date",
   "R2-curly-apostrophe-negation-ignored": "test_negation_survives_curly_apostrophes_and_wider_negators",

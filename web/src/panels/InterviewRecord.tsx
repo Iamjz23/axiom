@@ -7,7 +7,8 @@ import {
   type InterviewCase,
 } from "../domain/fieldRecords";
 import { useBlueprint } from "../state/blueprint";
-import { AreaField, CheckField, Fieldset, SelectField, TextField } from "./fieldForm";
+import { clockFields, clockProblem, whenLine } from "../domain/fieldForms";
+import { AreaField, CheckField, ClockFields, Fieldset, SelectField, TextField } from "./fieldForm";
 
 type Props = {
   blueprintId: string;
@@ -54,6 +55,8 @@ export function InterviewRecord({ blueprintId, overview, recorder, onChange, onE
   });
   const [enrolmentId, setEnrolmentId] = useState("");
   const [at, setAt] = useState("");
+  const [clockStart, setClockStart] = useState("");
+  const [clockEnd, setClockEnd] = useState("");
   const [periodStart, setPeriodStart] = useState("");
   const [periodEnd, setPeriodEnd] = useState("");
   const [costly, setCostly] = useState("");
@@ -92,6 +95,7 @@ export function InterviewRecord({ blueprintId, overview, recorder, onChange, onE
 
   const person = people.find((entry) => entry.id === enrolmentId);
   const gate = canRecordSession(person);
+  const timeProblem = clockProblem(clockStart, clockEnd);
   const accounts = overview.interviews.flatMap((interview) => interview.accounts);
 
   const addCase = () => {
@@ -127,6 +131,7 @@ export function InterviewRecord({ blueprintId, overview, recorder, onChange, onE
         interviewed_at: at,
         period_start: periodStart,
         period_end: periodEnd,
+        ...clockFields(clockStart, clockEnd),
         costly_time: costly,
         stop_errors: stopErrors,
         friction_statement: friction.trim() || null,
@@ -199,6 +204,7 @@ export function InterviewRecord({ blueprintId, overview, recorder, onChange, onE
           </p>
         )}
         <TextField id="interview-at" label="Interviewed on" type="date" value={at} onChange={setAt} />
+        <ClockFields idPrefix="interview" start={clockStart} end={clockEnd} onStart={setClockStart} onEnd={setClockEnd} problem={timeProblem} />
         <div className="two-up">
           <TextField id="interview-period-start" label="Period covered: from" type="date" value={periodStart} onChange={setPeriodStart} />
           <TextField id="interview-period-end" label="to" type="date" value={periodEnd} onChange={setPeriodEnd} />
@@ -260,7 +266,7 @@ export function InterviewRecord({ blueprintId, overview, recorder, onChange, onE
           id="interview-submit"
           type="button"
           className="button"
-          disabled={!gate.ok || !at || !periodStart || !periodEnd || !costly.trim() || !stopErrors.trim()}
+          disabled={!gate.ok || timeProblem !== null || !at || !periodStart || !periodEnd || !costly.trim() || !stopErrors.trim()}
           onClick={() => void submit()}
         >
           Record the interview
@@ -272,7 +278,7 @@ export function InterviewRecord({ blueprintId, overview, recorder, onChange, onE
           const walk = walkSummary(interview);
           return (
             <li key={interview.id} data-interview={interview.id} data-current={interview.current ? "yes" : "no"}>
-              {interview.interviewed_at.slice(0, 10)} · {interview.period_start} to {interview.period_end}
+              {whenLine(interview.interviewed_at, interview.started_clock, interview.ended_clock)} · {interview.period_start} to {interview.period_end}
               {interview.current ? "" : " · superseded"} · ordinary release {walk.ordinary ? "walkable" : "not walkable"}, hold{" "}
               {walk.hold ? "walkable" : "not walkable"}
               {walk.reportedOnly ? `, ${walk.reportedOnly} reported practice(s) not yet checked` : ""}

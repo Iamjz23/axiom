@@ -111,6 +111,8 @@ export type FieldInterview = {
   interviewed_at: string;
   period_start: string;
   period_end: string;
+  started_clock?: string | null;
+  ended_clock?: string | null;
   costly_time: string;
   stop_errors: string;
   friction_statement: string | null;
@@ -165,12 +167,19 @@ export type UsabilitySession = {
   data_basis: "seeded" | "field";
   started_at: string;
   ended_at: string | null;
+  started_clock?: string | null;
+  ended_clock?: string | null;
+  /** The export id or file reference of the artifact the participant produced. */
+  artifact_ref?: string | null;
   active_minutes: number | null;
   started_unaided: boolean;
   outcome: UsabilityOutcome;
   tasks: Array<{
     task_key: TaskKey;
     result: TaskResult | "not recorded";
+    /** mm:ss into the session, or a timestamp. */
+    started_at?: string | null;
+    ended_at?: string | null;
     interventions: number;
     participant_words: string | null;
   }>;
@@ -279,9 +288,15 @@ export type FieldFirstDay = {
   enrolment_id: string;
   case_key: string;
   started_at: string;
+  started_clock?: string | null;
+  ended_clock?: string | null;
+  /** The learner's own confidence before the example was opened, 0-100; null when none was taken. */
+  learner_confidence?: number | null;
+  protocol_assessment_id?: string | null;
   return_due_on: string;
   result: string;
   pretest_status: string;
+  pretest?: { assessment_id: string; score: number | null; help_used: string[] } | null;
   current: boolean;
 };
 
@@ -308,6 +323,8 @@ export type FieldTransfer = {
   enrolment_id: string;
   transfer_case_key: string;
   attempted_at: string;
+  started_clock?: string | null;
+  ended_clock?: string | null;
   result: string;
   counts_as_transfer: boolean;
   /** What changed after this attempt did not pass; only a failed transfer takes one. */
@@ -319,6 +336,8 @@ export type FieldUseDecision = {
   id: string;
   enrolment_id: string;
   decided_on: string;
+  started_clock?: string | null;
+  ended_clock?: string | null;
   decision: string;
   closes_ticket: boolean;
   closes_ticket_because: string;
@@ -337,6 +356,8 @@ export type FieldProof = {
   amount_minor: string | null;
   currency: string | null;
   observed_on: string;
+  started_clock?: string | null;
+  ended_clock?: string | null;
   note: string | null;
   approved_scope: string | null;
   retention_basis: string | null;
@@ -396,6 +417,10 @@ export type FirstDayInput = {
   enrolment_id: string;
   case_key: string;
   started_at: string;
+  started_clock?: string | null;
+  ended_clock?: string | null;
+  /** 0-100, taken before the example was opened. */
+  learner_confidence?: number | null;
   whole_session_minutes?: number | null;
   explanation_minutes?: number | null;
   pretest_assessment_id?: string | null;
@@ -414,6 +439,8 @@ export type TransferInput = {
   first_day_id: string;
   transfer_case_key: string;
   attempted_at: string;
+  started_clock?: string | null;
+  ended_clock?: string | null;
   key_shown: boolean;
   hints_used?: string | null;
   changed_surface: string;
@@ -431,6 +458,8 @@ export type TransferInput = {
 export type UseDecisionInput = {
   enrolment_id: string;
   decided_on: string;
+  started_clock?: string | null;
+  ended_clock?: string | null;
   decision: "bounded_trial" | "declined" | "no_access";
   decision_ref: string;
   model_corrections: string;
@@ -451,6 +480,8 @@ export type DestinationProofInput = {
   commercial_artifact_id?: string | null;
   trial_measurement_id?: string | null;
   observed_on: string;
+  started_clock?: string | null;
+  ended_clock?: string | null;
   note?: string | null;
   approved_scope?: string | null;
   retention_basis?: string | null;

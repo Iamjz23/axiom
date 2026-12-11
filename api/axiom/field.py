@@ -34,6 +34,7 @@ evidence is a link to `sources`, `commercial_artifacts`, `trial_measurements` an
 from __future__ import annotations
 
 import json
+import re
 import sqlite3
 from datetime import date, timedelta
 from typing import Literal
@@ -202,6 +203,8 @@ class InterviewIn(StrictModel):
     interviewed_at: str = Field(min_length=10, max_length=40)
     period_start: str = Field(min_length=10, max_length=40)
     period_end: str = Field(min_length=10, max_length=40)
+    started_clock: str | None = Field(default=None, max_length=5)
+    ended_clock: str | None = Field(default=None, max_length=5)
     costly_time: str = Field(min_length=1, max_length=500)
     stop_errors: str = Field(min_length=1, max_length=500)
     friction_statement: str | None = Field(default=None, max_length=1000)
@@ -238,6 +241,9 @@ class FirstDayIn(StrictModel):
     started_at: str = Field(min_length=10, max_length=40)
     whole_session_minutes: int | None = Field(default=None, ge=0, le=100000)
     explanation_minutes: int | None = Field(default=None, ge=0, le=100000)
+    started_clock: str | None = Field(default=None, max_length=5)
+    ended_clock: str | None = Field(default=None, max_length=5)
+    learner_confidence: int | None = Field(default=None, ge=0, le=100)
     pretest_assessment_id: str | None = Field(default=None, max_length=64)
     protocol_assessment_id: str | None = Field(default=None, max_length=64)
     frozen_run_id: str | None = Field(default=None, max_length=64)
@@ -254,6 +260,8 @@ class TransferIn(StrictModel):
     first_day_id: str = Field(min_length=1, max_length=64)
     transfer_case_key: str = Field(min_length=1, max_length=120)
     attempted_at: str = Field(min_length=10, max_length=40)
+    started_clock: str | None = Field(default=None, max_length=5)
+    ended_clock: str | None = Field(default=None, max_length=5)
     key_shown: bool
     hints_used: str | None = Field(default=None, max_length=500)
     changed_surface: str = Field(min_length=1, max_length=300)
@@ -277,6 +285,8 @@ class TransferChangeIn(StrictModel):
 class UseDecisionIn(StrictModel):
     enrolment_id: str = Field(min_length=1, max_length=64)
     decided_on: str = Field(min_length=10, max_length=40)
+    started_clock: str | None = Field(default=None, max_length=5)
+    ended_clock: str | None = Field(default=None, max_length=5)
     decision: Literal["bounded_trial", "declined", "no_access"]
     decision_ref: str = Field(min_length=1, max_length=300)
     model_corrections: str = Field(min_length=1, max_length=2000)
@@ -297,6 +307,8 @@ class DestinationProofIn(StrictModel):
     commercial_artifact_id: str | None = Field(default=None, max_length=64)
     trial_measurement_id: str | None = Field(default=None, max_length=64)
     observed_on: str = Field(min_length=10, max_length=40)
+    started_clock: str | None = Field(default=None, max_length=5)
+    ended_clock: str | None = Field(default=None, max_length=5)
     note: str | None = Field(default=None, max_length=1000)
     approved_scope: str | None = Field(default=None, max_length=500)
     retention_basis: str | None = Field(default=None, max_length=500)
@@ -331,6 +343,9 @@ class UsabilityIn(StrictModel):
     data_basis: Literal["seeded", "field"]
     started_at: str = Field(min_length=10, max_length=40)
     ended_at: str | None = Field(default=None, max_length=40)
+    started_clock: str | None = Field(default=None, max_length=5)
+    ended_clock: str | None = Field(default=None, max_length=5)
+    artifact_ref: str | None = Field(default=None, max_length=300)
     active_minutes: int | None = Field(default=None, ge=0, le=100000)
     started_unaided: bool
     outcome: Literal["completed", "assisted", "abandoned"]
@@ -367,6 +382,39 @@ def _refusal(error: sqlite3.IntegrityError) -> ApiProblem:
 
 def _day(value, field: str) -> str:
     return _instant(value, field)[:10]
+
+
+_CLOCK = re.compile(r"(?:[01]\d|2[0-3]):[0-5]\d")
+_TASK_OFFSET = re.compile(r"\d{1,3}:[0-5]\d")
+
+
+def _clock_times(payload: dict) -> tuple[str | None, str | None]:
+    """The clock time (HH:MM, 24 hour, on the record's own date) a session began and ended.
+
+    Both or neither: a start with no end, or an end with no start, is half a fact. The end is
+    not before the start, so a session across midnight is two records. A record with neither
+    stays a date-only record, exactly as every record written before schema 38 reads.
+    """
+    start = str(payload.get("started_clock") or "").strip() or None
+    end = str(payload.get("ended_clock") or "").strip() or None
+    for value, name in ((start, "started_clock"), (end, "ended_clock")):
+        if value is not None and not _CLOCK.fullmatch(value):
+            raise ApiProblem(422, "invalid_time", f"{name} is a clock time as HH:MM (24 hour).")
+    if (start is None) != (end is None):
+        raise ApiProblem(422, "invalid_period", "Give both the clock start and the clock end, or neither.")
+    if start is not None and end < start:
+        raise ApiProblem(422, "invalid_period", "The session ends before it starts.")
+    return start, end
+
+
+def _task_time(value, field: str) -> str | None:
+    """A task start or end: mm:ss into the session, or an ISO timestamp. Anything else is refused."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    if _TASK_OFFSET.fullmatch(text):
+        return text
+    return _instant(text, field)
 
 
 def _counted(recorded_on: str | None, as_of: str) -> bool:
@@ -940,6 +988,8 @@ def _interview_view(connection, row, current: bool) -> dict:
         "interviewed_at": row["interviewed_at"],
         "period_start": row["period_start"],
         "period_end": row["period_end"],
+        "started_clock": row["started_clock"],
+        "ended_clock": row["ended_clock"],
         "costly_time": row["costly_time"],
         "stop_errors": row["stop_errors"],
         "friction_statement": row["friction_statement"],
@@ -969,6 +1019,7 @@ def record_interview(db, blueprint_id: str, payload: dict) -> dict:
         )
     if permitted and not friction:
         raise ApiProblem(422, "invalid_record", "A permission names a statement; there is none.")
+    clock_start, clock_end = _clock_times(payload)
     interview_id = _new("fiv")
     with db.write() as connection:
         _blueprint_or_404(connection, blueprint_id)
@@ -982,8 +1033,8 @@ def record_interview(db, blueprint_id: str, payload: dict) -> dict:
                 """INSERT INTO field_interviews(
                      id, blueprint_id, enrolment_id, interviewed_at, period_start, period_end,
                      costly_time, stop_errors, friction_statement, friction_permitted_by,
-                     supersedes_id, correction_reason, recorded_by)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     supersedes_id, correction_reason, recorded_by, started_clock, ended_clock)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     interview_id,
                     blueprint_id,
@@ -998,6 +1049,8 @@ def record_interview(db, blueprint_id: str, payload: dict) -> dict:
                     supersedes,
                     reason,
                     _text(payload.get("recorded_by"), "recorded_by", 120),
+                    clock_start,
+                    clock_end,
                 ),
             )
         except sqlite3.IntegrityError as error:
@@ -1175,6 +1228,9 @@ def _first_day_view(connection, row, current: bool) -> dict:
         "enrolment_id": row["enrolment_id"],
         "case_key": row["case_key"],
         "started_at": row["started_at"],
+        "started_clock": row["started_clock"],
+        "ended_clock": row["ended_clock"],
+        "learner_confidence": row["learner_confidence"],
         "whole_session_minutes": row["whole_session_minutes"],
         "explanation_minutes": row["explanation_minutes"],
         "pretest": pretest,
@@ -1212,6 +1268,19 @@ def _link_protocol_assessment(connection, blueprint_id: str, assessment_id: str 
         raise ApiProblem(422, "case_mismatch", "That protocol assessment is for a different case.")
 
 
+def _link_pretest(connection, blueprint_id: str, assessment_id: str | None, case_key: str) -> None:
+    """A pretest is a recorded assessment of the same case in this notebook; nothing else is one."""
+    if not assessment_id:
+        return
+    row = connection.execute(
+        "SELECT case_key FROM assessments WHERE id=? AND blueprint_id=?", (assessment_id, blueprint_id)
+    ).fetchone()
+    if row is None:
+        raise ApiProblem(422, "invalid_reference", "That pretest is not in this notebook.")
+    if row["case_key"] != case_key:
+        raise ApiProblem(422, "case_mismatch", "That pretest is for a different case.")
+
+
 def record_first_day(db, blueprint_id: str, payload: dict) -> dict:
     """The first-day study of one learner on one case (M7.2). The result is read, not typed."""
     started_at = _instant(payload.get("started_at"), "started_at")
@@ -1221,6 +1290,12 @@ def record_first_day(db, blueprint_id: str, payload: dict) -> dict:
             422, "invalid_record", "Say whether a practitioner prepared the unseen exception (yes or no)."
         )
     omissions = _text(payload.get("omissions"), "omissions", 1000)
+    clock_start, clock_end = _clock_times(payload)
+    confidence = payload.get("learner_confidence")
+    if confidence is not None and (
+        isinstance(confidence, bool) or not isinstance(confidence, int) or not 0 <= confidence <= 100
+    ):
+        raise ApiProblem(422, "invalid_record", "A learner's confidence is a whole number from 0 to 100.")
     help_used = [str(item).strip()[:200] for item in payload.get("help_used") or [] if str(item).strip()]
     record_id = _new("ffd")
     with db.write() as connection:
@@ -1232,6 +1307,7 @@ def record_first_day(db, blueprint_id: str, payload: dict) -> dict:
         delay = int(cohort["declared_delay_days"])
         due = (date.fromisoformat(started_at[:10]) + timedelta(days=delay)).isoformat()
         _link_protocol_assessment(connection, blueprint_id, payload.get("protocol_assessment_id"), case_key)
+        _link_pretest(connection, blueprint_id, payload.get("pretest_assessment_id"), case_key)
         supersedes, reason = _correction(connection, "field_first_day", blueprint_id, payload)
         _require_supersede(
             connection, "field_first_day", "enrolment_id=? AND case_key=?",
@@ -1244,8 +1320,8 @@ def record_first_day(db, blueprint_id: str, payload: dict) -> dict:
                      explanation_minutes, pretest_assessment_id, protocol_assessment_id,
                      frozen_run_id, practitioner_exception, help_used_json, omissions,
                      declared_delay_days, return_due_on, supersedes_id, correction_reason,
-                     recorded_by)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     recorded_by, started_clock, ended_clock, learner_confidence)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     record_id,
                     blueprint_id,
@@ -1265,6 +1341,9 @@ def record_first_day(db, blueprint_id: str, payload: dict) -> dict:
                     supersedes,
                     reason,
                     _text(payload.get("recorded_by"), "recorded_by", 120),
+                    clock_start,
+                    clock_end,
+                    confidence,
                 ),
             )
         except sqlite3.IntegrityError as error:
@@ -1319,6 +1398,8 @@ def _transfer_view(connection, row, current: bool) -> dict:
         "first_day_id": row["first_day_id"],
         "transfer_case_key": row["transfer_case_key"],
         "attempted_at": row["attempted_at"],
+        "started_clock": row["started_clock"],
+        "ended_clock": row["ended_clock"],
         "blind": not row["key_shown"] and not (row["hints_used"] or "").strip(),
         "key_shown": bool(row["key_shown"]),
         "hints_used": row["hints_used"],
@@ -1354,6 +1435,7 @@ def record_transfer(db, blueprint_id: str, payload: dict) -> dict:
     case_key = _text(payload.get("transfer_case_key"), "transfer_case_key", 120)
     if not isinstance(payload.get("key_shown"), bool):
         raise ApiProblem(422, "invalid_record", "Say whether the earlier answer key was shown (yes or no).")
+    clock_start, clock_end = _clock_times(payload)
     record_id = _new("fta")
     with db.write() as connection:
         _blueprint_or_404(connection, blueprint_id)
@@ -1385,8 +1467,8 @@ def record_transfer(db, blueprint_id: str, payload: dict) -> dict:
                      id, blueprint_id, enrolment_id, first_day_id, transfer_case_key, attempted_at,
                      key_shown, hints_used, changed_surface, changed_resource, changed_authority,
                      latency_minutes, reasoning, justified_hold, protocol_assessment_id,
-                     supersedes_id, correction_reason, recorded_by)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     supersedes_id, correction_reason, recorded_by, started_clock, ended_clock)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     record_id,
                     blueprint_id,
@@ -1406,6 +1488,8 @@ def record_transfer(db, blueprint_id: str, payload: dict) -> dict:
                     supersedes,
                     reason,
                     _text(payload.get("recorded_by"), "recorded_by", 120),
+                    clock_start,
+                    clock_end,
                 ),
             )
         except sqlite3.IntegrityError as error:
@@ -1471,6 +1555,8 @@ def _use_decision_view(connection, row, current: bool) -> dict:
         "blueprint_id": row["blueprint_id"],
         "enrolment_id": row["enrolment_id"],
         "decided_on": row["decided_on"],
+        "started_clock": row["started_clock"],
+        "ended_clock": row["ended_clock"],
         "decision": row["decision"],
         "decision_ref": row["decision_ref"],
         "model_corrections": row["model_corrections"],
@@ -1505,6 +1591,7 @@ def record_use_decision(db, blueprint_id: str, payload: dict) -> dict:
         raise ApiProblem(
             422, "reason_required", "A refusal or no access states why; a refusal with a reason is a valid result."
         )
+    clock_start, clock_end = _clock_times(payload)
     record_id = _new("fud")
     with db.write() as connection:
         _blueprint_or_404(connection, blueprint_id)
@@ -1524,8 +1611,8 @@ def record_use_decision(db, blueprint_id: str, payload: dict) -> dict:
                      id, blueprint_id, enrolment_id, decided_on, decision, decision_ref,
                      model_corrections, trial_id, refusal_reason, missing_observation,
                      missing_observation_reason, evidence_held_at, supersedes_id,
-                     correction_reason, recorded_by)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     correction_reason, recorded_by, started_clock, ended_clock)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     record_id,
                     blueprint_id,
@@ -1542,6 +1629,8 @@ def record_use_decision(db, blueprint_id: str, payload: dict) -> dict:
                     supersedes,
                     reason,
                     _text(payload.get("recorded_by"), "recorded_by", 120),
+                    clock_start,
+                    clock_end,
                 ),
             )
         except sqlite3.IntegrityError as error:
@@ -1574,6 +1663,8 @@ def _proof_view(connection, row, current: bool) -> dict:
         "amount_minor": amount,
         "currency": currency,
         "observed_on": row["observed_on"],
+        "started_clock": row["started_clock"],
+        "ended_clock": row["ended_clock"],
         "note": row["note"],
         "approved_scope": row["approved_scope"],
         "retention_basis": row["retention_basis"],
@@ -1625,6 +1716,7 @@ def record_destination_proof(db, blueprint_id: str, payload: dict) -> dict:
         raise ApiProblem(
             422, "scope_required", "Archive only with an approved scope and a retention basis."
         )
+    clock_start, clock_end = _clock_times(payload)
     record_id = _new("fdp")
     with db.write() as connection:
         _blueprint_or_404(connection, blueprint_id)
@@ -1675,8 +1767,8 @@ def record_destination_proof(db, blueprint_id: str, payload: dict) -> dict:
                      id, blueprint_id, enrolment_id, destination, outcome, support_kind,
                      commercial_artifact_id, trial_measurement_id, observed_on, note,
                      approved_scope, retention_basis, archive_location, supersedes_id,
-                     correction_reason, recorded_by)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     correction_reason, recorded_by, started_clock, ended_clock)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     record_id,
                     blueprint_id,
@@ -1694,6 +1786,8 @@ def record_destination_proof(db, blueprint_id: str, payload: dict) -> dict:
                     supersedes,
                     reason,
                     _text(payload.get("recorded_by"), "recorded_by", 120),
+                    clock_start,
+                    clock_end,
                 ),
             )
         except sqlite3.IntegrityError as error:
@@ -1727,6 +1821,9 @@ def _usability_view(connection, row, current: bool) -> dict:
         "data_basis": row["data_basis"],
         "started_at": row["started_at"],
         "ended_at": row["ended_at"],
+        "started_clock": row["started_clock"],
+        "ended_clock": row["ended_clock"],
+        "artifact_ref": row["artifact_ref"],
         "active_minutes": row["active_minutes"],
         "started_unaided": bool(row["started_unaided"]),
         "outcome": row["outcome"],
@@ -1734,6 +1831,8 @@ def _usability_view(connection, row, current: bool) -> dict:
             {
                 "task_key": key,
                 "result": by_key[key]["result"] if key in by_key else "not recorded",
+                "started_at": by_key[key]["started_at"] if key in by_key else None,
+                "ended_at": by_key[key]["ended_at"] if key in by_key else None,
                 "interventions": by_key[key]["interventions"] if key in by_key else 0,
                 "intervention_note": by_key[key]["intervention_note"] if key in by_key else None,
                 "first_wrong_turn": by_key[key]["first_wrong_turn"] if key in by_key else None,
@@ -1775,6 +1874,16 @@ def _check_outcome(outcome: str, started_unaided: bool, tasks: list[dict]) -> No
             )
 
 
+def _task_sort(value: str):
+    """Order two task times of the same kind: minutes and seconds, or the instant."""
+    if _TASK_OFFSET.fullmatch(value):
+        minutes, seconds = value.split(":")
+        return int(minutes) * 60 + int(seconds)
+    from .proof import _parse_instant
+
+    return _parse_instant(value).timestamp()
+
+
 def record_usability(db, blueprint_id: str, payload: dict) -> dict:
     """One moderated session with a person who did not build the app (UX-11)."""
     role = payload.get("participant_role")
@@ -1790,6 +1899,8 @@ def record_usability(db, blueprint_id: str, payload: dict) -> dict:
     ended_at = _instant(payload["ended_at"], "ended_at") if payload.get("ended_at") else None
     if ended_at and ended_at < started_at:
         raise ApiProblem(422, "invalid_period", "The session ends before it starts.")
+    clock_start, clock_end = _clock_times(payload)
+    artifact_ref = _optional(payload.get("artifact_ref"), "artifact_ref", 300)
     tasks = payload.get("tasks") or []
     seen = [task.get("task_key") for task in tasks]
     if len(set(seen)) != len(seen) or any(key not in TASK_KEYS for key in seen):
@@ -1807,6 +1918,16 @@ def record_usability(db, blueprint_id: str, payload: dict) -> dict:
             )
         if task["result"] == "completed" and int(task.get("interventions") or 0) != 0:
             raise ApiProblem(422, "invalid_session", "A task with an intervention is assisted, not completed.")
+        task["started_at"] = _task_time(task.get("started_at"), "task started_at")
+        task["ended_at"] = _task_time(task.get("ended_at"), "task ended_at")
+        if (task["started_at"] is None) != (task["ended_at"] is None):
+            raise ApiProblem(422, "invalid_period", "Give both the task start and the task end, or neither.")
+        if task["started_at"] is not None and (
+            bool(_TASK_OFFSET.fullmatch(task["started_at"])) != bool(_TASK_OFFSET.fullmatch(task["ended_at"]))
+        ):
+            raise ApiProblem(422, "invalid_period", "A task's start and end are both mm:ss or both timestamps.")
+        if task["started_at"] is not None and _task_sort(task["ended_at"]) < _task_sort(task["started_at"]):
+            raise ApiProblem(422, "invalid_period", "A task ends before it starts.")
     _check_outcome(payload["outcome"], payload["started_unaided"], tasks)
     session_id = _new("fus")
     with db.write() as connection:
@@ -1822,8 +1943,8 @@ def record_usability(db, blueprint_id: str, payload: dict) -> dict:
                      id, blueprint_id, enrolment_id, participant_role, facilitator, prior_familiarity,
                      device, accommodations, app_version, data_basis, started_at, ended_at,
                      active_minutes, started_unaided, outcome, supersedes_id, correction_reason,
-                     recorded_by)
-                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                     recorded_by, started_clock, ended_clock, artifact_ref)
+                   VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     session_id,
                     blueprint_id,
@@ -1843,6 +1964,9 @@ def record_usability(db, blueprint_id: str, payload: dict) -> dict:
                     supersedes,
                     reason,
                     _text(payload.get("recorded_by"), "recorded_by", 120),
+                    clock_start,
+                    clock_end,
+                    artifact_ref,
                 ),
             )
             for task in tasks:

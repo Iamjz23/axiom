@@ -161,6 +161,8 @@ def _record(connection, row) -> dict:
         "amount_minor": row["amount_minor"],
         "currency": row["currency"],
         "synthetic": bool(row["synthetic"]),
+        # A rehearsal record states no real money, whatever amount it names (W9).
+        "states_real_money": bool(row["amount_minor"]) and not row["synthetic"],
         "occurred_on": row["occurred_on"],
         "created_by": row["created_by"],
         "created_at": row["created_at"],
