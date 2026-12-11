@@ -8,6 +8,7 @@ import {
   firstDayInput,
   pickableArtifacts,
   pickableMeasurements,
+  effectiveChoice,
   pretestChoices,
 } from "../domain/fieldForms";
 import {
@@ -223,6 +224,9 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
   const verifiedMeasurements = pickableMeasurements(measurements, measurementReviews);
   const fdLearner = learners.find((person) => person.id === fdPerson);
   const pretests = pretestChoices(fdPretests, fdLearner?.participant_label ?? "", fdStart, overview.first_day, fdPerson);
+  const dpArtifactChoice = effectiveChoice(dpArtifact, pickable);
+  const dpMeasurementChoice = effectiveChoice(dpMeasurement, verifiedMeasurements);
+  const fdPretestChoice = effectiveChoice(fdPretest, pretests);
   const fdTimeProblem = clockProblem(fdClockStart, fdClockEnd);
   const trTimeProblem = clockProblem(trClockStart, trClockEnd);
   const udTimeProblem = clockProblem(udClockStart, udClockEnd);
@@ -277,7 +281,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
         <SelectField
           id="fd-pretest"
           label="Pretest of this case (blank records none)"
-          value={fdPretest}
+          value={fdPretestChoice}
           onChange={setFdPretest}
           options={pretests.map((item) => ({
             value: item.id,
@@ -324,7 +328,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
                   explainMinutes: fdExplain,
                   confidence: fdConfidence,
                   assessmentId: fdAssessment,
-                  pretestId: fdPretest,
+                  pretestId: fdPretestChoice,
                   practitioner: fdPractitioner,
                   help: fdHelp,
                   omissions: fdOmissions,
@@ -592,7 +596,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           <SelectField
             id="dp-artifact"
             label="The buyer or reviewer's own record"
-            value={dpArtifact}
+            value={dpArtifactChoice}
             onChange={setDpArtifact}
             options={pickable.map((item) => ({ value: item.id, label: item.label }))}
             placeholder={
@@ -604,7 +608,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           <SelectField
             id="dp-measurement"
             label="The operator's verified measurement (after the change, reproduced by an independent reviewer)"
-            value={dpMeasurement}
+            value={dpMeasurementChoice}
             onChange={setDpMeasurement}
             options={verifiedMeasurements.map((item) => ({
               value: item.id,
@@ -634,8 +638,8 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           className="button"
           disabled={
             needsRecorder || !dpGate.ok || dpTimeProblem !== null || !dpOn ||
-            (support === "receipt" && !dpArtifact.trim()) ||
-            (support === "measurement" && !dpMeasurement.trim())
+            (support === "receipt" && !dpArtifactChoice) ||
+            (support === "measurement" && !dpMeasurementChoice)
           }
           onClick={() =>
             void run(async () => {
@@ -643,8 +647,8 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
                 enrolment_id: dpPerson,
                 destination: dpDestination,
                 outcome: dpOutcome,
-                commercial_artifact_id: support === "receipt" ? orNull(dpArtifact) : null,
-                trial_measurement_id: support === "measurement" ? orNull(dpMeasurement) : null,
+                commercial_artifact_id: support === "receipt" ? orNull(dpArtifactChoice) : null,
+                trial_measurement_id: support === "measurement" ? orNull(dpMeasurementChoice) : null,
                 observed_on: dpOn,
                 ...clockFields(dpClockStart, dpClockEnd),
                 note: orNull(dpNote),

@@ -789,6 +789,8 @@ export type Assessment = {
   assessor_at: string | null;
   /** D-46: who answered; null when the learner was not recorded. */
   learner?: string | null;
+  /** When the answer was given, if that was before it was typed in; the server prefers it to created_at. */
+  observed_at?: string | null;
   /** Every independent decision, oldest first; the last one stands. */
   decisions?: AssessorDecisionRecord[];
   created_at: string;

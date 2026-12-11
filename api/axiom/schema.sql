@@ -183,7 +183,7 @@ CREATE TABLE imports (
   created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
   -- W9-R2: the decimal places the stored minor units were scaled by. Rows imported before schema
   -- 38 were all scaled by two places, whatever their currency, and keep 2.
-  price_exponent INTEGER NOT NULL DEFAULT 2 CHECK (price_exponent BETWEEN 0 AND 3),
+  price_exponent INTEGER NOT NULL DEFAULT 2 CHECK (price_exponent BETWEEN 0 AND 4),
   UNIQUE (blueprint_id, fingerprint),
   FOREIGN KEY (blueprint_id, source_id) REFERENCES sources(blueprint_id, id)
 ) STRICT;

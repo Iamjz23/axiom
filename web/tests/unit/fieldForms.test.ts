@@ -7,6 +7,7 @@ import {
   clockFields,
   clockProblem,
   confidenceProblem,
+  effectiveChoice,
   firstDayInput,
   measurementBody,
   measurementProblem,
@@ -300,6 +301,20 @@ describe("W9-R1 money, flags and pickers", () => {
     const days = [{ enrolment_id: "other", pretest: { assessment_id: "used" } }];
     expect(pretestChoices(items, "l1", "2026-12-05", days, "me").map((item) => item.id)).toEqual(["mine"]);
     expect(pretestChoices(items, "", "2026-12-05", days, "me")).toEqual([]);
+  });
+
+  it("W9-R5: a paper pretest typed in after the first day is offered by its observed date", () => {
+    const items = [{ id: "paper", learner: "Ana", created_at: "2026-01-05T09:00:00Z", observed_at: "2026-01-01T09:00:00Z" }];
+    expect(pretestChoices(items, "ana", "2026-01-03", [], "me").map((item) => item.id)).toEqual(["paper"]);
+    expect(pretestChoices([{ ...items[0], observed_at: null }], "ana", "2026-01-03", [], "me")).toEqual([]);
+  });
+
+  it("W9-R5: a choice survives only while it is still on offer", () => {
+    const paid = [{ id: "CASH1" }];
+    const refunded = [{ id: "REF1" }];
+    expect(effectiveChoice("CASH1", paid)).toBe("CASH1");
+    expect(effectiveChoice("CASH1", refunded)).toBe("");
+    expect(effectiveChoice("PRE1", pretestChoices([{ id: "PRE1", learner: "Ana", created_at: "2026-01-01T00:00:00Z" }], "Ben", "2026-01-03", [], "me"))).toBe("");
   });
 
   it("B4: only a reproduced and accepted intervention measurement is offered", () => {

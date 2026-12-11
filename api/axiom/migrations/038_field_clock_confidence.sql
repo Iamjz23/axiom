@@ -29,5 +29,5 @@ ALTER TABLE field_usability_sessions ADD COLUMN artifact_ref TEXT CHECK (artifac
 -- W9-R2: an import records the decimal places its stored minor units use (a legacy row was scaled by
 -- two places whatever its currency, so it keeps 2), and an assessment may state when the answer was
 -- given, so a pretest done on paper before the first day is judged by that time, not by when it was typed.
-ALTER TABLE imports ADD COLUMN price_exponent INTEGER NOT NULL DEFAULT 2 CHECK (price_exponent BETWEEN 0 AND 3);
+ALTER TABLE imports ADD COLUMN price_exponent INTEGER NOT NULL DEFAULT 2 CHECK (price_exponent BETWEEN 0 AND 4);
 ALTER TABLE assessments ADD COLUMN observed_at TEXT CHECK (observed_at IS NULL OR length(observed_at) >= 10);

@@ -176,6 +176,7 @@ test("a cash receipt recorded in the browser is the record a paid destination pr
   const orderSource = await source("Signed order");
   const invoiceSource = await source("Invoice 1042");
   await source("Bank settlement line");
+  const refundSource = await source("Refund advice");
   const step = async (engagement: string | null, kind: string, extra: Record<string, unknown> = {}) =>
     post(`/api/blueprints/${blueprintId}/artifacts`, {
       track: "buyer",
@@ -225,10 +226,30 @@ test("a cash receipt recorded in the browser is the record a paid destination pr
   await expect(page.locator("#field-notice")).toContainText("Commercial record saved");
   await expect(page.locator('[data-artifact][data-kind="cash_receipt"]')).toContainText("CAD 2,400");
 
-  // The server's rule stands: the proof picks the receipt, not the invoice, and reads the amount from it.
+  // A later refund joins the chain; a record chosen for "paid" is not carried over to "refunded".
+  await step(chain.id, "refund", {
+    evidence_source_id: refundSource,
+    amount_minor: "10000",
+    currency: "CAD",
+    occurred_on: "2026-12-09",
+  });
+  await reopen(page, "sessions");
   await page.locator("#dp-person").selectOption({ label: "BY (buyer)" });
   await page.locator("#dp-destination").selectOption("pilot");
   await page.locator("#dp-outcome").selectOption("paid");
+  await page.locator("#dp-on").fill("2026-12-08");
+  await page.locator("#dp-artifact").selectOption({ index: 1 });
+  await expect(page.locator("#dp-submit")).toBeEnabled();
+  await page.locator("#dp-outcome").selectOption("refunded");
+  await expect(page.locator("#dp-artifact")).toHaveValue("");
+  await expect(page.locator("#dp-submit")).toBeDisabled();
+  await page.locator("#dp-artifact").selectOption({ index: 1 });
+  await expect(page.locator("#dp-submit")).toBeEnabled();
+  await page.locator("#dp-outcome").selectOption("paid");
+  await expect(page.locator("#dp-artifact")).toHaveValue("");
+  await expect(page.locator("#dp-submit")).toBeDisabled();
+
+  // The server's rule stands: the proof picks the receipt, not the invoice, and reads the amount from it.
   await expect(page.locator("#dp-artifact option")).toHaveCount(2);
   await page.locator("#dp-artifact").selectOption({ index: 1 });
   await page.locator("#dp-on").fill("2026-12-08");

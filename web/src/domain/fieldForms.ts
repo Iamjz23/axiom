@@ -107,10 +107,20 @@ export function firstDayInput(draft: FirstDayDraft): FirstDayInput {
 }
 
 /**
+ * The value a picker may submit: the current choice only while it is still one of the options on
+ * offer, else blank. A choice made under an earlier outcome, participant, learner or date is dropped.
+ */
+export function effectiveChoice(value: string, options: Array<{ id: string }>): string {
+  return options.some((option) => option.id === value) ? value : "";
+}
+
+/**
  * The pretests a first day may link: this learner's own (by name), recorded on or before the day the
  * first day starts, and not already another learner's pretest. The server enforces the same rules.
  */
-export function pretestChoices<T extends { id: string; learner?: string | null; created_at: string }>(
+export function pretestChoices<
+  T extends { id: string; learner?: string | null; created_at: string; observed_at?: string | null },
+>(
   assessments: T[],
   learnerLabel: string,
   startedOn: string,
@@ -125,7 +135,7 @@ export function pretestChoices<T extends { id: string; learner?: string | null; 
   return assessments.filter(
     (item) =>
       (item.learner ?? "").trim().toLowerCase() === name &&
-      (!startedOn || item.created_at.slice(0, 10) <= startedOn) &&
+      (!startedOn || (item.observed_at ?? item.created_at).slice(0, 10) <= startedOn) &&
       !taken.has(item.id),
   );
 }
