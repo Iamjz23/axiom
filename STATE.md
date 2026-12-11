@@ -13,9 +13,11 @@ amounts and synthetic labels, event-dated cash (schema 37), the six-step restore
 probe, and the W8h record repair (generated evaluation measures with real denominators, paired
 evaluation over all eight served skills, the transfer-change form, stale counts removed).
 
-**Pending, to be updated by the orchestrator after they run:** re-record the digest-bound UI close (`AXIOM_DRILL_RECORD=1 playwright test tests/e2e/restore-drill.spec.ts`, commit `docs/v4/restore-drill-ui.json`; it must be redone after any change to the server, web source or lockfiles), then the final gate
-(`docs/v4/gate-receipt.json`), the mutation sweep (`docs/v4/mutation-receipt.json`; its case ids
-now include the `M2.1-*` to `DATA1-*` rename) and the EGM review of W8. Until then the receipt
+**UI close recorded:** `docs/v4/restore-drill-ui.json` was re-recorded at `5133946` with input digest `6df913d88fb1d1873c3259a593b71e7efa035f8cbdb25ecf31dc0f047182090f` (redo it after any later change to the server, web source or lockfiles). The W8 EGM review loop ran rounds 1-5 and stopped at its cap (`docs/v4/reviews/egm-loop-w8-r*.md`).
+
+**Pending (the orchestrator runs these next):** the final gate
+(`docs/v4/gate-receipt.json`) and the mutation sweep (`docs/v4/mutation-receipt.json`; its case ids
+now include the `M2.1-*` to `DATA1-*` rename), plus the external/human-gated list below. Until then the receipt
 numbers in the 2026-12-10 section below describe commit `f5046a5`, not the current tree, and
 this file asserts no current counts: read the two receipts. The human/external gates are
 unchanged.
