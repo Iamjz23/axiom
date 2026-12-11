@@ -13,7 +13,7 @@ amounts and synthetic labels, event-dated cash (schema 37), the six-step restore
 probe, and the W8h record repair (generated evaluation measures with real denominators, paired
 evaluation over all eight served skills, the transfer-change form, stale counts removed).
 
-**Pending, to be updated by the orchestrator after they run:** the final gate
+**Pending, to be updated by the orchestrator after they run:** re-record the digest-bound UI close (`AXIOM_DRILL_RECORD=1 playwright test tests/e2e/restore-drill.spec.ts`, commit `docs/v4/restore-drill-ui.json`; it must be redone after any change to the server, web source or lockfiles), then the final gate
 (`docs/v4/gate-receipt.json`), the mutation sweep (`docs/v4/mutation-receipt.json`; its case ids
 now include the `M2.1-*` to `DATA1-*` rename) and the EGM review of W8. Until then the receipt
 numbers in the 2026-12-10 section below describe commit `f5046a5`, not the current tree, and

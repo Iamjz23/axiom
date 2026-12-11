@@ -9,6 +9,7 @@ newer-than-supported file, restores a backup and rolls the pre-upgrade copy back
 from __future__ import annotations
 
 import json
+import shutil
 import sqlite3
 from pathlib import Path
 
@@ -318,10 +319,44 @@ def test_the_record_before_migration_holds_hashes_and_no_source_text(tmp_path: P
     assert record["source"]["version"] >= 1 and record["source"]["quote_present"] is True
     assert record["graph"]["sha256"]
     assert "renewal rate table" not in json.dumps(record)
-    # Schema 13 has no trial or decision-run tables: the record says so, not a bare null.
+    # The saved notebook has the trial and decision-run tables but no row in them: the
+    # record says so, not a bare null.
+    empty = {"status": "no_row", "schema": 13}
+    assert record["trial_observation"] == empty
+    assert record["decision_run"] == empty
+    # A notebook whose schema has no such tables says that instead (R2 spec-3).
+    bare = tmp_path / "bare.db"
+    shutil.copy(live, bare)
+    connection = sqlite3.connect(bare)
+    connection.execute("DROP TABLE trial_observations")
+    connection.execute("DROP TABLE decision_runs")
+    connection.commit()
+    connection.close()
     absent = {"status": "not_present_in_schema", "schema": 13}
-    assert record["trial_observation"] == absent
-    assert record["decision_run"] == absent
+    bare_record = drills.record_before(bare)
+    assert bare_record["trial_observation"] == absent
+    assert bare_record["decision_run"] == absent
+
+
+def test_an_empty_table_is_no_row_not_absent_from_the_schema(tmp_path: Path) -> None:
+    """R2 spec-3: a current-schema notebook has the tables; with no row they say `no_row`."""
+    from axiom.db import Database
+
+    database = Database(tmp_path / "current.db")
+    database.initialize()
+    record = drills.record_before(database.path)
+    assert record["trial_observation"] == {"status": "no_row", "schema": SCHEMA_VERSION}
+    assert record["decision_run"] == {"status": "no_row", "schema": SCHEMA_VERSION}
+
+
+def test_the_ui_record_digest_covers_the_server_and_the_lockfiles() -> None:
+    """R2 bug-5: a stale server file or lockfile must reopen step 6."""
+    files = set(drills.ui_input_files())
+    for needed in (
+        "api/axiom/store.py", "api/axiom/routes.py", "api/axiom/field.py", "api/axiom/evidence.py",
+        "api/axiom/replay.py", "api/axiom/schema.sql", "pnpm-lock.yaml", "api/uv.lock",
+    ):
+        assert needed in files, needed
 
 
 def test_a_critical_discrepancy_names_the_label_the_format_and_the_channels() -> None:

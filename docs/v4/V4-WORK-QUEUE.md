@@ -84,7 +84,7 @@ then the evidence model, then the visual redesign, then mechanisms/AI, then rele
 | 5 | W5a route gestures, W5b layers/annotations, W5c.2 sensitivity worker and W5c.1/.3/.4 canvas diff/counterfactual/perf committed |
 | 6 | W6a six typed operators/five executable, real fork; W6b stress depth + persisted loop (schema 34, `loop_api`); W6c skill registry, evaluation corpora and stage repair — all committed |
 | 7 | W7a import depth, second-export preview and pinned UCI/BPI/O*NET recipes; W7b destination artifacts + post-artifact log; W7c release fixtures, interruption/permutation tests, reproducer catalog, ticket template and the updated dossier — all committed |
-| 8 | W8a-W8g committed (verification-pass fixes, schema 36-37); W8h records in review; final gate, mutation sweep and review pending - see the paragraph below |
+| 8 | W8a-W8h and EGM rounds 1 and 2 committed (verification-pass fixes, schema 36-37); the UI-close re-record, final gate, mutation sweep and final review pending - see the paragraph below |
 
 **State after the 2026-12-10 verification pass.** Waves 1-7 delivered the engineering scope. A
 full-handbook verification pass then re-audited the tree
@@ -101,7 +101,9 @@ a continuation of the old closure statement. Its commits (`git log --oneline e66
 | W8e legacy amounts as historical reports, synthetic labels, DATA-2 projection, AI-1 Audit and Stress | `3cc39df` |
 | W8f cash by event date (schema 37), friction records, structured gate sources | `85ebb31`; W8f2 start mode, edge/source/return, pending source, field-session forms `372233f` |
 | W8g six-step restore drill, `axiom backup`, 100/200-edge and 30-step perf probe | `729e534` |
-| W8h records: generated evaluation measures with real denominators, paired evaluation over all eight served skills, transfer-change form, deterministic wire-removal focus, stale-record corrections, `DATA1-*` mutant ids | this wave (see the commit that lands it) |
+| W8h records: generated evaluation measures with real denominators, paired evaluation over all eight served skills, transfer-change form, deterministic wire-removal focus, stale-record corrections, `DATA1-*` mutant ids | `722e39f` |
+| EGM round 1: reports and resolution | `357f2d5`; fixes R1-A `a28cc52` (absent manifest unverified, as_of, audit cues, paired default, Audit/Stress/Teach UI, stale-card re-anchor, run picker tests) and R1-B `ec444f5` (typed drill manifest, digest-bound UI close, derived perf budgets, one-wire UX-04 journey) |
+| EGM round 2: reports and resolution | `1cf4c92`; fixes R2 (curly-apostrophe negation, trials and entries by as_of, skeptical buyer needs a demand excerpt, ambiguous re-anchor, UI-record digest over the server, `no_row` vs absent table, mutants, record corrections) are the commit after `1cf4c92` (`git log --oneline 1cf4c92..HEAD`) |
 
 **The final gate, mutation sweep and EGM review of W8 have not been rerun yet.** Until they are,
 this file states no counts: see `gate-receipt.json` for the gate (commit, input digest, every test

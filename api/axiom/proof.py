@@ -559,19 +559,24 @@ def historical_reports(connection, trial_id: str) -> list[str]:
     ]
 
 
-def standing_reviews(connection, trial_id: str) -> dict[tuple[str, str], list[sqlite3.Row]]:
+def standing_reviews(
+    connection, trial_id: str, as_of: str | None = None
+) -> dict[tuple[str, str], list[sqlite3.Row]]:
     """The reviews that stand on a trial's current subjects, grouped by subject.
 
     A review is replaced only by one that names it, so the standing set is the rows no
     later review supersedes. Independence is read here, not from the collapsed gate state.
+    With `as_of` (a YYYY-MM-DD day) only reviews recorded on or before it exist.
     """
     reviews: dict[tuple[str, str], list[sqlite3.Row]] = {}
+    cutoff = as_of or "9999-12-31"
     for subject_type, subject_id in current_subjects(connection, trial_id):
         reviews[(subject_type, subject_id)] = connection.execute(
             """SELECT decision, independence, value_match FROM review_events r
-               WHERE subject_type=? AND subject_id=?
-                 AND NOT EXISTS (SELECT 1 FROM review_events n WHERE n.supersedes_review_id = r.id)""",
-            (subject_type, subject_id),
+               WHERE subject_type=? AND subject_id=? AND substr(r.recorded_at,1,10) <= ?
+                 AND NOT EXISTS (SELECT 1 FROM review_events n
+                                  WHERE n.supersedes_review_id = r.id AND substr(n.recorded_at,1,10) <= ?)""",
+            (subject_type, subject_id, cutoff, cutoff),
         ).fetchall()
     return reviews
 

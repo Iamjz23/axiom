@@ -5,13 +5,34 @@
  * one. The quote is searched for in the new text; if it is gone the card stays stale and
  * the caller says so. Offsets are code points, as the server stores them.
  */
-export type QuoteSpan = { start: number; end: number; occurrences: number };
+export type QuoteSpan = { start: number; end: number; before: string; after: string };
 
-export function findQuoteSpan(text: string, quote: string, near = 0): QuoteSpan | null {
-  if (!quote) return null;
+/** The server's own limits on a quote it will locate (`grounding.locate_quote`), in code points. */
+export const QUOTE_MIN_CHARS = 8;
+export const QUOTE_MAX_CHARS = 240;
+
+export function quoteLengthRefusal(quote: string): string | null {
+  const length = Array.from(quote).length;
+  if (quote.trim().length < QUOTE_MIN_CHARS || length > QUOTE_MAX_CHARS) {
+    return (
+      `The quoted text is in the new version, but the locator only accepts a quote of ` +
+      `${QUOTE_MIN_CHARS} to ${QUOTE_MAX_CHARS} characters (this one has ${length}). ` +
+      "Edit the quote or remove the card."
+    );
+  }
+  return null;
+}
+
+/**
+ * Every place the quote occurs in the text, in order, with a little context either side.
+ * Several matches are never resolved by guessing which one moved: the caller shows them and
+ * the user chooses. Offsets are code points.
+ */
+export function findQuoteSpans(text: string, quote: string, context = 30): QuoteSpan[] {
+  if (!quote) return [];
   const points = Array.from(text);
   const needle = Array.from(quote);
-  const starts: number[] = [];
+  const spans: QuoteSpan[] = [];
   for (let index = 0; index + needle.length <= points.length; index += 1) {
     let same = true;
     for (let offset = 0; offset < needle.length; offset += 1) {
@@ -20,14 +41,17 @@ export function findQuoteSpan(text: string, quote: string, near = 0): QuoteSpan 
         break;
       }
     }
-    if (same) starts.push(index);
+    if (same) {
+      const end = index + needle.length;
+      spans.push({
+        start: index,
+        end,
+        before: points.slice(Math.max(0, index - context), index).join(""),
+        after: points.slice(end, end + context).join(""),
+      });
+    }
   }
-  if (starts.length === 0) return null;
-  // Several matches: the one nearest the old offset is the same passage if it only shifted.
-  const start = starts.reduce((best, candidate) =>
-    Math.abs(candidate - near) < Math.abs(best - near) ? candidate : best,
-  );
-  return { start, end: start + needle.length, occurrences: starts.length };
+  return spans;
 }
 
 export type SourceMove = {

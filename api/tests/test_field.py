@@ -236,7 +236,7 @@ def test_consent_is_required_before_any_session_is_recorded(tmp_path):
             (blueprint_id, declined["id"]),
         )
     assert database_count(database, "field_first_day") == 0
-    report = field.denominators(database, blueprint_id, "2026-12-20")["cohorts"][0]
+    report = field.denominators(database, blueprint_id, "2099-12-31")["cohorts"][0]
     assert (report["approached"], report["consented"], report["refused"], report["consent_not_recorded"]) == (2, 0, 1, 1)
     assert report["enrolled"] == 0
     # The refusal reached the learning record as a declined state, in the denominator there too.
@@ -345,7 +345,7 @@ def test_the_denominator_keeps_everyone_enrolled_including_non_returns(tmp_path)
         as_of="2026-12-20",
     )
 
-    report = field.denominators(database, blueprint_id, "2026-12-20")["cohorts"][0]
+    report = field.denominators(database, blueprint_id, "2099-12-31")["cohorts"][0]
     assert (report["approached"], report["refused"], report["ineligible"]) == (6, 1, 1)
     assert (report["enrolled"], report["rehearsal_excluded"]) == (4, 1)
     first = report["first_day"]
@@ -456,7 +456,7 @@ def test_a_transfer_with_no_graded_assessment_is_not_graded_and_never_a_pass(tmp
     )
     assert early["result"] == "not independent" and "before the declared return date" in early["not_independent_because"][0]
 
-    retention = field.denominators(database, blueprint_id, "2026-12-20")["cohorts"][0]["retention"]
+    retention = field.denominators(database, blueprint_id, "2099-12-31")["cohorts"][0]["retention"]
     assert (retention["due"], retention["returned"]) == (4, 4)
     assert (retention["passes"], retention["assessed"]) == (0, 0)
     assert (retention["returned_not_graded"], retention["returned_not_independent"]) == (1, 3)
@@ -949,7 +949,7 @@ def test_a_synthetic_receipt_cannot_back_a_real_participants_payment(tmp_path):
         },
     )
     assert accepted["amount_minor"] == "240000"
-    report = field.denominators(database, blueprint_id, "2026-12-20")
+    report = field.denominators(database, blueprint_id, "2099-12-31")
     assert report["cohorts"][0]["destination"]["proofs"] == 0
     assert report["cohorts"][0]["rehearsal_excluded"] == 1
     assert report["cash"] == [] and report["pilots"]["synthetic_excluded"] == 1
@@ -1009,7 +1009,7 @@ def test_a_usability_session_cannot_claim_more_than_its_tasks_show(tmp_path):
         },
     )
     assert reviewed["reviews"][0]["blind_to_method"] is True
-    report = field.denominators(database, blueprint_id, "2026-12-20")["cohorts"][0]
+    report = field.denominators(database, blueprint_id, "2099-12-31")["cohorts"][0]
     assert report["usability"] == {
         "sessions": 1, "completed": 0, "assisted": 1, "abandoned": 0, "enrolled_without_session": 1,
         "completed_over_enrolled": {"numerator": 0, "denominator": 2, "text": "0 of 2", "rate": 0.0},
@@ -1057,7 +1057,7 @@ def test_pilots_cash_and_trials_keep_declines_and_silence_in_the_denominator(tmp
             "period": "Four weeks", "exception_handling": "Escalate", "rollback": "Return", **PREREG,
         },
     )
-    report = field.denominators(database, blueprint_id, "2026-12-20")
+    report = field.denominators(database, blueprint_id, "2099-12-31")
     pilots = report["pilots"]
     assert (pilots["offered"], pilots["started"], pilots["declined"], pilots["no_response"], pilots["offered_open"]) == (4, 1, 1, 1, 1)
     assert pilots["started_over_offered"]["text"] == "1 of 4" and pilots["synthetic_excluded"] == 1
@@ -1141,7 +1141,7 @@ def test_an_operator_inconclusive_review_is_not_counted_as_independently_reviewe
             rationale="Two shifts are missing from the export.",
         ),
     )
-    trials = field.denominators(database, blueprint_id, "2026-12-20")["trials"]
+    trials = field.denominators(database, blueprint_id, "2099-12-31")["trials"]
     assert trials["eligible_live_trials"] == 1
     assert trials["states"] == {"inconclusive": 1}
     assert trials["independently_reviewed_inconclusive"] == 0
@@ -1155,7 +1155,7 @@ def test_an_operator_inconclusive_review_is_not_counted_as_independently_reviewe
             decision="inconclusive", rationale="Two shifts are missing from the export.",
         ),
     )
-    trials = field.denominators(database, blueprint_id, "2026-12-20")["trials"]
+    trials = field.denominators(database, blueprint_id, "2099-12-31")["trials"]
     assert trials["independently_reviewed_inconclusive"] == 1
     assert trials["reviewed_over_eligible"]["text"] == "1 of 1"
 
@@ -1183,7 +1183,7 @@ def test_an_independent_rejection_is_a_negative_result_and_stays_in_the_denomina
             rationale="Not convinced by my own figure.",
         ),
     )
-    trials = field.denominators(database, blueprint_id, "2026-12-20")["trials"]
+    trials = field.denominators(database, blueprint_id, "2099-12-31")["trials"]
     assert trials["eligible_live_trials"] == 2
     assert trials["states"] == {"disputed": 2}
     assert trials["independently_reviewed_negative"] == 1
@@ -1222,7 +1222,7 @@ def test_a_rehearsal_receipt_inside_a_real_chain_is_listed_apart_not_cash(tmp_pa
             },
         )
         engagement_id = row["id"]
-    report = field.denominators(database, blueprint_id, "2026-12-20")
+    report = field.denominators(database, blueprint_id, "2099-12-31")
     # The real receipt is cash; the rehearsal refund beside it is listed apart and counted
     # nowhere in the total.
     assert len(report["cash"]) == 1
@@ -1325,3 +1325,11 @@ def test_the_routes_record_and_report_and_name_a_refusal(tmp_path):
     assert report["retention"]["due"] == 1 and report["retention"]["due_open"] == 1
     assert client.get("/api/blueprints/nope/field").status_code == 404
     assert client.get(f"/api/blueprints/{blueprint_id}/field/denominators?as_of=garbage").status_code == 422
+
+
+def test_trials_are_counted_as_of_the_report_date(tmp_path):
+    """R2 bug-2: a trial created now did not exist on 2020-01-01."""
+    database, blueprint_id, _, run_id = make_db(tmp_path, "asof_trial")
+    live_trial(database, blueprint_id, run_id)
+    assert field.denominators(database, blueprint_id, "2020-01-01")["trials"]["eligible_live_trials"] == 0
+    assert field.denominators(database, blueprint_id, "2099-01-01")["trials"]["eligible_live_trials"] == 1

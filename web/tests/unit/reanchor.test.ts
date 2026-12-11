@@ -3,7 +3,8 @@ import { ApiError } from "../../src/api/client";
 import {
   EVIDENCE_CHANGED_NOTICE,
   evidenceRefusal,
-  findQuoteSpan,
+  findQuoteSpans,
+  quoteLengthRefusal,
   staleSourceMoves,
 } from "../../src/domain/reanchor";
 
@@ -49,19 +50,28 @@ describe("the evidence_* refusal of a freeze (S7)", () => {
 describe("finding the quote in the newer version", () => {
   it("returns code-point offsets, not UTF-16 units", () => {
     const text = "🚚 The supplier confirms stock after the deposit.";
-    const span = findQuoteSpan(text, "The supplier confirms stock", 0);
-    expect(span).toEqual({ start: 2, end: 2 + Array.from("The supplier confirms stock").length, occurrences: 1 });
+    const spans = findQuoteSpans(text, "The supplier confirms stock");
+    expect(spans).toHaveLength(1);
+    expect([spans[0].start, spans[0].end]).toEqual([2, 2 + Array.from("The supplier confirms stock").length]);
   });
 
   it("is null when the quoted text is gone", () => {
-    expect(findQuoteSpan("A later note that says something else.", "confirms stock only after")).toBeNull();
-    expect(findQuoteSpan("anything", "")).toBeNull();
+    expect(findQuoteSpans("A later note that says something else.", "confirms stock only after")).toEqual([]);
+    expect(findQuoteSpans("anything", "")).toEqual([]);
   });
 
-  it("prefers the occurrence nearest the old offset", () => {
-    const text = "same words. filler filler filler. same words.";
-    const later = findQuoteSpan(text, "same words.", text.lastIndexOf("same words."));
-    expect(later?.start).toBe(text.lastIndexOf("same words."));
-    expect(later?.occurrences).toBe(2);
+  it("reports every occurrence and never picks one (R2 bug-4 repro)", () => {
+    const quote = "The supplier confirms stock only after the deposit clears";
+    const text = `Note: ${quote}. ${"y".repeat(300)}Intro. ${quote}. Tail.`;
+    const spans = findQuoteSpans(text, quote);
+    expect(spans.map((span) => span.start)).toEqual([6, text.lastIndexOf(quote)]);
+    expect(spans[0].before).toBe("Note: ");
+    expect(spans[1].before.endsWith("Intro. ")).toBe(true);
+  });
+
+  it("refuses a quote the locator would reject for its length", () => {
+    expect(quoteLengthRefusal("short")).toContain("8 to 240");
+    expect(quoteLengthRefusal("x".repeat(241))).toContain("8 to 240");
+    expect(quoteLengthRefusal("A perfectly good quote.")).toBeNull();
   });
 });

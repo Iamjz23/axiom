@@ -112,3 +112,26 @@ test("when the quote is gone from the new version the card stays stale and says 
   await expect(page.locator("#decision-run")).toHaveCount(0);
   await expect(page.locator("#stale-evidence [data-stale-card]")).toHaveCount(1);
 });
+
+test("a quote that occurs twice in the new version is not guessed: the user chooses", async ({ page }) => {
+  await forkWithClaim(page);
+  await newVersion(page, `Note: ${SENTENCE} ${"filler ".repeat(40)}Intro. ${SENTENCE} Tail.`);
+  await openCompare(page);
+
+  await page.locator("#freeze-comparison").click();
+  const card = page.locator("#stale-evidence [data-stale-card]");
+  await expect(card).toHaveCount(1);
+  await card.getByRole("button", { name: "Re-anchor to current version" }).click();
+  await expect(page.locator("[data-reanchor-note]")).toContainText("appears 2 times");
+  await expect(page.locator("[data-reanchor-note]")).toContainText("choose");
+  // Nothing was re-bound yet.
+  await expect(page.locator("#stale-evidence [data-stale-card]")).toHaveCount(1);
+  const choices = page.locator("[data-reanchor-choices] li");
+  await expect(choices).toHaveCount(2);
+  await expect(choices.nth(0)).toContainText("Note:");
+  await expect(choices.nth(1)).toContainText("Intro.");
+
+  await choices.nth(1).getByRole("button", { name: "Use occurrence 2" }).click();
+  await expect(page.locator("[data-reanchor-note]")).toContainText("Re-anchored to version 2");
+  await expect(page.locator("#stale-evidence [data-stale-card]")).toHaveCount(0);
+});

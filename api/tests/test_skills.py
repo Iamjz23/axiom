@@ -662,3 +662,47 @@ def test_an_incidental_word_does_not_make_a_quote_support_a_demand_or_capacity_c
     assert _audit_claim(client, context, "r-cap-ok", "capacity", "The Monday backlog is above our capacity.") == []
     assert _audit_claim(client, context, "r-wait-ok", "wait_time", WAIT_QUOTE) == []
     assert _audit_claim(client, context, "r-cash-no", "cash", WAIT_QUOTE) == ["s1"]
+
+
+def test_negation_survives_curly_apostrophes_and_wider_negators() -> None:
+    """R2 bug-1: a quote that denies demand cannot support a demand claim, whatever its apostrophe."""
+    from axiom import scrutiny
+
+    for text in (
+        "We don’t see any demand for it.",
+        "Customers aren’t willing to subscribe.",
+        "There was zero demand",
+        "lack of demand",
+        "Nobody would buy",
+        "No one is willing",
+    ):
+        assert "demand" not in scrutiny.quote_topics(text), text
+    # Positive controls.
+    assert "demand" in scrutiny.quote_topics("We see strong demand for it.")
+    assert "demand" in scrutiny.quote_topics("Buyers said they would buy it.")
+
+
+def test_phrase_cues_match_whole_words_only() -> None:
+    """R2 bug-6: "at capacity" is not inside "flat capacity"; "ask for it" is not inside "task for it"."""
+    from axiom import scrutiny
+
+    assert "capacity" not in scrutiny.quote_topics("We knot enough staff to say")
+    assert "demand" not in scrutiny.quote_topics("We task for it")
+    assert "capacity" in scrutiny.quote_topics("The team is short staffed")
+    assert "demand" in scrutiny.quote_topics("Buyers ask for it weekly")
+
+
+def test_a_skeptical_buyer_needs_an_excerpt_about_willingness_to_buy() -> None:
+    """R2 bug-3: an issued excerpt about the kitchen colour does not close the demand question."""
+    from axiom import scrutiny
+
+    args = {
+        "scenarios": [{"id": "b", "kind": "skeptical_buyer", "magnitude_bps": 0}],
+        "willingness_to_buy": {"excerpt_id": "ex_1"},
+    }
+    off = scrutiny.stress_review(args, [{"excerpt_id": "ex_1", "quote": "The kitchen is painted green and closes at nine."}])
+    assert off["results"][0]["outcome"] == "open_question" and off["obstacles"]
+    denied = scrutiny.stress_review(args, [{"excerpt_id": "ex_1", "quote": "We don’t see any demand for it."}])
+    assert denied["results"][0]["outcome"] == "open_question"
+    ok = scrutiny.stress_review(args, [{"excerpt_id": "ex_1", "quote": "Buyers confirmed they will pay 40 dollars per packet."}])
+    assert ok["results"][0]["outcome"] == "pass", ok

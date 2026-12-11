@@ -179,10 +179,9 @@ def test_cash_and_pilots_are_counted_as_of_the_report_date(tmp_path, monkeypatch
         ("cash_receipt", 100000, "2027-03-28"),
     ])
     early = field.denominators(database, blueprint_id, "2027-02-01")
-    assert {(row["period"], row["invoiced_minor"], row["collected_minor"]) for row in early["cash"]} == {
-        ("2027-01", "100000", "0")
-    }
-    # The pilot chain was entered on 30 March: nothing of it existed on 1 February.
+    # The chain was entered on 30 March, so it did not exist on 1 February even though its
+    # invoice is dated January: a back-dated entry never changes an earlier report.
+    assert early["cash"] == []
     assert early["pilots"]["offered"] == 0
     before_any = field.denominators(database, blueprint_id, "2026-12-31")
     assert before_any["cash"] == []
@@ -192,6 +191,19 @@ def test_cash_and_pilots_are_counted_as_of_the_report_date(tmp_path, monkeypatch
         ("2027-03", "100000"),
     }
     assert late["pilots"]["offered"] == 1
+
+
+def test_a_back_dated_invoice_entered_later_leaves_the_earlier_report_unchanged(tmp_path, monkeypatch):
+    """R2 spec-1: the same as_of reads the same before and after a back-dated entry."""
+    database, blueprint_id = make(tmp_path)
+    monkeypatch.setattr(engagements, "_now", lambda: "2027-02-01T10:00:00.000Z")
+    chain(database, blueprint_id, "CAD", [("invoice", 5000, "2027-01-10")], label="a")
+    first = field.denominators(database, blueprint_id, "2027-02-01")
+    monkeypatch.setattr(engagements, "_now", lambda: "2027-03-30T10:00:00.000Z")
+    chain(database, blueprint_id, "CAD", [("invoice", 100000, "2027-01-20")], label="b")
+    second = field.denominators(database, blueprint_id, "2027-02-01")
+    assert first == second
+    assert {row["invoiced_minor"] for row in second["cash"]} == {"5000"}
 
 
 def test_a_cash_row_with_no_event_date_stays_in_the_unknown_bucket_as_of(tmp_path):

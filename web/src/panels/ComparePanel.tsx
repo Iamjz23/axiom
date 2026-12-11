@@ -10,7 +10,13 @@ import {
   type Dominance,
 } from "../domain/compare";
 import { buildEvidenceManifest } from "../domain/evidenceManifest";
-import { evidenceRefusal, findQuoteSpan, type SourceMove } from "../domain/reanchor";
+import {
+  evidenceRefusal,
+  findQuoteSpans,
+  quoteLengthRefusal,
+  type QuoteSpan,
+  type SourceMove,
+} from "../domain/reanchor";
 import { branchCurrency, pluralUnit } from "../domain/format";
 import { historicalRunView, policyDigestsSweep, verificationLabel } from "../domain/historicalRun";
 import { routedCaseCounts } from "../domain/routedProjection";
@@ -87,6 +93,9 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   // cards can offer "Re-anchor to current version" instead of leaving the user stuck.
   const [staleMoves, setStaleMoves] = useState<SourceMove[]>([]);
   const [reanchorNote, setReanchorNote] = useState<Record<string, string>>({});
+  const [reanchorChoice, setReanchorChoice] = useState<
+    Record<string, { move: SourceMove; sourceId: string; spans: QuoteSpan[] }>
+  >({});
   const [reloadToken, setReloadToken] = useState(0);
   const [runs, setRuns] = useState<DecisionRun[]>([]);
   const [replayError, setReplayError] = useState<string | null>(null);
@@ -666,30 +675,60 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
    * review. If the quote no longer exists the card stays bound to the old version (and so
    * stale); the user is told, never silently re-bound to text that says something else.
    */
-  const reanchor = async (cardId: string, move: SourceMove) => {
+  const reanchor = async (cardId: string, move: SourceMove, chosen?: QuoteSpan) => {
     const card = useBlueprint.getState().nodes.find((node) => node.id === cardId);
     if (!card || !move.current_id) return;
     const note = (text: string) => setReanchorNote((current) => ({ ...current, [cardId]: text }));
+    const clearChoice = () =>
+      setReanchorChoice((current) => {
+        const { [cardId]: _gone, ...rest } = current;
+        return rest;
+      });
     try {
       const quote = card.data.quote ?? "";
       const next = await api.readSource(move.current_id);
-      const found = findQuoteSpan(next.text, quote, card.data.sourceStart ?? 0);
-      if (!found) {
+      const spans = findQuoteSpans(next.text, quote);
+      if (spans.length === 0) {
+        clearChoice();
         note(
           `The quoted text is not in version ${move.current_version} of ${move.title ?? "the source"}. ` +
             "The card stays on the old version and freezing stays refused: edit the quote or remove the card.",
         );
         return;
       }
-      const located = await api.locate(next.id, { start: found.start, end: found.end, quote });
-      if (located.status !== "matched" || !located.span) {
+      if (spans.length > 1 && !chosen) {
+        // Never guess which copy is the passage that moved: the user chooses.
+        setReanchorChoice((current) => ({
+          ...current,
+          [cardId]: { move, sourceId: next.id, spans },
+        }));
         note(
-          located.status === "ambiguous"
-            ? "The quote appears more than once in the current version; attach the exact passage as a new claim."
-            : `The quoted text is not in version ${move.current_version}. The card stays stale.`,
+          `The quote appears ${spans.length} times in version ${move.current_version} - choose the passage this card means.`,
         );
         return;
       }
+      const limit = quoteLengthRefusal(quote);
+      if (limit) {
+        clearChoice();
+        note(limit);
+        return;
+      }
+      // The chosen passage, or (a single match) the whole text so the server confirms the
+      // quote is unique there and an ambiguity it sees is reported.
+      const range = chosen
+        ? { start: chosen.start, end: chosen.end }
+        : { start: 0, end: Array.from(next.text).length };
+      const located = await api.locate(next.id, { ...range, quote });
+      if (located.status !== "matched" || !located.span) {
+        clearChoice();
+        note(
+          located.status === "ambiguous"
+            ? "The quote appears more than once in the current version - choose the passage this card means."
+            : `The quoted text could not be located in version ${move.current_version}. The card stays stale.`,
+        );
+        return;
+      }
+      clearChoice();
       useBlueprint.getState().updateNodeData(cardId, {
         sourceId: next.id,
         sourceTitle: next.title,
@@ -875,6 +914,27 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                   <p key={cardId} className="banner" role="status" data-reanchor-note={cardId}>
                     {text}
                   </p>
+                ))}
+                {Object.entries(reanchorChoice).map(([cardId, choice]) => (
+                  <ol key={cardId} data-reanchor-choices={cardId} aria-label="Occurrences of the quote">
+                    {choice.spans.map((span, position) => (
+                      <li key={span.start}>
+                        <span>
+                          …{span.before}
+                          <mark>{nodes.find((node) => node.id === cardId)?.data.quote}</mark>
+                          {span.after}…
+                        </span>{" "}
+                        <button
+                          type="button"
+                          className="button button--quiet"
+                          data-reanchor-pick={position}
+                          onClick={() => void reanchor(cardId, choice.move, span)}
+                        >
+                          Use occurrence {position + 1}
+                        </button>
+                      </li>
+                    ))}
+                  </ol>
                 ))}
                 {staleElsewhere.length > 0 && (
                   <p className="hint">

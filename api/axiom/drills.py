@@ -504,7 +504,10 @@ def record_before(path: str | Path) -> dict:
         # trial and decision-run records), so the record says so with a typed status
         # instead of a bare null; the facts are recorded after migration by the journey
         # seed and compared after restore.
-        absent = {"status": "not_present_in_schema", "schema": schema}
+        # A table that exists but holds no row is a different fact from a table the
+        # schema does not have yet: `no_row` against `not_present_in_schema`.
+        absent_table = {"status": "not_present_in_schema", "schema": schema}
+        no_row = {"status": "no_row", "schema": schema}
         trial = None
         if _has_table(connection, "trial_observations"):
             trial = connection.execute(
@@ -539,10 +542,10 @@ def record_before(path: str | Path) -> dict:
             else None,
             "trial_observation": {"id": trial["id"], "sha256": _text_sha(trial["observed"])}
             if trial
-            else absent,
+            else (no_row if _has_table(connection, "trial_observations") else absent_table),
             "decision_run": {"id": run["id"], "input_fingerprint": run["input_fingerprint"]}
             if run
-            else absent,
+            else (no_row if _has_table(connection, "decision_runs") else absent_table),
         }
     finally:
         connection.close()
@@ -1078,12 +1081,18 @@ def journey_restore(root: str | Path) -> dict:
 UI_INPUTS = (
     "tests/e2e/restore-drill.spec.ts",
     "scripts/restore_drill.py",
-    "api/axiom/drills.py",
-    "api/axiom/db.py",
-    "api/axiom/migrations",
+    # The whole server package: the journey drives store, routes, field, evidence, replay
+    # and the schema, so any of them changing makes the record stale. (Includes drills.py,
+    # db.py, schema.sql and the migrations.)
+    "api/axiom",
+    "api/pyproject.toml",
+    "api/uv.lock",
+    "pnpm-lock.yaml",
     "fixtures/release/schema13-ambiguous",
     "web/index.html",
     "web/package.json",
+    "web/vite.config.ts",
+    "web/vite.replay.config.ts",
     "web/src",
 )
 

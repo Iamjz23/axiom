@@ -9,13 +9,13 @@ import { openSeed } from "./open";
  */
 const QUOTE = "The customer said the wait is too long, about nine days for a signature.";
 
-async function shareSource(page: Page): Promise<void> {
+async function shareSource(page: Page, title = "Interview note", text = QUOTE, count = 1): Promise<void> {
   await page.locator("#open-sources").click();
-  await page.locator("#source-title").fill("Interview note");
-  await page.locator("#source-text").fill(QUOTE);
+  await page.locator("#source-title").fill(title);
+  await page.locator("#source-text").fill(text);
   await page.locator("#source-share").selectOption("shareable");
   await page.locator("#save-source").click();
-  await expect(page.locator("#source-list li")).toHaveCount(1);
+  await expect(page.locator("#source-list li")).toHaveCount(count);
   await page.keyboard.press("Escape");
   await expect(page.locator(".drawer")).toHaveCount(0);
 }
@@ -25,9 +25,9 @@ async function openActions(page: Page): Promise<void> {
   await expect(page.locator("#action-panel")).toBeVisible();
 }
 
-async function attachPassage(page: Page): Promise<void> {
-  await page.locator("#action-source").selectOption({ label: "Interview note" });
-  await expect(page.locator("#action-context-preview")).toContainText("nine days");
+async function attachPassage(page: Page, title = "Interview note", preview = "nine days"): Promise<void> {
+  await page.locator("#action-source").selectOption({ label: title });
+  await expect(page.locator("#action-context-preview")).toContainText(preview);
   await page.locator("#include-context").check();
 }
 
@@ -58,6 +58,7 @@ test("Audit rejects a wait-time quote as support for a demand claim and keeps th
 test("Stress reads the board's contract: a spike fails capacity and a skeptical buyer opens a question", async ({ page }) => {
   await openSeed(page);
   await shareSource(page);
+  await shareSource(page, "Buyer call", "Buyers confirmed they will pay 40 dollars per packet.", 2);
   await page.getByRole("article", { name: /Process:/ }).first().click();
   await openActions(page);
 
@@ -72,9 +73,14 @@ test("Stress reads the board's contract: a spike fails capacity and a skeptical 
   await expect(page.locator('#stress-scenarios tr[data-outcome="open_question"]')).toContainText("skeptical buyer");
   await expect(page.locator("#stress-obstacles")).toContainText("willingness");
 
-  // A sourced willingness-to-buy bounds the buyer; the spike still fails.
+  // A passage that is not about willingness to buy (the wait-time quote) does not bound the buyer.
   await attachPassage(page);
   await page.locator("#stress-sourced").check();
+  await page.locator("#run-stress").click();
+  await expect(page.locator('#stress-scenarios tr[data-outcome="open_question"]')).toContainText("skeptical buyer");
+
+  // A sourced willingness-to-buy bounds the buyer; the spike still fails.
+  await attachPassage(page, "Buyer call", "will pay 40 dollars");
   await page.locator("#run-stress").click();
   await expect(page.locator('#stress-scenarios tr[data-outcome="pass"]')).toContainText("skeptical buyer");
   await expect(page.locator('#stress-scenarios tr[data-outcome="fail"]')).toContainText("spike");

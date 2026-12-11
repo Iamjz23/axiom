@@ -57,6 +57,10 @@ Open **http://127.0.0.1:8000** in Chrome or Edge. Leave the terminal open. Stop 
 
 The database is C:\Users\jerem\AXIOM-field\data\axiom.db. It is separate from your development tree. No API key is needed.
 
+### If you change the code
+
+`docs/v4/restore-drill-ui.json` is bound to a digest of the server, client, lockfiles and drill fixture. After any change to those, re-record it before the gate: `AXIOM_DRILL_RECORD=1` with `tests/e2e/restore-drill.spec.ts`, then `uv run --project api python scripts/restore_drill.py` must print every check true. A study copy at the receipt's commit needs none of this.
+
 ### Back up before and after every session
 
 ```powershell

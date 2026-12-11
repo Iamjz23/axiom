@@ -2131,7 +2131,8 @@ PERIOD_BASIS_UNKNOWN = "event date unknown: the record states none, so it is not
 def _pilots_and_cash(connection, blueprint_id: str, as_of: str | None = None) -> tuple[dict, list[dict]]:
     """Pilot chains and cash buckets as they stood on `as_of` (a YYYY-MM-DD day).
 
-    A record counts only if its event date (`occurred_on`) is on or before `as_of`. A
+    A record counts only if its event date (`occurred_on`) AND the day it was entered are on
+    or before `as_of`, so a back-dated entry made later never changes an earlier report. A
     record with no stated event date cannot be placed by it, so it is admitted by the
     day it was entered and reported in the `unknown` bucket, never assigned a month."""
     rows = connection.execute(
@@ -2143,7 +2144,9 @@ def _pilots_and_cash(connection, blueprint_id: str, as_of: str | None = None) ->
     ).fetchall()
     engagements: dict[str, list[sqlite3.Row]] = {}
     for row in rows:
-        if as_of is not None and (row["occurred_on"] or row["created_at"])[:10] > as_of:
+        if as_of is not None and (
+            (row["occurred_on"] or row["created_at"])[:10] > as_of or row["created_at"][:10] > as_of
+        ):
             continue
         engagements.setdefault(row["engagement_id"], []).append(row)
     pilots = {
@@ -2204,7 +2207,7 @@ def _pilots_and_cash(connection, blueprint_id: str, as_of: str | None = None) ->
     return pilots, cash_rows
 
 
-def _trial_counts(connection, blueprint_id: str) -> dict:
+def _trial_counts(connection, blueprint_id: str, as_of: str | None = None) -> dict:
     """Independence is counted from the standing review events, never from the gate state.
 
     An operator's own review is not an independent one, so an operator's inconclusive review
@@ -2212,14 +2215,16 @@ def _trial_counts(connection, blueprint_id: str) -> dict:
     and is counted as one, not left in `disputed` uncounted.
     """
     trials = connection.execute(
-        "SELECT id, operator_verdict FROM trials WHERE blueprint_id=? AND basis='live_trial'", (blueprint_id,)
+        "SELECT id, operator_verdict FROM trials WHERE blueprint_id=? AND basis='live_trial'"
+        " AND (? IS NULL OR substr(created_at,1,10) <= ?)",
+        (blueprint_id, as_of, as_of),
     ).fetchall()
     states: dict[str, int] = {}
     positive = negative = pending = inconclusive = 0
     for trial in trials:
         state = trial_gate(connection, trial["id"])["state"]
         states[state] = states.get(state, 0) + 1
-        decisions = standing_reviews(connection, trial["id"])
+        decisions = standing_reviews(connection, trial["id"], as_of)
         independent = [
             review
             for reviews in decisions.values()
@@ -2263,8 +2268,9 @@ def denominators(db, blueprint_id: str, as_of: str | None = None) -> dict:
     currency and period; independently reviewed trials over eligible trials.
 
     `as_of` is the date the report is counted on: a record entered (an enrolment, a first-day
-    record, an event) or dated (a transfer attempt) after it contributes to nothing, so the
-    same date reports the same state whenever it is read.
+    record, an event, a trial, a review) or dated (an event, a transfer attempt) after it
+    contributes to nothing, so a back-dated entry never changes an earlier report. (A trial's
+    gate state and operator verdict are read as stored now, not as they stood on that date.)
     """
     today = _day(as_of, "as_of") if as_of else _now()[:10]
     with db.connection() as connection:
@@ -2280,7 +2286,7 @@ def denominators(db, blueprint_id: str, as_of: str | None = None) -> dict:
             "cash": cash,
             "cash_period_basis": PERIOD_BASIS,
             "cash_event_date_unknown": pilots["cash_event_date_unknown"],
-            "trials": _trial_counts(connection, blueprint_id),
+            "trials": _trial_counts(connection, blueprint_id, today),
             "claim_limits": list(CLAIM_LIMITS),
         }
 

@@ -46,7 +46,7 @@ PHRASES: dict[str, tuple[str, ...]] = {
     "capacity": ("short staffed", "short-staffed", "not enough staff", "at capacity", "out of capacity"),
     "demand": (
         "would buy", "will buy", "want to buy", "wants to buy", "wanted to buy", "ready to buy",
-        "pay for it", "asked for it", "ask for it",
+        "pay for it", "asked for it", "ask for it", "will pay", "would pay", "willing to pay",
     ),
 }
 CLAIM_TOPICS = (*TOPICS, "other")
@@ -56,8 +56,14 @@ _MONEY = re.compile(r"[$€£]\s?\d")
 #: A cue within this many words after a negator is denied, not asserted ("no demand", "not
 #: willing"): such a quote cannot support the positive claim. Deliberately simple; it is not
 #: a reading of the sentence.
-_NEGATORS = {"no", "not", "never", "without", "none", "neither", "nor", "cannot", "hardly"}
+_NEGATORS = {
+    "no", "not", "never", "without", "none", "neither", "nor", "cannot", "hardly",
+    "nobody", "nothing", "zero", "lack", "absence", "unwilling", "unlikely", "fewer",
+}
 _NEGATION_WINDOW = 3
+
+
+_APOSTROPHES = str.maketrans({"\u2019": "'", "\u2018": "'", "\u02bc": "'"})
 
 
 def _negated(words: list[str], index: int) -> bool:
@@ -69,7 +75,7 @@ def _negated(words: list[str], index: int) -> bool:
 
 def quote_topics(text: str) -> list[str]:
     """The topics a quote is affirmatively about, from its own words (a fixed, ordered lexicon)."""
-    lowered = (text or "").lower()
+    lowered = (text or "").translate(_APOSTROPHES).lower()
     words = _WORD.findall(lowered)
     squashed = " ".join(words)
     found = []
@@ -78,9 +84,14 @@ def quote_topics(text: str) -> list[str]:
         hit = any(word in cues and not _negated(words, index) for index, word in enumerate(words))
         if not hit:
             for phrase in PHRASES.get(topic, ()):
-                position = squashed.find(" ".join(re.findall(r"[a-z']+", phrase)))
-                if position >= 0 and not _negated(squashed[:position].split(), len(squashed[:position].split())):
-                    hit = True
+                needle = " ".join(re.findall(r"[a-z']+", phrase))
+                pattern = rf"(?<![a-z']){re.escape(needle)}(?![a-z'])"
+                for match in re.finditer(pattern, squashed):
+                    before = squashed[: match.start()].split()
+                    if not _negated(before, len(before)):
+                        hit = True
+                        break
+                if hit:
                     break
         if hit:
             found.append(topic)
@@ -293,7 +304,11 @@ def stress_review(args: dict[str, Any], spans: list[dict[str, Any]]) -> dict[str
             )
         elif kind == "skeptical_buyer":
             constraint = args.get("willingness_to_buy")
-            if constraint and constraint.get("excerpt_id") in issued:
+            quotes = {span.get("excerpt_id"): span.get("quote") for span in spans}
+            supported = bool(constraint) and constraint.get("excerpt_id") in issued and (
+                statement_supported("demand", quotes.get(constraint.get("excerpt_id")) or "")[0]
+            )
+            if supported:
                 results.append(
                     {**base, "outcome": "pass",
                      "detail": "a sourced willingness-to-buy constraint bounds this buyer"}
@@ -301,7 +316,11 @@ def stress_review(args: dict[str, Any], spans: list[dict[str, Any]]) -> dict[str
             else:
                 results.append(
                     {**base, "outcome": "open_question",
-                     "detail": "no sourced willingness-to-buy constraint; demand is an open question"}
+                     "detail": (
+                         "the attached passage is not about willingness to buy; demand is an open question"
+                         if constraint and constraint.get("excerpt_id") in issued
+                         else "no sourced willingness-to-buy constraint; demand is an open question"
+                     )}
                 )
                 obstacles.append(
                     {
