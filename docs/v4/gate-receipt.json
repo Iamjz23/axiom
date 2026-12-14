@@ -1,6 +1,6 @@
 {
   "receipt_version": 2,
-  "generated_at": "2026-12-12T08:59:17.445Z",
+  "generated_at": "2026-12-14T04:18:23.156Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "reasons": [],
@@ -8,7 +8,7 @@
     "exit_code": 0,
     "log": "docs/v4/gate-latest.log"
   },
-  "elapsed_seconds": 628,
+  "elapsed_seconds": 618,
   "versions": {
     "release": "4.0.0",
     "manifests": {
@@ -28,9 +28,9 @@
   },
   "code": {
     "branch": "v4-completion",
-    "commit": "34e991a020dd23cf9873abefca1b89c9aced0a4e",
-    "dirty": true,
-    "changed_files": 68,
+    "commit": "1731133885f62188f1dcdb43fc583518a4d06d0e",
+    "dirty": false,
+    "changed_files": 0,
     "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
     "self_excluded": [
       "docs/v4/gate-receipt.json"
@@ -58,9 +58,9 @@
     "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
   },
   "inputs": {
-    "digest_sha256": "90c8a2ec9429f0d3e4eed957cb1545d95504a8ff92edc6939eae2c8c86970d60",
+    "digest_sha256": "0f09bae6c6e3f3f77ad5f75788071ab290da94c640d2be73afd63d7562c9187a",
     "missing": [],
-    "file_count": 555,
+    "file_count": 566,
     "scope": [
       "web/src",
       "web/tests",
@@ -76,6 +76,9 @@
       "tests/e2e",
       "fixtures",
       "infra",
+      "scripts",
+      "docs/v4/perf-baseline.json",
+      "docs/v4/restore-drill-ui.json",
       "package.json",
       "pnpm-lock.yaml",
       "pnpm-workspace.yaml",
@@ -84,17 +87,17 @@
     "note": "Sorted path + canonical-content digest (line endings normalised to LF) over the tracked and untracked working input, excluding generated and vendored files. Normalising is what lets a fresh clone recompute it."
   },
   "tests": {
-    "engine": 42,
-    "python": 868,
+    "engine": 45,
+    "python": 890,
     "python_subtests": 21,
-    "web_unit": 950,
+    "web_unit": 957,
     "browser_journeys": 232,
     "failed": 0
   },
   "build": {
     "tool": "vite",
-    "bundle_kb": 1356.21,
-    "bundle_gzip_kb": 396.24
+    "bundle_kb": 1360.31,
+    "bundle_gzip_kb": 397.81
   },
   "browser": {
     "engine": "chromium",
@@ -106,30 +109,30 @@
   "latency": {
     "marked_edits": {
       "n": 100,
-      "p50_ms": 16.7,
-      "p95_ms": 17.5
+      "p50_ms": 16.8,
+      "p95_ms": 17.6
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 10.5,
-        "p95_ms": 11.7,
-        "max_ms": 12.9
+        "p50_ms": 10,
+        "p95_ms": 11.8,
+        "max_ms": 15.4
       },
       "first_painted_frame": {
-        "p50_ms": 13.5,
-        "p95_ms": 15.3,
-        "max_ms": 16,
+        "p50_ms": 14.2,
+        "p95_ms": 15.9,
+        "max_ms": 18.6,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 7.1,
-        "p95_ms": 8.1,
-        "max_ms": 12
+        "p50_ms": 7.3,
+        "p95_ms": 7.9,
+        "max_ms": 8.7
       },
-      "worst_frame_gap_ms": 27.5
+      "worst_frame_gap_ms": 26.5
     }
   },
   "omissions": [
