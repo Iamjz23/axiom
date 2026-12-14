@@ -20,6 +20,15 @@ export function currencyExponent(currency: string | null | undefined): number {
   return Object.prototype.hasOwnProperty.call(EXPONENTS, code) ? EXPONENTS[code] : 2;
 }
 
+// Currency is printed separately. All ISO codes with the same exponent use
+// the same en-CA decimal options; never retain arbitrary imported scales.
+const moneyDecimals = new Map(
+  [...new Set(Object.values(EXPONENTS))].map((scale) => [
+    scale,
+    new Intl.NumberFormat("en-CA", { minimumFractionDigits: 0, maximumFractionDigits: scale }),
+  ] as const),
+);
+
 export function formatMoney(
   cents: string | number | null | undefined,
   currency = "CAD",
@@ -31,7 +40,7 @@ export function formatMoney(
   if (!Number.isFinite(value)) return "unknown";
   const exponent = storedExponent ?? currencyExponent(currency);
   const amount = Math.abs(value) / 10 ** exponent;
-  const text = amount.toLocaleString("en-CA", {
+  const text = moneyDecimals.get(exponent)?.format(amount) ?? amount.toLocaleString("en-CA", {
     minimumFractionDigits: 0,
     maximumFractionDigits: exponent,
   });

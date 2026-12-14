@@ -70,9 +70,21 @@ export function ClaimCheck({ board, nodes, edges, selectedId, branchId, revision
   // checked after await for adapters which ignore the signal during decoding.
   useLayoutEffect(() => {
     clear();
-    setChoice("");
     return () => { pending.current?.abort(); pending.current = null; };
   }, [links, branchId, revision, sources, generation]);
+
+  // Hydration can finish between picking a claim and pressing Check. Keep
+  // that local ordinal only while it names the exact same attachment. The
+  // first envelope fills a missing generation; a changed one revokes it.
+  // Neither that choice nor a refreshed source authorizes any result above.
+  const choiceKey = JSON.stringify([branchId, revision, selectedId, byClaim, choices]);
+  const previousGeneration = useRef(generation);
+  useLayoutEffect(() => { setChoice(""); }, [choiceKey]);
+  useLayoutEffect(() => {
+    if (previousGeneration.current !== undefined && previousGeneration.current !== generation)
+      setChoice("");
+    previousGeneration.current = generation;
+  }, [generation]);
 
   useLayoutEffect(() => {
     if (!run) return;

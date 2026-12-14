@@ -49,6 +49,8 @@ function metricLabel(metric: Metric): string {
  */
 export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
   const startPack = useBlueprint((state) => state.startPack);
+  const [openingPack, setOpeningPack] = useState<string | null>(null);
+  const [packFailed, setPackFailed] = useState(false);
   const startSeed = useBlueprint((state) => state.startSeed);
   const startCustomCase = useBlueprint((state) => state.startCustomCase);
   const openBlueprint = useBlueprint((state) => state.openBlueprint);
@@ -288,16 +290,34 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
               id={`pack-${pack.id}`}
               type="button"
               className="button"
-              onClick={() => {
-                void startPack(pack.id, pendingIntent({ kind: "pack" }, { pack_id: pack.id }));
-                onClose?.();
+              disabled={openingPack !== null}
+              aria-busy={openingPack === pack.id}
+              onClick={async (event) => {
+                const button = event.currentTarget;
+                const before = useBlueprint.getState().blueprintId;
+                setOpeningPack(pack.id);
+                setPackFailed(false);
+                try {
+                  // A case can have the very same card names as the board
+                  // underneath. Keep the drawer over it until the new ID lands.
+                  await startPack(pack.id, pendingIntent({ kind: "pack" }, { pack_id: pack.id }));
+                  if (!button.isConnected) return;
+                  const current = useBlueprint.getState().blueprintId;
+                  if (current && current !== before) onClose?.();
+                  else setPackFailed(true);
+                } catch {
+                  setPackFailed(true);
+                } finally {
+                  setOpeningPack(null);
+                }
               }}
             >
               Open this case
             </button>
           </li>
         ))}
-        {packs.length === 0 && (
+        {packFailed && <p role="alert">The case did not open. Check your connection or save the current board and retry.</p>}
+      {packs.length === 0 && (
           <li className="hint" id="library-empty">
             No case matches that search yet. Start a blank decision or paste your own source.
           </li>

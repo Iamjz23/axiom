@@ -8,6 +8,7 @@
  * string escapes, which is how the first version of this test mis-read one anchor.
  */
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -28,6 +29,40 @@ import {
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
+
+test("4.2 extends the 278 original checks and three unchanged negative controls", () => {
+  // Pin the historical rules AND their exact targets. Changing an anchor or
+  // intended assertion requires a reviewed rebase, not just a new total.
+  const prior = CASES.slice(0, 281);
+  assert.equal(createHash("sha256").update(JSON.stringify(prior)).digest("hex"),
+    "31ed0e1a99d74caf23b315e4badd78bfbbaf885918f6f5162126505dc19db97f");
+  assert.deepEqual(prior.filter((item) => item.control).map((item) => item.id), [
+    "CONTROL-no-op", "CONTROL-no-op-receipt", "CONTROL-no-op-web",
+  ]);
+  const added = CASES.slice(281);
+  assert.equal(new Set(CASES.map((item) => item.id)).size, CASES.length);
+  for (const id of [
+    "V42-practice-early-key",
+    "V42-equal-count-different-case",
+    "V42-partial-partner-debit",
+    "V42-retry-shared-budget",
+    "V42-save-ack-stale",
+    "V42-handout-contract",
+    "V42-handout-self-compare",
+    "V42-pin-scope-race",
+    "V42-partial-target-optimum",
+    "V42-transfer-chronology",
+    "V42-transfer-independence",
+    "V42-operator-withdrawal",
+    "V42-ack-parent-revision",
+    "V42-same-name-board",
+  ]) {
+    const item = added.find((row) => row.id === id);
+    assert.ok(item && !item.control && item.expect, id + " must name a real failure");
+    const source = readFileSync(join(root, item.file), "utf8");
+    assert.equal(source.split(inLineEndingsOf(source, item.find)).length - 1, 1, id + " must be unambiguous");
+  }
+});
 
 test("the harness has a real case list", () => {
   assert.ok(Array.isArray(CASES));

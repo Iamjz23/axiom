@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { api, ApiError, type Branch } from "../../src/api/client";
 import { studioTemplate } from "../../src/domain/studioTemplates";
@@ -49,6 +50,34 @@ afterEach(() => {
 });
 
 describe("one exact save command, even under lost acknowledgments", () => {
+  it("carries the acknowledged parent revision into a sibling fork and leaves unrelated branches alone", async () => {
+    const sibling = { id: "br_other", parent_id: parent.id, name: "Other", rev: 8 };
+    useBlueprint.setState({ branches: [parent, sibling] });
+    const ack = deferred<{id:string;rev:number}>();
+    vi.mocked(api.saveBranch).mockReturnValueOnce(ack.promise);
+    edit();
+    const pending = get().forkFrom(parent.id, "Recompute this");
+    await vi.advanceTimersByTimeAsync(2);
+    expect(get().branches).toEqual([parent, sibling]);
+    expect(api.forkBranch).not.toHaveBeenCalled();
+    ack.resolve({ id: parent.id, rev: 3 });
+    const child = await pending;
+    expect(child).toBeTruthy();
+    expect(get().branchId).toBe(child);
+    expect(get().branches.find(b => b.id === parent.id)?.rev).toBe(3);
+    expect(get().branches.find(b => b.id === sibling.id)).toEqual(sibling);
+    expect(get().branches.find(b => b.id === child)?.rev).toBe(0);
+    expect(api.forkBranch).toHaveBeenCalledWith(parent.id, expect.objectContaining({ base_rev: 3 }));
+  });
+  it("does not publish a newer baseline revision on an unconfirmed write", async () => {
+    vi.mocked(api.saveBranch).mockRejectedValueOnce(new TypeError("lost"));
+    edit();
+    await get().saveNow();
+    expect(get().branches[0].rev).toBe(2);
+    vi.mocked(api.saveBranch).mockResolvedValueOnce({ id: parent.id, rev: 3, replayed: true });
+    await get().retrySave();
+    expect(get().branches[0].rev).toBe(3);
+  });
   it("keeps a legacy PUT unchanged and carries a separate command ID when supplied", async () => {
     vi.mocked(api.saveBranch).mockRestore();
     const calls: Record<string,unknown>[] = [];

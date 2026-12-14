@@ -15,7 +15,7 @@ The stale `SCHEMA_VERSION = 1` that lived here contradicted `db.py` (13) and was
 never read; it is deleted rather than left as a second answer.
 """
 
-RELEASE_VERSION = "4.1.0"
+RELEASE_VERSION = "4.2.0"
 
 #: Historical name kept because FastAPI, the health payload and existing clients
 #: read it. It is an alias, not a second source: there is one assignment above.

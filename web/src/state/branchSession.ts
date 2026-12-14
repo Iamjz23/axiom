@@ -1,10 +1,11 @@
-import { api, ApiError, type Branch } from "../api/client";
+import { api, ApiError, type Branch, type BranchMeta } from "../api/client";
 import { toGraphPayload, type GraphPayload } from "../domain/snapshot";
 import type { BoardEdge, BoardNode } from "../domain/types";
 
 export type SaveState = "idle" | "saving" | "saved" | "unsaved" | "conflict" | "error";
 type View = {
   blueprintId: string | null; branchId: string | null; rev: number; graphVersion: GraphPayload["schema_version"];
+  branches: BranchMeta[];
   nodes: BoardNode[]; edges: BoardEdge[]; saveState: SaveState; saveError: string | null;
   saveUnconfirmed: boolean; conflictRev: number | null;
   groundTruthBranchId: string | null; practiceBranchId: string | null;
@@ -126,6 +127,10 @@ export class BranchSession {
         const latest = this.read();
         const changed = this.editing() || snapshot(latest.nodes, latest.edges, graph.schema_version) !== this.saved;
         this.set({
+          // Forking makes this branch a comparison baseline. Publish its
+          // confirmed revision atomically with the current-branch receipt;
+          // never infer one from a pending edit or roll back a fresher list.
+          branches: latest.branches.map(b => b.id === command.branch && b.rev < ack.rev ? { ...b, rev: ack.rev } : b),
           rev: ack.rev, graphVersion: graph.schema_version, saveUnconfirmed: false, conflictRev: null,
           saveState: locked && changed ? "conflict" : changed ? "unsaved" : "saved",
           saveError: locked && changed ? "The original is now locked. Reload its confirmed revision." : null,

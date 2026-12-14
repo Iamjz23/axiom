@@ -19,7 +19,7 @@ import { BlueprintInjector, Icon, StudioDialog, StudioHeader, useStudioMode } fr
 import { StudioQuickBar } from "../shell/StudioQuickBar";
 import { AdaptiveHud } from "../panels/AdaptiveHud";
 import "../styles/studio.css";
-import { edgeLabel } from "../domain/connections";
+import { edgeLabels } from "../domain/connections";
 import { heldDocument, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
 import { fetchOutwardEnvelope, PrintRefused, releasePrintArtifact } from "../api/envelope";
 import { checkPrepared, composeOutward, envelopeHeldDuringRefresh, envelopeRefreshDelay, type OutwardEnvelope, type PreparedArtifact } from "../domain/outwardEnvelope";
@@ -725,6 +725,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
   const connectSource = nodes.find((node) => node.id === sourceId) ?? null;
   const connectArm =
     relation === "flows_to" && connectSource?.data.family === "decision";
+  const wireLabels = useMemo(() => edgeLabels(edges, nodes), [edges, nodes]);
   const selectedEdge = useMemo(
     () => (selected ? null : describeEdge(selectedEdgeId, nodes, edges)),
     [selected, selectedEdgeId, nodes, edges],
@@ -1999,14 +2000,14 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
             <section>
               <h2 id="wires-heading" tabIndex={-1}>Wires</h2>
               <ul className="wire-list">
-                {edges.map((edge) => (
+                {edges.map((edge, index) => (
                   <li key={edge.id} data-selected={edge.id === selectedEdgeId ? "true" : undefined}>
-                    <span>{edgeLabel(edge, nodes)}</span>
+                    <span>{wireLabels[index]}</span>
                     <button
                       id={`select-${edge.id}`}
                       type="button"
                       className="quiet small"
-                      aria-label={`Inspect wire: ${edgeLabel(edge, nodes)}`}
+                      aria-label={`Inspect wire: ${wireLabels[index]}`}
                       aria-current={edge.id === selectedEdgeId ? true : undefined}
                       aria-controls="edge-inspector"
                       onClick={() => useBlueprint.getState().selectEdge(edge.id)}
@@ -2017,7 +2018,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
                       id={`delete-${edge.id}`}
                       type="button"
                       className="quiet small"
-                      aria-label={`Remove wire: ${edgeLabel(edge, nodes)}`}
+                      aria-label={`Remove wire: ${wireLabels[index]}`}
                       onClick={() => {
                         const wasSelected = useWorkspace.getState().selectedEdgeId === edge.id;
                         const index = edges.findIndex((candidate) => candidate.id === edge.id);

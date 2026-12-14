@@ -1,7 +1,10 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from "@testing-library/react";
+import "@testing-library/jest-dom/vitest";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
+import { ScenarioLibrary } from "../../src/panels/ScenarioLibrary";
+import { useBlueprint } from "../../src/state/blueprint";
 import { PanelHost } from "../../src/shell/PanelHost";
 import { useWorkspace } from "../../src/state/workspace";
 
@@ -49,6 +52,36 @@ describe("PanelHost", () => {
   });
   beforeEach(() => useWorkspace.setState({ panel: null }));
   afterEach(cleanup);
+
+  it("keeps the old board covered until its same-named replacement has opened", async () => {
+    const original = useBlueprint.getState();
+    const close = vi.fn();
+    let finish!: () => void;
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    const start = vi.fn(async () => {
+      await pending;
+      useBlueprint.setState({ blueprintId: "bp_new", title: "Invoice exceptions" });
+    });
+    useBlueprint.setState({ startPack: start, blueprintId: "bp_old", title: "Invoice exceptions" });
+    try {
+      const { container } = render(<ScenarioLibrary onClose={close} />);
+      const choice = container.querySelector<HTMLButtonElement>("#pack-ap-exception")!;
+      fireEvent.click(choice);
+      expect(start).toHaveBeenCalledOnce();
+      expect(close).not.toHaveBeenCalled();
+      expect(choice).toBeDisabled();
+      fireEvent.click(choice);
+      expect(start).toHaveBeenCalledOnce();
+      await act(async () => { finish(); await pending; });
+      expect(useBlueprint.getState().blueprintId).toBe("bp_new");
+      expect(close).toHaveBeenCalledOnce();
+    } finally {
+      finish();
+      await act(async () => { await pending; });
+      cleanup();
+      useBlueprint.setState(original, true);
+    }
+  });
 
   it("renders a backdrop and the panel only while one is open", async () => {
     const { container } = render(<Harness />);

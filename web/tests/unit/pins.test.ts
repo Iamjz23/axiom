@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   RELATION_WORD,
+  edgeLabel,
+  edgeLabels,
   handleNamesFor,
   pinLabel,
   relationForHandles,
@@ -13,6 +15,21 @@ import { seedEdges, seedNodes } from "../../src/domain/seed";
  * contract, not from the card.
  */
 describe("pin names", () => {
+  it("indexes wire titles once, preserving first duplicate, blanks, missing IDs and order", () => {
+    const first = { ...seedNodes[0], data: { ...seedNodes[0].data, title: "" } };
+    const nodes = [first, ...seedNodes];
+    const extra = { ...seedEdges[0], source: first.id, target: "no-target", relation: "context" as const };
+    const edges = [extra, ...seedEdges, { ...extra, source: "no-source", target: first.id }];
+    const reference = edges.map((edge) => edgeLabel(edge, nodes));
+    const scan = vi.spyOn(nodes, "find");
+    try {
+      expect(edgeLabels(edges, nodes)).toEqual(reference);
+      expect(scan).not.toHaveBeenCalled();
+    } finally {
+      scan.mockRestore();
+    }
+  });
+
   it("uses the contract's word for each relation", () => {
     expect(RELATION_WORD).toEqual({
       flows_to: "volume",

@@ -275,6 +275,22 @@ export const RELATION_WORD: Record<Relation, string> = {
 export function edgeLabel(edge: BoardEdge, nodes: BoardNode[]): string {
   const source = nodes.find((node) => node.id === edge.source)?.data.title ?? edge.source;
   const target = nodes.find((node) => node.id === edge.target)?.data.title ?? edge.target;
+  return wireText(edge, source, target);
+}
+
+/** Aligned with the wire list, not keyed by edge ID. Keep the first card
+ * on duplicate IDs, exactly as the single-wire lookup does. */
+export function edgeLabels(edges: BoardEdge[], nodes: BoardNode[]): string[] {
+  const titles = new Map<string, string>();
+  for (const { id, data } of nodes) {
+    if (!titles.has(id)) titles.set(id, data.title ?? id);
+  }
+  return edges.map((edge) => wireText(
+    edge, titles.get(edge.source) ?? edge.source, titles.get(edge.target) ?? edge.target,
+  ));
+}
+
+function wireText(edge: BoardEdge, source: string, target: string): string {
   const relation =
     edge.relation === "context"
       ? `context: ${edge.contextLabel ?? "information"}`

@@ -42,6 +42,38 @@ it("requires a real attached pair and an explicit request; separates location fr
   expect(props.onLocate).toHaveBeenCalledWith("second");
 });
 
+it("keeps the chosen attachment across hydration but never retains a permission-bound result", async () => {
+  const {rerender} = render(<ClaimCheck {...props} />);
+  choose("2");
+  rerender(<ClaimCheck {...props} generation="arrived" sources={[]} />);
+  const choice = screen.getByRole("combobox");
+  expect(choice).toHaveValue("2");
+  run.mockImplementationOnce(() => new Promise(()=>{}));
+  check();
+  expect(run.mock.calls[0][0]).toMatchObject({claimId:"second",targetId:"step"});
+  rerender(<ClaimCheck {...props} generation="arrived" sources={[]} />);
+  expect(run.mock.calls[0][1]?.aborted).toBe(true);
+  expect(choice).toHaveValue("2");
+  // The selected claim must be the leading item of the API response.
+  run.mockResolvedValueOnce({ ...result, items: [...result.items].reverse() });
+  check();
+  await screen.findByText("Which record differs?");
+  rerender(<ClaimCheck {...props} generation="withdrawn" sources={[]} />);
+  expect(screen.queryByText("Which record differs?")).toBeNull();
+  expect(run).toHaveBeenCalledTimes(2);
+  expect(choice).toHaveValue("");
+  // A different ordinal mapping or revision must force a fresh choice.
+  choose("2");
+  rerender(<ClaimCheck {...props} generation="withdrawn" edges={[...edges].reverse()} />);
+  expect(choice).toHaveValue("");
+  choose("1");
+  rerender(<ClaimCheck {...props} generation="withdrawn" edges={[...edges].reverse()} revision={7} />);
+  expect(choice).toHaveValue("");
+  choose("1");
+  rerender(<ClaimCheck {...props} generation="withdrawn" edges={[...edges].reverse()} revision={7} branchId="other" />);
+  expect(choice).toHaveValue("");
+});
+
 it("lets a selected claim choose among attached processes, never an inferred target", async () => {
   run.mockRejectedValueOnce(new Error("SECRET"));
   render(<ClaimCheck {...props} selectedId="first" />);
