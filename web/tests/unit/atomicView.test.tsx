@@ -237,12 +237,14 @@ describe("two-pool evidence and playback", () => {
     expect(result.current.live?.trace).toBeNull();
   });
 
-  it("shows local-only totals with no sharing or automatic trust", () => {
+  it("shows neutral modeled totals without assuming trust or sharing permission", () => {
     const { result } = read();
     const { container } = render(<AdaptiveHud derived={result.current.derived} meta={null}
       onDetails={vi.fn()} onTrace={vi.fn()} onTrust={vi.fn()} masked={false} />);
     expect(container.textContent).toContain("9 of 10 served");
-    expect(container.querySelector<HTMLButtonElement>(".hud-trust")?.disabled).toBe(true);
-    expect(container.textContent).toContain("Local only");
+    expect(container.querySelector("button.hud-trust")).toBeNull();
+    expect(container.textContent).toContain("MODELED");
+    expect(container.textContent).toContain("Joint scenario");
+    expect(container.textContent).not.toMatch(/Local only|Check sharing|BATTLE-TESTED|redactions/);
   });
 });

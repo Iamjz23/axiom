@@ -78,7 +78,8 @@ export async function renderCard(card: BattleCard): Promise<Uint8Array<ArrayBuff
     text(reference, x, 179, 114, 9.2, regular, light);
   });
 
-  section("01", "Workflow", "Requested mix and base work per case, not elapsed time", 222);
+  section("01", "Workflow", "witness" in card ? "Stages reached / resource-seconds, not elapsed time"
+    : "Requested mix and base work per case, not elapsed time", 222);
   function map(row: BattleCard["after"], y: number, label: string, active: boolean) {
     const tint = active ? green : wash;
     const tone = active ? teal : grey;
@@ -104,6 +105,11 @@ export async function renderCard(card: BattleCard): Promise<Uint8Array<ArrayBuff
       }
       line(449, y - 12, 449, y + 12, grey);
       arrow(449, 458, y);
+    } else if (row.kind === "plan") {
+      node(198, 113, "Decision 1", row.first);
+      arrow(314, 326, y);
+      node(329, 110, "Decision 2", row.second);
+      arrow(442, 458, y);
     } else {
       node(198, 113, row.work, row.touch + " base");
       arrow(314, 326, y);
@@ -117,23 +123,50 @@ export async function renderCard(card: BattleCard): Promise<Uint8Array<ArrayBuff
   else {
     box(32, 239, 548, 40);
     text("No before map", 44, 263, 110, 10.5, bold, grey);
-    text("Only the current revision can be used. A change in throughput is not established.",
+    text("mix" in card ? card.mix : "Only the current revision can be used. A change in throughput is not established.",
       155, 263, 412, 10.2, regular, grey);
   }
   map(card.after, 320, card.before ? "After" : "Current", true);
   line(32, 357, 580, 357);
-  text("Constraint chain", 32, 376, 110, 10.3, bold);
+  text("witness" in card ? "Case outcomes" : "Constraint chain", 32, 376, 110, 10.3, bold);
   text(card.chain.text, 155, 376, 425, 10.3, bold, card.chain.active ? warm : teal);
   line(32, 389, 580, 389);
 
-  section("02", "X-Ray", "Current revision / missing evidence stays unknown", 415);
-  card.checks.forEach(({ label, state }, i) => {
-    const x = 32 + i * 92;
-    const color = state === "Flag" ? warm : state === "Unknown" ? grey : teal;
-    text(label, x, 440, 85, 9.5, regular, grey);
-    box(x, 451, 5, 9, color);
-    text(state, x + 10, 459, 75, 10.4, bold, color);
-  });
+  if ("witness" in card) {
+    const { title, detail, claims, message } = card.witness;
+    section("02", title, detail, 407);
+    if (!claims.length) {
+      box(32, 420, 548, 42);
+      text(message, 44, 445, 524, 10.5, regular, grey);
+    } else {
+      // The same operation uses pre-debit balances; weekly totals are
+      // shown separately. A withheld partner did not consume its share.
+      const cols = [32, 109, 154, 212, 263, 342, 421, 499, 580];
+      const labels = ["Pool", "Need", "Left before", "Charged", "State", "Week plan", "Capacity", "Confirmed"];
+      const y = 425;
+      labels.forEach((caption, i) => text(caption, cols[i], y, cols[i + 1] - cols[i] - 5, 9, bold, grey));
+      line(32, y + 4, 580, y + 4);
+      const hint = claims.length <= 2;
+      line(333, y - 9, 333, hint ? 454 : 471);
+      claims.forEach((row, i) => {
+        const values = [row.pool, row.need, row.left, row.charged, row.state, row.plan, row.capacity, row.used];
+        values.forEach((value, j) => {
+          const color = j === 4 ? value === "Charged" ? teal : warm : j > 4 ? grey : ink;
+          text(value, cols[j], y + 15 + i * (hint ? 12 : 10.3), cols[j + 1] - cols[j] - 5, 9.4, j === 4 ? bold : regular, color);
+        });
+      });
+      if (hint) text(message, 32, 470, 548, 9.2, regular, grey);
+    }
+  } else {
+    section("02", "X-Ray", "Current revision / missing evidence stays unknown", 415);
+    card.checks.forEach(({ label, state }, i) => {
+      const x = 32 + i * 92;
+      const color = state === "Flag" ? warm : state === "Unknown" ? grey : teal;
+      text(label, x, 440, 85, 9.5, regular, grey);
+      box(x, 451, 5, 9, color);
+      text(state, x + 10, 459, 75, 10.4, bold, color);
+    });
+  }
   line(32, 478, 580, 478);
   section("03", "Room-killer objections", "Node / question / modeled counter", 505);
   card.objections.forEach(({ node, question, answer: counter }, i) => {

@@ -24,7 +24,8 @@
   font-variant-numeric: tabular-nums;
 }
 
-#studio-hud button {
+#studio-hud button,
+#studio-hud .hud-basis {
   display: flex;
   flex-direction: column;
   justify-content: center;

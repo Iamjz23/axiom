@@ -3,7 +3,10 @@ import { ENGINE_VERSION, simulate, type Scenario } from "../engine/simulate.mjs"
 import { ROUTED_ENGINE_VERSION, compileRouted, type RoutedSpec, type RoutedStep } from "../engine/routed.mjs";
 import serialSource from "../engine/simulate.mjs?raw";
 import routedSource from "../engine/routed.mjs?raw";
+import planSource from "../engine/routedPlan.mjs?raw";
 import viewer from "./simulatorViewer.mjs?raw";
+import planViewer from "./planViewer.mjs?raw";
+import { projectPlanWalk } from "./planComparison";
 import style from "./simulatorViewer.css.txt?raw";
 import { projectGraph } from "./project";
 import { hasDecisionCard, projectRouted } from "./routedProjection";
@@ -117,20 +120,37 @@ async function sha256(text: string) {
 // when built from a Windows working tree. Keep identical output across hosts.
 const lf = (text: string) => text.replace(/\r\n?/g, "\n");
 
+async function bundle(snapshot: WalkSnapshot) {
+  if (snapshot.version === 2) {
+    const { current, before, poolNames } = projectPlanWalk(snapshot);
+    const code = lf(planSource);
+    const entry = current.spec.engineVersion === "routed-week/2"
+      ? "simulatePlan, PLAN_ENGINE_VERSION" : "simulateVectorPlan, VECTOR_ENGINE_VERSION";
+    return { code, entry, app: planViewer, payload: {
+      version: 2, engine: current.spec.engineVersion, engineSha256: await sha256(code),
+      comparison: snapshot.comparison, synthetic: snapshot.synthetic, current: current.spec,
+      before: before?.spec ?? null, poolNames,
+    } };
+  }
+  const { current, before, sharedTail, poolNames } = models(snapshot);
+  const serial = "steps" in current;
+  const code = lf(serial ? serialSource : routedSource);
+  const entry = serial ? "simulate, ENGINE_VERSION" : "simulateRouted, ROUTED_ENGINE_VERSION";
+  return { code, entry, app: viewer, payload: {
+    version: 1, engine: serial ? ENGINE_VERSION : ROUTED_ENGINE_VERSION, engineSha256: await sha256(code),
+    comparison: snapshot.comparison, synthetic: snapshot.synthetic, current, before, sharedTail, poolNames,
+  } };
+}
+
 export async function compileOfflineSimulator(snapshot: WalkSnapshot): Promise<string> {
   try {
     checkWalk(snapshot);
-    const { current, before, sharedTail, poolNames } = models(snapshot);
-    const serial = "steps" in current;
-    const code = lf(serial ? serialSource : routedSource);
+    const { code, entry, app, payload } = await bundle(snapshot);
     const css = lf(style);
-    const packet = JSON.stringify({
-      version: 1, engine: serial ? ENGINE_VERSION : ROUTED_ENGINE_VERSION, engineSha256: await sha256(code),
-      comparison: snapshot.comparison, synthetic: snapshot.synthetic, current, before, sharedTail, poolNames,
-    }).replace(/[<>&\u2028\u2029]/g, (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
-    const entry = serial ? "simulate, ENGINE_VERSION" : "simulateRouted, ROUTED_ENGINE_VERSION";
-    const script = code + "\n" + lf(viewer) + "\nstartSimulator(" + entry + ', "' + await sha256(packet) + '");';
-    if (!css || !viewer || !code || /<\/script|<!--/i.test(script) || /<\/style/i.test(css)) throw invalid();
+    const packet = JSON.stringify(payload).replace(/[<>&\u2028\u2029]/g,
+      (c) => "\\u" + c.charCodeAt(0).toString(16).padStart(4, "0"));
+    const script = code + "\n" + lf(app) + "\nstartSimulator(" + entry + ', "' + await sha256(packet) + '");';
+    if (!css || !app || !code || /<\/script|<!--/i.test(script) || /<\/style/i.test(css)) throw invalid();
     const policy = "default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; object-src 'none'; " +
       "script-src 'sha256-" + await sha256(script) + "'; style-src 'sha256-" + await sha256(css) + "'";
     return [

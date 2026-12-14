@@ -273,8 +273,10 @@ describe("schema-3 generation and playback", () => {
     const start = () => fireEvent.click(container.querySelector(".hud-trace")!);
     const section = () => container.querySelector("#studio-playback");
     expect(container.textContent).toContain("8 of 10 served");
-    expect(container.textContent).toContain("Local only");
-    expect(container.querySelector<HTMLButtonElement>(".hud-trust")?.disabled).toBe(true);
+    expect(container.textContent).toContain("MODELED");
+    expect(container.textContent).toContain("Joint scenario");
+    expect(container.textContent).not.toMatch(/Local only|Check sharing|BATTLE-TESTED|redactions/);
+    expect(container.querySelector("button.hud-trust")).toBeNull();
     start();
     expect(section()?.textContent).toContain("Joint scenario");
     const order = container.querySelector<HTMLInputElement>("#playback-order")!;

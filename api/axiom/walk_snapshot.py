@@ -27,6 +27,11 @@ _TITLES = {
     "decision": {"PO match?"},
     "economics": {"Release after review"},
 }
+_PLAN_TITLES = {
+    "constraint": {"Signer time", "Translator time"},
+    "decision": {"Approval needed?"},
+    "process": {"File ordinary records", "Record sign-off"},
+}
 _FIELDS = {
     "demand": ("requestedUnits", "unitPriceCents", "promisedDays", "buyerMaxDays", "elapsedDays"),
     "process": ("activeSeconds", "queueWaitSeconds", "setupSeconds", "batchSize", "reworkBps",
@@ -67,6 +72,41 @@ def contract(graph: GraphIn) -> tuple:
             economics[0].currency or "CAD", economics[0].perspective, sequence)
 
 
+def plan_contract(graph: GraphIn) -> tuple:
+    """Work seconds, prices and capacities are interventions, never identities.
+
+    Compare the *original* terms. Distinct reviewers, raw case keys, pool
+    assignments or checks may intentionally get the same aliases on different
+    standalone exports; matching after that transformation would be unsafe.
+    """
+    demand = [n.data for n in graph.nodes if n.data.family == "demand"]
+    outcome = [n.data for n in graph.nodes if n.data.family == "economics"]
+    if graph.schema_version not in (3, 4) or len(demand) != 1 or len(outcome) != 1:
+        raise blocked("review")
+    d, end = demand[0], outcome[0]
+    rows = []
+    for node in sorted(graph.nodes, key=lambda n: n.id):
+        data = node.data
+        # Scope, placement, reviewer, adjudication and binding remain local.
+        rule = tuple((g.id, g.state, g.reviewer, g.condition, g.measured, g.sourceId) for g in data.gates)
+        terms = ()
+        if data.family == "decision":
+            terms = (data.attribute, data.standardWhen, data.missing, data.holdGate, data.holdPlacement,
+                     data.order, data.standardCases, data.exceptionCases, data.missingCases,
+                     data.jointCounts, tuple((c.id, c.route) for c in data.observedCases or []))
+        elif data.family == "process":
+            terms = (data.resourceId, tuple(c.resourceId for c in data.extraResources),
+                     tuple((e.ordinal, e.caseId, e.trigger, e.secondOutcome) for e in data.retryEvents))
+        elif data.family == "constraint":
+            terms = (data.resourceId,)
+        rows.append((node.id, data.family, rule, terms))
+    paths = sorted((e.source, e.sourceHandle or "", e.relation, e.targetHandle or "", e.target)
+                   for e in graph.edges if e.relation in ("flows_to", "uses_resource"))
+    return (graph.schema_version, d.requestedUnits, d.unitLabel, d.cohort, d.unitOfWork, d.period,
+            d.qualityFloor, d.outcomeDefinition, d.buyerMaxDays, d.committedLoad, d.currency,
+            end.currency, end.perspective, rows, paths)
+
+
 def _aliases(values, prefix):
     return {key: f"{prefix}{i}" for i, key in enumerate(dict.fromkeys(values), 1)}
 
@@ -82,8 +122,14 @@ class Aliases:
 
     def __init__(self, graphs: list[GraphIn]):
         nodes = [n for graph in graphs for n in graph.nodes]
-        self.nodes = _aliases([n.id for n in nodes], "n")
-        self.edges = _aliases([e.id for graph in graphs for e in graph.edges], "e")
+        self.advanced = graphs[-1].schema_version in (3, 4)
+        alias = _ordered if self.advanced else _aliases
+        self.nodes = alias([n.id for n in nodes], "n")
+        self.edges = alias([e.id for graph in graphs for e in graph.edges], "e")
+        # The full cohort is checked before this map is used. Never derive
+        # an event's identity from ordinal alone when a raw key was supplied.
+        self.observed = self.advanced and any(n.data.family == "decision" and
+                                             n.data.observedCases is not None for n in nodes)
         pool_ids = []
         gate_ids = set()
         for n in nodes:
@@ -102,15 +148,25 @@ class Aliases:
             # one into an apparently valid approval or pool during redaction.
             raise blocked("review")
         self.pools = _ordered(pool_ids, "p")
-        self.gates = _ordered(gate_ids - {"delivery_window"}, "g")
-        self.gates["delivery_window"] = "delivery_window"  # the engine's reserved promise comparison
-        self.reviewers = _aliases([(g.reviewer or "").strip().lower() for n in nodes
-                                   for g in n.data.gates if (g.reviewer or "").strip()], "Reviewer ")
+        reviewers = [g.reviewer.strip() for n in nodes for g in n.data.gates if (g.reviewer or "").strip()]
+        if self.advanced:
+            # Preserve JS code-unit order on BOTH sides of the one reserved ID.
+            # Equality is exact: two distinct reviewers must not become one.
+            self.gates = {**_ordered((k for k in gate_ids if k < "delivery_window"), "a"),
+                          **_ordered((k for k in gate_ids if k > "delivery_window"), "g"),
+                          "delivery_window": "delivery_window"}
+            self.reviewers = _ordered(reviewers, "Reviewer ")
+        else:
+            self.gates = _ordered(gate_ids - {"delivery_window"}, "g")
+            self.gates["delivery_window"] = "delivery_window"
+            self.reviewers = _aliases((r.lower() for r in reviewers), "Reviewer ")
 
     def _node(self, node):
         key, d = self.nodes[node.id], node.data
         ordinal = int(key[1:])
         title = d.title if d.title in _TITLES.get(d.family, ()) else f"{_FAMILIES[d.family]} {ordinal}"
+        if self.advanced and d.title in _PLAN_TITLES.get(d.family, ()):
+            title = d.title
         data = {"family": d.family, "title": title, "currency": d.currency, "gates": []}
         for field in _FIELDS.get(d.family, ()):
             if field != "queueWaitSeconds" or field in d.model_fields_set:
@@ -119,12 +175,27 @@ class Aliases:
             data["resourceId"] = self.pools[d.resourceId if d.resourceId is not None else node.id]
         if d.family == "process" and d.resourceId:
             data["resourceId"] = self.pools[d.resourceId]
+        if self.advanced and d.family == "process":
+            if "extraResources" in d.model_fields_set:
+                data["extraResources"] = [
+                    {"resourceId": self.pools[c.resourceId], "activeSeconds": c.activeSeconds,
+                     "rateCentsPerHour": c.rateCentsPerHour} for c in d.extraResources
+                ]
+            if "retryEvents" in d.model_fields_set:
+                # case_set has already validated the exact ordinal, key and path.
+                # The only synthetic keys allowed are generated SS/SE/ES/EE slots.
+                data["retryEvents"] = [
+                    {"ordinal": e.ordinal, "caseId": f"c{e.ordinal}" if self.observed else e.caseId,
+                     "trigger": e.trigger, "secondOutcome": e.secondOutcome} for e in d.retryEvents
+                ]
         for gate in d.gates:
             alias = {"id": self.gates[gate.id], "state": gate.state}
-            if reviewer := (gate.reviewer or "").strip().lower():
-                alias["reviewer"] = self.reviewers[reviewer]
+            if reviewer := (gate.reviewer or "").strip():
+                alias["reviewer"] = self.reviewers[reviewer if self.advanced else reviewer.lower()]
             data["gates"].append(alias)
         if d.family == "decision":
+            if self.advanced and d.jointCounts is not None:
+                data["jointCounts"] = {k: getattr(d.jointCounts, k) for k in ("ss", "se", "es", "ee")}
             if d.holdGate:
                 data["holdGate"] = self.gates[d.holdGate]
             if d.observedCases is not None:

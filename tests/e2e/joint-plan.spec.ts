@@ -48,7 +48,7 @@ test("joint sign-off is a separate branch: spend together, retry only an explici
     // The original v2 project may fetch its saved synthesis during load.
     // Neither upgraded variant may issue even a read for old-model features.
     if(!advanced && r.method()==="GET") return;
-    if(/\/(actions|export|synthesis|probe)(\/|$)/.test(path)) forbidden.push(path);
+    if(/\/(actions|export|studio-export|synthesis|probe)(\/|$)/.test(path)) forbidden.push(path);
   });
   await page.goto("/");
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
@@ -61,6 +61,7 @@ test("joint sign-off is a separate branch: spend together, retry only an explici
   const parent=await fork(page,original.id,"#plan-fork",3);
   await page.locator("#plan-joint-open").click();
   await expect(page.locator("#joint-preview")).toBeVisible();
+  await expect(page.locator("#plan-export")).toHaveCount(0);
   const gate=page.locator("#plan-gate-state"), signer=page.locator("#plan-capacity");
   const translator=page.locator("#joint-capacity"), seconds=page.locator("#joint-work-seconds");
   const rate=page.locator("#joint-rate"), witness=page.locator("#joint-witness");
@@ -75,6 +76,7 @@ test("joint sign-off is a separate branch: spend together, retry only an explici
   await rate.fill("3600");
   const child=await fork(page,parent.id,"#joint-fork",4);
   await expect(page.locator("#joint-workspace")).toBeVisible();
+  await expect(page.locator("#plan-export")).toBeEnabled();
   expect(card(child,"ap-sign").extraResources).toEqual([
     {resourceId:"translator",activeSeconds:20,rateCentsPerHour:3600},
   ]);
@@ -97,6 +99,7 @@ test("joint sign-off is a separate branch: spend together, retry only an explici
 
   // A partial input hides results; trying a boundary does not rewrite the branch.
   await seconds.fill("0");
+  await expect(page.locator("#plan-export")).toBeDisabled();
   await expect(page.locator("#joint-apply")).toBeDisabled();
   await expect(summary).not.toContainText("9 of 10 completed");
   await page.locator("#plan-revert").click();

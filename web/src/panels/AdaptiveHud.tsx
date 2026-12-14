@@ -188,10 +188,10 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
       </button>
       {outcomes.map((outcome, index) => <Outcome key={index} {...outcome} />)}
       {plan ? (
-        <button type="button" className="hud-trust" disabled title="Sharing is not supported for two-decision boards yet.">
-          <span>{!plan.result ? "DRAFT" : plan.spec?.basis === "observed" ? "ORDERED CASES" : "SCENARIO"}</span>
-          <span>Local only</span>
-        </button>
+        <div className="hud-trust hud-basis" title="Local calculation. Export checks sharing permission separately.">
+          <span>{plan.result ? "MODELED" : "DRAFT"}</span>
+          <span>{!plan.result ? "Check inputs" : plan.spec?.basis === "observed" ? "Ordered cases" : "Joint scenario"}</span>
+        </div>
       ) : synthesizing ? (
         <button type="button" className="hud-trust" disabled title="Apply or close the Ghost before sharing.">
           <span>GHOST</span>

@@ -74,7 +74,7 @@ function ready(board: Board) {
 function sameRevision(base: Board, now: Board) {
   return ready(now) && base.blueprintId === now.blueprintId && base.branchId === now.branchId && base.rev === now.rev &&
     base.sources === now.sources && base.logs === now.logs && base.privateLogCount === now.privateLogCount &&
-    base.nodes === now.nodes && base.edges === now.edges;
+    base.nodes === now.nodes && base.edges === now.edges && base.graphVersion === now.graphVersion;
 }
 
 const choices = [
@@ -86,10 +86,10 @@ const choices = [
     path: "M2 4h20v16H2ZM2 9h20M6 6.5h.5m3 0h.5M6 14h12m-9-2v4m6-4v4" },
 ] as const;
 
-export function WalkExport({ dismiss }: { dismiss: () => void }) {
+export function WalkExport({ dismiss, advanced = false }: { dismiss: () => void; advanced?: boolean }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const job = useRef<AbortController | null>(null);
-  const available = useBlueprint((board) => !!ready(board));
+  const available = useBlueprint((board) => !!ready(board) && (board.graphVersion >= 3) === advanced);
   const [busy, setBusy] = useState<WalkFormat | null>(null);
   const [error, setError] = useState<Notice | null>(null);
   const [message, setMessage] = useState("");
@@ -104,7 +104,7 @@ export function WalkExport({ dismiss }: { dismiss: () => void }) {
 
   useLayoutEffect(() => {
     const el = dialog.current!;
-    const trigger = document.getElementById("open-export");
+    const trigger = document.getElementById(advanced ? "plan-export" : "open-export");
     const place = () => {
       const anchor = trigger?.getBoundingClientRect();
       const left = Math.min((anchor?.right ?? window.innerWidth) - el.offsetWidth, window.innerWidth - el.offsetWidth - 8);
@@ -126,7 +126,7 @@ export function WalkExport({ dismiss }: { dismiss: () => void }) {
       el.close();
       trigger?.focus({ preventScroll: true });
     };
-  }, []);
+  }, [advanced]);
 
   // A quick edit may still be saving when Export opens. Move to the primary
   // action only if the operator hasn't already moved focus elsewhere.
@@ -138,7 +138,7 @@ export function WalkExport({ dismiss }: { dismiss: () => void }) {
 
   async function run(format: WalkFormat) {
     const base = useBlueprint.getState();
-    if (job.current || !base.branchId || !ready(base)) return;
+    if (job.current || !base.branchId || !ready(base) || (base.graphVersion >= 3) !== advanced) return;
     const ticket = new AbortController();
     job.current = ticket;
     let moved = false;
@@ -153,7 +153,8 @@ export function WalkExport({ dismiss }: { dismiss: () => void }) {
     document.getElementById("walk-close")?.focus({ preventScroll: true });
     try {
       check();
-      const approved = await prepareWalk(base.branchId, base.rev, format);
+      const approved = await prepareWalk(base.branchId, base.rev, format, advanced ? 2 : 1);
+      if (advanced && approved.snapshot.current.graph.schema_version !== base.graphVersion) throw changed();
       check();
       setMessage("Building locally…");
       const result = await render(approved.snapshot, format);
@@ -184,27 +185,29 @@ export function WalkExport({ dismiss }: { dismiss: () => void }) {
       onKeyDown={(event) => event.stopPropagation()}
       onClick={(event) => { if (event.target === event.currentTarget) close(); }}>
       <div className="walk-body">
-        <h2 id="walk-title" tabIndex={-1}>Export saved blueprint</h2>
+        <h2 id="walk-title" tabIndex={-1}>{advanced ? "Export saved route" : "Export saved blueprint"}</h2>
         <div className="walk-files" aria-busy={!!busy}>
           {choices.map((item) => (
             <button key={item.id} type="button" id={"walk-" + item.id}
               disabled={!!busy || !available} onClick={() => void run(item.format)}>
               <svg width="21" height="21" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor"
                 strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round"><path d={item.path} /></svg>
-              <span><b>{item.title}</b><small>{item.note}</small></span>
+              <span><b>{item.title}</b><small>{advanced && item.format === "battle_card" ? "Outcomes, resource use and first stop" : item.note}</small></span>
               <span className="walk-kind">{busy === item.format ? "…" : item.type}</span>
             </button>
           ))}
         </div>
         {error ? <div id="walk-error" role="alert">
-          {error.message}
-          {error.targets && <div>{error.targets.map((id) => (
+          {advanced && error.targets ? "Sharing is blocked. Review the " +
+            error.targets.map(id => destinations[id].label.toLowerCase()).join(", ") + " in the original workspace." : error.message}
+          {!advanced && error.targets && <div>{error.targets.map((id) => (
             <button key={id} type="button" data-walk-target={id}
               onClick={() => review(destinations[id].panel)}>{destinations[id].label}</button>
           ))}</div>}
         </div> : <p role="status">{message || (available ? "Sharing is checked before each download." : "Finish saving and resolve any errors first.")}</p>}
         <footer>
-          <button id="walk-details" type="button" disabled={!!busy} onClick={() => review("export")}>Sharing &amp; more formats</button>
+          {advanced ? <span className="walk-kind">Modeled outcomes only</span> :
+            <button id="walk-details" type="button" disabled={!!busy} onClick={() => review("export")}>Sharing &amp; more formats</button>}
           <button id="walk-close" type="button" onClick={close}>{busy ? "Cancel" : "Close"}</button>
         </footer>
       </div>

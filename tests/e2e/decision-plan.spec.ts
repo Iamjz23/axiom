@@ -32,7 +32,7 @@ test("a two-decision AP fork keeps the original, displaces a case, and persists 
   page.on("pageerror", e => failures.push(e.message));
   page.on("request", req => {
     const path = new URL(req.url()).pathname;
-    if (req.method() !== "GET" && /\/(actions|export|synthesis|probe)(\/|$)/.test(path)) forbidden.push(path);
+    if (req.method() !== "GET" && /\/(actions|export|studio-export|synthesis|probe)(\/|$)/.test(path)) forbidden.push(path);
   });
   await page.goto("/");
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
@@ -40,6 +40,7 @@ test("a two-decision AP fork keeps the original, displaces a case, and persists 
   await page.locator("#studio-plan-example").click();
   const preview = page.locator("#plan-preview"), summary = page.locator("#plan-summary");
   await expect(preview).toBeVisible();
+  await expect(page.locator("#plan-export")).toHaveCount(0);
   await expect(preview).toContainText(/360/);
   const branch = page.locator("#branch-select");
   const parentId = await branch.inputValue(), original = await read(page,parentId);
@@ -66,6 +67,7 @@ test("a two-decision AP fork keeps the original, displaces a case, and persists 
   expect(data(child,"ap-approval").jointCounts).toEqual({ss:7,se:1,es:1,ee:1});
 
   await expect(summary).toContainText("8 of 10 completed");
+  await expect(page.locator("#plan-export")).toBeEnabled();
   await expect(summary).toContainText("2 held");
   await inspect(page,8,/held/i);
   await expect(page.locator("#plan-inspection")).toContainText("AP reviewer");
@@ -82,6 +84,7 @@ test("a two-decision AP fork keeps the original, displaces a case, and persists 
   });
   const committed = await read(page,childId);
   await page.locator("#plan-ss").fill("");
+  await expect(page.locator("#plan-export")).toBeDisabled();
   await expect(page.locator("#plan-apply")).toBeDisabled();
   await expect(summary).not.toContainText("9 of 10 completed");
   await page.locator("#plan-revert").click();

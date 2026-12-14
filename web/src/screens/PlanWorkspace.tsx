@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Board } from "../canvas/Board";
 import { LiveContext, useLiveBoard, type CanvasTools } from "../canvas/liveBoard";
 import { planSettings, previewPlan, previewVectorPlan, vectorSettings, type PlanSettings, type VectorSettings } from "../domain/planUpgrade";
@@ -7,7 +7,9 @@ import { JointControls } from "../shell/JointControls";
 import { eventChoices, jointForm, readJointForm, type JointForm } from "../shell/jointInputs";
 import { JointWitness } from "../panels/JointWitness";
 import { sequentialView } from "../domain/sequentialView";
-import { fromBoardPayload } from "../domain/snapshot";
+import { fromBoardPayload, toGraphPayload } from "../domain/snapshot";
+import { PlanDifference, type DifferenceSource } from "../panels/PlanDifference";
+import { WalkExport } from "../panels/WalkExport";
 import type { BoardNode, BoardEdge } from "../domain/types";
 import type { PlanResult, PlanTrace } from "../engine/routedPlan.mjs";
 import { AdaptiveHud } from "../panels/AdaptiveHud";
@@ -86,6 +88,7 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
   const edges = useBlueprint(s => s.edges);
   const units = useBlueprint(s => s.requestedUnits);
   const branch = useBlueprint(s => s.branchId);
+  const project = useBlueprint(s => s.blueprintId);
   const parent = useBlueprint(s => s.parentId);
   const branches = useBlueprint(s => s.branches);
   const revision = useBlueprint(s => s.rev);
@@ -99,6 +102,8 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
   const [edit, setEdit] = useState<LocalEdit | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [difference, setDifference] = useState<DifferenceSource | null>(null);
+  const [sharing, setSharing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [order, setOrder] = useState<string | null>(null);
   const working = useRef(false);
@@ -164,6 +169,10 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
   const uncertainReach = spec && uncertainArrivals.has(spec.decisions[1].id);
   const valid = !!fields?.value && !!result && !stale && !error;
   const commit = !locked && valid && !!branch && (upgrade ? joint || training || confirmed : !!edit);
+  const actions = !upgrade && !locked && !stale && !error && !!result && !!project && !!branch;
+  const canShare = actions && !edit;
+  const showing = actions && difference && difference.branch === branch && difference.project === project &&
+    difference.rev === revision && !!difference.preview === !!edit ? difference : null;
   const issue = error ?? (stale ? "This draft started on another revision. Revert to see the saved route." :
     parked ? "Resolve the save before running the route." : fields?.error ||
       "Check both routes and use whole seconds between 1 and 86,400 for each task.");
@@ -183,27 +192,47 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
   }, [edit, busy, save, uncertain]);
   useEffect(() => { if (player.ordinal) setOrder(String(player.ordinal)); }, [player.ordinal]);
 
+  // Prefer the first changed case without replacing a case the user picked.
+  const firstChanged = useCallback((value:number) => setOrder(prior=>prior ?? String(value)), []);
+  function dismissComparison() {
+    setDifference(null);
+    requestAnimationFrame(() => document.getElementById("plan-compare")?.focus());
+  }
+  function compare() {
+    if (!actions || !branch || !project || (version !== 3 && version !== 4)) return;
+    if (showing) { dismissComparison(); return; }
+    player.close();
+    setDifference({project, branch, rev:revision, version, parent,
+      ...(edit ? {preview:toGraphPayload(graph.nodes, graph.edges, version)} : {})});
+  }
   function change(next: PlanForm | JointForm) {
     if (locked || stale || error) return;
+    setDifference(null);
     setEdit({ form: next, rev: revision, nodes, edges });
     setConfirmed(false);
   }
   function revert() {
     if (locked) return;
+    setDifference(null);
     setEdit(null);
     setOrder(null);
     setConfirmed(false);
     setError(null);
   }
-  async function apply() {
+  async function apply(asVariant = false) {
     const active = useBlueprint.getState();
     if (!commit || !fields?.value || !branch || working.current || active.branchId !== branch ||
         active.rev !== revision || active.nodes !== nodes || active.edges !== edges || active.saveState !== "saved") return;
     working.current = true;
     setBusy(true);
+    setDifference(null);
     try {
       const request = { branchId: branch, baseRev: revision };
-      if (upgrade) {
+      if (asVariant && !upgrade) {
+        const name = (joint ? "Paired test " : "Route test ") + (branches.length + 1);
+        const id = await active.forkPlan({ ...request, name, settings:fields.value });
+        if (!id) throw new Error();
+      } else if (upgrade) {
         const id = isPaired(fields.value)
           ? await active.upgradeVectorPlan({ ...request, name: "Signer + translator", settings: fields.value })
           : await active.upgradePlan({ ...request, name: "Review + sign-off", settings: fields.value });
@@ -217,7 +246,7 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
         setConfirmed(false);
       }
     } catch {
-      setError(upgrade ? "Variant not confirmed. Check the original and branch list before trying again." :
+      setError(upgrade || asVariant ? "Variant not confirmed. Check the original and branch list before trying again." :
         "The revision changed. Revert this preview and check the saved route.");
     } finally {
       working.current = false;
@@ -228,6 +257,7 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
     if (locked || working.current) return;
     if (upgrade) { onCancel(); return; }
     if (!next || edit) return;
+    setDifference(null);
     working.current = true;
     setBusy(true);
     try {
@@ -252,17 +282,28 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
       <span id="save-state" role="status">{busy ? "Checking…" : uncertain && save === "error" ? "Save unconfirmed" :
         save === "saved" && (upgrade || edit) ? "Local preview" : saveLabel[save]}</span>
       {!upgrade && <>
+        <button type="button" id="plan-compare" disabled={!actions} aria-expanded={!!showing}
+          title={edit ? "Compare with the saved route" : "Compare with the direct parent"}
+          onClick={compare}><Icon name="compare" />Compare</button>
         <button type="button" id="plan-undo" aria-label="Undo saved edit" disabled={locked || !!edit || !hasUndo}
-          onClick={() => useBlueprint.getState().undo()}><Icon name="undo" /></button>
+          onClick={() => { setDifference(null); useBlueprint.getState().undo(); }}><Icon name="undo" /></button>
         <button type="button" id="plan-redo" aria-label="Redo edit" disabled={locked || !!edit || !hasRedo}
-          onClick={() => useBlueprint.getState().redo()}><Icon name="redo" /></button>
+          onClick={() => { setDifference(null); useBlueprint.getState().redo(); }}><Icon name="redo" /></button>
+        <button type="button" id="plan-export" disabled={!canShare} aria-haspopup="dialog"
+          title={edit ? "Save the preview or revert before exporting" : "Export the saved route"}
+          onClick={() => { player.close(); setSharing(true); }}><Icon name="export" />Export</button>
       </>}
     </header>
     {parked && <SaveRecovery />}
     <main className="plan-body" data-joint={joint || undefined}
       id={joint ? (upgrade ? "joint-preview" : "joint-workspace") : (upgrade ? "plan-preview" : "plan-workspace")} inert={parked}>
       <div className="plan-main">
-        <section className="plan-story">
+        {showing ? <PlanDifference source={showing} onClose={dismissComparison} onFirstChange={firstChanged}
+          onInspect={value => {
+            player.close();
+            setOrder(String(value));
+            requestAnimationFrame(() => document.getElementById("plan-case")?.focus());
+          }} /> : <section className="plan-story">
           <h1 tabIndex={-1} id="plan-heading">{joint ? "Can both people take the next case?" :
             "Who gets through the second check?"}</h1>
           <div id="plan-summary" role="status">{ledger ? <>
@@ -278,7 +319,7 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
               <span key={p.id} data-joint-pool={p.id}><b>{p.id === "signer" ? "Signer" : "Translator"}</b>{" "}
                 {p.usedSeconds} s charged · {p.demandSeconds} s planned</span>)}
           </div>}
-        </section>
+        </section>}
         <section className="plan-canvas" aria-label="Two-decision route">
           {live && result ? <LiveContext.Provider value={live}><Board readOnlyPlan={drawn} /></LiveContext.Provider>
             : <div className="plan-empty"><h2>{joint ? "Complete the paired step" : "Pair the two decisions"}</h2>
@@ -315,21 +356,26 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
             Test two resources together <Icon name="arrow" />
           </button>}
           <p className="plan-limit">{joint ? "Case pairing and order stay fixed. " : ""}
-            Probe, Synthesize, AI, comparison and export require a single decision.</p>
+            Probe, Synthesize and AI require a single decision.</p>
         </div>
         <footer>
           {!result && <p role="status" id="plan-error">{issue}</p>}
           {result && upgrade && <p>{training ? "Synthetic example. " : ""}Creates a separate variant. The original stays untouched.</p>}
-          <div>
+          <div className={!upgrade && edit ? "plan-staged" : undefined}>
             <button type="button" id="plan-revert" disabled={locked || (!edit && !error)} onClick={revert}>Revert</button>
             <button type="button" id={joint ? (upgrade ? "joint-fork" : "joint-apply") : (upgrade ? "plan-fork" : "plan-apply")} className="plan-primary"
               disabled={!commit} onClick={() => void apply()}>{upgrade ? "Create variant" : "Apply changes"}</button>
+            {!upgrade && edit && <button type="button" id="plan-fork-variant" disabled={!commit}
+              title="Save this preview on its own branch. Keep the current route unchanged."
+              onClick={() => void apply(true)}>Test as variant</button>}
           </div>
         </footer>
       </aside>
     </main>
+    {sharing && canShare && <WalkExport advanced dismiss={() => setSharing(false)} />}
     {player.controls}
     {result && <AdaptiveHud derived={derived} meta={null} masked={false} onTrust={() => {}}
-      traceReady={player.traceReady} traceLabel={player.traceLabel} onTrace={player.startTrace} onDetails={focusCase} />}
+      traceReady={player.traceReady} traceLabel={order && current ? "Trace #" + ordinal : player.traceLabel}
+      onTrace={order && current ? () => player.startTraceAt(ordinal) : player.startTrace} onDetails={focusCase} />}
   </div>;
 }

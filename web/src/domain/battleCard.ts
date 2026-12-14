@@ -6,6 +6,7 @@ import type { KpiBinding } from "./studio";
 import { constraintChain } from "./synthesis";
 import { hudTelemetry, poolLoads } from "./telemetry";
 import { diagnose, type XRayKind } from "./xray";
+import { planBattleCard } from "./planBattleCard";
 import { renderCard } from "./battleCardPdf";
 
 const fmt = new Intl.NumberFormat("en-CA");
@@ -195,10 +196,10 @@ function card(snapshot: WalkSnapshot) {
   };
 }
 
-export type BattleCard = ReturnType<typeof card>;
+export type BattleCard = ReturnType<typeof card> | ReturnType<typeof planBattleCard>;
 
 /** No network, timestamps, storage, trust tokens or embedded project data.
  * Both a one-click bundle and its independent PDF use the same projection. */
 export async function buildBattleCard(snapshot: WalkSnapshot): Promise<Uint8Array<ArrayBuffer>> {
-  return renderCard(card(snapshot));
+  return renderCard(snapshot?.version === 2 ? planBattleCard(snapshot) : card(snapshot));
 }

@@ -1,0 +1,45 @@
+/* Comparison trades places with the route summary. The canvas and case
+   inspection stay operable; expanding the resource ledger never overlays it. */
+@media screen {
+  .plan-workspace #plan-export, .plan-workspace #plan-compare {
+    display: inline-flex; align-items: center; gap: 7px; color: var(--hi); font-size: 13px; padding-inline: 9px;
+  }
+  .plan-workspace #plan-compare[aria-expanded="true"], .plan-workspace #plan-export:enabled {
+    border-color: var(--hair); background: #ffffff08;
+  }
+  .plan-workspace #plan-compare svg, .plan-workspace #plan-export svg {width: 16px; height: 16px;}
+  #plan-difference {
+    flex: 0 0 auto; padding: 12px 23px 9px; font-size: 13px; color: var(--lo);
+    overflow-y: auto; scrollbar-width: thin; max-height: 30vh; border-bottom: 1px solid var(--hair);
+  }
+  #plan-difference .diff-head, #plan-difference .diff-cases, #plan-difference .diff-totals {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 5px 15px;
+  }
+  #plan-difference .diff-head h1 { font-size: 19px; letter-spacing: -.025em; color: var(--hi); font-weight: 550; }
+  .plan-workspace #plan-difference .diff-head button { margin-left:auto; color:var(--lo); background: transparent; border-color:transparent; }
+  #plan-budget-changes { color: var(--hi); margin-top: 3px; }
+  #plan-difference .diff-totals { padding-block: 6px; }
+  #plan-difference strong {font-weight: 580; color: var(--hi); font-size: 15px;}
+  #plan-difference .diff-cases {gap: 5px 8px; }
+  .plan-workspace #plan-difference button {font-size: 13px;}
+  .plan-workspace #plan-difference button[data-changed-case] {
+    background: #18212b; color: #c2dbf6; border-color: #91bbef29;
+  }
+  .plan-workspace #plan-difference button[data-changed-case]:hover {background:#233246;}
+  #plan-difference > p, #plan-difference details { margin-top: 6px; }
+  #plan-difference summary { padding-block: 4px; }
+  #plan-difference table { width:min(460px,100%); border-collapse:collapse; color:var(--hi); margin-top:8px; }
+  #plan-difference :is(td,th){ border-top:1px solid var(--hair); padding:4px; text-align:right; font-weight:440; }
+  #plan-difference th:first-child { text-align:left; }
+  .plan-workspace .plan-rail footer .plan-staged { display:grid; grid-template-columns:auto 1fr; gap:7px; }
+  .plan-workspace #plan-fork-variant { grid-column:1/-1; font-weight:530; }
+  .plan-workspace .plan-rail footer .plan-staged button { font-size:13px; }
+}
+@media screen and (max-width:900px), screen and (max-height:630px) {
+  #plan-difference { max-height:none; padding:15px 18px; }
+  #plan-difference .diff-head { gap:6px; }
+}
+@media screen and (forced-colors: active) {
+  .plan-workspace #plan-difference button[data-changed-case] { border-color: ButtonText; }
+  #plan-difference :is(td,th) { border-color:CanvasText; }
+}

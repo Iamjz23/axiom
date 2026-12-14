@@ -623,6 +623,7 @@ type BlueprintState = {
   updatePlan: (input: { branchId: string; baseRev: number; settings: PlanSettings }) => boolean;
   upgradeVectorPlan: (input: { branchId: string; baseRev: number; name: string; settings: VectorSettings }) => Promise<string | null>;
   updateVectorPlan: (input: { branchId: string; baseRev: number; settings: VectorSettings }) => boolean;
+  forkPlan: (input: { branchId: string; baseRev: number; name: string; settings: PlanSettings | VectorSettings }) => Promise<string | null>;
   forkCurrent: (name: string) => Promise<string | null>;
   acceptGhost: (request: {
     branchId: string; baseRev: number; childId: string; name: string; input: GhostInput;
@@ -1757,6 +1758,24 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     if (!branchId || state.branchId !== branchId || state.rev !== baseRev || state.graphVersion !== 4 ||
         !canLeave(state, session.epoch) || readOnly(state) || gesture) return false;
     return commitPlanEdit(state, previewVectorPlan(state.nodes, state.edges, state.requestedUnits, 4, settings));
+  },
+
+  // Rebuild the hypothesis against the confirmed parent, never a caller's
+  // graph. The existing fork session carries the exact request through retry.
+  forkPlan: async ({ branchId, baseRev, name, settings }) => {
+    const state = get();
+    const version = state.graphVersion;
+    if (!branchId || state.branchId !== branchId || state.rev !== baseRev || (version !== 3 && version !== 4) ||
+        !canLeave(state, session.epoch) || gesture || !name.trim() || name.trim().length > 80 ||
+        (version === 4) !== ("retryEvents" in settings)) return null;
+    const plan = "retryEvents" in settings
+      ? previewVectorPlan(state.nodes, state.edges, state.requestedUnits, version, settings)
+      : previewPlan(state.nodes, state.edges, state.requestedUnits, version, settings);
+    if (!plan.graph || !plan.spec || plan.graph.schema_version !== version) {
+      set({ connectError: plan.issues[0]?.detail ?? "Check the proposed plan." });
+      return null;
+    }
+    return forkAndSelect(branchId, { name: name.trim(), base_rev: baseRev, graph: plan.graph });
   },
 
   forkCurrent: async (name) => {
