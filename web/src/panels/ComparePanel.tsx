@@ -790,6 +790,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
               id="compare-left"
               value={leftId}
               onChange={(event) => {
+                if (event.target.value === leftId) return;
                 setLoadedLeft(null);
                 setLeftOverride(null);
                 setFrozen(null);

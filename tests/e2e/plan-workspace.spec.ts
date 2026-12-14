@@ -1,4 +1,5 @@
 import { readFile } from "node:fs/promises";
+import { openSeed } from "./open";
 import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 
@@ -46,6 +47,26 @@ async function sample(page: Page) {
   await expect(page.locator("#plan-workspace")).toBeVisible();
   return { parent, child:await page.locator("#branch-select").inputValue() };
 }
+
+test("Reselecting an already loaded baseline preserves the comparison and frozen receipt", async ({ page }) => {
+  await openSeed(page);
+  const parent = await page.locator("#branch-select").inputValue();
+  await page.locator("#fork-name").fill("Receipt check");
+  await page.locator("#fork-button").click();
+  await expect(page.locator("#branch-select")).not.toHaveValue(parent);
+  await page.locator("#compare-button").click();
+  const baseline = page.locator("#compare-left");
+  await expect(baseline).toHaveValue(parent);
+  const freeze = page.locator("#freeze-comparison");
+  await expect(freeze).toBeEnabled();
+  await freeze.click();
+  const receipt = page.locator("#decision-run");
+  await expect(receipt).toContainText("verified by local replay");
+  const frozen = await receipt.innerText();
+  await baseline.selectOption(parent);
+  await expect(freeze).toBeEnabled();
+  await expect(receipt).toHaveText(frozen);
+});
 
 test("A saved split never invents overlap, pricing, review authority or a time reduction", async ({page}) => {
   const {branch_id, writes} = await localModel(page);
