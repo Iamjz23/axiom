@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { branchCurrency, formatMoney, pluralUnit, unitNoun } from "../domain/format";
 import { GateEditor } from "./GateEditor";
 import { LoopPanel } from "../panels/LoopPanel";
@@ -18,6 +18,35 @@ import { firstBreakEven } from "../engine/simulate.mjs";
 import type { BoardEdge, BoardNode, CardData, GateState, Provenance, VariableBasis } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
 import { useWorkspace } from "../state/workspace";
+
+function serializeObservedCases(
+  cases: Array<{ id: string; route: "standard" | "exception" | "unknown"; source?: string | null }>,
+): string {
+  return cases
+    .map((entry) => `${entry.id}, ${entry.route}${entry.source ? `, ${entry.source}` : ""}`)
+    .join("\n");
+}
+
+function parseObservedCasesText(text: string) {
+  return text
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .slice(0, 10_000)
+    .map((line, index) => {
+      const [rawId, rawRoute, ...rest] = line.split(",").map((part) => part.trim());
+      const route: "standard" | "exception" | "unknown" =
+        rawRoute === "standard" || rawRoute === "exception" || rawRoute === "unknown"
+          ? rawRoute
+          : "unknown";
+      const source = rest.join(", ").trim().slice(0, 200);
+      return {
+        id: (rawId || `CASE-${index + 1}`).slice(0, 64),
+        route,
+        ...(source ? { source } : {}),
+      };
+    });
+}
 
 function TextField({
   id,
@@ -169,6 +198,17 @@ export function NodeInspector({
   const currency = branchCurrency(nodes);
   const update = useBlueprint((state) => state.updateNodeData);
   const remove = useBlueprint((state) => state.deleteNode);
+  const observedCanonical = serializeObservedCases(
+    Array.isArray(data.observedCases) ? data.observedCases : [],
+  );
+  const [observedDraft, setObservedDraft] = useState(observedCanonical);
+  const lastCommittedObserved = useRef(observedCanonical);
+  useEffect(() => {
+    if (observedCanonical !== lastCommittedObserved.current) {
+      lastCommittedObserved.current = observedCanonical;
+      setObservedDraft(observedCanonical);
+    }
+  }, [node.id, observedCanonical]);
   // W4c: a nudge is the pointer-free way to move the card, so the numbers and
   // the evidence stay editable for someone who cannot drag.
   const nudge = useBlueprint((state) => state.nudgeNode);
@@ -197,6 +237,17 @@ export function NodeInspector({
   const rev = useBlueprint((state) => state.rev);
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const branchId = useBlueprint((state) => state.branchId);
+  const sources = useBlueprint((state) => state.sources);
+  const evidenceScope =
+    data.family === "evidence" && data.sourceId
+      ? sources.find((item) => item.id === data.sourceId)?.share_scope ?? "unknown"
+      : null;
+  const poolOptions = nodes
+    .filter((candidate) => candidate.data.family === "constraint")
+    .map((candidate) => ({
+      id: candidate.data.resourceId ?? candidate.id,
+      title: candidate.data.title,
+    }));
 
   /**
    * One transactional fork of the complete candidate graph at the captured
@@ -450,25 +501,63 @@ export function NodeInspector({
 
       {tab === "evidence" && (
         <div className="inspector__tab" id="panel-evidence">
-          <p className="inspector__detail">
-            Claims attached to this card: {linkedEvidence.length || "none"}.
-          </p>
-          <ul className="linked-evidence">
-            {linkedEvidence.map((evidence) => (
-              <li key={evidence.id}>
-                <strong>{evidence.data.title}</strong>
-                <span className={`badge badge--${evidence.data.review ?? "assumed"}`}>
-                  {evidence.data.review ?? "assumed"}
-                </span>
-                <p>{evidence.data.quote ?? "No quote attached."}</p>
-                <p className="small muted">{evidence.data.sourceTitle ?? "source unknown"}</p>
-              </li>
-            ))}
-          </ul>
-          <button id="evidence-open-sources" type="button" className="button button--quiet" onClick={onOpenSources}>
-            Open Sources
-          </button>
-          <p className="hint">A quoted sentence is literal presence in a source version, not proof of the claim.</p>
+          {data.family === "evidence" ? (
+            <>
+              <p className="inspector__detail">“{data.quote ?? "No quote"}”</p>
+              <p className="inspector__detail">
+                Source: {data.sourceTitle ?? "unknown"}
+                {evidenceScope ? ` · share scope: ${evidenceScope}` : ""}
+              </p>
+              {data.sourceId && data.sourceSha256 && (
+                <>
+                  <p className="inspector__detail">
+                    Anchored at {data.sourceStart}–{data.sourceEnd} · sha {data.sourceSha256.slice(0, 12)}…
+                  </p>
+                  <button
+                    id="evidence-open-claim-source"
+                    type="button"
+                    className="button button--quiet"
+                    onClick={() =>
+                      onOpenClaimSource({
+                        id: data.sourceId as string,
+                        start: data.sourceStart ?? 0,
+                        end: data.sourceEnd ?? 0,
+                      })
+                    }
+                  >
+                    Open this claim&apos;s source
+                  </button>
+                </>
+              )}
+              <p className="hint">
+                {evidenceScope === "private"
+                  ? "This source is private and withheld from external exports until its scope changes."
+                  : "A quoted sentence is literal presence in a source version, not proof of the claim."}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="inspector__detail">
+                Claims attached to this card: {linkedEvidence.length || "none"}.
+              </p>
+              <ul className="linked-evidence">
+                {linkedEvidence.map((evidence) => (
+                  <li key={evidence.id}>
+                    <strong>{evidence.data.title}</strong>
+                    <span className={`badge badge--${evidence.data.review ?? "assumed"}`}>
+                      {evidence.data.review ?? "assumed"}
+                    </span>
+                    <p>{evidence.data.quote ?? "No quote attached."}</p>
+                    <p className="small muted">{evidence.data.sourceTitle ?? "source unknown"}</p>
+                  </li>
+                ))}
+              </ul>
+              <button id="evidence-open-sources" type="button" className="button button--quiet" onClick={onOpenSources}>
+                Open Sources
+              </button>
+              <p className="hint">A quoted sentence is literal presence in a source version, not proof of the claim.</p>
+            </>
+          )}
         </div>
       )}
 
@@ -590,6 +679,21 @@ export function NodeInspector({
             value={data.actor ?? ""}
             onChange={(value) => update(node.id, { actor: value })}
           />
+          <label className="mini-field" htmlFor="field-resource-id">
+            <span>Capacity pool</span>
+            <select
+              id="field-resource-id"
+              value={data.resourceId ?? ""}
+              onChange={(event) => update(node.id, { resourceId: event.target.value || undefined })}
+            >
+              <option value="">unassigned</option>
+              {poolOptions.map((pool) => (
+                <option key={pool.id} value={pool.id}>
+                  {pool.title} ({pool.id})
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="mini-field" htmlFor="field-tag">
             <span>Leverage</span>
             <select
@@ -804,6 +908,102 @@ export function NodeInspector({
               <option value="after_exception">After exception review</option>
             </select>
           </label>
+          <label className="mini-field" htmlFor="field-split-evidence-mode">
+            <span>Routing evidence mode</span>
+            <select
+              id="field-split-evidence-mode"
+              value={Array.isArray(data.observedCases) && data.observedCases.length > 0 ? "observed" : "scenario"}
+              onChange={(event) => {
+                if (event.target.value === "observed") {
+                  const seedObs =
+                    Array.isArray(data.observedCases) && data.observedCases.length > 0
+                      ? data.observedCases
+                      : [
+                          ...Array.from({ length: data.standardCases ?? 0 }, (_, idx) => ({
+                            id: `CASE-S${idx + 1}`,
+                            route: "standard" as const,
+                          })),
+                          ...Array.from({ length: data.exceptionCases ?? 0 }, (_, idx) => ({
+                            id: `CASE-E${idx + 1}`,
+                            route: "exception" as const,
+                          })),
+                          ...Array.from({ length: data.missingCases ?? 0 }, (_, idx) => ({
+                            id: `CASE-U${idx + 1}`,
+                            route: "unknown" as const,
+                          })),
+                        ];
+                  const fallbackObs = [{ id: "CASE-1", route: "standard" as const }];
+                  const nextObs = seedObs.length ? seedObs.slice(0, 10_000) : fallbackObs;
+                  lastCommittedObserved.current = serializeObservedCases(nextObs);
+                  setObservedDraft(lastCommittedObserved.current);
+                  update(
+                    node.id,
+                    {
+                      observedCases: nextObs,
+                      order: "observed",
+                      standardCases: nextObs.filter((c) => c.route === "standard").length,
+                      exceptionCases: nextObs.filter((c) => c.route === "exception").length,
+                      missingCases: nextObs.filter((c) => c.route === "unknown").length,
+                    },
+                    nextObs.length !== requestedUnits
+                      ? { syncRequestedUnits: nextObs.length }
+                      : undefined,
+                  );
+                } else {
+                  lastCommittedObserved.current = "";
+                  setObservedDraft("");
+                  update(node.id, {
+                    observedCases: null,
+                    order: data.order === "observed" ? "standard_first" : data.order,
+                  });
+                }
+              }}
+            >
+              <option value="scenario">Scenario counts (assumed mix)</option>
+              <option value="observed">Observed case list (arrival order)</option>
+            </select>
+          </label>
+          {Array.isArray(data.observedCases) && data.observedCases.length > 0 ? (
+            <label className="mini-field" htmlFor="field-split-observed">
+              <span>Observed cases (one per line: id, standard|exception|unknown[, source])</span>
+              <textarea
+                id="field-split-observed"
+                rows={5}
+                value={observedDraft}
+                onChange={(event) => {
+                  const raw = event.target.value;
+                  setObservedDraft(raw);
+                  const parsed = parseObservedCasesText(raw);
+                  if (parsed.length > 0) {
+                    const serialized = serializeObservedCases(parsed);
+                    if (serialized !== lastCommittedObserved.current) {
+                      lastCommittedObserved.current = serialized;
+                      update(
+                        node.id,
+                        {
+                          observedCases: parsed,
+                          order: "observed",
+                          standardCases: parsed.filter((c) => c.route === "standard").length,
+                          exceptionCases: parsed.filter((c) => c.route === "exception").length,
+                          missingCases: parsed.filter((c) => c.route === "unknown").length,
+                        },
+                        parsed.length !== requestedUnits
+                          ? { syncRequestedUnits: parsed.length }
+                          : undefined,
+                      );
+                    }
+                  }
+                }}
+                onBlur={() => {
+                  if (observedDraft.trim() === "") {
+                    setObservedDraft(observedCanonical);
+                    lastCommittedObserved.current = observedCanonical;
+                  }
+                }}
+              />
+            </label>
+          ) : (
+            <>
           <label className="mini-field" htmlFor="field-split-order">
             <span>Arrival order</span>
             <select
@@ -861,6 +1061,8 @@ export function NodeInspector({
               );
             })()}
           </p>
+            </>
+          )}
           <p className="hint">
             Every case takes exactly one arm. The standard, exception and missing counts must add up
             to the demand&apos;s requested units; a step on both arms is outside this version&apos;s
@@ -1296,7 +1498,10 @@ export function NodeInspector({
       {data.family === "evidence" && (
         <>
           <p className="inspector__detail">“{data.quote ?? "No quote"}”</p>
-          <p className="inspector__detail">Source: {data.sourceTitle ?? "unknown"}</p>
+          <p className="inspector__detail">
+            Source: {data.sourceTitle ?? "unknown"}
+            {evidenceScope ? ` · share scope: ${evidenceScope}` : ""}
+          </p>
           {data.quoteContext && (
             <p id="review-context" className="inspector__detail">
               …{data.quoteContext}…

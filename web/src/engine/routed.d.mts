@@ -48,11 +48,11 @@ export type RoutedSpec = {
   pools: RoutedPool[];
   intake?: { poolId: string; seconds: number } | null;
   arms: { standard: RoutedStep[]; exception: RoutedStep[] };
-  /** Integer class counts. `missing` counts cases whose triage attribute is absent. */
-  cases: { standard: number; exception: number; missing?: number };
+  /** Integer class counts or explicit observed case list. */
+  cases: { standard: number; exception: number; missing?: number } | RoutedObservedCase[];
   /** Required whenever `cases.missing` is above zero. */
   missing?: RoutedMissingRule | null;
-  order?: "standard_first" | "exception_first" | "interleaved";
+  order?: "standard_first" | "exception_first" | "interleaved" | "observed";
   gates?: Array<{ id: string; state: "pass" | "fail" | "unknown"; sourceId?: string }>;
   hold?: {
     gateId: string;

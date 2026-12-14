@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Background, ReactFlow } from "@xyflow/react";
 import { ReadOnlyCard } from "../canvas/ReadOnlyCard";
 import { branchCurrency } from "../domain/format";
+import { flipSplitCases } from "../domain/counterfactual";
 import {
   assumptionText,
   buildCounterfactual,
@@ -238,10 +239,17 @@ export function CounterfactualPanel({
     if (input.kind === "requestedUnits") {
       setRequestedUnits(value);
     } else if (input.kind === "exceptions" && input.splitId) {
-      const total = input.totalUnits ?? requestedUnits;
+      const splitNode = nodes.find((candidate) => candidate.id === input.splitId);
+      const inObserved =
+        Array.isArray(splitNode?.data.observedCases) && splitNode.data.observedCases.length > 0;
+      const missing = inObserved
+        ? splitNode!.data.observedCases!.filter((entry) => entry.route === "unknown").length
+        : (splitNode?.data.missingCases ?? 0);
       updateNodeData(input.splitId, {
-        standardCases: Math.max(0, total - value),
-        exceptionCases: value,
+        ...flipSplitCases(input.totalUnits ?? requestedUnits, missing, value),
+        ...(inObserved
+          ? { observedCases: null, order: "standard_first" as const, missingCases: missing }
+          : {}),
       });
     } else if (input.kind === "availableMinutes" && input.nodeId) {
       updateNodeData(input.nodeId, { availableSeconds: value * 60 });

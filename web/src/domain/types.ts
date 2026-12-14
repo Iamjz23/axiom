@@ -248,10 +248,16 @@ export interface CardData extends Record<string, unknown> {
   exceptionCases?: number | null;
   /** Cases whose triage attribute is missing; they follow the `missing` disposition. */
   missingCases?: number | null;
+  /** Bounded ordered list of observed cases (observed routing mode). */
+  observedCases?: Array<{
+    id: string;
+    route: "standard" | "exception" | "unknown";
+    source?: string | null;
+  }> | null;
   /** The old unsplit route's per-case time, for the comparison. */
   baselineSeconds?: number | null;
   /** The declared arrival order the routed week replays; never inferred. */
-  order?: "standard_first" | "exception_first" | "interleaved";
+  order?: "standard_first" | "exception_first" | "interleaved" | "observed";
 
   // constraint
   resourceLabel?: string;

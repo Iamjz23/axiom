@@ -84,7 +84,7 @@ run "engine (Node, reference kit)" node --test web/tests/engine/simulate.test.mj
 # or they verify against whatever an earlier run left behind.
 run "replay artifact" $PNPM --filter web build:replay
 run "python (storage, grounding, routes)" $PYTHON -m pytest api/tests
-run "restore drill (v3 -> current, backup -> restore)" $PYTHON scripts/restore_drill.py
+run "restore drill (v1/v13 -> current, backup -> restore)" $PYTHON scripts/restore_drill.py
 run "web typecheck" $PNPM --filter web typecheck
 run "web unit" $PNPM --filter web test
 run "web build" $PNPM --filter web build

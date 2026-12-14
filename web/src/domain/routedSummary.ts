@@ -1,5 +1,6 @@
 import { formatMoney } from "./format";
 import type { RoutedResult, RoutedSpec } from "../engine/routed.mjs";
+import { routedSpecCounts } from "./routedProjection";
 
 /**
  * The routed result as the status strip states it (handbook M3.4).
@@ -34,6 +35,7 @@ export type RoutedSummary = {
     demandMinutes: number;
     state: "pass" | "blocked" | "unknown";
   }>;
+  trace?: RoutedResult["trace"];
 };
 
 const STATUS_WORD: Record<string, string> = {
@@ -85,11 +87,12 @@ export function summariseRouted(result: RoutedResult, spec: RoutedSpec): RoutedS
     )[0];
 
   // Cases with no usable classification are named, never folded into "standard".
-  const unclassified = spec.cases.missing ?? 0;
+  const counts = routedSpecCounts(spec.cases);
+  const unclassified = counts.missing;
   const mix =
-    spec.cases.standard +
+    counts.standard +
     " standard + " +
-    spec.cases.exception +
+    counts.exception +
     " exception" +
     (unclassified > 0 ? " + " + unclassified + " unclassified" : "");
   const refusedReasons = Object.entries(result.ledger.rejectedByReason)
@@ -133,8 +136,8 @@ export function summariseRouted(result: RoutedResult, spec: RoutedSpec): RoutedS
         : outcome + ". Pools: " + poolLine(pools) + ".";
 
   return {
-    standard: spec.cases.standard,
-    exception: spec.cases.exception,
+    standard: counts.standard,
+    exception: counts.exception,
     unclassified,
     requestedStatus: result.requested.status,
     completed: result.ledger.completed,
@@ -155,5 +158,6 @@ export function summariseRouted(result: RoutedResult, spec: RoutedSpec): RoutedS
       ", " +
       (result.requested.status === "pass" ? "fits" : STATUS_WORD[result.requested.status].toLowerCase()),
     pools,
+    trace: result.trace,
   };
 }

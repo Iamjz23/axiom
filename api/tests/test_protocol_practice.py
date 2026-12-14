@@ -383,3 +383,25 @@ def test_a_migration_that_leaves_a_foreign_key_violation_is_rolled_back(tmp_path
     assert connection.execute("SELECT COUNT(*) FROM branches WHERE id='x'").fetchone()[0] == 0
     assert connection.execute("PRAGMA foreign_keys").fetchone()[0] == 1
     connection.close()
+
+
+def test_finalize_session_preserves_draft_assistance_when_prompts_is_also_passed(tmp_path):
+    database, bp, branch, _ = make_db(tmp_path)
+    case_key = f"{bp}:{branch}"
+    protocol.save_session(
+        database,
+        bp,
+        draft(case_key, branch, assistance=["named the bottleneck", "gave one formula"]),
+    )
+    saved = protocol.finalize_session(
+        database,
+        bp,
+        finalize(case_key, prompts=["reviewer-only prompt"]),
+    )
+    expected_assistance = [
+        "named the bottleneck",
+        "gave one formula",
+        "reviewer-only prompt",
+    ]
+    assert saved["practice"]["assistance"] == expected_assistance
+    assert saved["prompts"] == expected_assistance

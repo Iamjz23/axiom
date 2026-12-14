@@ -2,7 +2,7 @@
   "name": "axiom",
   "private": true,
   "version": "4.0.0",
-  "description": "AXIOM v3 — a personal, local, evidence-backed decision notebook",
+  "description": "AXIOM v4 — a personal, local, evidence-backed decision notebook",
   "packageManager": "pnpm@12.15.0",
   "engines": {
     "node": ">=24"

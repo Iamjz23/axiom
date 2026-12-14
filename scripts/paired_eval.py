@@ -19,7 +19,6 @@ import hashlib
 import json
 import sys
 import tempfile
-from dataclasses import replace
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,11 +47,15 @@ def load_corpus(name: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def run_side(cases: list[dict], root: Path, provider, label: str) -> tuple[list, set[str]]:
+def run_side(cases: list[dict], root: Path, provider, label: str) -> tuple[list, set[str], list[str]]:
     measures = []
     packet_fields: set[str] = set()
+    skipped_stub: list[str] = []
     for case in cases:
         if case.get("action") not in SERVED_SKILLS:
+            continue
+        if case.get("provider") == "stub":
+            skipped_stub.append(str(case.get("id") or ""))
             continue
         run = run_case(case, root / label / case["id"], provider=provider())
         if run.measures is None:
@@ -60,7 +63,7 @@ def run_side(cases: list[dict], root: Path, provider, label: str) -> tuple[list,
         measures.append(run.measures)
         for packet in run.provider_packets:
             packet_fields.update(packet.keys())
-    return measures, packet_fields
+    return measures, packet_fields, skipped_stub
 
 
 def main() -> int:
@@ -76,13 +79,15 @@ def main() -> int:
     corpus = load_corpus(args.corpus)
     cases = corpus["cases"]
     with tempfile.TemporaryDirectory() as tmp:
-        baseline_provider = OfflineProvider
+        baseline_provider = OfflineProvider if args.baseline in ("template", "offline") else CapturingFixture
         candidate_provider = CapturingFixture if args.candidate == "fixture" else OfflineProvider
-        baseline, _baseline_fields = run_side(cases, Path(tmp), baseline_provider, "baseline")
-        candidate, packet_fields = run_side(cases, Path(tmp), candidate_provider, "candidate")
+        baseline, _baseline_fields, skipped_stub = run_side(cases, Path(tmp), baseline_provider, "baseline")
+        candidate, packet_fields, _ = run_side(cases, Path(tmp), candidate_provider, "candidate")
 
     prompts_hash = hashlib.sha256(Path(prompts.__file__).read_bytes()).hexdigest()
     settings = Settings.for_test(Path(tempfile.gettempdir()) / "paired-settings")
+    corpus_settings = corpus.get("settings") or {}
+    daily_budget = int(corpus_settings.get("daily_budget_microusd") or settings.daily_budget_microusd)
     budget = {
         "temperature": 0,
         "retries": 0,
@@ -91,7 +96,7 @@ def main() -> int:
             "success is counted as fallback, never as a provider success."
         ),
         "request_budget_microusd": settings.request_budget_microusd,
-        "daily_budget_microusd": settings.daily_budget_microusd,
+        "daily_budget_microusd": daily_budget,
         "max_output_tokens": settings.max_output_tokens,
         "provider_timeout_seconds": settings.provider_timeout_seconds,
     }
@@ -114,6 +119,7 @@ def main() -> int:
             "the fixture candidate captured no packet: the allowlist would be empty "
             "and the table could not be re-derived"
         )
+    evaluated_cases = [c for c in cases if c.get("action") in SERVED_SKILLS and c.get("provider") != "stub"]
     table["corpus"] = {
         "name": args.corpus,
         "dataset": corpus.get("dataset"),
@@ -121,9 +127,11 @@ def main() -> int:
         "digest": hashlib.sha256(
             json.dumps(corpus, sort_keys=True, separators=(",", ":")).encode("utf-8")
         ).hexdigest(),
-        "cases": len(cases),
+        "cases": len(evaluated_cases),
+        "total_corpus_cases": len(cases),
+        "skipped_stub_cases": skipped_stub,
         "cases_by_action": {
-            action: sum(1 for case in cases if case.get("action") == action)
+            action: sum(1 for case in evaluated_cases if case.get("action") == action)
             for action in SERVED_SKILLS
         },
     }

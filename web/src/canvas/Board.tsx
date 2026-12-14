@@ -379,8 +379,11 @@ export function Board({
     const rows = (economics?.data.exceptionRegister ?? []).filter(
       (row) => row.path === caseArm.arm,
     );
+    const simulated = (routedSummary?.trace ?? []).filter(
+      (entry) => entry.route === caseArm.arm || (caseArm.arm === "exception" && entry.disposition === "held"),
+    );
     const count = edge ? routedCountFor(edge, nodes, routedSummary)?.count ?? null : null;
-    return { ...caseArm, edge, rows, count };
+    return { ...caseArm, edge, rows, simulated, count };
   }, [caseArm, edges, nodes, routedSummary]);
 
   return (
@@ -564,6 +567,17 @@ export function Board({
                   <strong>{row.caseKey}</strong> · {row.outcome}
                   {row.duplicateCandidate ? " · duplicate candidate" : ""}
                   {row.note ? <span className="small muted"> · {row.note}</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : caseSet.simulated.length > 0 ? (
+            <ul id="route-case-rows">
+              {caseSet.simulated.slice(0, 25).map((entry) => (
+                <li key={entry.id} data-case={entry.id} data-outcome={entry.disposition}>
+                  <strong>{entry.id}</strong> · {entry.disposition}
+                  {entry.heldAt ? ` (held at ${entry.heldAt})` : ""}
+                  {entry.rejectedAt ? ` (rejected at ${entry.rejectedAt})` : ""}
+                  {entry.deferredAt ? ` (deferred at ${entry.deferredAt})` : ""}
                 </li>
               ))}
             </ul>

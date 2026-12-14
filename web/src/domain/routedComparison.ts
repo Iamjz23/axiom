@@ -1,5 +1,6 @@
 import { MISSING_CLASSIFICATION, simulateRouted } from "../engine/routed.mjs";
 import type { RoutedResult, RoutedSpec } from "../engine/routed.mjs";
+import { routedSpecCounts } from "./routedProjection";
 import { sameCompletionMinutesSentence } from "./sweep";
 
 /**
@@ -150,14 +151,16 @@ export function compareRouted(
   const pool = comparedPool(spec, result);
   if (!pool) return null;
 
-  const classified = spec.cases.standard + spec.cases.exception;
-  const missing = spec.cases.missing ?? 0;
+  const specCounts = routedSpecCounts(spec.cases);
+  const classified = specCounts.standard + specCounts.exception;
+  const missing = specCounts.missing;
 
   // The old route: every case, whatever its class, takes one arm at the baseline
   // time. It has no split, no exception hold and no missing-classification rule.
   const oldSpec: RoutedSpec = {
     ...spec,
     cases: { standard: spec.requestedUnits, exception: 0, missing: 0 },
+    order: Array.isArray(spec.cases) || spec.order === "observed" ? "standard_first" : spec.order,
     missing: null,
     hold: null,
     arms: {
@@ -212,16 +215,17 @@ export function compareRouted(
   let from = 0;
   let to = classified;
   if (classified + 1 > MAX_SWEEP_POINTS) {
-    from = Math.max(0, Math.min(spec.cases.exception - Math.floor(MAX_SWEEP_POINTS / 2), classified - MAX_SWEEP_POINTS + 1));
+    from = Math.max(0, Math.min(specCounts.exception - Math.floor(MAX_SWEEP_POINTS / 2), classified - MAX_SWEEP_POINTS + 1));
     to = from + MAX_SWEEP_POINTS - 1;
   }
   const sweep: RoutedSweepRow[] = [];
   for (let exceptions = from; exceptions <= to; exceptions += 1) {
-    const at = exceptions === spec.cases.exception
+    const at = exceptions === specCounts.exception
       ? result
       : simulateRouted({
           ...spec,
           cases: { standard: classified - exceptions, exception: exceptions, missing },
+          order: Array.isArray(spec.cases) ? "standard_first" : spec.order,
         });
     const now = {
       completed: at.ledger.completed,
@@ -244,21 +248,21 @@ export function compareRouted(
   }
   const coverage = { from, to, omitted: classified + 1 - sweep.length };
 
-  const here = sweep.find((row) => row.exceptions === spec.cases.exception) ?? null;
+  const here = sweep.find((row) => row.exceptions === specCounts.exception) ?? null;
   const firstBehind = sweep.find((row) => row.verdict === "behind") ?? null;
   const headline =
     basis === "minutes_at_same_completions" && here
-      ? "At " + spec.cases.exception + " exceptions of " + classified + " the routed week " +
+      ? "At " + specCounts.exception + " exceptions of " + classified + " the routed week " +
         (here.verdict === "tie"
           ? "uses the same " + pool + " minutes as the old route for the same " + here.newCompleted + " completions."
           : "uses " + Math.abs(releasedMinutes ?? 0) + " " + pool + " minutes " +
             ((releasedMinutes ?? 0) > 0 ? "less" : "more") +
             " than the old route for the same " + here.newCompleted + " completions.")
       : basis === "throughput"
-        ? "At " + spec.cases.exception + " exceptions of " + classified + " the routed week completes " +
+        ? "At " + specCounts.exception + " exceptions of " + classified + " the routed week completes " +
           newSide.completed + " against " + oldSide.completed + " for the old route; " + pool +
           " minutes are not compared because the completions differ."
-        : "At " + spec.cases.exception + " exceptions of " + classified +
+        : "At " + specCounts.exception + " exceptions of " + classified +
           " the comparison is unknown: a pool has no recorded capacity.";
   const reversal =
     headline +

@@ -150,7 +150,7 @@ CREATE TABLE ai_runs (
   request_id TEXT PRIMARY KEY,
   blueprint_id TEXT REFERENCES blueprints(id) ON DELETE SET NULL,
   request_hash TEXT NOT NULL,
-  action TEXT NOT NULL CHECK (action IN ('deconstruct','challenge','rewire','drill','battle-card')),
+  action TEXT NOT NULL CHECK (action IN ('deconstruct','challenge','rewire','drill','battle-card','audit','stress','teach-defend')),
   budget_day TEXT NOT NULL,
   reserved_microusd INTEGER NOT NULL CHECK (reserved_microusd >= 0),
   charged_microusd INTEGER CHECK (charged_microusd >= 0),
@@ -894,7 +894,7 @@ END;
 CREATE TRIGGER commercial_artifacts_money BEFORE INSERT ON commercial_artifacts
 WHEN (NEW.currency IS NOT NULL AND EXISTS (
     SELECT 1 FROM commercial_artifacts e
-    WHERE e.engagement_id = NEW.engagement_id AND e.kind IN ('invoice', 'cash_receipt', 'refund')
+    WHERE e.engagement_id = NEW.engagement_id AND e.kind IN ('scoped_offer', 'signed_order', 'invoice', 'cash_receipt', 'refund')
       AND e.currency <> NEW.currency))
   OR (NEW.kind = 'refund' AND CAST(NEW.amount_minor AS INTEGER) > (
     SELECT COALESCE(SUM(CASE e.kind WHEN 'cash_receipt' THEN CAST(e.amount_minor AS INTEGER)
@@ -2753,4 +2753,4 @@ END;
 
 COMMIT;
 
-PRAGMA user_version = 38;
+PRAGMA user_version = 39;

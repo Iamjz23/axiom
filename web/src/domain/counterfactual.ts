@@ -1,6 +1,17 @@
 import { compareEligibility, dominance, type CompareSide, type Dominance } from "./compare";
 import type { BoardNode } from "./types";
 
+export function flipSplitCases(
+  total: number,
+  missing: number,
+  exceptions: number,
+): { standardCases: number; exceptionCases: number } {
+  return {
+    standardCases: Math.max(0, total - missing - exceptions),
+    exceptionCases: exceptions,
+  };
+}
+
 /**
  * The verdict state of a "try on a branch" comparison (UX-05). A comparison can
  * fail to give an answer in several different ways, and each one needs its own

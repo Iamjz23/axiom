@@ -5,7 +5,7 @@ import { compareEligibility, contractTermsOf, sideOf } from "./compare";
 import { branchCurrency, formatMoney } from "./format";
 import type { Diagnostic } from "./project";
 import { compareRouted, pinnedRouteText, type RoutedComparison } from "./routedComparison";
-import { hasDecisionCard, projectRouted } from "./routedProjection";
+import { hasDecisionCard, projectRouted, routedSpecCounts } from "./routedProjection";
 import type { BoardEdge, BoardNode } from "./types";
 
 /**
@@ -112,7 +112,8 @@ function errorsOf(diagnostics: Diagnostic[]): Diagnostic[] {
 }
 
 function totalOf(spec: RoutedSpec): number {
-  return spec.cases.standard + spec.cases.exception + (spec.cases.missing ?? 0);
+  const counts = routedSpecCounts(spec.cases);
+  return counts.standard + counts.exception + counts.missing;
 }
 
 function signed(value: number): string {

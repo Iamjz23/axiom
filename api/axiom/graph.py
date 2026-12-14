@@ -328,6 +328,14 @@ class ExceptionRowIn(StrictModel):
     note: str = Field(default="", max_length=300)
 
 
+class ObservedRouteCase(StrictModel):
+    """One observed case in a bounded, arrival-ordered routed cohort."""
+
+    id: str = Field(min_length=1, max_length=64)
+    route: Literal["standard", "exception", "unknown"]
+    source: str | None = Field(default=None, max_length=200)
+
+
 class DecisionCard(CommonCard):
     """The routed split (handbook M3.3, graph schema 2).
 
@@ -346,11 +354,13 @@ class DecisionCard(CommonCard):
     exceptionCases: int | None = Field(default=None, ge=0, le=10_000)
     # Cases whose classification is unknown; they take the `missing` disposition.
     missingCases: int | None = Field(default=None, ge=0, le=10_000)
+    # Handbook §4 L290: bounded ordered list of observed cases (observed mode).
+    observedCases: list[ObservedRouteCase] | None = Field(default=None, max_length=10_000)
     # What the old, unsplit route spent per case; the comparison's baseline.
     baselineSeconds: int | None = Field(default=None, ge=0, le=86_400)
     # The declared arrival order the routed solver replays (handbook 4: a declared
     # order, never one inferred from the synthetic sample).
-    order: Literal["standard_first", "exception_first", "interleaved"] | None = None
+    order: Literal["standard_first", "exception_first", "interleaved", "observed"] | None = None
 
 
 class EconomicsCard(CommonCard):

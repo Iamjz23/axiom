@@ -583,7 +583,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           ]}
         />
         <p className="small muted" id="dp-speaker">
-          Only a {PROOF_SPEAKER[dpDestination].replace("_", " ")} speaks for this destination; no record substitutes for another.
+          Only an eligible {PROOF_SPEAKER[dpDestination].replace("_", " ")} speaks for this destination; no record substitutes for another.
         </p>
         <SelectField
           id="dp-outcome"

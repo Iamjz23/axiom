@@ -522,12 +522,14 @@ def _source_pin(connection, blueprint_id: str, source_id: str | None) -> tuple[s
     return row["id"], int(row["version"])
 
 
-def _current_ids(connection, table: str, blueprint_id: str) -> set[str]:
-    """Rows of a supersede chain that no later row replaces."""
+def _current_ids(connection, table: str, blueprint_id: str, as_of: str | None = None) -> set[str]:
+    """Rows of a supersede chain that no later row (recorded by `as_of`) replaces."""
+    cutoff = as_of or "9999-12-31"
     rows = connection.execute(
-        f"""SELECT id FROM {table} t WHERE blueprint_id=?
-              AND NOT EXISTS (SELECT 1 FROM {table} n WHERE n.supersedes_id = t.id)""",
-        (blueprint_id,),
+        f"""SELECT id FROM {table} t WHERE blueprint_id=? AND substr(t.recorded_at,1,10) <= ?
+              AND NOT EXISTS (SELECT 1 FROM {table} n WHERE n.supersedes_id = t.id
+                              AND substr(n.recorded_at,1,10) <= ?)""",
+        (blueprint_id, cutoff, cutoff),
     ).fetchall()
     return {row["id"] for row in rows}
 
@@ -1775,11 +1777,15 @@ def record_destination_proof(db, blueprint_id: str, payload: dict) -> dict:
         _blueprint_or_404(connection, blueprint_id)
         enrolment = _gate(connection, blueprint_id, str(payload.get("enrolment_id") or ""))
         if enrolment["role"] != SPEAKER_FOR[destination]:
+            speaker_label = SPEAKER_FOR[destination].replace("_", " ")
+            role_label = enrolment["role"].replace("_", " ")
+            article = "an" if speaker_label[:1].lower() in {"a", "e", "i", "o", "u"} else "a"
+            role_article = "an" if role_label[:1].lower() in {"a", "e", "i", "o", "u"} else "a"
             raise ApiProblem(
                 422,
                 "substitution_refused",
-                f"Only a {SPEAKER_FOR[destination].replace('_', ' ')} speaks for a "
-                f"{destination.replace('_', ' ')}; this participant is a {enrolment['role'].replace('_', ' ')}.",
+                f"Only {article} {speaker_label} speaks for {destination.replace('_', ' ')}; "
+                f"this participant is {role_article} {role_label}.",
             )
         if artifact_id:
             artifact = connection.execute(
@@ -2011,13 +2017,22 @@ def record_usability(db, blueprint_id: str, payload: dict) -> dict:
             "or a file reference; the app cannot check it exists).",
         )
     if clock_start is not None:
-        # W9-R1: with clocks, a task's mm:ss offsets fit inside the session's length.
+        # W9-R1: with clocks, a task's mm:ss offsets, ISO task durations, and active minutes fit inside the session's length.
         length = (int(clock_end[:2]) * 60 + int(clock_end[3:])) - (int(clock_start[:2]) * 60 + int(clock_start[3:]))
+        if payload.get("active_minutes") is not None and int(payload["active_minutes"]) > length:
+            raise ApiProblem(
+                422, "invalid_period", "Active minutes exceed the session length stated by the clock times."
+            )
         for task in tasks:
-            if task["ended_at"] is not None and _TASK_OFFSET.fullmatch(task["ended_at"]):
-                if _task_sort(task["ended_at"]) > length * 60:
+            if task["ended_at"] is not None:
+                if _TASK_OFFSET.fullmatch(task["ended_at"]):
+                    if _task_sort(task["ended_at"]) > length * 60:
+                        raise ApiProblem(
+                            422, "invalid_period", "A task runs past the end of the session (the clock times say how long it was)."
+                        )
+                elif task["started_at"] is not None and (_task_sort(task["ended_at"]) - _task_sort(task["started_at"])) > length * 60:
                     raise ApiProblem(
-                        422, "invalid_period", "A task runs past the end of the session (the clock times say how long it was)."
+                        422, "invalid_period", "A task runs longer than the session clock length."
                     )
     _check_outcome(payload["outcome"], payload["started_unaided"], tasks)
     session_id = _new("fus")
@@ -2153,8 +2168,8 @@ def _learning_non_return(connection, learning_id: str | None, as_of: str) -> boo
 
 
 def _learning_section(connection, blueprint_id: str, enrolled: list, events: dict, as_of: str) -> dict:
-    current_first = _current_ids(connection, "field_first_day", blueprint_id)
-    current_transfer = _current_ids(connection, "field_transfer_attempts", blueprint_id)
+    current_first = _current_ids(connection, "field_first_day", blueprint_id, as_of)
+    current_transfer = _current_ids(connection, "field_transfer_attempts", blueprint_id, as_of)
     assessed = unaided_passes = independent_passes = help_used = 0
     due = returned = non_returns = due_open = not_yet_due = 0
     retention_assessed = retention_passes = not_independent = not_graded = first_day_recorded = 0
@@ -2271,14 +2286,14 @@ def _cohort_report(connection, cohort, as_of: str) -> dict:
     if cohort["kind"] == "learning":
         report.update(_learning_section(connection, cohort["blueprint_id"], enrolled, events, as_of))
     elif cohort["kind"] == "usability":
-        current = _current_ids(connection, "field_usability_sessions", cohort["blueprint_id"])
+        current = _current_ids(connection, "field_usability_sessions", cohort["blueprint_id"], as_of)
         sessions = [
             row
             for person in enrolled
             for row in connection.execute(
                 "SELECT * FROM field_usability_sessions WHERE enrolment_id=?", (person["id"],)
             ).fetchall()
-            if row["id"] in current
+            if row["id"] in current and _counted(row["recorded_at"], as_of)
         ]
         counts = {key: sum(1 for row in sessions if row["outcome"] == key) for key in ("completed", "assisted", "abandoned")}
         report["usability"] = {
@@ -2288,28 +2303,28 @@ def _cohort_report(connection, cohort, as_of: str) -> dict:
             "completed_over_enrolled": _rate(counts["completed"], len(enrolled)),
         }
     elif cohort["kind"] == "interview":
-        current = _current_ids(connection, "field_interviews", cohort["blueprint_id"])
+        current = _current_ids(connection, "field_interviews", cohort["blueprint_id"], as_of)
         interviews = [
             row
             for person in enrolled
             for row in connection.execute(
                 "SELECT * FROM field_interviews WHERE enrolment_id=?", (person["id"],)
             ).fetchall()
-            if row["id"] in current
+            if row["id"] in current and _counted(row["recorded_at"], as_of)
         ]
         report["interview"] = {
             "interviews": len(interviews),
             "enrolled_without_interview": len(enrolled) - len(interviews),
         }
     elif cohort["kind"] == "field_use":
-        current = _current_ids(connection, "field_use_decisions", cohort["blueprint_id"])
+        current = _current_ids(connection, "field_use_decisions", cohort["blueprint_id"], as_of)
         rows = [
             row
             for person in enrolled
             for row in connection.execute(
                 "SELECT * FROM field_use_decisions WHERE enrolment_id=?", (person["id"],)
             ).fetchall()
-            if row["id"] in current
+            if row["id"] in current and _counted(row["recorded_at"], as_of)
         ]
         report["field_use"] = {
             "decisions": len(rows),
@@ -2317,14 +2332,14 @@ def _cohort_report(connection, cohort, as_of: str) -> dict:
             "enrolled_without_decision": len(enrolled) - len(rows),
         }
     elif cohort["kind"] == "destination":
-        current = _current_ids(connection, "field_destination_proofs", cohort["blueprint_id"])
+        current = _current_ids(connection, "field_destination_proofs", cohort["blueprint_id"], as_of)
         rows = [
             row
             for person in enrolled
             for row in connection.execute(
                 "SELECT * FROM field_destination_proofs WHERE enrolment_id=?", (person["id"],)
             ).fetchall()
-            if row["id"] in current
+            if row["id"] in current and _counted(row["recorded_at"], as_of)
         ]
         outcomes: dict[str, int] = {}
         for row in rows:

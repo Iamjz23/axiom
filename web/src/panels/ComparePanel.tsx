@@ -639,7 +639,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
           input_fingerprint: preview.input_fingerprint,
           // The readable limits travel with the frozen comparison, so the screen
           // and the recorded evidence cannot report different coverage.
-          sweep: sweep ? sweepRecord(sweep) : null,
+          sweep: freshSweep ? sweepRecord(freshSweep) : null,
         },
       });
       setFrozen(run.id);
@@ -1184,7 +1184,9 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                     >
                       <option value="served">Served units</option>
                       <option value="contribution">Contribution</option>
-                      <option value="minutes">Reviewer minutes</option>
+                      <option value="minutes">
+                        {`${sweepPoolOptions.find((option) => option.id === namedPool)?.label ?? "Pool"} minutes`}
+                      </option>
                     </select>
                   </label>
                   {(sweepInput === "availableMinutes" || sweepObjective === "minutes") && (

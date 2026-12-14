@@ -24,7 +24,7 @@ export const apExceptionPack: ScenarioPack = {
   paidWhen: null,
   releaseOwner: "AP lead",
   artifact: "a dated disposition memo for the exception",
-  exception: "EXC-2055: a duplicate-flag exception with a matched receipt, held for the AP lead.",
+  exception: "EXC-2061: a duplicate-flag exception sharing receipt GRN-1180 with EXC-2055, held for the AP lead.",
   rival: "The hold is caused by an inaccurate supplier reference, not by the missing receipt.",
   reversingObservation:
     "Reviewer minutes available before the weekly cutoff stay at 42 while receipts arrive complete; then the prefilled route cannot win on throughput.",

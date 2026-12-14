@@ -69,8 +69,9 @@
 }
 
 .pending-connection {
-  top: 3.4rem;
-  left: 0.6rem;
+  top: auto;
+  bottom: 0.8rem;
+  left: 0.8rem;
   right: auto;
 }
 

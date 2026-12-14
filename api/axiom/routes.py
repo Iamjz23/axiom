@@ -25,7 +25,6 @@ from .errors import ApiProblem
 from .graph import GRAPH_SCHEMA_VERSION, LEGACY_GRAPH_SCHEMA_VERSIONS, GraphIn
 from .grounding import locate_quote
 from .imports import batches
-from .imports.mapping import Mapping
 from .schemas import StrictModel
 
 router = APIRouter(prefix="/api")
@@ -164,26 +163,7 @@ class DrillIn(StrictModel):
     explanation: str | None = Field(default=None, max_length=2000)
 
 
-class ImportMappingIn(StrictModel):
-    case_key: str = Field(min_length=1, max_length=80)
-    currency: str = Field(min_length=3, max_length=3)
-    quantity: str | None = Field(default=None, max_length=80)
-    unit_price: str | None = Field(default=None, max_length=80)
-    activity: str | None = Field(default=None, max_length=80)
-    timestamp: str | None = Field(default=None, max_length=80)
-    # Handbook 4 line 191: the parent object a case belongs to. Without this the
-    # field existed on the Mapping but no HTTP caller could set it - StrictModel
-    # rejected it as an unknown key.
-    parent_key: str | None = Field(default=None, max_length=80)
-    # Handbook 4: the actor a row names. The panel's "Actor / role" select sends
-    # `role`; without this field the whole mapping was refused as extra_forbidden.
-    role: str | None = Field(default=None, max_length=80)
-    time_format: str | None = Field(default=None, max_length=40)
-    time_zone: str | None = Field(default=None, max_length=60)
-    locale: str = Field(default="en-CA", max_length=20)
-    delimiter: str = Field(default=",", max_length=1)
-    # Per-column permission: a file ships only when every named column is cleared.
-    column_scopes: dict[str, Literal["private", "shareable"]] = Field(default_factory=dict)
+from .import_depth_api import ImportMappingIn, _mapping
 
 
 class ImportPreviewIn(StrictModel):
@@ -529,8 +509,7 @@ def locate(source_id: str, payload: LocateIn, request: Request) -> dict:
     }
 
 
-def _mapping(payload: ImportMappingIn) -> Mapping:
-    return Mapping(**payload.model_dump())
+# `_mapping` is imported from `.import_depth_api` so standard and depth routes share one validator.
 
 
 @router.post("/blueprints/{blueprint_id}/imports/preview")

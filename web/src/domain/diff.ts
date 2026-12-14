@@ -148,6 +148,11 @@ const LOAD_FIELDS = new Set([
   "standardCases",
   "exceptionCases",
   "missingCases",
+  "observedCases",
+  "order",
+  "missing",
+  "holdGate",
+  "holdPlacement",
   "requestedUnits",
 ]);
 

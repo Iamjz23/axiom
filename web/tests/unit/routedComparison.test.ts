@@ -220,4 +220,43 @@ describe("the routed comparison", () => {
     expect(compareRouted(plan, simulateRouted(plan), 0)).toBeNull();
     expect(compareRouted(plan, simulateRouted(plan), 90.5)).toBeNull();
   });
+
+  it("uses the observed simulation result at the observed exception count instead of standard_first", () => {
+    // 2 clerk-minute standard cases and 2 exception cases interleaved in arrival order:
+    // standard_first would release both standards cleanly, whereas observed order ("exception"
+    // first exhausting clerk before standard) or differing pool pressure must match `result` at `here`.
+    const observedPlan = {
+      requestedUnits: 3,
+      currency: "CAD" as const,
+      unitPriceCents: 10_000,
+      pools: [
+        { id: "clerk", availableSeconds: 180, rateCentsPerHour: 0 },
+        { id: "reviewer", availableSeconds: 600, rateCentsPerHour: 0 },
+      ],
+      arms: {
+        standard: [{ id: "std", poolId: "clerk", seconds: 90 }],
+        exception: [
+          { id: "exc-intake", poolId: "clerk", seconds: 120 },
+          { id: "exc-review", poolId: "reviewer", seconds: 300 },
+        ],
+      },
+      cases: [
+        { id: "C-1", route: "exception" as const },
+        { id: "C-2", route: "standard" as const },
+        { id: "C-3", route: "standard" as const },
+      ],
+      order: "observed" as const,
+      gates: [{ id: "authorized_release", state: "pass" as const }],
+      hold: { gateId: "authorized_release", placement: "before_exception" as const },
+      missing: { disposition: "hold" as const },
+    };
+    const observedResult = simulateRouted(observedPlan);
+    // In observed order: C-1 exception uses 120s clerk (leaving 60s), so C-2 and C-3 standard (90s each) block! -> 1 completed.
+    // Under standard_first, C-2 and C-3 standard would finish (2 * 90 = 180s) -> 2 completed.
+    expect(observedResult.ledger.completed).toBe(1);
+    const comparison = compareRouted(observedPlan, observedResult, 180)!;
+    const here = comparison.sweep.find((row) => row.exceptions === 1)!;
+    expect(here.newCompleted).toBe(1);
+    expect(comparison.newUnits).toBe(1);
+  });
 });

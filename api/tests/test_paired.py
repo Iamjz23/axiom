@@ -362,3 +362,27 @@ def test_the_paired_script_records_the_packet_allowlist(tmp_path):
     assert all(row["primary"]["fallbacks"] == row["primary"]["calls"] for row in table["rows"])
     assert all(row["secondary"]["fallbacks"] == 0 for row in table["rows"])
 
+
+def test_abstained_with_valid_draft_counts_as_abstention():
+    row = {
+        "action": "audit",
+        "valid_draft": True,
+        "abstained": True,
+        "fallback": False,
+        "latency_ms": 12,
+        "charge_microusd": None,
+        "charge_state": "zero",
+        "usable": True,
+        "attempted_citations": 0,
+        "delivered_citations": 0,
+        "rejected_citations": 0,
+        "surviving_claims": 1,
+        "parse_failures": 0,
+        "schema_failures": 0,
+        "reference_failures": 0,
+    }
+    summary = summarise([row])["audit"]
+    assert summary["valid_drafts"] == 1
+    assert summary["abstentions"] == 1
+
+

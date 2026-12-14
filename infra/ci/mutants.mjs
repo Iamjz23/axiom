@@ -758,7 +758,7 @@ export const CASES = [
   {
     id: "W1b-role-field",
     why: "the actor mapping the panel sends must be accepted by the import mapping model",
-    file: "api/axiom/routes.py",
+    file: "api/axiom/import_depth_api.py",
     find: "    role: str | None = Field(default=None, max_length=80)",
     replace: "    # role field removed on purpose",
     test: "PY api/tests/test_import_integrity.py",
@@ -1931,7 +1931,7 @@ export const CASES = [
     id: "M3.3-declared-order",
     why: "the routed projection replays the card's declared arrival order",
     file: "web/src/domain/routedProjection.ts",
-    find: "    order: decision.data.order ?? \"standard_first\",",
+    find: "    order: observedCases ? \"observed\" : (decision.data.order ?? \"standard_first\"),",
     replace: "    order: \"standard_first\",",
     test: "WEB tests/unit/routedProjection.test.ts",
   },
@@ -2689,32 +2689,37 @@ export function looksLikeSetupError(output) {
   return SETUP_SIGNATURES.some((pattern) => pattern.test(output));
 }
 
+function stripAnsi(text) {
+  return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "");
+}
+
 /** Test counts from the runner that actually printed them. */
 export function countsIn(kind, output) {
+  const clean = stripAnsi(output);
   if (kind === "pytest") {
     return {
-      passed: Number((output.match(/(\d+) passed/) ?? [])[1] ?? 0),
-      failed: Number((output.match(/(\d+) failed/) ?? [])[1] ?? 0),
-      errors: Number((output.match(/(\d+) errors? in /) ?? [])[1] ?? 0),
+      passed: Number((clean.match(/(\d+) passed/) ?? [])[1] ?? 0),
+      failed: Number((clean.match(/(\d+) failed/) ?? [])[1] ?? 0),
+      errors: Number((clean.match(/(\d+) errors? in /) ?? [])[1] ?? 0),
     };
   }
   if (kind === "vitest") {
-    const both = output.match(/Tests\s+(?:(\d+) failed \| )?(\d+) passed \((\d+)\)/);
+    const both = clean.match(/Tests\s+(?:(\d+) failed \| )?(\d+) passed \((\d+)\)/);
     if (both) {
       return { failed: Number(both[1] ?? 0), passed: Number(both[2]), total: Number(both[3]) };
     }
-    const failedOnly = output.match(/Tests\s+(\d+) failed/);
+    const failedOnly = clean.match(/Tests\s+(\d+) failed/);
     return { failed: Number(failedOnly?.[1] ?? 0), passed: 0 };
   }
   return {
-    passed: Number((output.match(/^\u2139 pass (\d+)$/m) ?? [])[1] ?? 0),
-    failed: Number((output.match(/^\u2139 fail (\d+)$/m) ?? [])[1] ?? 0),
+    passed: Number((clean.match(/^\u2139 pass (\d+)$/m) ?? [])[1] ?? 0),
+    failed: Number((clean.match(/^\u2139 fail (\d+)$/m) ?? [])[1] ?? 0),
   };
 }
 
 /** The first line that names the regression, for the record. */
 function failingLine(output) {
-  const line = output
+  const line = stripAnsi(output)
     .split(/\r?\n/)
     .find((entry) => /FAILED|AssertionError|\u2716|^\s+E\s+|Tests\s+\d+ failed/.test(entry));
   return (line ?? "").trim().slice(0, 200);
@@ -2729,25 +2734,26 @@ function failingLine(output) {
  * otherwise the suite name would be read as the failing test.
  */
 export function failingTestNames(kind, output) {
+  const clean = stripAnsi(output);
   if (kind === "pytest") {
     // Several tests can fail for one mutation (shared fixtures, a message used in
     // more than one regression). Credit names any of them; it never trusts a
     // passing-test line.
-    const names = [...output.matchAll(/^FAILED\s+(\S+?::\S+)/gm)].map((match) => match[1]);
+    const names = [...clean.matchAll(/^FAILED\s+(\S+?::\S+)/gm)].map((match) => match[1]);
     if (names.length > 0) return names;
-    const header = output.match(/^_{1,}\s+(\S+?)\s+_{1,}$/m);
+    const header = clean.match(/^_{1,}\s+(\S+?)\s+_{1,}$/m);
     return header ? [header[1]] : [];
   }
   if (kind === "vitest") {
-    return [...output.matchAll(/^\s*FAIL\s+(\S+?)\s+>\s+(.+?)$/gm)].map(
+    return [...clean.matchAll(/^\s*FAIL\s+(\S+?)\s+>\s+(.+?)$/gm)].map(
       (match) => match[1] + " > " + match[2].trim(),
     );
   }
   const names = [
-    ...[...output.matchAll(/^\s*\u2716\s+(.+?)(?:\s+\(\d|\)\s*$)/gm)].map((match) =>
+    ...[...clean.matchAll(/^\s*\u2716\s+(.+?)(?:\s+\(\d|\)\s*$)/gm)].map((match) =>
       match[1].trim(),
     ),
-    ...[...output.matchAll(/^not ok\s+\d+\s+-\s+(.+)$/gm)].map((match) => match[1].trim()),
+    ...[...clean.matchAll(/^not ok\s+\d+\s+-\s+(.+)$/gm)].map((match) => match[1].trim()),
   ];
   return names;
 }
@@ -2871,8 +2877,9 @@ function execute(command, cwd) {
   // A child `node --test` inherits it, reports through the parent test channel
   // and prints no summary - which looked exactly like "no test reported a pass" in
   // the self-test. The control must run as an ordinary process.
-  const env = { ...process.env };
+  const env = { ...process.env, NO_COLOR: "1" };
   delete env.NODE_TEST_CONTEXT;
+  delete env.FORCE_COLOR;
   const result = spawnSync(command, {
     cwd,
     shell: true,

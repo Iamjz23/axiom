@@ -50,14 +50,25 @@ function allowsOutcomeMerge(
   target: BoardNode,
   sourceFamily: Family,
 ): boolean {
-  if (target.data.family !== "economics") return false;
   if (!nodes.some((node) => node.data.family === "decision")) return false;
+  if (target.data.family === "process") {
+    if (sourceFamily !== "process") return false;
+    const incomingEdges = edges.filter(
+      (edge) => edge.relation === "flows_to" && edge.target === target.id,
+    );
+    if (incomingEdges.length === 0) return true;
+    if (incomingEdges.length >= 2) return false;
+    const other = nodes.find((node) => node.id === incomingEdges[0].source);
+    return Boolean(other && other.data.family === "process");
+  }
+  if (target.data.family !== "economics") return false;
   if (sourceFamily !== "process" && sourceFamily !== "decision") return false;
-  const incoming = edges.find(
+  const incomingEdges = edges.filter(
     (edge) => edge.relation === "flows_to" && edge.target === target.id,
   );
-  if (!incoming) return true;
-  const other = nodes.find((node) => node.id === incoming.source);
+  if (incomingEdges.length === 0) return true;
+  if (incomingEdges.length >= 2) return false;
+  const other = nodes.find((node) => node.id === incomingEdges[0].source);
   return Boolean(other && (other.data.family === "process" || other.data.family === "decision"));
 }
 

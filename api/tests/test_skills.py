@@ -18,7 +18,6 @@ from axiom import actions, evaluation, fixtures, skills
 from axiom.config import Settings
 from axiom.llm import FixtureProvider
 from axiom.main import create_app
-from axiom.skills_api import router as skills_router
 from tests.corpus_harness import GRAPH_BUILDERS
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -37,9 +36,6 @@ SKILL_REQUESTS: dict[str, dict] = {
 
 def client_with_skills(tmp_path: Path, provider=None) -> TestClient:
     app = create_app(Settings.for_test(tmp_path), provider=provider)
-    # The production include line lives in api/axiom/main.py, which this worker
-    # does not edit; the test mounts the same router the release must mount.
-    app.include_router(skills_router)
     return TestClient(app)
 
 

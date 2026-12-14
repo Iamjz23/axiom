@@ -375,4 +375,79 @@ describe("release gates on a routed board", () => {
     expect(unknown.comparison.oldUnits).toBe(0);
     expect(comparisonFor("pass").comparison.oldUnits).toBe(6);
   });
+
+  it("compiles explicit observedCases without collapsing order to counts", () => {
+    const base = graph();
+    const observedCases = [
+      { id: "C1", route: "exception" as const, source: "EXC-1" },
+      { id: "C2", route: "standard" as const, source: "STD-1" },
+      { id: "C3", route: "unknown" as const, source: "UNK-1" },
+    ];
+    const nodes = base.nodes.map((item) => {
+      if (item.id === "demand") {
+        return { ...item, data: { ...item.data, requestedUnits: 3 } } as never;
+      }
+      if (item.id === "split") {
+        return { ...item, data: { ...item.data, order: "observed", observedCases } } as never;
+      }
+      return item;
+    });
+    const compiled = projectRouted(nodes, base.edges);
+    expect(compiled.spec).not.toBeNull();
+    expect(compiled.spec!.order).toBe("observed");
+    expect(compiled.spec!.cases).toEqual(observedCases);
+  });
+
+  it("resolves a wired constraint pool when resourceId is omitted, flags mismatches, and supports a trailing shared step", () => {
+    const nodes: BoardNode[] = [
+      node("demand", { family: "demand", requestedUnits: 4, unitPriceCents: null } as never, 0),
+      node("intake", { family: "process", activeSeconds: 60 } as never, 100),
+      node(
+        "split",
+        {
+          family: "decision",
+          attribute: "match",
+          standardWhen: "ok",
+          missing: "hold",
+          holdGate: "authorized_release",
+          holdPlacement: "before_exception",
+          standardCases: 3,
+          exceptionCases: 1,
+        } as never,
+        200,
+      ),
+      node("std", { family: "process", activeSeconds: 60, resourceId: "reviewer" } as never, 300),
+      node(
+        "exc",
+        {
+          family: "process",
+          activeSeconds: 120,
+          resourceId: "reviewer",
+          gates: [{ id: "authorized_release", state: "unknown" }],
+        } as never,
+        300,
+      ),
+      node("pack", { family: "process", activeSeconds: 30, resourceId: "clerk" } as never, 400),
+      node("econ", { family: "economics", currency: "CAD" } as never, 500),
+      node("clerk-pool", { family: "constraint", resourceId: "clerk", availableSeconds: 1200, unit: "second" } as never, 100),
+      node("rev-pool", { family: "constraint", resourceId: "reviewer", availableSeconds: 3600, unit: "second" } as never, 300),
+    ];
+    const edges: BoardEdge[] = [
+      edge("e1", "demand", "intake"),
+      edge("e2", "intake", "split"),
+      edge("e3", "split", "std", "standard_out"),
+      edge("e4", "split", "exc", "exception_out"),
+      edge("e5", "std", "pack"),
+      edge("e6", "exc", "pack"),
+      edge("e7", "pack", "econ"),
+      { id: "r1", source: "clerk-pool", target: "intake", sourceHandle: "resource_out", targetHandle: "resource_in", relation: "uses_resource" } as BoardEdge,
+      { id: "r2", source: "clerk-pool", target: "std", sourceHandle: "resource_out", targetHandle: "resource_in", relation: "uses_resource" } as BoardEdge,
+    ];
+    const compiled = projectRouted(nodes, edges);
+    expect(compiled.spec).not.toBeNull();
+    expect(compiled.diagnostics.some((item) => item.code === "resource_mismatch")).toBe(true);
+    expect(compiled.spec!.intake!.poolId).toBe("clerk");
+    expect(compiled.spec!.arms.standard.map((step) => step.id)).toEqual(["std", "pack__standard"]);
+    expect(compiled.spec!.arms.exception.map((step) => step.id)).toEqual(["exc", "pack__exception"]);
+  });
 });

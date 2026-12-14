@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { flipSplitCases } from "../../src/domain/counterfactual";
 import { sideOf } from "../../src/domain/compare";
 import { verdictState } from "../../src/domain/counterfactual";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
@@ -238,5 +239,9 @@ describe("verdictState: precedence", () => {
     const before = JSON.stringify([a.nodes, b.nodes, a.edges, b.edges]);
     verdictState({ left: a, right: b });
     expect(JSON.stringify([a.nodes, b.nodes, a.edges, b.edges])).toBe(before);
+  });
+
+  it("flipSplitCases preserves missingCases without inflating total cases", () => {
+    expect(flipSplitCases(10, 2, 3)).toEqual({ standardCases: 5, exceptionCases: 3 });
   });
 });

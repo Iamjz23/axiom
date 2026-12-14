@@ -34,7 +34,7 @@ export function CommercialArtifactForm({ blueprintId, recorder, engagements, onR
   const [engagementId, setEngagementId] = useState("");
   const chosen = engagements.find((entry) => entry.id === engagementId);
   const choices = nextChoices(chosen);
-  const [kind, setKind] = useState<ArtifactKind>("cash_receipt");
+  const [kind, setKind] = useState<ArtifactKind>(choices[0]?.kind ?? "customer_problem");
   const [subject, setSubject] = useState("");
   const [role, setRole] = useState("");
   const [on, setOn] = useState("");

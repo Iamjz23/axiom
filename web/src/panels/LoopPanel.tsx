@@ -125,7 +125,10 @@ type FrozenBaseline = {
 
 const CANDIDATES: LoopRequest["candidates"] = [
   { kind: "preset", presetId: "collect_earlier" },
+  { kind: "preset", presetId: "standardize_artifact" },
+  { kind: "preset", presetId: "batch_compatible" },
   { kind: "preset", presetId: "assist_and_review" },
+  { kind: "preset", presetId: "change_ownership" },
 ];
 
 function baselineFromApi(run: ApiRun): FrozenBaseline | null {

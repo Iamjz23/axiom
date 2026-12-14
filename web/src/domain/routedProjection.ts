@@ -41,9 +41,41 @@ export function hasDecisionCard(nodes: BoardNode[]): boolean {
  * cannot compute still freezes (as an undetermined run), and its case set must be
  * these counts, not a requested volume (R1-16).
  */
+export function routedSpecCounts(
+  cases: RoutedSpec["cases"],
+): { standard: number; exception: number; missing: number } {
+  if (Array.isArray(cases)) {
+    let standard = 0;
+    let exception = 0;
+    let missing = 0;
+    for (const item of cases) {
+      if (item.route === "standard") standard += 1;
+      else if (item.route === "exception") exception += 1;
+      else missing += 1;
+    }
+    return { standard, exception, missing };
+  }
+  return {
+    standard: cases.standard,
+    exception: cases.exception,
+    missing: cases.missing ?? 0,
+  };
+}
+
 export function routedCaseCounts(nodes: BoardNode[]): [number, number, number] | null {
   const decision = nodes.find((node) => node.data.family === "decision");
   if (!decision) return null;
+  if (Array.isArray(decision.data.observedCases) && decision.data.observedCases.length > 0) {
+    let std = 0;
+    let exc = 0;
+    let miss = 0;
+    for (const item of decision.data.observedCases) {
+      if (item.route === "standard") std += 1;
+      else if (item.route === "exception") exc += 1;
+      else miss += 1;
+    }
+    return [std, exc, miss];
+  }
   const counts = [
     decision.data.standardCases,
     decision.data.exceptionCases,
@@ -62,7 +94,11 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
     diagnostics.push({ severity: "error", code, message });
     return { spec: null, diagnostics, baselineSeconds: null };
   };
+  const seenNotes = new Set<string>();
   const note = (code: string, message: string) => {
+    const key = `${code}:${message}`;
+    if (seenNotes.has(key)) return;
+    seenNotes.add(key);
     diagnostics.push({ severity: "note", code, message });
   };
 
@@ -77,15 +113,22 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
   if (!demand) return fail("missing_demand", "A routed week needs one demand card.");
   if (!economics) return fail("missing_economics", "A routed week needs one outcome boundary.");
 
-  const standardCases = decision.data.standardCases;
-  const exceptionCases = decision.data.exceptionCases;
-  if (typeof standardCases !== "number" || typeof exceptionCases !== "number") {
+  const observedCases = Array.isArray(decision.data.observedCases) && decision.data.observedCases.length > 0
+    ? decision.data.observedCases
+    : null;
+  let standardCases = decision.data.standardCases;
+  let exceptionCases = decision.data.exceptionCases;
+  let missingCases = decision.data.missingCases ?? 0;
+  if (observedCases) {
+    standardCases = observedCases.filter((item) => item.route === "standard").length;
+    exceptionCases = observedCases.filter((item) => item.route === "exception").length;
+    missingCases = observedCases.filter((item) => item.route === "unknown").length;
+  } else if (typeof standardCases !== "number" || typeof exceptionCases !== "number") {
     return fail(
       "missing_counts",
       "The split needs whole counts for both arms: how many cases take the standard arm and how many take the exception arm.",
     );
   }
-  const missingCases = decision.data.missingCases ?? 0;
   if (typeof missingCases !== "number" || !Number.isInteger(missingCases) || missingCases < 0) {
     return fail("missing_counts", "The number of cases with a missing attribute must be a whole count.");
   }
@@ -112,12 +155,65 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
     );
   }
 
-  const flowEdges = edges.filter((edge) => edge.relation === "flows_to");
-  const incoming = (id: string) => flowEdges.filter((edge) => edge.target === id);
-  const outgoing = (id: string, handle?: string) =>
-    flowEdges.filter(
-      (edge) => edge.source === id && (handle === undefined || edge.sourceHandle === handle),
-    );
+  const nodeById = new Map<string, BoardNode>();
+  for (const node of nodes) nodeById.set(node.id, node);
+
+  const wiredPool = new Map<string, string>();
+  const incomingByTarget = new Map<string, BoardEdge[]>();
+  const outgoingBySource = new Map<string, BoardEdge[]>();
+  for (const edge of edges) {
+    if (edge.relation === "uses_resource") {
+      const source = nodeById.get(edge.source);
+      if (source && source.data.family === "constraint") {
+        wiredPool.set(edge.target, source.data.resourceId ?? source.id);
+      }
+    } else if (edge.relation === "flows_to") {
+      let inc = incomingByTarget.get(edge.target);
+      if (!inc) {
+        inc = [];
+        incomingByTarget.set(edge.target, inc);
+      }
+      inc.push(edge);
+      let out = outgoingBySource.get(edge.source);
+      if (!out) {
+        out = [];
+        outgoingBySource.set(edge.source, out);
+      }
+      out.push(edge);
+    }
+  }
+  const resolvePool = (node: BoardNode, arm: string): string | null => {
+    const fieldPool = node.data.resourceId ?? "";
+    const wirePool = wiredPool.get(node.id);
+    if (wirePool && fieldPool && wirePool !== fieldPool) {
+      note(
+        "resource_mismatch",
+        `“${node.data.title}” is wired to “${wirePool}” while its pool field says “${fieldPool}”; using “${fieldPool}”.`,
+      );
+    }
+    const resolved = fieldPool || wirePool;
+    if (!resolved) {
+      diagnostics.push({
+        severity: "error",
+        code: "missing_pool",
+        message: "A step on the " + arm + " arm needs a capacity card.",
+      });
+      return null;
+    }
+    if (!wirePool && fieldPool) {
+      note(
+        "missing_resource_wire",
+        `“${node.data.title}” has no resource wire; the pool field “${fieldPool}” is used.`,
+      );
+    }
+    return resolved;
+  };
+
+  const incoming = (id: string) => incomingByTarget.get(id) ?? [];
+  const outgoing = (id: string, handle?: string) => {
+    const list = outgoingBySource.get(id) ?? [];
+    return handle === undefined ? list : list.filter((edge) => edge.sourceHandle === handle);
+  };
 
   const intoDecision = incoming(decision.id);
   if (intoDecision.length !== 1) {
@@ -127,9 +223,11 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
     );
   }
   let intake: { poolId: string; seconds: number } | null = null;
-  const entry = nodes.find((node) => node.id === intoDecision[0].source);
+  const entry = nodeById.get(intoDecision[0].source);
   if (entry && entry.data.family === "process") {
-    const step = compileStep(entry, "intake", diagnostics);
+    const poolId = resolvePool(entry, "intake");
+    if (!poolId) return { spec: null, diagnostics, baselineSeconds: null };
+    const step = compileStep(entry, poolId, "intake", diagnostics);
     if (!step) return { spec: null, diagnostics, baselineSeconds: null };
     if (outgoing(entry.id).length !== 1) {
       return fail("intake_branches", "The intake step must feed only the split.");
@@ -154,7 +252,7 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
         return { steps: null, end: null, last: null };
       }
       visited.add(current);
-      const node = nodes.find((candidate) => candidate.id === current);
+      const node = nodeById.get(current);
       if (!node) {
         fail("arm_missing_card", "The " + label + " arm points at a card that is gone.");
         return { steps: null, end: null, last: null };
@@ -171,7 +269,9 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
         );
         return { steps: null, end: null, last: null };
       }
-      const step = compileStep(node, label, diagnostics);
+      const poolId = resolvePool(node, label);
+      if (!poolId) return { steps: null, end: null, last: null };
+      const step = compileStep(node, poolId, label, diagnostics);
       if (!step) return { steps: null, end: null, last: null };
       steps.push(step);
       last = node;
@@ -198,12 +298,32 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
       "The exception arm needs one wire from exception_out and a path to the outcome.",
     );
   }
+  // Optional downstream reunion step(s) before economics (§4 L288): if both arms
+  // share an identical trailing suffix leading directly to the outcome, suffix-tag
+  // each arm's step id so routed.mjs charges the shared pool once per case on
+  // each arm without colliding on step id; any non-suffix sharing stays refused.
   const standardIds = new Set(standard.steps.map((step) => step.id));
   const shared = exception.steps.filter((step) => standardIds.has(step.id));
+  let standardSteps = standard.steps;
+  let exceptionSteps = exception.steps;
   if (shared.length > 0) {
-    return fail(
-      "shared_step",
-      "A step sits on both arms. This version models one route per case; give each arm its own step.",
+    const suffixCount = shared.length;
+    const stdTail = standard.steps.slice(-suffixCount).map((s) => s.id);
+    const excTail = exception.steps.slice(-suffixCount).map((s) => s.id);
+    const isContiguousSuffix =
+      stdTail.length === excTail.length && stdTail.every((id, idx) => id === excTail[idx]);
+    if (!isContiguousSuffix) {
+      return fail(
+        "shared_step",
+        "A step sits on both arms before they reunite. Reunite only in a shared trailing step leading to the outcome.",
+      );
+    }
+    const tailIds = new Set(stdTail);
+    standardSteps = standard.steps.map((step) =>
+      tailIds.has(step.id) ? { ...step, id: `${step.id}__standard` } : step,
+    );
+    exceptionSteps = exception.steps.map((step) =>
+      tailIds.has(step.id) ? { ...step, id: `${step.id}__exception` } : step,
     );
   }
 
@@ -221,14 +341,18 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
   }
   // Sorted by id so the result depends on the graph, never on card or wire order.
   pools.sort((left, right) => (left.id < right.id ? -1 : left.id > right.id ? 1 : 0));
-  const armProcesses = [
-    ...standard.steps.map((step) => nodes.find((node) => node.id === step.id)!),
-    ...exception.steps.map((step) => nodes.find((node) => node.id === step.id)!),
-  ];
-  const allProcesses = [
-    ...armProcesses,
+  const seenProcIds = new Set<string>();
+  const allProcesses: BoardNode[] = [];
+  for (const process of [
+    ...standard.steps.map((step) => nodeById.get(step.id)!),
+    ...exception.steps.map((step) => nodeById.get(step.id)!),
     ...(intake && entry ? [entry] : []),
-  ];
+  ]) {
+    if (!seenProcIds.has(process.id)) {
+      seenProcIds.add(process.id);
+      allProcesses.push(process);
+    }
+  }
   // A pool's rate is known only when every step on it records the same rate. An
   // unrecorded rate stays unknown (null), so the engine withholds the cost instead
   // of reporting the pool as free; an explicit 0 is a known zero.
@@ -236,7 +360,7 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
   const unrecorded = new Set<string>();
   const conflicting = new Set<string>();
   for (const process of allProcesses) {
-    const poolId = process.data.resourceId ?? "";
+    const poolId = process.data.resourceId || wiredPool.get(process.id) || "";
     const rate = typeof process.data.rateCentsPerHour === "number" ? process.data.rateCentsPerHour : null;
     if (rate === null) unrecorded.add(poolId);
     const known = rates.get(poolId);
@@ -261,7 +385,7 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
     }
   }
   const poolIds = new Set(pools.map((pool) => pool.id));
-  for (const step of [...standard.steps, ...exception.steps]) {
+  for (const step of [...standardSteps, ...exceptionSteps]) {
     if (!poolIds.has(step.poolId)) {
       return fail("missing_pool", "A step draws on a pool with no capacity card.");
     }
@@ -349,8 +473,14 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
     variableCentsPerUnit: variable.engineValue,
     pools,
     intake,
-    arms: { standard: standard.steps, exception: exception.steps },
-    cases: { standard: standardCases, exception: exceptionCases, missing: missingCases },
+    arms: { standard: standardSteps, exception: exceptionSteps },
+    cases: observedCases
+      ? observedCases.map((entry) => ({
+          id: entry.id,
+          route: entry.route,
+          ...(entry.source ? { source: entry.source } : {}),
+        }))
+      : { standard: standardCases, exception: exceptionCases, missing: missingCases },
     missing:
       decision.data.missing && missingCases > 0
         ? {
@@ -358,7 +488,7 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
             reason: "triage attribute missing",
           }
         : null,
-    order: decision.data.order ?? "standard_first",
+    order: observedCases ? "observed" : (decision.data.order ?? "standard_first"),
     gates: [...gateStates.entries()]
       .map(([id, state]) => {
         // A gate carries its source only when every card that records the gate in the state
@@ -391,18 +521,11 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
 
 function compileStep(
   node: BoardNode,
+  poolId: string,
   arm: string,
   diagnostics: Diagnostic[],
 ): RoutedStep | null {
   const data = node.data;
-  if (!data.resourceId) {
-    diagnostics.push({
-      severity: "error",
-      code: "missing_pool",
-      message: "A step on the " + arm + " arm needs a capacity card.",
-    });
-    return null;
-  }
   if (typeof data.activeSeconds !== "number" || data.activeSeconds <= 0) {
     diagnostics.push({
       severity: "error",
@@ -449,7 +572,7 @@ function compileStep(
   return {
     id: node.id,
     title: data.title,
-    poolId: data.resourceId,
+    poolId,
     seconds: data.activeSeconds,
   };
 }

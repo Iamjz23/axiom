@@ -1,4 +1,4 @@
-"""Five bounded actions: strict request/response contracts, budget, previews only.
+"""Bounded AI actions: strict request/response contracts, budget, previews only.
 
 A request never mutates a branch. It may cite only a source span that belongs
 to the same blueprint, and the server checks the exact quoted characters. An
@@ -40,15 +40,6 @@ MAX_PACKET_NODES = 40
 # One generation at a time per local app. A second click waits here instead of
 # opening a second provider call.
 _GENERATION_LOCK = threading.Lock()
-
-#: The five actions the schema-34 `ai_runs` CHECK admits. W6c registers eight.
-#: A migration (035) must extend that CHECK; schema 34 belongs to another worker,
-#: so this release records a new skill truthfully by suppressing only that stale
-#: CHECK for the one INSERT and resetting it immediately. Remove the shim when
-#: the migration lands; the row already carries the real skill name.
-LEGACY_LEDGER_ACTIONS = frozenset(
-    {"deconstruct", "challenge", "rewire", "drill", "battle-card"}
-)
 
 
 class PreviewCache:
@@ -832,21 +823,12 @@ def _reserve(
                 "budget_exceeded",
                 f"This request would exceed the {daily_limit} micro-USD daily budget.",
             )
-        suppress_check = action not in LEGACY_LEDGER_ACTIONS
-        if suppress_check:
-            # Scope: one INSERT on this fresh connection. The value written is the
-            # skill the registry knows; nothing else in the schema is touched.
-            connection.execute("PRAGMA ignore_check_constraints=ON")
-        try:
-            connection.execute(
-                """INSERT INTO ai_runs(request_id,blueprint_id,request_hash,action,budget_day,
-                                       reserved_microusd,status)
-                   VALUES(?,?,?,?,?,?,'reserved')""",
-                (body.request_id, body.blueprint_id, request_hash, action, day, amount),
-            )
-        finally:
-            if suppress_check:
-                connection.execute("PRAGMA ignore_check_constraints=OFF")
+        connection.execute(
+            """INSERT INTO ai_runs(request_id,blueprint_id,request_hash,action,budget_day,
+                                   reserved_microusd,status)
+               VALUES(?,?,?,?,?,?,'reserved')""",
+            (body.request_id, body.blueprint_id, request_hash, action, day, amount),
+        )
 
 
 def _reported_microusd(usage: dict[str, Any] | None) -> int | None:

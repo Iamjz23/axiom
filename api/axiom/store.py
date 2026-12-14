@@ -1321,11 +1321,19 @@ def resolve_run_terms(
     cases: list[int] | None = [demand["requestedUnits"]]
     if engine_version == replay.ROUTED_ENGINE:
         decision = _first_card(graph, "decision") or {}
-        counts = [
-            decision.get("standardCases"),
-            decision.get("exceptionCases"),
-            decision.get("missingCases") or 0,
-        ]
+        observed = decision.get("observedCases")
+        if isinstance(observed, list) and observed:
+            counts = [
+                sum(1 for item in observed if isinstance(item, dict) and item.get("route") == "standard"),
+                sum(1 for item in observed if isinstance(item, dict) and item.get("route") == "exception"),
+                sum(1 for item in observed if isinstance(item, dict) and item.get("route") == "unknown"),
+            ]
+        else:
+            counts = [
+                decision.get("standardCases"),
+                decision.get("exceptionCases"),
+                decision.get("missingCases") or 0,
+            ]
         cases = counts if all(_valid_units(count) for count in counts) else None
     return terms, cases
 

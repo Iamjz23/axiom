@@ -737,8 +737,12 @@ def finalize_session(db, blueprint_id: str, payload: dict) -> dict:
                 409, "draft_cancelled", "That draft was cancelled; save a new draft first."
             )
         prompts = [str(item)[:300] for item in payload.get("prompts") or []][:20]
-        if not prompts and draft["practice_typed"]:
-            prompts = json.loads(draft["assistance_json"])
+        if draft["practice_typed"]:
+            draft_assistance = json.loads(draft["assistance_json"])
+            if draft_assistance:
+                # Preserve recorded typed assistance rather than overwriting it with finalize prompts.
+                prompts = draft_assistance + [item for item in prompts if item not in draft_assistance]
+                prompts = prompts[:20]
         branch_id = draft["branch_id"] or payload.get("branch_id")
         if not branch_id:
             raise ApiProblem(

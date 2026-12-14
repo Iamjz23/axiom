@@ -653,7 +653,7 @@ type BlueprintState = {
   toggleFocus: () => void;
   onNodesChange: (changes: NodeChange<BoardNode>[]) => void;
   onEdgesChange: (changes: EdgeChange<BoardEdge>[]) => void;
-  updateNodeData: (id: string, patch: Partial<CardData>) => void;
+  updateNodeData: (id: string, patch: Partial<CardData>, options?: { syncRequestedUnits?: number }) => void;
   /**
    * Move one card by a fixed offset: the pointer-free alternative to dragging
    * (W4c). One record() per press, so each nudge is one undo step.
@@ -1904,12 +1904,23 @@ export const useBlueprint = create<BlueprintState>((set, get) => ({
     get().touch();
   },
 
-  updateNodeData: (id, patch) => {
+  updateNodeData: (id, patch, options) => {
     get().record(`node:${id}:${Object.keys(patch).sort().join(",")}`);
+    const syncedUnits =
+      typeof options?.syncRequestedUnits === "number"
+        ? Math.max(0, Math.min(10_000, Math.trunc(options.syncRequestedUnits) || 0))
+        : null;
     set((state) => ({
-      nodes: state.nodes.map((node) =>
-        node.id === id ? { ...node, data: { ...node.data, ...patch } } : node,
-      ),
+      ...(syncedUnits !== null ? { requestedUnits: syncedUnits } : {}),
+      nodes: state.nodes.map((node) => {
+        if (node.id === id) {
+          return { ...node, data: { ...node.data, ...patch } };
+        }
+        if (syncedUnits !== null && node.data.family === "demand") {
+          return { ...node, data: { ...node.data, requestedUnits: syncedUnits } };
+        }
+        return node;
+      }),
     }));
     get().touch();
   },

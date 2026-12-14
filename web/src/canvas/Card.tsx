@@ -84,6 +84,7 @@ function lensLine(data: CardData, lens: Lens): string {
     if (data.family === "constraint") return `Pool: ${data.resourceLabel ?? data.resourceId ?? "unknown"}`;
     if (data.family === "economics") return `Perspective: ${data.perspective ?? "shop"}`;
     if (data.family === "evidence") return `Reviewer decision: ${data.review ?? "assumed"}`;
+    if (data.family === "decision") return `Attribute: ${data.attribute ?? "triage rule"}`;
     return "Accountable action";
   }
   if (lens === "workflow") {
@@ -94,6 +95,11 @@ function lensLine(data: CardData, lens: Lens): string {
     if (data.family === "constraint") return "Scarce time shared across steps";
     if (data.family === "economics") return "Accepted outcome, measured weekly";
     if (data.family === "evidence") return "Attached to a specific claim";
+    if (data.family === "decision") {
+      return data.observedCases?.length
+        ? `${data.observedCases.length} observed cases (list order)`
+        : `${data.standardCases ?? "?"} standard · ${data.exceptionCases ?? "?"} exception`;
+    }
     return "Intervention on the route";
   }
   if (data.family === "demand") {
@@ -109,6 +115,7 @@ function lensLine(data: CardData, lens: Lens): string {
   }
   if (data.family === "economics") return `Payer perspective: ${data.perspective ?? "shop"}`;
   if (data.family === "evidence") return `Claim status: ${data.review ?? "assumed"}`;
+  if (data.family === "decision") return `Missing attribute: ${data.missing ?? "hold"}`;
   return "Decision action";
 }
 
@@ -129,6 +136,11 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   // The branch contract owns the currency on the canvas too. The selector
   // returns a primitive, so a card re-renders only when the currency changes.
   const currency = useBlueprint((state) => branchCurrency(state.nodes));
+  const sourceScope = useBlueprint((state) =>
+    data.family === "evidence" && data.sourceId
+      ? state.sources.find((item) => item.id === data.sourceId)?.share_scope ?? null
+      : null,
+  );
   // Every pin is named by its relation and, when a wire already reaches it, by
   // the card at the other end (W4c). The map holds a stable object per card, so
   // a drag does not re-render every card to rename a pin.
@@ -444,7 +456,16 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
               : `Changed${diffMark.fields?.length ? ` · ${diffMark.fields.length}` : ""}`}
           </span>
         )}
-        {family === "evidence" && <span className={`badge badge--${review}`}>{review}</span>}
+        {family === "evidence" && (
+          <>
+            {sourceScope && (
+              <span className="chip" data-share-scope={sourceScope}>
+                {sourceScope}
+              </span>
+            )}
+            <span className={`badge badge--${review}`}>{review}</span>
+          </>
+        )}
       </header>
       <h3 className="card__title">{data.title}</h3>
       {data.subtitle && <p className="card__subtitle">{data.subtitle}</p>}

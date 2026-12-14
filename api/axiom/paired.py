@@ -1,11 +1,11 @@
-"""Paired evaluation of the five actions (handbook M5.3).
+"""Paired evaluation of all eight served skills (handbook M5.3 + AI-1).
 
 Before a prompt or a provider changes, the same cases must be run through both
 sides and compared action by action: how many attempts were made, how many
 citations survived binding, how often the local template answered, how often the
 action abstained, how many outputs were supported and useful, and what the run
 cost in money and time — failures included. The pair is only usable when both
-sides cover the same five actions.
+sides cover all eight served skills.
 """
 
 from __future__ import annotations
@@ -81,7 +81,7 @@ def summarise(
         entry["validated_citations"] += int(row.get("delivered_citations") or 0)
         entry["rejected_citations"] += int(row.get("rejected_citations") or 0)
         entry["fallbacks"] += 1 if row.get("fallback") else 0
-        entry["abstentions"] += 0 if row.get("valid_draft") else 1
+        entry["abstentions"] += 1 if (row.get("abstained") or not row.get("valid_draft")) else 0
         entry["supported_outputs"] += 1 if int(row.get("surviving_claims") or 0) > 0 else 0
         entry["useful"] += 1 if row.get("usable") else 0
         entry["parse_failures"] += int(row.get("parse_failures") or 0)

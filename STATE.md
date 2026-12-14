@@ -1,27 +1,27 @@
-# Loop state - AXIOM v4 - 2026-12-11: verification pass, W8 and W9
+# Loop state - AXIOM v4 - 2026-12-11: verification pass, W8, W9 and drift remediation
 
 **Pause:** false
-**Pattern:** verification pass / fix queue (W8, W9)
-**Last updated:** 2026-12-11
+**Pattern:** verification pass / fix queue (W8, W9, 2026-12-11 remediation)
+**Last updated:** 2026-12-12
 
-The engineering "CLOSED" statement below was written before a full-handbook verification pass.
-That pass (`docs/v4/2026-12-10_DRIFT_REPORT.md`, `docs/v4/reviews/drift-2026-12-10-verify-{a,b,c}.md`)
-found gaps the closure had missed, and W8a-W8h (the queue at the bottom of the drift report;
-commits in `docs/v4/V4-WORK-QUEUE.md`) fix them on `v4-completion`: server-resolved evidence
-manifests, routed release gates, a durable protocol UI, stress patches that can fail, legacy
-amounts and synthetic labels, event-dated cash (schema 37), the six-step restore drill and perf
-probe, and the W8h record repair (generated evaluation measures with real denominators, paired
-evaluation over all eight served skills, the transfer-change form, stale counts removed).
+The historical checkpoint below was written before the full-handbook verification passes.
+The 2026-12-10 pass (`docs/v4/2026-12-10_DRIFT_REPORT.md`, `docs/v4/reviews/drift-2026-12-10-verify-{a,b,c}.md`)
+found gaps fixed in W8a-W8h (`docs/v4/V4-WORK-QUEUE.md`). The 2026-12-11 handbook verification
+(`docs/v4/2026-12-11_DRIFT_REPORT.md`, `docs/v4/reviews/egm-loop-2026-12-11-r1.md`) then audited
+the full tree against `docs/v4/HUMAN-GATED-TASKS-GUIDE.md` and the implementation handbook, and
+resolved its confirmed Blockers and Majors (schema **39** with migration `039_ai_runs_actions_and_offer_currency.sql`,
+paired-eval abstention/stub-case/budget fixes, historical `as_of` cutoff on cohort reports, routed
+observed-case UI, trailing shared-step reunion, `uses_resource` pool fallback, and field-form fixes).
 
-**UI close recorded:** `docs/v4/restore-drill-ui.json` was re-recorded at `5133946` with input digest `6df913d88fb1d1873c3259a593b71e7efa035f8cbdb25ecf31dc0f047182090f` (redo it after any later change to the server, web source or lockfiles). The W8 EGM review loop ran rounds 1-5 and stopped at its cap (`docs/v4/reviews/egm-loop-w8-r*.md`).
+**UI close recorded:** `docs/v4/restore-drill-ui.json` is the single authority for the browser UI-close commit and input digest (re-recorded with `AXIOM_DRILL_RECORD=1` before the final gate after every change to server, web source, lockfiles, or drill spec). The W8 EGM review loop ran rounds 1-5 and stopped at its cap (`docs/v4/reviews/egm-loop-w8-r*.md`).
 
-**W9 (field-recording forms, schema 38):** forms that close guide gaps (first-day assessment and pretest links, clock times, learner confidence, commercial artifact form, typed trial measurements, usability artifact link; migration `038_field_clock_confidence.sql`). The human-gated tasks are still open; `docs/v4/HUMAN-GATED-TASKS-GUIDE.md` is the solo beginner guide. The W9 EGM loop ran bug-axis rounds 1-5 (`docs/v4/reviews/egm-loop-w9-r*.md`) and stopped at its cap without two consecutive clean rounds, so it is not formally converged; the round-5 fixes are verified by regression tests, the gate and the mutation sweep.
+**W9 (field-recording forms, schema 38 -> 39):** forms that close guide gaps (first-day assessment and pretest links, clock times, learner confidence, commercial artifact form, typed trial measurements, usability artifact link; migration `038_field_clock_confidence.sql`, followed by schema `039_ai_runs_actions_and_offer_currency.sql`). The human-gated tasks are still open; `docs/v4/HUMAN-GATED-TASKS-GUIDE.md` is the solo beginner guide.
 
-**Final gate and mutation sweep:** both ran on `05d12c7` (clean tree): `docs/v4/gate-receipt.json` (CI OK, 232/232 browser journeys, schema 38) and `docs/v4/mutation-receipt.json` (278/278 real cases caught, each naming its intended test; three no-op controls not caught; 4 shards). **Still pending: only the external/human-gated list below**, unchanged.
+**Final gate and mutation sweep:** read `docs/v4/gate-receipt.json` and `docs/v4/mutation-receipt.json` directly as the sole authorities for the current release commit, schema version, and counts (historical W9 baseline at `05d12c7` had 232/232 browser journeys and 278/278 mutants before 2026-12-11 remediation). **Still pending: only the external/human-gated list below.**
 
 ---
 
-# Loop state - AXIOM v4 (handbook 2026-12-08) - CLOSED 2026-12-10
+# Loop state - AXIOM v4 (handbook 2026-12-08) - Historical checkpoint 2026-12-10
 
 **Pause:** false
 **Pattern:** handbook-sequence / wave completion
