@@ -219,10 +219,7 @@ export function validateConnection(
     if (targetFamily !== "process") {
       return { ok: false, message: "A capacity card attaches to a process, not to demand or economics." };
     }
-    if (
-      nodes.some((node) => node.data.family === "decision") &&
-      edges.some((edge) => edge.relation === "uses_resource" && edge.target === target.id)
-    ) {
+    if (edges.some((edge) => edge.relation === "uses_resource" && edge.target === target.id)) {
       return { ok: false, message: "This step already has a capacity wire. Remove it before choosing another pool." };
     }
   }

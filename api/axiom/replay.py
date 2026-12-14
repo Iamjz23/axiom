@@ -31,7 +31,10 @@ ARTIFACT = ROOT / "web" / "replay-dist" / "replay.mjs"
 #: /3 (R4-4, R5-9): a routed tie names only the measures it compared, and the
 #: routed comparison records the pinned old-route time and the baseline's own step
 #: time. `infra/replay/replay.test.mjs` pins the output keys per version (R4-7).
-RUNNER_VERSION = "axiom-replay/5"
+# /6 refuses ambiguous serial resource assignments rather than replaying an
+# order-dependent first/last choice. It applies the serial delivery promise to
+# every routed release. No output keys are exempted from comparison.
+RUNNER_VERSION = "axiom-replay/6"
 MAX_INPUT_BYTES = 4_000_000
 TIMEOUT_SECONDS = 20
 
@@ -274,6 +277,7 @@ def evaluate(
     baseline_name: str | None = None,
     candidate_name: str | None = None,
     engine_version: str = SERIAL_ENGINE,
+    archive_window_v5: bool = False,
 ) -> dict:
     """Run the pinned local entry point over both stored snapshots.
 
@@ -293,6 +297,8 @@ def evaluate(
             "candidate_name": candidate_name,
             "engine_version": engine_version,
         }
+        if archive_window_v5:
+            payload["archive_window_v5"] = True
     except (TypeError, ValueError) as exc:
         raise ReplayUnsupported("a stored snapshot is not readable JSON") from exc
     encoded = canonical(payload)
@@ -379,13 +385,14 @@ def verify(
         }
     baseline = output.get("baseline") if isinstance(output, dict) else None
     candidate = output.get("candidate") if isinstance(output, dict) else None
-    replayed = evaluate(
+    request = dict(
         baseline_graph=baseline_graph,
         candidate_graph=candidate_graph,
         baseline_name=(baseline or {}).get("name") if isinstance(baseline, dict) else None,
         candidate_name=(candidate or {}).get("name") if isinstance(candidate, dict) else None,
         engine_version=engine_version,
     )
+    replayed = evaluate(**request)
     # Both sides are reduced to the engine's semantic keys, so a key the runner
     # reports that the digest does not cover cannot make two equal answers differ.
     submitted_digest = digest(semantic_output(output, engine_version, policy))
@@ -401,6 +408,25 @@ def verify(
             if canonical(submitted_keys[key]) != canonical(replayed_keys.get(key))
         )
         later = keys_changed_since(engine_version, recorded_runner)
+        # Only a recheck can enter this path: recorded_runner is read from
+        # server-side receipt history, never the request. Reproduce the entire
+        # old digest with just the pre-/6 window semantics. Never accept it as
+        # current or hide a difference in any unrelated field.
+        if (
+            engine_version == ROUTED_ENGINE
+            and recorded_runner in {f"axiom-replay/{n}" for n in range(1, 6)}
+            and any(
+                key in graph
+                for graph in (baseline_graph, candidate_graph)
+                for key in ('"promisedDays"', '"buyerMaxDays"', '"delivery_window"')
+            )
+        ):
+            archived = evaluate(**request, archive_window_v5=True)
+            if digest(semantic_output(archived, engine_version, policy)) == submitted_digest:
+                raise ReplayUnsupported(
+                    "This historical routed run predates the global delivery_window rule; "
+                    "retain the original receipt and freeze a new comparison."
+                )
         if later is not None and differing and set(differing) <= later:
             return FROZEN_EARLIER_RUNNER, {
                 "status": FROZEN_EARLIER_RUNNER,

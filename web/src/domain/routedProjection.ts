@@ -89,6 +89,17 @@ export function routedCaseCounts(nodes: BoardNode[]): [number, number, number] |
 }
 
 export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCompilation {
+  return compileBoard(nodes, edges, "current");
+}
+
+/** Local runner only: diagnose an exact pre-/6 receipt, never a live result. */
+export function archivedWindowProjection(nodes: BoardNode[], edges: BoardEdge[]): RoutedCompilation {
+  return compileBoard(nodes, edges, "recorded-gates-only");
+}
+
+function compileBoard(
+  nodes: BoardNode[], edges: BoardEdge[], policy: "current" | "recorded-gates-only",
+): RoutedCompilation {
   const diagnostics: Diagnostic[] = [];
   const fail = (code: string, message: string): RoutedCompilation => {
     diagnostics.push({ severity: "error", code, message });
@@ -468,6 +479,31 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
         "Gate " + gate.id + " is recorded as " + prior + " and " + gate.state + " on " +
           owners.join(", ") + ". The stricter state (" + merged + ") is used.",
       );
+    }
+  }
+  // Match serial's commercial release contract. This is a comparison of
+  // stated terms, NOT an inference about elapsed time from weekly capacity.
+  if (policy === "current") {
+    const id = "delivery_window";
+    if (decision.data.holdGate === id) {
+      return fail("delivery_window_scope",
+        "The buyer delivery window applies to every release. Choose a separate exception hold gate.");
+    }
+    const { promisedDays: promise, buyerMaxDays: deadline } = demand.data;
+    const prior = gateStates.get(id);
+    if (promise != null || deadline != null || prior !== undefined) {
+      const derived = typeof promise !== "number" || !Number.isFinite(promise) ||
+        typeof deadline !== "number" || !Number.isFinite(deadline)
+        ? "unknown" : promise <= deadline ? "pass" : "fail";
+      const state = prior && GATE_RANK[prior] > GATE_RANK[derived] ? prior : derived;
+      gateStates.set(id, state);
+      if (prior && derived === "unknown") {
+        note("delivery_window_unrecorded",
+          "The delivery window needs both a service promise and a buyer deadline. Release gate: " + state + ".");
+      } else if (prior && prior !== derived) {
+        note("delivery_window_conflict",
+          "The recorded delivery window conflicts with the promise and buyer deadline. Stricter gate: " + state + ".");
+      }
     }
   }
   let hold: RoutedSpec["hold"] = null;

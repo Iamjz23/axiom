@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { capacityKey, decisionDriver, projectGraph } from "../../src/domain/project";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 import { ROUTE_PRESETS } from "../../src/state/blueprint";
+import { semanticDigest } from "../../src/domain/semantic";
+import { validateConnection } from "../../src/domain/connections";
+import { toGraphPayload } from "../../src/domain/snapshot";
+import { evaluateRun, ReplayRequestError } from "../../src/replay/entry";
 
 function graph(route: "individual" | "pooled" = "individual") {
   return seedNodes.map((node) =>
@@ -16,6 +20,39 @@ function run(units: number, route: "individual" | "pooled" = "individual") {
 }
 
 describe("graph projection into the reference engine", () => {
+  it("refuses duplicate resource identities in either node order, even for replay", () => {
+    const pool = seedNodes.find((n) => n.id === "operator-pool")!;
+    const other = { ...pool, id: "second", data: { ...pool.data, availableSeconds: 720 } };
+    const first = [...graph(), other], second = [other, ...graph()];
+    expect(semanticDigest(first, seedEdges)).toBe(semanticDigest(second, seedEdges));
+    for (const nodes of [first, second]) {
+      expect(projectGraph(nodes, seedEdges, 6)).toMatchObject({
+        scenario: null, result: null, diagnostics: [{ severity: "error", code: "duplicate_resource" }],
+      });
+      expect(() => evaluateRun({ baseline: toGraphPayload(nodes, seedEdges),
+        candidate: toGraphPayload(graph(), seedEdges) })).toThrow(ReplayRequestError);
+    }
+  });
+
+  it("never lets the last wire choose a pool, including a saved draft with no field assignment", () => {
+    const pool = seedNodes.find((n) => n.id === "operator-pool")!;
+    const other = { ...pool, id: "second", data: { ...pool.data, resourceId: "other", availableSeconds: 720 } };
+    const nodes = [...graph().map((n) => n.id === "print" ? { ...n, data: { ...n.data, resourceId: undefined } } : n), other];
+    const wire = { ...seedEdges.find((e) => e.id === "pool-print")!, id: "other-wire", source: other.id };
+    const first = [...seedEdges, wire], second = [wire, ...seedEdges];
+    expect(semanticDigest(nodes, first)).toBe(semanticDigest(nodes, second));
+    expect(projectGraph(nodes, seedEdges, 6).result?.feasible?.units).toBe(6);
+    expect(validateConnection(nodes, seedEdges, { sourceId: other.id, targetId: "print", relation: "uses_resource" }))
+      .toMatchObject({ ok: false });
+    for (const edges of [first, second]) {
+      expect(projectGraph(nodes, edges, 6)).toMatchObject({
+        scenario: null, result: null, diagnostics: [{ severity: "error", code: "multiple_resource_wires" }],
+      });
+      expect(() => evaluateRun({ baseline: toGraphPayload(nodes, seedEdges),
+        candidate: toGraphPayload(nodes, edges) })).toThrow(ReplayRequestError);
+    }
+  });
+
   it("reproduces the six-order individual row", () => {
     const { result, diagnostics } = run(6);
     expect(diagnostics.filter((item) => item.severity === "error")).toEqual([]);

@@ -284,14 +284,14 @@ function demandUnits(nodes: BoardNode[]): number | null {
 export function evaluateRoutedRun(input: {
   baseline: RoutedSideInput;
   candidate: RoutedSideInput;
-}): RoutedRunOutput {
+}, compile = projectRouted): RoutedRunOutput {
   const { baseline, candidate } = input;
   const baselineName = baseline.name || "baseline";
   const candidateName = candidate.name || "candidate";
 
-  const candidatePlan = projectRouted(candidate.nodes, candidate.edges);
+  const candidatePlan = compile(candidate.nodes, candidate.edges);
   const baselineRouted = hasDecisionCard(baseline.nodes);
-  const baselinePlan = baselineRouted ? projectRouted(baseline.nodes, baseline.edges) : null;
+  const baselinePlan = baselineRouted ? compile(baseline.nodes, baseline.edges) : null;
 
   // The engine refuses a plan it cannot take, and the compiler has already named
   // every such board (R1-2). A throw here would still be a screen crash and a

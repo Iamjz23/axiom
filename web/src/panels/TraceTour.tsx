@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { tourStops, traceOrder, type Playback, type PlaybackInput, type TraceHighlight } from "../domain/traceTour";
 import type { useDerived } from "../state/derived";
 import "../styles/traceTour.css";
@@ -10,6 +10,7 @@ type Options = PlaybackInput & {
   whatIf?: boolean;
   autoTour?: boolean;
   onAutoTourConsumed?: () => void;
+  followUp?: (nodeId: string, poolNodeId: string) => ReactNode;
 };
 
 type Run = {
@@ -62,6 +63,20 @@ export function useTraceTour(options: Options) {
   const { digest, routedRun, routed, projection } = derived;
   const units = routed ? routedRun?.result.requested.units : projection.result?.requested.units;
   const traceReady = !masked && !!units && (!routed || !!routedRun?.result.trace.length);
+  // The HUD names the case that will actually play. Do not echo a source ID
+  // or free text from private rows. Cosmetic movement does not rebuild a trace.
+  const latest = useRef(options);
+  latest.current = options;
+  const featured = useMemo(() => traceReady && routed ? traceOrder(latest.current) : null,
+    [traceReady, routed, routedRun, digest, options.edges]);
+  const unit = options.nodes.find(n => n.data.family === "demand")?.data.unitLabel;
+  const noun = unit === "invoices" || unit === "invoice" ? "Invoice" : "Case";
+  const traceLabel = featured ? "Trace " + noun.toLowerCase() + " " + featured.ordinal : undefined;
+  const featuredEnd = featured?.frames.at(-1);
+  const shortfall = featuredEnd?.capacity && featuredEnd.poolNodeId && featured ? {
+    nodeId: featuredEnd.nodeId, poolNodeId: featuredEnd.poolNodeId, capacity: featuredEnd.capacity,
+    title: noun + " " + featured.ordinal + " deferred",
+  } : null;
   const tourReady = !masked && !!(routed ? routedRun?.result : projection.result);
   const [run, setRun] = useState<Run | null>(null);
   const [reduced, setReduced] = useState(() => typeof window === "undefined" || (window.matchMedia?.(media).matches ?? true));
@@ -101,7 +116,7 @@ export function useTraceTour(options: Options) {
       step: 0, playing: data.mode === "trace" && !reduced, motionMs: 0,
     });
   }
-  function startTrace() { if (traceReady) begin(traceOrder(options)); }
+  function startTrace() { if (traceReady) begin(featured ?? traceOrder(options)); }
   function startTour() { if (tourReady) begin(tourStops(options)); }
   function close() {
     setRun(null);
@@ -157,7 +172,7 @@ export function useTraceTour(options: Options) {
         <div className="playback-position">
           <span>{whatIf && "What-If · "}{data.basis}</span>
           {data.caseCount > 1 ? (
-            <label>Order <input key={s.started} id="playback-order" type="number" min={1} max={data.caseCount}
+            <label>{noun} <input key={s.started} id="playback-order" type="number" min={1} max={data.caseCount}
               defaultValue={data.ordinal} onFocus={() => jump(step)}
               onChange={(event) => {
                 const n = event.currentTarget.valueAsNumber;
@@ -184,6 +199,7 @@ export function useTraceTour(options: Options) {
             {step === last ? "Replay" : playing ? "Pause" : "Play"}
           </button>}
           <button type="button" id="playback-next" disabled={step === last} onClick={() => jump(step + 1)}>Next<Icon name="next" /></button>
+          {frame.capacity && frame.poolNodeId && options.followUp?.(frame.nodeId, frame.poolNodeId)}
           <button type="button" id="playback-close" onClick={close}>
             <Icon name="close" />{tour ? step === last ? "Done" : "Skip tour" : "Close trace"}
           </button>
@@ -191,5 +207,5 @@ export function useTraceTour(options: Options) {
       </section>
     );
   }
-  return { traceReady, tourReady, startTrace, startTour, close, highlight, controls: current && controlsFor(current) };
+  return { traceReady, traceLabel, shortfall, tourReady, startTrace, startTour, close, highlight, controls: current && controlsFor(current) };
 }

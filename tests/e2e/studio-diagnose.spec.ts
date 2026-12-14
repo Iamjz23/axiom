@@ -79,7 +79,8 @@ test("Probe: target, jam and loss stay hypothetical; no editing, export or basel
   await page.locator("#probe-inject").press("Enter");
   await expect(page.locator("#probe-inject")).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator("#studio-hud")).toContainText("210.53%");
-  await expect(page.locator("#studio-hud")).toContainText("8 / 0");
+  await expect(page.locator("#studio-hud .hud-flow strong")).toHaveText("8 of 10 served");
+  await expect(page.locator("#studio-hud .hud-flow .hud-caption")).toHaveText("0 held · 2 deferred");
   await expect(page.locator('[data-id="ap-reviewer"] [data-probe-root]')).toBeAttached();
   await expect(page.locator('[data-id="ap-exception"] [data-probe-jam]')).toBeAttached();
   await expect(page.locator('[data-id="ap-outcome"] [data-probe-loss]')).toBeAttached();

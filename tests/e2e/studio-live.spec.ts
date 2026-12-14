@@ -141,6 +141,9 @@ test("Reduced motion: trace the deferred tenth invoice without counting uncharge
   }
   await expect(player).toHaveAttribute("data-disposition", "deferred");
   await expect(page.locator("#playback-story")).toContainText(/deferred/i);
+  await expect(page.locator("#playback-story")).toContainText("6 min needed · 5 min left");
+  await expect(page.locator("#playback-capacity")).toBeVisible();
+  await expect(page.locator("#playback-fix")).toBeVisible();
   await expect(page.locator("#playback-toll")).toContainText("60 s");
   await expect(page.locator("#playback-toll")).toContainText("CAD 0.37");
   await expect(page.locator("#playback-next")).toBeDisabled();
@@ -149,6 +152,33 @@ test("Reduced motion: trace the deferred tenth invoice without counting uncharge
   await capture(page, "tenth-invoice");
   await player.press("Escape");
   await expect(page.locator(".hud-trace")).toBeFocused();
+});
+
+test("A deferred invoice teaches the shortfall, tests the actual reviewer and targets only its exception step", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const baseline = await loadModel(page);
+  const read = async () => (await page.request.get("/api/branches/" + baseline)).text();
+  const before = await read();
+  const trace = page.locator(".hud-trace");
+  await expect(trace).toHaveText("Trace invoice 10");
+  await page.locator('[data-id="ap-reviewer"] .card__title').click();
+  await expect(page.locator("#case-shortfall")).toContainText("6 min needed · 5 min left");
+  await page.locator("#case-shortfall button").press("Enter");
+  for (let i = 0; i < 3; i++) await page.locator("#playback-next").press("Enter");
+  await expect(page.locator("#playback-story")).toContainText("6 min needed · 5 min left");
+  await page.locator("#playback-capacity").press("Enter");
+  await expect(page.locator("#studio-playback")).toHaveCount(0);
+  await expect(page.locator("#studio-probe")).toContainText("Reviewer time");
+  await expect(page.locator("#probe-inject")).toHaveAttribute("aria-pressed", "false");
+  await page.locator("#probe-close").click();
+  await trace.press("Enter");
+  for (let i = 0; i < 3; i++) await page.locator("#playback-next").press("Enter");
+  await page.locator("#playback-fix").press("Enter");
+  await expect(page.locator("#studio-playback")).toHaveCount(0);
+  await expect(page.locator('[data-id="ap-exception"] [data-ghost-old]')).toBeVisible();
+  await expect(page.locator("#studio-synthesis")).toBeFocused();
+  await page.keyboard.press("Escape");
+  expect(await read()).toBe(before);
 });
 
 test("Trace animates the actual incoming path, then is withdrawn on an edit", async ({ page }) => {

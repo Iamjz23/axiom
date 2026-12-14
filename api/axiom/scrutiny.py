@@ -115,10 +115,32 @@ def quote_topics(text: str) -> list[str]:
     return found
 
 
-def statement_supported(claim_topic: str, quote: str) -> tuple[bool, list[str]]:
+# Topic overlap is a relevance check, not entailment. For quantified cash or
+# payment events allow only attribution of an entire issued quote, not a
+# substring (which can drop a negation). This never verifies a real receipt.
+_CASH_EVENT = re.compile(
+    r"\d|[$€£%]|\b(?:pay|pays|paid|paying|payments?|collect(?:s|ed|ing|ion)?|receipts?|"
+    r"receiv(?:e|es|ed|ing)|settled|deposited|refunded|earned|saved|gained|profit|revenue)\b",
+    re.IGNORECASE,
+)
+# Intentionally small, full-utterance grammar. Ambiguous terms, conditions,
+# questions and broader demand cues leave willingness to pay open.
+_PRICE = r"[1-9][0-9]{0,8}(?:\.[0-9]{1,2})?"
+_PRICED_INTENT = re.compile(
+    r"(?:the )?(?:buyers?|customers?|clients?) (?:confirmed they )?will pay "
+    rf"(?:(?:[$€£]|(?:CAD|USD|EUR|GBP) ){_PRICE}|{_PRICE} dollars?)"
+    r"(?: (?:per|a) (?:packet|order|invoice|unit|month|year))?\.?",
+    re.IGNORECASE | re.ASCII,
+)
+
+
+def statement_supported(claim_topic: str, quote: str, text: str = "") -> tuple[bool, list[str]]:
     topics = quote_topics(quote)
     if claim_topic == "other":
         return False, topics
+    if claim_topic == "cash" and "cash" in topics:
+        if not text.strip() or _CASH_EVENT.search(text) or "cash" not in quote_topics(text):
+            return bool(text.strip()) and text.split() == quote.split(), topics
     return claim_topic in topics, topics
 
 
@@ -190,13 +212,16 @@ def audit_review(args: dict[str, Any], spans: list[dict[str, Any]], current_rev:
             ok, topics = False, []
             reason = "the cited excerpt was not issued with this request"
         else:
-            ok, topics = statement_supported(statement["claim_topic"], span.get("quote", ""))
+            ok, topics = statement_supported(
+                statement["claim_topic"], span.get("quote", ""), statement.get("text") or ""
+            )
             if ok:
                 continue
             shown = ", ".join(topics) if topics else "no recognisable subject"
-            reason = (
-                f"the quote is about {shown}; the claim is about {statement['claim_topic']}"
-            )
+            if statement["claim_topic"] == "cash" and "cash" in topics:
+                reason = "cash topic alone is insufficient; an exact quote shows wording, not payment"
+            else:
+                reason = f"the quote is about {shown}; the claim is about {statement['claim_topic']}"
         unsupported.append(
             {
                 "statement_id": statement["id"],
@@ -320,19 +345,18 @@ def stress_review(args: dict[str, Any], spans: list[dict[str, Any]]) -> dict[str
         elif kind == "skeptical_buyer":
             constraint = args.get("willingness_to_buy")
             quotes = {span.get("excerpt_id"): span.get("quote") for span in spans}
-            supported = bool(constraint) and constraint.get("excerpt_id") in issued and (
-                statement_supported("demand", quotes.get(constraint.get("excerpt_id")) or "")[0]
-            )
+            quote = quotes.get(constraint.get("excerpt_id")) if constraint else None
+            supported = _PRICED_INTENT.fullmatch(" ".join((quote or "").split()))
             if supported:
                 results.append(
                     {**base, "outcome": "pass",
-                     "detail": "a sourced willingness-to-buy constraint bounds this buyer"}
+                     "detail": "the excerpt states priced buyer intent, not a commitment or payment"}
                 )
             else:
                 results.append(
                     {**base, "outcome": "open_question",
                      "detail": (
-                         "the attached passage is not about willingness to buy; demand is an open question"
+                         "no clear priced buyer intent recognized; demand is an open question"
                          if constraint and constraint.get("excerpt_id") in issued
                          else "no sourced willingness-to-buy constraint; demand is an open question"
                      )}
@@ -341,7 +365,7 @@ def stress_review(args: dict[str, Any], spans: list[dict[str, Any]]) -> dict[str
                     {
                         "obstacle_id": f"{scenario['id']}-demand",
                         "text": "Would a skeptical buyer pay for the changed service?",
-                        "evidence_needed": "A sourced willingness-to-buy quote or priced offer.",
+                        "evidence_needed": "An issued buyer statement specifying willingness to pay and a price.",
                     }
                 )
         else:

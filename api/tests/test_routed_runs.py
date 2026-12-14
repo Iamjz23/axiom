@@ -759,9 +759,31 @@ def test_a_routed_run_frozen_under_runner_2_is_not_a_mismatch_when_only_later_ke
     assert '"history"' not in stored["verification_json"]
 
 
+def test_only_exact_prior_window_digest_is_unsupported(monkeypatch):
+    import json
+
+    board = routed_graph()
+    board["nodes"][0]["data"].update(promisedDays=5, buyerMaxDays=3)
+    old = routed_output()
+    current = routed_output(ledgers={**old["ledgers"], "old_route": {"completed": 0}})
+    monkeypatch.setattr(replay, "available", lambda: True)
+    monkeypatch.setattr(
+        replay, "evaluate", lambda **kw: old if kw.get("archive_window_v5") else current
+    )
+    kwargs = dict(baseline_graph=json.dumps(serial_graph()), candidate_graph=json.dumps(board),
+                  engine_version="routed-week/1")
+    with pytest.raises(replay.ReplayUnsupported, match="delivery_window"):
+        replay.verify(**kwargs, output=old, recorded_runner="axiom-replay/5")
+    for version in (None, "axiom-replay/6"):
+        assert replay.verify(**kwargs, output=old, recorded_runner=version)[0] == "mismatch"
+    tampered = {**old, "verdict_reason": "unrelated change"}
+    assert replay.verify(**kwargs, output=tampered, recorded_runner="axiom-replay/5")[0] == "mismatch"
+    assert replay.verify(**kwargs, output=current, recorded_runner="axiom-replay/5")[0] == "verified"
+
+
 def test_corrected_routed_math_is_not_excused_as_a_runner_shape_change(tmp_path, runner):
     """A /4 record is immutable and a changed /5 answer must not pass recheck."""
-    assert replay.RUNNER_VERSION == "axiom-replay/5"
+    assert replay.RUNNER_VERSION == "axiom-replay/6"
     database, run = _frozen_routed(tmp_path, runner)
     _frozen_under(database, run["id"], "axiom-replay/4")
     runner.answer = routed_output(comparison={"pool": "reviewer", "released_minutes": 0.02})

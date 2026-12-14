@@ -13,7 +13,7 @@ import { graphDiff, type AssumptionChange, type GraphDiff } from "./diff";
 import { formatMinutes, formatMoney, pluralUnit, unitNoun } from "./format";
 import { hasDecisionCard } from "./routedProjection";
 import type { RoutedRunOutput } from "./routedRun";
-import type { RoutedComparison } from "./routedComparison";
+import { countCrossing, type RoutedComparison } from "./routedComparison";
 import type { RoutedSummary } from "./routedSummary";
 import {
   sweepOf,
@@ -511,7 +511,7 @@ function routedVerdictState(input: {
   const wins: string[] = [];
   const loses: string[] = [];
   for (const row of routed.rows) {
-    if (!row.delta) continue;
+    if (!row.delta || routed.comparison?.basis === "unknown") continue;
     const value = Number(row.delta.replace(/[^0-9.+-]/g, ""));
     if (!Number.isFinite(value) || value === 0) continue;
     if (row.label === "Released cases") (value > 0 ? wins : loses).push("released cases");
@@ -772,6 +772,25 @@ export function buildCounterfactual(input: CounterfactualInput): CounterfactualM
     const comparison = input.routedScenario ?? input.routed.comparison;
     const rows = comparison.sweep;
     flips = routedFlipPoints(rows, flipInput, names);
+    // The AP gate can withhold a winner while its raw release count still
+    // crosses the control. Keep that pair explorable, without a win label.
+    const ledger = input.routed.ledgers.candidate?.ledger;
+    if (!flips.length && !input.routedScenario && ledger && (ledger.held || ledger.rejected) &&
+        ledger.pools.every((p) => p.availableSeconds != null)) {
+      const raw = input.routed.comparison;
+      const crossing = countCrossing(raw.sweep.map((row) => ({
+        exceptions: row.exceptions, completed: row.new_completed,
+      })), raw.old_units);
+      if (crossing) {
+        const { left, right } = crossing;
+        flips.push({
+          value: right.exceptions, previous: left.exceptions, before: "unknown", after: "unknown", gap: [],
+          valueText: right.exceptions + " exceptions", previousText: left.exceptions + " exceptions",
+          sentence: "Counts only: " + left.completed + " → " + right.completed +
+            " against " + raw.old_units + " on the old route. Release eligibility prevents a verdict.",
+        });
+      }
+    }
     tested = {
       from: comparison.coverage.from,
       to: comparison.coverage.to,
@@ -781,7 +800,7 @@ export function buildCounterfactual(input: CounterfactualInput): CounterfactualM
     };
     firstReversal = (input.routedScenario ? "Standard-first scenario, not the observed queue. " : "") +
       (flips.length > 0
-        ? `First reversal: ${flips[0].sentence} ${comparison.reversal}`
+        ? (flips[0].after === "unknown" ? "" : "First reversal: ") + flips[0].sentence + " " + comparison.reversal
         : `No reversal found between ${tested.from} and ${tested.to} exceptions. ${comparison.reversal}`);
   } else if (!routedMode) {
     const bounds = {
@@ -836,7 +855,7 @@ export function buildCounterfactual(input: CounterfactualInput): CounterfactualM
         paused: input.paused,
       });
   const conditional =
-    !input.routedScenario && state.state === "comparable" && flips.length > 0
+    !input.routedScenario && state.state === "comparable" && flips.length > 0 && flips[0].after !== "unknown"
       ? `Conditional: ${winnerLabel(state.leader)} It holds at the saved mix; the first reversal is ${flips[0].previousText} → ${flips[0].valueText}.`
       : null;
 

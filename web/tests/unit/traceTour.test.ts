@@ -84,6 +84,28 @@ describe("one-order trace", () => {
     });
   });
 
+  it("explains the exact live reviewer shortfall at the refused step, not end-of-week spare time", () => {
+    expect(traceOrder(fixture())?.frames.at(-1)?.capacity).toEqual({ required: 360, remaining: 300 });
+    const exceptionFirst = fixture({ "ap-split": { order: "exception_first" } });
+    const blocked = traceOrder(exceptionFirst)?.frames.at(-1);
+    expect(blocked?.nodeId).toBe("ap-standard");
+    expect(blocked?.capacity).toEqual({ required: 60, remaining: 0 });
+    // A later, cheaper order can still spend time left at an earlier failed attempt.
+    const early = fixture({ "ap-split": { order: "exception_first" }, "ap-reviewer": { availableSeconds: 180 } });
+    expect(traceOrder(early, 1)?.frames.at(-1)?.capacity).toEqual({ required: 360, remaining: 180 });
+    expect(early.derived.routedRun.result.ledger.pools.find(p => p.id === "reviewer")?.usedSeconds).toBe(180);
+  });
+
+  it("never turns a gate, an uncertain charge or inconsistent ledger into a capacity explanation", () => {
+    for (const data of [gated("before_exception"), gated("after_exception", "fail"),
+      fixture({ "ap-reviewer": { availableSeconds: null } })]) {
+      expect(traceOrder(data)?.frames.at(-1)?.capacity).toBeUndefined();
+    }
+    const data = fixture();
+    data.derived.routedRun.result.trace[0].charged.reviewer = 55;
+    expect(traceOrder(data)?.frames.at(-1)?.capacity).toBeUndefined();
+  });
+
   it("never sums rounded steps or prorates weekly overhead", () => {
     const data = fixture({ "ap-outcome": { fixedWeeklyCents: 500000 } });
     expect(traceOrder(data, 1)?.frames.at(-1)).toMatchObject({

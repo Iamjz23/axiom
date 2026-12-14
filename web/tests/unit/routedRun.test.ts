@@ -196,9 +196,10 @@ describe("the routed run output", () => {
     expect(reviewer?.usedSeconds).toBe(18 * 60);
     const ledger = output.ledgers.candidate!.ledger;
     expect([ledger.arrived, ledger.completed, ledger.held, ledger.deferred]).toEqual([10, 8, 2, 0]);
-    expect(output.comparison?.basis).toBe("throughput");
+    expect(output.comparison?.basis).toBe("unknown");
     expect(output.comparison?.throughput_delta).toBe(2);
-    expect(output.verdict).toBe("right");
+    expect(output.verdict).toBe("undetermined");
+    expect(output.verdict_reason).toMatch(/eligibility/i);
     expect(output.rows.find((row) => row.label === "Released cases")).toEqual({
       label: "Released cases",
       left: "6",
@@ -217,9 +218,9 @@ describe("the routed run output", () => {
     expect(JSON.stringify(ample.ledgers)).not.toBe(JSON.stringify(tight.ledgers));
     expect(ample.ledgers.old_route?.completed).toBe(10);
     expect(tight.ledgers.old_route?.completed).toBe(6);
-    // The two held cases make the routed week complete fewer: behind, on throughput.
+    // The control omits the two holds; a raw count difference cannot settle eligibility.
     expect(ample.comparison?.throughput_delta).toBe(-2);
-    expect(ample.verdict).toBe("left");
+    expect(ample.verdict).toBe("undetermined");
   });
 
   it("is deterministic and survives a JSON round trip unchanged", () => {
@@ -307,8 +308,8 @@ describe("the return visit of a routed run", () => {
         c: { id: "c", rev: 1, nodes: child.nodes, edges: child.edges, requestedUnits: 10 },
       },
     });
-    expect(visit.entries[0].currentVerdict).toBe("right");
-    expect(visit.entries[0].changed).toBe(false);
+    expect(visit.entries[0].currentVerdict).toBe("undetermined");
+    expect(visit.entries[0].changed).toBe(true);
   });
 });
 
@@ -336,9 +337,9 @@ describe("R1-1: a routed run is only as comparable as the serial one", () => {
   ];
 
   it("serves a clear verdict only when the contract terms agree", () => {
-    const agreed = evaluateRoutedRun({ baseline: serialBoard(), candidate: routedBoard() });
+    const agreed = evaluateRoutedRun({ baseline: serialBoard(), candidate: capacityNineBoard() });
     expect(agreed.verdict).toBe("right");
-    expect(agreed.rows.find((row) => row.label === "Released cases")?.delta).toBe("+2");
+    expect(agreed.rows.find((row) => row.label === "Released cases")?.delta).toBe("+3");
   });
 
   for (const [label, family, data, pattern] of terms) {
@@ -376,7 +377,7 @@ describe("R1-1: a routed run is only as comparable as the serial one", () => {
   it("refuses a verdict when the perspective differs", () => {
     const output = evaluateRoutedRun({
       baseline: withField(routedBoard(), "economics", { perspective: "payer" }),
-      candidate: routedBoard(),
+      candidate: capacityNineBoard(),
     });
     expect(output.comparable).toBe(false);
     expect(output.verdict).toBe("undetermined");

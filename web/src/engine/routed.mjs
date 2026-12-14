@@ -397,6 +397,12 @@ export function simulateRouted(spec) {
 
 /** One scenario sensitivity point, never a substitute for the case ledger. */
 export function routedSweepPoint(spec, poolId) {
+  const { completed, seconds, known } = runRouted(spec, poolId);
+  return { completed, seconds, known };
+}
+
+/** Compare modeled arrival positions without materializing a trace per mix. */
+export function routedSweepCohort(spec, poolId) {
   return runRouted(spec, poolId);
 }
 
@@ -590,13 +596,21 @@ function runRouted(spec, summaryPool) {
     // unresolved. The full ledger and case IDs always take the trace path below.
     if (plan.observed) throw new Error("Sweep points require a scenario, not observations");
     const resources = [...pools.values()];
+    let leadingCompletions = null;
     for (const { sequence, count } of scenarioRuns(plan)) {
       let left = count;
       while (left > 0) {
         const before = resources.map((pool) => pool.usedSeconds);
         const priorClaims = uncertainClaims.size;
         const completed = ledger.completed;
-        for (const classification of sequence) visit(classification, ledger.arrived);
+        // A skipped period repeats all dispositions. Its first non-completion,
+        // if any, already occurred in the explicitly visited period.
+        for (const classification of sequence) {
+          visit(classification, ledger.arrived);
+          if (leadingCompletions === null && trace.at(-1).disposition !== "completed") {
+            leadingCompletions = ledger.completed;
+          }
+        }
         trace.length = 0;
         left -= 1;
         if (priorClaims !== uncertainClaims.size || !left) continue;
@@ -618,6 +632,8 @@ function runRouted(spec, summaryPool) {
       completed: ledger.completed,
       seconds: pools.get(summaryPool)?.usedSeconds ?? 0,
       known: ledger.capacityUnknown === 0,
+      leadingCompletions: leadingCompletions ?? ledger.completed,
+      stopped: ledger.held > 0 || ledger.rejected > 0,
     };
   }
 

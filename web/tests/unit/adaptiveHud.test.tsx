@@ -52,7 +52,8 @@ describe("Studio telemetry", () => {
     render(<AdaptiveHud {...p} traceReady />);
     const hud = screen.getByRole("region", { name: /telemetry/i });
     expect(hud.id).toBe("studio-hud");
-    expect(hud.textContent).toMatch(/9\s*\/\s*0.*1 deferred/);
+    expect(hud.querySelector(".hud-flow strong")?.textContent).toBe("9 of 10 served");
+    expect(hud.querySelector(".hud-flow .hud-caption")?.textContent).toBe("0 held · 1 deferred");
     expect(hud.textContent).toContain("Reviewer time");
     expect(hud.textContent).toContain("105.26%");
     expect(hud.querySelector<HTMLElement>(".hud-meter > span")?.style.width).toBe("100%");

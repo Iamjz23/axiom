@@ -237,7 +237,8 @@ test("Walk-in: previews cannot issue tickets; an accepted variant exports its pa
   expect(requests).toHaveLength(0);
   await page.locator("#synthesis-apply").click();
   await expect(page.locator("#branch-select")).not.toHaveValue(branch_id);
-  await expect(page.locator("#studio-hud")).toContainText("10 / 0");
+  await expect(page.locator("#studio-hud .hud-flow strong")).toHaveText("10 of 10 served");
+  await expect(page.locator("#studio-hud .hud-flow .hud-caption")).toHaveText("0 held");
   await output.click();
   const prepared = page.waitForResponse((r) => r.url().endsWith("/studio-export/prepare"));
   const bytes = await download(page, "bundle", "axiom-walk-in.zip");

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MAX_OBSERVED_CASES, ROUTED_ENGINE_VERSION, compileRouted, routedSweepPoint, simulateRouted } from "../../src/engine/routed.mjs";
+import { MAX_OBSERVED_CASES, ROUTED_ENGINE_VERSION, compileRouted, routedSweepCohort, routedSweepPoint, simulateRouted } from "../../src/engine/routed.mjs";
 import { dealClasses, observedClasses, referenceEvaluate } from "./routedReference.mjs";
 
 /**
@@ -118,6 +118,10 @@ test("the fast sweep matches the full trace for all orders, early stops and repe
               hold: { gateId: "ok", placement },
             });
             const full = simulateRouted(plan);
+            const firstStop = full.trace.findIndex((entry) => entry.disposition !== "completed");
+            const cohort = routedSweepCohort(plan, "reviewer");
+            assert.equal(cohort.leadingCompletions, firstStop === -1 ? full.trace.length : firstStop);
+            assert.equal(cohort.stopped, full.ledger.held > 0 || full.ledger.rejected > 0);
             for (const pool of full.ledger.pools) {
               assert.deepEqual(routedSweepPoint(plan, pool.id), {
                 completed: full.ledger.completed, seconds: pool.usedSeconds, known: full.ledger.completedKnown,

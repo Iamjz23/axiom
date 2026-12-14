@@ -233,7 +233,12 @@ describe("buildCounterfactual: a routed trial", () => {
     expect(model.flipInput.kind).toBe("exceptions");
     expect(model.tested).toMatchObject({ from: 0, to: 10, unit: "exceptions" });
     expect(model.flips.length).toBeGreaterThan(0);
-    expect(model.flips.some((flip) => flip.after === "baseline")).toBe(true);
+    expect(model.flips[0]).toMatchObject({ value: 5, previous: 4, before: "unknown", after: "unknown" });
+    expect(model.flips[0].sentence).toContain("Counts only: 6 → 5");
+    expect(model.state.leader).toBe("undetermined");
+    expect(model.state.wins).toEqual([]);
+    expect(model.state.loses).toEqual([]);
+    expect(model.conditional).toBeNull();
     expect(model.firstReversal).toContain("exceptions");
     expect(model.decisivePool).toBe("reviewer");
     expect(model.denominator).toBe("10 invoice exceptions / week · CAD · unnamed cohort");

@@ -87,7 +87,8 @@ test("Synthesize: apply only the selected ghost to an atomic child and retain it
   await expect(page.locator('[data-ghost-kind="prefill"]')).toContainText("9 → 10");
   await expect(page.locator("[data-ghost-verification]")).toHaveCount(1);
   await expect(page.locator("#constraint-chain")).toBeVisible();
-  await expect(page.locator("#studio-hud")).toContainText("10 / 0");
+  await expect(page.locator("#studio-hud .hud-flow strong")).toHaveText("10 of 10 served");
+  await expect(page.locator("#studio-hud .hud-flow .hud-caption")).toHaveText("0 held");
   const bounds = await page.locator("#studio-hud").boundingBox();
   expect(bounds!.y + bounds!.height).toBeLessThanOrEqual(799);
   await expect.poll(() => page.locator("#board").evaluate((board) => {
@@ -116,10 +117,12 @@ test("Synthesize: apply only the selected ghost to an atomic child and retain it
   await expect(page.locator("#branch-select")).toHaveValue(body.child_id);
   await expect(page.locator("#studio-synthesis")).toHaveCount(0);
   await expect(page.locator("#studio-hud")).toContainText("UNPROVEN");
-  await expect(page.locator("#studio-hud")).toContainText("10 / 0");
+  await expect(page.locator("#studio-hud .hud-flow strong")).toHaveText("10 of 10 served");
+  await expect(page.locator("#studio-hud .hud-flow .hud-caption")).toHaveText("0 held");
   await page.reload();
   await expect(page.locator("#branch-select")).toHaveValue(body.child_id);
-  await expect(page.locator("#studio-hud")).toContainText("10 / 0");
+  await expect(page.locator("#studio-hud .hud-flow strong")).toHaveText("10 of 10 served");
+  await expect(page.locator("#studio-hud .hud-flow .hud-caption")).toHaveText("0 held");
   const child = await (await page.request.get("/api/branches/" + body.child_id)).json();
   const receipt = await (await page.request.get("/api/branches/" + body.child_id + "/synthesis?base_rev=" + child.rev)).json();
   expect(receipt.synthesis.fallback_owner).toBe("AP lead");

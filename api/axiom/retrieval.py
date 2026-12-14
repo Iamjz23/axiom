@@ -10,13 +10,16 @@ runs (see actions._resolve_spans).
 from __future__ import annotations
 
 import re
+import unicodedata
 from typing import Any
 
-_TOKEN = re.compile(r"[a-z0-9]{3,}")
+# Whole Han runs only, not arbitrary overlapping characters. Admit short
+# operational acronyms explicitly, never substrings of longer Latin words.
+_TOKEN = re.compile(r"[a-z0-9]{3,}|(?<!\w)(?:ap|po)(?!\w)|[\u3400-\u4dbf\u4e00-\u9fff]{2,}")
 
 
 def _tokens(text: str) -> set[str]:
-    return set(_TOKEN.findall(text.lower()))
+    return set(_TOKEN.findall(unicodedata.normalize("NFKC", text).lower()))
 
 
 def _text_of(node: dict[str, Any]) -> str:

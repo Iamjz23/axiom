@@ -5,7 +5,8 @@ import {
   evaluateRoutedRun,
   type RoutedRunOutput,
 } from "../domain/routedRun";
-import { hasDecisionCard } from "../domain/routedProjection";
+import { archivedWindowProjection, hasDecisionCard } from "../domain/routedProjection";
+import { serialPoolAmbiguity } from "../domain/project";
 import { fromGraphPayload, type GraphPayload } from "../domain/snapshot";
 import { comparisonSweep, sweepRecord } from "../domain/sweep";
 
@@ -25,7 +26,7 @@ import { comparisonSweep, sweepRecord } from "../domain/sweep";
  * `replay.mjs` can never record a `mismatch` for a run it could not reproduce.
  * Bump both together whenever the replayed output changes shape.
  */
-export const REPLAY_RUNNER_VERSION = "axiom-replay/5";
+export const REPLAY_RUNNER_VERSION = "axiom-replay/6";
 
 /**
  * R4-7: the shape of the replayed output, kept next to the version it belongs to.
@@ -92,6 +93,8 @@ export type ReplayRequest = {
   /** The names the displayed comparison used; the verdict text quotes them. */
   baseline_name?: string;
   candidate_name?: string;
+  /** Private shadow evaluation for mismatching historical receipts only. */
+  archive_window_v5?: boolean;
 };
 
 export type ReplayOutput = {
@@ -129,6 +132,15 @@ export type ReplayResult = ReplayOutput | RoutedRunOutput;
 /** Dispatch on the engine the run names; never on the shape of the answer. */
 export function evaluateRun(request: ReplayRequest): ReplayResult {
   const engine = request.engine_version ?? SERIAL_ENGINE_VERSION;
+  // /6 refuses ambiguous serial snapshots (including a serial baseline
+  // beside a routed candidate). No replay of an old first/last-wins value.
+  for (const graph of [request.baseline, request.candidate]) {
+    if (!Array.isArray(graph?.nodes) || !Array.isArray(graph.edges) || !graph.nodes.every((n) => n?.data) ||
+      !graph.edges.every((e) => e)) throw new ReplayRequestError("a stored snapshot is not a readable graph");
+    if (hasDecisionCard(graph.nodes)) continue;
+    const issue = serialPoolAmbiguity(graph.nodes, graph.edges);
+    if (issue) throw new ReplayRequestError(issue.message);
+  }
   if (engine === SERIAL_ENGINE_VERSION) return evaluateSerialRun(request);
   if (engine === ROUTED_ENGINE_VERSION) return evaluateRoutedReplay(request);
   throw new ReplayRequestError("engine_version " + JSON.stringify(engine) + " has no replay in this build");
@@ -153,7 +165,7 @@ function evaluateRoutedReplay(request: ReplayRequest): RoutedRunOutput {
   return evaluateRoutedRun({
     baseline: { name: request.baseline_name, nodes: baseline.nodes, edges: baseline.edges },
     candidate: { name: request.candidate_name, nodes: candidate.nodes, edges: candidate.edges },
-  });
+  }, request.archive_window_v5 === true ? archivedWindowProjection : undefined);
 }
 
 export function evaluateSerialRun(request: ReplayRequest): ReplayOutput {

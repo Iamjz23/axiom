@@ -79,6 +79,16 @@ switches to that assumption explicitly; Undo restores the ordered list.
 gate, is a required release gate for every arm; duplicate ids merge fail over
 unknown over pass.
 
+From replay runner /6, the reserved `delivery_window` gate is global, never
+the split's exception-only hold. As in serial, a stated promise longer than
+the buyer deadline fails; within the deadline passes. One missing term (or
+an explicit gate with neither term) is unknown. With neither term nor gate
+there is no window requirement. The strictest explicit or derived state wins.
+This is a release condition, not proof of elapsed time. Work consumed remains
+charged. If an older mismatching receipt exactly matches the prior recorded-
+gates-only projection, a recheck reports unsupported; unrelated mismatches
+are not exempted and the archived answer is never a new verification.
+
 ## Explicitly unsupported in v1
 
 Unrestricted parallel fan-out, split shipments, batch assembly, many-to-many

@@ -58,7 +58,7 @@ function winnerText(flip: FlipPoint, which: "before" | "after"): string {
   if (winner === "baseline") return "the baseline wins";
   if (winner === "candidate") return "the trial wins";
   if (winner === "equal") return "a tie";
-  return "no answer";
+  return "no winner established";
 }
 
 export type CounterfactualPanelProps = {
@@ -532,13 +532,13 @@ export function CounterfactualPanel({
                   aria-pressed={selected?.value === flip.value}
                   onClick={() => setSelected(flip)}
                 >
-                  Flip at {flip.value} {model?.flipInput.unit}
+                  {flip.after === "unknown" ? "Count crosses" : "Flip"} at {flip.value} {model?.flipInput.unit}
                 </button>
               ))}
             </div>
             {model && model.flips.length === 0 ? (
               <p id="cf-no-flip" className="small muted">
-                No reversal in the tested range; the verdict holds there.
+                No reversal established in the tested range.
               </p>
             ) : null}
             {selected && model ? (

@@ -102,6 +102,44 @@ function graph(overrides: Overrides = {}) {
 }
 
 describe("the routed projection", () => {
+  it.each([
+    [5, 3, null, "fail"], [5, 3, "pass", "fail"], [5, 3, "unknown", "fail"],
+    [null, 3, "pass", "unknown"], [2, null, null, "unknown"], [null, null, "pass", "unknown"],
+    [null, 3, "fail", "fail"], [2, 3, "fail", "fail"], [2, 3, "unknown", "unknown"],
+    [3, 3, null, "pass"], [0, 0, null, "pass"], [null, null, null, null],
+  ] as const)("derives a global delivery window: promise %s, deadline %s, recorded %s => %s",
+    (promisedDays, buyerMaxDays, state, expected) => {
+      const { nodes, edges } = graph({ price: 100,
+        releaseGates: state ? [{ id: "delivery_window", state, sourceId: "old-approval" }] : [] });
+      for (const { id, data } of nodes) {
+        if (id === "demand") Object.assign(data, { promisedDays, buyerMaxDays });
+        if (id === "reviewer") data.availableSeconds = 1200;
+        if (id === "std" || id === "exc") data.gates = [{ id: "authorized_release", state: "pass" }];
+      }
+      for (const cards of [nodes, [...nodes].reverse()]) {
+        const compiled = projectRouted(cards, edges);
+        const gate = compiled.spec!.gates?.find((g) => g.id === "delivery_window");
+        expect(gate?.state ?? null).toBe(expected);
+        if (state && expected !== state) expect(gate?.sourceId).toBeUndefined();
+        const { requested, feasible, ledger } = simulateRouted(compiled.spec!);
+        expect(requested.status).toBe("pass");
+        expect(ledger.pools.find((p) => p.id === "reviewer")?.usedSeconds).toBe(1200);
+        expect(feasible.status).toBe(expected === "fail" ? "blocked" : expected ?? "pass");
+        const released = expected === "fail" || expected === "unknown" ? 0 : 10;
+        expect(ledger).toMatchObject({ completed: released, billedUnits: released,
+          revenueCents: String(released * 100), held: expected === "unknown" ? 10 : 0,
+          rejected: expected === "fail" ? 10 : 0 });
+      }
+    });
+
+  it("never narrows the global buyer deadline to an exception-only hold", () => {
+    const { nodes, edges } = graph({ holdGate: "delivery_window",
+      releaseGates: [{ id: "delivery_window", state: "fail" }] });
+    const compiled = projectRouted(nodes, edges);
+    expect(compiled.spec).toBeNull();
+    expect(compiled.diagnostics.some((d) => d.code === "delivery_window_scope")).toBe(true);
+  });
+
   it("requires an unbroken path from the sole demand through at most one intake", () => {
     const { nodes, edges } = graph();
     const rest = edges.filter((wire) => wire.id !== "e1");

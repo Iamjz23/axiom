@@ -120,7 +120,7 @@ function runCli(request) {
     });
     return { status: 0, stdout };
   } catch (error) {
-    return { status: error.status ?? 1, stdout: "" };
+    return { status: error.status ?? 1, stdout: "", stderr: error.stderr ?? "" };
   }
 }
 
@@ -132,6 +132,20 @@ test("a routed request is replayed by the routed engine, through the CLI too", (
   const viaCli = runCli(request);
   assert.equal(viaCli.status, 0);
   assert.deepEqual(JSON.parse(viaCli.stdout), direct);
+});
+
+test("a 5-day promise cannot be billed against 3 days; archive projection is isolated", () => {
+  const board = routed();
+  Object.assign(board.nodes[0].data, { promisedDays: 5, buyerMaxDays: 3, unitPriceCents: 100 });
+  const request = { baseline: board, candidate: board, engine_version: "routed-week/1" };
+  const current = evaluateRun(request);
+  const archived = evaluateRun({ ...request, archive_window_v5: true });
+  for (const side of ["baseline", "candidate"]) {
+    assert.equal(current.ledgers[side].ledger.revenueCents, "0");
+    assert.equal(current.ledgers[side].ledger.rejected, 9);
+    assert.equal(archived.ledgers[side].ledger.revenueCents, "900");
+  }
+  assert.deepEqual(evaluateRun(request), current);
 });
 
 test("a request with no engine is still the serial comparison", () => {
@@ -264,6 +278,22 @@ const SHAPES = {
     ],
   },
 };
+
+// /6 restricts ambiguous serial inputs, not the output shape of accepted pairs.
+SHAPES["axiom-replay/6"] = SHAPES["axiom-replay/5"];
+
+test("legacy ambiguous serial pools are unsupported, never re-verified by choosing the first", () => {
+  const baseline = { ...empty(), nodes: [
+    card("p1", "constraint", { resourceId: "shared", availableSeconds: 2 }),
+    card("p2", "constraint", { resourceId: "shared", availableSeconds: 4 }),
+  ] };
+  for (const request of [{ baseline, candidate: empty() },
+    { baseline, candidate: routed(), engine_version: "routed-week/1" }]) {
+    const output = runCli(request);
+    assert.equal(output.status, 2);
+    assert.match(output.stderr, /same pool ID/);
+  }
+});
 
 test("the output keys of the current version are the ones pinned for it", () => {
   const pinned = SHAPES[REPLAY_RUNNER_VERSION];

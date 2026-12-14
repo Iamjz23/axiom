@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LiveContext, useLiveBoard, type CanvasTools } from "../canvas/liveBoard";
 import { useProbe } from "../panels/Probe";
+import { capacitySummary } from "../domain/traceTour";
 import { useSynthesis } from "../panels/Synthesis";
 import { useLiability } from "../panels/Liability";
 import { DiagnosticLedger, useDiagnosis, type LedgerView } from "../panels/DiagnosticLedger";
@@ -1045,12 +1046,6 @@ export function BlueprintScreen() {
     useWorkspace.getState().clearPendingConnection();
     withdrawPrint();
   }, [previewing, closePanel, closeTrial]);
-  const player = useTraceTour({
-    derived, nodes, edges, meta: studioMeta, masked: masked || proof,
-    sessionKey: [blueprintId, branchId, rev, previewing].join(":"),
-    autoTour: !!autoTourFor && autoTourFor === blueprintId && !previewing,
-    onAutoTourConsumed: clearTourRequest, whatIf: previewing,
-  });
   const sessionKey = [blueprintId, branchId, rev, previewing].join(":");
   const probe = useProbe({
     derived, nodes, edges, meta: studioMeta, sessionKey, branchId,
@@ -1114,6 +1109,21 @@ export function BlueprintScreen() {
   const actions = useRef({ openLedger, openProbe, canProbe: probe.canOpen, synthesize: synthesis.openAt });
   actions.current = { openLedger, openProbe, canProbe: probe.canOpen, synthesize: synthesis.openAt };
   const canSynthesize = !reviewing && !editingDisabled && !previewing && saveState === "saved";
+  const player = useTraceTour({
+    derived, nodes, edges, meta: studioMeta, masked: masked || proof, sessionKey,
+    autoTour: !!autoTourFor && autoTourFor === blueprintId && !previewing,
+    onAutoTourConsumed: clearTourRequest, whatIf: previewing,
+    followUp: (stepId, poolId) => {
+      if (reviewing || editingDisabled || panelOpen || injector) return null;
+      const step = nodes.find(n => n.id === stepId)?.data;
+      return <>
+        {probe.canOpen(poolId) && <button type="button" id="playback-capacity"
+          onClick={() => openProbe(poolId)}>Test capacity</button>}
+        {canSynthesize && step?.family === "process" && (step.activeSeconds ?? 0) > 1 &&
+          <button type="button" id="playback-fix" onClick={() => synthesis.openAt(stepId)}>Try a fix</button>}
+      </>;
+    },
+  });
   const inspected = showLedger ? ledger.nodeId : null;
   const boardTools = useMemo<CanvasTools>(() => ({
     diagnosis, inspected, reviewing, target: probe.targetId, path: probe.highlight,
@@ -2185,6 +2195,13 @@ export function BlueprintScreen() {
                 document.getElementById("board")?.focus();
               }}>×</button>}
             <h2>Inspector</h2>
+            {selected && player.shortfall &&
+              (selected.id === player.shortfall.nodeId || selected.id === player.shortfall.poolNodeId) &&
+              <section id="case-shortfall" aria-label="Why this case stopped">
+                <strong>{player.shortfall.title}</strong>
+                <span>{capacitySummary(player.shortfall.capacity)}</span>
+                <button type="button" onClick={player.startTrace}>{player.traceLabel}</button>
+              </section>}
             {selected ? (
               <NodeInspector
                 node={selected}
@@ -2246,7 +2263,7 @@ export function BlueprintScreen() {
           <AdaptiveHud derived={display.derived} meta={studioMeta} masked={masked} whatIf={previewing}
             probing={probe.active} injected={!!probe.preview} synthesizing={synthesis.active} liability={liability}
             audit={{ envelope: previewEnvelope, blueprintId, branchId, revision: rev, saved: saveState === "saved" }}
-            onDetails={showDetails} traceReady={player.traceReady} onTrace={player.startTrace}
+            onDetails={showDetails} traceLabel={player.traceLabel} traceReady={player.traceReady} onTrace={player.startTrace}
             onTrust={() => { if (!previewing && !reviewing) openPanel("export", { invokerId: "open-export" }); }} />
         )}
         {(proof || (detailsOpen && !reviewing)) && <>

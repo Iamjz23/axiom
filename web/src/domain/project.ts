@@ -28,6 +28,29 @@ function gateState(value: unknown): GateState | null {
   return value === "pass" || value === "fail" || value === "unknown" ? value : null;
 }
 
+/** Drafts may contain unfinished assignments. Never select a pool by array
+ * order: a card move or a replay must not change the answer. */
+export function serialPoolAmbiguity(
+  nodes: BoardNode[], edges: Pick<BoardEdge, "relation" | "target">[],
+): Diagnostic | null {
+  const pools = new Set<string>();
+  for (const node of nodes) {
+    if (node.data.family !== "constraint") continue;
+    const id = node.data.resourceId ?? node.id;
+    if (pools.has(id)) return { severity: "error", code: "duplicate_resource",
+      message: "Two capacity cards use the same pool ID. Keep one card per pool." };
+    pools.add(id);
+  }
+  const wired = new Set<string>();
+  for (const edge of edges) {
+    if (edge.relation !== "uses_resource") continue;
+    if (wired.has(edge.target)) return { severity: "error", code: "multiple_resource_wires",
+      message: "One step has several capacity wires. Keep one pool assignment per step." };
+    wired.add(edge.target);
+  }
+  return null;
+}
+
 /**
  * The only bridge from the drawing to the arithmetic. It strips labels,
  * positions, prose and visual state; the engine receives typed integers only.
@@ -73,19 +96,13 @@ export function projectGraph(
     return fail("topology", error instanceof Error ? error.message : "The route is not serial.");
   }
 
+  const ambiguous = serialPoolAmbiguity(nodes, edges);
+  if (ambiguous) return fail(ambiguous.code, ambiguous.message);
   const resources: Scenario["resources"] = [];
   const seenResources = new Set<string>();
   for (const node of nodes) {
     if (node.data.family !== "constraint") continue;
     const id = node.data.resourceId ?? node.id;
-    if (seenResources.has(id)) {
-      diagnostics.push({
-        severity: "note",
-        code: "duplicate_resource",
-        message: `Two constraint cards describe “${id}”; the first availability is used.`,
-      });
-      continue;
-    }
     seenResources.add(id);
     resources.push({ id, availableSeconds: numberOrNull(node.data.availableSeconds) });
   }

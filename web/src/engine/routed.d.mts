@@ -161,3 +161,6 @@ export function routedTraceToll(
 export function routedSweepPoint(
   spec: RoutedSpec, poolId: string,
 ): { completed: number; seconds: number; known: boolean };
+export function routedSweepCohort(
+  spec: RoutedSpec, poolId: string,
+): ReturnType<typeof routedSweepPoint> & { leadingCompletions: number; stopped: boolean };

@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { displayDuration } from "../domain/traceTour";
 import type { InlineControl } from "../domain/inlineControl";
 import type { LiveNode } from "./liveBoard";
 import { useBlueprint } from "../state/blueprint";
@@ -24,6 +25,8 @@ function InlineParameter({ nodeId, title, control, disabled }: ControlProps) {
   const limit = useRef(control.max);
   const locked = disabled || !!control.lockReason;
   const unit = control.unit === "seconds" ? "s" : "cases";
+  const duration = control.unit === "seconds" && text === null && control.value !== null &&
+    control.value >= 60 && control.value % 60 === 0 ? displayDuration(control.value) : null;
   const clear = () => { setText(null); setProblem(""); };
   const begin = () => {
     if (active.current || locked) return;
@@ -68,7 +71,7 @@ function InlineParameter({ nodeId, title, control, disabled }: ControlProps) {
   const lockedId = "inline-note-" + nodeId;
   return (
     <div className="live-parameter nodrag nopan nowheel" data-live-input=""
-      data-parameter={control.kind} title={control.lockReason}
+      data-parameter={control.kind} data-duration={duration ? true : undefined} title={control.lockReason}
       onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
@@ -82,6 +85,7 @@ function InlineParameter({ nodeId, title, control, disabled }: ControlProps) {
         data-digits={String(text ?? control.value ?? "Unknown").length}
         onChange={(e) => { setText(e.target.value); setProblem(""); }}
         onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }} />
+      {duration && <span className="live-duration" aria-hidden="true">{duration}</span>}
       <span className="live-unit">{control.value == null && !text ? "" : unit}</span>
       {!control.lockReason && control.value != null && control.max > control.min && (
         <input id={"inline-slider-" + nodeId} type="range" disabled={locked} aria-label={"Adjust " + label}
@@ -114,7 +118,8 @@ export function LiveFace({ id, title, signal, disabled, masked }: {
       {metric && <div className="live-output">{metric}</div>}
       {pool && (
         <div className="live-health" id={"health-" + id} title={pool.name + " · " + pool.detail}>
-          <span>{pool.state}</span>
+          <span>{control?.kind === "processSeconds" ? (pool.state === "Blocked" ? "Uses constrained pool" :
+            pool.state === "Warning" ? "Pool near capacity" : "Pool · " + pool.state) : pool.state}</span>
           <strong>{pool.load}</strong>
           {pool.fillPercent !== null && <span className="live-bar" aria-hidden="true">
             <span style={{ width: pool.fillPercent + "%" }} />

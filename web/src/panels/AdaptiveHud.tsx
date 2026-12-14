@@ -24,6 +24,7 @@ type Props = {
   onTrust: () => void;
   onTrace: () => void;
   traceReady?: boolean;
+  traceLabel?: string;
   whatIf?: boolean;
   liability?: LiabilityView;
   synthesizing?: boolean;
@@ -49,7 +50,7 @@ function useTooltip() {
   return { description, open, setOpen };
 }
 
-function Trace({ ready, traceable, onTrace, probing, synthesizing }: { ready: boolean; traceable: boolean; onTrace: () => void; probing: boolean; synthesizing: boolean }) {
+function Trace({ label, ready, traceable, onTrace, probing, synthesizing }: { label?: string; ready: boolean; traceable: boolean; onTrace: () => void; probing: boolean; synthesizing: boolean }) {
   const { description, open, setOpen } = useTooltip();
   const reason = synthesizing ? "Close the Ghost to trace the saved branch." : probing ? "Close Probe before tracing an order." : !ready ? "Order tracing is not available yet." : !traceable ? "No cases to trace." : null;
   return (
@@ -62,7 +63,7 @@ function Trace({ ready, traceable, onTrace, probing, synthesizing }: { ready: bo
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="5" cy="18" r="2.5" /><path d="M7.5 18H16a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h11m-4-4 4 4-4 4" />
           </svg>
-          Trace 1 Order
+          {label ?? "Trace 1 Order"}
       </button>
       {reason && <span role="tooltip" id={description} hidden={!open}>{reason}</span>}
     </span>
@@ -141,7 +142,7 @@ function Trust({ audit, onTrust, liability, digest }: Pick<Props, "audit" | "onT
   );
 }
 
-export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, traceReady = false, whatIf = false, probing = false, injected = false, synthesizing = false, liability }: Props) {
+export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, traceReady = false, traceLabel, whatIf = false, probing = false, injected = false, synthesizing = false, liability }: Props) {
   const { routed, routedRun, projection, poolTitles } = derived;
   const model = useMemo(() => masked ? null : hudTelemetry(
     { routed, routedRun, projection, poolTitles }, meta?.domain_kpis,
@@ -156,19 +157,20 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
   const state = bottleneck?.state ?? "Unknown";
   const heading = bottleneck ? "Bottleneck · " + bottleneck.name : "Bottleneck";
   const detail = bottleneck ? heading + " · " + bottleneck.detail : "Check the route and capacity inputs.";
-  const note = flow.held === "—" ? "This route does not track individual holds." : flow.note;
+  const total = routed ? routedRun?.result.ledger.arrived : projection.result?.requested.units;
+  const served = total == null || flow.served === "Unknown"
+    ? "Served unknown" : flow.served + " of " + total.toLocaleString("en-CA") + " served";
+  const holds = flow.held === "—" ? "Holds not tracked" : flow.held === "Unknown" ? "Holds unknown" : flow.held + " held";
+  const note = [holds, flow.note && flow.note !== holds ? flow.note : null].filter(Boolean).join(" · ");
   return (
     <section id="studio-hud" data-injected={injected || undefined}
       aria-label={synthesizing ? "Ghost preview telemetry" : injected ? "Hypothetical Probe telemetry" : "Live telemetry"}>
       <div className="hud-flow">
         <button type="button" disabled={probing || synthesizing} onClick={onDetails} title={note || "See case details"}>
-          <span className="hud-caption">Served / Held</span>
-          <span className="hud-line">
-            <strong>{flow.served} / {flow.held}</strong>
-            {flow.note && flow.note !== "Holds not tracked" && <small>{flow.note}</small>}
-          </span>
+          <strong>{served}</strong>
+          <span className="hud-caption">{note}</span>
         </button>
-        <Trace probing={probing} synthesizing={synthesizing} ready={traceReady} traceable={flow.traceable} onTrace={onTrace} />
+        <Trace label={!probing && !synthesizing ? traceLabel : undefined} probing={probing} synthesizing={synthesizing} ready={traceReady} traceable={flow.traceable} onTrace={onTrace} />
       </div>
       <button type="button" className="hud-pool" disabled={probing || synthesizing} onClick={onDetails} title={detail} data-state={state}>
         <span className="hud-caption"><span>{heading}</span></span>
