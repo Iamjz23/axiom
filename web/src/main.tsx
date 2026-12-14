@@ -11,6 +11,7 @@ import "./styles/a11y.css";
 import "./styles/protocol.css";
 import "./styles/counterfactual.css";
 import "./styles/print.css";
+import "./styles/atelier.css";
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

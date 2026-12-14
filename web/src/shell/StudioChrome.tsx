@@ -162,7 +162,10 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget }: {
         if (e.dataTransfer.files.length !== 1) setError("Drop one file at a time.");
         else readFile(e.dataTransfer.files[0]);
       }} data-dragging={dragging} aria-busy={busy}>
-      <h1 id="injector-title">New blueprint</h1>
+      <div className="studio-intake-heading">
+        <span>New blueprint</span>
+        <h1 id="injector-title">What are you mapping?</h1>
+      </div>
       <div role="group" aria-label="Economic lens" className="studio-lenses">
         <span>View as</span>
         {lenses.map(([id, name]) => <button type="button" key={id} id={"lens-" + id}
@@ -185,19 +188,19 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget }: {
       <p className="injector-hint" id="injector-privacy">{prompt.trim()
         ? "Creates a local draft. Review before sending anything to a provider."
         : <>Drop an .axiom.json file or {current ? "review a CSV in this project" : "start a CSV review"}.</>}</p>
-      <h2>Start from a template</h2>
+      <h2>Explore a local example</h2>
       <div className="injector-templates">
         {templates.map(([id, name]) => <button type="button" key={id} id={"template-" + id} disabled={busy}
           onClick={() => start(id)}><Icon name={id} /><span>{name}
             <small>{{ service: "Repair bookings", enterprise: "Quote desk", role: "Implementation analyst" }[id]}</small>
           </span><Icon name="arrow" /></button>)}
       </div>
-      <p className="injector-hint">Examples run locally with editable assumptions.</p>
+      <p className="injector-hint studio-example-note">All example assumptions are editable.</p>
       {busy && <p role="status">Preparing your blueprint…</p>}
       {error && <p role="alert">{error}</p>}
       <div className="injector-links">
-        <button disabled={busy} type="button" onClick={() => onOpen("library")}>Browse examples</button>
-        <button disabled={busy} type="button" onClick={() => onOpen("projects")}>Open a project</button>
+        <button disabled={busy} type="button" onClick={() => onOpen("library")}><Icon name="evidence" />Browse examples</button>
+        <button disabled={busy} type="button" onClick={() => onOpen("projects")}><Icon name="case" />Open a project</button>
       </div>
     </section>
   );

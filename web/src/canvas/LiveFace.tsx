@@ -68,6 +68,7 @@ function InlineParameter({ nodeId, title, control, disabled }: ControlProps) {
   const lockedId = "inline-note-" + nodeId;
   return (
     <div className="live-parameter nodrag nopan nowheel" data-live-input=""
+      data-parameter={control.kind} title={control.lockReason}
       onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
@@ -78,9 +79,10 @@ function InlineParameter({ nodeId, title, control, disabled }: ControlProps) {
         min={control.min} max={control.max} step={control.step} readOnly={locked}
         aria-describedby={problem || control.lockReason ? lockedId : undefined}
         aria-invalid={!!problem} placeholder="Unknown" value={text ?? control.value ?? ""}
+        data-digits={String(text ?? control.value ?? "Unknown").length}
         onChange={(e) => { setText(e.target.value); setProblem(""); }}
         onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }} />
-      <span className="live-unit">{unit}</span>
+      <span className="live-unit">{control.value == null && !text ? "" : unit}</span>
       {!control.lockReason && control.value != null && control.max > control.min && (
         <input id={"inline-slider-" + nodeId} type="range" disabled={locked} aria-label={"Adjust " + label}
           min={control.min} max={active.current ? limit.current : travel(control)} step={control.step}
