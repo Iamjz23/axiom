@@ -20,11 +20,12 @@ export type GraphPayload = {
   }>;
 };
 
-export function toGraphPayload(nodes: BoardNode[], edges: BoardEdge[]): GraphPayload {
+export function toGraphPayload(
+  nodes: BoardNode[], edges: BoardEdge[], storedVersion: 1 | 2 = 1,
+): GraphPayload {
   return {
-    // A split needs schema 2; a graph without one keeps the serial version so an
-    // existing project never changes shape just by being saved.
-    schema_version: nodes.some((node) => node.data.family === "decision") ? 2 : 1,
+    // Preserve Studio's serial v2 graphs too. A legacy v1 graph upgrades only for a split.
+    schema_version: storedVersion === 2 || nodes.some((node) => node.data.family === "decision") ? 2 : 1,
     nodes: nodes.map((node) => ({
       id: node.id,
       type: "card",

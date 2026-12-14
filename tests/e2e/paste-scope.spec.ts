@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 
 /**
@@ -6,7 +7,7 @@ import { expect, test } from "@playwright/test";
  * two ordinary paths must reach the same scope, and it must be shown before save.
  */
 test("a pasted company note starts private through the library", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (await page.locator("#open-library").count()) {
     await page.locator("#open-library").click();

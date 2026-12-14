@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 import { openSeed } from "./open";
 
@@ -34,7 +35,7 @@ test("Predict freezes the question on the saved case, not on a fixture", async (
 });
 
 test("an unknown input reads as unknown, not zero", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await page.locator("#new-seed-kind").selectOption("blank");
   await page.locator("#new-word").fill("logistics");
@@ -206,7 +207,7 @@ test("the result is visible at 1280x720 too", async ({ page }) => {
 });
 
 test("the accounting economics card stays inside the canvas", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (await page.locator("#start-accounting").count()) {
     await page.locator("#start-accounting").click();

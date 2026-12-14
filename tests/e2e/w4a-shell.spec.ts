@@ -1,9 +1,10 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 import { openAccounting, openSeed } from "./open";
 
 /** W4a.3-.6 (UX-02): strip follows main metric, masked routed strip, wire inspector lifecycle, outline, survivor focus. Expected values stated before running. */
 async function openRoutedAp(page: import("@playwright/test").Page) {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
     await page.locator("#open-library").click();

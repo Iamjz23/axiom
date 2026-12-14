@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test, type Page } from "@playwright/test";
 
 /**
@@ -15,7 +16,7 @@ import { expect, test, type Page } from "@playwright/test";
  *   classification, which still spent their clerk minute.
  */
 async function openApRouted(page: Page): Promise<void> {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
     await page.locator("#open-library").click();

@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 import { openSeed } from "./open";
 
@@ -13,7 +14,7 @@ test("a noncommercial case with an unknown price and a required hold releases no
   page,
 }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
 
   // Keyboard only to reach the case: tab until the control is focused.

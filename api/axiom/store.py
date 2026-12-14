@@ -28,6 +28,7 @@ from . import evidence, friction, replay
 from .imports.projection import effective_scope
 from .errors import ApiProblem
 from .graph import GraphIn, dump_graph, load_graph
+from .studio_state import prepare_graph_write
 
 
 def _now() -> str:
@@ -509,7 +510,6 @@ def check_gate_sources(connection, blueprint_id: str, graph: GraphIn) -> None:
 
 
 def save_branch(db: Database, branch_id: str, base_rev: int, graph: GraphIn) -> dict:
-    graph_json = dump_graph(graph)
     with db.write() as connection:
         current = connection.execute(
             "SELECT rev,parent_id,graph_json,blueprint_id FROM branches WHERE id=?", (branch_id,)
@@ -523,6 +523,8 @@ def save_branch(db: Database, branch_id: str, base_rev: int, graph: GraphIn) -> 
                 "revision_conflict",
                 f"The branch is at revision {current['rev']}, not {base_rev}. The draft was kept.",
             )
+        prepare_graph_write(connection, current["blueprint_id"], branch_id, graph)
+        graph_json = dump_graph(graph)
         # D-06 (handbook ch.4 step 2): a schema-1 board keeps its historical
         # projection until an explicit upgrade on a fork. A fork has a parent, so
         # this is also the only branch where a split may first be saved.
@@ -553,9 +555,16 @@ def fork_branch(
     base_rev: int,
     graph: GraphIn | None = None,
 ) -> dict:
-    graph_json = dump_graph(graph) if graph is not None else None
+    graph_json = None
     try:
         with db.write() as connection:
+            if graph is not None:
+                owner = connection.execute("SELECT blueprint_id FROM branches WHERE id=?", (parent_id,)).fetchone()
+                if owner is None:
+                    raise ApiProblem(404, "not_found", "The parent branch does not exist.")
+                check_gate_sources(connection, owner["blueprint_id"], graph)
+                prepare_graph_write(connection, owner["blueprint_id"], None, graph)
+                graph_json = dump_graph(graph)
             cursor = connection.execute(
                 """INSERT INTO branches(id,blueprint_id,name,parent_id,parent_rev,rev,graph_json)
                    SELECT ?,blueprint_id,?,id,rev,0,COALESCE(?,graph_json) FROM branches

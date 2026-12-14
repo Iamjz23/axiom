@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test, type Page } from "@playwright/test";
 import { openSeed } from "./open";
 
@@ -227,7 +228,7 @@ test("a split inserts both arms in one undo, and a second split is refused", asy
 test("M3.3: a reopened split takes one more reviewer minute and still names the held case", async ({
   page,
 }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
     await page.locator("#open-library").click();

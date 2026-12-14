@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test, type Page } from "@playwright/test";
 import { openSeed } from "./open";
 
@@ -43,7 +44,7 @@ async function totalsMatchStripRevision(page: Page): Promise<void> {
 }
 
 test("the routed exception trial: chosen, then held by the reviewer pool", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
     await page.locator("#open-library").click();

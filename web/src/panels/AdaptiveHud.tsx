@@ -1,0 +1,165 @@
+import { useEffect, useId, useMemo, useReducer, useState } from "react";
+import { checkEnvelope, parseEnvelope, type OutwardEnvelope } from "../domain/outwardEnvelope";
+import { FACT_IDS } from "../domain/permittedFacts";
+import type { StudioMeta } from "../domain/studio";
+import { hudTelemetry } from "../domain/telemetry";
+import type { useDerived } from "../state/derived";
+import "../styles/telemetry.css";
+
+type Audit = {
+  envelope: OutwardEnvelope | null;
+  blueprintId: string | null;
+  branchId: string | null;
+  revision: number;
+  saved: boolean;
+};
+type Props = {
+  derived: ReturnType<typeof useDerived>;
+  meta: StudioMeta | null;
+  masked: boolean;
+  audit?: Audit;
+  onDetails: () => void;
+  onTrust: () => void;
+  onTrace: () => void;
+  traceReady?: boolean;
+};
+
+function useTooltip() {
+  const description = useId();
+  const [open, setOpen] = useState(false);
+  // Hover does not move keyboard focus. Escape must still clear the tooltip.
+  useEffect(() => {
+    if (!open) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        event.stopPropagation();
+        setOpen(false);
+      }
+    };
+    document.addEventListener("keydown", dismiss, true);
+    return () => document.removeEventListener("keydown", dismiss, true);
+  }, [open]);
+  return { description, open, setOpen };
+}
+
+function Trace({ ready, traceable, onTrace }: { ready: boolean; traceable: boolean; onTrace: () => void }) {
+  const { description, open, setOpen } = useTooltip();
+  const reason = !ready ? "Order tracing is not available yet." : !traceable ? "No cases to trace." : null;
+  return (
+    <span className="hud-trace-wrap" tabIndex={reason ? 0 : undefined} role="group"
+      aria-label="Order trace" aria-describedby={reason ? description : undefined}
+      onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
+      onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <button type="button" className="hud-trace" onClick={reason ? undefined : onTrace}
+        disabled={!!reason} aria-describedby={reason ? description : undefined}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5">
+            <circle cx="4" cy="13.5" r="2" /><path d="M6 13.5h6a2.3 2.3 0 0 0 0-4.6H6a2.3 2.3 0 0 1 0-4.6h8m-3-3 3 3-3 3" />
+          </svg>
+          Trace 1 Order
+      </button>
+      {reason && <span role="tooltip" id={description} hidden={!open}>{reason}</span>}
+    </span>
+  );
+}
+
+function Outcome({ label, why, value }: ReturnType<typeof hudTelemetry>["outcomes"][number]) {
+  const { description, open, setOpen } = useTooltip();
+  return (
+    <div className="hud-outcome" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <button type="button" aria-describedby={description} onFocus={() => setOpen(true)}
+        onClick={() => setOpen(true)} onBlur={() => setOpen(false)}>
+        <span className="hud-caption">
+          <span>{label}</span>
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.35">
+            <circle cx="8" cy="8" r="6.2" /><path d="M8 7v4.2M8 4.6v1.3" />
+          </svg>
+        </span>
+        <strong className={value === "Needs Price Anchor" ? "hud-needed" : ""}>{value}</strong>
+      </button>
+      <span role="tooltip" id={description} hidden={!open}>
+        <b aria-hidden="true">{label} · {value}</b>
+        {why}
+      </span>
+    </div>
+  );
+}
+
+/** An informational link to the existing sharing check, never export authorization.
+ * A refresh may briefly retain its previous envelope. Retire counts at expiry even
+ * when the replacement is still in flight. No stress-test evidence exists in Phase 1. */
+function Trust({ audit, onTrust }: Pick<Props, "audit" | "onTrust">) {
+  const snapshot = useMemo(() => {
+    const envelope = parseEnvelope(audit?.envelope);
+    if (!envelope) return null;
+    const withheld = FACT_IDS.filter((id) =>
+      !envelope.permitted_fact_ids.includes(id) || envelope.withheld_fact_ids.includes(id)).length;
+    const blocked = new Set(envelope.blocked).size;
+    const restricted = envelope.restricted || !!(withheld || blocked);
+    const status = blocked ? blocked + (blocked === 1 ? " blocker" : " blockers")
+      : withheld ? withheld + (withheld === 1 ? " redaction" : " redactions")
+      : restricted ? "Restricted" : "0 redactions";
+    return { envelope, status, restricted };
+  }, [audit?.envelope]);
+  const envelope = snapshot?.envelope;
+  const [, recheck] = useReducer((tick) => tick + 1, 0);
+  useEffect(() => {
+    if (!envelope) return;
+    const remaining = Date.parse(envelope.expires_at) - Date.now();
+    const timer = window.setTimeout(recheck, Math.max(0, remaining));
+    return () => window.clearTimeout(timer);
+  }, [envelope]);
+
+  const verified = audit?.saved && envelope && !checkEnvelope(envelope, {
+    destination: "markdown", blueprintId: audit.blueprintId, branchId: audit.branchId,
+    revision: audit.revision, now: Date.now(),
+  }) ? snapshot : null;
+
+  return (
+    <button type="button" className="hud-trust" onClick={onTrust} title="Review export restrictions">
+      <span>UNPROVEN</span>
+      <span className={verified?.restricted ? "hud-private" : ""}>{verified?.status ?? "Check sharing"} <span aria-hidden="true">↗</span></span>
+    </button>
+  );
+}
+
+export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, traceReady = false }: Props) {
+  const { routed, routedRun, projection, poolTitles } = derived;
+  const model = useMemo(() => masked ? null : hudTelemetry(
+    { routed, routedRun, projection, poolTitles }, meta?.domain_kpis,
+  ), [masked, routed, routedRun, projection, poolTitles, meta?.domain_kpis]);
+  if (!model) return (
+    <section id="studio-hud" aria-label="Live telemetry">
+      <span className="hud-mask">Predict before revealing the result.</span>
+    </section>
+  );
+
+  const { flow, bottleneck, outcomes } = model;
+  const state = bottleneck?.state ?? "Unknown";
+  const heading = bottleneck ? "Bottleneck · " + bottleneck.name : "Bottleneck";
+  const detail = bottleneck ? heading + " · " + bottleneck.detail : "Check the route and capacity inputs.";
+  const note = flow.held === "—" ? "This route does not track individual holds." : flow.note;
+  return (
+    <section id="studio-hud" aria-label="Live telemetry">
+      <div className="hud-flow">
+        <button type="button" onClick={onDetails} title={note || "See case details"}>
+          <span className="hud-caption">Served / Held</span>
+          <span className="hud-line">
+            <strong>{flow.served} / {flow.held}</strong>
+            {flow.note && flow.note !== "Holds not tracked" && <small>{flow.note}</small>}
+          </span>
+        </button>
+        <Trace ready={traceReady} traceable={flow.traceable} onTrace={onTrace} />
+      </div>
+      <button type="button" className="hud-pool" onClick={onDetails} title={detail} data-state={state}>
+        <span className="hud-caption"><span>{heading}</span></span>
+        <span className="hud-line">
+          <strong>{bottleneck?.load ?? "Unknown"}</strong>
+          {bottleneck && bottleneck.load !== "Unknown" && <small>{state}</small>}
+        </span>
+        <span className="sr-only">{bottleneck?.detail ?? detail}</span>
+      </button>
+      {outcomes.map((outcome, index) => <Outcome key={index} {...outcome} />)}
+      <Trust audit={audit} onTrust={onTrust} />
+    </section>
+  );
+}

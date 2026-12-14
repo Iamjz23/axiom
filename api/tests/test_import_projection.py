@@ -177,9 +177,16 @@ def test_only_the_approved_projection_supports_a_claim_in_the_final_export(tmp_p
         claim("claim-from-raw", receipt["source_id"]),
         claim("claim-from-projection", receipt["projection"]["source_id"]),
     ]
-    store.save_branch(database, branch_id, 0, GraphIn(**graph))
+    # A committed CSV freezes the baseline. Put annotations on a What-If
+    # fork and enforce exactly the same privacy policy on every destination.
+    locked = client.put(f"/api/branches/{branch_id}", json={"base_rev":0, "graph":graph})
+    assert locked.status_code == 409 and locked.json()["code"] == "ground_truth_locked"
+    variant = store.fork_branch(database, branch_id, child_id="review", name="Review", base_rev=0)
+    store.save_branch(database, variant["id"], 0, GraphIn(**graph))
+    original = store.get_branch(database, branch_id)
+    assert original["rev"] == 0 and original["graph"]["nodes"] == []
     for destination in ("markdown", "print", "provider"):
-        scopes, body = envelope_scopes(client, blueprint_id, branch_id, destination)
+        scopes, body = envelope_scopes(client, blueprint_id, variant["id"], destination)
         assert scopes[receipt["source_id"]] == "private"
         assert scopes[receipt["projection"]["source_id"]] == "shareable"
         assert body["permitted_claim_ids"] == ["claim-from-projection"], destination

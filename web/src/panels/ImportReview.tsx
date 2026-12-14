@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   type ImportChanges,
@@ -131,7 +131,7 @@ export function columnsOf(text: string, delimiter: string): string[] {
  * Acceptance stores the file as one immutable source version and one receipt;
  * the same file and mapping return that receipt instead of importing twice.
  */
-export function ImportReview({ onClose }: { onClose: () => void }) {
+export function ImportReview({ onClose, initialFile }: { onClose: () => void; initialFile?: File | null }) {
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const refreshSources = useBlueprint((state) => state.refreshSources);
   const [text, setText] = useState("");
@@ -259,6 +259,12 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
     setBusy(true);
     setError(null);
     try {
+      const current = useBlueprint.getState();
+      await current.flushSave();
+      const settled = useBlueprint.getState();
+      if (settled.blueprintId !== blueprintId || settled.branchId !== current.branchId || settled.saveState !== "saved") {
+        throw new Error("Save the active branch before committing this import.");
+      }
       const wire = wireMapping(mapping);
       const result = staged
         ? await api.commitStaged(blueprintId, staged.id, {
@@ -271,6 +277,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
             preview_fingerprint: preview.preview_fingerprint,
           });
       setReceipt(result);
+      // A committed import can lock the observed root. Refresh before another board edit.
+      await useBlueprint.getState().refreshStudio();
       // The baseline moved: a diff computed against the previous receipt is stale.
       setChanges(null);
       setChangesError(null);
@@ -349,6 +357,14 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
       setBusy(false);
     }
   };
+
+  const stagedFromInjector = useRef<File | null>(null);
+  useEffect(() => {
+    if (!blueprintId || !initialFile || stagedFromInjector.current === initialFile) return;
+    stagedFromInjector.current = initialFile;
+    // A drop starts the same private staging path as Choose file. It never commits a preview.
+    void chooseFile(initialFile);
+  }, [initialFile, blueprintId]);
 
   const cancelStaged = async () => {
     if (!staged || !blueprintId) return;

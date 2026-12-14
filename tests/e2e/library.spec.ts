@@ -1,8 +1,9 @@
+import { visitProof } from "./proof";
 import { expect, test, type Page } from "@playwright/test";
 
 /** The catalog lives in the empty start gate, or in a drawer while a case is open. */
 async function openLibrary(page: Page) {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (await page.locator("#scenario-library").count()) return;
   await page.locator("#open-library").click();

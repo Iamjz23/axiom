@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test, type Page } from "@playwright/test";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { cpus, platform as osPlatform, release as osRelease, totalmem } from "node:os";
@@ -518,7 +519,7 @@ async function measureOpen(
   graph: { nodes: unknown[]; edges: unknown[] },
   settle: () => Promise<void>,
 ) {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   const created = await page.request.post("/api/blueprints", {
     data: { title, mode: "business", graph },
@@ -891,7 +892,7 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
   };
   expect(representativeShape.steps).toBe(30);
   expect(representativeShape.sharedPools).toBe(4);
-  await page.goto("/");
+  await visitProof(page);
   const representative = await sweepCase(
     "Perf probe representative 30 steps 4 pools",
     representativeBuilt,

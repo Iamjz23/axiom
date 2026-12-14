@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 import { openSeed } from "./open";
 
@@ -34,7 +35,7 @@ test("an assessment survives a close, a reload and another case", async ({ page,
 
   // A closed tab and a new one in the same browser keep the session and record.
   const reopened = await context.newPage();
-  await reopened.goto("/");
+  await visitProof(reopened);
   await expect(reopened.locator('[data-hydrated="true"]')).toBeVisible();
   await reopened.locator("#predict-button").click();
   await reopened.locator("#predict-serves").click();

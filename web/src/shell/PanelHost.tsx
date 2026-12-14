@@ -73,9 +73,17 @@ export function PanelHost({ render }: { render: (panel: ActivePanel) => ReactNod
       // descriptor names is the fallback when focus was on nothing (a browser
       // that does not focus a clicked button) or that element has gone.
       const invoker = invokerId ? document.getElementById(invokerId) : null;
-      const returnTo =
-        previous && previous !== document.body && previous.isConnected ? previous : invoker;
-      returnTo?.focus?.();
+      // When a sheet (e.g. the Injector) handed off to a drawer it may have
+      // closed already. Never restore focus to a hidden or detached control.
+      // Focusability is a browser decision, not a box measurement: a fixed
+      // invoker can have no offsetParent. Fall through if focus was refused.
+      const fallback = document.getElementById("studio-target") ?? document.getElementById("studio-prompt");
+      for (const target of [previous, invoker, fallback]) {
+        if (!target || target === document.body || !target.isConnected ||
+            target.closest("[hidden], [inert], dialog:not([open])")) continue;
+        target.focus();
+        if (document.activeElement === target) break;
+      }
     };
     // The panel content can change while open; re-run only when the panel
     // identity changes, so typing does not steal focus.

@@ -33,6 +33,7 @@ from .skills_api import router as skills_router
 from .llm import provider_for
 from .proof_routes import router as proof_router
 from .routes import router as api_router
+from .studio_api import router as studio_router
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
 LOOPBACK_ORIGINS = {"127.0.0.1", "localhost", "::1"}
@@ -113,6 +114,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
         return JSONResponse(status_code=problem.status, content=content)
 
     app.include_router(api_router)
+    app.include_router(studio_router)
     app.include_router(actions_router)
     app.include_router(envelope_router)
     app.include_router(proof_router)

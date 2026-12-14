@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 
 function graph40() {
@@ -97,7 +98,7 @@ function statsOf(values: number[]) {
 }
 
 test("a 40-node board keeps the visible result under the handbook 100 ms at p95", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   const created = await page.request.post("/api/blueprints", {
     data: { title: "Forty nodes", mode: "business", graph: graph40() },
@@ -169,7 +170,7 @@ test("a 40-node board keeps the visible result under the handbook 100 ms at p95"
  * pointer drag, checks the final drag value was saved, and prints the hardware.
  */
 test("the traced run: Compare open, first painted frame and a continuous drag", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   const created = await page.request.post("/api/blueprints", {
     data: { title: "Forty nodes traced", mode: "business", graph: graph40() },

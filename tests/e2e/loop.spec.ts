@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 
 /**
@@ -8,7 +9,7 @@ import { expect, test } from "@playwright/test";
 test("the loop proposes, replays and decides without inventing an accepted design", async ({
   page,
 }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-exception").count())) {
     await page.locator("#open-library").click();
@@ -53,7 +54,7 @@ test("the loop proposes, replays and decides without inventing an accepted desig
 test("the ordinary loop retires a redesign with its exact counterexample, and a reload keeps it", async ({
   page,
 }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
     await page.locator("#open-library").click();

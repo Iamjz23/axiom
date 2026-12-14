@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 
 /**
@@ -5,7 +6,7 @@ import { expect, test } from "@playwright/test";
  * is an ordinary edit that saves, forks and prints like any other input.
  */
 test("a case can be added to the register and it reaches the memo", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#scenario-library").count())) {
     await page.locator("#open-library").click();

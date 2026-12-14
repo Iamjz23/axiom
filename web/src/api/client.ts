@@ -1,5 +1,6 @@
 import type { Intent, IntentFields } from "../domain/intent";
 import type { GraphPayload } from "../domain/snapshot";
+import type { StudioMeta } from "../domain/studio";
 import type { OutcomeSearchResult } from "../domain/outcomeSearch";
 import type { DrawerRival, DrawerWithdrawal, ReviewDrawerView } from "../domain/reviewDrawer";
 import type {
@@ -1022,6 +1023,22 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   state: () => request<StatePayload>("/api/state"),
+
+  // Do not parse/stringify first: duplicate keys must reach the strict validator.
+  importStudio: (raw: string) =>
+    request<{ blueprint: BlueprintSummary; branch_id: string; rev: number }>("/api/studio/import", {
+      method: "POST", body: raw, headers: { "Content-Type": "application/json" },
+    }),
+
+  readStudio: (blueprintId: string, branchId: string, baseRev: number) =>
+    request<{ meta: StudioMeta | null; ground_truth_branch_id: string | null }>(
+      `/api/blueprints/${encodeURIComponent(blueprintId)}/studio?branch_id=${encodeURIComponent(branchId)}&base_rev=${baseRev}`,
+    ),
+
+  deleteBranch: (branchId: string, baseRev: number) =>
+    request<{ deleted: boolean; parent_id: string }>(
+      `/api/branches/${encodeURIComponent(branchId)}?base_rev=${baseRev}`, { method: "DELETE" },
+    ),
 
   /** AI-1: every registered skill contract, with the registry digest. */
   listSkills: () => request<SkillRegistry>("/api/skills"),

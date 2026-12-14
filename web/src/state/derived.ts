@@ -34,6 +34,7 @@ export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnit
     try {
       const result = simulateRouted(routed.spec);
       return {
+        result,
         summary: summariseRouted(result, routed.spec),
         // The old route is only drawn when the split records its baseline.
         comparison: compareRouted(routed.spec, result, routed.baselineSeconds),
@@ -47,5 +48,9 @@ export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnit
     () => projectGraph(board.current.nodes, board.current.edges, requestedUnits),
     [digest, requestedUnits],
   );
-  return { digest, routed, routedRun, routedSummary, projection };
+  const poolTitles = useMemo(() => new Map(
+    board.current.nodes.filter((node) => node.data.family === "constraint")
+      .map((node) => [node.data.resourceId ?? node.id, node.data.title] as const),
+  ), [digest]);
+  return { digest, routed, routedRun, routedSummary, projection, poolTitles };
 }

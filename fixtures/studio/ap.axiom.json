@@ -1,0 +1,347 @@
+{
+  "version": 1,
+  "title": "AP exception review - training example",
+  "mode": "workflow",
+  "lens": "owner_pl",
+  "graph": {
+    "schema_version": 2,
+    "nodes": [
+      {
+        "id": "ap-demand",
+        "type": "card",
+        "position": {
+          "x": 0,
+          "y": 210
+        },
+        "data": {
+          "family": "demand",
+          "title": "Invoices arriving",
+          "requestedUnits": 10,
+          "unitLabel": "invoices",
+          "unitPriceCents": null,
+          "currency": "CAD",
+          "period": "week",
+          "decisionOwner": "AP lead"
+        }
+      },
+      {
+        "id": "ap-intake",
+        "type": "card",
+        "position": {
+          "x": 300,
+          "y": 210
+        },
+        "data": {
+          "family": "process",
+          "title": "Check invoice details",
+          "activeSeconds": 60,
+          "resourceId": "clerk",
+          "rateCentsPerHour": 2200
+        }
+      },
+      {
+        "id": "ap-split",
+        "type": "card",
+        "position": {
+          "x": 600,
+          "y": 210
+        },
+        "data": {
+          "family": "decision",
+          "title": "PO match?",
+          "attribute": "match",
+          "standardWhen": "matched",
+          "missing": "hold",
+          "standardCases": 8,
+          "exceptionCases": 2,
+          "missingCases": 0,
+          "order": "standard_first",
+          "baselineSeconds": 180
+        }
+      },
+      {
+        "id": "ap-standard",
+        "type": "card",
+        "position": {
+          "x": 910,
+          "y": 70
+        },
+        "data": {
+          "family": "process",
+          "title": "Review matched invoices",
+          "activeSeconds": 60,
+          "resourceId": "reviewer",
+          "rateCentsPerHour": 3800
+        }
+      },
+      {
+        "id": "ap-exception",
+        "type": "card",
+        "position": {
+          "x": 910,
+          "y": 390
+        },
+        "data": {
+          "family": "process",
+          "title": "Resolve invoice exceptions",
+          "activeSeconds": 360,
+          "resourceId": "reviewer",
+          "rateCentsPerHour": 3800
+        }
+      },
+      {
+        "id": "ap-outcome",
+        "type": "card",
+        "position": {
+          "x": 1250,
+          "y": 210
+        },
+        "data": {
+          "family": "economics",
+          "title": "Release after review",
+          "currency": "CAD",
+          "fixedWeeklyCents": 0,
+          "variableBasis": "excluded"
+        }
+      },
+      {
+        "id": "ap-clerk",
+        "type": "card",
+        "position": {
+          "x": 300,
+          "y": 540
+        },
+        "data": {
+          "family": "constraint",
+          "title": "Clerk time",
+          "resourceId": "clerk",
+          "availableSeconds": 1200
+        }
+      },
+      {
+        "id": "ap-reviewer",
+        "type": "card",
+        "position": {
+          "x": 910,
+          "y": 680
+        },
+        "data": {
+          "family": "constraint",
+          "title": "Reviewer time",
+          "resourceId": "reviewer",
+          "availableSeconds": 1140
+        }
+      }
+    ],
+    "edges": [
+      {
+        "id": "ap-demand-intake",
+        "source": "ap-demand",
+        "target": "ap-intake",
+        "relation": "flows_to",
+        "sourceHandle": "volume_out",
+        "targetHandle": "volume_in"
+      },
+      {
+        "id": "ap-intake-split",
+        "source": "ap-intake",
+        "target": "ap-split",
+        "relation": "flows_to",
+        "sourceHandle": "volume_out",
+        "targetHandle": "volume_in"
+      },
+      {
+        "id": "ap-split-standard",
+        "source": "ap-split",
+        "target": "ap-standard",
+        "relation": "flows_to",
+        "sourceHandle": "standard_out",
+        "targetHandle": "volume_in"
+      },
+      {
+        "id": "ap-split-exception",
+        "source": "ap-split",
+        "target": "ap-exception",
+        "relation": "flows_to",
+        "sourceHandle": "exception_out",
+        "targetHandle": "volume_in"
+      },
+      {
+        "id": "ap-standard-outcome",
+        "source": "ap-standard",
+        "target": "ap-outcome",
+        "relation": "flows_to",
+        "sourceHandle": "volume_out",
+        "targetHandle": "volume_in"
+      },
+      {
+        "id": "ap-exception-outcome",
+        "source": "ap-exception",
+        "target": "ap-outcome",
+        "relation": "flows_to",
+        "sourceHandle": "volume_out",
+        "targetHandle": "volume_in"
+      },
+      {
+        "id": "ap-clerk-intake",
+        "source": "ap-clerk",
+        "target": "ap-intake",
+        "relation": "uses_resource",
+        "sourceHandle": "resource_out",
+        "targetHandle": "resource_in"
+      },
+      {
+        "id": "ap-reviewer-standard",
+        "source": "ap-reviewer",
+        "target": "ap-standard",
+        "relation": "uses_resource",
+        "sourceHandle": "resource_out",
+        "targetHandle": "resource_in"
+      },
+      {
+        "id": "ap-reviewer-exception",
+        "source": "ap-reviewer",
+        "target": "ap-exception",
+        "relation": "uses_resource",
+        "sourceHandle": "resource_out",
+        "targetHandle": "resource_in"
+      }
+    ]
+  },
+  "domain_kpis": [
+    {
+      "label": "Deferred invoices",
+      "unit": "cases",
+      "binding": "deferred_cases",
+      "why_it_matters": "A missed cutoff pushes an unpaid invoice into the next run."
+    },
+    {
+      "label": "Reviewer demand",
+      "unit": "seconds",
+      "binding": "pool_demand_seconds",
+      "pool_id": "reviewer",
+      "why_it_matters": "Time requested can exceed time actually charged."
+    }
+  ],
+  "staffing": {
+    "constraint_id": "ap-reviewer",
+    "seconds_per_person": 1140
+  },
+  "shadow_work": [
+    {
+      "node_id": "ap-intake",
+      "label": "Manual PO re-key",
+      "confidence": "base_rate"
+    },
+    {
+      "node_id": "ap-exception",
+      "label": "Approval queue",
+      "confidence": "base_rate"
+    }
+  ],
+  "node_context": {
+    "ap-demand": {
+      "why_insiders_keep_it": "A weekly queue makes the cutoff visible.",
+      "hidden_tax": "Late arrivals roll to the next run.",
+      "discovery_question": "How many invoices arrived before the last cutoff?"
+    },
+    "ap-intake": {
+      "why_insiders_keep_it": "A clerk checks every attachment before routing.",
+      "hidden_tax": "A PO in a footer can trigger manual re-keying.",
+      "discovery_question": "Which fields did you retype on the last invoice?"
+    },
+    "ap-split": {
+      "why_insiders_keep_it": "Separate exceptions keep routine reviews short.",
+      "hidden_tax": "A false mismatch sends a normal invoice to the slow lane.",
+      "discovery_question": "How many unmatched flags were corrected by hand?"
+    },
+    "ap-standard": {
+      "why_insiders_keep_it": "A short review catches duplicate payment risk.",
+      "hidden_tax": "Repeated checks can use scarce reviewer time.",
+      "discovery_question": "How long did the last clean invoice take to approve?"
+    },
+    "ap-exception": {
+      "why_insiders_keep_it": "Exceptions need an authorized reviewer.",
+      "hidden_tax": "Resolving one exception can consume six standard reviews.",
+      "discovery_question": "Who released the last mismatch and how long did it take?"
+    },
+    "ap-outcome": {
+      "why_insiders_keep_it": "Release is the agreed finish line.",
+      "hidden_tax": "Faster review does not establish a sale or cash savings.",
+      "discovery_question": "What evidence establishes an invoice was released?"
+    },
+    "ap-clerk": {
+      "why_insiders_keep_it": "The clerk consolidates incoming paperwork.",
+      "hidden_tax": "Missing attachments invite another handling pass.",
+      "discovery_question": "How much time is reserved for intake each week?"
+    },
+    "ap-reviewer": {
+      "why_insiders_keep_it": "One reviewer owns the cutoff decision.",
+      "hidden_tax": "A small overrun leaves a whole exception unfinished.",
+      "discovery_question": "Who can cover an absent approver?"
+    }
+  },
+  "confidence": {
+    "ap-demand": {
+      "requestedUnits": {
+        "kind": "base_rate"
+      },
+      "unitPriceCents": {
+        "kind": "missing"
+      }
+    },
+    "ap-intake": {
+      "activeSeconds": {
+        "kind": "base_rate"
+      },
+      "rateCentsPerHour": {
+        "kind": "base_rate"
+      }
+    },
+    "ap-split": {
+      "standardCases": {
+        "kind": "base_rate"
+      },
+      "exceptionCases": {
+        "kind": "base_rate"
+      },
+      "missingCases": {
+        "kind": "base_rate"
+      },
+      "baselineSeconds": {
+        "kind": "base_rate"
+      }
+    },
+    "ap-standard": {
+      "activeSeconds": {
+        "kind": "base_rate"
+      },
+      "rateCentsPerHour": {
+        "kind": "base_rate"
+      }
+    },
+    "ap-exception": {
+      "activeSeconds": {
+        "kind": "base_rate"
+      },
+      "rateCentsPerHour": {
+        "kind": "base_rate"
+      }
+    },
+    "ap-outcome": {
+      "fixedWeeklyCents": {
+        "kind": "base_rate"
+      }
+    },
+    "ap-clerk": {
+      "availableSeconds": {
+        "kind": "base_rate"
+      }
+    },
+    "ap-reviewer": {
+      "availableSeconds": {
+        "kind": "base_rate"
+      }
+    }
+  }
+}

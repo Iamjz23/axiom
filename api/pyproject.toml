@@ -10,6 +10,9 @@ dependencies = [
   "httpx==0.28.1",
 ]
 
+[project.scripts]
+axiom = "axiom.cli:main"
+
 [dependency-groups]
 dev = [
   "pytest==9.0.1",

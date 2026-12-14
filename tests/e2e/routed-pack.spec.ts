@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 
 /**
@@ -8,7 +9,7 @@ import { expect, test } from "@playwright/test";
  * reverses — and the memo must draw from the same result.
  */
 test("the AP routed pack opens on the comparison, the gate and the reversal", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
     await page.locator("#open-library").click();

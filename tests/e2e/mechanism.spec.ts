@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test, type Page } from "@playwright/test";
 
 /**
@@ -9,7 +10,7 @@ import { expect, test, type Page } from "@playwright/test";
  * fork is explicitly asked for.
  */
 async function openPack(page: Page, id: string) {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-" + id).count())) {
     await page.locator("#open-library").click();

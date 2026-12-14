@@ -115,6 +115,8 @@ const INPUT_ROOTS = [
   "fixtures",
   "infra",
   "scripts",
+  "schema",
+  "skills/axiom-intake",
   "docs/v4/perf-baseline.json",
   "docs/v4/restore-drill-ui.json",
   "package.json",

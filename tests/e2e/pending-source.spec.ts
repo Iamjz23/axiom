@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test, type Page } from "@playwright/test";
 
 /**
@@ -18,7 +19,7 @@ test("a failed source write keeps the text across a reload and a retry makes one
   page,
 }) => {
   await clearNotebook(page);
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await page.evaluate(() => localStorage.clear());
   await page.reload();
@@ -80,7 +81,7 @@ test("the library source form names its origin and keeps attribution apart from 
   page,
 }) => {
   await clearNotebook(page);
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await page.evaluate(() => localStorage.clear());
   await page.reload();
@@ -130,7 +131,7 @@ test("offline, the library keeps the draft, says so, and starts once the connect
   context,
 }) => {
   await clearNotebook(page);
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await page.evaluate(() => localStorage.clear());
   await page.reload();

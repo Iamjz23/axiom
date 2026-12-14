@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test, type Page } from "@playwright/test";
 
 /**
@@ -16,7 +17,7 @@ async function openLibraryPack(page: Page, packId: string) {
 }
 
 test("shelf, AP, freight and a custom role keep their own contracts in one session", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
 
   // 1. The shelf training case: orders, a price, a modeled contribution.

@@ -401,7 +401,7 @@ test("the input scope includes the lockfile and the client entry point", () => {
 
 test("the digest includes gate scripts and the two machine-readable evidence inputs", () => {
   const { receipt } = runGate(transcript(), { exit: 0 });
-  for (const path of ["scripts", "docs/v4/perf-baseline.json", "docs/v4/restore-drill-ui.json"]) {
+  for (const path of ["scripts", "schema", "skills/axiom-intake", "docs/v4/perf-baseline.json", "docs/v4/restore-drill-ui.json"]) {
     assert.ok(receipt.inputs.scope.includes(path), path + " must enter the digest");
   }
   assert.ok(!receipt.inputs.scope.includes("docs"), "the generated receipt is not its own input");

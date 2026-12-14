@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 import { preparePrint } from "./open";
 
@@ -8,7 +9,7 @@ import { preparePrint } from "./open";
  * disposition memo explaining an ordinary invoice and one ambiguous pair."
  */
 test("the AP case produces a disposition memo from its own register", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   // The empty start gate shows the library inline; a running project opens it.
   if (!(await page.locator("#scenario-library").count())) {

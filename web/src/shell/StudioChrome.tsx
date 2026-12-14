@@ -1,0 +1,253 @@
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import type { EconomicLens, StudioTemplate } from "../domain/studio";
+import { useBlueprint } from "../state/blueprint";
+import { useWorkspace, type PanelType } from "../state/workspace";
+
+const modeKey = "axiom:workspace-mode";
+
+/** View preference is per tab, never in the graph or proof snapshot. */
+export function useStudioMode() {
+  const [proof, setProof] = useState(() => {
+    try { return sessionStorage.getItem(modeKey) === "proof"; } catch { return false; }
+  });
+  const choose = (next: boolean) => {
+    setProof(next);
+    try { sessionStorage.setItem(modeKey, next ? "proof" : "studio"); } catch { /* ephemeral */ }
+    requestAnimationFrame(() => document.getElementById(next ? "mode-proof" : "mode-studio")?.focus());
+  };
+  return {
+    proof,
+    modeToggle: (
+      <div className="studio-modes" aria-label="Workspace" role="group" data-control="mode">
+        <button id="mode-studio" type="button" aria-pressed={!proof} onClick={() => choose(false)}>Studio</button>
+        <button id="mode-proof" type="button" aria-pressed={proof} onClick={() => choose(true)}>Field &amp; Proof</button>
+      </div>
+    ),
+  };
+}
+
+type IconName = "service" | "enterprise" | "role" | "case" | "export" | "file" | "compare" | "delete" | "arrow";
+const paths: Record<IconName, string> = {
+  service: "M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM9 20v-5h6v5",
+  enterprise: "M2 20h20M5 20V4h10v16M15 9h5v11M8 8h.6M11.5 8h.6M8 12h.6M11.5 12h.6M9 20v-4h2v4",
+  role: "M4 20c0-4 3.5-6 8-6s8 2 8 6M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z",
+  case: "M3 5h7l2 3h9v11H3ZM3 11h18",
+  export: "M12 15V3m0 0L8 7m4-4 4 4M5 11H3v10h18V11h-2",
+  file: "M20 11 11 20a6 6 0 0 1-8-8l8-8a4 4 0 1 1 6 6L9 18a2 2 0 0 1-3-3l8-8",
+  compare: "M4 5h6v14H4zM14 5h6v14h-6z",
+  delete: "M4 6h16m-14 0 1 14h10l1-14M10 10v6m4-6v6M9 6V3h6v3",
+  arrow: "M5 12h14m-6-6 6 6-6 6",
+};
+
+function Icon({ name }: { name: IconName }) {
+  return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
+}
+
+export function StudioMark() {
+  return <span className="studio-mark">
+    <svg width="26" height="24" viewBox="0 0 26 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinejoin="round">
+      <path d="M2 21 13 3l11 18H11l5-8M6.8 13.2H16"/>
+    </svg>
+    AXIOM
+  </span>;
+}
+
+export function StudioDialog({ children, label, onDismiss }: {
+  children: ReactNode; label: string; onDismiss: () => void;
+}) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const el = dialog.current!;
+    const opener = document.activeElement;
+    el.showModal();
+    return () => {
+      el.close();
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
+    };
+  }, []);
+  return (
+    <dialog ref={dialog} aria-label={label} className="studio-dialog"
+      onCancel={(event) => { event.preventDefault(); onDismiss(); }}
+      onClick={(event) => { if (event.target === event.currentTarget) onDismiss(); }}>
+      <div className="studio-sheet">
+        <button type="button" className="studio-dismiss" aria-label="Close" onClick={onDismiss}>×</button>
+        {children}
+      </div>
+    </dialog>
+  );
+}
+
+const lenses: [EconomicLens, string][] = [
+  ["role_mastery", "Role Mastery"], ["owner_pl", "Owner P&L"], ["client_pitch", "Client Pitch"],
+];
+const templates: [StudioTemplate, string][] = [
+  ["service", "Service Business"], ["enterprise", "Enterprise Sales/Ops"], ["role", "Target Job Role"],
+];
+
+function errorText(problem: unknown) {
+  return problem instanceof Error ? problem.message : "The blueprint could not be opened.";
+}
+
+export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy }: {
+  onDone: () => void;
+  onCsv: (file: File) => void;
+  onOpen: (panel: "library" | "projects") => void;
+  onBusy?: (busy: boolean) => void;
+}) {
+  const [lens, setLens] = useState<EconomicLens>("owner_pl");
+  const [prompt, setPrompt] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [dragging, setDragging] = useState(false);
+  const picker = useRef<HTMLInputElement>(null);
+  const current = useBlueprint((s) => s.blueprintId);
+  const run = async (task: () => Promise<void>) => {
+    if (busy) return;
+    setError("");
+    onBusy?.(true);
+    setBusy(true);
+    try {
+      await task();
+      onDone();
+    } catch (problem) {
+      setError(errorText(problem));
+    } finally {
+      setBusy(false);
+      onBusy?.(false);
+    }
+  };
+  const start = (template: StudioTemplate) => void run(() =>
+    useBlueprint.getState().startStudio({ template, lens, prompt: prompt.trim() }),
+  );
+  const readFile = (file?: File) => {
+    if (!file || busy) return;
+    void run(async () => {
+      if (/\.axiom\.json$/i.test(file.name)) {
+        if (file.size > 4 * 1024 * 1024) throw new Error("The blueprint must be no larger than 4 MiB.");
+        const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+        await useBlueprint.getState().importStudio(text);
+      } else if (/\.csv$/i.test(file.name)) {
+        // CSV mapping and explicit confirmation remain the existing, separate review step.
+        // A cold import needs its own notebook, not an invented sample model.
+        const state = useBlueprint.getState();
+        if (!state.blueprintId) {
+          await state.startSeed("blank", prompt.trim() || "CSV intake");
+          if (!useBlueprint.getState().blueprintId) throw new Error("Unable to prepare a notebook for CSV review.");
+        }
+        onCsv(file);
+      } else throw new Error("Choose an .axiom.json blueprint or a CSV file.");
+    });
+  };
+  return (
+    <section id="studio-injector" aria-labelledby="injector-title"
+      onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
+      onDragLeave={(e) => { if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragging(false); }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setDragging(false);
+        if (e.dataTransfer.files.length !== 1) setError("Drop one file at a time.");
+        else readFile(e.dataTransfer.files[0]);
+      }} data-dragging={dragging} aria-busy={busy}>
+      <div className="injector-kicker">New blueprint</div>
+      <h1 id="injector-title">What do you want to map?</h1>
+      <div role="group" aria-label="Economic lens" className="studio-lenses">
+        {lenses.map(([id, name]) => <button type="button" key={id} id={"lens-" + id}
+          disabled={busy} aria-pressed={lens === id} onClick={() => setLens(id)}>{name}</button>)}
+      </div>
+      <form className="injector-input" onSubmit={(e) => {
+        e.preventDefault();
+        start(lens === "role_mastery" ? "role" : lens === "client_pitch" ? "enterprise" : "service");
+      }}>
+        <button type="button" disabled={busy} className="studio-icon" aria-label="Import a blueprint or CSV" title="Import a blueprint or CSV" onClick={() => picker.current?.click()}><Icon name="file" /></button>
+        <input hidden ref={picker} id="studio-file" type="file" accept=".json,.csv" onChange={(e) => {
+          readFile(e.target.files?.[0]); e.target.value = "";
+        }} />
+        <input type="text" id="studio-prompt" aria-label="Workflow, business or role" disabled={busy}
+          maxLength={120} value={prompt} onChange={(e) => setPrompt(e.target.value)}
+          placeholder={dragging ? "Drop your file here" : "e.g. Approving invoices at a small firm"} />
+        <button className="studio-submit" type="submit" disabled={busy} aria-label="Create blueprint"><Icon name="arrow"/></button>
+      </form>
+      <p className="injector-hint">Drop an .axiom.json file or {current ? "review a CSV in this project" : "start a CSV review"}.</p>
+      <div className="injector-templates">
+        {templates.map(([id, name]) => <button type="button" key={id} id={"template-" + id} disabled={busy}
+          onClick={() => start(id)}><Icon name={id} />{name}</button>)}
+      </div>
+      <p className="injector-hint">Templates start with editable assumptions. No AI call.</p>
+      {busy && <p role="status">Preparing your blueprint…</p>}
+      {error && <p role="alert">{error}</p>}
+      <div className="injector-links">
+        <button disabled={busy} type="button" onClick={() => onOpen("library")}>Browse examples</button>
+        <button disabled={busy} type="button" onClick={() => onOpen("projects")}>Open a project</button>
+      </div>
+    </section>
+  );
+}
+
+export function StudioHeader({ modeToggle, children, onNew }: {
+  modeToggle: ReactNode;
+  children: ReactNode;
+  onNew: () => void;
+}) {
+  const title = useBlueprint((s) => s.title);
+  const branchId = useBlueprint((s) => s.branchId);
+  const branches = useBlueprint((s) => s.branches);
+  const saveState = useBlueprint((s) => s.saveState);
+  const branchName = useBlueprint((s) => s.branchName);
+  const revision = useBlueprint((s) => s.rev);
+  const openPanel = useWorkspace((s) => s.openPanel);
+  const [confirm, setConfirm] = useState<{ id: string; name: string; revision: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const branch = branches.find((b) => b.id === branchId);
+  const hasChildren = branches.some((b) => b.parent_id === branchId);
+  const canDelete = !!branch?.parent_id && !hasChildren && saveState === "saved" && !busy;
+  const open = (type: PanelType, invokerId: string) => openPanel(type, { invokerId });
+  const run = async (action: () => Promise<void>) => {
+    setBusy(true);
+    setProblem("");
+    try { await action(); } catch (error) { setProblem(errorText(error)); }
+    finally { setBusy(false); }
+  };
+  return (
+    <>
+      <header id="studio-header">
+        <div data-control="target">
+          <StudioMark />
+          {branchId && <button id="studio-target" type="button" title={"Open or create a blueprint · " + title}
+            onClick={onNew}><Icon name="case"/><span>{title}</span><span aria-hidden="true">⌄</span></button>}
+        </div>
+        {branchId && <div data-control="branch" aria-label="Branches" role="group">
+          <select id="branch-select" disabled={busy} value={branchId} aria-label="Branch"
+            onChange={(e) => void run(() => useBlueprint.getState().switchBranch(e.target.value))}>
+            {branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
+          </select>
+          <button type="button" id="fork-button" disabled={busy} onClick={() => void run(async () => {
+            const id = await useBlueprint.getState().forkCurrent("Variant " + branches.length);
+            if (!id) throw new Error("Variant not created. Check the saved revision and try again.");
+          })}>+ Variant</button>
+          <button type="button" id="compare-button" title="Compare branches" aria-label="Compare branches"
+            onClick={() => open("compare", "compare-button")}><Icon name="compare" /><span>Compare</span></button>
+          <button type="button" id="delete-branch" className="studio-icon" aria-label="Delete Branch"
+            disabled={!canDelete} title={!branch?.parent_id ? "Keep the baseline" : hasChildren ? "This variant has child branches" : "Delete Branch"}
+            onClick={() => setConfirm({ id: branchId, name: branchName, revision })}><Icon name="delete" /></button>
+        </div>}
+        <div data-control="status">{children}{branchId && saveState === "saved" && <span>rev {revision}</span>}</div>
+        {branchId && <button data-control="export" id="open-export" type="button" onClick={() => open("export", "open-export")}><Icon name="export" />Export</button>}
+        {modeToggle}
+      </header>
+      {problem && <div role="alert" className="studio-warning">{problem}<button type="button" onClick={() => setProblem("")}>Dismiss</button></div>}
+      {confirm && <StudioDialog label="Delete branch" onDismiss={() => setConfirm(null)}>
+        <h2>Delete “{confirm.name}”?</h2>
+        <p>This removes only this variant. You’ll return to its parent branch. This can’t be undone.</p>
+        <div className="studio-dialog-actions">
+          <button type="button" onClick={() => setConfirm(null)}>Cancel</button>
+          <button id="confirm-delete-branch" type="button" disabled={!canDelete || branchId !== confirm.id || revision !== confirm.revision}
+            onClick={() => {
+              setConfirm(null);
+              void run(() => useBlueprint.getState().deleteCurrentBranch());
+            }}>Delete Branch</button>
+        </div>
+      </StudioDialog>}
+    </>
+  );
+}

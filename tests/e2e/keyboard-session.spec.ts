@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 
 /**
@@ -25,7 +26,7 @@ async function runJourney(
   viewport: { width: number; height: number },
 ) {
   await page.setViewportSize(viewport);
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
 
   // 1. Reach a case from the catalog without a pointer.

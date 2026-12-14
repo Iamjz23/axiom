@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test, type Page } from "@playwright/test";
 
 /**
@@ -62,7 +63,7 @@ test("a blank notebook asks each path for a decision and stores the intent with 
   page,
 }) => {
   await clearNotebook(page);
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await expect(page.locator("#start-gate")).toBeVisible();
 
@@ -140,7 +141,7 @@ test("a legacy board invents no intent, and the panel creates one", async ({ pag
   expect(created.status()).toBe(201);
   const blueprintId = ((await created.json()) as { blueprint: { id: string } }).blueprint.id;
 
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await expect(page.locator("#intent-summary")).toHaveText(
     "No intent yet — state the decision",
@@ -201,7 +202,7 @@ test("a fork keeps the intent, and the return banner clears when the visit is se
   page,
 }) => {
   await clearNotebook(page);
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await expect(page.locator("#start-gate")).toBeVisible();
 
@@ -259,7 +260,7 @@ test("a fork keeps the intent, and the return banner clears when the visit is se
 
 test("an incomplete form never blocks a start and never invents a summary", async ({ page }) => {
   await clearNotebook(page);
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await expect(page.locator("#start-gate")).toBeVisible();
 
@@ -282,7 +283,7 @@ test("a custom-source start from a blank database stores a private start and lin
   page,
 }) => {
   await clearNotebook(page);
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await page.locator("#route-role").click();
   await fillIntent(page);

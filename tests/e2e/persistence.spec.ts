@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 import { openSeed } from "./open";
 
@@ -41,7 +42,7 @@ test("a save survives reload, and a stale second tab keeps its draft", async ({ 
 
   // A second tab opens at the same revision, then the first tab saves.
   const second = await page.context().newPage();
-  await second.goto("/");
+  await visitProof(second);
   await expect(second.locator('[data-hydrated="true"]')).toBeVisible();
   await expect(second.locator("#feasible-units")).toHaveText("8 served");
 

@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -109,7 +110,7 @@ test("the restored project opens, traces, forks, replays, withholds and reopens 
     }, manifest.journey.blueprint);
 
   // 1. Open the restored project: the saved schema-13 renewal board, upgraded.
-  await page.goto(ORIGIN + "/");
+  await visitProof(page, ORIGIN + "/");
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await expect(page.locator("#save-state")).toContainText("Saved");
   await expect(page.locator("body")).toContainText("Renewal quotes");

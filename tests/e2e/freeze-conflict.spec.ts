@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 import { openSeed } from "./open";
 
@@ -28,7 +29,7 @@ test("a baseline saved in another tab forces a recompute before the freeze", asy
 
   // Tab B changes the baseline and saves a new revision.
   const second = await context.newPage();
-  await second.goto("/");
+  await visitProof(second);
   await expect(second.locator('[data-hydrated="true"]')).toBeVisible();
   // The option labels carry the branch role ("Baseline · baseline"), so select
   // the root branch by id rather than by display text.

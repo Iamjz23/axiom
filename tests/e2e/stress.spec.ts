@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 
 /**
@@ -8,7 +9,7 @@ import { expect, test } from "@playwright/test";
 test("the stress suite runs against the frozen routed baseline and is repeatable", async ({
   page,
 }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
     await page.locator("#open-library").click();
@@ -46,7 +47,7 @@ test("the stress suite runs against the frozen routed baseline and is repeatable
 test("a priced board is blocked until the buyer's condition is sourced, then passes or fails on it", async ({
   page,
 }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
     await page.locator("#open-library").click();

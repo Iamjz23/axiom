@@ -1,5 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Board } from "../canvas/Board";
+import { BlueprintInjector, StudioDialog, StudioHeader, useStudioMode } from "../shell/StudioChrome";
+import { StudioQuickBar } from "../shell/StudioQuickBar";
+import { AdaptiveHud } from "../panels/AdaptiveHud";
+import "../styles/studio.css";
 import { edgeLabel } from "../domain/connections";
 import { heldDocument, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
 import { fetchOutwardEnvelope, PrintRefused, releasePrintArtifact } from "../api/envelope";
@@ -101,6 +105,16 @@ const SAVE_LABEL: Record<string, string> = {
 };
 
 export function BlueprintScreen() {
+  const { proof, modeToggle } = useStudioMode();
+  const [injector, setInjector] = useState(false);
+  const [injecting, setInjecting] = useState(false);
+  const [toolsOpen, setToolsOpen] = useState(false);
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const studioMeta = useBlueprint((s) => s.studioMeta);
+  const groundTruth = useBlueprint((s) => s.groundTruthBranchId);
+  const importing = useWorkspace((s) => s.panel?.type === "import");
+  useEffect(() => { if (!importing) setCsvFile(null); }, [importing]);
   const title = useBlueprint((state) => state.title);
   const packRef = useBlueprint((state) => state.pack);
   const route = useBlueprint((state) => state.route);
@@ -242,7 +256,13 @@ export function BlueprintScreen() {
   // `null` is the held state: not yet read, or the read failed.
   const [previewEnvelope, setPreviewEnvelope] = useState<OutwardEnvelope | null>(null);
   const [previewFailed, setPreviewFailed] = useState(false);
-  const [docKind, setDocKind] = useState<DocumentKind>("interview");
+  const [exportChoice, setExportChoice] = useState<{ id: string | null; kind: DocumentKind } | null>(null);
+  const declared = intent?.day_end_artifact || packRef?.artifact || "";
+  const declaredKind: DocumentKind = /disposition memo/i.test(declared) ? "disposition"
+    : /pilot proposal/i.test(declared) ? "pilot"
+    : /vertical product|product brief/i.test(declared) ? "product" : "interview";
+  const docKind = exportChoice && exportChoice.id === blueprintId ? exportChoice.kind : declaredKind;
+  const setDocKind = (kind: DocumentKind) => setExportChoice({ id: blueprintId, kind });
   const [printBusy, setPrintBusy] = useState(false);
   /** The envelope-checked artifact the next print will render (M1.4). */
   const [printArtifact, setPrintArtifact] = useState<PreparedArtifact | null>(null);
@@ -343,7 +363,9 @@ export function BlueprintScreen() {
   // only when none of them moved in the meantime.
   const previewInputs = useRef<unknown[]>([]);
   useEffect(() => {
-    if (!exportOpen || !blueprintId || !branchId) {
+    // Studio's trust pill reads the same read-only snapshot as the drawer.
+    // An actual send still fetches and checks its own fresh destination envelope.
+    if ((proof && !exportOpen) || !blueprintId || !branchId) {
       setPreviewEnvelope(null);
       setPreviewFailed(false);
       return;
@@ -387,7 +409,7 @@ export function BlueprintScreen() {
       live = false;
       if (expiry !== undefined) window.clearTimeout(expiry);
     };
-  }, [exportOpen, blueprintId, branchId, rev, sources, logs, privateLogCount, previewTick]);
+  }, [proof, exportOpen, blueprintId, branchId, rev, sources, logs, privateLogCount, previewTick]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -428,7 +450,8 @@ export function BlueprintScreen() {
     };
   }, []);
 
-  const { digest, routed, routedRun, routedSummary, projection } = useDerived(nodes, edges, requestedUnits);
+  const derived = useDerived(nodes, edges, requestedUnits);
+  const { digest, routed, routedRun, routedSummary, projection } = derived;
   const routeProblem = routed?.diagnostics.find((issue) => issue.severity === "error")?.message ??
     "Check the split and its resource connections.";
 
@@ -1003,21 +1026,8 @@ export function BlueprintScreen() {
     openPanel("export");
   };
 
-  return (
-    <>
-      <div className="app-shell" data-hydrated={hydrated ? "true" : "false"}>
-        <a className="skip-link" href="#board">
-          Skip to the board
-        </a>
-        <header className="topbar">
-          <div className="brand">
-            <span className="brand__mark">AXIOM</span>
-            <span className="brand__sub">decision notebook</span>
-          </div>
-          <div className="topbar__title">
-            <h1>{title}</h1>
-          </div>
-          <div className="topbar__actions">
+  const frozen = Boolean(branchId && branchId === groundTruth);
+  const engineState = <>
             {/* The mode chip lives with the wrapping action row. In the squeezed
                 title column a longer label ("FIXTURE" vs "LIVE") overflowed and
                 drew over the save chip. */}
@@ -1038,6 +1048,39 @@ export function BlueprintScreen() {
             >
               {SAVE_LABEL[saveState]}
             </span>
+  </>;
+  const injectorBody = <BlueprintInjector
+    onBusy={setInjecting}
+    onDone={() => setInjector(false)}
+    onCsv={(file) => { setCsvFile(file); openPanel("import", { invokerId: "studio-target" }); }}
+    onOpen={(type) => { setInjector(false); openPanel(type, { invokerId: "studio-target" }); }}
+  />;
+  const showDetails = () => {
+    setDetailsOpen(true);
+    requestAnimationFrame(() => document.getElementById("close-results")?.focus());
+  };
+  return (
+    <>
+      <div className={proof ? "app-shell proof-workspace" : "app-shell studio-workspace"} data-hydrated={hydrated ? "true" : "false"}>
+        <a className="skip-link" href="#board">
+          Skip to the board
+        </a>
+        {!proof ? (
+          <StudioHeader modeToggle={modeToggle} onNew={() => setInjector(true)}>
+            {engineState}
+          </StudioHeader>
+        ) : (
+        <header className="topbar">
+          <div className="brand">
+            <span className="brand__mark">AXIOM</span>
+            <span className="brand__sub">decision notebook</span>
+          </div>
+          <div className="topbar__title">
+            <h1>{title}</h1>
+          </div>
+          <div className="topbar__actions">
+            {blueprintId && modeToggle}
+            {engineState}
             <button id="open-export" type="button" className="button button--quiet" onClick={() => openPanel("export", { invokerId: "open-export" })}>
               Export
             </button>
@@ -1160,6 +1203,7 @@ export function BlueprintScreen() {
             </button>
           </div>
         </header>
+        )}
 
         {showReturnBanner && (
           <div className="save-banner save-banner--return" role="status" id="return-banner">
@@ -1236,7 +1280,7 @@ export function BlueprintScreen() {
           </div>
         )}
 
-        {blueprintId && packRef && (
+        {proof && blueprintId && packRef && (
           <div className="case-brief" id="case-brief">
             <span className="chip chip--fixture">{packRef.industry}</span>
             <strong>{packRef.decision}</strong>
@@ -1308,7 +1352,7 @@ export function BlueprintScreen() {
           </div>
         )}
 
-        {blueprintId && (
+        {proof && blueprintId && (
           <div className="case-brief case-brief--intent" id="case-intent">
             <span className="chip chip--fixture">Intent</span>
             <p id="intent-summary" className="small">
@@ -1317,7 +1361,7 @@ export function BlueprintScreen() {
           </div>
         )}
 
-        {blueprintId && (
+        {proof && blueprintId && (
           <div className="branchbar">
             <label htmlFor="branch-select">Branch</label>
             <select
@@ -1386,8 +1430,22 @@ export function BlueprintScreen() {
           </div>
         )}
 
-        <main className="workbench">
-          <aside className="rail" aria-label="Inputs">
+        {blueprintId && !proof && (
+          <div className="studio-dock">
+            <div role="group" aria-label="Board tools">
+              <button type="button" id="studio-tools" aria-expanded={toolsOpen} aria-controls={toolsOpen ? "studio-rail" : undefined}
+                onClick={() => setToolsOpen(!toolsOpen)}>Tools</button>
+              <button type="button" id="undo-edit" disabled={frozen || !history.length} onClick={() => undo()} aria-label="Undo" title="Undo">↶</button>
+              <button type="button" id="redo-edit" disabled={frozen || !future.length} onClick={() => redo()} aria-label="Redo" title="Redo">↷</button>
+            </div>
+            <StudioQuickBar key={branchId} frozen={frozen} onCommit={announceResult} />
+            <button type="button" id="studio-sources" onClick={() => openPanel("sources", { invokerId: "studio-sources" })}>Evidence</button>
+          </div>
+        )}
+        {(proof || blueprintId) && (
+        <main className="workbench" data-tools={toolsOpen} data-inspecting={!!(selected || selectedEdge)}>
+          {(proof || toolsOpen) && (
+          <aside className="rail" id="studio-rail" aria-label="Inputs">
             <section>
               <h2>Inputs</h2>
               <label className="field" htmlFor="orders-slider">
@@ -1942,9 +2000,10 @@ export function BlueprintScreen() {
               </ul>
             </section>
           </aside>
+          )}
 
           <section className="canvas-column" aria-label="Blueprint canvas">
-            <div className="board-toolbar">
+            {(proof || toolsOpen) && <div className="board-toolbar">
               <button id="add-process" type="button" className="button button--quiet" onClick={addStep}>
                 + Process step
               </button>
@@ -1960,7 +2019,7 @@ export function BlueprintScreen() {
                 + Split
               </button>
               <span className="hint">Drag between ports, or use Connect. Volume is the only wire with a quantity.</span>
-            </div>
+            </div>}
             {connectError && (
               <p id="connect-error" className="connect-error" role="alert">
                 {connectError}
@@ -1984,7 +2043,14 @@ export function BlueprintScreen() {
             />
           </section>
 
+          {(proof || selected || selectedEdge) && (
           <aside className="inspector" id="inspector" aria-label="Inspector" tabIndex={-1}>
+            {!proof && <button type="button" className="studio-dismiss" aria-label="Close inspector"
+              onClick={() => {
+                useBlueprint.getState().select(null);
+                useBlueprint.getState().selectEdge(null);
+                document.getElementById("board")?.focus();
+              }}>×</button>}
             <h2>Inspector</h2>
             {selected ? (
               <NodeInspector
@@ -2038,8 +2104,21 @@ export function BlueprintScreen() {
               </div>
             )}
           </aside>
+          )}
         </main>
+        )}
 
+        {blueprintId && !proof && (
+          <AdaptiveHud derived={derived} meta={studioMeta} masked={masked}
+            audit={{ envelope: previewEnvelope, blueprintId, branchId, revision: rev, saved: saveState === "saved" }}
+            onDetails={showDetails} onTrace={showDetails}
+            onTrust={() => openPanel("export", { invokerId: "open-export" })} />
+        )}
+        {(proof || detailsOpen) && <>
+        {!proof && <button id="close-results" type="button" onClick={() => {
+          setDetailsOpen(false);
+          document.querySelector<HTMLElement>("#studio-hud button")?.focus();
+        }}>Close details</button>}
         {routedSummary ? (
           <RoutedStatus
             summary={routedSummary}
@@ -2079,6 +2158,7 @@ export function BlueprintScreen() {
             rev={rev}
           />
         )}
+        </>}
         <p id="result-announcement" role="status" aria-live="polite" className="sr-only">
           {masked && announcement.result ? "Predict before revealing the result." : announcement.text}
         </p>
@@ -2088,9 +2168,16 @@ export function BlueprintScreen() {
             <p>Loading the notebook…</p>
           </div>
         )}
-        {hydrated && !blueprintId && (
+        {hydrated && !proof && !blueprintId && <main className="studio-empty">{injectorBody}</main>}
+        {!proof && injector && (
+          <StudioDialog label="Open or create a blueprint" onDismiss={() => { if (!injecting) setInjector(false); }}>
+            {injectorBody}
+          </StudioDialog>
+        )}
+        {hydrated && proof && !blueprintId && (
           <div className="start-gate" id="start-gate">
             <div>
+              {modeToggle}
               <h2>Start with a decision</h2>
               <p>
                 Pick a case by the decision it asks you to make, or start from your own source.
@@ -2180,6 +2267,12 @@ export function BlueprintScreen() {
                 <ExportPanel
                   kind={docKind}
                   onKind={setDocKind}
+                  envelope={previewEnvelope}
+                  onReviewSource={(id) => {
+                    setSourceFocus({ id, start: 0, end: 0 });
+                    openPanel("sources", { invokerId: "open-export" });
+                  }}
+                  onReviewLogs={() => openPanel("fieldlog", { invokerId: "open-export" })}
                   onPrint={() => void printWithCurrentPermissions()}
                   onRecheck={() => prepareOutward("markdown")}
                   pilot={pilotOffer}
@@ -2218,7 +2311,7 @@ export function BlueprintScreen() {
             case "library":
               return <ScenarioLibrary onClose={() => closePanel("library")} />;
             case "import":
-              return <ImportReview onClose={() => closePanel("import")} />;
+              return <ImportReview initialFile={csvFile} onClose={() => closePanel("import")} />;
             case "trials":
               return <FieldTrialPanel onClose={() => closePanel("trials")} />;
             case "protocol":
