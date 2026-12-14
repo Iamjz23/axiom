@@ -26,7 +26,7 @@ def test_health_reports_schema_and_engine_and_creates_the_database(tmp_path: Pat
     )} == {
         "ok": True,
         "version": __version__,
-        "release_version": "4.0.0",
+        "release_version": "4.1.0",
         "schema_version": SCHEMA_VERSION,
         "engine_version": "serial-week/1",
         "mode": "fixture",

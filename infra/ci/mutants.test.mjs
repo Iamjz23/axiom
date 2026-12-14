@@ -107,8 +107,8 @@ test("every intended test name appears in the file it names", () => {
  * no-op control that only exercised one suite. These tests pin the judgement
  * functions and the CLI's refusal to run nothing.
  */
-import { execFileSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 
 test("a passing target is not a caught mutation", () => {
@@ -455,6 +455,60 @@ test("the three runners' failing test names are parsed from their own output", (
   assert.equal(failingTestName("node", "\u2716 the digest is the same (2ms)\n\u2139 fail 1"), "the digest is the same");
   assert.equal(failingTestName("node", "not ok 3 - the digest is the same"), "the digest is the same");
   assert.equal(failingTestName("pytest", "no tests ran in 0.01s"), null);
+});
+
+
+test("a receipt names the intended failing test even if a different failure appears first", () => {
+  const spec = CASES.find((c) => c.id === "R49-policy-version");
+  const output = "FAILED x.py::test_other\nFAILED x.py::" + spec.expect + "\n2 failed";
+  const entry = receiptEntry(spec, { status: "caught", run: { status: 1, output } });
+  assert.equal(entry.observed.failing_test, "x.py::" + spec.expect);
+});
+
+test("shard merge requires one clean input and actual intended failure evidence, not status text", () => {
+  const dir = mkdtempSync(join(tmpdir(), "axiom-merge-check-"));
+  try {
+    const cases = CASES.map((spec) => {
+      const item = receiptEntry(spec, { status: spec.control ? "NOT CAUGHT" : "caught" });
+      // Synthetic self-test data only. No shard is used outside this temporary tree.
+      return { ...item, clean: "1 passed", restored: spec.control ? null : "1 passed",
+        observed: { failing_test: spec.expect ?? null, failure_line: spec.control ? "" : "1 failed",
+          counts: { passed: spec.control ? 1 : 0, failed: spec.control ? 0 : 1 },
+          names_the_intended_test: !spec.control, exit: spec.control ? 0 : 1, timed_out: false } };
+    });
+    const pristine = [cases.filter((_, i) => i % 2), cases.filter((_, i) => !(i % 2))]
+      .map((entries) => ({ commit: "1".repeat(40), input_digest_sha256: "2".repeat(64),
+        dirty: false, cases: entries }));
+    function attempt(name, change) {
+      const [a, b] = structuredClone(pristine);
+      change(b, b.cases.find((c) => c.status === "caught"), b.cases[0]);
+      const left = join(dir, "a.json"), right = join(dir, "b.json"), out = join(dir, name+".json");
+      writeFileSync(left, JSON.stringify(a));
+      writeFileSync(right, JSON.stringify(b));
+      const result = spawnSync(process.execPath,
+        [join(here, "merge-mutation-receipts.mjs"), "--out", out, left, right], { encoding: "utf8" });
+      if (name === "consistent") {
+        assert.equal(result.status, 0, result.stderr);
+        const merged = JSON.parse(readFileSync(out, "utf8"));
+        assert.equal(merged.caught, cases.filter((item) => item.status === "caught").length);
+      } else {
+        assert.equal(result.status, 1, name + " must be rejected");
+        assert.equal(existsSync(out), false, name + " must not be published");
+      }
+    }
+    attempt("consistent", () => {});
+    attempt("mixedCommit", (b) => { b.commit = "3".repeat(40); });
+    attempt("mixedInputs", (b) => { b.input_digest_sha256 = "4".repeat(64); });
+    attempt("missingDigest", (b) => { delete b.input_digest_sha256; });
+    attempt("dirty", (b) => { b.dirty = true; });
+    attempt("missing", (b, c) => { delete c.observed; });
+    attempt("unrelated", (b, c) => { c.observed.failing_test = "unrelated"; });
+    attempt("noFailure", (b, c) => { c.observed.counts.failed = 0; });
+    attempt("noRestore", (b, c) => { c.restored = null; });
+    attempt("badControl", (b, c, control) => { control.observed.exit = 1; });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test("the CLI writes the extended entry, not a bare status", () => {

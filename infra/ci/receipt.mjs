@@ -213,6 +213,11 @@ function digestOf(paths) {
   return digestFiles(root, paths);
 }
 
+// The mutation sweep and release gate must identify the very same inputs.
+export function workingInputDigest() {
+  return digestOf(trackedInputs());
+}
+
 class DigestProblem extends Error {
   constructor(message, missing = []) {
     super(message);

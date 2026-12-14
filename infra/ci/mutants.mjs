@@ -18,6 +18,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { workingInputDigest } from "./receipt.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -1819,16 +1820,16 @@ export const CASES = [
     id: "W4a1-return-focus-invoker",
     why: "closing a panel returns focus to the control that opened it (UX-02)",
     file: "web/src/shell/PanelHost.tsx",
-    find: "      returnTo?.focus?.();",
-    replace: "      void returnTo;",
+    find: "        target.focus();",
+    replace: "        void target;",
     test: "WEB tests/unit/panelHost.test.tsx",
   },
   {
     id: "W4a1-invoker-fallback",
     why: "when focus was on nothing at open, focus returns to the invoker the descriptor names (UX-02)",
     file: "web/src/shell/PanelHost.tsx",
-    find: "previous.isConnected ? previous : invoker;",
-    replace: "previous.isConnected ? previous : null;",
+    find: "for (const target of [previous, invoker, fallback])",
+    replace: "for (const target of [previous, null, fallback])",
     test: "WEB tests/unit/panelHost.test.tsx",
   },
   {
@@ -2805,7 +2806,9 @@ export function expectedFailureOf(caseSpec) {
 export function receiptEntry(caseSpec, { status, detail = null, run = null, clean = null, restored = null }) {
   const kind = kindOf(caseSpec);
   const counts = run ? countsIn(kind, run.output) : null;
-  const named = run ? failingTestName(kind, run.output) : null;
+  // Name the actual intended failure, which may not be first in the report.
+  const failures = run ? failingTestNames(kind, run.output) : [];
+  const named = failures.find((name) => caseSpec.expect && name.includes(caseSpec.expect)) ?? failures[0] ?? null;
   return {
     id: caseSpec.id,
     status,
@@ -2970,6 +2973,12 @@ function runCase(caseSpec) {
 
 if (process.argv[1] && process.argv[1].endsWith("mutants.mjs")) main();
 
+function sourceIdentity() {
+  const read = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+  return { commit: read("rev-parse", "HEAD"), input_digest_sha256: workingInputDigest(),
+    dirty: read("status", "--porcelain").length > 0 };
+}
+
 function main() {
   const onlyIndex = process.argv.indexOf("--only");
   const only = onlyIndex >= 0 ? process.argv[onlyIndex + 1] : null;
@@ -3004,6 +3013,7 @@ function main() {
     console.error("mutants: no case named " + (only ?? "(none)"));
     process.exit(2);
   }
+  const identity = process.argv.includes("--json") ? sourceIdentity() : null;
   const results = [];
   for (const caseSpec of selected) {
     process.stderr.write("mutant " + caseSpec.id + " \u2026 ");
@@ -3046,15 +3056,13 @@ function main() {
   );
   const jsonIndex = process.argv.indexOf("--json");
   if (jsonIndex >= 0 && process.argv[jsonIndex + 1]) {
-    let commit = null;
-    try {
-      commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
-    } catch {
-      commit = null;
+    if (JSON.stringify(sourceIdentity()) !== JSON.stringify(identity)) {
+      console.error("mutants: working input changed during the run; no receipt written");
+      process.exit(1);
     }
     const receipt = {
       generated_at: new Date().toISOString(),
-      commit,
+      ...identity,
       caught,
       real: real.length,
       // D-18: every case carries what was expected and what was observed, so a

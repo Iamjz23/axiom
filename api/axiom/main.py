@@ -37,6 +37,7 @@ from .probe_api import router as probe_router
 from .proof_routes import router as proof_router
 from .routes import router as api_router
 from .studio_api import router as studio_router
+from .studio_export import WalkTickets, router as walk_router
 from .synthesis import router as synthesis_router
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
@@ -92,6 +93,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.state.database = database
     app.state.provider = provider or provider_for(settings)
     app.state.preview_cache = PreviewCache()
+    app.state.walk_tickets = WalkTickets()
 
     @app.middleware("http")
     async def loopback_guard(request: Request, call_next):
@@ -112,6 +114,10 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError) -> JSONResponse:
+        if "/studio-export/" in request.url.path:
+            return JSONResponse(status_code=422, headers={"Cache-Control": "no-store"}, content={
+                "code": "invalid_export", "message": "Use the saved revision and prepare again.",
+            })
         # FastAPI's normal validation response echoes the invalid input. A
         # proposal can carry the board and private fallback-owner information.
         if (request.url.path.endswith("/fork") and isinstance(error.body, dict)
@@ -131,6 +137,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
 
     app.include_router(api_router)
     app.include_router(studio_router)
+    app.include_router(walk_router)
     app.include_router(synthesis_router)
     app.include_router(actions_router)
     app.include_router(envelope_router)

@@ -1,6 +1,8 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { EconomicLens, StudioTemplate } from "../domain/studio";
+import { startStudioTarget, type StudioTarget } from "../domain/studioTarget";
 import { useBlueprint } from "../state/blueprint";
+import { WalkExport } from "../panels/WalkExport";
 import { useWorkspace, type PanelType } from "../state/workspace";
 
 const modeKey = "axiom:workspace-mode";
@@ -99,7 +101,8 @@ function errorText(problem: unknown) {
   return problem instanceof Error ? problem.message : "The blueprint could not be opened.";
 }
 
-export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy }: {
+export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget }: {
+  onTarget: (target: StudioTarget) => void;
   onDone: () => void;
   onCsv: (file: File) => void;
   onOpen: (panel: "library" | "projects") => void;
@@ -167,7 +170,7 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy }: {
       </div>
       <form className="injector-input" onSubmit={(e) => {
         e.preventDefault();
-        start(lens === "role_mastery" ? "role" : lens === "client_pitch" ? "enterprise" : "service");
+        if (prompt.trim()) void run(async () => onTarget(await startStudioTarget(prompt, lens)));
       }}>
         <button type="button" disabled={busy} className="studio-icon" aria-label="Import a blueprint or CSV" title="Import a blueprint or CSV" onClick={() => picker.current?.click()}><Icon name="file" /></button>
         <input hidden ref={picker} id="studio-file" type="file" accept=".json,.csv" onChange={(e) => {
@@ -175,10 +178,13 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy }: {
         }} />
         <input type="text" id="studio-prompt" aria-label="Workflow, business or role" disabled={busy}
           maxLength={120} value={prompt} onChange={(e) => setPrompt(e.target.value)}
-          placeholder={dragging ? "Drop your file here" : "Name a workflow, business or role"} />
-        <button className="studio-submit" type="submit" disabled={busy} aria-label="Create blueprint"><Icon name="arrow"/></button>
+          aria-describedby="injector-privacy" placeholder={dragging ? "Drop your file here" : "Describe a workflow, business or role"} />
+        <button id="studio-deconstruct" className="studio-submit" type="submit" disabled={busy || !prompt.trim()}
+          aria-label="Review deconstruction" title="Review deconstruction"><span>Review</span><Icon name="arrow"/></button>
       </form>
-      <p className="injector-hint">Drop an .axiom.json file or {current ? "review a CSV in this project" : "start a CSV review"}.</p>
+      <p className="injector-hint" id="injector-privacy">{prompt.trim()
+        ? "Creates a local draft. Review before sending anything to a provider."
+        : <>Drop an .axiom.json file or {current ? "review a CSV in this project" : "start a CSV review"}.</>}</p>
       <h2>Start from a template</h2>
       <div className="injector-templates">
         {templates.map(([id, name]) => <button type="button" key={id} id={"template-" + id} disabled={busy}
@@ -186,7 +192,7 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy }: {
             <small>{{ service: "Repair bookings", enterprise: "Quote desk", role: "Implementation analyst" }[id]}</small>
           </span><Icon name="arrow" /></button>)}
       </div>
-      <p className="injector-hint">These are local examples with editable assumptions.</p>
+      <p className="injector-hint">Examples run locally with editable assumptions.</p>
       {busy && <p role="status">Preparing your blueprint…</p>}
       {error && <p role="alert">{error}</p>}
       <div className="injector-links">
@@ -197,8 +203,9 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy }: {
   );
 }
 
-export function StudioHeader({ modeToggle, children, onNew, locked = false }: {
+export function StudioHeader({ modeToggle, children, onNew, locked = false, sharingPaused = false }: {
   locked?: boolean;
+  sharingPaused?: boolean;
   modeToggle: ReactNode;
   children: ReactNode;
   onNew: () => void;
@@ -214,6 +221,10 @@ export function StudioHeader({ modeToggle, children, onNew, locked = false }: {
   const [confirm, setConfirm] = useState<{ id: string; name: string; revision: number } | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const [walk, setWalk] = useState(false);
+  const exportPaused = busy || preview || sharingPaused;
+  const showing = walk && !exportPaused && !!branchId;
+  useLayoutEffect(() => { if (walk && !showing) setWalk(false); }, [walk, showing]);
   const branch = branches.find((b) => b.id === branchId);
   const hasChildren = branches.some((b) => b.parent_id === branchId);
   const canDelete = !preview && !!branch?.parent_id && !hasChildren && saveState === "saved" && !busy;
@@ -248,9 +259,12 @@ export function StudioHeader({ modeToggle, children, onNew, locked = false }: {
             onClick={() => setConfirm({ id: branchId, name: branchName, revision })}><Icon name="delete" /></button>
         </div>}
         <div data-control="status">{children}{branchId && saveState === "saved" && <span>rev {revision}</span>}</div>
-        {branchId && <button data-control="export" id="open-export" disabled={preview} type="button" onClick={() => open("export", "open-export")}><Icon name="export" />Export</button>}
+        {branchId && <button data-control="export" id="open-export" disabled={exportPaused}
+          type="button" aria-haspopup="dialog" aria-expanded={showing} aria-controls={showing ? "walk-export" : undefined}
+          onClick={() => setWalk(true)}><Icon name="export" />Export</button>}
         {modeToggle}
       </header>
+      {showing && <WalkExport dismiss={() => setWalk(false)} />}
       {problem && <div role="alert" className="studio-warning">{problem}<button type="button" onClick={() => setProblem("")}>Dismiss</button></div>}
       {confirm && <StudioDialog label="Delete branch" onDismiss={() => setConfirm(null)}>
         <h2>Delete “{confirm.name}”?</h2>

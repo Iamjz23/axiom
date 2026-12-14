@@ -943,7 +943,7 @@ test("the 100-card probe records the interaction budget, the sweep and the overl
       os: `${osPlatform()} ${osRelease()}`,
       cpu: cpus()[0]?.model ?? null,
       totalMemoryGb: Math.round(totalmem() / 1024 ** 3),
-      app: "AXIOM 4.0.0 (built client, local server)",
+      app: "AXIOM 4.1.0 (built client, local server)",
       sampleCountPerMetric: SAMPLES,
     },
     dataShape: {

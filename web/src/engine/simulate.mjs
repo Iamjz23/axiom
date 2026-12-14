@@ -211,6 +211,29 @@ export function simulate(s) {
   return { ...result, feasible: evaluate(s, low) };
 }
 
+// Buyer-facing capacity exposure for the requested work, not payroll, hires,
+// elapsed time or benefits. Routed demand is in seconds; serial demand and
+// repeat work are in 1/10,000-second ticks. Never substitute a lower bound.
+export function buyerWorkload(pool, secondsPerPerson, serial) {
+  let extraCover = null;
+  let reworkTicks = null;
+  if (pool && Number.isSafeInteger(secondsPerPerson) && secondsPerPerson > 0 &&
+      Number.isSafeInteger(pool.availableSeconds) && pool.availableSeconds >= 0) {
+    const demand = 'demandSeconds' in pool ? BigInt(pool.demandSeconds) * BPS :
+      pool.usedTicks == null ? null : BigInt(pool.usedTicks);
+    if (demand !== null) {
+      const gap = demand - BigInt(pool.availableSeconds) * BPS;
+      const perPerson = BigInt(secondsPerPerson) * BPS;
+      extraCover = gap > 0n ? (gap + perPerson - 1n) / perPerson : 0n;
+    }
+  }
+  if (serial && serial.steps.length && serial.steps.every(s => s.activeSeconds != null && s.reworkBps != null)) {
+    const units = BigInt(serial.requestedUnits);
+    reworkTicks = serial.steps.reduce((sum, s) => sum + units * BigInt(s.activeSeconds) * BigInt(s.reworkBps), 0n);
+  }
+  return { extraCover, reworkTicks };
+}
+
 // Does the first nonempty, feasible, cost-covering quantity occur in [1,limit]?
 // The scan handles upward cost jumps at new batches. Schedule outside pointermove.
 export function firstBreakEven(s, limit = s.requestedUnits) {

@@ -805,6 +805,7 @@ export type Assessment = {
 };
 
 export type ActionResult = {
+  outcome?: string;
   request_id: string;
   branch_id: string;
   base_rev: number;
@@ -1920,6 +1921,13 @@ export const api = {
       `/api/blueprints/${blueprintId}/friction-records/${recordId}`,
     ),
 
+  actionUsage: () => request<{
+    provider: "fixture" | "live";
+    provider_label: string;
+    provider_host: string;
+    provider_guard: string;
+  }>("/api/usage"),
+
   runAction: (
     action:
       | "deconstruct"
@@ -1940,9 +1948,11 @@ export const api = {
       args: Record<string, unknown>;
     },
     signal?: AbortSignal,
+    providerGuard?: string,
   ) =>
     request<ActionResult>(`/api/${action}`, {
       method: "POST",
+      ...(providerGuard ? { headers: { "X-AXIOM-Expected-Provider": providerGuard } } : {}),
       body: JSON.stringify(input),
       signal,
     }),

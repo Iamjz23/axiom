@@ -49,6 +49,8 @@ import { api, type Assessment } from "../api/client";
 import { sessionId } from "../domain/session";
 import { TemplatePanel } from "../panels/TemplatePanel";
 import { ActionPanel } from "../panels/ActionPanel";
+import type { StudioTarget } from "../domain/studioTarget";
+import { BuyerImpact } from "../panels/BuyerImpact";
 import { FrictionPanel } from "../panels/FrictionPanel";
 import { SkillsPanel } from "../panels/SkillsPanel";
 import { useBlueprint } from "../state/blueprint";
@@ -115,6 +117,9 @@ const SAVE_LABEL: Record<string, string> = {
 export function BlueprintScreen() {
   const { proof, modeToggle } = useStudioMode();
   const [injector, setInjector] = useState(false);
+  const [studioTarget, setStudioTarget] = useState<StudioTarget | null>(null);
+  const targeting = useWorkspace((state) => state.panel?.type === "ai" && state.panel.invokerId === "studio-target");
+  useEffect(() => { if (!targeting) setStudioTarget(null); }, [targeting]);
   const [injecting, setInjecting] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [ledger, setLedger] = useState<LedgerView | null>(null);
@@ -1150,6 +1155,11 @@ export function BlueprintScreen() {
   </>;
   const injectorBody = <BlueprintInjector
     onBusy={setInjecting}
+    onTarget={(target) => {
+      setStudioTarget(target);
+      setInjector(false);
+      openPanel("ai", { invokerId: "studio-target" });
+    }}
     onDone={() => {
       setInjector(false);
       const active = useBlueprint.getState();
@@ -1171,7 +1181,8 @@ export function BlueprintScreen() {
           Skip to the board
         </a>
         {!proof ? (
-          <StudioHeader modeToggle={modeToggle(reviewing)} locked={reviewing} onNew={() => setInjector(true)}>
+          <StudioHeader modeToggle={modeToggle(reviewing)} locked={reviewing}
+            sharingPaused={masked || printBusy || panelOpen || injector} onNew={() => setInjector(true)}>
             {engineState}
           </StudioHeader>
         ) : (
@@ -2243,6 +2254,7 @@ export function BlueprintScreen() {
           setDetailsOpen(false);
           document.querySelector<HTMLElement>("#studio-hud button")?.focus();
         }}>Close details</button>}
+        {!proof && !masked && <BuyerImpact board={board} meta={studioMeta} />}
         {routedSummary ? (
           <RoutedStatus
             summary={routedSummary}
@@ -2425,7 +2437,16 @@ export function BlueprintScreen() {
                 />
               );
             case "ai":
-              return <ActionPanel onClose={() => closePanel("ai")} />;
+              return <ActionPanel
+                initialTarget={targeting && studioTarget?.branchId === branchId ? studioTarget : null}
+                onTargetAccepted={() => {
+                  setStudioTarget(null);
+                  closePanel("ai");
+                  const id = useBlueprint.getState().blueprintId;
+                  if (id) setAutoTourFor(id);
+                }}
+                onClose={() => { setStudioTarget(null); closePanel("ai"); }}
+              />;
             case "skills":
               return <SkillsPanel onClose={() => closePanel("skills")} />;
             case "friction":

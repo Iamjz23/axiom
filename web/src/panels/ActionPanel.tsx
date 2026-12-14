@@ -14,6 +14,8 @@ import { operatorById } from "../domain/operators";
 import { useBlueprint } from "../state/blueprint";
 import { useWorkspace } from "../state/workspace";
 import { AuditForm, StressForm, TeachForm } from "./ScrutinyForms";
+import type { StudioTarget } from "../domain/studioTarget";
+import { StudioTargetReview } from "./StudioTargetReview";
 
 const LENS_MODE = { business: "business", role: "career", workflow: "workflow" } as const;
 
@@ -26,7 +28,18 @@ type Tab = "deconstruct" | "challenge" | "rewire" | "audit" | "stress" | "teach-
  * is produced, the complete candidate is built from that frozen graph, and one
  * transactional fork at that revision either accepts all of it or nothing.
  */
-export function ActionPanel({ onClose }: { onClose: () => void }) {
+export function ActionPanel({ onClose, initialTarget, onTargetAccepted }: {
+  onClose: () => void;
+  initialTarget?: StudioTarget | null;
+  onTargetAccepted?: () => void;
+}) {
+  return initialTarget
+    ? <StudioTargetReview key={initialTarget.branchId} target={initialTarget} onClose={onClose}
+        onAccepted={onTargetAccepted ?? onClose} />
+    : <BoardActions onClose={onClose} />;
+}
+
+function BoardActions({ onClose }: { onClose: () => void }) {
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const branchId = useBlueprint((state) => state.branchId);
   const sources = useBlueprint((state) => state.sources);

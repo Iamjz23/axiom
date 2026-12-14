@@ -100,6 +100,8 @@ test("Studio: keyboard, reduced motion, forced colours and a 200% viewport", asy
   await page.keyboard.press("Escape");
   await expect(page.locator("#studio-target")).toBeFocused();
   await page.locator("#open-export").press("Enter");
+  await expect(page.locator("#walk-bundle")).toBeFocused();
+  await page.locator("#walk-details").press("Enter");
   await expect(page.locator("#export-panel")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#open-export")).toBeFocused();

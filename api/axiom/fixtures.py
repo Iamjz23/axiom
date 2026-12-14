@@ -171,7 +171,18 @@ def deconstruct(packet: dict[str, Any]) -> dict[str, Any]:
     else:
         topic_set = None
 
-    if topic_set is not None:
+    # A Studio target starts without any process cards. Preserve an explicit
+    # handoff sequence as entered; do not infer rates or promote it to fact.
+    supplied = [part.strip() for part in re.split(r"→|->", topic)]
+    if not processes and 2 <= len(supplied) <= 40 and all(0 < len(part) <= 120 for part in supplied):
+        steps = [
+            {"key": f"input-{i}", "title": part, "actor": "unknown", "tag": "Unstructured Intake"}
+            for i, part in enumerate(supplied)
+        ]
+        payer, trigger, outcome = "unknown", "Incoming request", "Completed handoff"
+        question = "Which handoff most often gets sent back, and why?"
+        topic_set = None
+    elif topic_set is not None:
         steps = [dict(step) for step in topic_set["steps"]]
         payer = topic_set["payer"]
         trigger = topic_set["trigger"]
@@ -191,13 +202,21 @@ def deconstruct(packet: dict[str, Any]) -> dict[str, Any]:
         trigger = (demand or {}).get("data", {}).get("title") or "Starting hypothesis"
         outcome = (economics or {}).get("data", {}).get("title") or "Unknown outcome"
         question = "Which handoff releases the work without its required check?"
+    elif args.get("mode") in ("business", "workflow"):
+        steps = [
+            {"key": "receive", "title": "Receive the request", "actor": "unknown", "tag": "Unstructured Intake"},
+            {"key": "check", "title": "Check required inputs", "actor": "unknown", "tag": "Rule Check"},
+            {"key": "confirm", "title": "Confirm the handoff", "actor": "unknown", "tag": "Human Liability"},
+        ]
+        payer, trigger, outcome = "unknown", topic[:120] or "Incoming request", "Completed handoff"
+        question = "Which missing input most often forces a second pass?"
     else:
         steps = [
             {"key": "read", "title": "Read the posting", "actor": "unknown", "tag": "Unstructured Intake"},
             {"key": "owns", "title": "Name the owned output", "actor": "unknown", "tag": "Human Liability"},
             {"key": "sample", "title": "Build a work sample", "actor": "unknown", "tag": "Rule Check"},
         ]
-        payer, trigger, outcome = "unknown", topic or "one word", "a work sample"
+        payer, trigger, outcome = "unknown", topic[:120] or "one word", "a work sample"
         question = "Which responsibility is published but never measured?"
 
     conflict = _conflicting_quotes(packet)

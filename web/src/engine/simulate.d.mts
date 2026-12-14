@@ -60,6 +60,11 @@ export function simulate(s: Scenario): {
 };
 export function firstBreakEven(s: Scenario, limit?: number):
   { state: 'found'; units: number } | { state: 'none_in_range' | 'unknown'; units: null };
+export function buyerWorkload(
+  pool: PoolLoad | { availableSeconds: number | null; demandSeconds: number } | undefined,
+  secondsPerPerson: number | undefined,
+  serial: Scenario | null,
+): { extraCover: bigint | null; reworkTicks: bigint | null };
 export function compileSerialPath(
   nodes: { id: string; kind: string }[],
   edges: {

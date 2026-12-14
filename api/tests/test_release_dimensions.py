@@ -46,7 +46,7 @@ def test_health_names_every_dimension_the_service_owns_separately(tmp_path):
     client = make_client(tmp_path)
     body = client.get("/api/health").json()
 
-    assert body["release_version"] == __version__ == "4.0.0"
+    assert body["release_version"] == __version__ == "4.1.0"
     assert body["schema_version"] == db_module.SCHEMA_VERSION
     assert body["engine_version"] == "serial-week/1"
     versions = body["versions"]

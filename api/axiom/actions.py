@@ -16,6 +16,7 @@ import json
 import threading
 from datetime import datetime, timezone
 from typing import Annotated, Any, Literal, Union
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Request
@@ -1429,6 +1430,12 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         return cached[1]
 
     provider = request.app.state.provider
+    # A Studio preview is approved for the displayed destination only. Bind
+    # the check to the very instance that generates the response, before any
+    # reservation, even after a server restart between review and submission.
+    expected = request.headers.get("X-AXIOM-Expected-Provider")
+    if expected is not None and (not expected or expected != _provider_info(provider)["provider_guard"]):
+        raise ApiProblem(409, "provider_changed", "The provider changed. Review the destination again before sending.")
     amount = FIXTURE_MICROUSD if isinstance(provider, FixtureProvider) else settings.request_budget_microusd
     _reserve(db, body, action, request_hash, amount, settings.daily_budget_microusd)
 
@@ -1706,6 +1713,27 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     return response
 
 
+def _provider_info(provider) -> dict[str, str]:
+    """Only the model label and host are displayed, never credentials or URL paths."""
+    from .llm import GeminiProvider, OpenAICompatibleProvider
+
+    fixture = isinstance(provider, FixtureProvider)
+    if fixture:
+        label, destination = "fixture", "local"
+    elif isinstance(provider, (OpenAICompatibleProvider, GeminiProvider)):
+        destination = getattr(provider, "base_url", "https://generativelanguage.googleapis.com")
+        label = f"{provider.name}:{provider.model}"
+    else:
+        return {"provider": "live", "provider_label": "", "provider_guard": "", "provider_host": ""}
+    try:
+        host = "local" if fixture else urlsplit(destination).hostname
+    except ValueError:
+        host = None
+    guard = hashlib.sha256(json.dumps([label, destination]).encode()).hexdigest() if host else ""
+    return {"provider": "fixture" if fixture else "live", "provider_label": label,
+            "provider_guard": guard, "provider_host": host or ""}
+
+
 @router.get("/usage")
 def usage(request: Request) -> dict[str, Any]:
     """Today's provider ledger: what was reserved, what was charged, what is left.
@@ -1741,7 +1769,7 @@ def usage(request: Request) -> dict[str, Any]:
         "spent_or_held_microusd": spent,
         "remaining_microusd": max(0, settings.daily_budget_microusd - spent),
         "by_status": by_status,
-        "provider": "fixture" if isinstance(request.app.state.provider, FixtureProvider) else "live",
+        **_provider_info(request.app.state.provider),
     }
 
 
