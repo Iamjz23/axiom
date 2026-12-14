@@ -33,7 +33,9 @@ def test_health_reports_schema_and_engine_and_creates_the_database(tmp_path: Pat
         "provider": "fixture",
     }
     # D-13: the independent dimensions travel beside the legacy keys.
-    assert body["versions"]["engines"] == {"serial": "serial-week/1", "routed": "routed-week/1"}
+    assert body["versions"]["engines"] == {
+        "serial": "serial-week/1", "routed": "routed-week/1", "plan": "routed-week/2",
+    }
     with client.app.state.database.connection() as connection:  # type: ignore[attr-defined]
         tables = {
             row[0]
