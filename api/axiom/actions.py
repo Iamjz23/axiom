@@ -22,7 +22,7 @@ import httpx
 from fastapi import APIRouter, Request
 from pydantic import Field, ValidationError
 
-from . import fixtures, prompts, retrieval, scrutiny, skills, store
+from . import fixtures, plan_boundary, prompts, retrieval, scrutiny, skills, store
 from .config import Settings
 from .envelope import read_envelope
 from .errors import ApiProblem
@@ -1322,6 +1322,7 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             f"The branch is at revision {branch['rev']}, not {body.base_rev}.",
         )
 
+    plan_boundary.require_legacy(branch["graph"])
     nodes = branch["graph"]["nodes"]
     # A pool is named by the constraint card's id or by the resource identifier
     # the engine resolves (resourceId ?? node.id). A process card's own resource

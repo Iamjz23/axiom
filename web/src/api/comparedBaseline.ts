@@ -41,6 +41,8 @@ export async function readComparedBaseline(
   const read = options.read ?? api.readBranch;
   try {
     const branch = await withTimeout(read(branchId), options.timeoutMs ?? COMPARED_BASELINE_TIMEOUT_MS);
+    if (branch.graph.schema_version === 3)
+      return { side: null, unavailable: "the comparison requires a single-decision baseline." };
     const graph = fromGraphPayload(branch.graph);
     return {
       side: {

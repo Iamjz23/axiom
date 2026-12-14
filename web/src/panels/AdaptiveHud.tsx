@@ -144,10 +144,10 @@ function Trust({ audit, onTrust, liability, digest }: Pick<Props, "audit" | "onT
 }
 
 export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, saveParked, traceReady = false, traceLabel, whatIf = false, probing = false, injected = false, synthesizing = false, liability }: Props) {
-  const { routed, routedRun, projection, poolTitles } = derived;
+  const { routed, routedRun, projection, poolTitles, sequential } = derived;
   const model = useMemo(() => masked ? null : hudTelemetry(
-    { routed, routedRun, projection, poolTitles }, meta?.domain_kpis,
-  ), [masked, routed, routedRun, projection, poolTitles, meta?.domain_kpis]);
+    { routed, routedRun, projection, poolTitles, sequential }, meta?.domain_kpis,
+  ), [masked, routed, routedRun, projection, poolTitles, sequential, meta?.domain_kpis]);
   if (!model) return (
     <section id="studio-hud" aria-label="Live telemetry">
       <span className="hud-mask">Predict before revealing the result.</span>
@@ -156,9 +156,11 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
 
   const { flow, bottleneck, outcomes } = model;
   const state = bottleneck?.state ?? "Unknown";
-  const heading = bottleneck ? "Bottleneck · " + bottleneck.name : "Bottleneck";
+  const label = sequential ? "Peak planned load" : "Bottleneck";
+  const heading = bottleneck ? label + " · " + bottleneck.name : label;
   const detail = bottleneck ? heading + " · " + bottleneck.detail : "Check the route and capacity inputs.";
-  const total = routed ? routedRun?.result.ledger.arrived : projection.result?.requested.units;
+  const total = sequential ? sequential.result?.ledger.arrived
+    : routed ? routedRun?.result.ledger.arrived : projection.result?.requested.units;
   const served = total == null || flow.served === "Unknown"
     ? "Served unknown" : flow.served + " of " + total.toLocaleString("en-CA") + " served";
   const holds = flow.held === "—" ? "Holds not tracked" : flow.held === "Unknown" ? "Holds unknown" : flow.held + " held";
@@ -167,13 +169,13 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
     <section id="studio-hud" data-injected={injected || undefined}
       aria-label={synthesizing ? "Ghost preview telemetry" : injected ? "Hypothetical Probe telemetry" : "Live telemetry"}>
       <div className="hud-flow">
-        <button type="button" disabled={probing || synthesizing} onClick={onDetails} title={note || "See case details"}>
+        <button type="button" disabled={probing || synthesizing || !!(sequential && !sequential.result)} onClick={onDetails} title={note || "See case details"}>
           <strong>{served}</strong>
           <span className="hud-caption">{note}</span>
         </button>
         <Trace label={!probing && !synthesizing ? traceLabel : undefined} probing={probing} synthesizing={synthesizing} ready={traceReady} traceable={flow.traceable} onTrace={onTrace} />
       </div>
-      <button type="button" className="hud-pool" disabled={probing || synthesizing} onClick={onDetails} title={detail} data-state={state}>
+      <button type="button" className="hud-pool" disabled={probing || synthesizing || !!(sequential && !sequential.result)} onClick={onDetails} title={detail} data-state={state}>
         <span className="hud-caption"><span>{heading}</span></span>
         <span className="hud-line">
           <strong>{bottleneck?.load ?? "Unknown"}</strong>
@@ -184,7 +186,12 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
         <span className="sr-only">{bottleneck?.detail ?? detail}</span>
       </button>
       {outcomes.map((outcome, index) => <Outcome key={index} {...outcome} />)}
-      {synthesizing ? (
+      {sequential ? (
+        <button type="button" className="hud-trust" disabled title="Sharing is not supported for two-decision boards yet.">
+          <span>{!sequential.result ? "DRAFT" : sequential.spec?.basis === "observed" ? "ORDERED CASES" : "SCENARIO"}</span>
+          <span>Local only</span>
+        </button>
+      ) : synthesizing ? (
         <button type="button" className="hud-trust" disabled title="Apply or close the Ghost before sharing.">
           <span>GHOST</span>
           <span>Not saved</span>

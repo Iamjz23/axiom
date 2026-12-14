@@ -35,7 +35,7 @@ type Frame = Pick<TraceHighlight, "nodeId" | "edgeId" | "poolNodeId"> & {
 
 export type Playback = {
   mode: "trace" | "tour";
-  basis: "Observed route" | "Scenario" | "First-unit estimate" | "Tour";
+  basis: "Observed route" | "Ordered cases" | "Joint scenario" | "Scenario" | "First-unit estimate" | "Tour";
   ordinal: number;
   caseCount: number;
   frames: Frame[];
@@ -68,10 +68,67 @@ const terminal: Record<RoutedDisposition, string> = {
   capacity_unknown: "Capacity is uncertain. No further work is confirmed.",
 };
 
+/** Traces for two decisions are already ordered, clipped to the stop and
+ * debited by the engine. Do not reconstruct a path from the two marginals. */
+function planOrder({ derived, nodes, edges }: PlaybackInput, ordinal?: number): Playback | null {
+  const { spec, result } = derived.sequential!;
+  if (!spec || !result?.trace.length || (ordinal != null && !Number.isInteger(ordinal))) return null;
+  const rows = result.trace;
+  const index = ordinal == null ? Math.max(0, rows.findIndex((row) => row.disposition !== "completed")) : ordinal - 1;
+  const row = rows[index];
+  if (!row || row.ordinal !== index + 1) return null;
+  const frames: Frame[] = [];
+  let charged = 0n;
+  let attempt = 0;
+  for (const [i, nodeId] of row.nodeIds.entries()) {
+    const node = nodes.find((n) => n.id === nodeId);
+    const edgeId = i ? row.edgeIds[i - 1] : null;
+    if (!node || (i && !edges.some((e) => e.id === edgeId && e.relation === "flows_to" &&
+        e.source === row.nodeIds[i - 1] && e.target === nodeId))) return null;
+    const disposition = i === row.nodeIds.length - 1 ? row.disposition : undefined;
+    let poolNodeId: string | null = null;
+    let capacity: CapacityWitness | undefined;
+    let story = row.basis === "observed" ? "Enter in the recorded order." : "Enter in the modeled order.";
+    if (node.data.family === "decision") {
+      const decision = spec.decisions.findIndex((d) => d.id === nodeId);
+      if (decision < 0) return null;
+      const route = decision === 0 ? row.first : row.second;
+      story = "Decision " + (decision + 1) + ": " + (route === "unknown"
+        ? "missing classification. Follow the exception rule." : route + " path.");
+    } else if (node.data.family === "process") {
+      const work = row.attempts[attempt++];
+      if (!work || work.nodeId !== nodeId) return null;
+      const pool = poolCard(nodes, work.poolId);
+      poolNodeId = pool?.id ?? null;
+      charged += BigInt(work.chargedSeconds);
+      story = (pool?.data.title ?? "Team") + " charged " + displayDuration(work.chargedSeconds) + ".";
+      if (disposition === "deferred" && work.status === "deferred" &&
+          work.remainingSeconds != null && work.remainingSeconds < work.requiredSeconds) {
+        capacity = { required: work.requiredSeconds, remaining: work.remainingSeconds };
+      }
+    }
+    if (disposition) {
+      story = capacity ? "Deferred. " + capacitySummary(capacity) + ". No charge here."
+        : disposition === "held" && !row.gateId ? "Held. Classification is missing."
+        : disposition === "held" ? "Held. Check not confirmed."
+        : terminal[disposition];
+      if ((disposition === "held" || disposition === "rejected") && row.gateId && row.reviewer) {
+        story += " Reviewer: " + row.reviewer + ".";
+      }
+    }
+    frames.push({ nodeId, edgeId, poolNodeId, title: node.data.title, story, disposition, capacity,
+      time: formatWorkSeconds(charged * 10_000n) });
+  }
+  if (attempt !== row.attempts.length) return null;
+  return { mode: "trace", ordinal: row.ordinal, caseCount: rows.length, frames,
+    basis: row.basis === "observed" ? "Ordered cases" : "Joint scenario" };
+}
+
 /** Read a single existing ledger row. Never resimulate a routed case alone:
  * doing so would erase the capacity used by the orders ahead of it. */
 export function traceOrder(input: PlaybackInput, ordinal?: number): Playback | null {
   const { derived, nodes, edges } = input;
+  if (derived.sequential) return planOrder(input, ordinal);
   if (!derived.routed) return ordinal == null || ordinal === 1 ? serialOrder(input) : null;
   const spec = derived.routed.spec;
   const result = derived.routedRun?.result;
@@ -182,6 +239,7 @@ function serialOrder({ derived, nodes, edges }: PlaybackInput): Playback | null 
 /** A guided inspection, not three guaranteed problems. A split is not a retry,
  * and an unknown price does not prove a margin loss. */
 export function tourStops({ derived, nodes, meta }: PlaybackInput): Playback | null {
+  if (derived.sequential) return null;
   const peak = primaryPool(derived);
   const resource = poolCard(nodes, peak?.id);
   const demand = nodes.find((n) => n.data.family === "demand");

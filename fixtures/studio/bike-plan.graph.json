@@ -1,0 +1,322 @@
+{
+  "schema_version": 3,
+  "nodes": [
+    {
+      "id": "bike-orders",
+      "type": "card",
+      "position": {
+        "x": 0,
+        "y": 210
+      },
+      "data": {
+        "family": "demand",
+        "title": "Service orders",
+        "requestedUnits": 6,
+        "unitLabel": "orders",
+        "unitPriceCents": 3000,
+        "currency": "CAD",
+        "period": "week",
+        "decisionOwner": "Service manager",
+        "tag": "Synthetic training example",
+        "detail": "Synthetic scenario. A modeled price per completed order is not cash received."
+      }
+    },
+    {
+      "id": "bike-intake",
+      "type": "card",
+      "position": {
+        "x": 300,
+        "y": 210
+      },
+      "data": {
+        "family": "process",
+        "title": "Log service request",
+        "activeSeconds": 30,
+        "resourceId": "desk",
+        "rateCentsPerHour": 1800
+      }
+    },
+    {
+      "id": "bike-diagnosis",
+      "type": "card",
+      "position": {
+        "x": 600,
+        "y": 210
+      },
+      "data": {
+        "family": "decision",
+        "title": "Routine or complex?",
+        "attribute": "service_class",
+        "standardWhen": "routine",
+        "missing": "hold",
+        "standardCases": 4,
+        "exceptionCases": 2,
+        "missingCases": 0,
+        "order": "standard_first"
+      }
+    },
+    {
+      "id": "bike-quick",
+      "type": "card",
+      "position": {
+        "x": 910,
+        "y": 70
+      },
+      "data": {
+        "family": "process",
+        "title": "Routine check",
+        "activeSeconds": 120,
+        "resourceId": "technician",
+        "rateCentsPerHour": 4200
+      }
+    },
+    {
+      "id": "bike-deep",
+      "type": "card",
+      "position": {
+        "x": 910,
+        "y": 390
+      },
+      "data": {
+        "family": "process",
+        "title": "Detailed assessment",
+        "activeSeconds": 300,
+        "resourceId": "technician",
+        "rateCentsPerHour": 4200,
+        "provenance": {
+          "activeSeconds": "assumed"
+        }
+      }
+    },
+    {
+      "id": "bike-ready",
+      "type": "card",
+      "position": {
+        "x": 1880,
+        "y": 210
+      },
+      "data": {
+        "family": "economics",
+        "title": "Ready for pickup",
+        "currency": "CAD",
+        "fixedWeeklyCents": 250,
+        "variableBasis": "known",
+        "variableCentsPerUnit": 35
+      }
+    },
+    {
+      "id": "bike-desk",
+      "type": "card",
+      "position": {
+        "x": 300,
+        "y": 540
+      },
+      "data": {
+        "family": "constraint",
+        "title": "Front desk time",
+        "resourceId": "desk",
+        "availableSeconds": 600
+      }
+    },
+    {
+      "id": "bike-technician",
+      "type": "card",
+      "position": {
+        "x": 910,
+        "y": 680
+      },
+      "data": {
+        "family": "constraint",
+        "title": "Technician time, including inspection",
+        "resourceId": "technician",
+        "availableSeconds": 1200
+      }
+    },
+    {
+      "id": "bike-inspection",
+      "type": "card",
+      "position": {
+        "x": 1240,
+        "y": 210
+      },
+      "data": {
+        "family": "decision",
+        "title": "Safety inspection required?",
+        "attribute": "inspection",
+        "standardWhen": "ordinary",
+        "missing": "hold",
+        "order": "standard_first",
+        "standardCases": 4,
+        "exceptionCases": 2,
+        "missingCases": 0,
+        "jointCounts": {
+          "ss": 3,
+          "se": 1,
+          "es": 1,
+          "ee": 1
+        },
+        "holdGate": "qualified_inspection",
+        "holdPlacement": "before_exception",
+        "gates": [
+          {
+            "id": "qualified_inspection",
+            "state": "unknown",
+            "reviewer": "Qualified service inspector"
+          }
+        ]
+      }
+    },
+    {
+      "id": "bike-handoff",
+      "type": "card",
+      "position": {
+        "x": 1560,
+        "y": 70
+      },
+      "data": {
+        "family": "process",
+        "title": "Record handoff",
+        "activeSeconds": 30,
+        "resourceId": "desk",
+        "rateCentsPerHour": 1800
+      }
+    },
+    {
+      "id": "bike-safety",
+      "type": "card",
+      "position": {
+        "x": 1560,
+        "y": 390
+      },
+      "data": {
+        "family": "process",
+        "title": "Qualified safety check",
+        "activeSeconds": 120,
+        "resourceId": "technician",
+        "rateCentsPerHour": 4200
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "bike-orders-intake",
+      "source": "bike-orders",
+      "target": "bike-intake",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "bike-intake-diagnosis",
+      "source": "bike-intake",
+      "target": "bike-diagnosis",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "bike-diagnosis-quick",
+      "source": "bike-diagnosis",
+      "target": "bike-quick",
+      "relation": "flows_to",
+      "sourceHandle": "standard_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "bike-diagnosis-deep",
+      "source": "bike-diagnosis",
+      "target": "bike-deep",
+      "relation": "flows_to",
+      "sourceHandle": "exception_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "bike-quick-inspection",
+      "source": "bike-quick",
+      "target": "bike-inspection",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "bike-deep-inspection",
+      "source": "bike-deep",
+      "target": "bike-inspection",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "bike-desk-intake",
+      "source": "bike-desk",
+      "target": "bike-intake",
+      "relation": "uses_resource",
+      "sourceHandle": "resource_out",
+      "targetHandle": "resource_in"
+    },
+    {
+      "id": "bike-technician-quick",
+      "source": "bike-technician",
+      "target": "bike-quick",
+      "relation": "uses_resource",
+      "sourceHandle": "resource_out",
+      "targetHandle": "resource_in"
+    },
+    {
+      "id": "bike-technician-deep",
+      "source": "bike-technician",
+      "target": "bike-deep",
+      "relation": "uses_resource",
+      "sourceHandle": "resource_out",
+      "targetHandle": "resource_in"
+    },
+    {
+      "id": "bike-inspection-handoff",
+      "source": "bike-inspection",
+      "target": "bike-handoff",
+      "relation": "flows_to",
+      "sourceHandle": "standard_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "bike-inspection-safety",
+      "source": "bike-inspection",
+      "target": "bike-safety",
+      "relation": "flows_to",
+      "sourceHandle": "exception_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "bike-handoff-ready",
+      "source": "bike-handoff",
+      "target": "bike-ready",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "bike-safety-ready",
+      "source": "bike-safety",
+      "target": "bike-ready",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "bike-desk-handoff",
+      "source": "bike-desk",
+      "target": "bike-handoff",
+      "relation": "uses_resource",
+      "sourceHandle": "resource_out",
+      "targetHandle": "resource_in"
+    },
+    {
+      "id": "bike-technician-safety",
+      "source": "bike-technician",
+      "target": "bike-safety",
+      "relation": "uses_resource",
+      "sourceHandle": "resource_out",
+      "targetHandle": "resource_in"
+    }
+  ]
+}

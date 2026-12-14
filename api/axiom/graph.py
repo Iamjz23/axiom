@@ -17,9 +17,10 @@ from .schemas import Gate, StrictModel
 
 #: The graph serialization this service writes. Schema 1 is the historical
 #: serial board and stays readable (and projectable) until an explicit fork
-#: upgrade; schema 2 adds the exclusive split.
-GRAPH_SCHEMA_VERSION = 2
-LEGACY_GRAPH_SCHEMA_VERSIONS = (1,)
+#: upgrade; schema 2 adds the exclusive split. Schema 3 is opt-in and
+#: interpretable only by the ordered two-decision plan compiler.
+GRAPH_SCHEMA_VERSION = 3
+LEGACY_GRAPH_SCHEMA_VERSIONS = (1, 2)
 
 Family = Literal["demand", "process", "constraint", "decision", "economics", "evidence", "action"]
 Relation = Literal[
@@ -347,6 +348,15 @@ class ObservedRouteCase(StrictModel):
     source: str | None = Field(default=None, max_length=200)
 
 
+class JointCounts(StrictModel):
+    """Counts, not independent rates: D1 route then D2 route."""
+
+    ss: int = Field(ge=0, le=10_000)
+    se: int = Field(ge=0, le=10_000)
+    es: int = Field(ge=0, le=10_000)
+    ee: int = Field(ge=0, le=10_000)
+
+
 class DecisionCard(CommonCard):
     """The routed split (handbook M3.3, graph schema 2).
 
@@ -372,6 +382,14 @@ class DecisionCard(CommonCard):
     # The declared arrival order the routed solver replays (handbook 4: a declared
     # order, never one inferred from the synthetic sample).
     order: Literal["standard_first", "exception_first", "interleaved", "observed"] | None = None
+    jointCounts: JointCounts | None = None
+
+    @model_serializer(mode="wrap")
+    def preserve_joint_absence(self, serialize):
+        payload = serialize(self)
+        if "jointCounts" not in self.model_fields_set:
+            payload.pop("jointCounts", None)
+        return payload
 
 
 class EconomicsCard(CommonCard):
@@ -484,9 +502,17 @@ class EdgeIn(StrictModel):
 
 
 class GraphIn(StrictModel):
-    schema_version: Literal[1, 2] = 1
+    schema_version: Literal[1, 2, 3] = 1
     nodes: list[NodeIn] = Field(default_factory=list, max_length=200)
     edges: list[EdgeIn] = Field(default_factory=list, max_length=400)
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def exact_schema(cls, value):
+        # Literal alone accepts True and integral floats as ints.
+        if type(value) is not int:
+            raise ValueError("graph schema version must be a whole integer")
+        return value
 
     @model_validator(mode="after")
     def structurally_valid(self) -> "GraphIn":
@@ -501,7 +527,9 @@ class GraphIn(StrictModel):
         flows_in: dict[str, list[str]] = {}
         for node in self.nodes:
             if node.data.family == "decision":
-                if self.schema_version != 2:
+                if self.schema_version != 3 and "jointCounts" in node.data.model_fields_set:
+                    raise ValueError("joint route counts require an explicit schema 3 variant")
+                if self.schema_version == 1:
                     raise ValueError(
                         f"decision card {node.id} needs graph schema version 2; upgrade the graph "
                         "before adding a split"

@@ -41,7 +41,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import store
+from . import plan_boundary, store
 from .errors import ApiProblem
 from .imports.projection import effective_scope
 from .studio_state import PRACTICE_VERSION
@@ -476,7 +476,14 @@ def outward_envelope(
     branch_id: str | None = Query(default=None),
 ) -> dict:
     """The single authorization payload an export, print or packet is built from."""
-    envelope = read_envelope(request.app.state.database, blueprint_id, destination, branch_id)
+    with request.app.state.database.connection() as connection:
+        connection.execute("BEGIN")
+        envelope = read_envelope(_Pinned(connection), blueprint_id, destination, branch_id)
+        branch = connection.execute("SELECT graph_json FROM branches WHERE id=? AND blueprint_id=?",
+                                    (envelope["branch_id"], blueprint_id)).fetchone()
+        if branch is None:
+            raise ApiProblem(404, "not_found", "That branch is not part of this blueprint.")
+        plan_boundary.require_legacy(branch["graph_json"])
     if destination == "print":
         _registry(request).remember(envelope)
     return envelope

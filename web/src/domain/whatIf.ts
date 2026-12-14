@@ -9,7 +9,7 @@ export type LayerGraph = {
   studioMeta: StudioMeta | null;
 };
 
-type Identity = { blueprintId: string; branchId: string; rev: number; graphVersion: 1 | 2 };
+type Identity = { blueprintId: string; branchId: string; rev: number; graphVersion: 1 | 2 | 3 };
 export type WhatIf = Identity & {
   status: "preview" | "saving" | "error";
   modifiedNodeIds: string[];
@@ -27,7 +27,7 @@ export function captureLayer(board: LayerGraph): LayerGraph {
   return { nodes, edges, requestedUnits, nextNodeNumber, studioMeta };
 }
 
-function fingerprint(graph: LayerGraph, version: 1 | 2) {
+function fingerprint(graph: LayerGraph, version: 1 | 2 | 3) {
   // Includes node and case order. Only the digest, not those identifiers, is cached.
   return hashText(JSON.stringify(toGraphPayload(graph.nodes, graph.edges, version)));
 }

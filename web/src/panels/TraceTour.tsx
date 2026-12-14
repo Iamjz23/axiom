@@ -60,15 +60,15 @@ function highlightFor(run: Run): TraceHighlight {
  * model edit. Build only the chosen order, not thousands of stories on each drag. */
 export function useTraceTour(options: Options) {
   const { derived, masked, sessionKey, whatIf = false, autoTour, onAutoTourConsumed } = options;
-  const { digest, routedRun, routed, projection } = derived;
-  const units = routed ? routedRun?.result.requested.units : projection.result?.requested.units;
-  const traceReady = !masked && !!units && (!routed || !!routedRun?.result.trace.length);
+  const { digest, routedRun, routed, projection, sequential } = derived;
+  const units = sequential ? sequential.result?.ledger.arrived : routed ? routedRun?.result.requested.units : projection.result?.requested.units;
+  const traceReady = !masked && !!units && (sequential ? !!sequential.result?.trace.length : !routed || !!routedRun?.result.trace.length);
   // The HUD names the case that will actually play. Do not echo a source ID
   // or free text from private rows. Cosmetic movement does not rebuild a trace.
   const latest = useRef(options);
   latest.current = options;
-  const featured = useMemo(() => traceReady && routed ? traceOrder(latest.current) : null,
-    [traceReady, routed, routedRun, digest, options.edges]);
+  const featured = useMemo(() => traceReady && (sequential || routed) ? traceOrder(latest.current) : null,
+    [traceReady, routed, routedRun, sequential, digest, options.edges]);
   const unit = options.nodes.find(n => n.data.family === "demand")?.data.unitLabel;
   const noun = unit === "invoices" || unit === "invoice" ? "Invoice" : "Case";
   const traceLabel = featured ? "Trace " + noun.toLowerCase() + " " + featured.ordinal : undefined;
@@ -77,7 +77,7 @@ export function useTraceTour(options: Options) {
     nodeId: featuredEnd.nodeId, poolNodeId: featuredEnd.poolNodeId, capacity: featuredEnd.capacity,
     title: noun + " " + featured.ordinal + " deferred",
   } : null;
-  const tourReady = !masked && !!(routed ? routedRun?.result : projection.result);
+  const tourReady = !masked && !sequential && !!(routed ? routedRun?.result : projection.result);
   const [run, setRun] = useState<Run | null>(null);
   const [reduced, setReduced] = useState(() => typeof window === "undefined" || (window.matchMedia?.(media).matches ?? true));
   const section = useRef<HTMLElement>(null);
@@ -117,6 +117,9 @@ export function useTraceTour(options: Options) {
     });
   }
   function startTrace() { if (traceReady) begin(featured ?? traceOrder(options)); }
+  function startTraceAt(ordinal: number) {
+    if (traceReady && Number.isInteger(ordinal) && ordinal >= 1) begin(traceOrder(options, ordinal));
+  }
   function startTour() { if (tourReady) begin(tourStops(options)); }
   function close() {
     setRun(null);
@@ -189,8 +192,8 @@ export function useTraceTour(options: Options) {
           <span className="playback-progress" aria-hidden="true"><span style={{ width: ((step + 1) / data.frames.length * 100) + "%" }} /></span>
         </div>
         {!tour && <div id="playback-toll">
-          <strong>{frame.time ?? "—"} · {frame.cost ?? "—"}</strong>
-          <span>{serial ? "Required" : "Charged"} · excl. wait &amp; overhead</span>
+          <strong>{frame.time ?? "—"}{!sequential && (" · " + (frame.cost ?? "—"))}</strong>
+          <span>{sequential ? "Confirmed work · excl. wait" : (serial ? "Required" : "Charged") + " · excl. wait & overhead"}</span>
         </div>}
         <div className="playback-actions">
           <button type="button" id="playback-prev" disabled={step === 0} onClick={() => jump(step - 1)}><Icon name="back" />Back</button>
@@ -199,7 +202,7 @@ export function useTraceTour(options: Options) {
             {step === last ? "Replay" : playing ? "Pause" : "Play"}
           </button>}
           <button type="button" id="playback-next" disabled={step === last} onClick={() => jump(step + 1)}>Next<Icon name="next" /></button>
-          {frame.capacity && frame.poolNodeId && options.followUp?.(frame.nodeId, frame.poolNodeId)}
+          {!sequential && frame.capacity && frame.poolNodeId && options.followUp?.(frame.nodeId, frame.poolNodeId)}
           <button type="button" id="playback-close" onClick={close}>
             <Icon name="close" />{tour ? step === last ? "Done" : "Skip tour" : "Close trace"}
           </button>
@@ -207,5 +210,6 @@ export function useTraceTour(options: Options) {
       </section>
     );
   }
-  return { traceReady, traceLabel, shortfall, tourReady, startTrace, startTour, close, highlight, controls: current && controlsFor(current) };
+  const ordinal = current?.data.mode === "trace" ? current.data.ordinal : null;
+  return { traceReady, traceLabel, shortfall, tourReady, ordinal, startTrace, startTraceAt, startTour, close, highlight, controls: current && controlsFor(current) };
 }

@@ -17,7 +17,7 @@ from typing import Literal
 from fastapi import APIRouter, Request, Response
 from pydantic import Field
 
-from . import envelope
+from . import envelope, plan_boundary
 from .errors import ApiProblem
 from .graph import load_graph
 from .schemas import StrictModel
@@ -140,6 +140,7 @@ def _snapshot(tx, key: str, rev: int):
     bp = row["blueprint_id"]
     info = tx.execute("SELECT metadata_json FROM studio_imports WHERE blueprint_id=?", (bp,)).fetchone()
     metadata = json.loads(info["metadata_json"]) if info else None
+    plan_boundary.require_legacy(row["graph_json"])
     current = load_graph(row["graph_json"])
     policy = _authorize(tx, row, current, metadata)
     boundary = contract(current)

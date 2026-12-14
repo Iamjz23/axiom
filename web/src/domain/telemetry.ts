@@ -1,4 +1,5 @@
 import { formatCentsExact } from "./format";
+import type { SequentialView } from "./sequentialView";
 import type { Projection } from "./project";
 import type { RoutedCompilation } from "./routedProjection";
 import type { DomainKpi, StudioMeta } from "./studio";
@@ -6,6 +7,7 @@ import type { RoutedResult } from "../engine/routed.mjs";
 
 /** Read the current engine results. A broken split must never fall back to a serial projection. */
 type Input = {
+  sequential?: SequentialView;
   routed: Pick<RoutedCompilation, "spec"> | null;
   routedRun: { result: RoutedResult } | null;
   projection: Pick<Projection, "scenario" | "result">;
@@ -17,6 +19,7 @@ type Load = {
   ticks: bigint;
   availableSeconds: number | null;
   incomplete: boolean;
+  charged?: number;
 };
 
 const UNKNOWN = "Unknown";
@@ -85,6 +88,12 @@ function describeLoad({ ticks, availableSeconds, incomplete }: Load): Pick<PoolT
 }
 
 function requestedLoads(input: Input): Load[] {
+  if (input.sequential) {
+    return (input.sequential.result?.requested.pools ?? []).map((p) => ({
+      id: p.id, ticks: BigInt(p.demandSeconds) * TICKS, availableSeconds: p.availableSeconds,
+      incomplete: false, charged: p.usedSeconds,
+    }));
+  }
   return input.routed
     ? (input.routedRun?.result.requested.pools ?? []).map((p) => ({
         id: p.id, ticks: BigInt(p.demandSeconds) * TICKS, availableSeconds: p.availableSeconds, incomplete: false,
@@ -105,7 +114,9 @@ function readout(input: Input, peak: Load): PoolTelemetry {
   const available = peak.availableSeconds === null ? UNKNOWN : count(peak.availableSeconds) + " s";
   return {
     id: peak.id, name: input.poolTitles?.get(peak.id) || peak.id, ...describeLoad(peak), fillPercent,
-    detail: demand + " requested · " + available + " available",
+    detail: peak.charged === undefined ? demand + " requested · " + available + " available"
+      : demand + " planned · " + available + " available · " +
+        count(peak.charged) + (input.sequential?.result?.ledger.completedKnown ? " s charged" : " s confirmed"),
   };
 }
 
@@ -126,9 +137,10 @@ const defaults: StudioMeta["domain_kpis"] = [
 ];
 
 export function hudTelemetry(input: Input, kpis: StudioMeta["domain_kpis"] = defaults) {
-  const route = input.routed ? input.routedRun?.result : null;
-  const ledger = route?.ledger;
-  const serial = input.routed ? null : input.projection.result;
+  const { sequential } = input;
+  const route = input.routed && !sequential ? input.routedRun?.result : null;
+  const ledger = sequential ? sequential.result?.ledger : route?.ledger;
+  const serial = input.routed || sequential ? null : input.projection.result;
   const feasible = serial?.feasible;
   const price = input.routed ? input.routed.spec?.unitPriceCents : input.projection.scenario?.unitPriceCents;
   const currency = route?.currency ?? serial?.currency;
@@ -147,8 +159,29 @@ export function hudTelemetry(input: Input, kpis: StudioMeta["domain_kpis"] = def
         ledger.rejected && count(ledger.rejected) + " rejected",
         ledger.capacityUnknown && count(ledger.capacityUnknown) + " unresolved",
       ].filter(Boolean).join(" · ")
-    : !serial ? "Check connections" : serial.requested.failedGates.length ? "Gate failed"
+    : sequential ? "Check both decisions" : !serial ? "Check connections" : serial.requested.failedGates.length ? "Gate failed"
       : !feasible ? "Missing inputs" : backlog ? count(backlog) + " deferred" : "Holds not tracked";
+
+  if (sequential) {
+    // The second category may be assigned even when a first gate stops the
+    // case. Do not report that assignment as actual second-stage throughput.
+    const second = sequential.spec?.decisions[1].id;
+    const reached = second && ledger ? sequential.arrivals.get(second) ?? 0 : null;
+    const charged = ledger?.pools.reduce((sum, pool) => sum + BigInt(pool.usedSeconds), 0n);
+    const uncertain = second && sequential.uncertainArrivals.has(second);
+    const bound = ledger?.completedKnown ? "" : "≥";
+    return {
+      flow: { served, held: ledger ? count(ledger.held) : UNKNOWN, note, traceable: !!sequential.result?.trace.length },
+      bottleneck: primaryPool(input),
+      outcomes: [
+        { label: "Reached decision 2", value: reached == null || !ledger || (uncertain && !reached) ? UNKNOWN
+          : (uncertain ? "≥" : "") + count(reached) + " of " + count(ledger.arrived),
+          why: "Cases that actually reached the second decision, including those held there." },
+        { label: "Charged work", value: charged == null || (bound && !charged) ? UNKNOWN : bound + seconds(charged * TICKS),
+          why: "Confirmed work across all pools, including earlier work on stopped cases. Not elapsed time." },
+      ],
+    };
+  }
 
   function time(kpi: DomainKpi) {
     if (kpi.unit !== "seconds" || !kpi.pool_id) return UNKNOWN;

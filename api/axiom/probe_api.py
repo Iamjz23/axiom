@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 
 from .errors import ApiProblem
 from .graph import load_graph
+from .plan_boundary import require_legacy
 from .schemas import StrictModel
 
 router = APIRouter(prefix="/api")
@@ -54,6 +55,7 @@ def _branch(tx, branch_id, base_rev):
         raise ApiProblem(404, "not_found", "That branch does not exist.")
     if row["rev"] != base_rev:
         raise ApiProblem(409, "revision_conflict", "Refresh this branch and replay the probe before pinning it.")
+    require_legacy(row["graph_json"])
     return row
 
 

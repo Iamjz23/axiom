@@ -4,7 +4,7 @@ import type { BoardEdge, BoardNode } from "../domain/types";
 
 export type SaveState = "idle" | "saving" | "saved" | "unsaved" | "conflict" | "error";
 type View = {
-  blueprintId: string | null; branchId: string | null; rev: number; graphVersion: 1 | 2;
+  blueprintId: string | null; branchId: string | null; rev: number; graphVersion: GraphPayload["schema_version"];
   nodes: BoardNode[]; edges: BoardEdge[]; saveState: SaveState; saveError: string | null;
   saveUnconfirmed: boolean; conflictRev: number | null;
   groundTruthBranchId: string | null; practiceBranchId: string | null;
@@ -17,7 +17,7 @@ type Command = {
 };
 type Fork = Parameters<typeof api.forkBranch>[1];
 
-export function snapshot(nodes: BoardNode[], edges: BoardEdge[], version: 1 | 2): string {
+export function snapshot(nodes: BoardNode[], edges: BoardEdge[], version: GraphPayload["schema_version"]): string {
   return JSON.stringify(toGraphPayload(nodes, edges, version));
 }
 const currentGraph = (s: View) => snapshot(s.nodes, s.edges, s.graphVersion);
@@ -54,7 +54,8 @@ function failure(error: unknown, command: Command): Patch {
 
 export function matchesFork(branch: Branch, blueprint: string | null, parent: string, body: Fork) {
   return branch.id === body.child_id && branch.blueprint_id === blueprint && branch.parent_id === parent &&
-    branch.parent_rev === body.base_rev && branch.rev === 0 && branch.name === body.name;
+    branch.parent_rev === body.base_rev && branch.rev === 0 && branch.name === body.name &&
+    (!body.graph || body.graph.schema_version === branch.graph.schema_version);
 }
 
 /** One coordinator per store. Timers, requests and raw payloads are not part of

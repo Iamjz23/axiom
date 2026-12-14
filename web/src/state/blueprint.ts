@@ -26,7 +26,8 @@ import {
 import { detectPack, packRef } from "../domain/packs";
 import type { PackRef } from "../domain/packs/manifest";
 import { seedFor, seedFromPack, type Seed, type SeedKind } from "../domain/seeds";
-import { fromGraphPayload, toGraphPayload } from "../domain/snapshot";
+import { fromBoardPayload, toGraphPayload, type GraphPayload } from "../domain/snapshot";
+import { previewPlan, type PlanSettings } from "../domain/planUpgrade";
 import { editQuickBar, reviseConfidence, type QuickBarInput, type StudioMeta, type StudioStart } from "../domain/studio";
 import { studioTemplate } from "../domain/studioTemplates";
 import { editInline } from "../domain/inlineControl";
@@ -240,7 +241,7 @@ function message(error: unknown): string {
 type StudioInfo = Awaited<ReturnType<typeof api.readStudio>>;
 
 /** Undo stacks and quote confidence never cross the boundary between two boards. */
-function studioSession(version: 1 | 2 = 1, info?: StudioInfo) {
+function studioSession(version: GraphPayload["schema_version"] = 1, info?: StudioInfo) {
   return {
     whatIf: null,
     graphVersion: version,
@@ -271,6 +272,7 @@ function readOnly(state: BlueprintState): boolean {
 const PREVIEW_ONLY = "Save or revert the What-If layer before continuing.";
 
 function editableControl(state: BlueprintState) {
+  if (state.graphVersion === 3) throw new Error("Edit both decisions in the plan editor.");
   if (state.whatIf && state.whatIf.status !== "preview") throw new Error("Finish saving or revert this What-If layer.");
   if (state.saveState === "conflict" || state.saveState === "error" || state.deletingBranchId ||
       (readOnly(state) && !state.whatIf && !protectedOriginal(state))) {
@@ -521,7 +523,7 @@ type BlueprintState = {
   saveWhatIf: (name?: string) => Promise<void>;
   revertWhatIf: () => void;
   studioMeta: StudioMeta | null;
-  graphVersion: 1 | 2;
+  graphVersion: GraphPayload["schema_version"];
   groundTruthBranchId: string | null;
   practiceBranchId: string | null;
   leavePractice: () => boolean;
@@ -617,6 +619,8 @@ type BlueprintState = {
   openBlueprint: (id: string) => Promise<boolean>;
   refreshBranches: () => Promise<void>;
   switchBranch: (id: string) => Promise<void>;
+  upgradePlan: (input: { branchId: string; baseRev: number; name: string; settings: PlanSettings }) => Promise<string | null>;
+  updatePlan: (input: { branchId: string; baseRev: number; settings: PlanSettings }) => boolean;
   forkCurrent: (name: string) => Promise<string | null>;
   acceptGhost: (request: {
     branchId: string; baseRev: number; childId: string; name: string; input: GhostInput;
@@ -803,7 +807,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       const patch = typeof update === "function" ? update(state) : update;
       if ("branchId" in patch) {
         gesture = null;
-        if (patch.branchId && protectedOriginal(patch) && patch.nodes) {
+        if (patch.branchId && patch.graphVersion !== 3 && protectedOriginal(patch) && patch.nodes) {
           const board = { ...state, ...patch };
           const original = captureLayer(board);
           const recovery = restoreLayer({
@@ -862,7 +866,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   }
 
   function adoptBranch(branch: Branch, studio: StudioInfo, branches = get().branches) {
-    const graph = fromGraphPayload(branch.graph);
+    const graph = fromBoardPayload(branch.graph);
     session.reset(snapshot(graph.nodes, graph.edges, branch.graph.schema_version));
     try {
       localStorage.setItem(`axiom:branch:${branch.blueprint_id}`, branch.id);
@@ -1189,7 +1193,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
         await get().refreshProjects();
         return;
       }
-      const graph = fromGraphPayload(branch.graph);
+      const graph = fromBoardPayload(branch.graph);
       session.reset(snapshot(graph.nodes, graph.edges, branch.graph.schema_version));
       set({
         ...studioSession(branch.graph.schema_version, studio),
@@ -1551,7 +1555,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       if (branch.blueprint_id !== id) throw new Error("Branch belongs to a different project.");
       const studio = await api.readStudio(id, branch.id, branch.rev);
       if (!canLeave(get(), epoch)) return false;
-      const graph = fromGraphPayload(branch.graph);
+      const graph = fromBoardPayload(branch.graph);
       session.reset(snapshot(graph.nodes, graph.edges, branch.graph.schema_version));
       if (typeof localStorage !== "undefined") {
         localStorage.setItem("axiom:blueprint", id);
@@ -1696,6 +1700,40 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     await get().refreshDrills();
   },
 
+  // A plan is always an explicit child, never an opportunistic PUT or a
+  // silent schema change on the board that supplied the classifications.
+  upgradePlan: async ({ branchId, baseRev, name, settings }) => {
+    const state = get();
+    if (!branchId || state.branchId !== branchId || state.rev !== baseRev || state.graphVersion !== 2 ||
+        !canLeave(state, session.epoch) || gesture || !name.trim() || name.trim().length > 80) return null;
+    const plan = previewPlan(state.nodes, state.edges, state.requestedUnits, 2, settings);
+    if (!plan.graph || !plan.spec) {
+      set({ connectError: plan.issues[0]?.detail ?? "Check both decisions." });
+      return null;
+    }
+    return forkAndSelect(branchId, { name: name.trim(), base_rev: baseRev,
+      upgrade: "routed-week/2", graph: plan.graph });
+  },
+
+  updatePlan: ({ branchId, baseRev, settings }) => {
+    const state = get();
+    if (!branchId || state.branchId !== branchId || state.rev !== baseRev || state.graphVersion !== 3 ||
+        !canLeave(state, session.epoch) || readOnly(state) || gesture) return false;
+    const plan = previewPlan(state.nodes, state.edges, state.requestedUnits, 3, settings);
+    if (!plan.graph || !plan.spec) {
+      set({ connectError: plan.issues[0]?.detail ?? "Check both decisions." });
+      return false;
+    }
+    if (JSON.stringify(plan.graph) === snapshot(state.nodes, state.edges, 3)) return true;
+    // Keep React Flow measurements and selection while committing the joint
+    // cells, second authority and marginal counts as one undoable edit.
+    const cards = new Map(plan.graph.nodes.map(n => [n.id, n.data]));
+    const nodes = state.nodes.map(n => cards.get(n.id) === n.data ? n : { ...n, data: cards.get(n.id)! });
+    set({ ...recordEdit(state, undefined, Date.now()), nodes, connectError: null });
+    get().touch();
+    return true;
+  },
+
   forkCurrent: async (name) => {
     if (get().whatIf) return null;
     const epoch = session.epoch;
@@ -1729,7 +1767,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     const { blueprintId, graphVersion } = state;
     const epoch = session.epoch;
     if (!blueprintId || !branchId || state.branchId !== branchId || state.rev !== baseRev ||
-        !canLeave(state, epoch) || !childId || childId === branchId || !name.trim() || gesture) return null;
+        state.graphVersion === 3 || !canLeave(state, epoch) || !childId || childId === branchId || !name.trim() || gesture) return null;
     const board = projectProbe(state.nodes, state.edges, state.requestedUnits);
     const synthesis = { ...input };
     const ghost = previewGhost(board, synthesis);
@@ -1764,7 +1802,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   /** Transactional candidate fork at a captured revision. No edits or saves to the parent. */
   forkPrepared: async (input) => {
     const state = get();
-    if (!state.branchId || !canLeave(state, session.epoch) || input.baseRev !== state.rev) return null;
+    if (state.graphVersion === 3 || !state.branchId || !canLeave(state, session.epoch) || input.baseRev !== state.rev) return null;
     return forkAndSelect(state.branchId, {
       name: input.name, base_rev: input.baseRev,
       graph: toGraphPayload(input.nodes, input.edges, state.graphVersion),
@@ -1798,10 +1836,10 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       if (branch.id !== state.branchId || branch.blueprint_id !== state.blueprintId ||
         !Number.isSafeInteger(branch.rev) || branch.rev < Math.max(state.rev, state.conflictRev ?? 0))
         throw new Error("The saved branch could not be confirmed. Your draft was kept.");
-      const studio = state.studioMeta || state.groundTruthBranchId || state.practiceBranchId || branch.graph.schema_version === 2
+      const studio = state.studioMeta || state.groundTruthBranchId || state.practiceBranchId || branch.graph.schema_version >= 2
         ? await bounded(api.readStudio(branch.blueprint_id, branch.id, branch.rev)) : undefined;
       if (!current()) return;
-      const graph = fromGraphPayload(branch.graph);
+      const graph = fromBoardPayload(branch.graph);
       session.reset(snapshot(graph.nodes, graph.edges, branch.graph.schema_version));
       set({
         ...studioSession(branch.graph.schema_version, studio),
@@ -2441,6 +2479,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   addDecision: () => get().insertSplit(),
 
   applyMechanism: (presetId, options = {}) => {
+    if (get().graphVersion === 3) return { status: "rejected", previewId: null, reasons: ["Use the plan editor."] };
     if (readOnly(get())) return { status: "rejected", previewId: null, reasons: ["Open a What-If branch first."] };
     const preview = previewMechanism(get().nodes, get().edges, presetId, options);
     if (!preview) {

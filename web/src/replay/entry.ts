@@ -6,6 +6,7 @@ import {
   type RoutedRunOutput,
 } from "../domain/routedRun";
 import { archivedWindowProjection, hasDecisionCard } from "../domain/routedProjection";
+import { evaluatePlanRun } from "../domain/planProjection";
 import { serialPoolAmbiguity } from "../domain/project";
 import { fromGraphPayload, type GraphPayload } from "../domain/snapshot";
 import { comparisonSweep, sweepRecord } from "../domain/sweep";
@@ -26,7 +27,7 @@ import { comparisonSweep, sweepRecord } from "../domain/sweep";
  * `replay.mjs` can never record a `mismatch` for a run it could not reproduce.
  * Bump both together whenever the replayed output changes shape.
  */
-export const REPLAY_RUNNER_VERSION = "axiom-replay/6";
+export const REPLAY_RUNNER_VERSION = "axiom-replay/7";
 
 /**
  * R4-7: the shape of the replayed output, kept next to the version it belongs to.
@@ -62,6 +63,10 @@ export const REPLAY_OUTPUT_KEYS = {
     "rows",
     "verdict",
     "verdict_reason",
+  ],
+  plan: [
+    "comparable", "currency", "engine_version", "ledgers", "plan", "reasons",
+    "requested_units", "rows", "verdict", "verdict_reason",
   ],
   "routed.comparison": [
     "baseline_step_seconds",
@@ -127,16 +132,41 @@ export class ReplayRequestError extends Error {
   }
 }
 
-export type ReplayResult = ReplayOutput | RoutedRunOutput;
+export type ReplayResult = ReplayOutput | RoutedRunOutput | ReturnType<typeof evaluatePlanRun>;
 
 /** Dispatch on the engine the run names; never on the shape of the answer. */
 export function evaluateRun(request: ReplayRequest): ReplayResult {
   const engine = request.engine_version ?? SERIAL_ENGINE_VERSION;
+  const readable = (graph: GraphPayload) => {
+    if (!Array.isArray(graph?.nodes) || !Array.isArray(graph.edges) ||
+        !graph.nodes.every((n) => n?.data) || !graph.edges.every((e) => e)) {
+      throw new ReplayRequestError("a stored snapshot is not a readable graph");
+    }
+    const version = graph.schema_version === undefined ? 1 : graph.schema_version;
+    if (![1,2,3].includes(version) || (version !== 3 && graph.nodes.some(n =>
+        typeof n.data === "object" && Object.hasOwn(n.data, "jointCounts")))) {
+      throw new ReplayRequestError("the graph version cannot carry these inputs");
+    }
+    return graph.schema_version === undefined ? { ...graph, schema_version: version } : graph;
+  };
+  request = { ...request, baseline: readable(request.baseline), candidate: readable(request.candidate) };
+  if (engine === "routed-week/2") {
+    if (request.candidate.schema_version !== 3 || request.archive_window_v5 !== undefined) {
+      throw new ReplayRequestError("a two-decision plan requires a schema 3 candidate");
+    }
+    try {
+      return evaluatePlanRun(request);
+    } catch {
+      // Never forward a private case identifier, label or draft to stderr.
+      throw new ReplayRequestError("the two-decision plan is not executable");
+    }
+  }
+  if (request.baseline.schema_version === 3 || request.candidate.schema_version === 3) {
+    throw new ReplayRequestError("graph schema 3 requires routed-week/2");
+  }
   // /6 refuses ambiguous serial snapshots (including a serial baseline
   // beside a routed candidate). No replay of an old first/last-wins value.
   for (const graph of [request.baseline, request.candidate]) {
-    if (!Array.isArray(graph?.nodes) || !Array.isArray(graph.edges) || !graph.nodes.every((n) => n?.data) ||
-      !graph.edges.every((e) => e)) throw new ReplayRequestError("a stored snapshot is not a readable graph");
     if (hasDecisionCard(graph.nodes)) continue;
     const issue = serialPoolAmbiguity(graph.nodes, graph.edges);
     if (issue) throw new ReplayRequestError(issue.message);

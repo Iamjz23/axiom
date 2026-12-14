@@ -154,8 +154,8 @@ describe("contract and stable case identity",()=>{
       const b=board(patch),g=graph(patch);
       expect(decisionWitness(b,context)!.disposition).toBe(completed===10?"completed":"deferred");
       const replay=evaluateRun({baseline:g,candidate:g,engine_version:"routed-week/1"});
-      if(!("ledgers" in replay)) throw new Error("Wrong replay engine");
-      expect(REPLAY_RUNNER_VERSION).toBe("axiom-replay/6");
+      if(!("ledgers" in replay) || !("old_route" in replay.ledgers)) throw new Error("Wrong replay engine");
+      expect(REPLAY_RUNNER_VERSION).toBe("axiom-replay/7");
       const html=await compileOfflineSimulator({version:1,current:{graph:g,meta:null},before:null,comparison:"unpaired",synthetic:true});
       const packet=JSON.parse(html.match(/<script id="packet" type="application\/json">([^<]*)<\/script>/)![1]);
       const offline=simulateRouted(packet.current);

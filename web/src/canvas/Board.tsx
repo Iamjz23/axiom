@@ -215,14 +215,17 @@ function ZoomBand({ host, focus }: { host: RefObject<HTMLDivElement | null>; foc
 export function Board({
   routedSummary = null,
   diffOverlay = null,
+  readOnlyPlan,
 }: {
+  readOnlyPlan?: { nodes: BoardNode[]; edges: BoardEdge[] };
   routedSummary?: RoutedSummary | null;
   diffOverlay?: BoardDiffOverlay | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const live = useContext(LiveContext);
-  const nodes = useBlueprint((state) => state.nodes);
-  const edges = useBlueprint((state) => state.edges);
+  // The preview topology is ephemeral; do not install it in the saved store.
+  const nodes = useBlueprint((state) => readOnlyPlan?.nodes ?? state.nodes);
+  const edges = useBlueprint((state) => readOnlyPlan?.edges ?? state.edges);
   const onNodesChange = useBlueprint((state) => state.onNodesChange);
   const onEdgesChange = useBlueprint((state) => state.onEdgesChange);
   const onConnect = useBlueprint((state) => state.connectFromConnection);
@@ -232,19 +235,19 @@ export function Board({
   const insertProcess = useBlueprint((state) => state.insertProcess);
   const insertSplit = useBlueprint((state) => state.insertSplit);
   const connectPins = useBlueprint((state) => state.connectPins);
-  const layer = useWorkspace((state) => state.layer);
-  const selectedEdgeId = useWorkspace((state) => state.selectedEdgeId);
-  const pending = useWorkspace((state) => state.pendingConnection);
+  const layer = useWorkspace((state) => readOnlyPlan ? "work" : state.layer);
+  const selectedEdgeId = useWorkspace((state) => readOnlyPlan ? null : state.selectedEdgeId);
+  const pending = useWorkspace((state) => readOnlyPlan ? null : state.pendingConnection);
   const clearPending = useWorkspace((state) => state.clearPendingConnection);
   const announce = useWorkspace((state) => state.setPendingAnnouncement);
-  const selectedId = useBlueprint((state) => state.selectedId);
+  const selectedId = useBlueprint((state) => readOnlyPlan ? null : state.selectedId);
   const focusMode = useBlueprint((state) => state.focusMode);
 
   const [insertEdgeId, setInsertEdgeId] = useState<string | null>(null);
   const [insertKind, setInsertKind] = useState<InsertKind | null>(null);
   const caseArm = useWorkspace((state) => state.caseArm);
   const setCaseArm = useWorkspace((state) => state.setCaseArm);
-  const reviewing = !!live?.tools.reviewing;
+  const reviewing = !!readOnlyPlan || !!live?.tools.reviewing;
   useEffect(() => {
     if (!reviewing) return;
     setInsertEdgeId(null);
@@ -487,9 +490,9 @@ export function Board({
         onNodeClick={(_event, node) => { if (!reviewing) select(node.id); }}
         onEdgeClick={reviewing ? undefined : (_event, edge) => selectEdge(edge.id)}
         onPaneClick={reviewing ? undefined : () => select(null)}
-        onConnect={live?.sandbox ? undefined : onConnect}
-        nodesConnectable={!live?.sandbox}
-        nodesDraggable={!live?.sandbox}
+        onConnect={readOnlyPlan || live?.sandbox ? undefined : onConnect}
+        nodesConnectable={!readOnlyPlan && !live?.sandbox}
+        nodesDraggable={!readOnlyPlan && !live?.sandbox}
         deleteKeyCode={null}
         zoomOnScroll={false}
         preventScrolling={false}
@@ -502,7 +505,7 @@ export function Board({
         connectionLineStyle={{ stroke: "#454a45", strokeWidth: 1.6 }}
         fitView
         fitViewOptions={{ padding: live ? 0.13 : 0.18 }}
-        minZoom={0.3}
+        minZoom={readOnlyPlan ? 0.14 : 0.3}
         maxZoom={1.6}
         proOptions={{ hideAttribution: true }}
       >

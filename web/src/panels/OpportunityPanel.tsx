@@ -235,6 +235,8 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
         api.readBranch(baselineId),
         api.readBranch(candidateId),
       ]);
+      if (baseBranch.graph.schema_version === 3 || candBranch.graph.schema_version === 3)
+        throw new Error("Two-decision variants are available for tracing, not opportunity scoring.");
       const baseGraph = fromGraphPayload(baseBranch.graph);
       const candGraph = fromGraphPayload(candBranch.graph);
       const cases = candidateCases(candidate.cases);

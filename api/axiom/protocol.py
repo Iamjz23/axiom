@@ -32,6 +32,7 @@ import json
 import sqlite3
 
 from .errors import ApiProblem
+from .plan_boundary import require_legacy, require_legacy_run
 from .practice_eligibility import require_non_practice
 from .studio_state import PRACTICE_VERSION
 from .store import _encoded, _new, _now
@@ -422,11 +423,12 @@ def save_session(db, blueprint_id: str, payload: dict) -> dict:
         branch_id = payload.get("branch_id")
         if branch_id:
             branch = connection.execute(
-                "SELECT id FROM branches WHERE id=? AND blueprint_id=?",
+                "SELECT id, graph_json FROM branches WHERE id=? AND blueprint_id=?",
                 (branch_id, blueprint_id),
             ).fetchone()
             if branch is None:
                 raise ApiProblem(422, "invalid_reference", "That branch is not in this notebook.")
+            require_legacy(branch["graph_json"])
         existing = _find_draft(connection, blueprint_id, session_id, case_key_in)
         # Practice values to store: what was sent, else what the draft already holds.
         typed = bool(typed_save or (existing is not None and existing["practice_typed"]))
@@ -437,10 +439,7 @@ def save_session(db, blueprint_id: str, payload: dict) -> dict:
         )
         merged_context = {key: value for key, value in merged_context.items() if key != "case_key"}
         run_id = merged_context.get("decision_run_id")
-        if run_id and connection.execute(
-            "SELECT 1 FROM decision_runs WHERE id=? AND blueprint_id=?", (run_id, blueprint_id)
-        ).fetchone() is None:
-            raise ApiProblem(422, "invalid_reference", "That frozen run is not in this notebook.")
+        require_legacy_run(connection, blueprint_id, run_id)
         base = None
         if existing is not None and existing["practice_typed"]:
             base = _draft_practice(connection, existing, json.loads(existing["answers_json"]))
@@ -754,15 +753,13 @@ def finalize_session(db, blueprint_id: str, payload: dict) -> dict:
                 422, "branch_required", "An assessment is linked to the branch it was practised on."
             )
         branch = connection.execute(
-            "SELECT id,rev FROM branches WHERE id=? AND blueprint_id=?", (branch_id, blueprint_id)
+            "SELECT id,rev,graph_json FROM branches WHERE id=? AND blueprint_id=?", (branch_id, blueprint_id)
         ).fetchone()
         if branch is None:
             raise ApiProblem(422, "invalid_reference", "That branch is not in this notebook.")
+        require_legacy(branch["graph_json"])
         run_id = payload.get("decision_run_id") or draft["decision_run_id"]
-        if run_id and connection.execute(
-            "SELECT 1 FROM decision_runs WHERE id=? AND blueprint_id=?", (run_id, blueprint_id)
-        ).fetchone() is None:
-            raise ApiProblem(422, "invalid_reference", "That frozen run is not in this notebook.")
+        require_legacy_run(connection, blueprint_id, run_id)
         record = json.loads(draft["record_json"]) if draft["record_json"] else None
         digest = _digest_of_row(connection, draft)
         # The branch revision is deliberately not part of the replay digest: an autosave between a

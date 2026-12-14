@@ -279,8 +279,53 @@ const SHAPES = {
   },
 };
 
+
+const planGraph = () => JSON.parse(readFileSync(join(root, "fixtures", "studio", "ap-plan.graph.json"), "utf8"));
+test("schema 3 requires the /2 engine, even as a baseline or a partial draft", () => {
+  for (const engine_version of ["serial-week/1", "routed-week/1"]) {
+    for (const graph of [planGraph(), { ...empty(), schema_version: 3 }]) {
+      assert.equal(runCli({ baseline: graph, candidate: routed(), engine_version }).status, 2);
+      assert.equal(runCli({ baseline: empty(), candidate: graph, engine_version }).status, 2);
+    }
+  }
+  const req = { baseline: empty(), candidate: planGraph(), engine_version: "routed-week/2" };
+  assert.equal(runCli({ ...req, candidate: routed() }).status, 2);
+  assert.equal(runCli({ ...req, archive_window_v5: true }).status, 2);
+  const missing = planGraph();
+  delete missing.nodes.find(n => n.data.jointCounts).data.jointCounts;
+  assert.equal(runCli({ ...req, candidate: missing }).status, 2);
+  assert.equal(runCli({ ...req, baseline: missing }).status, 2);
+});
+
+test("the plan recipe has an explicit shape, no paired verdict, and the same ledger in both processes", () => {
+  const candidate = planGraph();
+  const request = { baseline: routed(), candidate, engine_version: "routed-week/2" };
+  const result = evaluateRun(request);
+  const receipt = runCli(request);
+  assert.equal(receipt.status, 0, receipt.stderr);
+  assert.deepEqual(JSON.parse(receipt.stdout), result);
+  assert.deepEqual(Object.keys(result).sort(), SHAPES[REPLAY_RUNNER_VERSION].plan);
+  assert.deepEqual([...REPLAY_OUTPUT_KEYS.plan], SHAPES[REPLAY_RUNNER_VERSION].plan);
+  assert.equal(result.comparable, false);
+  assert.equal(result.ledgers.baseline, null);
+  assert.equal(result.ledgers.candidate.completed, 8);
+  assert.equal(result.ledgers.candidate.held, 2);
+  assert.deepEqual(result.plan.case_set, [7,1,0,1,1,0,0,0,0]);
+  assert.equal(result.plan.traces.length, 10);
+  assert.doesNotMatch(receipt.stdout, /ap-reviewer|ap-sign|AP reviewer/);
+  const pair = evaluateRun({ ...request, baseline: candidate });
+  assert.deepEqual(pair.ledgers.baseline, pair.ledgers.candidate);
+  assert.equal(pair.comparable, false);
+});
+
 // /6 restricts ambiguous serial inputs, not the output shape of accepted pairs.
 SHAPES["axiom-replay/6"] = SHAPES["axiom-replay/5"];
+// /7 adds a separate plan; legacy output and its replay proofs do not change.
+SHAPES["axiom-replay/7"] = {
+  ...SHAPES["axiom-replay/6"],
+  plan: ["comparable","currency","engine_version","ledgers","plan","reasons",
+    "requested_units","rows","verdict","verdict_reason"],
+};
 
 test("legacy ambiguous serial pools are unsupported, never re-verified by choosing the first", () => {
   const baseline = { ...empty(), nodes: [

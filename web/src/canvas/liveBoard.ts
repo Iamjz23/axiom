@@ -74,7 +74,7 @@ type Input = {
  */
 export function useLiveBoard(input: Input): LiveBoard | null {
   const { enabled, derived, edges, meta, masked, disabled, modified, trace, envelope, tools } = input;
-  const { digest, projection, routed, routedRun, poolTitles } = derived;
+  const { digest, projection, routed, routedRun, poolTitles, sequential } = derived;
   const latest = useRef(input);
   latest.current = input;
   const signals = useMemo(() => {
@@ -98,18 +98,38 @@ export function useLiveBoard(input: Input): LiveBoard | null {
     }
     const liveNodes = new Map<string, LiveNode>();
     for (const { id, data } of nodes) {
-      const control = getInlineControl(nodes, edges, id);
+      const control = sequential ? null : getInlineControl(nodes, edges, id);
       const poolId = data.family === "constraint" ? data.resourceId ?? id
         : data.family === "process" ? routed ? data.resourceId || resource.get(id) : resource.get(id) ?? data.resourceId : null;
       const pool = poolId ? pools.get(poolId) ?? null : null;
       const context = meta?.node_context[id];
-      const isPrivate = restricted.has(id) || withdrawn.has(id) ||
+      // D1 has no verified outbound envelope. Mark linked material as
+      // restricted by default, including a source attached to an ordered row.
+      const linked = sequential && (data.sourceId || data.gates?.some((g) => g.sourceId) ||
+        data.observedCases?.some((row) => row.source) ||
+        Object.values(meta?.confidence[id] ?? {}).some((v) => v.kind === "quoted"));
+      const isPrivate = !!linked || restricted.has(id) || withdrawn.has(id) ||
         !!(data.sourceId && privateSources.has(data.sourceId)) ||
         data.gates?.some((g) => !!g.sourceId && privateSources.has(g.sourceId)) ||
         Object.values(meta?.confidence[id] ?? {}).some((v) => v.kind === "quoted" && privateSources.has(v.source_id));
       if (isPrivate) restricted.add(id);
       let metric: string | null = null;
-      if (!masked && data.family === "economics") {
+      if (!masked && sequential) {
+        const ledger = sequential.result?.ledger;
+        const bound = ledger?.completedKnown ? "" : "≥";
+        const number = (n: number) => n.toLocaleString("en-CA");
+        if (!ledger) metric = "Plan incomplete";
+        else if (data.family === "demand") metric = number(ledger.arrived) + " arrivals";
+        else if (data.family === "decision") {
+          const reached = sequential.arrivals.get(id) ?? 0;
+          const uncertain = sequential.uncertainArrivals.has(id);
+          metric = uncertain && !reached ? "Arrivals unknown" : (uncertain ? "≥" : "") + number(reached) + " reached";
+        } else if (data.family === "process") metric = data.activeSeconds == null
+          ? "Time unknown" : number(data.activeSeconds) + " s per case";
+        else if (data.family === "constraint") metric = data.availableSeconds == null
+          ? "Capacity unknown" : number(data.availableSeconds) + " s available";
+        else if (data.family === "economics") metric = bound + number(ledger.completed) + " completed";
+      } else if (!masked && data.family === "economics") {
         const ledger = routedRun?.result.ledger;
         const feasible = projection.result?.feasible;
         metric = routed
@@ -138,9 +158,9 @@ export function useLiveBoard(input: Input): LiveBoard | null {
       });
     }
     return { nodes: liveNodes, edges: liveEdges };
-  }, [enabled, digest, projection, routed, routedRun, poolTitles, edges, meta, masked, modified, envelope]);
+  }, [enabled, digest, projection, routed, routedRun, poolTitles, sequential, edges, meta, masked, modified, envelope]);
   return useMemo(() => signals ? {
     ...signals, masked, disabled, routed: !!routed, sandbox: modified !== undefined || tools.reviewing,
-    tools, trace: masked || tools.reviewing ? null : trace,
-  } : null, [signals, masked, disabled, routed, modified, trace, tools]);
+    tools, trace: masked || (tools.reviewing && !sequential) ? null : trace,
+  } : null, [signals, masked, disabled, routed, modified, trace, tools, sequential]);
 }

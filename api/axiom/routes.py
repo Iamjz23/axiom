@@ -93,6 +93,14 @@ class ForkIn(StrictModel):
     base_rev: int = Field(ge=0, le=2**63 - 1)
     graph: GraphIn | None = None
     synthesis: GhostInput | None = None
+    upgrade: Literal["routed-week/2"] | None = None
+
+    @field_validator("upgrade")
+    @classmethod
+    def explicit_upgrade(cls, value):
+        if value is None:
+            raise ValueError("Omit upgrade on an ordinary fork.")
+        return value
 
 
 class BlueprintPatch(StrictModel):
@@ -224,6 +232,7 @@ def health(request: Request) -> dict[str, Any]:
             "engines": {
                 "serial": ENGINE_VERSION,
                 "routed": replay.ROUTED_ENGINE,
+                "plan": replay.PLAN_ENGINE,
             },
             "replay_runner": replay.RUNNER_VERSION,
             "decision_policy": store.POLICY_VERSION,
@@ -414,6 +423,7 @@ def fork_branch(branch_id: str, payload: ForkIn, request: Request) -> dict:
         base_rev=payload.base_rev,
         graph=payload.graph,
         synthesis=payload.synthesis,
+        upgrade=payload.upgrade,
     )
 
 

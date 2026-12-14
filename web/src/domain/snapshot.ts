@@ -2,7 +2,7 @@ import type { BoardEdge, BoardNode, CardData, ContextLabel, Relation } from "../
 
 /** The wire shape shared with `api/axiom/graph.py`. */
 export type GraphPayload = {
-  schema_version: 1 | 2;
+  schema_version: 1 | 2 | 3;
   nodes: Array<{
     id: string;
     type: "card";
@@ -21,11 +21,11 @@ export type GraphPayload = {
 };
 
 export function toGraphPayload(
-  nodes: BoardNode[], edges: BoardEdge[], storedVersion: 1 | 2 = 1,
+  nodes: BoardNode[], edges: BoardEdge[], storedVersion: GraphPayload["schema_version"] = 1,
 ): GraphPayload {
   return {
     // Preserve Studio's serial v2 graphs too. A legacy v1 graph upgrades only for a split.
-    schema_version: storedVersion === 2 || nodes.some((node) => node.data.family === "decision") ? 2 : 1,
+    schema_version: storedVersion === 3 ? 3 : storedVersion === 2 || nodes.some((node) => node.data.family === "decision") ? 2 : 1,
     nodes: nodes.map((node) => ({
       id: node.id,
       type: "card",
@@ -44,11 +44,19 @@ export function toGraphPayload(
   };
 }
 
-export function fromGraphPayload(graph: GraphPayload): {
+/** Legacy comparison, live proposals and export cannot consume a plan as a single split. */
+export function fromGraphPayload(graph: GraphPayload) {
+  if (graph.schema_version === 3) throw new Error("Open this two-decision plan in its own workspace.");
+  return fromBoardPayload(graph);
+}
+
+/** Only version-aware consumers may hydrate graph v3. */
+export function fromBoardPayload(graph: GraphPayload): {
   nodes: BoardNode[];
   edges: BoardEdge[];
   requestedUnits: number;
 } {
+  if (![1,2,3].includes(graph.schema_version)) throw new Error("Unsupported graph version.");
   const nodes: BoardNode[] = graph.nodes.map((node) => ({
     id: node.id,
     type: "card",

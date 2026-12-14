@@ -3,6 +3,7 @@ import type { EconomicLens, StudioTemplate } from "../domain/studio";
 import { startStudioTarget, type StudioTarget } from "../domain/studioTarget";
 import { useBlueprint } from "../state/blueprint";
 import { APPrediction } from "../panels/APPractice";
+import apExample from "../../../fixtures/studio/ap.axiom.json?raw";
 import { startAPPractice } from "../state/apPractice";
 import { WalkExport } from "../panels/WalkExport";
 import { useWorkspace, type PanelType } from "../state/workspace";
@@ -103,7 +104,8 @@ function errorText(problem: unknown) {
   return problem instanceof Error ? problem.message : "The blueprint could not be opened.";
 }
 
-export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onPractice }: {
+export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onPractice, onPlanExample }: {
+  onPlanExample: () => void;
   onPractice: () => void;
   onTarget: (target: StudioTarget) => void;
   onDone: () => void;
@@ -125,14 +127,14 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
   };
   const current = useBlueprint((s) => s.blueprintId);
   const practice = useBlueprint((s) => s.studioMeta?.practice === "ap-practice/1");
-  const run = async (task: () => Promise<void>) => {
+  const run = async (task: () => Promise<void>, finish = onDone) => {
     if (busy) return;
     setError("");
     onBusy?.(true);
     setBusy(true);
     try {
       await task();
-      onDone();
+      finish();
     } catch (problem) {
       setError(errorText(problem));
     } finally {
@@ -238,6 +240,10 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
           setError("");
           setInvestigate(true);
         }}><Icon name="evidence" /><span>Investigate a missed invoice<small>Guided case</small></span><Icon name="arrow" /></button>
+        <button type="button" id="studio-plan-example" disabled={busy} onClick={() =>
+          void run(() => useBlueprint.getState().importStudio(apExample), onPlanExample)}>
+          <Icon name="synthesize" /><span>Who still needs a signature?<small>Two decisions · sample</small></span><Icon name="arrow" />
+        </button>
         {templates.map(([id, name]) => <button type="button" key={id} id={"template-" + id} disabled={busy}
           onClick={() => start(id)}><Icon name={id} /><span>{name}
             <small>{{ service: "Repair bookings", enterprise: "Quote desk", role: "Implementation analyst" }[id]}</small>

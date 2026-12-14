@@ -171,6 +171,8 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     let live = true;
     setLeftOverride(null);
+    setLoadedLeft(null);
+    setError(null);
     const load = async () => {
       await useBlueprint.getState().flushSave();
       const target = branches.find((branch) => branch.id === leftId);
@@ -185,6 +187,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         return;
       }
       const branch = await api.readBranch(target.id);
+      if (branch.graph.schema_version === 3) throw new Error("Open the two-decision variant to trace it. This comparison supports a single decision only.");
       const graph = fromGraphPayload(branch.graph);
       if (live) {
         setLoadedLeft(
@@ -498,6 +501,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
       // be older than the row another tab just saved. When the compared branch is
       // also the current one, the same fresh revision must serve both sides.
       const baselineNow = await api.readBranch(leftId);
+      if (baselineNow.graph.schema_version === 3) throw new Error("Two-decision variants cannot be frozen in this comparison.");
       const candidateRev = leftId === state.branchId ? baselineNow.rev : state.rev;
       // Handbook 4: the run keeps its own contract, case set and evidence
       // manifest, so a later edit shows this run as historical instead of
@@ -545,6 +549,8 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
 
       // 2. Read the numbers from those canonical snapshots, not from a render
       //    that may predate the save.
+      if (preview.baseline.graph.schema_version === 3 || preview.candidate.graph.schema_version === 3)
+        throw new Error("This run cannot evaluate a two-decision variant.");
       const leftGraph = fromGraphPayload(preview.baseline.graph);
       const rightGraph = fromGraphPayload(preview.candidate.graph);
       const freshLeft = sideOf({
@@ -783,7 +789,12 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
             <select
               id="compare-left"
               value={leftId}
-              onChange={(event) => setLeftId(event.target.value)}
+              onChange={(event) => {
+                setLoadedLeft(null);
+                setLeftOverride(null);
+                setFrozen(null);
+                setLeftId(event.target.value);
+              }}
             >
               {branches.map((branch) => (
                 <option key={branch.id} value={branch.id}>

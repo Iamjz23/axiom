@@ -178,6 +178,7 @@ export function NodeInspector({
   onTrace,
   onOpenClaimSource,
   claimCheck,
+  planAction,
   showOrigin = false,
   bindingPoolId = null,
   trialOpen = false,
@@ -193,6 +194,7 @@ export function NodeInspector({
   onOpenSources: () => void;
   onTrace: () => void;
   claimCheck?: ReactNode;
+  planAction?: ReactNode;
   showOrigin?: boolean;
   onOpenClaimSource: (focus: { id: string; start: number; end: number }) => void;
   /** W5c.3: the pool the comparison binds on, so only the binding card offers a trial. */
@@ -449,6 +451,7 @@ export function NodeInspector({
         });
       }} />}
       {claimCheck}
+      {planAction}
       <div className="row">
         <button
           id="focus-toggle"

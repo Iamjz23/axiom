@@ -251,6 +251,8 @@ export interface CardData extends Record<string, unknown> {
   exceptionCases?: number | null;
   /** Cases whose triage attribute is missing; they follow the `missing` disposition. */
   missingCases?: number | null;
+  /** Graph v3 only. D1 rows × D2 columns; never infer overlap from marginal totals. */
+  jointCounts?: { ss: number; se: number; es: number; ee: number } | null;
   /** Bounded ordered list of observed cases (observed routing mode). */
   observedCases?: Array<{
     id: string;

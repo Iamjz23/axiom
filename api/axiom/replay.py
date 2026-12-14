@@ -34,7 +34,7 @@ ARTIFACT = ROOT / "web" / "replay-dist" / "replay.mjs"
 # /6 refuses ambiguous serial resource assignments rather than replaying an
 # order-dependent first/last choice. It applies the serial delivery promise to
 # every routed release. No output keys are exempted from comparison.
-RUNNER_VERSION = "axiom-replay/6"
+RUNNER_VERSION = "axiom-replay/7"
 MAX_INPUT_BYTES = 4_000_000
 TIMEOUT_SECONDS = 20
 
@@ -45,6 +45,7 @@ FROZEN_EARLIER_RUNNER = "frozen_under_earlier_runner"
 
 SERIAL_ENGINE = "serial-week/1"
 ROUTED_ENGINE = "routed-week/1"
+PLAN_ENGINE = "routed-week/2"
 
 #: The part of a serial output that is the arithmetic. Identity fields (names,
 #: revisions) are provenance, not the result the runner can reproduce. Unchanged
@@ -92,6 +93,7 @@ ROUTED_SEMANTIC_KEYS = SEMANTIC_KEYS + (
 ENGINE_SEMANTIC_KEYS: dict[str, tuple[str, ...]] = {
     SERIAL_ENGINE: SEMANTIC_KEYS,
     ROUTED_ENGINE: ROUTED_SEMANTIC_KEYS,
+    PLAN_ENGINE: SEMANTIC_KEYS + ("engine_version", "ledgers", "plan"),
 }
 
 
@@ -135,7 +137,7 @@ def keys_changed_since(engine_version: str, recorded_runner: str | None) -> froz
 #: says whether the pinned local runner can REPLAY that engine. Both are replayed
 #: by `web/src/replay/entry.ts`, which dispatches on `engine_version`; a run is
 #: given a verified label only when its output digest equals the runner's.
-SUPPORTED_ENGINES: dict[str, bool] = {SERIAL_ENGINE: True, ROUTED_ENGINE: True}
+SUPPORTED_ENGINES: dict[str, bool] = {SERIAL_ENGINE: True, ROUTED_ENGINE: True, PLAN_ENGINE: True}
 
 
 class ReplayProblem(Exception):
@@ -227,7 +229,7 @@ def _graph_schema(graph: Any) -> int | None:
     if not isinstance(graph, dict):
         return None
     number = graph.get("schema_version", 1)
-    return number if type(number) is int and number in (1, 2) else None
+    return number if type(number) is int and number in (1, 2, 3) else None
 
 
 def _artifact_identity() -> tuple[str, str | None]:
@@ -415,6 +417,13 @@ def verify(
     and is retried with the same request key. Nothing unverified is written on
     the server for a failure that may clear in seconds.
     """
+    if engine_version == PLAN_ENGINE:
+        if recorded_runner is not None and recorded_runner != RUNNER_VERSION:
+            raise ReplayUnsupported("This is an archived plan receipt, not a current execution.")
+        if set(output) != set(ENGINE_SEMANTIC_KEYS[engine_version]):
+            raise ReplayUnsupported("A plan receipt must contain exactly the canonical aggregate output.")
+        if not available():
+            raise ReplayUnavailable("No local replay runner is built.")
     if not SUPPORTED_ENGINES.get(engine_version, False):
         return "historical_unverified", {
             "status": "unavailable",
@@ -439,6 +448,13 @@ def verify(
     )
     proof: dict = {}
     replayed = evaluate(**request, _proof=proof)
+    if engine_version == PLAN_ENGINE and (
+        set(replayed) != set(ENGINE_SEMANTIC_KEYS[engine_version]) or not proof
+        or proof["candidate_schema"] != 3 or proof["baseline_schema"] not in (2, 3)
+        or replayed.get("engine_version") != PLAN_ENGINE
+        or replayed.get("comparable") is not False or replayed.get("verdict") != "undetermined"
+    ):
+        raise ReplayUnsupported("The plan runner could not provide its exact execution boundary.")
     # Both sides are reduced to the engine's semantic keys, so a key the runner
     # reports that the digest does not cover cannot make two equal answers differ.
     submitted_digest = digest(semantic_output(output, engine_version, policy))

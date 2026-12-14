@@ -3,6 +3,7 @@ import { compareRouted } from "../domain/routedComparison";
 import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
 import { summariseRouted } from "../domain/routedSummary";
 import { projectGraph } from "../domain/project";
+import { planDigest, sequentialView } from "../domain/sequentialView";
 import { semanticDigest } from "../domain/semantic";
 import { timeStage } from "../domain/solverTiming";
 import { simulateRouted } from "../engine/routed.mjs";
@@ -16,19 +17,32 @@ import type { BoardEdge, BoardNode } from "../domain/types";
  * because diagnostic and driver sentences quote them, so a drag, a selection or
  * an annotation wire reuses the last projection instead of recompiling it.
  */
-export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnits: number) {
-  const digest = useMemo(() => semanticDigest(nodes, edges, { titles: true }), [nodes, edges]);
+export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnits: number, graphVersion: 1 | 2 | 3 = 1) {
+  const digest = useMemo(() => graphVersion === 3 ? planDigest(nodes, edges, requestedUnits)
+    : semanticDigest(nodes, edges, { titles: true }), [nodes, edges, graphVersion, requestedUnits]);
   // The memos read the board through a ref: the digest, not the arrays'
   // identity, decides when they run again.
   const board = useRef({ nodes, edges });
   board.current = { nodes, edges };
 
+  const sequential = useMemo(() => graphVersion === 3
+    ? sequentialView(board.current.nodes, board.current.edges, requestedUnits) : undefined,
+    [graphVersion, digest, requestedUnits]);
+
+  // Seed a refusal for older consumers that choose the serial result when
+  // routed is null. Neither legacy compiler runs on a two-decision board.
+  const unsupported = useMemo(() => sequential ? [{
+    severity: "error" as const, code: "sequential_only",
+    message: "Use the two-decision view. This feature supports single-split boards only.",
+  }] : null, [sequential]);
+
   // A board with a split is a routed week: it compiles to routed-week/1 rather
   // than the serial path. The strip below renders that result, not a serial
   // approximation with the split erased.
   const routed = useMemo(
-    () => (hasDecisionCard(board.current.nodes) ? timeStage("compile", () => projectRouted(board.current.nodes, board.current.edges)) : null),
-    [digest],
+    () => unsupported ? { spec: null, diagnostics: unsupported, baselineSeconds: null }
+      : (hasDecisionCard(board.current.nodes) ? timeStage("compile", () => projectRouted(board.current.nodes, board.current.edges)) : null),
+    [digest, unsupported],
   );
   const routedRun = useMemo(() => {
     const spec = routed?.spec;
@@ -47,12 +61,13 @@ export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnit
   }, [routed]);
   const routedSummary = routedRun?.summary ?? null;
   const projection = useMemo(
-    () => timeStage("serial", () => projectGraph(board.current.nodes, board.current.edges, requestedUnits)),
-    [digest, requestedUnits],
+    () => unsupported ? { scenario: null, result: null, diagnostics: unsupported, processIds: [] }
+      : timeStage("serial", () => projectGraph(board.current.nodes, board.current.edges, requestedUnits)),
+    [digest, requestedUnits, unsupported],
   );
   const poolTitles = useMemo(() => new Map(
     board.current.nodes.filter((node) => node.data.family === "constraint")
       .map((node) => [node.data.resourceId ?? node.id, node.data.title] as const),
   ), [digest]);
-  return { digest, routed, routedRun, routedSummary, projection, poolTitles };
+  return { ...(sequential ? { sequential } : {}), digest, routed, routedRun, routedSummary, projection, poolTitles };
 }

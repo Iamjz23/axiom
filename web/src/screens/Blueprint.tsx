@@ -12,6 +12,8 @@ import { useTraceTour } from "../panels/TraceTour";
 import { SaveRecovery } from "../shell/SaveRecovery";
 import { WhatIfBar } from "../shell/WhatIfBar";
 import { Board } from "../canvas/Board";
+import { PlanWorkspace } from "./PlanWorkspace";
+import { planSettings } from "../domain/planUpgrade";
 import { BlueprintInjector, Icon, StudioDialog, StudioHeader, useStudioMode } from "../shell/StudioChrome";
 import { StudioQuickBar } from "../shell/StudioQuickBar";
 import { AdaptiveHud } from "../panels/AdaptiveHud";
@@ -118,7 +120,31 @@ const SAVE_LABEL: Record<string, string> = {
   error: "Save failed",
 };
 
+/** Choose the engine at the shell boundary, including hydration and branch
+ * switches. No legacy calculations, sharing or provider effects mount on v3. */
 export function BlueprintScreen() {
+  const hydrate = useBlueprint(s => s.hydrate);
+  const branch = useBlueprint(s => s.branchId);
+  const version = useBlueprint(s => s.graphVersion);
+  const [preview, setPreview] = useState<{ branch: string; example: boolean } | null>(null);
+  useEffect(() => { void hydrate(); }, [hydrate]);
+  useEffect(() => {
+    if (preview && (version === 3 || branch !== preview.branch)) setPreview(null);
+  }, [preview, version, branch]);
+  if (version === 3 || preview?.branch === branch) {
+    return <PlanWorkspace key={branch} training={version === 2 && !!preview?.example}
+      onCancel={() => setPreview(null)} />;
+  }
+  return <SimpleWorkspace onPlan={example => {
+    const state = useBlueprint.getState();
+    if (state.graphVersion === 2 && state.branchId && state.saveState === "saved" &&
+        !state.pendingSource && !state.whatIf && !state.deletingBranchId && !state.studioMeta?.practice) {
+      setPreview({ branch: state.branchId, example });
+    }
+  }} />;
+}
+
+function SimpleWorkspace({ onPlan }: { onPlan: (example: boolean) => void }) {
   const { proof, modeToggle } = useStudioMode();
   const [injector, setInjector] = useState(false);
   const [studioTarget, setStudioTarget] = useState<StudioTarget | null>(null);
@@ -353,10 +379,6 @@ export function BlueprintScreen() {
   };
 
   useEffect(() => {
-    void hydrate();
-  }, [hydrate]);
-
-  useEffect(() => {
     // A selected claim list belongs to one branch; switching clears it.
     setDocumentSelection(null);
   }, [branchId]);
@@ -480,7 +502,8 @@ export function BlueprintScreen() {
     };
   }, []);
 
-  const derived = useDerived(nodes, edges, requestedUnits);
+  const graphVersion = useBlueprint(s => s.graphVersion);
+  const derived = useDerived(nodes, edges, requestedUnits, graphVersion);
   const { digest, routed, routedRun, routedSummary, projection } = derived;
   const routeProblem = routed?.diagnostics.find((issue) => issue.severity === "error")?.message ??
     "Check the split and its resource connections.";
@@ -1176,7 +1199,16 @@ export function BlueprintScreen() {
               {synthesis.active ? "Preview" : saveUnconfirmed && saveState === "error" ? "Save unconfirmed" : SAVE_LABEL[saveState]}
             </span>
   </>;
+  const planEntry = (example: boolean) => {
+    setInjector(false);
+    closePanel();
+    closeTrial();
+    useWorkspace.getState().clearPendingConnection();
+    withdrawPrint();
+    onPlan(example);
+  };
   const injectorBody = <BlueprintInjector
+    onPlanExample={() => planEntry(true)}
     onBusy={setInjecting}
     onPractice={() => {
       setInjector(false);
@@ -2221,6 +2253,12 @@ export function BlueprintScreen() {
             {selected ? (
               <NodeInspector
                 node={selected} showOrigin={!masked}
+                planAction={selected.data.family === "decision" && !masked && !rehearsal &&
+                  !editingDisabled && !trial && !trialBusy && !pendingSource && !panelOpen &&
+                  !injector && !player.controls && graphVersion === 2 && saveState === "saved" &&
+                  planSettings(nodes, edges, requestedUnits, graphVersion) &&
+                  <button type="button" id="plan-open" className="button button--quiet"
+                    onClick={() => planEntry(false)}>Model a second decision</button>}
                 claimCheck={branchId && (selected.data.family === "process" || selected.data.family === "evidence") &&
                   saveState === "saved" && !masked && !rehearsal && !editingDisabled && !trial && !trialBusy &&
                   !pendingSource && !panelOpen && !injector && !player.controls &&

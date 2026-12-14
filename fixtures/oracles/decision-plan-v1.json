@@ -1,0 +1,366 @@
+{
+  "schema": "two-split-acceptance/1",
+  "basis": "Hand-calculated synthetic cases only. Seconds per period, CAD cents. C completed, H held, R rejected, D deferred. Columns use named pool order; unknown prices are not zero. Demand is the full declared cohort, not released-only work.",
+  "ap": {
+    "fixture": "ap-plan.graph.json",
+    "note": "Clerk: 10×60 + 8×15 = 720. Reviewer: 8×60 + 2×330 = 1,140, not 1,200 under the old 360 assumption. Signer: 2×60 = 120. Round one weekly labour numerator / 3,600, not each trace. SS and ES each carry an extra 1/6 cent. No selling price.",
+    "pools": [
+      "clerk",
+      "reviewer",
+      "signer"
+    ],
+    "rates": [
+      2200,
+      3800,
+      4200
+    ],
+    "ids": [
+      "ss-1",
+      "ss-2",
+      "ss-3",
+      "ss-4",
+      "ss-5",
+      "ss-6",
+      "ss-7",
+      "se-1",
+      "es-1",
+      "ee-1"
+    ],
+    "routes": [
+      "ss",
+      "ss",
+      "ss",
+      "ss",
+      "ss",
+      "ss",
+      "ss",
+      "se",
+      "es",
+      "ee"
+    ],
+    "standard": [
+      75,
+      60,
+      0
+    ],
+    "seBefore": [
+      60,
+      60,
+      0
+    ],
+    "es": [
+      75,
+      330,
+      0
+    ],
+    "eeBefore": [
+      60,
+      330,
+      0
+    ],
+    "runs": [
+      {
+        "name": "unverified",
+        "reviewSeconds": 330,
+        "gate": "unknown",
+        "capacity": 60,
+        "outcomes": "CCCCCCCHCH",
+        "demand": [
+          720,
+          1140,
+          120
+        ],
+        "used": [
+          720,
+          1140,
+          0
+        ],
+        "labourNumerator": 5916000,
+        "labourCents": "1643"
+      },
+      {
+        "name": "refused",
+        "reviewSeconds": 330,
+        "gate": "fail",
+        "capacity": 120,
+        "outcomes": "CCCCCCCRCR",
+        "demand": [
+          720,
+          1140,
+          120
+        ],
+        "used": [
+          720,
+          1140,
+          0
+        ],
+        "labourNumerator": 5916000,
+        "labourCents": "1643"
+      },
+      {
+        "name": "one second short",
+        "reviewSeconds": 330,
+        "gate": "pass",
+        "capacity": 59,
+        "outcomes": "CCCCCCCDCD",
+        "demand": [
+          720,
+          1140,
+          120
+        ],
+        "used": [
+          720,
+          1140,
+          0
+        ],
+        "labourNumerator": 5916000,
+        "labourCents": "1643"
+      },
+      {
+        "name": "one sign-off",
+        "reviewSeconds": 330,
+        "gate": "pass",
+        "capacity": 60,
+        "outcomes": "CCCCCCCCCD",
+        "demand": [
+          720,
+          1140,
+          120
+        ],
+        "used": [
+          720,
+          1140,
+          60
+        ],
+        "labourNumerator": 6168000,
+        "labourCents": "1713"
+      },
+      {
+        "name": "second sign-off short",
+        "reviewSeconds": 330,
+        "gate": "pass",
+        "capacity": 119,
+        "outcomes": "CCCCCCCCCD",
+        "demand": [
+          720,
+          1140,
+          120
+        ],
+        "used": [
+          720,
+          1140,
+          60
+        ],
+        "labourNumerator": 6168000,
+        "labourCents": "1713"
+      },
+      {
+        "name": "both sign-offs",
+        "reviewSeconds": 330,
+        "gate": "pass",
+        "capacity": 120,
+        "outcomes": "CCCCCCCCCC",
+        "demand": [
+          720,
+          1140,
+          120
+        ],
+        "used": [
+          720,
+          1140,
+          120
+        ],
+        "labourNumerator": 6420000,
+        "labourCents": "1783"
+      },
+      {
+        "name": "old review timing",
+        "reviewSeconds": 360,
+        "gate": "pass",
+        "capacity": 120,
+        "outcomes": "CCCCCCCCCD",
+        "demand": [
+          720,
+          1200,
+          120
+        ],
+        "used": [
+          720,
+          840,
+          60
+        ],
+        "labourNumerator": 5028000,
+        "labourCents": "1397"
+      },
+      {
+        "name": "old timing before unknown gate",
+        "reviewSeconds": 360,
+        "gate": "unknown",
+        "capacity": 120,
+        "outcomes": "CCCCCCCHCD",
+        "demand": [
+          720,
+          1200,
+          120
+        ],
+        "used": [
+          720,
+          840,
+          0
+        ],
+        "labourNumerator": 4776000,
+        "labourCents": "1327"
+      }
+    ],
+    "sameMargins": [
+      {
+        "joint": {
+          "ss": 6,
+          "se": 2,
+          "es": 2,
+          "ee": 0
+        },
+        "outcomes": "CCCCCCCDCC",
+        "deferred": "se-2",
+        "ordinal": 8
+      },
+      {
+        "joint": {
+          "ss": 7,
+          "se": 1,
+          "es": 1,
+          "ee": 1
+        },
+        "outcomes": "CCCCCCCCCD",
+        "deferred": "ee-1",
+        "ordinal": 10
+      },
+      {
+        "joint": {
+          "ss": 8,
+          "se": 0,
+          "es": 0,
+          "ee": 2
+        },
+        "outcomes": "CCCCCCCCCD",
+        "deferred": "ee-2",
+        "ordinal": 10
+      }
+    ],
+    "observedIds": [
+      "order-Z",
+      "order-05",
+      "order-AA",
+      "order-42",
+      "order-17",
+      "order-old",
+      "order-new",
+      "order-K",
+      "order-P",
+      "order-77"
+    ],
+    "observedRoutes": [
+      "ee",
+      "ss",
+      "se",
+      "ss",
+      "ss",
+      "es",
+      "ss",
+      "ss",
+      "ss",
+      "ss"
+    ],
+    "observedOutcomes": "CCDCCCCCCC"
+  },
+  "bike": {
+    "fixture": "bike-plan.graph.json",
+    "note": "Desk 6×30 + 4×30 = 300. Technician 4×120 + 2×300 + 2×120 = 1,320. One shared technician pool, not a second AP signer. Per completion price 3,000, variable cost 35; fixed 250. Booked model revenue, not payment.",
+    "pools": [
+      "desk",
+      "technician"
+    ],
+    "rates": [
+      1800,
+      4200
+    ],
+    "demand": [
+      300,
+      1320
+    ],
+    "ids": [
+      "ss-1",
+      "ss-2",
+      "ss-3",
+      "se-1",
+      "es-1",
+      "ee-1"
+    ],
+    "routes": [
+      "ss",
+      "ss",
+      "ss",
+      "se",
+      "es",
+      "ee"
+    ],
+    "runs": [
+      {
+        "name": "no authority",
+        "gate": "unknown",
+        "capacity": 1200,
+        "outcomes": "CCCHCH",
+        "used": [
+          300,
+          1080
+        ],
+        "labourCents": "1410",
+        "revenueCents": "12000",
+        "contributionCents": "10200",
+        "lastStop": "bike-inspection"
+      },
+      {
+        "name": "first stage short",
+        "gate": "pass",
+        "capacity": 1080,
+        "outcomes": "CCCCCD",
+        "used": [
+          300,
+          900
+        ],
+        "labourCents": "1200",
+        "revenueCents": "15000",
+        "contributionCents": "13375",
+        "lastStop": "bike-deep"
+      },
+      {
+        "name": "second stage short",
+        "gate": "pass",
+        "capacity": 1200,
+        "outcomes": "CCCCCD",
+        "used": [
+          300,
+          1200
+        ],
+        "labourCents": "1550",
+        "revenueCents": "15000",
+        "contributionCents": "13025",
+        "lastStop": "bike-safety"
+      },
+      {
+        "name": "full coverage",
+        "gate": "pass",
+        "capacity": 1320,
+        "outcomes": "CCCCCC",
+        "used": [
+          300,
+          1320
+        ],
+        "labourCents": "1690",
+        "revenueCents": "18000",
+        "contributionCents": "15850",
+        "lastStop": null
+      }
+    ]
+  }
+}

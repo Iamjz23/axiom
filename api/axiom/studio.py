@@ -222,7 +222,12 @@ class StudioImport(StrictModel):
 
 
 def import_schema() -> dict:
-    return {"$schema": "https://json-schema.org/draft/2020-12/schema", **StudioImport.model_json_schema()}
+    # StudioImport v1 accepts only schema 2. Do not advertise a schema 3
+    # decision field the current intake cannot accept, even as null.
+    schema = StudioImport.model_json_schema()
+    schema["$defs"]["DecisionCard"]["properties"].pop("jointCounts")
+    schema["$defs"].pop("JointCounts")
+    return {"$schema": "https://json-schema.org/draft/2020-12/schema", **schema}
 
 
 def _unique_keys(pairs):
