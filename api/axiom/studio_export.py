@@ -223,7 +223,13 @@ def _grant_identity(policy):
     return policy["permitted_fingerprint"]
 
 
-def _proof(graph, build):
+def advanced_grant(tx, row, metadata):
+    """The same all-input permission boundary protects local plan receipts."""
+    policy = _authorize(tx, row, load_graph(row["graph_json"]), metadata)
+    return policy["generation_id"], policy["policy_revision"], _grant_identity(policy)
+
+
+def replay_plan(graph, build):
     """Execute a standalone and bind every anonymous result key, including traces."""
     version = graph["schema_version"]
     engine = {3: replay.PLAN_ENGINE, 4: replay.VECTOR_ENGINE}[version]
@@ -242,8 +248,12 @@ def _proof(graph, build):
             or not isinstance(plan, dict) or plan.get("version") != version-2
             or not isinstance(plan.get("traces"), list) or len(plan["traces"]) != result["requested_units"]
             or (version == 4 and not isinstance(plan.get("attempts"), list))):
-        raise blocked("review")
-    return replay.digest(result)
+        raise replay.ReplayUnsupported("The advanced replay did not match its inputs.")
+    return result
+
+
+def _proof(graph, build):
+    return replay.digest(replay_plan(graph, build))
 
 
 def _confirmed_advanced(database, key, rev, expiry, expected=None):

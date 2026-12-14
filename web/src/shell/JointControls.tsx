@@ -1,8 +1,10 @@
+import type { ReactNode } from "react";
 import { editRetry, stageRetry, type JointForm, type SignedRow } from "./jointInputs";
 import { integer } from "./planInputs";
 import "../styles/joint.css";
 
 type Props = {
+  limits?: ReactNode;
   form: JointForm;
   choices: SignedRow[];
   role: string;
@@ -14,7 +16,7 @@ type Props = {
 const labels = {pass:"Passes", fail:"Fails again", unknown:"Unknown"};
 const numeric = { type:"text", inputMode:"numeric", maxLength:14, autoComplete:"off" } as const;
 
-export function JointControls({form, choices, role, disabled, onChange, onInspect}: Props) {
+export function JointControls({limits, form, choices, role, disabled, onChange, onInspect}: Props) {
   const patch = (next: Partial<JointForm>) => onChange({...form, ...next});
   const sign = integer(form.signerSeconds, 1);
   const translate = integer(form.translatorSeconds, 1);
@@ -68,6 +70,7 @@ export function JointControls({form, choices, role, disabled, onChange, onInspec
       <div className="plan-line"><label htmlFor="joint-rate">Translator rate<small>Cents per hour</small></label>
         {budget("translatorRate","joint-rate","Translator rate in cents per hour")}</div>
     </div>
+    {limits}
     <section className="joint-retry">
       <h2>What if verification fails?</h2>
       <small>One more attempt on the same case. A second failure or unknown result holds it.</small>

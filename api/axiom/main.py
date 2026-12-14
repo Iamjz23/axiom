@@ -38,6 +38,7 @@ from .skills_api import router as skills_router
 from .llm import provider_for
 from .po_traces_api import router as po_traces_router
 from .probe_api import router as probe_router
+from .plan_probes import router as plan_probe_router
 from .proof_routes import router as proof_router
 from .routes import router as api_router
 from .studio_api import router as studio_router
@@ -100,6 +101,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.state.walk_tickets = WalkTickets()
 
     private_checks = {
+        "/plan-probes": ("invalid_plan_probe", "Choose a known capacity or work time on a saved plan."),
         "/ap-practice": ("invalid_ap_practice", "Choose all the required practice answers."),
         "/evidence-check": ("invalid_evidence_check", "Select a saved claim and its current target."),
         "/ap-outcomes": ("invalid_ap_outcomes", "Confirm the mapped case scope and observation window."),
@@ -189,6 +191,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.include_router(actions_router)
     app.include_router(envelope_router)
     app.include_router(probe_router)
+    app.include_router(plan_probe_router)
     app.include_router(proof_router)
     app.include_router(drawer_router)
     app.include_router(field_router)

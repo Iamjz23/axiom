@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Board } from "../canvas/Board";
 import { LiveContext, useLiveBoard, type CanvasTools } from "../canvas/liveBoard";
 import { planSettings, previewPlan, previewVectorPlan, vectorSettings, type PlanSettings, type VectorSettings } from "../domain/planUpgrade";
@@ -16,6 +16,8 @@ import { AdaptiveHud } from "../panels/AdaptiveHud";
 import { useDiagnosis } from "../panels/DiagnosticLedger";
 import { useTraceTour } from "../panels/TraceTour";
 import { PlanControls } from "../shell/PlanControls";
+import { stageLimit } from "../shell/stageLimit";
+import { PlanLimits, type LimitField } from "../panels/PlanLimits";
 import { formForPlan, readPlanForm, type PlanForm } from "../shell/planInputs";
 import { SaveRecovery } from "../shell/SaveRecovery";
 import { Icon, StudioMark } from "../shell/StudioChrome";
@@ -266,6 +268,44 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
     } catch { setError("The original could not be opened. Your variant is still here."); }
     finally { working.current = false; setBusy(false); }
   }
+  // No synthetic display links or saved-graph fallback in the worker. The
+  // callback is valid only while this exact preview is the active surface.
+  const limitForm = joint ? paired : form;
+  const limitReady = actions && !showing && !sharing;
+  const activeLimits = useRef<typeof graph | null>(null);
+  useLayoutEffect(() => {
+    activeLimits.current = limitReady ? graph : null;
+    return () => { activeLimits.current = null; };
+  }, [graph, limitReady]);
+  function tryLimit(field:LimitField, value:number) {
+    const state = useBlueprint.getState();
+    if (!limitForm || !limitReady || working.current || activeLimits.current !== graph ||
+        state.branchId !== branch || state.blueprintId !== project || state.rev !== revision ||
+        state.graphVersion !== version || state.nodes !== nodes || state.edges !== edges ||
+        state.pendingSource || state.deletingBranchId || state.saveState !== "saved" || state.saveUnconfirmed) return;
+    const staged = stageLimit(limitForm,field,value);
+    if (!staged) return;
+    const input = document.getElementById(staged.inputId);
+    if (!(input instanceof HTMLInputElement) || input.matches(":disabled")) return;
+    // Keep the previous stop in view when the suggestion clears it, rather
+    // than jumping to the first completion in the newly feasible queue.
+    if (current && current.disposition !== "completed") setOrder(String(current.ordinal));
+    player.close();
+    change(staged.next);
+    requestAnimationFrame(() => {
+      if (!input.isConnected || input.value !== String(value)) return;
+      const details = input.closest("details");
+      if (details) details.open = true;
+      input.focus({preventScroll:true});
+      input.select();
+      input.scrollIntoView({block:"nearest",inline:"nearest"});
+    });
+  }
+  const limits = !upgrade && (version === 3 || version === 4) && branch && result ?
+    <PlanLimits key={revision} graph={graph} branchId={branch} revision={revision} version={version}
+      digest={derived.digest} preview={!!edit} disabled={!limitReady}
+      onTry={limitForm && valid ? tryLimit : undefined} /> : null;
+
   function focusCase() {
     document.getElementById(player.ordinal ? "playback-order" : "plan-case")?.focus();
   }
@@ -346,17 +386,17 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
       </div>
       <aside className="plan-rail" aria-label="Adjust the second check">
         <div className="plan-scroll">
-          {paired && pair ? <JointControls form={paired} choices={choices} role={pair.reviewer}
+          {paired && pair ? <JointControls limits={limits} form={paired} choices={choices} role={pair.reviewer}
             disabled={locked || stale || !!error} onChange={change} onInspect={id => setOrder(String(id))} />
-          : base && form ? <PlanControls {...{base, group, form, upgrade, training, confirmed}}
+          : base && form ? <PlanControls {...{limits, base, group, form, upgrade, training, confirmed}}
             disabled={locked || stale || !!error} onConfirm={setConfirmed} onChange={change} /> :
-            <p>This topology can’t be edited with the sign-off controls.</p>}
+            <>{limits}<p>This topology can’t be edited with the sign-off controls.</p></>}
           {!joint && version === 3 && pair && result && <button type="button" id="plan-joint-open"
             disabled={locked || !!edit} onClick={onJoint}>
             Test two resources together <Icon name="arrow" />
           </button>}
           <p className="plan-limit">{joint ? "Case pairing and order stay fixed. " : ""}
-            Probe, Synthesize and AI require a single decision.</p>
+            Synthesize and AI are only available on simpler routes.</p>
         </div>
         <footer>
           {!result && <p role="status" id="plan-error">{issue}</p>}

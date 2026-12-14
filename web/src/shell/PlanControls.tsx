@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import type { PlanSettings } from "../domain/planUpgrade";
 import { boundedOverlap, editOverlap, type PlanForm, type PlanGroup } from "./planInputs";
 
 type Props = {
+  limits?: ReactNode;
   base: PlanSettings;
   group: PlanGroup;
   form: PlanForm;
@@ -75,7 +76,7 @@ function OrderedRows({ group, form, onChange, upgrade }: Pick<Props, "group" | "
   </section>;
 }
 
-export function PlanControls({ base, form, group, onChange, upgrade, disabled, training, confirmed, onConfirm }: Props) {
+export function PlanControls({ limits, base, form, group, onChange, upgrade, disabled, training, confirmed, onConfirm }: Props) {
   const patch = (change: Partial<PlanForm>) => onChange({ ...form, ...change });
   const role = <label className="plan-line plan-role">
     <span>Review role</span>
@@ -104,6 +105,7 @@ export function PlanControls({ base, form, group, onChange, upgrade, disabled, t
       </select>
     </label>
     {amount("signerCapacity", "plan-capacity", "Signer capacity", "Available seconds per week")}
+    {limits}
     {base.secondOrder === "observed"
       ? <OrderedRows {...{form, group, upgrade, onChange}} />
       : <Pairing {...{form, group, onChange}} />}
