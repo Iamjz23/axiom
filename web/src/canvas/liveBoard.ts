@@ -1,0 +1,124 @@
+import { createContext, useMemo, useRef } from "react";
+import { getInlineControl, type InlineControl } from "../domain/inlineControl";
+import { poolLoads, routeVolumes, type PoolTelemetry } from "../domain/telemetry";
+import type { StudioMeta } from "../domain/studio";
+import type { TraceHighlight } from "../domain/traceTour";
+import type { BoardEdge, BoardNode } from "../domain/types";
+import type { OutwardEnvelope } from "../domain/outwardEnvelope";
+import type { useDerived } from "../state/derived";
+
+export type LiveNode = {
+  control: InlineControl | null;
+  pool: PoolTelemetry | null;
+  metric: string | null;
+  modified: boolean;
+  private: boolean;
+  why?: string;
+  tax?: string;
+};
+export type LiveEdge = {
+  count?: number;
+  countLabel?: string;
+  load?: PoolTelemetry;
+  private: boolean;
+  width?: number;
+};
+export type LiveBoard = {
+  nodes: ReadonlyMap<string, LiveNode>;
+  edges: ReadonlyMap<string, LiveEdge>;
+  masked: boolean;
+  disabled: boolean;
+  sandbox: boolean;
+  routed: boolean;
+  trace: TraceHighlight | null;
+};
+export const LiveContext = createContext<LiveBoard | null>(null);
+
+type Input = {
+  enabled: boolean;
+  derived: ReturnType<typeof useDerived>;
+  nodes: BoardNode[];
+  edges: BoardEdge[];
+  meta: StudioMeta | null;
+  envelope: OutwardEnvelope | null;
+  masked: boolean;
+  disabled: boolean;
+  modified?: readonly string[];
+  trace: TraceHighlight | null;
+};
+
+/**
+ * One visual read of the same engine generation as the HUD. These maps are
+ * never merged into card.data, persisted as observations, or passed to exports.
+ */
+export function useLiveBoard(input: Input): LiveBoard | null {
+  const { enabled, derived, edges, meta, masked, disabled, modified, trace, envelope } = input;
+  const { digest, projection, routed, routedRun, poolTitles } = derived;
+  const latest = useRef(input);
+  latest.current = input;
+  const signals = useMemo(() => {
+    if (!enabled) return null;
+    const { nodes, derived } = latest.current;
+    const byId = new Map(nodes.map((node) => [node.id, node]));
+    const pools = masked ? new Map<string, PoolTelemetry>() : poolLoads(derived);
+    const counts = masked ? new Map<string, number>() : routeVolumes(derived, nodes, edges);
+    const peak = Math.max(1, ...counts.values());
+    const changed = new Set(modified);
+    const privateSources = new Set(envelope?.sources.filter((s) => s.scope === "private").map((s) => s.id));
+    const restricted = new Set(envelope?.logs.filter((l) => l.scope === "private").map((l) => l.node_id));
+    const withdrawn = new Set(envelope?.blocked);
+    const resource = new Map<string, string>();
+    for (const edge of edges) {
+      if (edge.relation !== "uses_resource") continue;
+      const pool = byId.get(edge.source);
+      if (pool?.data.family === "constraint") {
+        resource.set(edge.target, pool.data.resourceId ?? pool.id);
+      }
+    }
+    const liveNodes = new Map<string, LiveNode>();
+    for (const { id, data } of nodes) {
+      const control = getInlineControl(nodes, edges, id);
+      const poolId = data.family === "constraint" ? data.resourceId ?? id
+        : data.family === "process" ? routed ? data.resourceId || resource.get(id) : resource.get(id) ?? data.resourceId : null;
+      const pool = poolId ? pools.get(poolId) ?? null : null;
+      const context = meta?.node_context[id];
+      const isPrivate = restricted.has(id) || withdrawn.has(id) ||
+        !!(data.sourceId && privateSources.has(data.sourceId)) ||
+        data.gates?.some((g) => !!g.sourceId && privateSources.has(g.sourceId)) ||
+        Object.values(meta?.confidence[id] ?? {}).some((v) => v.kind === "quoted" && privateSources.has(v.source_id));
+      if (isPrivate) restricted.add(id);
+      let metric: string | null = null;
+      if (!masked && data.family === "economics") {
+        const ledger = routedRun?.result.ledger;
+        const feasible = projection.result?.feasible;
+        metric = routed
+          ? ledger ? (ledger.completedKnown ? "" : "At least ") + ledger.completed + " released" : "Release unknown"
+          : feasible ? feasible.units + " served" : "Throughput unknown";
+      }
+      liveNodes.set(id, { control, pool, metric, modified: changed.has(id), private: isPrivate,
+        why: context?.why_insiders_keep_it, tax: context?.hidden_tax });
+    }
+    const liveEdges = new Map<string, LiveEdge>();
+    for (const edge of edges) {
+      // A resource or proof link is never counted as a case. Weight encodes
+      // only measured arrivals (routed) or completed passes (serial).
+      const count = edge.relation === "flows_to" ? counts.get(edge.id) : undefined;
+      const source = liveNodes.get(edge.source);
+      const target = liveNodes.get(edge.target);
+      const load = edge.relation === "uses_resource" ? source?.pool
+        : edge.relation === "flows_to" ? target?.pool : null;
+      liveEdges.set(edge.id, {
+        private: restricted.has(edge.source) || restricted.has(edge.target),
+        count,
+        countLabel: count === undefined ? undefined :
+          count + (routed ? count === 1 ? " arrival" : " arrivals" : " served"),
+        width: count === undefined ? undefined : 1.35 + 2.6 * Math.sqrt(count / peak),
+        load: load ?? undefined,
+      });
+    }
+    return { nodes: liveNodes, edges: liveEdges };
+  }, [enabled, digest, projection, routed, routedRun, poolTitles, edges, meta, masked, modified, envelope]);
+  return useMemo(() => signals ? {
+    ...signals, masked, disabled, routed: !!routed, sandbox: modified !== undefined, trace: masked ? null : trace,
+  } : null, [signals, masked, disabled, routed, modified, trace]);
+}

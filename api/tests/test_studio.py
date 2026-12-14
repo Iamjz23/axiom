@@ -285,6 +285,167 @@ def test_defaults_fill_typed_ports_without_accepting_mismatched_handles(client):
     assert client.post("/api/studio/import", json=p).status_code == 422
 
 
+def test_legacy_synthetic_seeds_are_not_observations_but_sources_take_priority(tmp_path):
+    path = v1_database(tmp_path / "legacy-seeds.db")
+    con = dbmod.connect(path)
+    for version in range(2, 41):
+        dbmod.apply_migration(con, version, dbmod.migration_script(version).read_text(encoding="utf8"))
+    con.close()
+    db = dbmod.Database(path)
+    cases = observed_packet()["graph"]
+    split = cases["nodes"][2]["data"]
+    for i, row in enumerate(split["observedCases"]):
+        row["id"] = f"CASE-S{i+1}" if i < 8 else f"CASE-E{i-7}"
+
+    def make():
+        return store.create_blueprint(
+            db, title="Orders", mode="business", graph=GraphIn.model_validate(cases),
+        )["branch_id"]
+
+    placeholder = make()
+    split["observedCases"][0]["source"] = "Log line 1"
+    with_source = make()
+    split["observedCases"][0].pop("source")
+    split["provenance"] = {"observedCases":"observed"}
+    confirmed = make()
+    split.pop("provenance")
+    split["observedCases"][1]["id"] = "CASE-S15"
+    not_generated = make()
+    db.initialize()
+    db.initialize()
+    with db.connection() as connection:
+        protected = {row[0] for row in connection.execute("SELECT branch_id FROM studio_ground_truth")}
+    assert protected == {with_source, confirmed, not_generated}
+    assert store.save_branch(db, placeholder, 0, GraphIn.model_validate(packet()["graph"]))["rev"] == 1
+
+
+def test_arbitrary_case_ids_on_a_new_manual_scenario_are_not_proof(client):
+    bp, root = post(client, packet())
+    graph = observed_packet()["graph"]
+    graph["nodes"][2]["data"]["provenance"] = {"observedCases":"assumed"}
+    response = client.put(f"/api/branches/{root}", json={"base_rev":0, "graph":graph})
+    assert response.status_code == 200 and response.json().get("ground_truth_branch_id") is None
+    assert meta(client, bp)["ground_truth_branch_id"] is None
+    assert client.put(f"/api/branches/{root}", json={"base_rev":1, "graph":packet()["graph"]}).status_code == 200
+
+
+@pytest.mark.parametrize("fault", ["duplicate", "blank", "count", "order"])
+def test_invalid_confirmation_cannot_trap_a_baseline(client, fault):
+    bp, root = post(client, packet())
+    graph = observed_packet()["graph"]
+    split = graph["nodes"][2]["data"]
+    split["provenance"] = {"observedCases":"observed"}
+    if fault == "duplicate": split["observedCases"][0]["id"] = split["observedCases"][1]["id"]
+    if fault == "blank": split["observedCases"][0]["id"] = "   "
+    if fault == "count": graph["nodes"][0]["data"]["requestedUnits"] = 12
+    if fault == "order": split["order"] = "standard_first"
+    response = client.put(f"/api/branches/{root}", json={"base_rev":0,"graph":graph})
+    assert response.status_code == 422
+    assert meta(client, bp)["ground_truth_branch_id"] is None
+    assert branch(client, root)["rev"] == 0
+
+
+def test_sourced_observed_root_ground_truth_reads_through_normal_blueprint_api(client):
+    p = observed_packet()
+    p["graph"]["nodes"][2]["data"]["observedCases"][0]["source"] = "Log line 1"
+    create = client.post("/api/blueprints", json={"title":"Old external", "mode":"workflow", "graph":p["graph"]})
+    assert create.status_code == 201
+    bp, root = create.json()["blueprint"]["id"], create.json()["branch_id"]
+    assert meta(client, bp) == {"meta":None, "ground_truth_branch_id":root}
+    assert client.put(f"/api/branches/{root}", json={"base_rev":0,"graph":packet()["graph"]}).status_code == 409
+    fork = client.post(f"/api/branches/{root}/fork", json={"child_id":"child", "name":"Edit", "base_rev":0})
+    assert fork.status_code == 201
+    assert meta(client, bp, "child")["ground_truth_branch_id"] == root
+    assert client.put("/api/branches/child", json={"base_rev":0,"graph":packet()["graph"]}).status_code == 200
+    assert branch(client, root)["rev"] == 0
+
+
+def test_fork_refuses_invalid_or_foreign_revisions_before_any_write(client):
+    _, root = post(client, packet())
+    too_large = 1 << 90
+    response = client.post(f"/api/branches/{root}/fork", json={
+        "child_id":"invalid", "name":"Too old", "base_rev":too_large, "graph":packet()["graph"],
+    })
+    assert response.status_code == 422
+    assert client.get("/api/branches/invalid").status_code == 404
+    assert branch(client, root)["rev"] == 0
+
+
+def test_migrated_raw_observations_lock_without_locking_plain_scenarios(tmp_path):
+    path = v1_database(tmp_path / "pre-what-if.db")
+    con = dbmod.connect(path)
+    for version in range(2, 41):
+        dbmod.apply_migration(con, version, dbmod.migration_script(version).read_text(encoding="utf8"))
+    con.close()
+    db = dbmod.Database(path)
+    raw = GraphIn.model_validate(observed_packet()["graph"])
+    scenario = GraphIn.model_validate(packet()["graph"])
+    observed = store.create_blueprint(db, title="Imported legacy cases", mode="workflow", graph=raw)
+    ordinary = store.create_blueprint(db, title="Assumed cases", mode="workflow", graph=scenario)
+    real, synthetic = observed["branch_id"], ordinary["branch_id"]
+    original = store.get_branch(db, real)
+    db.initialize()
+    assert store.get_branch(db, real) == original
+    with db.connection() as con:
+        assert [row[0] for row in con.execute("SELECT branch_id FROM studio_ground_truth")] == [real]
+        assert con.execute("PRAGMA foreign_key_check").fetchall() == []
+    assert store.save_branch(db, synthetic, 0, scenario)["rev"] == 1
+    with pytest.raises(sqlite3.IntegrityError, match="ground truth is immutable"):
+        with db.write() as con:
+            con.execute("UPDATE branches SET graph_json='{}',rev=rev+1 WHERE id=?", (real,))
+    child = store.fork_branch(db, real, child_id="draft", base_rev=0, name="What-If", graph=scenario)
+    assert child["parent_rev"] == 0 and child["rev"] == 0
+    assert store.save_branch(db, "draft", 0, raw)["rev"] == 1
+    assert store.get_branch(db, real) == original
+
+
+@pytest.mark.parametrize("explicitly_empty", [False, True])
+def test_first_observation_save_announces_lock_and_subsequent_edits_require_fork(client, explicitly_empty):
+    p = packet()
+    if explicitly_empty:
+        p["graph"]["nodes"][2]["data"]["observedCases"] = None
+        p["confidence"]["ap-split"]["observedCases"] = {"kind":"missing"}
+    bp, root = post(client, p)
+    observed = observed_packet()["graph"]
+    observed["nodes"][2]["data"]["provenance"] = {"observedCases":"observed"}
+    url = f"/api/branches/{root}"
+    saved = client.put(url, json={"base_rev":0, "graph":observed})
+    assert saved.status_code == 200 and saved.json()["ground_truth_branch_id"] == root
+    current = meta(client, bp)
+    assert current["ground_truth_branch_id"] == root
+    assert "observedCases" not in current["meta"]["confidence"]["ap-split"]
+    assert branch(client, root)["graph"]["nodes"][2]["data"]["provenance"]["observedCases"] == "observed"
+    edit = client.put(url, json={"base_rev":1, "graph":packet()["graph"]})
+    assert edit.status_code == 409 and edit.json()["code"] == "ground_truth_locked"
+    before = branch(client, root)
+    stale = client.post(url + "/fork", json={
+        "child_id":"stale", "name":"Stale", "base_rev":0, "graph":packet()["graph"],
+    })
+    assert stale.status_code == 409 and stale.json()["code"] == "revision_conflict"
+    assert client.get("/api/branches/stale").status_code == 404
+    assert branch(client, root) == before
+
+
+def test_replay_of_what_if_fork_is_exact_and_cannot_acknowledge_other_work(client):
+    _, root = post(client, observed_packet())
+    before = branch(client, root)
+    graph = packet()["graph"]
+    body = {"child_id":"variant", "name":"What-If", "base_rev":0, "graph":graph}
+    url = f"/api/branches/{root}/fork"
+    first = client.post(url, json=body)
+    assert first.status_code == 201
+    retry = client.post(url, json=body)
+    assert retry.status_code == 201 and retry.json()["replayed"] is True
+    changed = packet()["graph"]
+    changed["nodes"][0]["data"]["unitPriceCents"] = 275
+    for patch in ({"name":"Other"}, {"graph":changed}, {"graph":None}):
+        assert client.post(url, json={**body, **patch}).status_code == 409
+    assert branch(client, "variant") == first.json()
+    assert client.put("/api/branches/variant", json={"base_rev":0, "graph":changed}).status_code == 200
+    assert client.post(url, json=body).status_code == 409
+    assert branch(client, root) == before
+
+
 def test_upgrade_from_39_preserves_unannotated_notebooks(tmp_path):
     path = v1_database(tmp_path / "old.db")
     con = dbmod.connect(path)

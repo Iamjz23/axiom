@@ -154,6 +154,10 @@ export const MISSING_CLASSIFICATION: string;
 export const MAX_OBSERVED_CASES: number;
 export function compileRouted(spec: RoutedSpec | RoutedObservedSpec): unknown;
 export function simulateRouted(spec: RoutedSpec | RoutedObservedSpec): RoutedResult;
+export function routedTraceToll(
+  spec: Pick<RoutedSpec, "pools" | "variableCentsPerUnit">,
+  entry: { charged: Record<string, number>; disposition: RoutedDisposition | null },
+): { seconds: number; labourCents: string | null; marginalCents: string | null } | null;
 export function routedSweepPoint(
   spec: RoutedSpec, poolId: string,
 ): { completed: number; seconds: number; known: boolean };

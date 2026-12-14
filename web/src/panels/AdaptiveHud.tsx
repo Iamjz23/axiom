@@ -22,6 +22,7 @@ type Props = {
   onTrust: () => void;
   onTrace: () => void;
   traceReady?: boolean;
+  whatIf?: boolean;
 };
 
 function useTooltip() {
@@ -48,12 +49,12 @@ function Trace({ ready, traceable, onTrace }: { ready: boolean; traceable: boole
   return (
     <span className="hud-trace-wrap" tabIndex={reason ? 0 : undefined} role="group"
       aria-label="Order trace" aria-describedby={reason ? description : undefined}
-      onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}
-      onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      onFocus={() => setOpen(!!reason)} onBlur={() => setOpen(false)}
+      onMouseEnter={() => setOpen(!!reason)} onMouseLeave={() => setOpen(false)}>
       <button type="button" className="hud-trace" onClick={reason ? undefined : onTrace}
         disabled={!!reason} aria-describedby={reason ? description : undefined}>
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 18 18" fill="none" stroke="currentColor" strokeWidth="1.5">
-            <circle cx="4" cy="13.5" r="2" /><path d="M6 13.5h6a2.3 2.3 0 0 0 0-4.6H6a2.3 2.3 0 0 1 0-4.6h8m-3-3 3 3-3 3" />
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+            <circle cx="5" cy="18" r="2.5" /><path d="M7.5 18H16a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h11m-4-4 4 4-4 4" />
           </svg>
           Trace 1 Order
       </button>
@@ -122,7 +123,7 @@ function Trust({ audit, onTrust }: Pick<Props, "audit" | "onTrust">) {
   );
 }
 
-export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, traceReady = false }: Props) {
+export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, traceReady = false, whatIf = false }: Props) {
   const { routed, routedRun, projection, poolTitles } = derived;
   const model = useMemo(() => masked ? null : hudTelemetry(
     { routed, routedRun, projection, poolTitles }, meta?.domain_kpis,
@@ -156,10 +157,17 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
           <strong>{bottleneck?.load ?? "Unknown"}</strong>
           {bottleneck && bottleneck.load !== "Unknown" && <small>{state}</small>}
         </span>
+        {bottleneck?.fillPercent != null &&
+          <span className="hud-meter" aria-hidden="true"><span style={{ width: bottleneck.fillPercent + "%" }} /></span>}
         <span className="sr-only">{bottleneck?.detail ?? detail}</span>
       </button>
       {outcomes.map((outcome, index) => <Outcome key={index} {...outcome} />)}
-      <Trust audit={audit} onTrust={onTrust} />
+      {whatIf ? (
+        <button type="button" className="hud-trust" disabled title="Save this variant before checking sharing.">
+          <span>UNPROVEN</span>
+          <span>Save variant first</span>
+        </button>
+      ) : <Trust audit={audit} onTrust={onTrust} />}
     </section>
   );
 }

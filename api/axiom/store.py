@@ -28,7 +28,7 @@ from . import evidence, friction, replay
 from .imports.projection import effective_scope
 from .errors import ApiProblem
 from .graph import GraphIn, dump_graph, load_graph
-from .studio_state import prepare_graph_write
+from .studio_state import check_confirmed_cohort, prepare_graph_write
 
 
 def _now() -> str:
@@ -219,6 +219,7 @@ def create_blueprint(
 ) -> dict:
     blueprint_id = blueprint_id or _new("bp")
     branch_id = branch_id or _new("br")
+    check_confirmed_cohort(graph)
     graph_json = dump_graph(graph)
     try:
         with db.write() as connection:
@@ -543,7 +544,11 @@ def save_branch(db: Database, branch_id: str, base_rev: int, graph: GraphIn) -> 
         if cursor.rowcount != 1:
             raise ApiProblem(409, "revision_conflict", "The branch moved during the save. The draft was kept.")
         row = connection.execute("SELECT rev FROM branches WHERE id=?", (branch_id,)).fetchone()
-        return {"id": branch_id, "rev": row["rev"]}
+        result = {"id": branch_id, "rev": row["rev"]}
+        if current["parent_id"] is None and any(getattr(n.data, "observedCases", None) for n in graph.nodes):
+            if connection.execute("SELECT 1 FROM studio_ground_truth WHERE branch_id=?", (branch_id,)).fetchone():
+                result["ground_truth_branch_id"] = branch_id
+        return result
 
 
 def fork_branch(
@@ -555,55 +560,38 @@ def fork_branch(
     base_rev: int,
     graph: GraphIn | None = None,
 ) -> dict:
-    graph_json = None
-    try:
-        with db.write() as connection:
-            if graph is not None:
-                owner = connection.execute("SELECT blueprint_id FROM branches WHERE id=?", (parent_id,)).fetchone()
-                if owner is None:
-                    raise ApiProblem(404, "not_found", "The parent branch does not exist.")
-                check_gate_sources(connection, owner["blueprint_id"], graph)
-                prepare_graph_write(connection, owner["blueprint_id"], None, graph)
-                graph_json = dump_graph(graph)
-            cursor = connection.execute(
-                """INSERT INTO branches(id,blueprint_id,name,parent_id,parent_rev,rev,graph_json)
-                   SELECT ?,blueprint_id,?,id,rev,0,COALESCE(?,graph_json) FROM branches
-                   WHERE id=? AND rev=?""",
-                (child_id, name, graph_json, parent_id, base_rev),
+    # Serialize validation, retry recognition and insertion. Replaying by ID
+    # alone could acknowledge a different preview or an already edited child.
+    with db.write() as connection:
+        parent = connection.execute(
+            "SELECT blueprint_id, rev, graph_json FROM branches WHERE id=?", (parent_id,)
+        ).fetchone()
+        if parent is None:
+            raise ApiProblem(404, "not_found", "The parent branch does not exist.")
+        if int(parent["rev"]) != base_rev:
+            raise ApiProblem(
+                409, "revision_conflict",
+                f"The parent is at revision {parent['rev']}, not {base_rev}. Fork from the current one.",
             )
-            if cursor.rowcount == 1:
-                row = connection.execute(
-                    "SELECT * FROM branches WHERE id=?", (child_id,)
-                ).fetchone()
-                return _branch(row)
-            parent = connection.execute(
-                "SELECT rev FROM branches WHERE id=?", (parent_id,)
-            ).fetchone()
-    except Exception as error:
-        if "UNIQUE" in str(error):
-            # A retried fork is the same request, not a conflict: handbook 9 asks
-            # that "a successful retry can return the original outcome". Answer
-            # with the child the first attempt created, but only when it really is
-            # the same child of the same parent at the same revision.
-            with db.connection() as connection:
-                existing = connection.execute(
-                    "SELECT * FROM branches WHERE id=?", (child_id,)
-                ).fetchone()
-            if (
-                existing is not None
-                and existing["parent_id"] == parent_id
-                and int(existing["parent_rev"]) == base_rev
-            ):
+        if graph is not None:
+            check_gate_sources(connection, parent["blueprint_id"], graph)
+            prepare_graph_write(connection, parent["blueprint_id"], None, graph)
+        graph_json = dump_graph(graph) if graph is not None else parent["graph_json"]
+        existing = connection.execute("SELECT * FROM branches WHERE id=?", (child_id,)).fetchone()
+        if existing is not None:
+            if (existing["parent_id"] == parent_id and existing["parent_rev"] == base_rev
+                    and existing["rev"] == 0 and existing["name"] == name
+                    and json.loads(existing["graph_json"]) == json.loads(graph_json)):
                 return {**_branch(existing), "replayed": True}
-            raise ApiProblem(409, "exists", "That child branch id already exists.") from error
-        raise
-    if parent is None:
-        raise ApiProblem(404, "not_found", "The parent branch does not exist.")
-    raise ApiProblem(
-        409,
-        "revision_conflict",
-        f"The parent is at revision {parent['rev']}, not {base_rev}. Fork from the current one.",
-    )
+            raise ApiProblem(409, "exists", "That branch id already belongs to a different or modified variant.")
+        cursor = connection.execute(
+            """INSERT INTO branches(id,blueprint_id,name,parent_id,parent_rev,rev,graph_json)
+               SELECT ?,blueprint_id,?,id,rev,0,? FROM branches WHERE id=? AND rev=?""",
+            (child_id, name, graph_json, parent_id, base_rev),
+        )
+        if cursor.rowcount != 1:
+            raise ApiProblem(409, "revision_conflict", "The parent changed before the fork was saved.")
+        return _branch(connection.execute("SELECT * FROM branches WHERE id=?", (child_id,)).fetchone())
 
 
 def add_source(

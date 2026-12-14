@@ -2761,12 +2761,33 @@ CREATE TABLE studio_imports (
   has_observations INTEGER NOT NULL CHECK (has_observations IN (0, 1))
 ) STRICT;
 
+-- Older inspectors generated CASE-S1 / CASE-E1 / CASE-U1 lists on mode
+-- selection. Preserve the saved file, but do not freeze that exact unsourced
+-- seed. Older explicitly ordered cohorts otherwise retain protection. New
+-- manual cohorts require evidence or explicit confirmation, never an ID guess.
+CREATE TABLE studio_legacy_observations (
+  blueprint_id TEXT PRIMARY KEY REFERENCES blueprints(id) ON DELETE CASCADE
+) STRICT;
+
 CREATE VIEW studio_ground_truth AS
 SELECT b.blueprint_id, b.id AS branch_id
 FROM branches b
 WHERE b.parent_id IS NULL AND (
   EXISTS (SELECT 1 FROM studio_imports s WHERE s.blueprint_id=b.blueprint_id AND s.has_observations=1)
   OR EXISTS (SELECT 1 FROM imports i WHERE i.blueprint_id=b.blueprint_id AND i.status='committed' AND i.rows_imported>0)
+  OR EXISTS (SELECT 1 FROM studio_legacy_observations l WHERE l.blueprint_id=b.blueprint_id)
+  OR (instr(b.graph_json, '"observedCases"')>0 AND EXISTS (
+    SELECT 1 FROM json_each(b.graph_json, '$.nodes') n
+    WHERE n.type='object' AND json_extract(n.value, '$.data.family')='decision'
+      AND json_extract(n.value, '$.data.order')='observed'
+      AND json_array_length(n.value, '$.data.observedCases')>0 AND (
+        json_extract(n.value, '$.data.provenance.observedCases')='observed'
+        OR (json_extract(n.value, '$.data.provenance.observedCases') IS NULL AND EXISTS (
+          SELECT 1 FROM json_each(n.value, '$.data.observedCases') c
+          WHERE c.type='object' AND length(trim(json_extract(c.value, '$.source')))>0
+        ))
+      )
+  ))
 );
 
 CREATE TRIGGER studio_ground_truth_guard BEFORE UPDATE OF graph_json ON branches
@@ -2777,4 +2798,4 @@ END;
 
 COMMIT;
 
-PRAGMA user_version = 40;
+PRAGMA user_version = 41;

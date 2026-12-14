@@ -73,6 +73,13 @@ export function reviseConfidence(before: BoardNode[], next: BoardNode[], meta: S
     const values = { ...fields };
     const assumed: string[] = [];
     for (const key of changed) {
+      if (key === "observedCases" && fields[key].kind === "missing" && original.observedCases == null &&
+          node.data.observedCases?.length && node.data.provenance?.observedCases === "observed") {
+        // An explicitly confirmed manual cohort is neither the old missing
+        // input nor a newly invented excerpt. Keep its recorded provenance.
+        delete values[key];
+        continue;
+      }
       const missing = node.data[key] == null;
       values[key] = { kind: missing ? "missing" : "base_rate", modified: true };
       // A fresh field-log observation supplies its own new evidence. An inherited

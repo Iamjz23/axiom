@@ -280,6 +280,36 @@ function roundRatio(numerator, denominator) {
   return sign * ((2n * positive + denominator) / (2n * denominator));
 }
 
+/**
+ * Value only the work already charged to this one case (or a verified prefix).
+ * The full ledger still rounds once across the entire week; never sum these
+ * display numbers. Release cost is per completion, fixed overhead is not.
+ */
+export function routedTraceToll(spec, entry) {
+  let seconds = 0;
+  let labour = 0n;
+  let known = true;
+  for (const [id, used] of Object.entries(entry.charged)) {
+    const pool = spec.pools.find((item) => item.id === id);
+    if (!pool || !Number.isSafeInteger(used) || used < 0) return null;
+    seconds += used;
+    if (!Number.isSafeInteger(seconds)) return null;
+    if (pool.rateCentsPerHour == null) {
+      if (used > 0) known = false;
+    } else {
+      labour += BigInt(used) * BigInt(pool.rateCentsPerHour);
+    }
+  }
+  const variable = entry.disposition === "completed" ? spec.variableCentsPerUnit : undefined;
+  return {
+    seconds,
+    labourCents: known ? roundRatio(labour, 3600n).toString() : null,
+    marginalCents: known && variable !== null
+      ? roundRatio(labour + BigInt(variable ?? 0) * 3600n, 3600n).toString()
+      : null,
+  };
+}
+
 /** A scenario queue is at most one alternating run and three single-class runs. */
 function scenarioRuns(plan) {
   const { standard, exception, missing } = plan.cases;

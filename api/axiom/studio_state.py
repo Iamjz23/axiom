@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import Counter
 
 from .errors import ApiProblem
 from .graph import GraphIn
@@ -43,13 +44,43 @@ def current_metadata(state, graph: GraphIn):
             continue
         data = by_id[node_id]
         values = data.model_dump(mode="json")
-        for field, tag in entries.items():
+        for field, tag in list(entries.items()):
             value = values.get(field)
+            if (field == "observedCases" and tag["kind"] == "missing" and value
+                    and data.provenance.get(field) == "observed"):
+                # Newly confirmed on this board, not a quote from the imported
+                # packet. Never reinstate the obsolete missing tag or invent a citation.
+                del entries[field]
+                continue
             if originals[node_id][field] != fingerprint(data.family, value):
                 tag = {"kind": "missing" if value is None else "base_rate", "modified": True}
                 entries[field] = tag
             data.provenance[field] = stored_tag(value, tag["kind"])
     return meta
+
+
+def check_confirmed_cohort(graph: GraphIn) -> None:
+    """Never strand a malformed draft behind an immutable baseline lock."""
+    demand = [n.data.requestedUnits for n in graph.nodes if n.data.family == "demand"]
+    for node in graph.nodes:
+        data = node.data
+        if data.family != "decision" or not data.observedCases:
+            continue
+        cases = data.observedCases
+        tag = data.provenance.get("observedCases")
+        if tag != "observed" and (tag is not None or not any((c.source or "").strip() for c in cases)):
+            continue
+        keys = {c.id.strip() for c in cases}
+        actual = Counter(c.route for c in cases)
+        stated = (data.standardCases, data.exceptionCases, data.missingCases)
+        if (data.order != "observed" or demand != [len(cases)] or "" in keys or len(keys) != len(cases)
+                or (actual["unknown"] and not data.missing)
+                or any(n is not None and n != actual[k]
+                       for n, k in zip(stated, ("standard", "exception", "unknown")))):
+            raise ApiProblem(
+                422, "invalid_observations",
+                "Check unique case IDs, arrival order, route counts, missing disposition and demand before confirming.",
+            )
 
 
 def prepare_graph_write(connection, bp: str, branch_id: str | None, graph: GraphIn) -> None:
@@ -59,3 +90,5 @@ def prepare_graph_write(connection, bp: str, branch_id: str | None, graph: Graph
     if state["locked"] and branch_id == state["baseline_id"]:
         raise ApiProblem(409, "ground_truth_locked", "Keep Ground Truth intact. Fork a What-If layer to edit.")
     current_metadata(state, graph)
+    if branch_id == state["baseline_id"]:
+        check_confirmed_cohort(graph)

@@ -1,9 +1,13 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { LiveContext, type LiveBoard } from "./liveBoard";
+import "../styles/live-board.css";
 import {
   Background,
   Controls,
   MarkerType,
   ReactFlow,
+  useStore,
+  useReactFlow,
   type EdgeTypes,
   type NodeTypes,
 } from "@xyflow/react";
@@ -57,6 +61,7 @@ function styledEdges(
   onInsert: (edgeId: string) => void,
   onOpenCases: (edgeId: string, arm: RouteArm) => void,
   diffEdges: Map<string, "added" | "changed"> | null = null,
+  live: LiveBoard | null = null,
 ): BoardEdge[] {
   const titleOf = (id: string): string => {
     const node = nodes.find((candidate) => candidate.id === id);
@@ -79,10 +84,22 @@ function styledEdges(
     const decision =
       layer === "decision" && edge.id === selectedEdgeId ? selectedDecisionLine : null;
     const diff = diffEdges?.get(edge.id) ?? null;
+    const info = live?.edges.get(edge.id);
+    const edgeState = info?.private ? "Private" : info?.load?.state;
+    const cue = edgeState === "Private" ? "#e7bf57"
+      : edgeState === "At capacity" || edgeState === "Blocked" ? "#ff667e"
+      : edgeState === "Clear" ? "#4fc99f" : edgeState === "Warning" ? "#f7b95f" : undefined;
+    const stroke = cue ?? (live && edge.relation === "flows_to" ? "#96a5bf" : look.stroke);
+    const description = [info?.countLabel, info?.private ? "Private boundary" : undefined,
+      info?.load ? info.load.name + " · " + info.load.load + " " + info.load.state : undefined].filter(Boolean).join(" · ");
     const className = [
       context ? `edge-annotation edge-annotation--${context}` : "",
       `edge-layer--${layer}`,
       diff ? `edge-diff--${diff}` : "",
+      info?.private ? "edge-private" : "",
+      info?.load ? "edge-loaded" : "",
+      live?.trace?.edgeId === edge.id ? "edge-current" :
+        live?.trace?.visitedEdgeIds.includes(edge.id) ? "edge-traced" : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -92,29 +109,34 @@ function styledEdges(
       selected: edge.id === selectedEdgeId,
       interactionWidth: EDGE_INTERACTION_WIDTH,
       // Screen readers get the ends and the relation, not two raw ids.
-      ariaLabel: `${titleOf(edge.source)} to ${titleOf(edge.target)} (${kind})${diff ? ` — ${diff} by the trial` : ""}`,
+      ariaLabel: `${titleOf(edge.source)} to ${titleOf(edge.target)} (${kind})${diff ? ` — ${diff} by the trial` : ""}${description ? " · " + description : ""}`,
       className,
       data: {
-        label,
-        decision,
+        label: live && edge.relation === "uses_resource" ? "" : label,
+        curved: !!live && (edge.relation === "flows_to" || (!live.routed && edge.relation === "uses_resource")),
+        reading: live && description ? description : undefined,
+        decision: live?.masked ? null : decision,
         layer,
         arm,
-        count: routed?.count ?? null,
-        insertable: edge.relation === "flows_to",
+        description,
+        private: info?.private,
+        step: live?.trace?.edgeId === edge.id ? live.trace : null,
+        count: live?.masked ? null : live ? (arm ? info?.count ?? null : null) : routed?.count ?? null,
+        insertable: edge.relation === "flows_to" && !live?.sandbox,
         diff: diff ?? undefined,
         onInsert,
         onOpenCases,
       },
       style: {
-        stroke: look.stroke,
-        strokeWidth: edge.id === selectedEdgeId ? 3 : 1.6,
-        strokeDasharray: context ? CONTEXT_DASH[context] : look.dash,
+        stroke,
+        strokeWidth: (info?.width ?? 1.6) + (edge.id === selectedEdgeId ? 1.4 : 0),
+        strokeDasharray: info?.private ? "2 6" : context ? CONTEXT_DASH[context] : look.dash,
       },
       markerEnd: {
         type: MarkerType.ArrowClosed,
-        color: look.stroke,
-        width: 16,
-        height: 16,
+        color: stroke,
+        width: live ? 18 / (info?.width ?? 1.6) : 16,
+        height: live ? 18 / (info?.width ?? 1.6) : 16,
       },
     };
   });
@@ -140,6 +162,32 @@ export type BoardDiffOverlay = {
  * insertion menu, the pending connection (from the workspace store), the case set
  * behind a routed arm count, and the trial's diff. None of them is saved.
  */
+// Only band crossings trigger a render. Panning and continuous zoom do not
+// subscribe the graph or each card to the viewport transform.
+function ZoomBand({ host }: { host: RefObject<HTMLDivElement | null> }) {
+  const overview = useStore((s) => s.transform[2] < 0.56);
+  const { fitView, getZoom } = useReactFlow();
+  const height = useStore((s) => s.height);
+  const width = useStore((s) => s.width);
+  const priorZoom = useRef<number | null>(null);
+  // Auto-fit layouts when the tour, HUD, or inspector changes the usable area.
+  // Do not fight deliberate zoom or update the viewport on every calculation.
+  useEffect(() => {
+    if (!height || !width || (priorZoom.current !== null && Math.abs(getZoom() - priorZoom.current) > 0.01)) return;
+    const frame = requestAnimationFrame(() => {
+      void fitView({ padding: 0.13 }).then(() => { priorZoom.current = getZoom(); });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [height, width, fitView, getZoom]);
+  useEffect(() => {
+    const board = host.current;
+    if (!board) return;
+    board.dataset.zoom = overview ? "overview" : "detail";
+    return () => { delete board.dataset.zoom; };
+  }, [host, overview]);
+  return null;
+}
+
 export function Board({
   routedSummary = null,
   diffOverlay = null,
@@ -147,6 +195,8 @@ export function Board({
   routedSummary?: RoutedSummary | null;
   diffOverlay?: BoardDiffOverlay | null;
 }) {
+  const host = useRef<HTMLDivElement>(null);
+  const live = useContext(LiveContext);
   const nodes = useBlueprint((state) => state.nodes);
   const edges = useBlueprint((state) => state.edges);
   const onNodesChange = useBlueprint((state) => state.onNodesChange);
@@ -278,6 +328,7 @@ export function Board({
         onInsert,
         onOpenCases,
         diffEdges,
+        live,
       ),
       ...removedEdges,
     ],
@@ -292,6 +343,7 @@ export function Board({
       onOpenCases,
       diffEdges,
       removedEdges,
+      live,
     ],
   );
   const visible = useMemo(
@@ -387,7 +439,7 @@ export function Board({
   }, [caseArm, edges, nodes, routedSummary]);
 
   return (
-    <div className="board" id="board" tabIndex={-1} aria-label="Blueprint canvas">
+    <div ref={host} className="board" id="board" tabIndex={-1} aria-label="Blueprint canvas">
       <ReactFlow
         nodes={drawnNodes}
         edges={drawnEdges}
@@ -398,8 +450,9 @@ export function Board({
         onNodeClick={(_event, node) => select(node.id)}
         onEdgeClick={(_event, edge) => selectEdge(edge.id)}
         onPaneClick={() => select(null)}
-        onConnect={onConnect}
-        nodesConnectable
+        onConnect={live?.sandbox ? undefined : onConnect}
+        nodesConnectable={!live?.sandbox}
+        nodesDraggable={!live?.sandbox}
         deleteKeyCode={null}
         zoomOnScroll={false}
         preventScrolling={false}
@@ -407,15 +460,16 @@ export function Board({
         onInit={(instance) => {
           // React Flow measures node boxes after the first paint; fit once more
           // so the widest card is not clipped under the inspector.
-          window.requestAnimationFrame(() => instance.fitView({ padding: 0.18 }));
+          if (!live) window.requestAnimationFrame(() => instance.fitView({ padding: 0.18 }));
         }}
         connectionLineStyle={{ stroke: "#454a45", strokeWidth: 1.6 }}
         fitView
-        fitViewOptions={{ padding: 0.18 }}
+        fitViewOptions={{ padding: live ? 0.13 : 0.18 }}
         minZoom={0.3}
         maxZoom={1.6}
         proOptions={{ hideAttribution: true }}
       >
+        {live && <ZoomBand host={host} />}
         <Background gap={22} size={1} color="#d8d2c4" />
         <Controls showInteractive={false} />
       </ReactFlow>
@@ -472,7 +526,7 @@ export function Board({
         </aside>
       ) : null}
 
-      {pending ? (
+      {pending && !live?.sandbox ? (
         <section
           className="pending-connection"
           id="pending-connection"
@@ -519,7 +573,7 @@ export function Board({
         </section>
       ) : null}
 
-      {insertEdge ? (
+      {insertEdge && !live?.sandbox ? (
         <InsertMenu
           edge={insertEdge}
           kind={insertKind}
@@ -540,7 +594,7 @@ export function Board({
         />
       ) : null}
 
-      {caseSet ? (
+      {caseSet && !live?.masked ? (
         <aside
           className="route-case-set"
           id="route-case-set"

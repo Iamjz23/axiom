@@ -55,6 +55,7 @@ describe("Studio telemetry", () => {
     expect(hud.textContent).toMatch(/9\s*\/\s*0.*1 deferred/);
     expect(hud.textContent).toContain("Reviewer time");
     expect(hud.textContent).toContain("105.26%");
+    expect(hud.querySelector<HTMLElement>(".hud-meter > span")?.style.width).toBe("100%");
     expect(hud.textContent).toContain("1,200 s");
     expect(hud.textContent).not.toMatch(/battle-tested|0 redactions|0 blockers/i);
     fireEvent.click(screen.getByRole("button", { name: /trace 1 order/i }));
@@ -99,6 +100,17 @@ describe("Studio telemetry", () => {
     expect(container.textContent).toMatch(/predict/i);
     expect(container.innerHTML).not.toMatch(/Reviewer|105\.26|deferred|charged|redaction|blocked|unproven/i);
     expect(screen.queryByRole("button")).toBeNull();
+  });
+
+  it("does not inherit export or trust from the parent snapshot during What-If", () => {
+    const p = props();
+    const { container } = render(<AdaptiveHud {...p} audit={audit()} whatIf />);
+    const trust = screen.getByRole("button", { name: /unproven/i }) as HTMLButtonElement;
+    expect(trust.disabled).toBe(true);
+    expect(container.textContent).not.toMatch(/redactions|blockers|check sharing/i);
+    expect(container.textContent).toMatch(/save variant/i);
+    trust.click();
+    expect(p.onTrust).not.toHaveBeenCalled();
   });
 
   it("expires redactions without waiting for a parent render and rejects stale or mismatched previews", () => {

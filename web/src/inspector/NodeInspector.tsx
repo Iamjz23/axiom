@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { branchCurrency, formatMoney, pluralUnit, unitNoun } from "../domain/format";
 import { GateEditor } from "./GateEditor";
 import { LoopPanel } from "../panels/LoopPanel";
@@ -27,25 +27,29 @@ function serializeObservedCases(
     .join("\n");
 }
 
-function parseObservedCasesText(text: string) {
-  return text
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .slice(0, 10_000)
-    .map((line, index) => {
-      const [rawId, rawRoute, ...rest] = line.split(",").map((part) => part.trim());
-      const route: "standard" | "exception" | "unknown" =
-        rawRoute === "standard" || rawRoute === "exception" || rawRoute === "unknown"
-          ? rawRoute
-          : "unknown";
-      const source = rest.join(", ").trim().slice(0, 200);
-      return {
-        id: (rawId || `CASE-${index + 1}`).slice(0, 64),
-        route,
-        ...(source ? { source } : {}),
-      };
-    });
+function parseObservedCasesText(text: string): {
+  cases: NonNullable<CardData["observedCases"]>; error?: string;
+} {
+  const lines = text.split(/\r?\n/).filter((line) => line.trim());
+  if (lines.length > 10_000) return { cases: [], error: "Use at most 10,000 cases at a time." };
+  const cases: NonNullable<CardData["observedCases"]> = [];
+  const ids = new Set<string>();
+  for (const [index, line] of lines.entries()) {
+    const [key, path, ...notes] = line.split(",");
+    const id = key.trim();
+    const route = path?.trim();
+    const source = notes.join(",").trim();
+    const issue = (message: string) => ({ cases: [], error: "Case " + (index + 1) + ": " + message });
+    if (!id || id.length > 64) return issue("enter a case ID of 1 to 64 characters.");
+    if (ids.has(id)) return issue("use a unique ID for each case.");
+    if (route !== "standard" && route !== "exception" && route !== "unknown") {
+      return issue("enter standard, exception or unknown after the ID.");
+    }
+    if (source.length > 200) return issue("keep the source reference within 200 characters.");
+    ids.add(id);
+    cases.push({ id, route, ...(source ? { source } : {}) });
+  }
+  return { cases };
 }
 
 function TextField({
@@ -202,18 +206,20 @@ export function NodeInspector({
   const currency = branchCurrency(nodes);
   const update = useBlueprint((state) => state.updateNodeData);
   const remove = useBlueprint((state) => state.deleteNode);
-  const observedCanonical = serializeObservedCases(
-    Array.isArray(data.observedCases) ? data.observedCases : [],
+  const observedCanonical = useMemo(
+    () => serializeObservedCases(data.observedCases ?? []),
+    [data.observedCases],
   );
-  const [observedDraft, setObservedDraft] = useState(observedCanonical);
-  const scenarioTotal = (data.standardCases ?? 0) + (data.exceptionCases ?? 0) + (data.missingCases ?? 0);
-  const lastCommittedObserved = useRef(observedCanonical);
-  useEffect(() => {
-    if (observedCanonical !== lastCommittedObserved.current) {
-      lastCommittedObserved.current = observedCanonical;
-      setObservedDraft(observedCanonical);
-    }
-  }, [node.id, observedCanonical]);
+  // Draft rows are deliberately outside history, persistence and the solver.
+  // Changing modes must never turn aggregate counts into invented observations.
+  const [caseDraft, setCaseDraft] = useState<string | null>(null);
+  const observedMode = caseDraft !== null || !!data.observedCases?.length;
+  const observedDraft = caseDraft ?? observedCanonical;
+  const parsed = useMemo(() => parseObservedCasesText(observedDraft), [observedDraft]);
+  const caseError = parsed.error ?? (
+    parsed.cases.some((c) => c.route === "unknown") && !data.missing
+      ? "Choose what happens when the attribute is missing." : undefined
+  );
   // W4c: a nudge is the pointer-free way to move the card, so the numbers and
   // the evidence stay editable for someone who cannot drag.
   const nudge = useBlueprint((state) => state.nudgeNode);
@@ -242,6 +248,25 @@ export function NodeInspector({
   const rev = useBlueprint((state) => state.rev);
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const branchId = useBlueprint((state) => state.branchId);
+  const parentId = useBlueprint((state) => state.parentId);
+  const groundTruth = useBlueprint((state) => state.groundTruthBranchId);
+  const frozenCases = Boolean(branchId && branchId === groundTruth);
+  useEffect(() => setCaseDraft(null), [node.id, branchId, observedCanonical]);
+  const confirmCases = () => {
+    const live = useBlueprint.getState();
+    if (live.branchId !== branchId || live.rev !== rev || frozenCases || live.deletingBranchId ||
+        live.nodes.find((item) => item.id === node.id)?.data !== data ||
+        !parsed.cases.length || caseError) return;
+    const cases = parsed.cases;
+    update(node.id, {
+      observedCases: cases, order: "observed",
+      provenance: { ...data.provenance, observedCases: "observed" },
+      standardCases: cases.filter((c) => c.route === "standard").length,
+      exceptionCases: cases.filter((c) => c.route === "exception").length,
+      missingCases: cases.filter((c) => c.route === "unknown").length,
+    }, { syncRequestedUnits: cases.length });
+    if (branchId) void flushSave();
+  };
   const sources = useBlueprint((state) => state.sources);
   const evidenceScope =
     data.family === "evidence" && data.sourceId
@@ -926,99 +951,56 @@ export function NodeInspector({
             <span>Routing evidence mode</span>
             <select
               id="field-split-evidence-mode"
-              value={Array.isArray(data.observedCases) && data.observedCases.length > 0 ? "observed" : "scenario"}
+              disabled={frozenCases}
+              value={observedMode ? "observed" : "scenario"}
               onChange={(event) => {
                 if (event.target.value === "observed") {
-                  if (scenarioTotal > 10_000) return;
-                  const seedObs =
-                    Array.isArray(data.observedCases) && data.observedCases.length > 0
-                      ? data.observedCases
-                      : [
-                          ...Array.from({ length: data.standardCases ?? 0 }, (_, idx) => ({
-                            id: `CASE-S${idx + 1}`,
-                            route: "standard" as const,
-                          })),
-                          ...Array.from({ length: data.exceptionCases ?? 0 }, (_, idx) => ({
-                            id: `CASE-E${idx + 1}`,
-                            route: "exception" as const,
-                          })),
-                          ...Array.from({ length: data.missingCases ?? 0 }, (_, idx) => ({
-                            id: `CASE-U${idx + 1}`,
-                            route: "unknown" as const,
-                          })),
-                        ];
-                  const fallbackObs = [{ id: "CASE-1", route: "standard" as const }];
-                  const nextObs = seedObs.length ? seedObs.slice(0, 10_000) : fallbackObs;
-                  lastCommittedObserved.current = serializeObservedCases(nextObs);
-                  setObservedDraft(lastCommittedObserved.current);
-                  update(
-                    node.id,
-                    {
-                      observedCases: nextObs,
-                      order: "observed",
-                      standardCases: nextObs.filter((c) => c.route === "standard").length,
-                      exceptionCases: nextObs.filter((c) => c.route === "exception").length,
-                      missingCases: nextObs.filter((c) => c.route === "unknown").length,
-                    },
-                    nextObs.length !== requestedUnits
-                      ? { syncRequestedUnits: nextObs.length }
-                      : undefined,
-                  );
+                  setCaseDraft(observedCanonical);
                 } else {
-                  lastCommittedObserved.current = "";
-                  setObservedDraft("");
-                  update(node.id, {
-                    observedCases: null,
-                    order: data.order === "observed" ? "standard_first" : data.order,
-                  });
+                  setCaseDraft(null);
+                  if (data.observedCases?.length) {
+                    update(node.id, {
+                      observedCases: null, order: "standard_first",
+                      provenance: { ...data.provenance, observedCases: "unknown" },
+                    });
+                  }
                 }
               }}
             >
               <option value="scenario">Scenario counts (assumed mix)</option>
-              <option value="observed" disabled={scenarioTotal > 10_000}>
-                {scenarioTotal > 10_000 ? "Reduce the mix to 10,000 cases first" : "Observed case list (arrival order)"}
-              </option>
+              <option value="observed">Observed case list (arrival order)</option>
             </select>
           </label>
-          {Array.isArray(data.observedCases) && data.observedCases.length > 0 ? (
-            <label className="mini-field" htmlFor="field-split-observed">
-              <span>Observed cases (one per line: id, standard|exception|unknown[, source])</span>
-              <textarea
-                id="field-split-observed"
-                rows={5}
-                value={observedDraft}
-                onChange={(event) => {
-                  const raw = event.target.value;
-                  setObservedDraft(raw);
-                  const parsed = parseObservedCasesText(raw);
-                  if (parsed.length > 0) {
-                    const serialized = serializeObservedCases(parsed);
-                    if (serialized !== lastCommittedObserved.current) {
-                      lastCommittedObserved.current = serialized;
-                      update(
-                        node.id,
-                        {
-                          observedCases: parsed,
-                          order: "observed",
-                          standardCases: parsed.filter((c) => c.route === "standard").length,
-                          exceptionCases: parsed.filter((c) => c.route === "exception").length,
-                          missingCases: parsed.filter((c) => c.route === "unknown").length,
-                        },
-                        parsed.length !== requestedUnits
-                          ? { syncRequestedUnits: parsed.length }
-                          : undefined,
-                      );
-                    }
-                  }
-                }}
-                onBlur={() => {
-                  if (observedDraft.trim() === "") {
-                    setObservedDraft(observedCanonical);
-                    lastCommittedObserved.current = observedCanonical;
-                  }
-                }}
-              />
-            </label>
+          {observedMode ? (
+            <>
+              <label className="mini-field" htmlFor="field-split-observed">
+                <span>Observed cases (one per line: id, standard|exception|unknown[, source])</span>
+                <textarea
+                  id="field-split-observed"
+                  rows={5}
+                  readOnly={frozenCases}
+                  value={observedDraft}
+                  aria-invalid={!!caseError}
+                  aria-describedby="field-observation-notice"
+                  onChange={(event) => setCaseDraft(event.target.value)}
+                />
+              </label>
+              <p className="hint" role="status" id="field-observation-notice">
+                {frozenCases ? "Ground Truth is locked. Fork a variant to explore another mix." :
+                  caseError ?? (caseDraft === null && data.provenance?.observedCases === "observed"
+                    ? "Confirmed observations. Switch to Scenario counts to test an assumed mix."
+                    : "Draft only. Use de-identified source records. Keep hypothetical cases in Scenario counts." +
+                      (parentId ? "" : " Confirming locks this baseline when saved."))}
+              </p>
+              {!frozenCases && (
+                <button type="button" id="field-split-confirm-observed"
+                  disabled={!!caseError || !parsed.cases.length ||
+                    (data.provenance?.observedCases === "observed" && observedDraft === observedCanonical)}
+                  onClick={confirmCases}>
+                  Confirm actual observations
+                </button>
+              )}
+            </>
           ) : (
             <>
           <label className="mini-field" htmlFor="field-split-order">

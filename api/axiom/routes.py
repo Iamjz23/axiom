@@ -74,14 +74,14 @@ class IntentSeenIn(StrictModel):
 
 
 class BranchSaveIn(StrictModel):
-    base_rev: int = Field(ge=0)
+    base_rev: int = Field(ge=0, le=2**63 - 1)
     graph: GraphIn
 
 
 class ForkIn(StrictModel):
     child_id: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=120)
-    base_rev: int = Field(ge=0)
+    base_rev: int = Field(ge=0, le=2**63 - 1)
     graph: GraphIn | None = None
 
 

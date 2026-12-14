@@ -103,7 +103,7 @@ test("Studio: keyboard, reduced motion, forced colours and a 200% viewport", asy
   await expect(page.locator("#export-panel")).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.locator("#open-export")).toBeFocused();
-  await page.getByRole("article", { name: /Clarify requirements/ }).click();
+  await page.getByRole("article", { name: /Clarify requirements/ }).locator(".card__title").click();
   await expect(page.locator("#inspector")).toBeVisible();
   await capture(page, "inspector");
   await page.setViewportSize({ width: 683, height: 384 });

@@ -1,6 +1,10 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { LiveContext, useLiveBoard } from "../canvas/liveBoard";
+import { primaryPool } from "../domain/telemetry";
+import { useTraceTour } from "../panels/TraceTour";
+import { WhatIfBar } from "../shell/WhatIfBar";
 import { Board } from "../canvas/Board";
-import { BlueprintInjector, StudioDialog, StudioHeader, useStudioMode } from "../shell/StudioChrome";
+import { BlueprintInjector, Icon, StudioDialog, StudioHeader, useStudioMode } from "../shell/StudioChrome";
 import { StudioQuickBar } from "../shell/StudioQuickBar";
 import { AdaptiveHud } from "../panels/AdaptiveHud";
 import "../styles/studio.css";
@@ -113,6 +117,11 @@ export function BlueprintScreen() {
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const studioMeta = useBlueprint((s) => s.studioMeta);
   const groundTruth = useBlueprint((s) => s.groundTruthBranchId);
+  const whatIf = useBlueprint((s) => s.whatIf);
+  const deleting = useBlueprint((s) => !!s.deletingBranchId);
+  const [autoTourFor, setAutoTourFor] = useState<string | null>(null);
+  const clearTourRequest = useCallback(() => setAutoTourFor(null), []);
+  const previewing = !!whatIf;
   const importing = useWorkspace((s) => s.panel?.type === "import");
   useEffect(() => { if (!importing) setCsvFile(null); }, [importing]);
   const title = useBlueprint((state) => state.title);
@@ -456,34 +465,13 @@ export function BlueprintScreen() {
     "Check the split and its resource connections.";
 
   // --- W5c.1/W5c.3: the trial ------------------------------------------------
-  // The pool the comparison binds on. The routed strip names it; a serial board
-  // is read from its own projection, blocked pools first and then utilisation.
+  // Share the unrounded, exact pool decision with the HUD and the cards.
   const bindingPoolId = useMemo((): string | null => {
-    if (routedSummary) {
-      const id = routedSummary.bottleneck.split(" ")[0];
-      return id || null;
-    }
-    const pools = projection.result?.requested.pools ?? [];
-    const blocked = pools.find((pool) => pool.state === "blocked");
-    if (blocked) return blocked.id;
-    let best: string | null = null;
-    let bestRatio = -1;
-    for (const pool of pools) {
-      const used = Number(pool.usedTicks ?? pool.minimumTicks ?? "0") / 600_000;
-      const available = pool.availableSeconds;
-      const ratio =
-        typeof available === "number" && available > 0 ? used / (available / 60) : used > 0 ? Infinity : 0;
-      if (ratio > bestRatio) {
-        bestRatio = ratio;
-        best = pool.id;
-      }
-    }
-    if (best) return best;
-    // A board that cannot compute yet has no pool loads; the trial is still a
-    // legitimate question, and the capacity card is where it is asked from.
+    const peak = primaryPool({ routed, routedRun, projection });
+    if (peak) return peak.id;
     const constraint = nodes.find((node) => node.data.family === "constraint");
     return constraint ? constraint.data.resourceId ?? constraint.id : null;
-  }, [routedSummary, projection, nodes]);
+  }, [routed, routedRun, projection, nodes]);
 
   // The trial's baseline is read once per baseline branch. A re-read keeps the
   // last baseline on screen until the new one lands, so a slow read never blanks
@@ -801,6 +789,7 @@ export function BlueprintScreen() {
         edges,
         revision: rev,
         saved: saveState === "saved",
+        whatIf: previewing,
         branchName,
         blueprintId,
         branchId,
@@ -831,7 +820,7 @@ export function BlueprintScreen() {
     destination: "markdown" | "print",
   ): Promise<PreparedArtifact | null> => {
     const state = useBlueprint.getState();
-    if (!state.hydrated || !state.blueprintId || !state.branchId) {
+    if (state.whatIf || !state.hydrated || !state.blueprintId || !state.branchId) {
       window.alert("Save this case before it leaves the app, then try again.");
       return null;
     }
@@ -869,6 +858,7 @@ export function BlueprintScreen() {
         edges: latest.edges,
         revision: latest.rev,
         saved: latest.saveState === "saved",
+        whatIf: !!latest.whatIf,
         branchName,
         blueprintId: latest.blueprintId,
         branchId: latest.branchId,
@@ -926,10 +916,12 @@ export function BlueprintScreen() {
       try {
         // Bounded: a release that never answers is `print_unverified`.
         await releasePrintArtifact(artifact.blueprintId, artifact);
+        const current = useBlueprint.getState();
         const stale = checkPrepared(artifact, {
-          blueprintId: useBlueprint.getState().blueprintId,
-          branchId: useBlueprint.getState().branchId,
-          revision: useBlueprint.getState().rev,
+          blueprintId: current.blueprintId,
+          branchId: current.branchId,
+          revision: current.rev,
+          whatIf: !!current.whatIf,
           now: Date.now(),
         });
         if (stale) throw new PrintRefused(`print_${stale.code}`, stale.message);
@@ -1027,6 +1019,31 @@ export function BlueprintScreen() {
   };
 
   const frozen = Boolean(branchId && branchId === groundTruth);
+  const editingDisabled = deleting || (!!whatIf && whatIf.status !== "preview") ||
+    saveState === "error" || saveState === "conflict" || printBusy;
+  useEffect(() => {
+    if (!previewing) return;
+    setToolsOpen(false);
+    setDetailsOpen(false);
+    setInjector(false);
+    closePanel();
+    closeTrial();
+    useWorkspace.getState().clearPendingConnection();
+    withdrawPrint();
+  }, [previewing, closePanel, closeTrial]);
+  const player = useTraceTour({
+    derived, nodes, edges, meta: studioMeta, masked: masked || proof,
+    sessionKey: [blueprintId, branchId, rev, previewing].join(":"),
+    autoTour: !!autoTourFor && autoTourFor === blueprintId && !previewing,
+    onAutoTourConsumed: clearTourRequest, whatIf: previewing,
+  });
+  const live = useLiveBoard({
+    enabled: !proof && !!blueprintId, derived, nodes, edges, meta: studioMeta, masked,
+    disabled: editingDisabled, trace: player.highlight, modified: whatIf?.modifiedNodeIds,
+    envelope: previewEnvelope && previewEnvelope.blueprint_id === blueprintId &&
+      previewEnvelope.branch_id === branchId && previewEnvelope.branch_revision === rev
+        ? previewEnvelope : null,
+  });
   const engineState = <>
             {/* The mode chip lives with the wrapping action row. In the squeezed
                 title column a longer label ("FIXTURE" vs "LIVE") overflowed and
@@ -1051,7 +1068,13 @@ export function BlueprintScreen() {
   </>;
   const injectorBody = <BlueprintInjector
     onBusy={setInjecting}
-    onDone={() => setInjector(false)}
+    onDone={() => {
+      setInjector(false);
+      const active = useBlueprint.getState();
+      if (active.studioMeta && active.blueprintId && !useWorkspace.getState().panel) {
+        setAutoTourFor(active.blueprintId);
+      }
+    }}
     onCsv={(file) => { setCsvFile(file); openPanel("import", { invokerId: "studio-target" }); }}
     onOpen={(type) => { setInjector(false); openPanel(type, { invokerId: "studio-target" }); }}
   />;
@@ -1061,7 +1084,7 @@ export function BlueprintScreen() {
   };
   return (
     <>
-      <div className={proof ? "app-shell proof-workspace" : "app-shell studio-workspace"} data-hydrated={hydrated ? "true" : "false"}>
+      <div className={proof ? "app-shell proof-workspace" : "app-shell studio-workspace"} data-what-if={previewing || undefined} data-hydrated={hydrated ? "true" : "false"}>
         <a className="skip-link" href="#board">
           Skip to the board
         </a>
@@ -1205,7 +1228,7 @@ export function BlueprintScreen() {
         </header>
         )}
 
-        {showReturnBanner && (
+        {showReturnBanner && !previewing && (
           <div className="save-banner save-banner--return" role="status" id="return-banner">
             <span>
               {firstVisit
@@ -1430,20 +1453,24 @@ export function BlueprintScreen() {
           </div>
         )}
 
+        {previewing && <WhatIfBar />}
         {blueprintId && !proof && (
           <div className="studio-dock">
             <div role="group" aria-label="Board tools">
-              <button type="button" id="studio-tools" aria-expanded={toolsOpen} aria-controls={toolsOpen ? "studio-rail" : undefined}
-                onClick={() => setToolsOpen(!toolsOpen)}>Tools</button>
-              <button type="button" id="undo-edit" disabled={frozen || !history.length} onClick={() => undo()} aria-label="Undo" title="Undo">↶</button>
-              <button type="button" id="redo-edit" disabled={frozen || !future.length} onClick={() => redo()} aria-label="Redo" title="Redo">↷</button>
+              <button type="button" id="studio-tools" disabled={previewing} aria-expanded={toolsOpen} aria-controls={toolsOpen ? "studio-rail" : undefined}
+                onClick={() => setToolsOpen(!toolsOpen)}><Icon name="tools" />Tools</button>
+              <button type="button" id="undo-edit" disabled={editingDisabled || (frozen && !previewing) || !history.length} onClick={() => undo()} aria-label="Undo" title="Undo"><Icon name="undo" /></button>
+              <button type="button" id="redo-edit" disabled={editingDisabled || (frozen && !previewing) || !future.length} onClick={() => redo()} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
             </div>
-            <StudioQuickBar key={branchId} frozen={frozen} onCommit={announceResult} />
-            <button type="button" id="studio-sources" onClick={() => openPanel("sources", { invokerId: "studio-sources" })}>Evidence</button>
+            <StudioQuickBar key={branchId} frozen={frozen} disabled={editingDisabled || masked} onCommit={announceResult} />
+            <div role="group" aria-label="Learn and verify">
+              <button type="button" id="studio-tour" disabled={!player.tourReady} onClick={player.startTour}><Icon name="tour" />Tour</button>
+              <button type="button" id="studio-sources" disabled={previewing} onClick={() => openPanel("sources", { invokerId: "studio-sources" })}><Icon name="evidence" />Evidence</button>
+            </div>
           </div>
         )}
         {(proof || blueprintId) && (
-        <main className="workbench" data-tools={toolsOpen} data-inspecting={!!(selected || selectedEdge)}>
+        <main className="workbench" data-tools={toolsOpen} data-inspecting={!previewing && !!(selected || selectedEdge)}>
           {(proof || toolsOpen) && (
           <aside className="rail" id="studio-rail" aria-label="Inputs">
             <section>
@@ -2025,8 +2052,9 @@ export function BlueprintScreen() {
                 {connectError}
               </p>
             )}
+            <LiveContext.Provider value={live}>
             <Board
-              key={blueprintId ?? "no-blueprint"}
+              key={(proof ? "proof:" : "studio:") + (blueprintId ?? "no-blueprint")}
               routedSummary={routedSummary}
               diffOverlay={
                 trial && trialBaseline && trialDiff
@@ -2041,9 +2069,10 @@ export function BlueprintScreen() {
                   : null
               }
             />
+            </LiveContext.Provider>
           </section>
 
-          {(proof || selected || selectedEdge) && (
+          {!previewing && (proof || selected || selectedEdge) && (
           <aside className="inspector" id="inspector" aria-label="Inspector" tabIndex={-1}>
             {!proof && <button type="button" className="studio-dismiss" aria-label="Close inspector"
               onClick={() => {
@@ -2108,11 +2137,12 @@ export function BlueprintScreen() {
         </main>
         )}
 
+        {blueprintId && !proof && player.controls}
         {blueprintId && !proof && (
-          <AdaptiveHud derived={derived} meta={studioMeta} masked={masked}
+          <AdaptiveHud derived={derived} meta={studioMeta} masked={masked} whatIf={previewing}
             audit={{ envelope: previewEnvelope, blueprintId, branchId, revision: rev, saved: saveState === "saved" }}
-            onDetails={showDetails} onTrace={showDetails}
-            onTrust={() => openPanel("export", { invokerId: "open-export" })} />
+            onDetails={showDetails} traceReady={player.traceReady} onTrace={player.startTrace}
+            onTrust={() => { if (!previewing) openPanel("export", { invokerId: "open-export" }); }} />
         )}
         {(proof || detailsOpen) && <>
         {!proof && <button id="close-results" type="button" onClick={() => {
@@ -2326,7 +2356,7 @@ export function BlueprintScreen() {
         }}
       />
 
-      {trial ? (
+      {trial && !previewing ? (
         <CounterfactualPanel
           baselineId={trial.baselineId}
           baselineName={trialBaseline?.name ?? trial.baselineName}

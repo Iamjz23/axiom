@@ -7,9 +7,11 @@ const modeKey = "axiom:workspace-mode";
 
 /** View preference is per tab, never in the graph or proof snapshot. */
 export function useStudioMode() {
-  const [proof, setProof] = useState(() => {
+  const simulating = useBlueprint((s) => !!s.whatIf);
+  const [requestedProof, setProof] = useState(() => {
     try { return sessionStorage.getItem(modeKey) === "proof"; } catch { return false; }
   });
+  const proof = requestedProof && !simulating;
   const choose = (next: boolean) => {
     setProof(next);
     try { sessionStorage.setItem(modeKey, next ? "proof" : "studio"); } catch { /* ephemeral */ }
@@ -20,13 +22,13 @@ export function useStudioMode() {
     modeToggle: (
       <div className="studio-modes" aria-label="Workspace" role="group" data-control="mode">
         <button id="mode-studio" type="button" aria-pressed={!proof} onClick={() => choose(false)}>Studio</button>
-        <button id="mode-proof" type="button" aria-pressed={proof} onClick={() => choose(true)}>Field &amp; Proof</button>
+        <button id="mode-proof" type="button" disabled={simulating} aria-pressed={proof} onClick={() => choose(true)}>Field &amp; Proof</button>
       </div>
     ),
   };
 }
 
-type IconName = "service" | "enterprise" | "role" | "case" | "export" | "file" | "compare" | "delete" | "arrow";
+type IconName = "service" | "enterprise" | "role" | "case" | "export" | "file" | "compare" | "delete" | "arrow" | "undo" | "redo" | "tools" | "evidence" | "tour" | "chevron";
 const paths: Record<IconName, string> = {
   service: "M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM9 20v-5h6v5",
   enterprise: "M2 20h20M5 20V4h10v16M15 9h5v11M8 8h.6M11.5 8h.6M8 12h.6M11.5 12h.6M9 20v-4h2v4",
@@ -37,9 +39,15 @@ const paths: Record<IconName, string> = {
   compare: "M4 5h6v14H4zM14 5h6v14h-6z",
   delete: "M4 6h16m-14 0 1 14h10l1-14M10 10v6m4-6v6M9 6V3h6v3",
   arrow: "M5 12h14m-6-6 6 6-6 6",
+  undo: "M9 4 3 10l6 6M3 10h11a6 6 0 0 1 6 6v3",
+  redo: "m15 4 6 6-6 6m6-6H10a6 6 0 0 0-6 6v3",
+  tools: "M3 6h8m4 0h6M3 12h2m4 0h12M3 18h12m4 0h2M11 4v4m-2 2v4m6 2v4",
+  evidence: "M3 5h7l2 2 2-2h7v14h-7l-2 2-2-2H3ZM12 7v14",
+  tour: "M4 12a8 8 0 1 1 16 0 8 8 0 1 1-16 0ZM15.5 8.5 13 13l-4.5 2.5L11 11Z",
+  chevron: "M6 9l6 6 6-6",
 };
 
-function Icon({ name }: { name: IconName }) {
+export function Icon({ name }: { name: IconName }) {
   return <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d={paths[name]} /></svg>;
 }
 
@@ -148,9 +156,9 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy }: {
         if (e.dataTransfer.files.length !== 1) setError("Drop one file at a time.");
         else readFile(e.dataTransfer.files[0]);
       }} data-dragging={dragging} aria-busy={busy}>
-      <div className="injector-kicker">New blueprint</div>
-      <h1 id="injector-title">What do you want to map?</h1>
+      <h1 id="injector-title">New blueprint</h1>
       <div role="group" aria-label="Economic lens" className="studio-lenses">
+        <span>View as</span>
         {lenses.map(([id, name]) => <button type="button" key={id} id={"lens-" + id}
           disabled={busy} aria-pressed={lens === id} onClick={() => setLens(id)}>{name}</button>)}
       </div>
@@ -164,15 +172,18 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy }: {
         }} />
         <input type="text" id="studio-prompt" aria-label="Workflow, business or role" disabled={busy}
           maxLength={120} value={prompt} onChange={(e) => setPrompt(e.target.value)}
-          placeholder={dragging ? "Drop your file here" : "e.g. Approving invoices at a small firm"} />
+          placeholder={dragging ? "Drop your file here" : "Name a workflow, business or role"} />
         <button className="studio-submit" type="submit" disabled={busy} aria-label="Create blueprint"><Icon name="arrow"/></button>
       </form>
       <p className="injector-hint">Drop an .axiom.json file or {current ? "review a CSV in this project" : "start a CSV review"}.</p>
+      <h2>Start from a template</h2>
       <div className="injector-templates">
         {templates.map(([id, name]) => <button type="button" key={id} id={"template-" + id} disabled={busy}
-          onClick={() => start(id)}><Icon name={id} />{name}</button>)}
+          onClick={() => start(id)}><Icon name={id} /><span>{name}
+            <small>{{ service: "Repair bookings", enterprise: "Quote desk", role: "Implementation analyst" }[id]}</small>
+          </span><Icon name="arrow" /></button>)}
       </div>
-      <p className="injector-hint">Templates start with editable assumptions. No AI call.</p>
+      <p className="injector-hint">These are local examples with editable assumptions.</p>
       {busy && <p role="status">Preparing your blueprint…</p>}
       {error && <p role="alert">{error}</p>}
       <div className="injector-links">
@@ -190,6 +201,7 @@ export function StudioHeader({ modeToggle, children, onNew }: {
 }) {
   const title = useBlueprint((s) => s.title);
   const branchId = useBlueprint((s) => s.branchId);
+  const preview = useBlueprint((s) => !!s.whatIf);
   const branches = useBlueprint((s) => s.branches);
   const saveState = useBlueprint((s) => s.saveState);
   const branchName = useBlueprint((s) => s.branchName);
@@ -200,7 +212,7 @@ export function StudioHeader({ modeToggle, children, onNew }: {
   const [problem, setProblem] = useState("");
   const branch = branches.find((b) => b.id === branchId);
   const hasChildren = branches.some((b) => b.parent_id === branchId);
-  const canDelete = !!branch?.parent_id && !hasChildren && saveState === "saved" && !busy;
+  const canDelete = !preview && !!branch?.parent_id && !hasChildren && saveState === "saved" && !busy;
   const open = (type: PanelType, invokerId: string) => openPanel(type, { invokerId });
   const run = async (action: () => Promise<void>) => {
     setBusy(true);
@@ -214,25 +226,25 @@ export function StudioHeader({ modeToggle, children, onNew }: {
         <div data-control="target">
           <StudioMark />
           {branchId && <button id="studio-target" type="button" title={"Open or create a blueprint · " + title}
-            onClick={onNew}><Icon name="case"/><span>{title}</span><span aria-hidden="true">⌄</span></button>}
+            disabled={preview} onClick={onNew}><Icon name="case"/><span>{title}</span><Icon name="chevron"/></button>}
         </div>
         {branchId && <div data-control="branch" aria-label="Branches" role="group">
-          <select id="branch-select" disabled={busy} value={branchId} aria-label="Branch"
+          <select id="branch-select" disabled={preview || busy} value={branchId} aria-label="Branch"
             onChange={(e) => void run(() => useBlueprint.getState().switchBranch(e.target.value))}>
             {branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-          <button type="button" id="fork-button" disabled={busy} onClick={() => void run(async () => {
+          <button type="button" id="fork-button" disabled={preview || busy} onClick={() => void run(async () => {
             const id = await useBlueprint.getState().forkCurrent("Variant " + branches.length);
             if (!id) throw new Error("Variant not created. Check the saved revision and try again.");
           })}>+ Variant</button>
-          <button type="button" id="compare-button" title="Compare branches" aria-label="Compare branches"
+          <button type="button" id="compare-button" disabled={preview} title="Compare branches" aria-label="Compare branches"
             onClick={() => open("compare", "compare-button")}><Icon name="compare" /><span>Compare</span></button>
           <button type="button" id="delete-branch" className="studio-icon" aria-label="Delete Branch"
             disabled={!canDelete} title={!branch?.parent_id ? "Keep the baseline" : hasChildren ? "This variant has child branches" : "Delete Branch"}
             onClick={() => setConfirm({ id: branchId, name: branchName, revision })}><Icon name="delete" /></button>
         </div>}
         <div data-control="status">{children}{branchId && saveState === "saved" && <span>rev {revision}</span>}</div>
-        {branchId && <button data-control="export" id="open-export" type="button" onClick={() => open("export", "open-export")}><Icon name="export" />Export</button>}
+        {branchId && <button data-control="export" id="open-export" disabled={preview} type="button" onClick={() => open("export", "open-export")}><Icon name="export" />Export</button>}
         {modeToggle}
       </header>
       {problem && <div role="alert" className="studio-warning">{problem}<button type="button" onClick={() => setProblem("")}>Dismiss</button></div>}

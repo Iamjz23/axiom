@@ -51,18 +51,18 @@ describe("Observed split inspector & counterfactual UI regressions", () => {
     expect(current().standardCases).toBe(initial);
   });
 
-  it("syncs demand requestedUnits and clamps observed id/source bounds in NodeInspector", () => {
+  it("stages real observations without fabricating cases and syncs demand in one undo", () => {
     const pack = instantiatePack(packById("ap-routed")!);
     const units = pack.nodes.find((n) => n.data.family === "demand")?.data.requestedUnits ?? 10;
     useBlueprint.setState({
       nodes: pack.nodes,
       edges: pack.edges,
-      requestedUnits: units,
+      requestedUnits: units, history: [], future: [], lastEditKey: null,
     });
     const decision = pack.nodes.find((n) => n.data.family === "decision")!;
     const projection = projectGraph(pack.nodes, pack.edges, units);
 
-    const { rerender } = render(
+    render(
       <NodeInspector
         node={decision}
         nodes={useBlueprint.getState().nodes}
@@ -79,39 +79,35 @@ describe("Observed split inspector & counterfactual UI regressions", () => {
     const modeSelect = screen.getByLabelText("Routing evidence mode") as HTMLSelectElement;
     fireEvent.change(modeSelect, { target: { value: "observed" } });
 
-    const updatedAfterMode = useBlueprint.getState();
-    const updatedDecision = updatedAfterMode.nodes.find((n) => n.id === decision.id)!;
-    const seededLen = updatedDecision.data.observedCases?.length ?? 0;
-    expect(seededLen).toBeGreaterThan(0);
-    expect(updatedAfterMode.requestedUnits).toBe(seededLen);
+    const current = () => useBlueprint.getState().nodes.find((n) => n.id === decision.id)!.data;
+    const textarea = screen.getByLabelText(/Observed cases/i) as HTMLTextAreaElement;
+    const confirm = screen.getByRole("button", {name: "Confirm actual observations"}) as HTMLButtonElement;
+    expect(current().observedCases).toBeUndefined();
+    expect(textarea.value).toBe("");
+    expect(confirm.disabled).toBe(true);
+    expect(useBlueprint.getState().history).toHaveLength(0);
 
-    rerender(
-      <NodeInspector
-        node={updatedDecision}
-        nodes={updatedAfterMode.nodes}
-        edges={pack.edges}
-        requestedUnits={updatedAfterMode.requestedUnits}
-        projection={projection}
-        onOpenDrill={noop}
-        onOpenSources={noop}
-        onTrace={noop}
-        onOpenClaimSource={noop}
-      />,
-    );
-
-    // Prevent test keystrokes within <1ms from coalescing with the mode switch snapshot.
-    useBlueprint.setState({ lastEditKey: null });
-
-    const longId = "X".repeat(80);
-    const longSource = "S".repeat(240);
-    const textarea = screen.getByLabelText(
-      /Observed cases/i,
-    ) as HTMLTextAreaElement;
-    fireEvent.change(textarea, {
-      target: {
-        value: `${longId}, exception, ${longSource}\nC-2, standard`,
-      },
-    });
+    // Partial typing, trailing newlines and oversized identifiers stay local.
+    // Invalid rows must not be clamped, deduplicated or defaulted to "unknown".
+    for (const value of [
+      "C-10, standard\nC-11", "C-10, unsupported", " , exception", "A, standard\nA, unknown",
+      "X".repeat(65) + ", exception", "Y, standard, " + "S".repeat(201),
+      "R, standard\n".repeat(10_001), "",
+    ]) {
+      fireEvent.change(textarea, { target: { value } });
+      expect(textarea.value).toBe(value);
+      expect(confirm.disabled).toBe(true);
+      expect(current().observedCases).toBeUndefined();
+    }
+    const text = "X".repeat(64) + ", exception, " + "S".repeat(200) + "\nC-2, standard\n";
+    fireEvent.change(textarea, { target: { value: text } });
+    fireEvent.blur(textarea);
+    expect(textarea.value).toBe(text);
+    expect(useBlueprint.getState().requestedUnits).toBe(units);
+    expect(current().observedCases).toBeUndefined();
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    expect(current().provenance?.observedCases).toBe("observed");
 
     const afterEdit = useBlueprint.getState();
     const splitAfterEdit = afterEdit.nodes.find((n) => n.id === decision.id)!;
@@ -123,29 +119,37 @@ describe("Observed split inspector & counterfactual UI regressions", () => {
     expect(splitAfterEdit.data.observedCases?.[0].id).toHaveLength(64);
     expect(splitAfterEdit.data.observedCases?.[0].source).toHaveLength(200);
 
-    // goldfish-b-3-1: clearing, trailing newlines, and partial typing must not snap back
-    fireEvent.change(textarea, { target: { value: "" } });
-    expect(textarea.value).toBe("");
-    fireEvent.change(textarea, { target: { value: "C-10, standard\n" } });
-    expect(textarea.value).toBe("C-10, standard\n");
-    fireEvent.change(textarea, { target: { value: "C-10, standard\nC-11" } });
-    expect(textarea.value).toBe("C-10, standard\nC-11");
-
-    // goldfish-b-3-2: single undo reverts both decision observedCases and demand requestedUnits atomically
-    expect(useBlueprint.getState().requestedUnits).toBe(2);
-    useBlueprint.getState().undo();
+    // The mode toggle creates no history; one undo restores both cards.
+    act(() => useBlueprint.getState().undo());
     const afterUndo = useBlueprint.getState();
-    const splitAfterUndo = afterUndo.nodes.find((n) => n.id === decision.id)!;
-    const demandAfterUndo = afterUndo.nodes.find((n) => n.data.family === "demand")!;
-    expect(afterUndo.requestedUnits).toBe(seededLen);
-    expect(demandAfterUndo.data.requestedUnits).toBe(seededLen);
-    expect(splitAfterUndo.data.observedCases?.length).toBe(seededLen);
+    expect(afterUndo.requestedUnits).toBe(units);
+    expect(afterUndo.nodes.find((n) => n.data.family === "demand")!.data.requestedUnits).toBe(units);
+    expect(current().observedCases).toBeUndefined();
+  });
 
-    // Second undo returns to initial scenario mode cleanly.
-    useBlueprint.getState().undo();
-    const afterSecondUndo = useBlueprint.getState();
-    expect(afterSecondUndo.requestedUnits).toBe(units);
-    expect(afterSecondUndo.nodes.find((n) => n.id === decision.id)?.data.observedCases).toBeUndefined();
+  it("never carries unconfirmed rows to another case or commits them on cancel", () => {
+    const pack = instantiatePack(packById("ap-routed")!);
+    const decision = pack.nodes.find((node) => node.data.family === "decision")!;
+    useBlueprint.setState({ nodes:pack.nodes, edges:pack.edges, requestedUnits:10, branchId:"temporary" });
+    render(
+      <NodeInspector
+        node={decision} nodes={pack.nodes} edges={pack.edges} requestedUnits={10}
+        projection={projectGraph(pack.nodes, pack.edges, 10)}
+        onOpenDrill={noop} onOpenSources={noop} onTrace={noop} onOpenClaimSource={noop}
+      />,
+    );
+    const mode = screen.getByLabelText("Routing evidence mode");
+    const edit = () => {
+      fireEvent.change(mode,{ target:{value:"observed"} });
+      fireEvent.change(screen.getByLabelText(/Observed cases/i), {target:{value:"ID, standard"}});
+    };
+    edit();
+    fireEvent.change(mode,{ target:{value:"scenario"} });
+    expect(screen.queryByLabelText(/Observed cases/i)).toBeNull();
+    edit();
+    act(() => useBlueprint.setState({branchId:null}));
+    expect(screen.queryByLabelText(/Observed cases/i)).toBeNull();
+    expect(useBlueprint.getState().nodes).toBe(pack.nodes);
   });
 
   it("preserves unknown observed cases count into missingCases when applyFlip clears observedCases", () => {

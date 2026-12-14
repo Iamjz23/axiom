@@ -50,7 +50,19 @@ function higher(a: Load, b: Load) {
   return a.ticks * BigInt(b.availableSeconds) > b.ticks * BigInt(a.availableSeconds);
 }
 
-function describeLoad({ ticks, availableSeconds, incomplete }: Load) {
+export { routeVolumes } from "./tracePath";
+export { seconds as formatWorkSeconds };
+
+export type PoolTelemetry = {
+  id: string;
+  name: string;
+  detail: string;
+  state: "Clear" | "Warning" | "At capacity" | "Blocked" | "Unknown" | "No demand";
+  load: string;
+  fillPercent: number | null;
+};
+
+function describeLoad({ ticks, availableSeconds, incomplete }: Load): Pick<PoolTelemetry, "load" | "state"> {
   if (availableSeconds === null || (incomplete && ticks === 0n)) {
     return { load: UNKNOWN, state: UNKNOWN };
   }
@@ -72,8 +84,8 @@ function describeLoad({ ticks, availableSeconds, incomplete }: Load) {
   return { load: decimal(scaled, 100n) + "%", state };
 }
 
-export function primaryPool(input: Input) {
-  const loads: Load[] = input.routed
+function requestedLoads(input: Input): Load[] {
+  return input.routed
     ? (input.routedRun?.result.requested.pools ?? []).map((p) => ({
         id: p.id, ticks: BigInt(p.demandSeconds) * TICKS, availableSeconds: p.availableSeconds, incomplete: false,
       }))
@@ -81,14 +93,29 @@ export function primaryPool(input: Input) {
         id: p.id, ticks: BigInt(p.usedTicks ?? p.minimumTicks), availableSeconds: p.availableSeconds,
         incomplete: p.usedTicks === null,
       }));
-  if (!loads.length) return null;
-  const peak = loads.reduce((best, next) => higher(next, best) ? next : best);
+}
+
+function readout(input: Input, peak: Load): PoolTelemetry {
+  // The sole floating-point conversion is for drawing a capped gauge.
+  // Ranking and semantic thresholds above always use integer ratios.
+  const fillPercent = peak.incomplete || peak.availableSeconds === null ? null
+    : peak.availableSeconds === 0 ? (peak.ticks > 0n ? 100 : null)
+    : Math.min(100, Number(peak.ticks) / (peak.availableSeconds * 100));
   const demand = peak.incomplete && peak.ticks === 0n ? UNKNOWN : (peak.incomplete ? "≥" : "") + seconds(peak.ticks);
   const available = peak.availableSeconds === null ? UNKNOWN : count(peak.availableSeconds) + " s";
   return {
-    id: peak.id, name: input.poolTitles?.get(peak.id) || peak.id, ...describeLoad(peak),
+    id: peak.id, name: input.poolTitles?.get(peak.id) || peak.id, ...describeLoad(peak), fillPercent,
     detail: demand + " requested · " + available + " available",
   };
+}
+
+export function poolLoads(input: Input): ReadonlyMap<string, PoolTelemetry> {
+  return new Map(requestedLoads(input).map((pool) => [pool.id, readout(input, pool)]));
+}
+
+export function primaryPool(input: Input) {
+  const loads = requestedLoads(input);
+  return loads.length ? readout(input, loads.reduce((best, next) => higher(next, best) ? next : best)) : null;
 }
 
 const defaults: StudioMeta["domain_kpis"] = [

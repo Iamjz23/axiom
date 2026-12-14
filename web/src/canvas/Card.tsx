@@ -1,4 +1,6 @@
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { LiveContext } from "./liveBoard";
+import { LiveFace } from "./LiveFace";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { BoardNode, CardData, Family, Lens } from "../domain/types";
 import type { DiffMark } from "../domain/diff";
@@ -16,6 +18,17 @@ const FAMILY_LABEL: Record<Family, string> = {
   economics: "Economics",
   evidence: "Evidence",
   action: "Action",
+};
+
+// Geometry mirrors function: input tray, process, shared pool, fork, output.
+const glyphs: Record<Family,string> = {
+  demand: "M3 12h12m-5-5 5 5-5 5M4 7V3h16v18H4v-4",
+  process: "M4 5h16v14H4ZM1 12h3m16 0h3M9 10l3 2-3 2m5 0h2",
+  constraint: "M3 6h18M3 12h11M3 18h15M18 9v6",
+  decision: "M2 12h5c5 0 4-7 9-7h5m-4-3 4 3-4 3M7 12c5 0 4 7 9 7h5m-4-3 4 3-4 3",
+  economics: "M3 20h18M5 16v-5m6 5V7m6 9V3",
+  evidence: "M5 3h10l4 4v14H5ZM9 10h6m-6 4h6m-6 4h3",
+  action: "M14 2 5 14h6l-1 8 9-13h-6Z",
 };
 
 function metrics(data: CardData, currency: "CAD" | "USD"): string[] {
@@ -121,6 +134,15 @@ function lensLine(data: CardData, lens: Lens): string {
 
 export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   const family = data.family;
+  const live = useContext(LiveContext);
+  const signal = live?.nodes.get(id);
+  const trace = live?.trace;
+  // In a serial workflow the pool feeds all its steps from a separate lane.
+  // Keep its pins off the horizontal work channel; pin IDs stay canonical.
+  const serial = !!live && !live.routed;
+  const traced = trace?.nodeId === id ? "current" : trace?.poolNodeId === id ? "resource"
+    : trace?.visitedNodeIds.includes(id) ? "past" : undefined;
+  const [hint, setHint] = useState(false);
   // W5c.1: the canvas marks a card the trial added or changed. It is a reading,
   // injected on the drawn node only; it never enters the saved card data.
   const diffMark = (data as CardData & { __diff?: DiffMark }).__diff;
@@ -167,6 +189,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   }, [family, pending, id]);
 
   const activatePin = (handleId: string) => {
+    if (live?.sandbox) { announce("Save this variant or revert before changing connections."); return; }
     const info = pinInfo(handleId);
     if (!info) return;
     const pin = {
@@ -202,6 +225,11 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       aria-current={selected ? true : undefined}
       aria-describedby={diffMark ? `card-diff-${id}` : undefined}
       data-family={family}
+      data-live={signal ? "true" : undefined}
+      data-load={signal?.pool?.state}
+      data-private={signal?.private || undefined}
+      data-modified={signal?.modified || undefined}
+      data-trace={traced}
       data-diff-status={diffMark ? diffMark.status : undefined}
       tabIndex={0}
       onPointerDown={(event) => {
@@ -226,6 +254,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
         activatePin(handleId);
       }}
       onKeyDown={(event) => {
+        if (event.target instanceof Element && event.target.closest("[data-live-input]")) return;
         const handle = handleAt(event.target);
         const handleId = handle?.getAttribute("data-handleid");
         if (handle && handleId) {
@@ -316,7 +345,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
             position={Position.Left}
             id="volume_in"
             className="port port--flow"
-            style={{ top: "30%" }}
+            style={serial ? undefined : { top: "30%" }}
             aria-label={pinName("volume_in")}
           />
           <Handle
@@ -324,15 +353,15 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
             position={Position.Right}
             id="volume_out"
             className="port port--flow"
-            style={{ top: "30%" }}
+            style={serial ? undefined : { top: "30%" }}
             aria-label={pinName("volume_out")}
           />
           <Handle
             type="target"
-            position={Position.Right}
+            position={serial ? Position.Bottom : Position.Right}
             id="resource_in"
             className="port port--pool"
-            style={{ top: "68%" }}
+            style={serial ? undefined : { top: "68%" }}
             aria-label={pinName("resource_in")}
           />
           <Handle
@@ -348,6 +377,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
             position={Position.Bottom}
             id="action_in"
             className="port port--action"
+            style={serial ? { left: "78%" } : undefined}
             aria-label={pinName("action_in")}
           />
           <Handle
@@ -372,7 +402,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
         <>
           <Handle
             type="source"
-            position={Position.Left}
+            position={serial ? Position.Top : Position.Left}
             id="resource_out"
             className="port port--pool"
             aria-label={pinName("resource_out")}
@@ -442,7 +472,26 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       )}
 
       <header className="card__head">
-        <span className="card__family">{FAMILY_LABEL[family]}</span>
+        <span className="card__family">
+          {signal && <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={glyphs[family]} /></svg>}
+          {FAMILY_LABEL[family]}
+        </span>
+        {signal?.private && <span className="live-private">Private</span>}
+        {signal?.modified && <span className="live-modified">Modified</span>}
+        {signal?.pool && <span className="live-health-dot" title={signal.pool.state} aria-label={"Pool: " + signal.pool.state} />}
+        {signal?.why && signal.tax && !live?.masked && (
+          <span className="live-hint nodrag nopan" data-live-input="" onMouseLeave={() => setHint(false)}>
+            <button type="button" aria-label={"Why keep " + data.title + "?"}
+              aria-expanded={hint} aria-controls={hint ? "why-" + id : undefined}
+              onMouseEnter={() => setHint(true)}
+              onClick={(e) => { e.stopPropagation(); setHint(true); }}
+              onFocus={() => setHint(true)} onBlur={() => setHint(false)}
+              onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") setHint(false); }}>?</button>
+            {hint && <span id={"why-" + id} role="tooltip">
+              <b>Why insiders keep it</b>{signal.why}<b>Hidden tax</b>{signal.tax}
+            </span>}
+          </span>
+        )}
         {diffMark && (
           <span
             id={`card-diff-${id}`}
@@ -468,6 +517,9 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
         )}
       </header>
       <h3 className="card__title">{data.title}</h3>
+      {signal && live && (signal.control || signal.metric || live.masked)
+        ? <LiveFace id={id} title={data.title} signal={signal} disabled={live.disabled} masked={live.masked} />
+        : <>
       {data.subtitle && <p className="card__subtitle">{data.subtitle}</p>}
       <p className="card__lens">{lensLine(data, lens)}</p>
       <dl className="card__metrics">
@@ -483,6 +535,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
           {data.tag && <span className="tag">{data.tag}</span>}
         </footer>
       )}
+      </>}
     </article>
   );
 }

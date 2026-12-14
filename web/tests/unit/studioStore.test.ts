@@ -103,7 +103,12 @@ describe("Studio branch lifecycle", () => {
   it("blocks writes on immutable ground truth but permits edits on an explicitly opened child", async () => {
     vi.mocked(api.readStudio).mockResolvedValue({ meta, ground_truth_branch_id: parent.id });
     await get().startStudio(input);
-    expect(() => get().applyQuickBar({ volume: 12 })).toThrow(/what-if/i);
+    get().applyQuickBar({ volume: 12 });
+    expect(get().whatIf?.modifiedNodeIds).toEqual(["demand"]);
+    expect(get().requestedUnits).toBe(12);
+    expect(api.saveBranch).not.toHaveBeenCalled();
+    get().revertWhatIf();
+    expect(get().requestedUnits).toBe(parent.graph.nodes[0].data.requestedUnits);
     get().updateNodeData("demand", { unitPriceCents: 9 });
     get().setRequestedUnits(10);
     get().nudgeNode("demand", 5, 0);

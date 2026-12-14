@@ -23,7 +23,7 @@ function parse(key: Key, text: string): number | null {
   return Number(BigInt(whole) * 100n + BigInt(cents.padEnd(2, "0")));
 }
 
-export function StudioQuickBar({ frozen, onCommit }: { frozen: boolean; onCommit: () => void }) {
+export function StudioQuickBar({ frozen, disabled, onCommit }: { frozen: boolean; disabled: boolean; onCommit: () => void }) {
   const nodes = useBlueprint((s) => s.nodes);
   const meta = useBlueprint((s) => s.studioMeta);
   const apply = useBlueprint((s) => s.applyQuickBar);
@@ -35,7 +35,7 @@ export function StudioQuickBar({ frozen, onCommit }: { frozen: boolean; onCommit
   const assumed = meta && Object.values(meta.confidence).some((node) =>
     Object.values(node).some((input) => input.kind === "base_rate"));
   const commit = (key: Key) => {
-    if (edit?.key !== key || frozen || locks[key]) return;
+    if (edit?.key !== key || disabled || locks[key]) return;
     try {
       const next = parse(key, edit.text);
       if (next !== values[key]) {
@@ -50,10 +50,10 @@ export function StudioQuickBar({ frozen, onCommit }: { frozen: boolean; onCommit
   };
   return (
     <div id="studio-quick-bar" role="group" aria-label="Quick inputs">
-      {frozen ? <span className="studio-truth">Ground Truth · Create a variant to edit</span> :
+      {frozen ? <span className="studio-truth" title="Editing a number previews a What-If. The original is locked.">Ground Truth</span> :
         assumed ? <span className="studio-assumed" title="Inputs include editable industry assumptions, not measurements.">Assumed</span> : null}
       {fields.map(([key, label, id]) => {
-        const lock = frozen ? "Ground Truth is locked. Create a variant to edit." : locks[key];
+        const lock = disabled ? "Resolve the pending changes before editing." : locks[key];
         const value = values[key];
         const shown = value == null ? "" : key === "priceCents" ? (value / 100).toFixed(2) : String(value);
         return <label htmlFor={id} key={key} title={lock} className={lock ? "quick-locked" : ""}>
