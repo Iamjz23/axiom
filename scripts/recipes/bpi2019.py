@@ -11,10 +11,9 @@ kept distinct from human actors where the log allows it.
 from __future__ import annotations
 
 import argparse
-import csv
 from pathlib import Path
 
-from _common import provenance, sha256_file, write_json
+from _common import Source, provenance, write_json
 
 TRANSFORM_VERSION = "bpi2019/1"
 REQUIRED = ["purchase_item", "activity", "timestamp", "user"]
@@ -27,17 +26,22 @@ def main() -> int:
     parser.add_argument("--purchase-item", required=True)
     parser.add_argument("--retrieval-date", default="fixture")
     parser.add_argument("--fixture", action="store_true")
+    parser.add_argument("--sha256", help="Pinned SHA-256 of the input bytes; required for public extracts")
     args = parser.parse_args()
 
     path = Path(args.csv)
-    with path.open(newline="", encoding="utf-8-sig") as handle:
-        reader = csv.DictReader(handle)
-        missing = [name for name in REQUIRED if name not in (reader.fieldnames or [])]
-        if missing:
-            raise SystemExit("missing columns: " + ", ".join(missing))
-        rows = [row for row in reader if (row.get("purchase_item") or "").strip()]
-
-    selected = [row for row in rows if row["purchase_item"].strip() == args.purchase_item]
+    source = Source(path, args)
+    selected = []
+    source_rows = 0
+    for row in source.rows(REQUIRED):
+        item = row["purchase_item"].strip()
+        if not item:
+            continue
+        source_rows += 1
+        if item == args.purchase_item:
+            if len(selected) >= 10_000:
+                raise SystemExit("purchase item event limit exceeded")
+            selected.append(row)
     selected.sort(key=lambda row: ((row.get("timestamp") or ""), row["activity"]))
     if not selected:
         raise SystemExit("that purchase item is not in the source")
@@ -60,13 +64,13 @@ def main() -> int:
             publisher="Eindhoven University of Technology (4TU.ResearchData)",
             licence="CC BY 4.0 (see the dataset record)",
             retrieval_date=args.retrieval_date,
-            source_sha256=sha256_file(path),
+            source_sha256=source.checksum(),
             transform_version=TRANSFORM_VERSION,
             synthetic_fixture=bool(args.fixture),
             subset_key=args.purchase_item,
         ),
         "grain": "purchase item; every event for the selected item is retained",
-        "counts": {"events": len(selected), "actors": len(actors), "source_rows": len(rows)},
+        "counts": {"events": len(selected), "actors": len(actors), "source_rows": source_rows},
         "batch_users_kept_apart": batch_users,
         "controls": {
             "receipt_before_invoice": bool(receipt and invoice and receipt < invoice),

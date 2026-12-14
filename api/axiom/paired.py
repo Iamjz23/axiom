@@ -104,6 +104,23 @@ def summarise(
     return table
 
 
+def _case_pair(measure: dict | EvaluationMeasures) -> tuple[str, str | None]:
+    if isinstance(measure, dict):
+        return measure["action"], measure.get("case_id", measure.get("case_key"))
+    # The private corpus identity is not included in as_record().
+    return measure.action, measure.case_key
+
+
+def _case_index(pairs) -> dict[str, str] | None:
+    """A corpus ID names exactly one trial and action; order is irrelevant."""
+    by_id = {}
+    for action, key in pairs:
+        if not isinstance(key, str) or not key.strip() or key.strip() in by_id:
+            return None
+        by_id[key.strip()] = action
+    return by_id
+
+
 def compare(
     primary: list,
     secondary: list,
@@ -113,6 +130,7 @@ def compare(
     primary_config: dict | None = None,
     secondary_config: dict | None = None,
     actions: tuple[str, ...] = SERVED_SKILLS,
+    expected_cases: list[tuple[str, str]] | None = None,
 ) -> dict:
     """The paired table plus the guard a provider change must pass.
 
@@ -146,6 +164,12 @@ def compare(
         )
     missing = [action for action in actions if left[action]["calls"] == 0 or right[action]["calls"] == 0]
     unlisted = sorted((set(left) | set(right)) - set(actions))
+    baseline = _case_index(map(_case_pair, primary))
+    candidate = _case_index(map(_case_pair, secondary))
+    expected = baseline if expected_cases is None else _case_index(expected_cases)
+    # Never include case identifiers or provider text in the public table.
+    paired = bool(expected) and baseline == candidate == expected
+    complete = not missing and not unlisted and paired
     return {
         "primary": primary_name,
         "secondary": secondary_name,
@@ -156,12 +180,17 @@ def compare(
         "actions": list(actions),
         "rows": rows,
         "guard": {
-            "complete": not missing and not unlisted,
+            "complete": complete,
+            "paired_cases": len(expected) if paired else 0,
+            "expected_cases": len(primary) if expected_cases is None else len(expected_cases),
+            "pairing_verified": paired,
             "missing_actions": missing,
             "unlisted_actions": unlisted,
             "note": (
-                f"Both runs cover the same {len(actions)} actions; the change may be considered."
-                if not missing and not unlisted
+                f"Both runs cover the same cases across {len(actions)} actions; the change may be considered."
+                if complete
+                else "Case pairing failed: require one result per expected case ID and action on each side."
+                if not paired
                 else "A paired table is required before changing a prompt or provider."
                 if not unlisted
                 else "Measures exist for actions the table does not list: "
@@ -174,9 +203,13 @@ def compare(
 
 def require_complete(table: dict) -> None:
     guard = table.get("guard", {})
+    if not guard.get("pairing_verified") or not guard.get("paired_cases") or (
+        guard.get("paired_cases") != guard.get("expected_cases")
+    ):
+        guard = {**guard, "complete": False}
     if not guard.get("complete"):
         raise ValueError(
-            "A paired table is required before changing a prompt or provider; missing: "
+            "A paired table with matching case IDs and actions is required; missing: "
             + ", ".join(guard.get("missing_actions", []))
             + ("; unlisted: " + ", ".join(guard["unlisted_actions"]) if guard.get("unlisted_actions") else "")
         )

@@ -135,7 +135,8 @@ def run_actions(client, created, run: str) -> list[dict]:
         }
         response = client.post(f"/api/{action}", json=body)
         assert response.status_code == 200, (action, response.text)
-        rows.append(response.json()["measures"])
+        # Stable fixture identity, never the run-specific request ID.
+        rows.append({**response.json()["measures"], "case_id": f"bookkeeping-{action}"})
     return rows
 
 
@@ -185,6 +186,41 @@ def test_the_fixture_and_offline_paths_produce_a_paired_table(tmp_path: Path) ->
         assert row["delta"]["charge_microusd"] is None
         # A real duration invariant, not a tautology.
         assert row["secondary"]["latency_ms_total"] >= row["secondary"]["latency_ms_max"]
+
+
+@pytest.mark.parametrize("fault", ["disjoint", "duplicate", "different_count", "missing_id", "swapped"])
+def test_action_coverage_cannot_replace_case_pairing(fault):
+    rows = [{"action": action, "case_id": f"case-{i}"} for i, action in enumerate(ACTIONS)]
+    candidate = [dict(row) for row in rows]
+    if fault == "disjoint":
+        candidate[0]["case_id"] = "unrelated"
+    elif fault == "duplicate":
+        rows.append(dict(rows[0]))
+        candidate.append(dict(candidate[0]))
+    elif fault == "different_count":
+        candidate.append({**rows[0], "case_id": "another"})
+    elif fault == "missing_id":
+        del candidate[0]["case_id"]
+    else:
+        candidate[0]["case_id"], candidate[1]["case_id"] = candidate[1]["case_id"], candidate[0]["case_id"]
+    table = compare(rows, candidate, primary_name="a", secondary_name="b", actions=ACTIONS)
+    assert table["guard"]["complete"] is False
+    with pytest.raises(ValueError, match="case"):
+        require_complete(table)
+
+
+def test_pairing_is_order_independent_and_checks_the_frozen_denominator():
+    rows = [{"action": action, "case_key": f"case-{i}"} for i, action in enumerate(ACTIONS)]
+    expected = [(row["action"], row["case_key"]) for row in rows]
+    inputs = dict(primary_name="a", secondary_name="b", actions=ACTIONS)
+    good = compare(rows, rows[::-1], expected_cases=expected, **inputs)
+    require_complete(good)
+    assert good["guard"]["paired_cases"] == len(rows)
+    incomplete = compare(rows, rows, expected_cases=[*expected, (ACTIONS[0], "omitted")], **inputs)
+    with pytest.raises(ValueError, match="case"):
+        require_complete(incomplete)
+    with pytest.raises(ValueError, match="case"):
+        require_complete({"guard": {"complete": True}})  # unaudited legacy table
 
 
 def test_a_table_missing_an_action_cannot_authorize_a_change(tmp_path: Path) -> None:

@@ -33,6 +33,66 @@ def read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def test_streamed_csv_enforces_the_byte_and_record_limits(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import pytest
+
+    monkeypatch.syspath_prepend(str(RECIPES))
+    import _common
+
+    path = tmp_path / "short.csv"
+    path.write_bytes(b"id\nA\nB\n")
+    args = SimpleNamespace(out=tmp_path / "out.json", fixture=True, sha256=None)
+    monkeypatch.setattr(_common, "MAX_CSV_BYTES", 7)
+    monkeypatch.setattr(_common, "MAX_CSV_ROWS", 2)
+    assert list(_common.Source(path, args).rows(["id"])) == [{"id": "A"}, {"id": "B"}]
+    monkeypatch.setattr(_common, "MAX_CSV_BYTES", 6)
+    with pytest.raises(SystemExit, match="file exceeds"):
+        list(_common.Source(path, args).rows(["id"]))
+    monkeypatch.setattr(_common, "MAX_CSV_BYTES", 7)
+    monkeypatch.setattr(_common, "MAX_CSV_ROWS", 1)
+    with pytest.raises(SystemExit, match="row limit"):
+        list(_common.Source(path, args).rows(["id"]))
+
+
+def test_unbounded_or_unpinned_recipes_refuse_before_publishing(tmp_path):
+    import hashlib
+
+    def refuse(script, *args, reason):
+        out = tmp_path / "rejected.json"
+        result = subprocess.run(
+            [sys.executable, str(RECIPES / script), *map(str, args), "--out", str(out)],
+            cwd=ROOT, capture_output=True, text=True, check=False,
+        )
+        assert result.returncode != 0
+        assert reason in result.stderr
+        assert not out.exists()
+
+    csv_path = tmp_path / "retail.csv"
+    header = "InvoiceNo,StockCode,Quantity,UnitPrice,Country\n"
+    csv_path.write_text(header + '1,2,1,2,"' + "x" * 40000 + "\n" + "x" * 30000 + '"\n')
+    refuse("uci_online_retail.py", "--csv", csv_path, "--fixture", reason="record exceeds")
+    csv_path.write_text(header + "1,2,1.9,2,UK\n")
+    refuse("uci_online_retail.py", "--csv", csv_path, "--fixture", reason="whole")
+    csv_path.write_text(header + "1,2,1,,UK\n")
+    refuse("uci_online_retail.py", "--csv", csv_path, "--fixture", reason="UnitPrice")
+    trace = tmp_path / "events.csv"
+    trace.write_text("purchase_item,activity,timestamp,user\n" + "PO,open,t,a\n" * 10001)
+    refuse("bpi2019.py", "--csv", trace, "--purchase-item", "PO", "--fixture", reason="event limit")
+    profile = tmp_path / "profile.json"
+    profile.write_text(" " * (2 * 1024 * 1024 + 1))
+    refuse("onet_role.py", "--json", profile, "--fixture", reason="file exceeds")
+    fixture = FIXTURES / "uci_online_retail_sample.csv"
+    dated = ["--csv", fixture, "--retrieval-date", "2026-12-01"]
+    refuse("uci_online_retail.py", *dated, reason="--sha256")
+    refuse("uci_online_retail.py", *dated, "--sha256", "0" * 64, reason="checksum")
+    digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
+    out = tmp_path / "pinned.json"
+    run(str(RECIPES / "uci_online_retail.py"), *map(str, dated), "--sha256", digest, "--out", str(out), "--fixture")
+    assert read(out)["provenance"]["source_sha256"] == digest
+
+
 def test_the_online_retail_recipe_counts_the_fixture_and_preserves_gbp(tmp_path):
     out = tmp_path / "uci.json"
     run(

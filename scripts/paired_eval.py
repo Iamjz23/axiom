@@ -99,6 +99,7 @@ def main() -> int:
         "max_output_tokens": settings.max_output_tokens,
         "provider_timeout_seconds": settings.provider_timeout_seconds,
     }
+    evaluated_cases = [c for c in cases if c.get("action") in SERVED_SKILLS and c.get("provider") != "stub"]
     table = compare(
         baseline,
         candidate,
@@ -106,6 +107,7 @@ def main() -> int:
         secondary_name=args.candidate,
         primary_config={"provider": args.baseline, "prompts_sha256": prompts_hash, **budget},
         actions=SERVED_SKILLS,
+        expected_cases=[(case["action"], case["id"]) for case in evaluated_cases],
         secondary_config={
             "provider": args.candidate,
             "prompts_sha256": prompts_hash,
@@ -118,7 +120,6 @@ def main() -> int:
             "the fixture candidate captured no packet: the allowlist would be empty "
             "and the table could not be re-derived"
         )
-    evaluated_cases = [c for c in cases if c.get("action") in SERVED_SKILLS and c.get("provider") != "stub"]
     table["corpus"] = {
         "name": args.corpus,
         "dataset": corpus.get("dataset"),
