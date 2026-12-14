@@ -41,7 +41,9 @@ async function enrol(page: Page, cohortName: string, role: string, label: string
 }
 
 /** A human marked the case: all five unaided, so it passes the 4/5 rule. */
-async function gradedAssessment(page: Page, blueprintId: string, branchId: string, caseKey: string, session: string) {
+async function gradedAssessment(
+  page: Page, blueprintId: string, branchId: string, caseKey: string, session: string, day: string,
+) {
   const marks = ["payer_or_output", "accountable_handoff", "binding_constraint", "alternative_tradeoff", "reversing_observation"].map(
     (element) => ({ element, unaided: true, note: "" }),
   );
@@ -66,13 +68,14 @@ async function gradedAssessment(page: Page, blueprintId: string, branchId: strin
       case_key: caseKey,
       branch_id: branchId,
       reviewer_role: "independent",
-      observed_at: "2026-12-01T12:00:00Z",
+      observed_at: day + "T12:00:00Z",
       consent: "granted",
       evidence_visibility: "private",
       prompts: ["Explain the decision"],
     },
   });
   expect(finalized.ok(), await finalized.text()).toBeTruthy();
+  return (await finalized.json()).id as string;
 }
 
 async function reopen(page: Page, tab: string) {
@@ -91,7 +94,6 @@ test("a first day with a linked assessment, pretest, confidence and clock times 
   await enrol(page, "December first day", "learner", "L1");
   await enrol(page, "December first day", "learner", "RL", true);
 
-  await gradedAssessment(page, blueprintId, branchId, "case-a", "w9-first-day");
   const pretest = await page.request.post(`/api/blueprints/${blueprintId}/assessments`, {
     data: {
       session_id: "w9-pretest",
@@ -106,12 +108,17 @@ test("a first day with a linked assessment, pretest, confidence and clock times 
     },
   });
   expect(pretest.ok(), await pretest.text()).toBeTruthy();
+  // The report is dated by the server, not the machine displaying the page.
+  // A pretest taken on the same date is valid; a future first day is not counted yet.
+  const studyDate = (await pretest.json()).created_at.slice(0, 10);
+  const realGrade = await gradedAssessment(page, blueprintId, branchId, "case-a", "w9-first-day", studyDate);
+  const rehearsalGrade = await gradedAssessment(page, blueprintId, branchId, "case-a", "w9-rehearsal", studyDate);
+  expect(rehearsalGrade).not.toBe(realGrade);
 
   await page.locator("#field-tab-sessions").click();
   await page.locator("#fd-person").selectOption({ label: "L1 (learner)" });
   await page.locator("#fd-case").fill("case-a");
-  // An assessment is stamped when it is entered, so the first day it precedes is dated after it.
-  await page.locator("#fd-started").fill("2099-01-01");
+  await page.locator("#fd-started").fill(studyDate);
 
   // A half-given clock pair is announced and blocks the button; a backwards pair is too.
   await page.locator("#fd-omissions").fill("Skipped the cost step");
@@ -124,9 +131,9 @@ test("a first day with a linked assessment, pretest, confidence and clock times 
   await expect(page.locator("#fd-clock-problem")).toHaveCount(0);
 
   // The graded assessment and the pretest are offered for the case typed above, never typed in.
-  await expect(page.locator("#fd-assessment option")).toHaveCount(2);
+  await expect(page.locator("#fd-assessment option")).toHaveCount(3);
   await expect(page.locator("#fd-pretest option")).toHaveCount(2);
-  await page.locator("#fd-assessment").selectOption({ index: 1 });
+  await page.locator("#fd-assessment").selectOption(realGrade);
   await page.locator("#fd-pretest").selectOption({ index: 1 });
   await page.locator("#fd-confidence").fill("101");
   await expect(page.locator("#fd-confidence-problem")).toContainText("0 to 100");
@@ -138,16 +145,16 @@ test("a first day with a linked assessment, pretest, confidence and clock times 
   // The rehearsal learner's day is recorded and listed, but adds nothing to a count.
   await page.locator("#fd-person").selectOption({ label: "RL (learner)" });
   await page.locator("#fd-case").fill("case-a");
-  await page.locator("#fd-started").fill("2026-12-01");
+  await page.locator("#fd-started").fill(studyDate);
   await page.locator("#fd-omissions").fill("Rehearsal run");
-  await page.locator("#fd-assessment").selectOption({ index: 1 });
+  await page.locator("#fd-assessment").selectOption(rehearsalGrade);
   await page.locator("#fd-submit").click();
   await expect(page.locator("#field-notice")).toContainText("First-day session recorded");
 
   await page.locator("#field-tab-counts").click();
   const day = page.locator("[data-first-day]").filter({ hasText: "Learner confidence 70 of 100" });
   await expect(day).toContainText("passed");
-  await expect(day).toContainText("Held 2099-01-01 09:30-13:05");
+  await expect(day).toContainText("Held " + studyDate + " 09:30-13:05");
   await expect(day).toContainText("Pretest recorded (score 2)");
   const report = page.locator("[data-cohort-report]").filter({ hasText: "December first day" });
   await expect(report.locator('[data-line="first_day_recorded"]')).toHaveText("1 first-day session(s) recorded");
@@ -156,7 +163,9 @@ test("a first day with a linked assessment, pretest, confidence and clock times 
 
   const field = await (await page.request.get(`/api/blueprints/${blueprintId}/field`)).json();
   const linked = field.first_day.find((entry: { learner_confidence: number | null }) => entry.learner_confidence === 70);
-  expect(linked.protocol_assessment_id).toBeTruthy();
+  expect(field.first_day).toHaveLength(2);
+  expect(linked.protocol_assessment_id).toBe(realGrade);
+  expect(field.first_day).toContainEqual(expect.objectContaining({ protocol_assessment_id: rehearsalGrade }));
   expect(linked.pretest.score).toBe(2);
   expect([linked.started_clock, linked.ended_clock]).toEqual(["09:30", "13:05"]);
   const cohort = field.denominators.cohorts.find((entry: { cohort: { kind: string } }) => entry.cohort.kind === "learning");
