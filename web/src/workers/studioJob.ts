@@ -4,6 +4,7 @@ import type { GhostInput } from "../domain/synthesis";
 
 type Task =
   | { type: "solve"; input: GhostInput; target: number }
+  | { type: "breakpoints"; input: GhostInput; target: number }
   | { type: "liability"; branch: string; revision: number; pins: ProbePin[]; owner: string };
 export type StudioRequest = { graph: GraphPayload; volume: number; digest: string; task: Task };
 
@@ -14,8 +15,13 @@ export async function studioJob<T>(board: ProbeBoard, task: Task, signal: AbortS
   if (signal.aborted) throw new Error("Cancelled");
   const { derived } = board;
   const volume = derived.routed?.spec?.requestedUnits ?? derived.projection.result?.requested.units ?? 0;
-  const small = volume <= 200 && board.nodes.length < 60 && (task.type === "solve" || task.pins.length <= 8);
-  if (small || typeof Worker === "undefined") return local();
+  const small = volume <= 200 && board.nodes.length < 60 && (task.type !== "liability" || task.pins.length <= 8);
+  // A limits run may replay several bounded searches, even for ten arrivals.
+  if (typeof Worker === "undefined") {
+    if (!small && task.type === "breakpoints") throw new Error("Worker required");
+    return local();
+  }
+  if (small && task.type !== "breakpoints") return local();
   const worker = new Worker(new URL("./studioJob.worker.ts", import.meta.url), { type: "module" });
   let stop: () => void;
   try {

@@ -238,7 +238,11 @@ export function useSynthesis({ board, branchId, revision, saved, disabled, onOpe
         <button type="button" id="synthesis-close" disabled={!!active.busy} onClick={close}>Cancel</button>
       </div>
       {(active.error || option?.issue) && <div role="alert">{active.error || option?.issue}</div>}
-      {selected && <ConstraintChain before={active.board} board={selected.preview} input={selected.input} />}
+      {selected && <ConstraintChain before={active.board} board={selected.preview} input={selected.input}
+        branchId={active.branchId} revision={active.baseRev} disabled={locked || disabled || !saved}
+        onTryCore={(value) => {
+          if (!locked && !disabled && saved) update("active_seconds", String(value));
+        }} />}
     </section>
   ) : null;
   const lane: ProposalLane | null = active && active.choices.length >= 2 ? {

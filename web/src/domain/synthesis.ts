@@ -1,5 +1,6 @@
 import { ENGINE_VERSION, verificationTax } from "../engine/simulate.mjs";
 import { ROUTED_ENGINE_VERSION } from "../engine/routed.mjs";
+import { breakpointProblem, searchBoundary, type Breakpoint } from "./breakpointSearch";
 import { issuerForbidsMachineRelease } from "./mechanisms";
 import { projectProbe, type ProbeBoard } from "./probe";
 import { poolLoads } from "./telemetry";
@@ -40,6 +41,7 @@ export type ChainStep = {
 export type SolveResult = {
   status: "met" | "already" | "none_tested" | "unknown" | "invalid";
   activeSeconds: number | null; served: number | null; trials: number; exhaustive: boolean;
+  boundary?: Breakpoint;
 };
 
 const titles = { standardize: "Standardize inputs", prefill: "Prefill and check", assist: "Assist with draft review" };
@@ -234,8 +236,8 @@ export function constraintChain(before: ProbeBoard, after: ProbeBoard): ChainSte
 /** Optimize only this step's core seconds with all the other costs, review
  * policy, release gates, pool limits, arrivals and ordering held constant.
  * Whole-case serial feasibility is monotone in this one input. In contrast,
- * a routed partial charge can displace a later case, so sample descending
- * seconds and report only the least change actually demonstrated. */
+ * a routed partial charge can displace a later case. Only certify a full-load
+ * crossing from fixed visits and two successful replays of adjacent inputs. */
 export function solveTarget(board: ProbeBoard, input: GhostInput, target: number): SolveResult {
   const src = source(board, input.node_id);
   let trials = 0;
@@ -243,25 +245,23 @@ export function solveTarget(board: ProbeBoard, input: GhostInput, target: number
     served: number | null = null, exhaustive = false): SolveResult =>
     ({ status, activeSeconds, served, trials, exhaustive });
   if (!src || !valid(input, src, board) || !whole(target, 1, src.engine.requested.units)) return done("invalid");
+  const problem = board.derived.routed ? breakpointProblem(board, input.node_id) : null;
+  if (board.derived.routed && !problem) return done("invalid");
   const baseline = metrics(board).served;
   if (baseline === null) return done("unknown");
   if (baseline >= target) return done("already", src.prior, baseline, true);
+  if (problem) {
+    const boundary = searchBoundary(board, problem, input, target, "active_seconds", previewGhost);
+    trials = boundary.tested.length;
+    const hit = boundary.met;
+    const status = hit ? "met" : boundary.proof === "unknown" ? "unknown" : "none_tested";
+    return { ...done(status, hit?.value, hit?.served, boundary.omitted === 0 && boundary.proof === "tested"), boundary };
+  }
   const evaluate = (seconds: number) => {
     trials++;
     return previewGhost(board, { ...input, active_seconds: seconds })?.after.served;
   };
   const max = src.prior - 1;
-  if (board.derived.routed) {
-    const count = Math.min(max, 24);
-    let uncertain = false;
-    for (let i = 0; i < count; i++) {
-      const seconds = count === 1 ? 1 : max - Math.floor(i * (max - 1) / (count - 1));
-      const served = evaluate(seconds);
-      if (served === null) uncertain = true;
-      else if (served !== undefined && served >= target) return done("met", seconds, served, count === max && !uncertain);
-    }
-    return done(uncertain ? "unknown" : "none_tested", null, null, count === max && !uncertain);
-  }
   let low = 1, high = max, best = 0, achieved = 0;
   while (low <= high) {
     const seconds = Math.floor((low + high) / 2);

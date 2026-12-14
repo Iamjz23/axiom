@@ -378,6 +378,54 @@ function requestedOverlay(plan) {
 }
 
 /**
+ * Propose a boundary for ALL arrivals, never for the partial-service objective.
+ * With fixed nonnegative visits and no other stops, every prefix fits iff the
+ * total fits on each pool. A shared process has one compiled id on each arm.
+ * Its extra draft check draws from the SAME pool, once per visit. The caller
+ * must replay the proposal and its worse integer neighbor on the actual graph.
+ */
+export function routedFullLoadCut(spec, selected, policy) {
+  const plan = compileRouted(spec);
+  if (!plan.requestedUnits || plan.cases.missing || plan.gates.some((g) => g.state !== "pass")) return null;
+  const { coreSeconds, checkSeconds, fullCheckSeconds } = policy;
+  if (![coreSeconds, checkSeconds, fullCheckSeconds].every((s) => Number.isSafeInteger(s) && s >= 0 && s <= 86400))
+    return null;
+  let step = plan.intake;
+  let visits = plan.requestedUnits;
+  if (selected !== "intake") {
+    if (!Array.isArray(selected) || !selected.length || selected.length > 2 || new Set(selected).size !== selected.length) return null;
+    step = null;
+    visits = 0;
+    let matched = 0;
+    for (const route of ["standard", "exception"]) {
+      const hits = plan.arms[route].filter((s) => selected.includes(s.id));
+      if (hits.length > 1) return null;
+      if (!hits.length) continue;
+      if (step && (step.poolId !== hits[0].poolId || step.seconds !== hits[0].seconds)) return null;
+      step = hits[0];
+      visits += plan.cases[route];
+      matched++;
+    }
+    if (matched !== selected.length) return null;
+  }
+  if (!step || !visits) return null;
+  const pools = requestedOverlay(plan);
+  if (pools.some((p) => p.availableSeconds === null || !Number.isSafeInteger(p.demandSeconds) ||
+    (p.id !== step.poolId && p.state !== "pass"))) return null;
+  const pool = pools.find((p) => p.id === step.poolId);
+  const fixedSeconds = pool.demandSeconds - visits * step.seconds;
+  if (fixedSeconds < 0 || fixedSeconds > pool.availableSeconds) return null;
+  const perVisit = Math.floor((pool.availableSeconds - fixedSeconds) / visits);
+  const slack = perVisit - coreSeconds;
+  // ceil(fullCheckSeconds * (10000 - bp) / 10000) <= slack.
+  // All products here are bounded by 86400 * 10000, including at ties.
+  const minPassBps = slack < 0 || slack >= fullCheckSeconds ? null
+    : 10000 - Math.floor(slack * 10000 / fullCheckSeconds);
+  return { visits, fixedSeconds, availableSeconds: pool.availableSeconds,
+    maxCoreSeconds: perVisit - checkSeconds, minPassBps };
+}
+
+/**
  * Evaluate the finite case list. Capacity is acquired per case and per step;
  * a step either gets all of its seconds or the case is deferred there. Work
  * already performed is charged, including intake for cases held later.

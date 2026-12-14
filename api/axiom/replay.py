@@ -185,9 +185,9 @@ _VERSION_CACHE: dict[str, Any] = {}
 def artifact_version() -> str:
     """The version the built artifact reports, read through the pinned runner.
 
-    Cached per artifact file state (mtime and size), so a rebuild is noticed and
-    a request does not pay for a second process. A bundle built before the
-    version existed reports `unversioned`.
+    Keyed by the bytes of both executables, not a timestamp or length. A
+    rebuild with preserved timestamps must not inherit the previous version.
+    A bundle built before the version existed reports `unversioned`.
     """
     return _artifact_identity()[0]
 
@@ -205,14 +205,38 @@ def artifact_hash() -> str | None:
         return None
 
 
-def _artifact_identity() -> tuple[str, str | None]:
+def build_identity() -> tuple[str, str]:
+    """The CLI wrapper and the bundle are separate inputs to a local replay."""
     try:
-        stat = ARTIFACT.stat()
+        return (
+            hashlib.sha256(RUNNER.read_bytes()).hexdigest(),
+            hashlib.sha256(ARTIFACT.read_bytes()).hexdigest(),
+        )
     except OSError as exc:
         raise ReplayUnavailable("no local replay runner is built") from exc
-    key = (stat.st_mtime_ns, stat.st_size)
-    if _VERSION_CACHE.get("key") == key:
-        return _VERSION_CACHE["version"], _VERSION_CACHE.get("hash")
+
+
+def _check_build(expected: tuple[str, str]) -> None:
+    if build_identity() != expected:
+        raise ReplayUnavailable("the local replay build changed; retry with the current build")
+
+
+def _graph_schema(graph: Any) -> int | None:
+    # Legacy payloads omit GraphIn.schema_version (default v1). Never echo
+    # an unchecked value into the proof or invent a known version for it.
+    if not isinstance(graph, dict):
+        return None
+    number = graph.get("schema_version", 1)
+    return number if type(number) is int and number in (1, 2) else None
+
+
+def _artifact_identity() -> tuple[str, str | None]:
+    key = build_identity()
+    # Read and publish one immutable entry. Concurrent requests must not mix
+    # one request's cache key with another request's version or short hash.
+    entry = _VERSION_CACHE.get("entry")
+    if entry is not None and entry[0] == key:
+        return entry[1], entry[2]
     try:
         result = subprocess.run(
             [node_executable() or "node", str(RUNNER), "--version"],
@@ -234,9 +258,8 @@ def _artifact_identity() -> tuple[str, str | None]:
     words = result.stdout.split()
     version = words[0] if words else "unversioned"
     content_hash = words[1] if len(words) > 1 else None
-    _VERSION_CACHE["key"] = key
-    _VERSION_CACHE["version"] = version
-    _VERSION_CACHE["hash"] = content_hash
+    _check_build(key)
+    _VERSION_CACHE["entry"] = (key, version, content_hash)
     return version, content_hash
 
 
@@ -278,6 +301,7 @@ def evaluate(
     candidate_name: str | None = None,
     engine_version: str = SERIAL_ENGINE,
     archive_window_v5: bool = False,
+    _proof: dict | None = None,
 ) -> dict:
     """Run the pinned local entry point over both stored snapshots.
 
@@ -288,7 +312,9 @@ def evaluate(
     """
     if not available():
         raise ReplayUnavailable("no local replay runner is built")
+    build = build_identity()
     check_artifact()
+    _check_build(build)
     try:
         payload = {
             "baseline": json.loads(baseline_graph),
@@ -329,6 +355,9 @@ def evaluate(
             os.unlink(name)
         except OSError:
             pass
+    # A mid-flight rebuild is neither an invalid graph nor evidence against
+    # the submitted answer. Refuse it even if the new process returned exit 2.
+    _check_build(build)
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "the replay failed").strip()[:300]
         # Exit 2 is the runner saying the REQUEST is not acceptable; anything
@@ -337,9 +366,25 @@ def evaluate(
             raise ReplayUnsupported(detail)
         raise ReplayUnavailable(detail)
     try:
-        return json.loads(result.stdout)
+        value = json.loads(result.stdout)
     except ValueError as exc:
         raise ReplayUnavailable("the replay returned unreadable output") from exc
+    if not isinstance(value, dict):
+        raise ReplayUnavailable("the replay did not return a result object")
+    if _proof is not None:
+        # This is additive evidence, not a change to earlier run fingerprints.
+        # Pin the actual two payloads including order, nulls and graph schema;
+        # store only digests, never graph labels, quotes or provider responses.
+        _proof.update({
+            "version": "replay-binding/1", "runner": RUNNER_VERSION,
+            "engine": engine_version, "canonical": "sorted-json-utf8/1",
+            "wrapper_sha256": build[0], "bundle_sha256": build[1],
+            "baseline_schema": _graph_schema(payload["baseline"]),
+            "candidate_schema": _graph_schema(payload["candidate"]),
+            "baseline_sha256": digest(payload["baseline"]),
+            "candidate_sha256": digest(payload["candidate"]),
+        })
+    return value
 
 
 def verify(
@@ -392,7 +437,8 @@ def verify(
         candidate_name=(candidate or {}).get("name") if isinstance(candidate, dict) else None,
         engine_version=engine_version,
     )
-    replayed = evaluate(**request)
+    proof: dict = {}
+    replayed = evaluate(**request, _proof=proof)
     # Both sides are reduced to the engine's semantic keys, so a key the runner
     # reports that the digest does not cover cannot make two equal answers differ.
     submitted_digest = digest(semantic_output(output, engine_version, policy))
@@ -448,4 +494,13 @@ def verify(
     runner_hash = artifact_hash()
     if runner_hash:
         evidence["runner_hash"] = runner_hash
+    if proof:
+        _check_build((proof["wrapper_sha256"], proof["bundle_sha256"]))
+        if runner_hash and runner_hash != proof["bundle_sha256"][:12]:
+            raise ReplayUnavailable("the reported replay hash does not match the evaluated bundle")
+        evidence["binding"] = {
+            **proof, "policy": policy, "semantic": "semantic-keys/1",
+            "semantic_keys_sha256": digest(sorted(semantic_output({}, engine_version, policy))),
+            "result_sha256": replay_digest,
+        }
     return status, evidence

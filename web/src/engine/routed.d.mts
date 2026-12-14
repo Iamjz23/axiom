@@ -154,6 +154,11 @@ export const MISSING_CLASSIFICATION: string;
 export const MAX_OBSERVED_CASES: number;
 export function compileRouted(spec: RoutedSpec | RoutedObservedSpec): unknown;
 export function simulateRouted(spec: RoutedSpec | RoutedObservedSpec): RoutedResult;
+export function routedFullLoadCut(
+  spec: RoutedSpec, selected: "intake" | string[],
+  policy: { coreSeconds: number; checkSeconds: number; fullCheckSeconds: number },
+): { visits: number; fixedSeconds: number; availableSeconds: number;
+  maxCoreSeconds: number; minPassBps: number | null } | null;
 export function routedTraceToll(
   spec: Pick<RoutedSpec, "pools" | "variableCentsPerUnit">,
   entry: { charged: Record<string, number>; disposition: RoutedDisposition | null },

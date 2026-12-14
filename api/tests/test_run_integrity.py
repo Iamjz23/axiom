@@ -34,6 +34,16 @@ def _artifact_reports_the_pinned_version(monkeypatch):
     monkeypatch.setattr(replay, "artifact_version", lambda: replay.RUNNER_VERSION)
 
 
+def _stand_in_bundle(tmp_path, monkeypatch):
+    """A fake subprocess needs its own pinned bytes too, even before a local build."""
+    artifact = tmp_path / "stand-in.mjs"
+    artifact.write_text("// synthetic bundle", encoding="utf-8")
+    monkeypatch.setattr(replay, "ARTIFACT", artifact)
+    # These stand-ins return only the evaluation body; they do not implement
+    # the real CLI's separate --version protocol or use its process cache.
+    monkeypatch.setattr(replay, "artifact_hash", lambda: replay.build_identity()[1][:12])
+
+
 def node(node_id: str, seconds: int = 60, x: float = 0, y: float = 0, **data) -> dict:
     return {
         "id": node_id,
@@ -185,6 +195,7 @@ def test_each_failure_class_has_its_own_status_and_code(tmp_path, monkeypatch):
     assert (unsupported.status_code, unsupported.json()["code"]) == (422, "unsupported_engine")
 
     # 503 runner failure
+    _stand_in_bundle(tmp_path, monkeypatch)
     monkeypatch.setattr(replay, "available", lambda: True)
 
     def crash(*args, **kwargs):
@@ -202,6 +213,7 @@ def test_each_failure_class_has_its_own_status_and_code(tmp_path, monkeypatch):
 def test_a_runner_failure_persists_nothing_and_the_same_key_can_retry(
     tmp_path, monkeypatch, failure
 ):
+    _stand_in_bundle(tmp_path, monkeypatch)
     client, blueprint_id, baseline_id, child_id = make_client(tmp_path)
     url = f"/api/blueprints/{blueprint_id}/decision-runs"
     body = run_body(baseline_id, child_id, request_key="retry-after-503")
@@ -241,6 +253,7 @@ def test_a_runner_failure_persists_nothing_and_the_same_key_can_retry(
 def test_a_runner_that_rejects_the_request_is_unsupported_not_unavailable(
     tmp_path, monkeypatch
 ):
+    _stand_in_bundle(tmp_path, monkeypatch)
     client, blueprint_id, baseline_id, child_id = make_client(tmp_path)
     monkeypatch.setattr(replay, "available", lambda: True)
     monkeypatch.setattr(
@@ -422,6 +435,7 @@ def test_a_recheck_reports_whether_the_recorded_digest_still_follows(tmp_path, m
 def test_a_stale_artifact_is_a_503_naming_both_versions_and_writes_nothing(
     tmp_path, monkeypatch
 ):
+    _stand_in_bundle(tmp_path, monkeypatch)
     client, blueprint_id, baseline_id, child_id = make_client(tmp_path)
     url = f"/api/blueprints/{blueprint_id}/decision-runs"
     monkeypatch.setattr(replay, "available", lambda: True)
@@ -463,6 +477,7 @@ def test_a_stale_artifact_does_not_downgrade_a_verified_run_on_recheck(tmp_path,
     ).json()
     assert run["verification_status"] == "verified"
     monkeypatch.undo()
+    _stand_in_bundle(tmp_path, monkeypatch)
     monkeypatch.setattr(replay, "available", lambda: True)
     monkeypatch.setattr(replay, "artifact_version", lambda: "unversioned")
     again = client.post(f"/api/decision-runs/{run['id']}/replay")
@@ -595,7 +610,8 @@ def test_a_verification_records_which_bundle_answered(tmp_path, monkeypatch):
     assert rechecked["verification"]["history"][0]["runner_hash"] == "0123456789ab"
 
 
-def test_the_built_artifact_reports_the_version_the_api_pins():
+def test_the_built_artifact_reports_the_version_the_api_pins(monkeypatch):
+    monkeypatch.undo()  # Exercise the real CLI rather than the autouse version stub.
     if not replay.available():
         pytest.skip("the replay bundle is not built (npm run build:replay in web/)")
     replay._VERSION_CACHE.clear()

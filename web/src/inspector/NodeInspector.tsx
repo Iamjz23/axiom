@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { branchCurrency, formatMoney, pluralUnit, unitNoun } from "../domain/format";
 import { GateEditor } from "./GateEditor";
 import { LoopPanel } from "../panels/LoopPanel";
@@ -176,6 +176,7 @@ export function NodeInspector({
   onOpenSources,
   onTrace,
   onOpenClaimSource,
+  claimCheck,
   bindingPoolId = null,
   trialOpen = false,
   trialBusy = false,
@@ -189,6 +190,7 @@ export function NodeInspector({
   onOpenDrill: () => void;
   onOpenSources: () => void;
   onTrace: () => void;
+  claimCheck?: ReactNode;
   onOpenClaimSource: (focus: { id: string; start: number; end: number }) => void;
   /** W5c.3: the pool the comparison binds on, so only the binding card offers a trial. */
   bindingPoolId?: string | null;
@@ -430,6 +432,7 @@ export function NodeInspector({
     <div className="inspector__body" data-testid="inspector-body">
       <p className="inspector__family">{data.family}</p>
       <h3>{data.title}</h3>
+      {claimCheck}
       <div className="row">
         <button
           id="focus-toggle"

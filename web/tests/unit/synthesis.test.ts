@@ -164,13 +164,20 @@ describe("deterministic target and actual constraint shifts", () => {
     expect(solveTarget(b,i,1.1).status).toBe("invalid");
     expect(solveTarget(sample({ "operator-pool": { availableSeconds: null } }, true),i,6).status).toBe("unknown");
   });
-  it("replays a bounded grid on routed weeks, without assuming monotonic partial charging", () => {
+  it("certifies the AP full-load threshold by replaying 330 and 331, without implying full enumeration", () => {
     const b = sample();
     const i = ghostOptions(b,step)[0];
     const result = solveTarget(b,i,10);
     expect(result).toMatchObject({ status: "met", served: 10, exhaustive: false });
     expect(result.trials).toBeLessThanOrEqual(24);
-    expect(result.activeSeconds!).toBeLessThanOrEqual(330);
+    expect(result.activeSeconds).toBe(330);
+    expect(result.trials).toBe(2);
+    expect(result.boundary).toMatchObject({
+      axis: "active_seconds", proof: "certified", tested: [330, 331], omitted: 357,
+      met: { value: 330, served: 10, poolDemandSeconds: 1140, poolUsedSeconds: 1140 },
+      miss: { value: 331, served: 9, poolDemandSeconds: 1142, poolUsedSeconds: 811,
+        witness: { ordinal: 10, disposition: "deferred", requiredSeconds: 331, remainingSeconds: 329, chargedSeconds: 60 } },
+    });
     expect(previewGhost(b,{ ...i, active_seconds: result.activeSeconds! })?.after.served).toBe(10);
     expect(solveTarget(b,i,10)).toEqual(result);
     const blocked = sample({ "ap-clerk": { availableSeconds: 120 } });

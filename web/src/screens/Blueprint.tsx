@@ -4,6 +4,7 @@ import { APEvidence, APPracticeRail, APReading, usePracticeSession } from "../pa
 import { useProbe } from "../panels/Probe";
 import { capacitySummary } from "../domain/traceTour";
 import { useSynthesis } from "../panels/Synthesis";
+import { ClaimCheck } from "../panels/ClaimCheck";
 import { useLiability } from "../panels/Liability";
 import { DiagnosticLedger, useDiagnosis, type LedgerView } from "../panels/DiagnosticLedger";
 import { primaryPool } from "../domain/telemetry";
@@ -2223,6 +2224,17 @@ export function BlueprintScreen() {
             {selected ? (
               <NodeInspector
                 node={selected}
+                claimCheck={branchId && (selected.data.family === "process" || selected.data.family === "evidence") &&
+                  saveState === "saved" && !masked && !rehearsal && !editingDisabled && !trial && !trialBusy &&
+                  !pendingSource && !panelOpen && !injector && !player.controls &&
+                  <ClaimCheck key={sessionKey + selected.id + proof} branchId={branchId} revision={rev}
+                    nodes={nodes} edges={edges} selectedId={selected.id} sources={sources}
+                    generation={previewEnvelope?.generation_id}
+                    onLocate={(id) => {
+                      useBlueprint.getState().select(id);
+                      const inspector = document.getElementById("inspector");
+                      if (inspector) { inspector.scrollTop = 0; inspector.focus({ preventScroll: true }); }
+                    }} />}
                 nodes={nodes}
                 edges={edges}
                 requestedUnits={requestedUnits}

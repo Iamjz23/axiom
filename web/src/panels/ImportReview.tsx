@@ -17,6 +17,7 @@ import {
   sourceLines,
 } from "../domain/importLocator";
 import { useBlueprint } from "../state/blueprint";
+import { AP_COLUMNS, AP_MAPPING, APOutcomes, invoiceMapping } from "./APOutcomes";
 
 const EMPTY: ImportMapping = {
   case_key: "",
@@ -171,6 +172,8 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
   // the object-grain journeys and keeps the mapping a choice.
   const objectColumn = Object.keys(mapping.object_keys ?? {})[0] ?? "";
   const objectType = objectColumn ? mapping.object_keys?.[objectColumn] ?? "order" : "";
+  const invoiceProfile = columns.length === AP_COLUMNS.length && AP_COLUMNS.every((c) => columns.includes(c));
+  const invoiceLedger = invoiceProfile && invoiceMapping(mapping);
 
   /**
    * Read the stored events for one case and the exact lines they came from, so
@@ -181,7 +184,13 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
     setError(null);
     setBusy(true);
     try {
-      const trace = await api.readImportTrace(blueprintId, caseKey);
+      const all = await api.readImportTrace(blueprintId, caseKey);
+      // The invoice check is receipt-specific: do not silently merge a prior
+      // file into the row witness for this snapshot of the same invoices.
+      const trace = invoiceLedger && receipt ? {
+        ...all, events: all.events.filter((e) => e.import_id === receipt.id),
+        ordering: "this receipt only", parent_key: null, siblings: [],
+      } : all;
       // A case can sit in more than one import (a weekly re-export): each event is
       // read against the file ITS import froze, not the first event's file.
       const sources = new Map<string, { lines: string[]; title: string; version: number | null }>();
@@ -413,6 +422,7 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
         </button>
       </header>
       <section className="drawer__body">
+        {!receipt && !text.trim() && !staged && !busy && <APOutcomes receipt={null} />}
         <label className="mini-field" htmlFor="import-text">
           <span>Paste CSV rows (the header must name the columns)</span>
           <textarea
@@ -473,6 +483,13 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
 
         {columns.length > 0 && (
           <>
+            {invoiceProfile && !invoiceLedger && (
+              <button id="ap-map" className="button button--quiet" type="button" disabled={busy}
+                onClick={() => patch({ ...EMPTY, currency: mapping.currency, delimiter: mapping.delimiter, ...AP_MAPPING })}>
+                Map invoice events
+              </button>
+            )}
+            {invoiceLedger && <p className="small">Invoice events only. Currency is unused. Import eligibility means a row could be read, not that an invoice could advance.</p>}
             {columnSelect("import-case-key", "Case key", "case_key", false)}
             {columnSelect("import-quantity", "Quantity", "quantity")}
             {columnSelect("import-unit-price", "Unit price", "unit_price")}
@@ -570,8 +587,10 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
             <p id="import-summary">
               {preview.totals.rows} rows · {preview.totals.imported} imported ·{" "}
               {preview.totals.excluded} excluded · {preview.totals.quarantined} quarantined ·{" "}
-              {preview.cohort.cases} case(s) · {preview.cohort.units} unit(s) ·{" "}
-              {formatMoney(preview.cohort.value_minor, preview.cohort.currency, preview.cohort.price_exponent)}
+              {preview.cohort.cases} case(s) ·{" "}
+              {!invoiceLedger && <>{preview.cohort.units} unit(s) ·{" "}</>}
+              {invoiceLedger ? "no money measured" :
+                formatMoney(preview.cohort.value_minor, preview.cohort.currency, preview.cohort.price_exponent)}
             </p>
             <p className="small muted">
               Detected: {Object.entries(preview.detected).map(([role, kind]) => `${role} ${kind}`).join(", ")}
@@ -590,8 +609,8 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
                   <tr key={row.key} data-case={row.key}>
                     <th scope="row">{row.key}</th>
                     <td>{row.lines}</td>
-                    <td>{row.units}</td>
-                    <td>{formatMoney(row.value_minor, preview.cohort.currency, preview.cohort.price_exponent)}</td>
+                    <td>{invoiceLedger ? "n/a" : row.units}</td>
+                    <td>{invoiceLedger ? "n/a" : formatMoney(row.value_minor, preview.cohort.currency, preview.cohort.price_exponent)}</td>
                     <td>
                       <button
                         type="button"
@@ -636,7 +655,7 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
                           <th scope="row">{row.locator}</th>
                           <td>{row.case_key ?? "—"}</td>
                           <td>{row.disposition}</td>
-                          <td>{useFlags(row)}</td>
+                          <td>{invoiceLedger ? useFlags(row).replace(/^F/, "-") : useFlags(row)}</td>
                           <td>{rowNote(row)}</td>
                         </tr>
                       ))}
@@ -821,6 +840,7 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
             The branch was not changed.
           </p>
         )}
+        {receipt && invoiceMapping(receipt.mapping) && <APOutcomes receipt={receipt} />}
         {receipt?.depth && (
           <section id="import-depth" aria-label="Committed row depth">
             <h3>Committed facts</h3>
@@ -834,14 +854,14 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
             <p className="small" id="import-depth-dispositions">
               {dispositionSummary(receipt.depth.dispositions ?? {})}
             </p>
-            <p className="small" id="import-depth-monetary">
+            {!invoiceLedger && <p className="small" id="import-depth-monetary">
               {receipt.depth.source.currency} source currency ·{" "}
               {receipt.depth.monetary?.comparison_allowed
                 ? "money comparison available"
                 : `money comparison suppressed: ${
                     receipt.depth.monetary?.reason ?? "no tested currency policy"
                   }`}
-            </p>
+            </p>}
             <p className="small" id="import-depth-reconciliation">
               Reconciliation {receipt.depth.reconciliation.ok ? "agrees" : "differs"}:{" "}
               {receipt.depth.reconciliation.trace_events} stored event(s)

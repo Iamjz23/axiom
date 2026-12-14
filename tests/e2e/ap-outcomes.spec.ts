@@ -1,0 +1,37 @@
+import { expect, test } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { openSeed } from "./open";
+
+test("an explicitly mapped synthetic AP import retains a recorded control failure at cutoff", async ({ page }) => {
+  const csv = readFileSync("fixtures/studio/ap-cutoff.synthetic.csv", "utf8");
+  await openSeed(page);
+  await page.locator("#open-import").click();
+  await page.locator("#import-text").fill(csv);
+  await page.locator("#ap-map").click();
+  await page.locator("#import-preview").click();
+  await expect(page.locator("#import-summary")).toContainText("15 rows");
+  await expect(page.locator("#import-summary")).not.toContainText("0.00");
+  await page.locator("#import-accept").click();
+  await expect(page.locator("#import-receipt")).toContainText("Committed receipt");
+  await page.locator("#ap-cutoff-open").click();
+  await page.locator("#ap-basis").selectOption("synthetic");
+  await page.locator("#ap-example-clock").click();
+  await expect(page.locator("#ap-check")).toBeDisabled();
+  await page.locator("#ap-invoice").check();
+  await page.locator("#ap-authorized").check();
+  await page.locator("#ap-check").click();
+  const report = page.locator("#ap-result");
+  await expect(report).toContainText("Synthetic");
+  await expect(report).toContainText("STOP");
+  await expect(report.locator("#ap-open")).toContainText("2 / 3");
+  await expect(report.locator("#ap-unsafe")).toContainText("1 / 2");
+  await expect(report).not.toContainText("DEMO-");
+  await page.locator("#ap-policy").fill("different");
+  await expect(report).toHaveCount(0);
+  await expect(page.locator("#ap-check")).toBeDisabled();
+  await page.locator("#import-panel .drawer__head button").click();
+  await page.locator("#open-import").click();
+  await page.locator("#ap-cutoff-open").click();
+  await expect(page.locator("#ap-current option")).toHaveCount(2);
+  await expect(page.locator("#ap-result")).toHaveCount(0);
+});

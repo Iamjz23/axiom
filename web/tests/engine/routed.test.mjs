@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MAX_OBSERVED_CASES, ROUTED_ENGINE_VERSION, compileRouted, routedSweepCohort, routedSweepPoint, simulateRouted } from "../../src/engine/routed.mjs";
+import { MAX_OBSERVED_CASES, ROUTED_ENGINE_VERSION, compileRouted, routedFullLoadCut, routedSweepCohort, routedSweepPoint, simulateRouted } from "../../src/engine/routed.mjs";
 import { dealClasses, observedClasses, referenceEvaluate } from "./routedReference.mjs";
 
 /**
@@ -40,6 +40,57 @@ function pool(result, id) {
 function reviewerMinutes(result) {
   return pool(result, "reviewer").usedSeconds / 60;
 }
+
+test("full-load proposals invert per-visit integer rounding; both sides still need replay", () => {
+  const b = spec({ cases: { standard: 7, exception: 3 } });
+  b.pools[1].availableSeconds = 1140;
+  const before = structuredClone(b);
+  const cut = routedFullLoadCut(b, ["exc-review"], { coreSeconds: 180, checkSeconds: 23, fullCheckSeconds: 90 });
+  assert.deepEqual(cut, { visits: 3, fixedSeconds: 420, availableSeconds: 1140, maxCoreSeconds: 217, minPassBps: 3334 });
+  assert.deepEqual(b, before);
+  // Enumerate the whole bp domain independently of the inverse.
+  for (let bps = 0; bps <= 10000; bps++) {
+    const demand = 420 + 3 * (180 + Math.ceil(90 * (10000 - bps) / 10000));
+    assert.equal(bps >= cut.minPassBps, demand <= 1140);
+  }
+});
+
+test("a selected shared step visits both arms exactly once, intake is distinct even when named alike", () => {
+  const b = spec({ cases: { standard: 8, exception: 2 } });
+  b.arms.standard[0].id = "intake";
+  const policy = { coreSeconds: 30, checkSeconds: 5, fullCheckSeconds: 0 };
+  assert.equal(routedFullLoadCut(b, "intake", policy).maxCoreSeconds, 115);
+  assert.equal(routedFullLoadCut(b, ["intake"], policy).maxCoreSeconds, 355);
+  const ids = ["suffix__standard", "suffix__exception"];
+  ids.forEach((id, i) => b.arms[i ? "exception" : "standard"].push({ id, poolId: "reviewer", seconds: 60 }));
+  assert.deepEqual(routedFullLoadCut(b, ids, policy),
+    { visits: 10, fixedSeconds: 1200, availableSeconds: 3600, maxCoreSeconds: 235, minPassBps: null });
+  for (const invalid of [[], ["no"], ["intake", "intake"], ["intake", "exc-review"], ["intake", ids[0]]])
+    assert.equal(routedFullLoadCut(b, invalid, policy), null);
+});
+
+test("no full-load proposal for missing classification, non-passing gates, hidden or exhausted other pools", () => {
+  const testCut = (b) => routedFullLoadCut(b, ["exc-review"], { coreSeconds: 180, checkSeconds: 0, fullCheckSeconds: 90 });
+  const base = spec({ cases: { standard: 8, exception: 2 } });
+  assert.equal(testCut(spec()), null); // no visits
+  for (const availableSeconds of [null, 599])
+    assert.equal(testCut({ ...base, pools: [{ ...base.pools[0], availableSeconds }, base.pools[1]] }), null);
+  for (const state of ["unknown", "fail"])
+    assert.equal(testCut({ ...base, gates: [{ id: "release", state }], hold: { gateId: "release" } }), null);
+  assert.equal(testCut({ ...base, cases: { standard: 7, exception: 2, missing: 1 }, missing: { disposition: "exception" } }), null);
+});
+
+test("a partial-load objective is not monotone when a faster first step spends a later case's capacity", () => {
+  const completed = (seconds) => simulateRouted(spec({
+    requestedUnits: 3, intake: null, cases: { standard: 2, exception: 1 }, order: "exception_first",
+    pools: [{ id: "a", availableSeconds: 10 }, { id: "b", availableSeconds: 0 }],
+    arms: {
+      standard: [{ id: "s", poolId: "a", seconds: 5 }],
+      exception: [{ id: "e", poolId: "a", seconds }, { id: "stop", poolId: "b", seconds: 1 }],
+    },
+  })).ledger.completed;
+  assert.deepEqual([11, 10, 5].map(completed), [2, 0, 1]);
+});
 
 test("an unresolved prerequisite cannot promise later cases the same shared capacity", () => {
   const scenario = (precheck) => spec({

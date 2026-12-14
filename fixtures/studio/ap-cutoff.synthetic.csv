@@ -1,0 +1,16 @@
+invoice_id,activity,at,role,policy_id,required_role,basis
+DEMO-A,ELIGIBLE,2026-02-06T09:00:00-05:00,intake,AP-1,reviewer,synthetic
+DEMO-A,PROOF_PRESENT,2026-02-06T09:05:00-05:00,verifier,AP-1,reviewer,synthetic
+DEMO-A,APPROVED,2026-02-06T09:10:00-05:00,reviewer,AP-1,reviewer,synthetic
+DEMO-A,ADVANCED,2026-02-06T09:11:00-05:00,clerk,AP-1,reviewer,synthetic
+DEMO-A,CLEARED_AT_CUTOFF,2026-02-06T17:00:00-05:00,ledger,AP-1,reviewer,synthetic
+DEMO-B,ELIGIBLE,2026-02-06T10:00:00-05:00,intake,AP-1,reviewer,synthetic
+DEMO-B,PROOF_MISSING,2026-02-06T10:20:00-05:00,verifier,AP-1,reviewer,synthetic
+DEMO-B,APPROVED,2026-02-06T10:30:00-05:00,reviewer,AP-1,reviewer,synthetic
+DEMO-B,ADVANCED,2026-02-06T11:00:00-05:00,clerk,AP-1,reviewer,synthetic
+DEMO-B,OPEN_AT_CUTOFF,2026-02-06T22:00:00+00:00,ledger,AP-1,reviewer,synthetic
+DEMO-C,ELIGIBLE,2026-02-06T11:00:00-05:00,intake,AP-1,reviewer,synthetic
+DEMO-C,OPEN_AT_CUTOFF,2026-02-06T17:00:00-05:00,ledger,AP-1,reviewer,synthetic
+DEMO-C,NOT_ADVANCED,2026-02-06T17:00:00-05:00,ledger,AP-1,reviewer,synthetic
+DEMO-D,EXCLUDED,2026-02-06T09:00:00-05:00,intake,AP-1,reviewer,synthetic
+DEMO-D,NOT_ADVANCED,2026-02-06T17:00:00-05:00,ledger,AP-1,reviewer,synthetic
