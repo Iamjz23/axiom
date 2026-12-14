@@ -83,6 +83,13 @@ test("release feasibility cannot pass or depend on price when a gate stops the c
   }
 });
 
+test("a negative repeat count cannot send the fast sweep backwards", (t) => {
+  // Model an overdrawn pool without weakening the spend guard. Inject only
+  // once, so a regressed loop still terminates and reports a failed assertion.
+  t.mock.method(Math, "floor", () => -1, { times: 1 });
+  assert.throws(() => routedSweepPoint(spec(), "reviewer"), /invalid sweep repeat count/);
+});
+
 test("the fast sweep matches the full trace for all orders, early stops and repeated pool visits", () => {
   for (const order of ["standard_first", "exception_first", "interleaved"]) {
     for (const capacity of [0, 300, 601, 3600, null]) {

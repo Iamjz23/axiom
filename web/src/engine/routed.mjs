@@ -607,6 +607,8 @@ function runRouted(spec, summaryPool) {
             repeats = Math.min(repeats, Math.floor((pool.availableSeconds - pool.usedSeconds) / spent[i]));
           }
         });
+        // A failed capacity invariant must never make the loop grow its remaining work.
+        if (!Number.isSafeInteger(repeats) || repeats < 0 || repeats > left) fail("invalid sweep repeat count");
         resources.forEach((pool, i) => { pool.usedSeconds += repeats * spent[i]; });
         ledger.completed += repeats * (ledger.completed - completed);
         left -= repeats;
