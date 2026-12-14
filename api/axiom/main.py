@@ -152,6 +152,23 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
                 "code": "invalid_synthesis",
                 "message": "Check the selected step, versions, review inputs and fallback owner.",
             })
+        # Failed case-bound attempts can disclose an entire private cohort
+        # through Pydantic's "input". A forged version is no safer than v4.
+        if (isinstance(error.body, dict) and "graph" in error.body and
+                (request.url.path == "/api/blueprints" or request.url.path.startswith("/api/branches/"))):
+            message = "Check the graph version, draft inputs and case order."
+            # Keep actionable legacy port diagnostics, never their interpolated IDs.
+            for issue in error.errors():
+                reason = issue.get("msg", "")
+                if reason.endswith("a decision leaves by standard_out or exception_out"):
+                    message = "Connect a decision using standard_out or exception_out."
+                    break
+                if "needs graph schema version 2; upgrade the graph" in reason:
+                    message = "A decision needs graph schema version 2 or later."
+                    break
+            return JSONResponse(status_code=422, headers={"Cache-Control": "no-store"}, content={
+                "code": "invalid_graph", "message": message,
+            })
         return await request_validation_exception_handler(request, error)
 
     @app.exception_handler(ApiProblem)

@@ -1,5 +1,5 @@
 import type { RoutedCaseTrace, RoutedResult, RoutedSpec } from "../engine/routed.mjs";
-import type { SequentialView } from "./sequentialView";
+import type { AtomicView, SequentialView } from "./sequentialView";
 import type { Projection } from "./project";
 import type { BoardEdge, BoardNode } from "./types";
 
@@ -7,6 +7,7 @@ export type TraceInput = {
   /** Bound to the projection by useDerived/projectProbe. Not a signed receipt. */
   digest?: string;
   sequential?: SequentialView;
+  atomic?: AtomicView;
   routed: { spec: RoutedSpec | null } | null;
   routedRun: { result: RoutedResult } | null;
   projection: Projection;
@@ -100,6 +101,7 @@ export function lastHop(spec: RoutedSpec, path: Path, row: RoutedCaseTrace): num
  * walk each arm backwards once instead of expanding every case into a path.
  * Serial-week only establishes completed passes, not per-step queues. */
 export function routeVolumes(input: TraceInput, nodes: BoardNode[], edges: BoardEdge[]): ReadonlyMap<string, number> {
+  if (input.atomic) return input.atomic.volumes;
   if (input.sequential) return input.sequential.volumes;
   const volumes = new Map<string, number>();
   if (!input.routed) {

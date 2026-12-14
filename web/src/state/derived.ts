@@ -3,7 +3,7 @@ import { compareRouted } from "../domain/routedComparison";
 import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
 import { summariseRouted } from "../domain/routedSummary";
 import { projectGraph } from "../domain/project";
-import { planDigest, sequentialView } from "../domain/sequentialView";
+import { atomicView, planDigest, sequentialView } from "../domain/sequentialView";
 import { semanticDigest } from "../domain/semantic";
 import { timeStage } from "../domain/solverTiming";
 import { simulateRouted } from "../engine/routed.mjs";
@@ -17,8 +17,9 @@ import type { BoardEdge, BoardNode } from "../domain/types";
  * because diagnostic and driver sentences quote them, so a drag, a selection or
  * an annotation wire reuses the last projection instead of recompiling it.
  */
-export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnits: number, graphVersion: 1 | 2 | 3 = 1) {
-  const digest = useMemo(() => graphVersion === 3 ? planDigest(nodes, edges, requestedUnits)
+export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnits: number, graphVersion: 1 | 2 | 3 | 4 = 1) {
+  const digest = useMemo(() => graphVersion === 3 || graphVersion === 4
+    ? planDigest(nodes, edges, requestedUnits, graphVersion)
     : semanticDigest(nodes, edges, { titles: true }), [nodes, edges, graphVersion, requestedUnits]);
   // The memos read the board through a ref: the digest, not the arrays'
   // identity, decides when they run again.
@@ -29,12 +30,16 @@ export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnit
     ? sequentialView(board.current.nodes, board.current.edges, requestedUnits) : undefined,
     [graphVersion, digest, requestedUnits]);
 
+  const atomic = useMemo(() => graphVersion === 4
+    ? atomicView(board.current.nodes, board.current.edges, requestedUnits) : undefined,
+    [graphVersion, digest, requestedUnits]);
+
   // Seed a refusal for older consumers that choose the serial result when
   // routed is null. Neither legacy compiler runs on a two-decision board.
-  const unsupported = useMemo(() => sequential ? [{
+  const unsupported = useMemo(() => sequential || atomic ? [{
     severity: "error" as const, code: "sequential_only",
     message: "Use the two-decision view. This feature supports single-split boards only.",
-  }] : null, [sequential]);
+  }] : null, [sequential, atomic]);
 
   // A board with a split is a routed week: it compiles to routed-week/1 rather
   // than the serial path. The strip below renders that result, not a serial
@@ -69,5 +74,6 @@ export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnit
     board.current.nodes.filter((node) => node.data.family === "constraint")
       .map((node) => [node.data.resourceId ?? node.id, node.data.title] as const),
   ), [digest]);
-  return { ...(sequential ? { sequential } : {}), digest, routed, routedRun, routedSummary, projection, poolTitles };
+  return { ...(sequential ? { sequential } : {}), ...(atomic ? { atomic } : {}),
+    digest, routed, routedRun, routedSummary, projection, poolTitles };
 }

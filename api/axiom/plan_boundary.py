@@ -14,12 +14,12 @@ from datetime import datetime, timezone
 from .errors import ApiProblem
 from .graph import GraphIn
 
-ENGINE = "routed-week/2"
+from .replay import PLAN_ENGINES, VERSION_BY_ENGINE, RUNNER_V7
 
 
 def is_plan(graph: dict | str) -> bool:
     raw = json.loads(graph) if isinstance(graph, str) else graph
-    return raw.get("schema_version") == 3
+    return raw.get("schema_version") in VERSION_BY_ENGINE.values()
 
 
 def require_legacy(graph: dict | str) -> None:
@@ -35,17 +35,22 @@ def guard_transition(
     old = json.loads(previous) if previous else {}
     source = old.get("schema_version", 1)
     target = graph.schema_version if graph is not None else source
-    explicit = fork and source == 2 and target == 3 and upgrade == ENGINE
-    if ((source == 3) != (target == 3) or upgrade is not None) and not explicit:
+    explicit = fork and source + 1 == target and VERSION_BY_ENGINE.get(upgrade) == target
+    advanced = source in VERSION_BY_ENGINE.values() or target in VERSION_BY_ENGINE.values()
+    if ((advanced and source != target) or upgrade is not None) and not explicit:
         raise ApiProblem(409, "graph_upgrade_requires_fork",
-                         "Opt in to the plan engine on a fork from schema 2. Keep a saved plan on schema 3.")
-    if target != 3:
+                         "Upgrade one version at a time on a named fork. Save the original at its own version.")
+    if target not in VERSION_BY_ENGINE.values():
         return
     if synthesis:
         raise ApiProblem(422, "unsupported_plan_operation",
                          "This synthesis does not support two-decision plans.")
     if graph is None:
         return
+    if target == 4:
+        _check_resources(graph)
+        if any(n.data.family == "process" and n.data.retryEvents for n in graph.nodes):
+            case_set(graph.model_dump(mode="json"))
     # A global gate must not be downgraded to a local exception test. A
     # pre-existing scoped gate belongs to that decision, not a new stage.
     global_ids = {g["id"].strip() for n in old.get("nodes", []) for g in n["data"].get("gates", [])}
@@ -74,7 +79,7 @@ def require_legacy_run(connection, blueprint_id, run_id):
     ).fetchone()
     if run is None:
         raise ApiProblem(422, "invalid_reference", "That frozen run is not in this notebook.")
-    if run["engine_version"] == ENGINE:
+    if run["engine_version"] in PLAN_ENGINES:
         raise ApiProblem(422, "unsupported_plan_operation",
                          "A single-plan arithmetic receipt is not a trial comparison.")
 
@@ -142,7 +147,76 @@ def case_set(graph: dict) -> list[int]:
                 continue
             if type(value) is not int or value != total:
                 raise invalid_draft()
+    if graph["schema_version"] == 4:
+        _check_attempts(graph, nodes, (first, second))
     return cells
+
+
+def _check_resources(graph):
+    """A reference is never a free or implicit pool; the compiler prices it."""
+    pools: dict[str, list[str]] = {}
+    for node in graph.nodes:
+        if node.data.family == "constraint" and node.data.resourceId:
+            pools.setdefault(node.data.resourceId, []).append(node.id)
+    wires = {(e.source, e.target) for e in graph.edges if e.relation == "uses_resource"}
+    for node in graph.nodes:
+        if node.data.family != "process":
+            continue
+        for claim in node.data.extraResources:
+            sources = pools.get(claim.resourceId, [])
+            if len(sources) != 1 or (sources[0], node.id) in wires:
+                raise ApiProblem(422, "plan_resource",
+                                 "Name one distinct existing capacity pool per simultaneous claim.")
+
+
+def _check_attempts(graph, nodes, decisions):
+    """Bind an event to its ordinal AND id AND traversed process.
+
+    Only nine joint paths exist. Gates and shortages can still stop a case
+    earlier: the engine charges a retry only after actual first-attempt work.
+    """
+    assignments = [(key, d["retryEvents"]) for key, d in nodes.items() if d.get("retryEvents")]
+    if not assignments:
+        return
+    if len(assignments) != 1 or graph["schema_version"] != 4:
+        raise invalid_draft()
+    target, events = assignments[0]
+    a, b = (nodes[key] for key in decisions)
+    if a.get("observedCases") is not None:
+        cases = [(x["id"], x["route"][0] + y["route"][0])
+                 for x, y in zip(a["observedCases"], b["observedCases"])]
+    else:
+        left = "se" if a["order"] == "standard_first" else "es"
+        right = "se" if b["order"] == "standard_first" else "es"
+        cases = [(f"{i}{j}-{n+1}", i+j) for i in left for j in right
+                 for n in range(b["jointCounts"][i+j])]
+    flow = {(e["source"], e.get("sourceHandle") or "volume_out"): e["target"]
+            for e in graph["edges"] if e["relation"] == "flows_to"}
+    demand = next(k for k, d in nodes.items() if d["family"] == "demand")
+    paths = {}
+    previous = 0
+    for event in events:
+        ordinal = event["ordinal"]
+        if not previous < ordinal <= len(cases):
+            raise invalid_draft()
+        previous = ordinal
+        expected, code = cases[ordinal-1]
+        if code not in paths:
+            cursor = demand
+            path = set()
+            while cursor in nodes and cursor not in path:
+                path.add(cursor)
+                port = "volume_out"
+                if cursor in decisions:
+                    route = code[decisions.index(cursor)]
+                    if route == "u" and nodes[cursor]["missing"] == "hold":
+                        break
+                    port = "standard_out" if route == "s" else "exception_out"
+                cursor = flow.get((cursor, port))
+            paths[code] = path
+        if event["caseId"] != expected or target not in paths[code]:
+            raise ApiProblem(422, "plan_retry",
+                             "Reconfirm the case, ordinal and step after changing the cohort or order.")
 
 
 def stale():
@@ -160,7 +234,7 @@ class Pair:
     candidate_id: str
     candidate_rev: int
 
-    def scope(self, tx) -> str:
+    def scope(self, tx, *, archived=False) -> str:
         from . import envelope, replay
 
         # Only the actual revision of the direct parent can name this fork.
@@ -175,7 +249,10 @@ class Pair:
         if (child["parent_id"] != self.baseline_id or child["parent_rev"] != self.baseline_rev
                 or not is_plan(child["graph_json"])):
             raise stale()
-        material = ["plan-policy/1", ENGINE, replay.RUNNER_VERSION, self.blueprint_id]
+        version = json.loads(child["graph_json"])["schema_version"]
+        engine = next(key for key,value in VERSION_BY_ENGINE.items() if value == version)
+        runner = RUNNER_V7 if archived else replay.RUNNER_VERSION
+        material = ["plan-policy/1", engine, runner, self.blueprint_id]
         for key, rev in ((self.baseline_id,self.baseline_rev),(self.candidate_id,self.candidate_rev)):
             row = indexed[key]
             p = envelope.read_envelope(envelope._Pinned(tx),self.blueprint_id,"print",key)
@@ -208,16 +285,34 @@ class Pair:
         return {**(contract or {}), "plan_scope_sha256":stamp}
 
 
-def require_current(tx, row):
-    if row["engine_version"] != ENGINE:
+def require_current(tx, row, *, for_recheck=False):
+    from . import replay
+
+    engine = row["engine_version"]
+    if engine not in PLAN_ENGINES:
         return
     pair = Pair(row["blueprint_id"],row["baseline_branch_id"],row["baseline_rev"],
                 row["candidate_branch_id"],row["candidate_rev"])
     contract = json.loads(row["contract_json"] or "{}")
-    if pair.scope(tx) != contract.get("plan_scope_sha256"):
+    verification = json.loads(row["verification_json"] or "{}")
+    binding = verification.get("binding") or {}
+    archived = for_recheck and engine == replay.PLAN_ENGINE and verification.get("runner") == RUNNER_V7
+    if (pair.scope(tx, archived=archived) != contract.get("plan_scope_sha256")
+            or binding.get("engine") != engine):
         raise stale()
-
-    require_build(json.loads(row["verification_json"] or "{}"))
+    if archived:
+        # A /7 receipt may only be compared against a new replay. Neither
+        # its original runner nor its old scope can be reused to freeze /8.
+        if (row["verification_status"] != "verified" or binding.get("runner") != RUNNER_V7
+                or binding.get("candidate_schema") != 3 or binding.get("baseline_schema") not in (2, 3)
+                or binding.get("result_sha256") != replay.digest(json.loads(row["output_json"]))
+                or any(binding.get(f"{side}_sha256") != replay.digest(json.loads(row[f"{side}_snapshot_json"]))
+                       for side in ("candidate","baseline"))
+                or any(not re.fullmatch("[0-9a-f]{64}", str(binding.get(key, "")))
+                       for key in ("wrapper_sha256","bundle_sha256"))):
+            raise stale()
+    else:
+        require_build(verification)
 
 
 def require_build(verification: dict):
@@ -228,6 +323,6 @@ def require_build(verification: dict):
         current = replay.build_identity()
     except replay.ReplayProblem:
         raise ApiProblem(503, "replay_unavailable", "The pinned plan runner is unavailable.") from None
-    if (binding.get("engine") != ENGINE or binding.get("runner") != replay.RUNNER_VERSION
+    if (binding.get("engine") not in PLAN_ENGINES or binding.get("runner") != replay.RUNNER_VERSION
             or current != (binding.get("wrapper_sha256"),binding.get("bundle_sha256"))):
         raise stale()

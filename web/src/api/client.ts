@@ -1118,7 +1118,7 @@ export const api = {
   forkBranch: (
     branchId: string,
     input: { child_id: string; name: string; base_rev: number; graph?: GraphPayload; synthesis?: GhostInput;
-      upgrade?: "routed-week/2" },
+      upgrade?: "routed-week/2" | "routed-week/3" },
   ) =>
     request<Branch>(`/api/branches/${branchId}/fork`, {
       method: "POST",

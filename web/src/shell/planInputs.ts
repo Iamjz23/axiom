@@ -28,7 +28,7 @@ export function formForPlan(base: PlanSettings, example: boolean): PlanForm {
   };
 }
 
-function integer(raw: string, min = 0): number | null {
+export function integer(raw: string, min = 0): number | null {
   if (!/^(0|[1-9]\d*)$/.test(raw)) return null;
   const value = Number(raw);
   return Number.isSafeInteger(value) && value >= min ? value : null;

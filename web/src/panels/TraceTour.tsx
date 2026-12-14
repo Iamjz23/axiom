@@ -50,6 +50,7 @@ function highlightFor(run: Run): TraceHighlight {
   const previous = data.mode === "trace" ? data.frames.slice(0, step) : [];
   return {
     nodeId: current.nodeId, edgeId: current.edgeId, poolNodeId: current.poolNodeId,
+    ...(current.poolNodeIds ? { poolNodeIds: current.poolNodeIds, attempt: current.attempt } : {}),
     visitedNodeIds: previous.map((f) => f.nodeId),
     visitedEdgeIds: previous.flatMap((f) => f.edgeId ? [f.edgeId] : []),
     motionMs: run.motionMs, stepKey: [run.started, data.ordinal, step].join(":"),
@@ -60,7 +61,8 @@ function highlightFor(run: Run): TraceHighlight {
  * model edit. Build only the chosen order, not thousands of stories on each drag. */
 export function useTraceTour(options: Options) {
   const { derived, masked, sessionKey, whatIf = false, autoTour, onAutoTourConsumed } = options;
-  const { digest, routedRun, routed, projection, sequential } = derived;
+  const { digest, routedRun, routed, projection } = derived;
+  const sequential = derived.atomic ?? derived.sequential;
   const units = sequential ? sequential.result?.ledger.arrived : routed ? routedRun?.result.requested.units : projection.result?.requested.units;
   const traceReady = !masked && !!units && (sequential ? !!sequential.result?.trace.length : !routed || !!routedRun?.result.trace.length);
   // The HUD names the case that will actually play. Do not echo a source ID
@@ -162,7 +164,7 @@ export function useTraceTour(options: Options) {
     }
     return (
       <section id="studio-playback" ref={section} tabIndex={-1} aria-label={tour ? "Bottleneck tour" : "Order trace"}
-        data-mode={data.mode} data-step={step + 1} data-disposition={frame.disposition}
+        data-mode={data.mode} data-step={step + 1} data-disposition={frame.disposition} data-attempt={frame.attempt}
         onKeyDown={(event) => {
           if (event.key === "Escape") { event.stopPropagation(); close(); return; }
           if (event.target instanceof HTMLInputElement) return;
@@ -187,13 +189,13 @@ export function useTraceTour(options: Options) {
           ) : <span>{tour ? "Stop" : "Step"} {step + 1} of {data.frames.length}</span>}
         </div>
         <div id="playback-story" aria-live="polite" aria-atomic="true">
-          <strong>{data.caseCount > 1 && (step + 1) + "/" + data.frames.length + " · "}{frame.title}</strong>
+          <strong>{data.caseCount > 1 && (step + 1) + "/" + data.frames.length + " · "}{frame.title}{frame.attempt && " · Attempt " + frame.attempt}</strong>
           <span>{frame.story}</span>
           <span className="playback-progress" aria-hidden="true"><span style={{ width: ((step + 1) / data.frames.length * 100) + "%" }} /></span>
         </div>
         {!tour && <div id="playback-toll">
           <strong>{frame.time ?? "—"}{!sequential && (" · " + (frame.cost ?? "—"))}</strong>
-          <span>{sequential ? "Confirmed work · excl. wait" : (serial ? "Required" : "Charged") + " · excl. wait & overhead"}</span>
+          <span>{derived.atomic ? "Resource-seconds · not elapsed" : sequential ? "Confirmed work · excl. wait" : (serial ? "Required" : "Charged") + " · excl. wait & overhead"}</span>
         </div>}
         <div className="playback-actions">
           <button type="button" id="playback-prev" disabled={step === 0} onClick={() => jump(step - 1)}><Icon name="back" />Back</button>

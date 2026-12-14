@@ -1,4 +1,4 @@
-import { projectPlan, type PlanProjection } from "./planProjection";
+import { projectPlan, projectVectorPlan, type PlanProjection, type VectorProjection } from "./planProjection";
 import { projectRouted } from "./routedProjection";
 import { toGraphPayload, type GraphPayload } from "./snapshot";
 import type { BoardNode, BoardEdge, CardData, GateState } from "./types";
@@ -20,9 +20,9 @@ const rejected=(detail:string):PlanPreview=>({spec:null,graph:null,issues:[{code
 /** This editor adds a single sign-off check, not an arbitrary graph rewrite.
  * The engine accepts more paths than this narrowly reversible template. */
 function shape(nodes:BoardNode[],edges:BoardEdge[],volume:number,version:number) {
-  if(version!==2 && version!==3) return null;
+  if(version!==2 && version!==3 && version!==4) return null;
   const byId=new Map(nodes.map(n=>[n.id,n]));
-  const d2=version===3 ? byId.get("ap-approval") : null;
+  const d2=version>=3 ? byId.get("ap-approval") : null;
   const first=nodes.find(n=>n.data.family==="decision" && n!==d2);
   const outcome=nodes.find(n=>n.data.family==="economics");
   if(!first || !outcome) return null;
@@ -59,6 +59,11 @@ function shape(nodes:BoardNode[],edges:BoardEdge[],volume:number,version:number)
 }
 
 export function planSettings(nodes:BoardNode[],edges:BoardEdge[],volume:number,version:number):PlanSettings|null {
+  if(version!==2 && version!==3) return null;
+  return readSettings(nodes,edges,volume,version);
+}
+
+function readSettings(nodes:BoardNode[],edges:BoardEdge[],volume:number,version:number):PlanSettings|null {
   const s=shape(nodes,edges,volume,version);
   if(!s) return null;
   const firstExceptionSeconds=s.exception.data.activeSeconds!;
@@ -88,6 +93,7 @@ function revised(node:BoardNode, patch:Partial<CardData>):BoardNode {
 }
 
 export function previewPlan(nodes:BoardNode[],edges:BoardEdge[],volume:number,version:number,input:PlanSettings):PlanPreview {
+  if(version!==2 && version!==3) return rejected("Use the joint-work editor for this branch.");
   const s=shape(nodes,edges,volume,version);
   if(!s) return rejected("Start from a single intake and two review paths with a separate sign-off authority.");
   const reviewer=input.reviewer.trim();
@@ -154,4 +160,84 @@ export function previewPlan(nodes:BoardNode[],edges:BoardEdge[],volume:number,ve
   }
   const plan=projectPlan(next,wires,volume);
   return {...plan,graph:plan.spec?toGraphPayload(next,wires,3):null};
+}
+
+export type RetryEvent = NonNullable<CardData["retryEvents"]>[number];
+export type VectorSettings = PlanSettings & {
+  translatorSeconds:number; translatorCapacity:number|null;
+  translatorRateCentsPerHour:number|null; retryEvents:RetryEvent[];
+};
+export type VectorPreview = VectorProjection & { graph:GraphPayload|null };
+
+function fixedAssignment(a:PlanSettings,b:PlanSettings) {
+  const x=a.jointCounts, y=b.jointCounts;
+  if(a.secondOrder!==b.secondOrder || !!x!==!!y) return false;
+  if(x && y) return x.ss===y.ss && x.se===y.se && x.es===y.es && x.ee===y.ee && !b.secondObserved;
+  const left=a.secondObserved, right=b.secondObserved;
+  return !!left && !!right && left.length===right.length && left.every((row,i)=>
+    row.id===right[i].id && row.route===right[i].route && row.source===right[i].source);
+}
+
+/** The opt-in form owns a narrow signer + translator transaction. Custom
+ * vector DAGs can still be read, traced and replayed without rewriting them. */
+export function vectorSettings(nodes:BoardNode[],edges:BoardEdge[],volume:number,version:number):VectorSettings|null {
+  if(version!==3 && version!==4) return null;
+  const base=readSettings(nodes,edges,volume,version);
+  if(!base) return null;
+  const sign=nodes.find(n=>n.id==="ap-sign")!;
+  if(version===3) {
+    if(nodes.some(n=>n.id==="ap-translator" || n.data.resourceId==="translator" ||
+        "extraResources" in n.data || "retryEvents" in n.data)) return null;
+    return {...base,translatorSeconds:20,translatorCapacity:null,translatorRateCentsPerHour:null,retryEvents:[]};
+  }
+  const translator=nodes.find(n=>n.id==="ap-translator");
+  const extras=sign.data.extraResources;
+  if(!translator || translator.data.family!=="constraint" || translator.data.resourceId!=="translator" ||
+      extras?.length!==1 || extras[0].resourceId!=="translator" ||
+      nodes.some(n=>n!==sign && (n.data.retryEvents?.length || n.data.extraResources?.length))) return null;
+  return {...base,translatorSeconds:extras[0].activeSeconds,translatorCapacity:translator.data.availableSeconds??null,
+    translatorRateCentsPerHour:extras[0].rateCentsPerHour,retryEvents:sign.data.retryEvents?.map(e=>({...e}))??[]};
+}
+
+export function previewVectorPlan(nodes:BoardNode[],edges:BoardEdge[],volume:number,version:number,
+  settings:VectorSettings):VectorPreview {
+  const reject=(detail:string):VectorPreview=>({graph:null,spec:null,issues:[{code:"joint_settings",detail}]});
+  const prior=vectorSettings(nodes,edges,volume,version);
+  if(!prior || !fixedAssignment(prior,settings))
+    return reject("Keep the exact order and classifications that identify each retry.");
+  if(!Array.isArray(settings.retryEvents) || settings.retryEvents.length>volume)
+    return reject("Use a single check for each selected case.");
+  const reviewer=settings.reviewer.trim();
+  if(!reviewer || reviewer.length>120) return reject("Name the reviewing role in 1–120 characters.");
+  const next=nodes.map(n=>{
+    if(n.id==="ap-sign") {
+      const extraResources=[{resourceId:"translator",activeSeconds:settings.translatorSeconds,
+        rateCentsPerHour:settings.translatorRateCentsPerHour}];
+      const changed=revised(n,{activeSeconds:settings.signerSeconds,rateCentsPerHour:settings.signerRateCentsPerHour,
+        extraResources,retryEvents:settings.retryEvents.map(event=>({...event}))});
+      if(!settings.retryEvents.length) {
+        delete changed.data.retryEvents;
+        if(changed.data.provenance) delete changed.data.provenance.retryEvents;
+      }
+      return changed;
+    }
+    if(n.id==="ap-signer") return revised(n,{availableSeconds:settings.signerCapacity});
+    if(n.id==="ap-translator") return revised(n,{availableSeconds:settings.translatorCapacity});
+    if(n.id==="ap-approval" && (reviewer!==prior.reviewer || settings.approval!==prior.approval))
+      return revised(n,{gates:[{id:gateId,state:settings.approval,reviewer}]});
+    return n;
+  });
+  if(settings.filingSeconds!==prior.filingSeconds || settings.firstExceptionSeconds!==prior.firstExceptionSeconds)
+    return reject("Edit first-stage work in its own child before assigning a repeat.");
+  if(version===3) {
+    const {x,y}=nodes.find(n=>n.id==="ap-signer")!.position;
+    if(!Number.isFinite(x)||!Number.isFinite(y)||Math.abs(x)>1e7||Math.abs(y)>1e7)
+      return reject("Move the signer within the board first.");
+    next.push({id:"ap-translator",type:"card",position:{x:x+320,y},data:{
+      family:"constraint",resourceId:"translator",title:"Translator time",availableSeconds:settings.translatorCapacity,
+      provenance:{availableSeconds:settings.translatorCapacity==null?"unknown":"assumed"},
+    }});
+  }
+  const plan=projectVectorPlan(next,edges,volume);
+  return {...plan,graph:plan.spec?toGraphPayload(next,edges,4):null};
 }

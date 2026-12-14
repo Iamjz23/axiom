@@ -1,0 +1,47 @@
+/* Both budgets use the same units, in a single compact control surface. */
+@media screen {
+  .plan-workspace .joint-fields { gap: 14px; }
+  #joint-usage {
+    display: flex; gap: 4px 22px; flex-wrap: wrap; margin-top: 8px; color: var(--lo);
+    font-size: 13px; font-variant-numeric: tabular-nums;
+  }
+  #joint-usage b { color: #dde3ee; font-weight: 500; margin-right: 3px; }
+  .joint-fields .plan-line > span { min-width: 0; overflow-wrap: anywhere; }
+  .joint-pair table { width: 100%; font-size: 13px; border-collapse: collapse; }
+  .joint-pair :is(th,td) { padding: 4px 2px; font-weight: 400; }
+  .joint-pair th { text-align: left; }
+  .joint-pair thead { color: var(--lo); }
+  .joint-pair tbody th { width: 32%; }
+  .joint-pair table input { width: 100%; }
+  .joint-pair .joint-budget { display: flex; align-items: center; width: 100%; max-width: 118px; }
+  .plan-workspace .joint-pair .joint-budget input { flex: 1; padding-inline: 6px; }
+  .plan-workspace .plan-body .joint-budget button:not(.react-flow__controls-button) {
+    padding-inline: 6px; width: 28px; border: 0; color: var(--lo); background: transparent;
+  }
+  .plan-workspace .plan-body .joint-example:not(.react-flow__controls-button) {
+    background: transparent; color: var(--sky,#abc8f4); font-size: 13px;
+    border-color: transparent; margin: 5px 0 6px -5px; padding-inline: 4px;
+  }
+  .plan-workspace .joint-retry h2 { font-size: 15px; letter-spacing: -.012em; font-weight: 550; }
+  .joint-retry { border-top: 1px solid var(--hair); padding-top: 14px; }
+  .joint-pickers { display: grid; grid-template-columns: 1fr 1.2fr; gap: 8px; margin: 12px 0 8px; }
+  .joint-pickers label { font-size: 13px; min-width: 0; color: var(--lo); }
+  .joint-pickers select { display: block; width: 100%; margin-top: 5px; }
+  .joint-actions,.joint-retry li { display: flex; align-items: center; gap: 5px; font-size: 13px; }
+  .joint-retry ul { list-style: none; padding: 0; margin: 10px 0 0; max-height: 168px; overflow: auto; }
+  .joint-retry li { border-top: 1px solid var(--hair); padding: 5px 0; }
+  .joint-retry li span { margin-right: auto; }
+  .plan-workspace #plan-joint-open {
+    display: flex; align-items: center; justify-content: space-between; width: 100%;
+    font-size: 13px; padding-inline: 10px; margin-top: 16px;
+  }
+  .plan-workspace [data-joint] #plan-inspection { padding-block: 10px; }
+  .plan-workspace [data-joint] .plan-story { padding-block: 14px 5px; }
+  .plan-workspace [data-joint] .plan-scroll { padding-block: 16px; }
+}
+@media screen and (min-width: 901px) and (max-width: 1220px), screen and (max-height: 710px) {
+  .plan-workspace [data-joint] #plan-inspection { max-height: 24vh; overflow-y: auto; }
+}
+@media screen and (max-width: 900px), screen and (max-height: 630px) {
+  .plan-workspace [data-joint] #plan-inspection { max-height: none; }
+}

@@ -187,7 +187,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         return;
       }
       const branch = await api.readBranch(target.id);
-      if (branch.graph.schema_version === 3) throw new Error("Open the two-decision variant to trace it. This comparison supports a single decision only.");
+      if (branch.graph.schema_version >= 3) throw new Error("Open the two-decision variant to trace it. This comparison supports a single decision only.");
       const graph = fromGraphPayload(branch.graph);
       if (live) {
         setLoadedLeft(
@@ -501,7 +501,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
       // be older than the row another tab just saved. When the compared branch is
       // also the current one, the same fresh revision must serve both sides.
       const baselineNow = await api.readBranch(leftId);
-      if (baselineNow.graph.schema_version === 3) throw new Error("Two-decision variants cannot be frozen in this comparison.");
+      if (baselineNow.graph.schema_version >= 3) throw new Error("Two-decision variants cannot be frozen in this comparison.");
       const candidateRev = leftId === state.branchId ? baselineNow.rev : state.rev;
       // Handbook 4: the run keeps its own contract, case set and evidence
       // manifest, so a later edit shows this run as historical instead of
@@ -549,7 +549,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
 
       // 2. Read the numbers from those canonical snapshots, not from a render
       //    that may predate the save.
-      if (preview.baseline.graph.schema_version === 3 || preview.candidate.graph.schema_version === 3)
+      if (preview.baseline.graph.schema_version >= 3 || preview.candidate.graph.schema_version >= 3)
         throw new Error("This run cannot evaluate a two-decision variant.");
       const leftGraph = fromGraphPayload(preview.baseline.graph);
       const rightGraph = fromGraphPayload(preview.candidate.graph);

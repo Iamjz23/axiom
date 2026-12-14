@@ -6,7 +6,7 @@ import {
   type RoutedRunOutput,
 } from "../domain/routedRun";
 import { archivedWindowProjection, hasDecisionCard } from "../domain/routedProjection";
-import { evaluatePlanRun } from "../domain/planProjection";
+import { evaluatePlanRun, evaluateVectorPlanRun } from "../domain/planProjection";
 import { serialPoolAmbiguity } from "../domain/project";
 import { fromGraphPayload, type GraphPayload } from "../domain/snapshot";
 import { comparisonSweep, sweepRecord } from "../domain/sweep";
@@ -27,7 +27,7 @@ import { comparisonSweep, sweepRecord } from "../domain/sweep";
  * `replay.mjs` can never record a `mismatch` for a run it could not reproduce.
  * Bump both together whenever the replayed output changes shape.
  */
-export const REPLAY_RUNNER_VERSION = "axiom-replay/7";
+export const REPLAY_RUNNER_VERSION = "axiom-replay/8";
 
 /**
  * R4-7: the shape of the replayed output, kept next to the version it belongs to.
@@ -65,6 +65,10 @@ export const REPLAY_OUTPUT_KEYS = {
     "verdict_reason",
   ],
   plan: [
+    "comparable", "currency", "engine_version", "ledgers", "plan", "reasons",
+    "requested_units", "rows", "verdict", "verdict_reason",
+  ],
+  vector: [
     "comparable", "currency", "engine_version", "ledgers", "plan", "reasons",
     "requested_units", "rows", "verdict", "verdict_reason",
   ],
@@ -132,7 +136,8 @@ export class ReplayRequestError extends Error {
   }
 }
 
-export type ReplayResult = ReplayOutput | RoutedRunOutput | ReturnType<typeof evaluatePlanRun>;
+export type ReplayResult = ReplayOutput | RoutedRunOutput |
+  ReturnType<typeof evaluatePlanRun> | ReturnType<typeof evaluateVectorPlanRun>;
 
 /** Dispatch on the engine the run names; never on the shape of the answer. */
 export function evaluateRun(request: ReplayRequest): ReplayResult {
@@ -143,26 +148,30 @@ export function evaluateRun(request: ReplayRequest): ReplayResult {
       throw new ReplayRequestError("a stored snapshot is not a readable graph");
     }
     const version = graph.schema_version === undefined ? 1 : graph.schema_version;
-    if (![1,2,3].includes(version) || (version !== 3 && graph.nodes.some(n =>
-        typeof n.data === "object" && Object.hasOwn(n.data, "jointCounts")))) {
+    if (![1,2,3,4].includes(version) || graph.nodes.some(n =>
+        typeof n.data !== "object" ||
+        (version < 3 && Object.hasOwn(n.data, "jointCounts")) ||
+        (version !== 4 && (Object.hasOwn(n.data, "extraResources") || Object.hasOwn(n.data, "retryEvents"))))) {
       throw new ReplayRequestError("the graph version cannot carry these inputs");
     }
     return graph.schema_version === undefined ? { ...graph, schema_version: version } : graph;
   };
   request = { ...request, baseline: readable(request.baseline), candidate: readable(request.candidate) };
-  if (engine === "routed-week/2") {
-    if (request.candidate.schema_version !== 3 || request.archive_window_v5 !== undefined) {
-      throw new ReplayRequestError("a two-decision plan requires a schema 3 candidate");
+  if (engine === "routed-week/2" || engine === "routed-week/3") {
+    const schema = engine === "routed-week/2" ? 3 : 4;
+    if (request.candidate.schema_version !== schema || request.archive_window_v5 !== undefined ||
+        ![schema-1,schema].includes(request.baseline.schema_version)) {
+      throw new ReplayRequestError("a plan requires its matching candidate and compatible parent schema");
     }
     try {
-      return evaluatePlanRun(request);
+      return schema === 4 ? evaluateVectorPlanRun(request) : evaluatePlanRun(request);
     } catch {
       // Never forward a private case identifier, label or draft to stderr.
       throw new ReplayRequestError("the two-decision plan is not executable");
     }
   }
-  if (request.baseline.schema_version === 3 || request.candidate.schema_version === 3) {
-    throw new ReplayRequestError("graph schema 3 requires routed-week/2");
+  if (request.baseline.schema_version >= 3 || request.candidate.schema_version >= 3) {
+    throw new ReplayRequestError("advanced graphs require their matching plan engine");
   }
   // /6 refuses ambiguous serial snapshots (including a serial baseline
   // beside a routed candidate). No replay of an old first/last-wins value.

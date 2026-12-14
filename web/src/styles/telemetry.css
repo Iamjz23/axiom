@@ -116,6 +116,8 @@
   #studio-hud .hud-meter > span { transition: width .12s ease, background-color .16s ease; }
 }
 #studio-hud [role="tooltip"] {
+  /* Read-only hover text must not keep itself open over adjacent controls. */
+  pointer-events: none;
   position: absolute;
   bottom: 100%;
   right: 0;

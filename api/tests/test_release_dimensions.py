@@ -56,8 +56,11 @@ def test_health_names_every_dimension_the_service_owns_separately(tmp_path):
         "current": GRAPH_SCHEMA_VERSION,
         "legacy": list(LEGACY_GRAPH_SCHEMA_VERSIONS),
     }
-    assert versions["engines"] == {"serial": "serial-week/1", "routed": "routed-week/1", "plan": "routed-week/2"}
-    assert versions["graph"] == {"current": 3, "legacy": [1, 2]}
+    assert versions["engines"] == {
+        "serial": "serial-week/1", "routed": "routed-week/1",
+        "plan": "routed-week/2", "vector": "routed-week/3",
+    }
+    assert versions["graph"] == {"current": 4, "legacy": [1, 2, 3]}
     assert versions["replay_runner"].startswith("axiom-replay/")
     assert versions["decision_policy"] == store.POLICY_VERSION
     # The schema number is not the engine number and neither is the release.

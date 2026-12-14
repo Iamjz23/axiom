@@ -1,5 +1,5 @@
 import { formatCentsExact } from "./format";
-import type { SequentialView } from "./sequentialView";
+import type { AtomicView, SequentialView } from "./sequentialView";
 import type { Projection } from "./project";
 import type { RoutedCompilation } from "./routedProjection";
 import type { DomainKpi, StudioMeta } from "./studio";
@@ -8,6 +8,7 @@ import type { RoutedResult } from "../engine/routed.mjs";
 /** Read the current engine results. A broken split must never fall back to a serial projection. */
 type Input = {
   sequential?: SequentialView;
+  atomic?: AtomicView;
   routed: Pick<RoutedCompilation, "spec"> | null;
   routedRun: { result: RoutedResult } | null;
   projection: Pick<Projection, "scenario" | "result">;
@@ -88,8 +89,9 @@ function describeLoad({ ticks, availableSeconds, incomplete }: Load): Pick<PoolT
 }
 
 function requestedLoads(input: Input): Load[] {
-  if (input.sequential) {
-    return (input.sequential.result?.requested.pools ?? []).map((p) => ({
+  const plan = input.atomic ?? input.sequential;
+  if (plan) {
+    return (plan.result?.requested.pools ?? []).map((p) => ({
       id: p.id, ticks: BigInt(p.demandSeconds) * TICKS, availableSeconds: p.availableSeconds,
       incomplete: false, charged: p.usedSeconds,
     }));
@@ -116,7 +118,7 @@ function readout(input: Input, peak: Load): PoolTelemetry {
     id: peak.id, name: input.poolTitles?.get(peak.id) || peak.id, ...describeLoad(peak), fillPercent,
     detail: peak.charged === undefined ? demand + " requested · " + available + " available"
       : demand + " planned · " + available + " available · " +
-        count(peak.charged) + (input.sequential?.result?.ledger.completedKnown ? " s charged" : " s confirmed"),
+        count(peak.charged) + ((input.atomic ?? input.sequential)?.result?.ledger.completedKnown ? " s charged" : " s confirmed"),
   };
 }
 
@@ -137,7 +139,7 @@ const defaults: StudioMeta["domain_kpis"] = [
 ];
 
 export function hudTelemetry(input: Input, kpis: StudioMeta["domain_kpis"] = defaults) {
-  const { sequential } = input;
+  const sequential = input.atomic ?? input.sequential;
   const route = input.routed && !sequential ? input.routedRun?.result : null;
   const ledger = sequential ? sequential.result?.ledger : route?.ledger;
   const serial = input.routed || sequential ? null : input.projection.result;
@@ -178,7 +180,8 @@ export function hudTelemetry(input: Input, kpis: StudioMeta["domain_kpis"] = def
           : (uncertain ? "≥" : "") + count(reached) + " of " + count(ledger.arrived),
           why: "Cases that actually reached the second decision, including those held there." },
         { label: "Charged work", value: charged == null || (bound && !charged) ? UNKNOWN : bound + seconds(charged * TICKS),
-          why: "Confirmed work across all pools, including earlier work on stopped cases. Not elapsed time." },
+          why: input.atomic ? "Resource-seconds across all charged attempts, including prior work on stopped cases. Simultaneous charges add work, not elapsed time."
+            : "Confirmed work across all pools, including earlier work on stopped cases. Not elapsed time." },
       ],
     };
   }

@@ -129,9 +129,9 @@ export function BlueprintScreen() {
   const [preview, setPreview] = useState<{ branch: string; example: boolean } | null>(null);
   useEffect(() => { void hydrate(); }, [hydrate]);
   useEffect(() => {
-    if (preview && (version === 3 || branch !== preview.branch)) setPreview(null);
+    if (preview && (version >= 3 || branch !== preview.branch)) setPreview(null);
   }, [preview, version, branch]);
-  if (version === 3 || preview?.branch === branch) {
+  if (version >= 3 || preview?.branch === branch) {
     return <PlanWorkspace key={branch} training={version === 2 && !!preview?.example}
       onCancel={() => setPreview(null)} />;
   }

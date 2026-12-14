@@ -30,6 +30,7 @@ export type LiveNode = {
   control: InlineControl | null;
   pool: PoolTelemetry | null;
   metric: string | null;
+  resourceBreakdown?: boolean;
   modified: boolean;
   private: boolean;
   why?: string;
@@ -74,7 +75,8 @@ type Input = {
  */
 export function useLiveBoard(input: Input): LiveBoard | null {
   const { enabled, derived, edges, meta, masked, disabled, modified, trace, envelope, tools } = input;
-  const { digest, projection, routed, routedRun, poolTitles, sequential } = derived;
+  const { digest, projection, routed, routedRun, poolTitles, atomic } = derived;
+  const sequential = atomic ?? derived.sequential;
   const latest = useRef(input);
   latest.current = input;
   const signals = useMemo(() => {
@@ -101,9 +103,11 @@ export function useLiveBoard(input: Input): LiveBoard | null {
       const control = sequential ? null : getInlineControl(nodes, edges, id);
       const poolId = data.family === "constraint" ? data.resourceId ?? id
         : data.family === "process" ? routed ? data.resourceId || resource.get(id) : resource.get(id) ?? data.resourceId : null;
-      const pool = poolId ? pools.get(poolId) ?? null : null;
+      const joint = atomic && data.family === "process" && !!data.extraResources?.length;
+      // A single-pool gauge would falsely describe the entire joint step.
+      const pool = !joint && poolId ? pools.get(poolId) ?? null : null;
       const context = meta?.node_context[id];
-      // D1 has no verified outbound envelope. Mark linked material as
+      // The plan has no verified outbound envelope. Mark linked material as
       // restricted by default, including a source attached to an ordered row.
       const linked = sequential && (data.sourceId || data.gates?.some((g) => g.sourceId) ||
         data.observedCases?.some((row) => row.source) ||
@@ -124,8 +128,17 @@ export function useLiveBoard(input: Input): LiveBoard | null {
           const reached = sequential.arrivals.get(id) ?? 0;
           const uncertain = sequential.uncertainArrivals.has(id);
           metric = uncertain && !reached ? "Arrivals unknown" : (uncertain ? "≥" : "") + number(reached) + " reached";
+        } else if (joint && poolId && data.activeSeconds != null) {
+          const lines = [{ resourceId: poolId, activeSeconds: data.activeSeconds }, ...data.extraResources!];
+          metric = "Together per attempt" + lines.map(({ resourceId, activeSeconds }) =>
+            "\n" + (poolTitles.get(resourceId) || "Resource") + " · " + number(activeSeconds) + " s").join("");
+        } else if (atomic && data.family === "constraint") {
+          const p = ledger.pools.find(p => p.id === poolId);
+          metric = p ? number(p.demandSeconds) + " s planned\n" +
+            number(p.usedSeconds) + (ledger.completedKnown ? " s charged" : " s confirmed") + "\n" +
+            (p.availableSeconds == null ? "Capacity unknown" : number(p.availableSeconds) + " s available") : "No data";
         } else if (data.family === "process") metric = data.activeSeconds == null
-          ? "Time unknown" : number(data.activeSeconds) + " s per case";
+          ? "Time unknown" : number(data.activeSeconds) + (atomic ? " s per attempt" : " s per case");
         else if (data.family === "constraint") metric = data.availableSeconds == null
           ? "Capacity unknown" : number(data.availableSeconds) + " s available";
         else if (data.family === "economics") metric = bound + number(ledger.completed) + " completed";
@@ -136,7 +149,9 @@ export function useLiveBoard(input: Input): LiveBoard | null {
           ? ledger ? (ledger.completedKnown ? "" : "At least ") + ledger.completed + " released" : "Release unknown"
           : feasible ? feasible.units + " served" : "Throughput unknown";
       }
-      liveNodes.set(id, { control, pool, metric, modified: changed.has(id), private: isPrivate,
+      liveNodes.set(id, { control, pool, metric,
+        resourceBreakdown: !masked && !!atomic && (joint || data.family === "constraint"),
+        modified: changed.has(id), private: isPrivate,
         why: context?.why_insiders_keep_it, tax: context?.hidden_tax });
     }
     const liveEdges = new Map<string, LiveEdge>();
@@ -158,7 +173,7 @@ export function useLiveBoard(input: Input): LiveBoard | null {
       });
     }
     return { nodes: liveNodes, edges: liveEdges };
-  }, [enabled, digest, projection, routed, routedRun, poolTitles, sequential, edges, meta, masked, modified, envelope]);
+  }, [enabled, digest, projection, routed, routedRun, poolTitles, sequential, atomic, edges, meta, masked, modified, envelope]);
   return useMemo(() => signals ? {
     ...signals, masked, disabled, routed: !!routed, sandbox: modified !== undefined || tools.reviewing,
     tools, trace: masked || (tools.reviewing && !sequential) ? null : trace,

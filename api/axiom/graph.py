@@ -19,8 +19,9 @@ from .schemas import Gate, StrictModel
 #: serial board and stays readable (and projectable) until an explicit fork
 #: upgrade; schema 2 adds the exclusive split. Schema 3 is opt-in and
 #: interpretable only by the ordered two-decision plan compiler.
-GRAPH_SCHEMA_VERSION = 3
-LEGACY_GRAPH_SCHEMA_VERSIONS = (1, 2)
+#: Schema 4 adds simultaneous reservations and case-bound second attempts.
+GRAPH_SCHEMA_VERSION = 4
+LEGACY_GRAPH_SCHEMA_VERSIONS = (1, 2, 3)
 
 Family = Literal["demand", "process", "constraint", "decision", "economics", "evidence", "action"]
 Relation = Literal[
@@ -284,6 +285,37 @@ class DemandCard(CommonCard):
     destinationBriefs: DestinationBriefs | None = None
 
 
+class ExtraResource(StrictModel):
+    """One simultaneous reservation. A missing price must be explicit."""
+
+    resourceId: str = Field(min_length=1, max_length=64)
+    activeSeconds: int = Field(ge=1, le=86_400)
+    rateCentsPerHour: int | None = Field(ge=0, le=10**12)
+
+    @field_validator("resourceId")
+    @classmethod
+    def exact_id(cls, value):
+        if value.strip().strip("\ufeff") != value:
+            raise ValueError("Use the exact nonblank resource identifier.")
+        return value
+
+
+class RetryEvent(StrictModel):
+    """An explicit second verification, never a capacity or approval bypass."""
+
+    ordinal: int = Field(ge=1, le=10_000)
+    caseId: str = Field(min_length=1, max_length=64)
+    trigger: Literal["verification_failed"]
+    secondOutcome: Literal["pass", "fail", "unknown"]
+
+    @field_validator("caseId")
+    @classmethod
+    def exact_id(cls, value):
+        if value.strip().strip("\ufeff") != value:
+            raise ValueError("Use the exact nonblank case identifier.")
+        return value
+
+
 class ProcessCard(CommonCard):
     family: Literal["process"]
     artifactIn: str | None = Field(default=None, max_length=200)
@@ -302,13 +334,17 @@ class ProcessCard(CommonCard):
     setupCents: int | None = Field(default=None, ge=0, le=10**12)
     resourceId: str | None = Field(default=None, max_length=64)
 
+    extraResources: list[ExtraResource] = Field(default_factory=list, max_length=3)
+    retryEvents: list[RetryEvent] = Field(default_factory=list, max_length=10_000)
+
     @model_serializer(mode="wrap")
-    def preserve_missing_wait(self, serialize):
+    def preserve_omitted_inputs(self, serialize):
         # Missing on old snapshots is different from an explicit "unknown".
         # Preserve the historical bytes used by replay and evidence digests.
         payload = serialize(self)
-        if "queueWaitSeconds" not in self.model_fields_set:
-            payload.pop("queueWaitSeconds", None)
+        for field in ("queueWaitSeconds", "extraResources", "retryEvents"):
+            if field not in self.model_fields_set:
+                payload.pop(field, None)
         return payload
 
 
@@ -502,7 +538,7 @@ class EdgeIn(StrictModel):
 
 
 class GraphIn(StrictModel):
-    schema_version: Literal[1, 2, 3] = 1
+    schema_version: Literal[1, 2, 3, 4] = 1
     nodes: list[NodeIn] = Field(default_factory=list, max_length=200)
     edges: list[EdgeIn] = Field(default_factory=list, max_length=400)
 
@@ -525,10 +561,25 @@ class GraphIn(StrictModel):
         # two arms can be recognised and a third volume wire refused.
         flows_out: dict[tuple[str, str], str] = {}
         flows_in: dict[str, list[str]] = {}
+        retry_targets = 0
         for node in self.nodes:
+            if node.data.family == "process":
+                step = node.data
+                if self.schema_version != 4 and step.model_fields_set & {"extraResources", "retryEvents"}:
+                    raise ValueError("Simultaneous resources and retries require a schema 4 variant.")
+                if step.extraResources:
+                    pool_ids = [claim.resourceId for claim in step.extraResources]
+                    if len(set(pool_ids)) != len(pool_ids) or step.resourceId in pool_ids:
+                        raise ValueError("Each simultaneous claim needs its own distinct pool.")
+                if step.retryEvents:
+                    retry_targets += 1
+                    events = step.retryEvents
+                    if (retry_targets > 1 or len({e.caseId for e in events}) != len(events)
+                            or any(b.ordinal <= a.ordinal for a, b in zip(events, events[1:]))):
+                        raise ValueError("List each case once, in order, at only one retry step.")
             if node.data.family == "decision":
-                if self.schema_version != 3 and "jointCounts" in node.data.model_fields_set:
-                    raise ValueError("joint route counts require an explicit schema 3 variant")
+                if self.schema_version < 3 and "jointCounts" in node.data.model_fields_set:
+                    raise ValueError("joint route counts require an explicit schema 3 or 4 variant")
                 if self.schema_version == 1:
                     raise ValueError(
                         f"decision card {node.id} needs graph schema version 2; upgrade the graph "

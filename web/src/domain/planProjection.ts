@@ -1,4 +1,6 @@
 import { PLAN_ENGINE_VERSION, PLAN_LIMITS, simulatePlan, validatePlan } from "../engine/routedPlan.mjs";
+import { VECTOR_ENGINE_VERSION, simulateVectorPlan, validateVectorPlan,
+  type PlanResult, type VectorResult, type VectorSpec } from "../engine/routedPlan.mjs";
 import type { PlanArm, PlanCase, PlanDecision, PlanGate, PlanSpec, PlanWork } from "../engine/routedPlan.mjs";
 import { fromBoardPayload, type GraphPayload } from "./snapshot";
 import type { BoardEdge, BoardNode, CardData, GateState } from "./types";
@@ -98,8 +100,19 @@ function authorities(nodes:BoardNode[],demand:BoardNode,decisions:BoardNode[],fi
   return [...merged.values()].sort(byId);
 }
 
-function compile(nodes:BoardNode[], edges:BoardEdge[], requestedUnits:number):PlanSpec {
+function compile(nodes:BoardNode[],edges:BoardEdge[],requestedUnits:number):PlanSpec;
+function compile(nodes:BoardNode[],edges:BoardEdge[],requestedUnits:number,vector:true):VectorSpec;
+function compile(nodes:BoardNode[],edges:BoardEdge[],requestedUnits:number,vector=false):PlanSpec|VectorSpec {
   if(nodes.length>200 || edges.length>400) reject("size","Use at most 200 cards and 400 wires.");
+  for(const node of nodes) {
+    if(!("extraResources" in node.data || "retryEvents" in node.data)) continue;
+    if(!vector || node.data.family!=="process")
+      reject("plan_version","Only a process on an explicit joint-work branch can carry these entries.",node.id);
+    const {extraResources:extras,retryEvents:events}=node.data;
+    if(("extraResources" in node.data && (!Array.isArray(extras) || extras.length>3)) ||
+        ("retryEvents" in node.data && (!Array.isArray(events) || events.length>requestedUnits)))
+      reject("bad_vector","Use at most three extra pools and one repeat for each selected case.",node.id);
+  }
   const nodeById=new Map(nodes.map(n=>[n.id,n]));
   if(nodeById.size!==nodes.length || new Set(edges.map(e=>e.id)).size!==edges.length)
     reject("duplicate_id","Every card and wire must have a unique ID.");
@@ -115,6 +128,9 @@ function compile(nodes:BoardNode[], edges:BoardEdge[], requestedUnits:number):Pl
     reject("currency","Declare one consistent currency for demand and outcome.",outcome.id);
   const flow=new Map<string,Map<string,BoardEdge>>(), resource=new Map<string,string>();
   const pools=new Map<string,BoardNode>(), rates=new Map<string,number|null>();
+  const recordRate=(poolId:string,rate:number|null)=>{
+    rates.set(poolId,rates.has(poolId) && rates.get(poolId)!==rate ? null : rate);
+  };
   for(const node of family("constraint")) {
     const key=node.data.resourceId ?? node.id;
     if(!key.trim() || pools.has(key)) reject("pool_identity","Give each capacity pool a distinct ID.",node.id);
@@ -164,9 +180,18 @@ function compile(nodes:BoardNode[], edges:BoardEdge[], requestedUnits:number):Pl
       if((d.batchSize??1)!==1 || (d.setupSeconds??0)!==0 || (d.reworkBps??0)!==0 ||
           [d.unitCents,d.setupCents,d.repeatCents].some(v=>v!=null && v!==0))
         reject("unsupported_work","This plan cannot run batches, setup, rework or separate step charges.",node.id);
-      const rate=d.rateCentsPerHour ?? null;
-      rates.set(poolId,rates.has(poolId) && rates.get(poolId)!==rate ? null : rate);
-      steps.push({id:node.id,via:e.id,poolId,seconds:d.activeSeconds});
+      recordRate(poolId,d.rateCentsPerHour??null);
+      const reserved=new Set([poolId]);
+      for(const extra of d.extraResources??[]) {
+        if(!extra || !extra.resourceId || pools.get(extra.resourceId)?.data.resourceId!==extra.resourceId ||
+            reserved.has(extra.resourceId))
+          reject("joint_pool","Name a different existing capacity pool for each partner.",node.id);
+        reserved.add(extra.resourceId);
+        recordRate(extra.resourceId,extra.rateCentsPerHour);
+      }
+      steps.push({id:node.id,via:e.id,poolId,seconds:d.activeSeconds,
+        ...(d.extraResources?.length?{extraResources:d.extraResources.map(x=>({...x}))}:{}),
+        ...(d.retryEvents?.length?{retryEvents:d.retryEvents.map(x=>({...x}))}:{})});
       e=wire(node.id,"volume_out");
     }
   }
@@ -191,8 +216,8 @@ function compile(nodes:BoardNode[], edges:BoardEdge[], requestedUnits:number):Pl
   const unreachable=family("process").find(n=>!flow.get(n.id)?.size);
   if(unreachable) reject("unreachable_step","Connect this step to the modeled flow or remove it.",unreachable.id);
   const cost=resolveVariableCost(outcome.data);
-  const spec:PlanSpec={
-    engineVersion:PLAN_ENGINE_VERSION,currency,requestedUnits,unitPriceCents:demand.data.unitPriceCents??null,
+  const spec:PlanSpec|VectorSpec={
+    engineVersion:vector?VECTOR_ENGINE_VERSION:PLAN_ENGINE_VERSION,currency,requestedUnits,unitPriceCents:demand.data.unitPriceCents??null,
     fixedWeeklyCents:outcome.data.fixedWeeklyCents??null,
     variableCentsPerUnit:cost.engineValue===undefined ? 0 : cost.engineValue,
     pools:[...pools].map(([id,n])=>({id,availableSeconds:n.data.availableSeconds??null,
@@ -201,7 +226,8 @@ function compile(nodes:BoardNode[], edges:BoardEdge[], requestedUnits:number):Pl
     decisions:[a.decision,b.decision],gates:authorities(nodes,demand,decisions,a.decision),
     ...cohort(first.end,a.end,requestedUnits),
   };
-  validatePlan(spec);
+  if(spec.engineVersion===VECTOR_ENGINE_VERSION) validateVectorPlan(spec);
+  else validatePlan(spec);
   return spec;
 }
 
@@ -217,6 +243,11 @@ function freeze(graph:GraphPayload) {
   if(graph.schema_version!==3) throw new Error("Only schema 3 is a two-decision plan.");
   const {nodes,edges,requestedUnits}=fromBoardPayload(graph);
   const spec=compile(nodes,edges,requestedUnits), result=simulatePlan(spec);
+  const {snapshot,plan}=summary(nodes,result,spec.basis);
+  return {currency:spec.currency,requestedUnits,snapshot,plan};
+}
+
+function summary(nodes:BoardNode[],result:PlanResult|VectorResult,basis:PlanSpec["basis"]) {
   const {pools,...ledger}=result.ledger;
   const index=new Map([...nodes].sort(byId).map((n,i)=>[n.id,i+1]));
   const case_set=Array<number>(9).fill(0);
@@ -227,10 +258,10 @@ function freeze(graph:GraphPayload) {
     return [t.first[0]+t.second[0],dispositions[t.disposition],t.stopNodeId?index.get(t.stopNodeId)!:0,
       ...t.nodeIds.map(id=>index.get(id)!)];
   });
-  return {currency:spec.currency,requestedUnits,snapshot:{...ledger,pools:pools.map(p=>({
+  return {index,snapshot:{...ledger,pools:pools.map(p=>({
       availableSeconds:p.availableSeconds,usedSeconds:p.usedSeconds,demandSeconds:p.demandSeconds,
       rateCentsPerHour:p.rateCentsPerHour,state:p.state,
-    }))},plan:{version:1,basis:spec.basis,stages:2,case_set,traces}};
+    }))},plan:{version:1,basis,stages:2,case_set,traces}};
 }
 
 /** /7 intentionally binds anonymous execution codes and exact totals only.
@@ -243,4 +274,42 @@ export function evaluatePlanRun({baseline,candidate}:{baseline:GraphPayload;cand
     rows:[],currency:current.currency,requested_units:current.requestedUnits,
     ledgers:{baseline:baseline.schema_version===3?freeze(baseline).snapshot:null,candidate:current.snapshot},
     plan:current.plan};
+}
+
+export type VectorProjection = {spec:VectorSpec|null;issues:PlanIssue[]};
+
+export function projectVectorPlan(nodes:BoardNode[],edges:BoardEdge[],requestedUnits:number):VectorProjection {
+  try { return {spec:compile(nodes,edges,requestedUnits,true),issues:[]}; }
+  catch(error) {
+    return {spec:null,issues:[error instanceof InvalidPlan ? error.issue :
+      {code:"vector_rejected",detail:error instanceof Error ? error.message : "Invalid joint work or retry."}]};
+  }
+}
+
+function freezeVector(graph:GraphPayload) {
+  if(graph.schema_version!==4) throw new Error("A joint-work plan requires schema 4.");
+  const {nodes,edges,requestedUnits}=fromBoardPayload(graph);
+  const spec=compile(nodes,edges,requestedUnits,true);
+  const result=simulateVectorPlan(spec);
+  const {snapshot,plan,index}=summary(nodes,result,spec.basis);
+  // Case ordinal + canonical node number identify the ordered original
+  // vector. Status codes bind every debit, including withheld companions.
+  const attempts:number[][]=[];
+  const claimStatus={charged:0,deferred:1,capacity_unknown:2,withheld:3};
+  for(const row of result.trace) for(const visit of row.visits) {
+    if(!visit.claims.length) continue;
+    const outcome=visit.trigger?1:visit.outcome==="pass"?2:visit.outcome==="fail"?3:visit.outcome==="unknown"?4:0;
+    attempts.push([row.ordinal,index.get(visit.nodeId)!,visit.attempt,outcome,
+      ...visit.claims.map(c=>claimStatus[c.status])]);
+  }
+  return {currency:spec.currency,requestedUnits,snapshot,plan:{...plan,version:2,attempts}};
+}
+
+export function evaluateVectorPlanRun({baseline,candidate}:{baseline:GraphPayload;candidate:GraphPayload}) {
+  const current=freezeVector(candidate);
+  const parent=baseline.schema_version===3?freeze(baseline):freezeVector(baseline);
+  return {engine_version:VECTOR_ENGINE_VERSION,comparable:false,reasons:["single_plan_only"],
+    verdict:"undetermined",verdict_reason:"Two-decision runs are single-plan receipts, not a paired recommendation.",
+    rows:[],currency:current.currency,requested_units:current.requestedUnits,
+    ledgers:{baseline:parent.snapshot,candidate:current.snapshot},plan:current.plan};
 }

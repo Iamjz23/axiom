@@ -1,5 +1,6 @@
 import { routedTraceToll, type RoutedDisposition } from "../engine/routed.mjs";
 import { simulate, type ResultRow, type Status } from "../engine/simulate.mjs";
+import { claimStory, claimedPool, dispositionReason } from "./jointWitness";
 import { formatCentsExact } from "./format";
 import type { StudioMeta } from "./studio";
 import { formatWorkSeconds, primaryPool } from "./telemetry";
@@ -11,6 +12,8 @@ export type TraceHighlight = {
   nodeId: string;
   edgeId: string | null;
   poolNodeId: string | null;
+  poolNodeIds?: readonly string[];
+  attempt?: 1 | 2;
   visitedNodeIds: readonly string[];
   visitedEdgeIds: readonly string[];
   stepKey: string;
@@ -24,7 +27,7 @@ export type PlaybackInput = {
   meta?: StudioMeta | null;
 };
 
-type Frame = Pick<TraceHighlight, "nodeId" | "edgeId" | "poolNodeId"> & {
+type Frame = Pick<TraceHighlight, "nodeId" | "edgeId" | "poolNodeId" | "poolNodeIds" | "attempt"> & {
   title: string;
   story: string;
   time?: string;
@@ -124,10 +127,67 @@ function planOrder({ derived, nodes, edges }: PlaybackInput, ordinal?: number): 
     basis: row.basis === "observed" ? "Ordered cases" : "Joint scenario" };
 }
 
+/** Each retry is an internal visit, never another case or incoming wire.
+ * Cumulative work adds resource-seconds and cannot establish elapsed time. */
+function atomicOrder({ derived, nodes, edges }: PlaybackInput, ordinal?: number): Playback | null {
+  const { spec, result } = derived.atomic!;
+  if (!spec || !result?.trace.length || (ordinal != null && !Number.isInteger(ordinal))) return null;
+  const rows = result.trace;
+  const index = ordinal == null ? Math.max(0, rows.findIndex(r => r.disposition !== "completed")) : ordinal - 1;
+  const row = rows[index];
+  if (!row || row.ordinal !== index + 1 || !row.visits.length) return null;
+  let charged = 0n;
+  const frames: Frame[] = [];
+  for (const [i, visit] of row.visits.entries()) {
+    const { nodeId, edgeId, claims, attempt } = visit;
+    const node = nodes.find(n => n.id === nodeId);
+    const previous = row.visits[i - 1];
+    if (!node) return null;
+    if (attempt === 2) {
+      if (edgeId !== null || previous?.nodeId !== nodeId || previous.trigger !== "verification_failed") return null;
+    } else if (i && !edges.some(e => e.id === edgeId && e.relation === "flows_to" &&
+        e.source === previous.nodeId && e.target === nodeId)) return null;
+
+    const disposition = i === row.visits.length - 1 ? row.disposition : undefined;
+    const poolNodeIds: string[] = [];
+    let story = row.basis === "observed" ? "Enter in the recorded order." : "Enter in the modeled order.";
+    if (node.data.family === "process") {
+      if (!claims.length) return null;
+      for (const claim of claims) {
+        const pool = claimedPool(nodes, claim);
+        if (!pool || claim.nodeId !== nodeId) return null;
+        poolNodeIds.push(pool.id);
+        charged += BigInt(claim.chargedSeconds);
+      }
+      story = claimStory(visit, nodes);
+    } else if (node.data.family === "decision") {
+      const slot = spec.decisions.findIndex(d => d.id === nodeId);
+      if (slot < 0) return null;
+      const route = slot === 0 ? row.first : row.second;
+      story = "Decision " + (slot + 1) + ": " + (route === "unknown"
+        ? "missing classification. Follow the exception rule." : route + " path.");
+    }
+    if (disposition === "completed") story = dispositionReason(row);
+    if (disposition && (disposition === "held" || disposition === "rejected") && !row.retryStop) {
+      // A successful second verification is distinct from any later authority check.
+      story = (attempt === 2 ? "Retry passed. " : "") + (disposition === "held" ? "Held. " : "Rejected. ") +
+        dispositionReason(row);
+    }
+    frames.push({
+      nodeId, edgeId, poolNodeIds, poolNodeId: poolNodeIds.length === 1 ? poolNodeIds[0] : null,
+      attempt: claims.length ? attempt : undefined, title: node.data.title, story, disposition,
+      time: formatWorkSeconds(charged * 10_000n),
+    });
+  }
+  return { mode: "trace", ordinal: row.ordinal, caseCount: rows.length, frames,
+    basis: row.basis === "observed" ? "Ordered cases" : "Joint scenario" };
+}
+
 /** Read a single existing ledger row. Never resimulate a routed case alone:
  * doing so would erase the capacity used by the orders ahead of it. */
 export function traceOrder(input: PlaybackInput, ordinal?: number): Playback | null {
   const { derived, nodes, edges } = input;
+  if (derived.atomic) return atomicOrder(input, ordinal);
   if (derived.sequential) return planOrder(input, ordinal);
   if (!derived.routed) return ordinal == null || ordinal === 1 ? serialOrder(input) : null;
   const spec = derived.routed.spec;
@@ -239,7 +299,7 @@ function serialOrder({ derived, nodes, edges }: PlaybackInput): Playback | null 
 /** A guided inspection, not three guaranteed problems. A split is not a retry,
  * and an unknown price does not prove a margin loss. */
 export function tourStops({ derived, nodes, meta }: PlaybackInput): Playback | null {
-  if (derived.sequential) return null;
+  if (derived.atomic || derived.sequential) return null;
   const peak = primaryPool(derived);
   const resource = poolCard(nodes, peak?.id);
   const demand = nodes.find((n) => n.data.family === "demand");

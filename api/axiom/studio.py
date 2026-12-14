@@ -226,7 +226,10 @@ def import_schema() -> dict:
     # decision field the current intake cannot accept, even as null.
     schema = StudioImport.model_json_schema()
     schema["$defs"]["DecisionCard"]["properties"].pop("jointCounts")
-    schema["$defs"].pop("JointCounts")
+    for field in ("extraResources", "retryEvents"):
+        schema["$defs"]["ProcessCard"]["properties"].pop(field)
+    for model in ("JointCounts", "ExtraResource", "RetryEvent"):
+        schema["$defs"].pop(model)
     return {"$schema": "https://json-schema.org/draft/2020-12/schema", **schema}
 
 

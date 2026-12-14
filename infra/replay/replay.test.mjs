@@ -318,12 +318,74 @@ test("the plan recipe has an explicit shape, no paired verdict, and the same led
   assert.equal(pair.comparable, false);
 });
 
+
+const vectorGraph = () => JSON.parse(readFileSync(join(root, "fixtures", "studio", "ap-joint.graph.json"), "utf8"));
+test("schema 4 and vector-only inputs cannot fall through to an older solver or archive", () => {
+  const joint = vectorGraph();
+  const request = {baseline:planGraph(), candidate:joint, engine_version:"routed-week/3"};
+  for (const engine_version of ["serial-week/1", "routed-week/1", "routed-week/2"]) {
+    assert.equal(runCli({...request,engine_version}).status, 2);
+    assert.equal(runCli({baseline:joint,candidate:planGraph(),engine_version}).status, 2);
+  }
+  assert.equal(runCli({...request,baseline:routed()}).status, 2);
+  assert.equal(runCli({...request,candidate:planGraph()}).status, 2);
+  assert.equal(runCli({...request,archive_window_v5:true}).status, 2);
+  for (const key of ["extraResources","retryEvents"]) {
+    const hidden = planGraph();
+    hidden.nodes.find(n=>n.id==="ap-sign").data[key] = [];
+    assert.equal(runCli({...request,baseline:hidden}).status, 2);
+    assert.equal(runCli({baseline:routed(),candidate:hidden,engine_version:"routed-week/2"}).status, 2);
+  }
+  const invalid = vectorGraph();
+  invalid.nodes.find(n=>n.id==="ap-sign").data.retryEvents = [
+    {ordinal:8,caseId:"private-bad-case-id",trigger:"verification_failed",secondOutcome:"pass"}
+  ];
+  const failure=runCli({...request,candidate:invalid});
+  assert.equal(failure.status,2);
+  assert.doesNotMatch(failure.stderr,/private-bad-case-id/);
+});
+
+test("the vector ledger binds ordered attempts and atomic reservations without raw case IDs", () => {
+  const candidate = vectorGraph();
+  const request = {baseline:planGraph(), candidate, engine_version:"routed-week/3"};
+  const result = evaluateRun(request);
+  const receipt = runCli(request);
+  assert.equal(receipt.status,0,receipt.stderr);
+  assert.deepEqual(JSON.parse(receipt.stdout),result);
+  assert.deepEqual(Object.keys(result).sort(),SHAPES[REPLAY_RUNNER_VERSION].vector);
+  assert.deepEqual([...REPLAY_OUTPUT_KEYS.vector],SHAPES[REPLAY_RUNNER_VERSION].vector);
+  assert.equal(result.engine_version,request.engine_version);
+  assert.equal(result.comparable,false);
+  assert.equal(result.ledgers.baseline.held,2);
+  assert.equal(result.ledgers.candidate.completed,9);
+  assert.equal(result.ledgers.candidate.deferred,1);
+  assert.equal(result.plan.version,2);
+  assert.equal(result.plan.traces.length,10);
+  assert.ok(result.plan.attempts.some(row=>row[0]===10 && row.length===6));
+  assert.doesNotMatch(receipt.stdout,/ap-sign|translator|se-1|ee-1/);
+  const pair = evaluateRun({...request,baseline:candidate});
+  assert.deepEqual(pair.ledgers.baseline,pair.ledgers.candidate);
+  candidate.nodes.find(n=>n.id==="ap-sign").data.retryEvents =
+    [{ordinal:8,caseId:"se-1",trigger:"verification_failed",secondOutcome:"pass"}];
+  candidate.nodes.find(n=>n.id==="ap-translator").data.availableSeconds=40;
+  const retry = evaluateRun(request);
+  assert.equal(retry.ledgers.candidate.retryAttempts,1);
+  assert.deepEqual(retry.plan.attempts.filter(r=>r[0]===8 && r.length===6).map(r=>r.slice(2,4)),[[1,1],[2,2]]);
+  assert.deepEqual(JSON.parse(runCli(request).stdout),retry);
+});
+
 // /6 restricts ambiguous serial inputs, not the output shape of accepted pairs.
 SHAPES["axiom-replay/6"] = SHAPES["axiom-replay/5"];
 // /7 adds a separate plan; legacy output and its replay proofs do not change.
 SHAPES["axiom-replay/7"] = {
   ...SHAPES["axiom-replay/6"],
   plan: ["comparable","currency","engine_version","ledgers","plan","reasons",
+    "requested_units","rows","verdict","verdict_reason"],
+};
+
+SHAPES["axiom-replay/8"] = {
+  ...SHAPES["axiom-replay/7"],
+  vector: ["comparable","currency","engine_version","ledgers","plan","reasons",
     "requested_units","rows","verdict","verdict_reason"],
 };
 

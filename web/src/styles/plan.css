@@ -102,9 +102,11 @@
   .plan-workspace .plan-body .plan-primary:enabled:not(.react-flow__controls-button):hover { background: white; }
 }
 @media screen and (max-width: 900px), screen and (max-height: 630px) {
-  .app-shell.plan-workspace { height: auto; overflow: visible; min-height: 100dvh; }
-  .plan-body { grid-template-columns: minmax(0,1fr); }
-  .plan-canvas { min-height: 320px; }
+  .app-shell.studio-workspace.plan-workspace { height: auto; overflow: visible; min-height: 100dvh; }
+  /* Let the rail follow the entire route and witness, not a collapsed grid
+     track. Otherwise the pan surface intercepts taps at narrow zoom. */
+  .plan-workspace .plan-body { display: block; flex: none; }
+  .plan-workspace .plan-canvas { flex: 0 0 320px; min-height: 320px; }
   .plan-rail { border-left: none; border-top: 1px solid var(--hair); }
   .plan-scroll { overflow: visible; }
   .plan-scroll, .plan-rail footer { width: min(100%,540px); margin-inline: auto; }

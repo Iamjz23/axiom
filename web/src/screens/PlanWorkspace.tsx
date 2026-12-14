@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Board } from "../canvas/Board";
 import { LiveContext, useLiveBoard, type CanvasTools } from "../canvas/liveBoard";
-import { planSettings, previewPlan } from "../domain/planUpgrade";
+import { planSettings, previewPlan, previewVectorPlan, vectorSettings, type PlanSettings, type VectorSettings } from "../domain/planUpgrade";
+import { projectPlan, projectVectorPlan } from "../domain/planProjection";
+import { JointControls } from "../shell/JointControls";
+import { eventChoices, jointForm, readJointForm, type JointForm } from "../shell/jointInputs";
+import { JointWitness } from "../panels/JointWitness";
 import { sequentialView } from "../domain/sequentialView";
 import { fromBoardPayload } from "../domain/snapshot";
 import type { BoardNode, BoardEdge } from "../domain/types";
@@ -42,8 +46,42 @@ function movedStop(before: PlanResult | null, after: PlanResult | null) {
   return from && to && from !== to ? { from, to } : null;
 }
 
-type LocalEdit = { form: PlanForm; rev: number; nodes: BoardNode[]; edges: BoardEdge[] };
-export function PlanWorkspace({ training, onCancel }: {training: boolean; onCancel: () => void}) {
+const isPaired = (value: PlanSettings): value is VectorSettings =>
+  "retryEvents" in value && "translatorSeconds" in value;
+
+// Extra resources are explicit process claims, not additional graph inputs.
+// Render their paths only on the read-only canvas. Never feed them back into
+// projection, persistence, playback, or the legacy single-pool interpreter.
+function drawResourceLinks(graph: { nodes: BoardNode[]; edges: BoardEdge[] }) {
+  const links: BoardEdge[] = [];
+  const used = new Set(graph.edges.map(edge => edge.id));
+  for (const step of graph.nodes) for (const claim of step.data.extraResources ?? []) {
+    const pool = graph.nodes.find(n => n.data.family === "constraint" && n.data.resourceId === claim.resourceId);
+    if (!pool) continue;
+    let id = "joint-link-" + links.length;
+    while (used.has(id)) id += "-";
+    used.add(id);
+    links.push({id, relation: "uses_resource", source: pool.id, target: step.id,
+      sourceHandle: "resource_out", targetHandle: "resource_in"});
+  }
+  return {nodes:graph.nodes, edges:[...graph.edges, ...links]};
+}
+
+type LocalEdit = { form: PlanForm | JointForm; rev: number; nodes: BoardNode[]; edges: BoardEdge[] };
+type WorkspaceProps = {training: boolean; onCancel: () => void};
+
+export function PlanWorkspace(props: WorkspaceProps) {
+  const version = useBlueprint(s => s.graphVersion);
+  const [testPair, setTestPair] = useState(false);
+  const joint = version === 4 || (version === 3 && testPair);
+  return <RouteWorkspace key={joint ? "joint" : "single"} training={props.training} joint={joint}
+    onJoint={() => setTestPair(true)} onCancel={joint ? () => {
+      setTestPair(false);
+      requestAnimationFrame(() => document.getElementById("plan-joint-open")?.focus());
+    } : props.onCancel} />;
+}
+
+function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps & {joint: boolean; onJoint: () => void}) {
   const nodes = useBlueprint(s => s.nodes);
   const edges = useBlueprint(s => s.edges);
   const units = useBlueprint(s => s.requestedUnits);
@@ -57,7 +95,7 @@ export function PlanWorkspace({ training, onCancel }: {training: boolean; onCanc
   const uncertain = useBlueprint(s => s.saveUnconfirmed);
   const hasUndo = useBlueprint(s => s.history.length > 0);
   const hasRedo = useBlueprint(s => s.future.length > 0);
-  const upgrade = version === 2;
+  const upgrade = joint ? version === 3 : version === 2;
   const [edit, setEdit] = useState<LocalEdit | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -67,13 +105,27 @@ export function PlanWorkspace({ training, onCancel }: {training: boolean; onCanc
   const parked = save === "conflict" || save === "error" || uncertain;
   const stale = !!edit && (edit.nodes !== nodes || edit.edges !== edges || edit.rev !== revision);
   const locked = busy || save !== "saved" || parked;
-  const base = useMemo(() => planSettings(nodes, edges, units, version), [nodes, edges, units, version]);
+  const base = useMemo(() => !joint ? planSettings(nodes, edges, units, version) : null,
+    [nodes, edges, units, version, joint]);
+  const pair = useMemo(() => version >= 3 ? vectorSettings(nodes, edges, units, version) : null,
+    [nodes, edges, units, version]);
+  // The picker is bound to the persisted cohort, not the last good preview.
+  // Failed, hidden and out-of-scope cases cannot be substituted by row number.
+  const choices = useMemo(() => {
+    if (!joint || !pair || parked || stale) return [];
+    const {spec} = version === 4 ? projectVectorPlan(nodes, edges, units) : projectPlan(nodes, edges, units);
+    return spec ? eventChoices(spec.cases, spec.decisions[0].missing) : [];
+  }, [joint, pair, parked, stale, nodes, edges, units, version]);
   const first = nodes.find(n => n.data.family === "decision" && (upgrade || n.id !== "ap-approval"))?.data;
   const group = useMemo(() => ({standard: first?.standardCases ?? 0, exception: first?.exceptionCases ?? 0,
     rows: first?.observedCases ?? []}), [first]);
   const seed = useMemo(() => base ? formForPlan(base, training) : null, [base, training]);
-  const form = edit?.form ?? seed;
-  const fields = useMemo(() => form && base ? readPlanForm(form, group, base) : null, [form, group, base]);
+  const form = edit && !("events" in edit.form) ? edit.form : seed;
+  const pairedSeed = useMemo(() => joint && pair ? jointForm(pair) : null, [joint, pair]);
+  const paired = edit && "events" in edit.form ? edit.form : pairedSeed;
+  const routeFields = useMemo(() => form && base ? readPlanForm(form, group, base) : null, [form, group, base]);
+  const pairFields = useMemo(() => paired && pair ? readJointForm(paired, pair, choices) : null, [paired, pair, choices]);
+  const fields = joint ? pairFields : routeFields;
 
   // No simulation of an invalid replacement; the previous valid topology and
   // trace unmount as soon as an incomplete field or stale generation appears.
@@ -81,16 +133,19 @@ export function PlanWorkspace({ training, onCancel }: {training: boolean; onCanc
     if (parked || stale || error) return null;
     if (!upgrade && !edit) return { nodes, edges, requestedUnits: units };
     if (!fields?.value) return null;
-    const proposed = previewPlan(nodes, edges, units, version, fields.value);
+    const proposed = isPaired(fields.value)
+      ? previewVectorPlan(nodes, edges, units, version, fields.value)
+      : previewPlan(nodes, edges, units, version, fields.value);
     return proposed.graph && proposed.spec ? fromBoardPayload(proposed.graph) : null;
   }, [nodes, edges, units, version, fields, upgrade, edit, parked, stale, error]);
   const graph = preview ?? empty;
-  const derived = useDerived(graph.nodes, graph.edges, graph.requestedUnits, 3);
-  const { spec, result, arrivals, uncertainArrivals } = derived.sequential!;
+  const drawn = useMemo(() => joint ? drawResourceLinks(graph) : graph, [joint, graph]);
+  const derived = useDerived(graph.nodes, graph.edges, graph.requestedUnits, joint ? 4 : 3);
+  const { spec, result, arrivals, uncertainArrivals } = joint ? derived.atomic! : derived.sequential!;
   const ledger = result?.ledger;
-  const original = useMemo(() => !upgrade && !!edit && !parked && !stale
-    ? sequentialView(nodes, edges, units).result : null, [nodes, edges, units, upgrade, !!edit, parked, stale]);
-  const moved = useMemo(() => movedStop(original, result), [original, result]);
+  const original = useMemo(() => !joint && !upgrade && !!edit && !parked && !stale
+    ? sequentialView(nodes, edges, units).result : null, [nodes, edges, units, joint, upgrade, !!edit, parked, stale]);
+  const moved = useMemo(() => movedStop(original, derived.sequential?.result ?? null), [original, derived.sequential]);
   const player = useTraceTour({ ...graph, meta, derived, masked: !result,
     sessionKey: [branch, revision, version, !!edit].join(":") });
   const diagnosis = useDiagnosis(false, { ...graph, meta, derived });
@@ -108,7 +163,7 @@ export function PlanWorkspace({ training, onCancel }: {training: boolean; onCanc
   const reached = spec && arrivals.get(spec.decisions[1].id);
   const uncertainReach = spec && uncertainArrivals.has(spec.decisions[1].id);
   const valid = !!fields?.value && !!result && !stale && !error;
-  const commit = !locked && valid && !!branch && (upgrade ? training || confirmed : !!edit);
+  const commit = !locked && valid && !!branch && (upgrade ? joint || training || confirmed : !!edit);
   const issue = error ?? (stale ? "This draft started on another revision. Revert to see the saved route." :
     parked ? "Resolve the save before running the route." : fields?.error ||
       "Check both routes and use whole seconds between 1 and 86,400 for each task.");
@@ -128,7 +183,7 @@ export function PlanWorkspace({ training, onCancel }: {training: boolean; onCanc
   }, [edit, busy, save, uncertain]);
   useEffect(() => { if (player.ordinal) setOrder(String(player.ordinal)); }, [player.ordinal]);
 
-  function change(next: PlanForm) {
+  function change(next: PlanForm | JointForm) {
     if (locked || stale || error) return;
     setEdit({ form: next, rev: revision, nodes, edges });
     setConfirmed(false);
@@ -147,12 +202,17 @@ export function PlanWorkspace({ training, onCancel }: {training: boolean; onCanc
     working.current = true;
     setBusy(true);
     try {
-      const request = { branchId: branch, baseRev: revision, settings: fields.value };
+      const request = { branchId: branch, baseRev: revision };
       if (upgrade) {
-        const id = await active.upgradePlan({ ...request, name: "Review + sign-off" });
+        const id = isPaired(fields.value)
+          ? await active.upgradeVectorPlan({ ...request, name: "Signer + translator", settings: fields.value })
+          : await active.upgradePlan({ ...request, name: "Review + sign-off", settings: fields.value });
         if (!id) throw new Error();
       } else {
-        if (!active.updatePlan(request)) throw new Error();
+        const updated = isPaired(fields.value)
+          ? active.updateVectorPlan({ ...request, settings: fields.value })
+          : active.updatePlan({ ...request, settings: fields.value });
+        if (!updated) throw new Error();
         setEdit(null);
         setConfirmed(false);
       }
@@ -183,12 +243,12 @@ export function PlanWorkspace({ training, onCancel }: {training: boolean; onCanc
     <header className="plan-top">
       <StudioMark />
       <button type="button" id="plan-return" disabled={locked || (!upgrade && (!!edit || !parent))}
-        onClick={() => void leave()}>{upgrade && edit ? "Discard preview" : "Back to original"}</button>
+        onClick={() => void leave()}>{upgrade && edit ? "Discard preview" : joint ? "Back to route" : "Back to original"}</button>
       <select id="branch-select" aria-label="Branch" disabled={locked || upgrade || !!edit}
         value={branch ?? ""} onChange={e => void leave(e.target.value)}>
         {branches.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
       </select>
-      <span className="plan-crumb">{upgrade ? "Preview" : "Variant"} · Two decisions</span>
+      <span className="plan-crumb">{upgrade ? "Preview" : "Variant"} · {joint ? "Paired work" : "Two decisions"}</span>
       <span id="save-state" role="status">{busy ? "Checking…" : uncertain && save === "error" ? "Save unconfirmed" :
         save === "saved" && (upgrade || edit) ? "Local preview" : saveLabel[save]}</span>
       {!upgrade && <>
@@ -199,21 +259,29 @@ export function PlanWorkspace({ training, onCancel }: {training: boolean; onCanc
       </>}
     </header>
     {parked && <SaveRecovery />}
-    <main className="plan-body" id={upgrade ? "plan-preview" : "plan-workspace"} inert={parked}>
+    <main className="plan-body" data-joint={joint || undefined}
+      id={joint ? (upgrade ? "joint-preview" : "joint-workspace") : (upgrade ? "plan-preview" : "plan-workspace")} inert={parked}>
       <div className="plan-main">
         <section className="plan-story">
-          <h1 tabIndex={-1} id="plan-heading">Who gets through the second check?</h1>
+          <h1 tabIndex={-1} id="plan-heading">{joint ? "Can both people take the next case?" :
+            "Who gets through the second check?"}</h1>
           <div id="plan-summary" role="status">{ledger ? <>
             <strong>{ledger.completedKnown ? "" : "At least "}{ledger.completed} of {ledger.arrived} completed</strong>
             <span>{ledger.held} held</span><span>{ledger.deferred} deferred</span><span>{ledger.rejected} rejected</span>
             {!!ledger.capacityUnknown && <span>{ledger.capacityUnknown} capacity unknown</span>}
             <span>{uncertainReach && !reached ? "Reached second check: unknown" :
               (uncertainReach ? "At least " : "") + (reached ?? 0) + " reached sign-off check"}</span>
+            {derived.atomic?.result && <span>{derived.atomic.result.ledger.retryAttempts} retry {derived.atomic.result.ledger.retryAttempts === 1 ? "attempt" : "attempts"}</span>}
           </> : "Waiting for a complete route."}</div>
+          {joint && pair && ledger && <div id="joint-usage" aria-label="Planned demand and confirmed resource use">
+            {ledger.pools.filter(p => p.id === "signer" || p.id === "translator").map(p =>
+              <span key={p.id} data-joint-pool={p.id}><b>{p.id === "signer" ? "Signer" : "Translator"}</b>{" "}
+                {p.usedSeconds} s charged · {p.demandSeconds} s planned</span>)}
+          </div>}
         </section>
         <section className="plan-canvas" aria-label="Two-decision route">
-          {live && result ? <LiveContext.Provider value={live}><Board readOnlyPlan={graph} /></LiveContext.Provider>
-            : <div className="plan-empty"><h2>Pair the two decisions</h2>
+          {live && result ? <LiveContext.Provider value={live}><Board readOnlyPlan={drawn} /></LiveContext.Provider>
+            : <div className="plan-empty"><h2>{joint ? "Complete the paired step" : "Pair the two decisions"}</h2>
               <p>{issue}</p><small>Results and tracing stay off until the route is complete.</small></div>}
         </section>
         <section id="plan-inspection" aria-label="Inspect one case">
@@ -226,27 +294,35 @@ export function PlanWorkspace({ training, onCancel }: {training: boolean; onCanc
               {player.ordinal ? "Stop" : "Trace"}{current ? " #" + ordinal : ""}
             </button>
           </div>
+          {current && "visits" in current ? <JointWitness row={current} nodes={graph.nodes} /> :
           <div className="plan-reason" aria-live="polite">{current ? <>
             <strong>#{ordinal} {outcome(current)}</strong>{" "}{explanation(current, graph.nodes)}
             <small>{moved ? "Same completed total. Deferral moved from #" + moved.from + " to #" + moved.to + "." :
               current.basis === "scenario" ? "Modeled queue position, not an observed case." : "In the original row order."}
               {" "}{current.attempts.reduce((sum, a) => sum + a.chargedSeconds, 0)} s of work charged.</small>
-          </> : result ? "Choose a case in this queue." : "No current result."}</div>
+          </> : result ? "Choose a case in this queue." : "No current result."}</div>}
         </section>
       </div>
       <aside className="plan-rail" aria-label="Adjust the second check">
         <div className="plan-scroll">
-          {base && form ? <PlanControls {...{base, group, form, upgrade, training, confirmed}}
+          {paired && pair ? <JointControls form={paired} choices={choices} role={pair.reviewer}
+            disabled={locked || stale || !!error} onChange={change} onInspect={id => setOrder(String(id))} />
+          : base && form ? <PlanControls {...{base, group, form, upgrade, training, confirmed}}
             disabled={locked || stale || !!error} onConfirm={setConfirmed} onChange={change} /> :
             <p>This topology can’t be edited with the sign-off controls.</p>}
-          <p className="plan-limit">This route uses two decisions. Probe, Synthesize, AI, comparison and export support the original only.</p>
+          {!joint && version === 3 && pair && result && <button type="button" id="plan-joint-open"
+            disabled={locked || !!edit} onClick={onJoint}>
+            Test two resources together <Icon name="arrow" />
+          </button>}
+          <p className="plan-limit">{joint ? "Case pairing and order stay fixed. " : ""}
+            Probe, Synthesize, AI, comparison and export require a single decision.</p>
         </div>
         <footer>
           {!result && <p role="status" id="plan-error">{issue}</p>}
           {result && upgrade && <p>{training ? "Synthetic example. " : ""}Creates a separate variant. The original stays untouched.</p>}
           <div>
             <button type="button" id="plan-revert" disabled={locked || (!edit && !error)} onClick={revert}>Revert</button>
-            <button type="button" id={upgrade ? "plan-fork" : "plan-apply"} className="plan-primary"
+            <button type="button" id={joint ? (upgrade ? "joint-fork" : "joint-apply") : (upgrade ? "plan-fork" : "plan-apply")} className="plan-primary"
               disabled={!commit} onClick={() => void apply()}>{upgrade ? "Create variant" : "Apply changes"}</button>
           </div>
         </footer>

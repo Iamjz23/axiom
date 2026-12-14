@@ -34,7 +34,10 @@ ARTIFACT = ROOT / "web" / "replay-dist" / "replay.mjs"
 # /6 refuses ambiguous serial resource assignments rather than replaying an
 # order-dependent first/last choice. It applies the serial delivery promise to
 # every routed release. No output keys are exempted from comparison.
-RUNNER_VERSION = "axiom-replay/7"
+# /7 added ordered, single-claim plans. /8 adds a distinct vector engine.
+# Matching earlier plans are re-executed without altering their old receipts.
+RUNNER_VERSION = "axiom-replay/8"
+RUNNER_V7 = "axiom-replay/7"
 MAX_INPUT_BYTES = 4_000_000
 TIMEOUT_SECONDS = 20
 
@@ -46,6 +49,9 @@ FROZEN_EARLIER_RUNNER = "frozen_under_earlier_runner"
 SERIAL_ENGINE = "serial-week/1"
 ROUTED_ENGINE = "routed-week/1"
 PLAN_ENGINE = "routed-week/2"
+VECTOR_ENGINE = "routed-week/3"
+VERSION_BY_ENGINE = {PLAN_ENGINE: 3, VECTOR_ENGINE: 4}
+PLAN_ENGINES = frozenset(VERSION_BY_ENGINE)
 
 #: The part of a serial output that is the arithmetic. Identity fields (names,
 #: revisions) are provenance, not the result the runner can reproduce. Unchanged
@@ -94,6 +100,7 @@ ENGINE_SEMANTIC_KEYS: dict[str, tuple[str, ...]] = {
     SERIAL_ENGINE: SEMANTIC_KEYS,
     ROUTED_ENGINE: ROUTED_SEMANTIC_KEYS,
     PLAN_ENGINE: SEMANTIC_KEYS + ("engine_version", "ledgers", "plan"),
+    VECTOR_ENGINE: SEMANTIC_KEYS + ("engine_version", "ledgers", "plan"),
 }
 
 
@@ -137,7 +144,9 @@ def keys_changed_since(engine_version: str, recorded_runner: str | None) -> froz
 #: says whether the pinned local runner can REPLAY that engine. Both are replayed
 #: by `web/src/replay/entry.ts`, which dispatches on `engine_version`; a run is
 #: given a verified label only when its output digest equals the runner's.
-SUPPORTED_ENGINES: dict[str, bool] = {SERIAL_ENGINE: True, ROUTED_ENGINE: True, PLAN_ENGINE: True}
+SUPPORTED_ENGINES: dict[str, bool] = {
+    SERIAL_ENGINE: True, ROUTED_ENGINE: True, PLAN_ENGINE: True, VECTOR_ENGINE: True,
+}
 
 
 class ReplayProblem(Exception):
@@ -229,7 +238,7 @@ def _graph_schema(graph: Any) -> int | None:
     if not isinstance(graph, dict):
         return None
     number = graph.get("schema_version", 1)
-    return number if type(number) is int and number in (1, 2, 3) else None
+    return number if type(number) is int and number in (1, 2, 3, 4) else None
 
 
 def _artifact_identity() -> tuple[str, str | None]:
@@ -417,8 +426,9 @@ def verify(
     and is retried with the same request key. Nothing unverified is written on
     the server for a failure that may clear in seconds.
     """
-    if engine_version == PLAN_ENGINE:
-        if recorded_runner is not None and recorded_runner != RUNNER_VERSION:
+    if engine_version in PLAN_ENGINES:
+        earlier_plan = engine_version == PLAN_ENGINE and recorded_runner == RUNNER_V7
+        if recorded_runner not in (None, RUNNER_VERSION) and not earlier_plan:
             raise ReplayUnsupported("This is an archived plan receipt, not a current execution.")
         if set(output) != set(ENGINE_SEMANTIC_KEYS[engine_version]):
             raise ReplayUnsupported("A plan receipt must contain exactly the canonical aggregate output.")
@@ -448,10 +458,13 @@ def verify(
     )
     proof: dict = {}
     replayed = evaluate(**request, _proof=proof)
-    if engine_version == PLAN_ENGINE and (
+    schema = VERSION_BY_ENGINE.get(engine_version)
+    if schema is not None and (
         set(replayed) != set(ENGINE_SEMANTIC_KEYS[engine_version]) or not proof
-        or proof["candidate_schema"] != 3 or proof["baseline_schema"] not in (2, 3)
-        or replayed.get("engine_version") != PLAN_ENGINE
+        or proof["candidate_schema"] != schema or proof["baseline_schema"] not in (schema-1, schema)
+        or replayed.get("engine_version") != engine_version
+        or not isinstance(replayed.get("plan"), dict) or replayed["plan"].get("version") != schema-2
+        or (("attempts" in replayed["plan"]) != (schema == 4))
         or replayed.get("comparable") is not False or replayed.get("verdict") != "undetermined"
     ):
         raise ReplayUnsupported("The plan runner could not provide its exact execution boundary.")

@@ -41,3 +41,29 @@ export type PlanResult = {
 };
 export function validatePlan(spec:PlanSpec):void;
 export function simulatePlan(spec:PlanSpec):PlanResult;
+export const VECTOR_ENGINE_VERSION: "routed-week/3";
+export type ExtraResource = {resourceId:string;activeSeconds:number;rateCentsPerHour:number|null};
+export type RetryEvent = {
+  ordinal:number;caseId:string;trigger:"verification_failed";secondOutcome:"pass"|"fail"|"unknown";
+};
+export type VectorWork = PlanWork & {extraResources?:ExtraResource[];retryEvents?:RetryEvent[]};
+type VectorArm = {steps:VectorWork[];exit:string};
+export type VectorDecision = Omit<PlanDecision,"arms"> & {arms:{standard:VectorArm;exception:VectorArm}};
+export type VectorSpec = Omit<PlanSpec,"engineVersion"|"prefix"|"decisions"> & {
+  engineVersion:typeof VECTOR_ENGINE_VERSION;prefix:VectorWork[];decisions:[VectorDecision,VectorDecision];
+};
+export type VectorClaim = Omit<PlanAttempt,"status"> & {status:PlanAttempt["status"]|"withheld"};
+export type VectorVisit = {
+  nodeId:string;edgeId:string|null;attempt:1|2;trigger:"verification_failed"|null;
+  outcome:"pass"|"fail"|"unknown"|null;claims:VectorClaim[];
+};
+export type VectorTrace = Omit<PlanTrace,"attempts"> & {
+  visits:VectorVisit[];attempts:VectorClaim[];retryStop:"exhausted"|"unconfirmed"|null;
+};
+export type VectorResult = Omit<PlanResult,"engineVersion"|"trace"|"ledger"> & {
+  engineVersion:typeof VECTOR_ENGINE_VERSION;
+  ledger:PlanResult["ledger"] & {retryAttempts:number;retryExhausted:number;retryUnconfirmed:number};
+  trace:VectorTrace[];
+};
+export function validateVectorPlan(spec:VectorSpec):void;
+export function simulateVectorPlan(spec:VectorSpec):VectorResult;

@@ -206,7 +206,7 @@ def test_a_routed_run_is_replayed_by_the_routed_engine_and_can_be_verified(tmp_p
 
 def test_the_supported_engines_are_both_replayable():
     assert replay.SUPPORTED_ENGINES == {
-        "serial-week/1": True, "routed-week/1": True, "routed-week/2": True,
+        "serial-week/1": True, "routed-week/1": True, "routed-week/2": True, "routed-week/3": True,
     }
 
 
@@ -776,7 +776,7 @@ def test_only_exact_prior_window_digest_is_unsupported(monkeypatch):
                   engine_version="routed-week/1")
     with pytest.raises(replay.ReplayUnsupported, match="delivery_window"):
         replay.verify(**kwargs, output=old, recorded_runner="axiom-replay/5")
-    for version in (None, "axiom-replay/6", "axiom-replay/7"):
+    for version in (None, "axiom-replay/6", "axiom-replay/7", "axiom-replay/8"):
         assert replay.verify(**kwargs, output=old, recorded_runner=version)[0] == "mismatch"
     tampered = {**old, "verdict_reason": "unrelated change"}
     assert replay.verify(**kwargs, output=tampered, recorded_runner="axiom-replay/5")[0] == "mismatch"
@@ -785,7 +785,7 @@ def test_only_exact_prior_window_digest_is_unsupported(monkeypatch):
 
 def test_corrected_routed_math_is_not_excused_as_a_runner_shape_change(tmp_path, runner):
     """A /4 record is immutable and a changed /5 answer must not pass recheck."""
-    assert replay.RUNNER_VERSION == "axiom-replay/7"
+    assert replay.RUNNER_VERSION == "axiom-replay/8"
     database, run = _frozen_routed(tmp_path, runner)
     _frozen_under(database, run["id"], "axiom-replay/4")
     runner.answer = routed_output(comparison={"pool": "reviewer", "released_minutes": 0.02})

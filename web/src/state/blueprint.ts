@@ -27,7 +27,7 @@ import { detectPack, packRef } from "../domain/packs";
 import type { PackRef } from "../domain/packs/manifest";
 import { seedFor, seedFromPack, type Seed, type SeedKind } from "../domain/seeds";
 import { fromBoardPayload, toGraphPayload, type GraphPayload } from "../domain/snapshot";
-import { previewPlan, type PlanSettings } from "../domain/planUpgrade";
+import { previewPlan, previewVectorPlan, type PlanSettings, type VectorSettings } from "../domain/planUpgrade";
 import { editQuickBar, reviseConfidence, type QuickBarInput, type StudioMeta, type StudioStart } from "../domain/studio";
 import { studioTemplate } from "../domain/studioTemplates";
 import { editInline } from "../domain/inlineControl";
@@ -272,7 +272,7 @@ function readOnly(state: BlueprintState): boolean {
 const PREVIEW_ONLY = "Save or revert the What-If layer before continuing.";
 
 function editableControl(state: BlueprintState) {
-  if (state.graphVersion === 3) throw new Error("Edit both decisions in the plan editor.");
+  if (state.graphVersion >= 3) throw new Error("Edit both decisions in the plan editor.");
   if (state.whatIf && state.whatIf.status !== "preview") throw new Error("Finish saving or revert this What-If layer.");
   if (state.saveState === "conflict" || state.saveState === "error" || state.deletingBranchId ||
       (readOnly(state) && !state.whatIf && !protectedOriginal(state))) {
@@ -621,6 +621,8 @@ type BlueprintState = {
   switchBranch: (id: string) => Promise<void>;
   upgradePlan: (input: { branchId: string; baseRev: number; name: string; settings: PlanSettings }) => Promise<string | null>;
   updatePlan: (input: { branchId: string; baseRev: number; settings: PlanSettings }) => boolean;
+  upgradeVectorPlan: (input: { branchId: string; baseRev: number; name: string; settings: VectorSettings }) => Promise<string | null>;
+  updateVectorPlan: (input: { branchId: string; baseRev: number; settings: VectorSettings }) => boolean;
   forkCurrent: (name: string) => Promise<string | null>;
   acceptGhost: (request: {
     branchId: string; baseRev: number; childId: string; name: string; input: GhostInput;
@@ -807,7 +809,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       const patch = typeof update === "function" ? update(state) : update;
       if ("branchId" in patch) {
         gesture = null;
-        if (patch.branchId && patch.graphVersion !== 3 && protectedOriginal(patch) && patch.nodes) {
+        if (patch.branchId && (patch.graphVersion ?? 1) < 3 && protectedOriginal(patch) && patch.nodes) {
           const board = { ...state, ...patch };
           const original = captureLayer(board);
           const recovery = restoreLayer({
@@ -895,6 +897,21 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       predictCase: null,
       pack: packRefOf(graph.nodes),
     });
+  }
+
+  function commitPlanEdit(state: BlueprintState, plan: ReturnType<typeof previewPlan> | ReturnType<typeof previewVectorPlan>) {
+    if (!plan.graph || !plan.spec || plan.graph.schema_version !== state.graphVersion) {
+      set({ connectError: plan.issues[0]?.detail ?? "Check both decisions." });
+      return false;
+    }
+    if (JSON.stringify(plan.graph) === snapshot(state.nodes, state.edges, state.graphVersion)) return true;
+    // Keep measurements and selection while committing the inputs together.
+    const cards = new Map(plan.graph.nodes.map(n => [n.id, n.data]));
+    if (cards.size !== state.nodes.length || state.nodes.some(n => !cards.has(n.id))) return false;
+    const nodes = state.nodes.map(n => cards.get(n.id) === n.data ? n : { ...n, data: cards.get(n.id)! });
+    set({ ...recordEdit(state, undefined, Date.now()), nodes, connectError: null });
+    get().touch();
+    return true;
   }
 
   /** A successful fork cannot switch away from a newer draft or a different board. */
@@ -1719,19 +1736,27 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     const state = get();
     if (!branchId || state.branchId !== branchId || state.rev !== baseRev || state.graphVersion !== 3 ||
         !canLeave(state, session.epoch) || readOnly(state) || gesture) return false;
-    const plan = previewPlan(state.nodes, state.edges, state.requestedUnits, 3, settings);
+    return commitPlanEdit(state, previewPlan(state.nodes, state.edges, state.requestedUnits, 3, settings));
+  },
+
+  upgradeVectorPlan: async ({ branchId, baseRev, name, settings }) => {
+    const state = get();
+    if (!branchId || state.branchId !== branchId || state.rev !== baseRev || state.graphVersion !== 3 ||
+        !canLeave(state, session.epoch) || gesture || !name.trim() || name.trim().length > 80) return null;
+    const plan = previewVectorPlan(state.nodes, state.edges, state.requestedUnits, 3, settings);
     if (!plan.graph || !plan.spec) {
-      set({ connectError: plan.issues[0]?.detail ?? "Check both decisions." });
-      return false;
+      set({ connectError: plan.issues[0]?.detail ?? "Check joint work and retries." });
+      return null;
     }
-    if (JSON.stringify(plan.graph) === snapshot(state.nodes, state.edges, 3)) return true;
-    // Keep React Flow measurements and selection while committing the joint
-    // cells, second authority and marginal counts as one undoable edit.
-    const cards = new Map(plan.graph.nodes.map(n => [n.id, n.data]));
-    const nodes = state.nodes.map(n => cards.get(n.id) === n.data ? n : { ...n, data: cards.get(n.id)! });
-    set({ ...recordEdit(state, undefined, Date.now()), nodes, connectError: null });
-    get().touch();
-    return true;
+    return forkAndSelect(branchId, { name: name.trim(), base_rev: baseRev,
+      upgrade: "routed-week/3", graph: plan.graph });
+  },
+
+  updateVectorPlan: ({ branchId, baseRev, settings }) => {
+    const state = get();
+    if (!branchId || state.branchId !== branchId || state.rev !== baseRev || state.graphVersion !== 4 ||
+        !canLeave(state, session.epoch) || readOnly(state) || gesture) return false;
+    return commitPlanEdit(state, previewVectorPlan(state.nodes, state.edges, state.requestedUnits, 4, settings));
   },
 
   forkCurrent: async (name) => {
@@ -1767,7 +1792,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     const { blueprintId, graphVersion } = state;
     const epoch = session.epoch;
     if (!blueprintId || !branchId || state.branchId !== branchId || state.rev !== baseRev ||
-        state.graphVersion === 3 || !canLeave(state, epoch) || !childId || childId === branchId || !name.trim() || gesture) return null;
+        state.graphVersion >= 3 || !canLeave(state, epoch) || !childId || childId === branchId || !name.trim() || gesture) return null;
     const board = projectProbe(state.nodes, state.edges, state.requestedUnits);
     const synthesis = { ...input };
     const ghost = previewGhost(board, synthesis);
@@ -1802,7 +1827,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   /** Transactional candidate fork at a captured revision. No edits or saves to the parent. */
   forkPrepared: async (input) => {
     const state = get();
-    if (state.graphVersion === 3 || !state.branchId || !canLeave(state, session.epoch) || input.baseRev !== state.rev) return null;
+    if (state.graphVersion >= 3 || !state.branchId || !canLeave(state, session.epoch) || input.baseRev !== state.rev) return null;
     return forkAndSelect(state.branchId, {
       name: input.name, base_rev: input.baseRev,
       graph: toGraphPayload(input.nodes, input.edges, state.graphVersion),
@@ -2479,7 +2504,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   addDecision: () => get().insertSplit(),
 
   applyMechanism: (presetId, options = {}) => {
-    if (get().graphVersion === 3) return { status: "rejected", previewId: null, reasons: ["Use the plan editor."] };
+    if (get().graphVersion >= 3) return { status: "rejected", previewId: null, reasons: ["Use the plan editor."] };
     if (readOnly(get())) return { status: "rejected", previewId: null, reasons: ["Open a What-If branch first."] };
     const preview = previewMechanism(get().nodes, get().edges, presetId, options);
     if (!preview) {

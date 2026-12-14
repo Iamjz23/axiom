@@ -50,7 +50,7 @@ export function ReturnVisitPanel({ onClose }: { onClose: () => void }) {
         const fetched = await Promise.all(
           [...wanted].map(async (id) => {
             const branch = await api.readBranch(id);
-            if (branch.graph.schema_version === 3) throw new Error("This trial does not support two-decision variants.");
+            if (branch.graph.schema_version >= 3) throw new Error("This trial does not support two-decision variants.");
             const graph = fromGraphPayload(branch.graph);
             return [
               id,

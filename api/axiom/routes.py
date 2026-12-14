@@ -93,7 +93,7 @@ class ForkIn(StrictModel):
     base_rev: int = Field(ge=0, le=2**63 - 1)
     graph: GraphIn | None = None
     synthesis: GhostInput | None = None
-    upgrade: Literal["routed-week/2"] | None = None
+    upgrade: Literal["routed-week/2", "routed-week/3"] | None = None
 
     @field_validator("upgrade")
     @classmethod
@@ -233,6 +233,7 @@ def health(request: Request) -> dict[str, Any]:
                 "serial": ENGINE_VERSION,
                 "routed": replay.ROUTED_ENGINE,
                 "plan": replay.PLAN_ENGINE,
+                "vector": replay.VECTOR_ENGINE,
             },
             "replay_runner": replay.RUNNER_VERSION,
             "decision_policy": store.POLICY_VERSION,

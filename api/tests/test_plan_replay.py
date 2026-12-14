@@ -68,7 +68,7 @@ def test_plan_joint_counts_are_bounded_typed_cells(bad):
         GraphIn.model_validate(g)
 
 
-@pytest.mark.parametrize("bad", [False, True, 1.0, 2.0, 3.0, "3", 4])
+@pytest.mark.parametrize("bad", [False, True, 1.0, 2.0, 3.0, 4.0, "3", "4", 5])
 def test_graph_format_not_coerced(bad):
     with pytest.raises(ValidationError):
         GraphIn.model_validate({"schema_version":bad})
@@ -125,7 +125,8 @@ def test_explicit_opt_in_only_no_stale_parent_no_in_place(client):
         (parent,draft(),{"upgrade":PLAN,"rev":1}),
     ]:
         assert fork(client, source, g, **opts).status_code == 409
-    assert fork(client, parent, draft(), upgrade="routed-week/3").status_code == 422
+    assert fork(client, parent, draft(), upgrade="routed-week/3").status_code == 409
+    assert fork(client, parent, draft(), upgrade="routed-week/4").status_code == 422
     assert fork(client, parent, draft(), upgrade=None).status_code == 422
     assert client.get("/api/branches/plan").status_code == 404
     assert branch(client,parent) == before

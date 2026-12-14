@@ -219,6 +219,9 @@ export interface CardData extends Record<string, unknown> {
   elapsedDays?: number | null;
 
   // process
+  /** Schema 4 only: one indivisible operation, then at most one declared repeat. */
+  extraResources?: import("../engine/routedPlan.mjs").ExtraResource[];
+  retryEvents?: import("../engine/routedPlan.mjs").RetryEvent[];
   actor?: string;
   tag?: string;
   artifactIn?: string;

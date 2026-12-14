@@ -149,7 +149,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   // In a serial workflow the pool feeds all its steps from a separate lane.
   // Keep its pins off the horizontal work channel; pin IDs stay canonical.
   const serial = !!live && !live.routed;
-  const traced = trace?.nodeId === id ? "current" : trace?.poolNodeId === id ? "resource"
+  const traced = trace?.nodeId === id ? "current" : (trace?.poolNodeId === id || trace?.poolNodeIds?.includes(id)) ? "resource"
     : trace?.visitedNodeIds.includes(id) ? "past" : undefined;
   const [hint, setHint] = useState(false);
   // W5c.1: the canvas marks a card the trial added or changed. It is a reading,
@@ -239,6 +239,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       data-family={family}
       data-live={signal ? "true" : undefined}
       data-load={signal?.pool?.state}
+      data-resource-breakdown={signal?.resourceBreakdown || undefined}
       data-private={signal?.private || undefined}
       data-modified={signal?.modified || undefined}
       data-trace={traced}
