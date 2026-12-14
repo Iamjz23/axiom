@@ -219,9 +219,6 @@ export function validateConnection(
     if (targetFamily !== "process") {
       return { ok: false, message: "A capacity card attaches to a process, not to demand or economics." };
     }
-    if (edges.some((edge) => edge.relation === "uses_resource" && edge.target === target.id)) {
-      return { ok: false, message: "This step already has a capacity wire. Remove it before choosing another pool." };
-    }
   }
 
   if (attempt.relation === "attaches_evidence") {
@@ -252,6 +249,11 @@ export function validateConnection(
   );
   if (duplicate) {
     return { ok: false, message: "That wire already exists." };
+  }
+
+  if (attempt.relation === "uses_resource" &&
+      edges.some((edge) => edge.relation === "uses_resource" && edge.target === target.id)) {
+    return { ok: false, message: "This step already has a capacity wire. Remove it before choosing another pool." };
   }
 
   return { ok: true, ...HANDLES[attempt.relation] };

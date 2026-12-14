@@ -236,7 +236,10 @@ describe("Observed split inspector & counterfactual UI regressions", () => {
       .getAllByRole("button")
       .find((btn) => btn.id.startsWith("cf-flip-"));
     expect(flipBtn).toBeDefined();
+    expect(flipBtn!.textContent).toContain("Count crosses");
+    expect(screen.getByText(/Standard-first scenario, not the observed queue/)).toBeDefined();
     fireEvent.click(flipBtn!);
+    expect(document.getElementById("cf-flip-sentence")?.textContent).toContain("prevents a verdict");
 
     const tryValueBtn = document.querySelector("#cf-flip-right") as HTMLButtonElement | null;
     expect(tryValueBtn).not.toBeNull();
@@ -311,7 +314,10 @@ describe("Observed split inspector & counterfactual UI regressions", () => {
       .getAllByRole("button")
       .find((btn) => btn.id.startsWith("cf-flip-"));
     expect(flipBtn).toBeDefined();
+    expect(flipBtn!.textContent).toContain("Count crosses");
+    expect(screen.getByText(/Standard-first scenario, not the observed queue/)).toBeDefined();
     fireEvent.click(flipBtn!);
+    expect(document.getElementById("cf-flip-sentence")?.textContent).toContain("prevents a verdict");
 
     const tryValueBtn = document.querySelector("#cf-flip-right") as HTMLButtonElement | null;
     expect(tryValueBtn).not.toBeNull();

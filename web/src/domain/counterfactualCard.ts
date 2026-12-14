@@ -775,19 +775,21 @@ export function buildCounterfactual(input: CounterfactualInput): CounterfactualM
     // The AP gate can withhold a winner while its raw release count still
     // crosses the control. Keep that pair explorable, without a win label.
     const ledger = input.routed.ledgers.candidate?.ledger;
-    if (!flips.length && !input.routedScenario && ledger && (ledger.held || ledger.rejected) &&
-        ledger.pools.every((p) => p.availableSeconds != null)) {
-      const raw = input.routed.comparison;
-      const crossing = countCrossing(raw.sweep.map((row) => ({
-        exceptions: row.exceptions, completed: row.new_completed,
-      })), raw.old_units);
+    // For an observed queue, the buttons apply a separate standard-first
+    // scenario. Its crossing and control count must both come from that run.
+    const stopped = input.routedScenario ? input.routedScenario.stopper != null : ledger?.held || ledger?.rejected;
+    if (!flips.length && stopped && ledger?.pools.every((p) => p.availableSeconds != null)) {
+      const oldCount = input.routedScenario?.oldUnits ?? input.routed.comparison.old_units;
+      const crossing = countCrossing(rows.map((row) => ({
+        exceptions: row.exceptions, completed: "newCompleted" in row ? row.newCompleted : row.new_completed,
+      })), oldCount);
       if (crossing) {
         const { left, right } = crossing;
         flips.push({
           value: right.exceptions, previous: left.exceptions, before: "unknown", after: "unknown", gap: [],
           valueText: right.exceptions + " exceptions", previousText: left.exceptions + " exceptions",
           sentence: "Counts only: " + left.completed + " → " + right.completed +
-            " against " + raw.old_units + " on the old route. Release eligibility prevents a verdict.",
+            " against " + oldCount + " on the old route. Release eligibility prevents a verdict.",
         });
       }
     }
