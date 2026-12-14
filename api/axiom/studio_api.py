@@ -13,7 +13,7 @@ from . import store
 from .errors import ApiProblem
 from .graph import GraphIn
 from .studio import MAX_BYTES, Quoted, StudioImport, parse_packet
-from .studio_state import current_metadata, fingerprint, read_state, stored_tag
+from .studio_state import PRACTICE_VERSION, current_metadata, fingerprint, read_state, stored_tag
 
 router = APIRouter(prefix="/api")
 
@@ -111,7 +111,10 @@ def read_studio(
         if base_rev is not None and base_rev != row["rev"]:
             raise ApiProblem(409, "revision_conflict", "That branch changed. Refresh before reading its sources.")
         meta = current_metadata(state, GraphIn.model_validate_json(row["graph_json"])) if state["metadata_json"] else None
-        return {"meta": meta, "ground_truth_branch_id": state["baseline_id"] if state["locked"] else None}
+        result = {"meta": meta, "ground_truth_branch_id": state["baseline_id"] if state["locked"] else None}
+        if state["practice"] == PRACTICE_VERSION:
+            result["practice_branch_id"] = state["baseline_id"]
+        return result
 
 
 # Include nullable/non-FK references and ON DELETE CASCADE/SET NULL links.

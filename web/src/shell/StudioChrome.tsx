@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { EconomicLens, StudioTemplate } from "../domain/studio";
 import { startStudioTarget, type StudioTarget } from "../domain/studioTarget";
 import { useBlueprint } from "../state/blueprint";
+import { APPrediction } from "../panels/APPractice";
+import { startAPPractice } from "../state/apPractice";
 import { WalkExport } from "../panels/WalkExport";
 import { useWorkspace, type PanelType } from "../state/workspace";
 
@@ -101,13 +103,15 @@ function errorText(problem: unknown) {
   return problem instanceof Error ? problem.message : "The blueprint could not be opened.";
 }
 
-export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget }: {
+export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onPractice }: {
+  onPractice: () => void;
   onTarget: (target: StudioTarget) => void;
   onDone: () => void;
   onCsv: (file: File) => void;
   onOpen: (panel: "library" | "projects") => void;
   onBusy?: (busy: boolean) => void;
 }) {
+  const [investigate, setInvestigate] = useState(false);
   const [lens, setLens] = useState<EconomicLens>("owner_pl");
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -115,6 +119,7 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget }: {
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const current = useBlueprint((s) => s.blueprintId);
+  const practice = useBlueprint((s) => s.studioMeta?.practice === "ap-practice/1");
   const run = async (task: () => Promise<void>) => {
     if (busy) return;
     setError("");
@@ -144,7 +149,7 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget }: {
         // CSV mapping and explicit confirmation remain the existing, separate review step.
         // A cold import needs its own notebook, not an invented sample model.
         const state = useBlueprint.getState();
-        if (!state.blueprintId) {
+        if (!state.blueprintId || practice) {
           await state.startSeed("blank", prompt.trim() || "CSV intake");
           if (!useBlueprint.getState().blueprintId) throw new Error("Unable to prepare a notebook for CSV review.");
         }
@@ -152,6 +157,27 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget }: {
       } else throw new Error("Choose an .axiom.json blueprint or a CSV file.");
     });
   };
+  if (investigate) return <APPrediction busy={busy} problem={error} onBack={() => {
+    setError("");
+    setInvestigate(false);
+    requestAnimationFrame(() => document.getElementById("ap-investigate")?.focus());
+  }} onPredict={async (prediction) => {
+    if (busy) return;
+    setBusy(true);
+    onBusy?.(true);
+    setError("");
+    try {
+      // Starting an exercise is not importing a template. Do not launch the
+      // guided tour or expose a model until both decisions are captured.
+      await startAPPractice(prediction);
+      onPractice();
+    } catch (problem) {
+      setError(errorText(problem));
+    } finally {
+      setBusy(false);
+      onBusy?.(false);
+    }
+  }} />;
   return (
     <section id="studio-injector" aria-labelledby="injector-title"
       onDragOver={(e) => { e.preventDefault(); setDragging(true); }}
@@ -187,15 +213,19 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget }: {
       </form>
       <p className="injector-hint" id="injector-privacy">{prompt.trim()
         ? "Creates a local draft. Review before sending anything to a provider."
-        : <>Drop an .axiom.json file or {current ? "review a CSV in this project" : "start a CSV review"}.</>}</p>
+        : <>Drop an .axiom.json file or {current && !practice ? "review a CSV in this project" : "start a new CSV review"}.</>}</p>
       <h2>Explore a local example</h2>
       <div className="injector-templates">
+        <button type="button" id="ap-investigate" disabled={busy} onClick={() => {
+          setError("");
+          setInvestigate(true);
+        }}><Icon name="evidence" /><span>Investigate a missed invoice<small>Guided case</small></span><Icon name="arrow" /></button>
         {templates.map(([id, name]) => <button type="button" key={id} id={"template-" + id} disabled={busy}
           onClick={() => start(id)}><Icon name={id} /><span>{name}
             <small>{{ service: "Repair bookings", enterprise: "Quote desk", role: "Implementation analyst" }[id]}</small>
           </span><Icon name="arrow" /></button>)}
       </div>
-      <p className="injector-hint studio-example-note">All example assumptions are editable.</p>
+      <p className="injector-hint studio-example-note">Test changes without altering the original case.</p>
       {busy && <p role="status">Preparing your blueprint…</p>}
       {error && <p role="alert">{error}</p>}
       <div className="injector-links">

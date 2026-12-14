@@ -25,6 +25,8 @@ export type StudioConfidence =
   | (Assumption & { modified?: boolean })
   | { kind: "quoted"; source_label: string; source_id: string };
 export type StudioMeta<C = StudioConfidence> = {
+  /** Returned only by the server, never a self-declared observation. */
+  practice?: "ap-practice/1";
   lens: EconomicLens;
   domain_kpis: [DomainKpi, DomainKpi];
   staffing?: { constraint_id: string; seconds_per_person: number };
@@ -34,7 +36,7 @@ export type StudioMeta<C = StudioConfidence> = {
 };
 /** The server turns raw quoted excerpts into private source records. Never store raw imports in UI state. */
 export type StudioImport<C = Assumption | { kind: "quoted"; source_label: string; source_excerpt: string }> =
-  StudioMeta<C> & {
+  Omit<StudioMeta<C>, "practice"> & {
     version: 1;
     title: string;
     mode: "business" | "career" | "workflow";

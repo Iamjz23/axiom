@@ -20,10 +20,13 @@ from datetime import timedelta
 
 from .errors import ApiProblem
 from .identity import same_person
+from .practice_eligibility import require_non_practice
 from .proof import _instant
 from .store import _encoded, _new, _now
+from .studio_state import PRACTICE_VERSION as AP_RUBRIC
 
 RUBRIC_VERSION = "axiom-predict/1"
+AP_PREFIX = "asm_ap_"
 CRITERIA = (
     "names the outcome",
     "names the binding constraint",
@@ -150,7 +153,7 @@ def _observed_at(value) -> str | None:
     return normal
 
 
-def create_assessment(db, blueprint_id: str, payload: dict) -> dict:
+def create_assessment(db, blueprint_id: str, payload: dict, *, practice: bool = False) -> dict:
     for key in ("session_id", "case_key", "question", "answer"):
         if not str(payload.get(key) or "").strip():
             raise ApiProblem(422, "invalid_assessment", f"An assessment needs {key}.")
@@ -160,6 +163,9 @@ def create_assessment(db, blueprint_id: str, payload: dict) -> dict:
         raise ApiProblem(422, "invalid_follow_up", "A follow-up is pending, returned, expired or absent.")
     help_used = [str(item)[:120] for item in payload.get("help_used") or []][:8]
     assessment_id = payload.get("id") or _new("asm")
+    rubric = str(payload.get("rubric_version") or RUBRIC_VERSION)[:40]
+    if practice != (rubric.strip() == AP_RUBRIC) or practice != str(assessment_id).startswith(AP_PREFIX):
+        raise ApiProblem(422, "reserved_practice", "Practice uses its own recording path.")
     observed_at = _observed_at(payload.get("observed_at"))
     with db.write() as connection:
         blueprint = connection.execute(
@@ -167,6 +173,8 @@ def create_assessment(db, blueprint_id: str, payload: dict) -> dict:
         ).fetchone()
         if blueprint is None:
             raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+        if not practice:
+            require_non_practice(connection, blueprint_id)
         try:
             connection.execute(
                 """INSERT INTO assessments(
@@ -186,7 +194,7 @@ def create_assessment(db, blueprint_id: str, payload: dict) -> dict:
                 payload.get("outcome_selected"),
                 score,
                 1 if payload.get("binding_correct") else 0,
-                str(payload.get("rubric_version") or RUBRIC_VERSION)[:40],
+                rubric,
                 int(payload.get("revision") or 0),
                 _encoded(help_used),
                 follow_up,
@@ -207,7 +215,7 @@ def create_assessment(db, blueprint_id: str, payload: dict) -> dict:
         return assessment_view(connection, row)
 
 
-def update_assessment(db, assessment_id: str, payload: dict) -> dict:
+def update_assessment(db, assessment_id: str, payload: dict, *, practice: bool = False) -> dict:
     """Amend an assessment by appending the next version; every earlier answer stays."""
     changes: dict[str, object] = {}
     for key in ("answer", "answer_label", "outcome_selected"):
@@ -237,6 +245,8 @@ def update_assessment(db, assessment_id: str, payload: dict) -> dict:
         ).fetchone()
         if row is None:
             raise ApiProblem(404, "not_found", "That assessment does not exist.")
+        if practice != (row["rubric_version"] == AP_RUBRIC):
+            raise ApiProblem(409, "reserved_practice", "This record cannot be amended here.")
         current = assessment_view(connection, row)
         expected = payload.get("expected_version")
         if expected is not None and expected != current["version"]:
@@ -310,6 +320,8 @@ def assess(db, assessment_id: str, payload: dict) -> dict:
         ).fetchone()
         if row is None:
             raise ApiProblem(404, "not_found", "That assessment does not exist.")
+        if row["rubric_version"] == AP_RUBRIC:
+            raise ApiProblem(409, "practice_not_eligible", "Rehearsal cannot be assessed as field work.")
         assessor_ref = str(payload.get("assessor_ref") or "").strip()[:120] or None
         if row["learner"] and same_person(
             assessor, row["learner"], assessor_ref, row["learner_ref"]
@@ -354,8 +366,8 @@ def assess(db, assessment_id: str, payload: dict) -> dict:
 
 
 def list_assessments(db, blueprint_id: str, filters: dict) -> dict:
-    clauses = ["blueprint_id=?"]
-    values: list[object] = [blueprint_id]
+    clauses = ["blueprint_id=?", "rubric_version<>?"]
+    values: list[object] = [blueprint_id, AP_RUBRIC]
     if filters.get("session_id"):
         clauses.append("session_id=?")
         values.append(filters["session_id"])

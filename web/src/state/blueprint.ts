@@ -275,15 +275,25 @@ function studioSession(version: 1 | 2 = 1, info?: StudioInfo) {
     graphVersion: version,
     studioMeta: info?.meta ?? null,
     groundTruthBranchId: info?.ground_truth_branch_id ?? null,
+    practiceBranchId: info?.practice_branch_id ?? null,
     deletingBranchId: null,
     history: [], future: [], lastEditKey: null, lastEditAt: 0,
   };
 }
 
+/** An immutable practice branch is synthetic, not evidence of observed work. */
+export function isPracticeOriginal(state: Pick<BlueprintState, "branchId" | "practiceBranchId">): boolean {
+  return !!state.branchId && state.branchId === state.practiceBranchId;
+}
+
+function protectedOriginal(state: Partial<BlueprintState>): boolean {
+  return !!state.branchId && (state.branchId === state.groundTruthBranchId || state.branchId === state.practiceBranchId);
+}
+
 function readOnly(state: BlueprintState): boolean {
   const confirming = state.saveState === "saving" && !state.parentId &&
     state.nodes.some((node) => node.data.family === "decision" && node.data.observedCases?.length);
-  return !!state.whatIf || !!state.branchId && (confirming || state.branchId === state.groundTruthBranchId ||
+  return !!state.whatIf || !!state.branchId && (confirming || protectedOriginal(state) ||
     state.branchId === state.deletingBranchId);
 }
 
@@ -296,7 +306,7 @@ const PREVIEW_ONLY = "Save or revert the What-If layer before continuing.";
 function editableControl(state: BlueprintState) {
   if (state.whatIf && state.whatIf.status !== "preview") throw new Error("Finish saving or revert this What-If layer.");
   if (state.saveState === "conflict" || state.saveState === "error" || state.deletingBranchId ||
-      (readOnly(state) && !state.whatIf && state.branchId !== state.groundTruthBranchId)) {
+      (readOnly(state) && !state.whatIf && !protectedOriginal(state))) {
     throw new Error("Resolve the current change before editing.");
   }
 }
@@ -546,6 +556,8 @@ type BlueprintState = {
   studioMeta: StudioMeta | null;
   graphVersion: 1 | 2;
   groundTruthBranchId: string | null;
+  practiceBranchId: string | null;
+  leavePractice: () => boolean;
   deletingBranchId: string | null;
   refreshStudio: () => Promise<void>;
   startStudio: (input: StudioStart) => Promise<void>;
@@ -804,7 +816,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       const patch = typeof update === "function" ? update(state) : update;
       if ("branchId" in patch) {
         gesture = null;
-        if (patch.branchId && patch.branchId === patch.groundTruthBranchId && patch.nodes) {
+        if (patch.branchId && protectedOriginal(patch) && patch.nodes) {
           const board = { ...state, ...patch };
           const original = captureLayer(board);
           const recovery = restoreLayer({
@@ -825,7 +837,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     const history = addHistory ? [...state.history, before].slice(-HISTORY_LIMIT) : state.history;
     const common = { history, future: [], lastEditKey: null, saveState: "unsaved" as const };
     clearSaveTimer();
-    if (state.branchId && state.branchId === state.groundTruthBranchId && state.blueprintId) {
+    if (state.branchId && protectedOriginal(state) && state.blueprintId) {
       const layer = state.whatIf ?? beginLayer({
         branchId: state.branchId, blueprintId: state.blueprintId, rev: state.rev, graphVersion: state.graphVersion,
       }, before);
@@ -962,9 +974,30 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     if (epoch !== saveEpoch || get().branchId !== branchId || get().rev !== rev) return;
     set({
       groundTruthBranchId: info.ground_truth_branch_id,
+      practiceBranchId: info.practice_branch_id ?? null,
       // A response computed from disk must not promote unsaved edits to quotes.
       ...(get().saveState === "saved" && get().nodes === nodes ? { studioMeta: info.meta } : {}),
     });
+  },
+
+  // Leaving a stalled rehearsal never deletes a case, changes another tab's
+  // active project or discards a pending write or local experiment.
+  leavePractice: () => {
+    const state = get();
+    if (!state.hydrated || !state.blueprintId || !isPracticeOriginal(state) || state.parentId ||
+        !canLeave(state, saveEpoch) || gesture || inFlight || pendingSave || state.pendingSource) return false;
+    try {
+      if (typeof localStorage !== "undefined" && localStorage.getItem("axiom:blueprint") === state.blueprintId) {
+        localStorage.removeItem("axiom:blueprint");
+      }
+    } catch { /* A blocked storage API must not trap the current session. */ }
+    clearSaveTimer();
+    saveEpoch += 1;
+    lastSaved = "";
+    set({ ...emptyProjectState(), parentId: null, branchName: "Baseline", rev: 0, pack: null,
+      sourceNotice: null, pendingSource: null, connectError: null, focusMode: false, nextNodeNumber: 1 });
+    clearSelectedEdge();
+    return true;
   },
 
   startStudio: async (input) => get().importStudio(JSON.stringify(studioTemplate(input))),
@@ -1060,7 +1093,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     if (!layer || !layer.modifiedNodeIds.length) throw new Error("Change an input before saving the variant.");
     if (layer.status === "saving") throw new Error("A save is already in progress.");
     if (layer.rev !== state.rev || layer.branchId !== state.branchId || layer.blueprintId !== state.blueprintId ||
-        state.branchId !== state.groundTruthBranchId) throw new Error("The original branch changed. Reopen the case.");
+        !protectedOriginal(state)) throw new Error("The original branch changed. Reopen the case.");
     const submittedName = layer.submittedName ?? (name?.trim() || "What-If " + state.branches.length);
     if (submittedName.length > 80) throw new Error("Use at most 80 characters for a variant name.");
     const pending = previewLayer({ ...layer, status: "saving", error: null, submittedName }, state.nodes);
@@ -1132,7 +1165,9 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
           localStorage.removeItem("axiom:blueprint");
         }
       }
+      const hydrationEpoch = saveEpoch;
       const state = await api.state();
+      if (hydrationEpoch !== saveEpoch) return;
       if (!state.blueprint || !state.branch) {
         set({
           ...studioSession(),
@@ -1160,6 +1195,15 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
         }
       }
       const studio = await api.readStudio(state.blueprint.id, branch.id, branch.rev);
+      if (hydrationEpoch !== saveEpoch) return;
+      // /state falls back to the most recently created notebook, not the
+      // user's last selection. A rehearsal is opt-in, including after Leave.
+      // Explicit selections and tab-local What-If recovery use openBlueprint.
+      if (studio.practice_branch_id) {
+        set(emptyProjectState());
+        await get().refreshProjects();
+        return;
+      }
       const graph = fromGraphPayload(branch.graph);
       lastSaved = snapshot(graph.nodes, graph.edges, branch.graph.schema_version);
       clearSaveTimer();
@@ -1802,6 +1846,8 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       // resolves it.
       if (error instanceof ApiError && error.status === 409 && error.code === "ground_truth_locked") {
         set({ groundTruthBranchId: branchId, saveState: "conflict", saveError: error.message });
+      } else if (error instanceof ApiError && error.status === 409 && error.code === "practice_baseline_locked") {
+        set({ practiceBranchId: branchId, saveState: "conflict", saveError: error.message });
       } else if (error instanceof ApiError && error.status === 409 && error.code === "revision_conflict") {
         set({ saveState: "conflict", saveError: error.message });
       } else {
@@ -1876,7 +1922,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     const prevEdgeId = useWorkspace.getState().selectedEdgeId;
     try {
       const branch = await api.readBranch(state.branchId);
-      const studio = state.studioMeta || state.groundTruthBranchId || branch.graph.schema_version === 2
+      const studio = state.studioMeta || state.groundTruthBranchId || state.practiceBranchId || branch.graph.schema_version === 2
         ? await api.readStudio(branch.blueprint_id, branch.id, branch.rev) : undefined;
       if (epoch !== saveEpoch || get().branchId !== branch.id) return;
       const graph = fromGraphPayload(branch.graph);

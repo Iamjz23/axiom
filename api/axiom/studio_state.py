@@ -9,6 +9,8 @@ from collections import Counter
 from .errors import ApiProblem
 from .graph import GraphIn
 
+PRACTICE_VERSION = "ap-practice/1"
+
 
 def fingerprint(family: str, value) -> str:
     encoded = json.dumps([family, value], ensure_ascii=False, sort_keys=True, separators=(",", ":"))
@@ -24,6 +26,7 @@ def stored_tag(value, kind: str) -> str:
 def read_state(connection, bp: str):
     return connection.execute(
         """SELECT b.id AS baseline_id, s.metadata_json, s.fingerprints_json,
+                  json_extract(s.metadata_json,'$.practice') AS practice,
                   EXISTS (SELECT 1 FROM studio_ground_truth WHERE branch_id=b.id) AS locked
            FROM branches b LEFT JOIN studio_imports s ON s.blueprint_id=b.blueprint_id
            WHERE b.blueprint_id=? AND b.parent_id IS NULL""", (bp,),
@@ -90,6 +93,8 @@ def prepare_graph_write(connection, bp: str, branch_id: str | None, graph: Graph
     state = read_state(connection, bp)
     if state is None:
         raise ApiProblem(404, "not_found", "The baseline does not exist.")
+    if state["practice"] == PRACTICE_VERSION and branch_id == state["baseline_id"]:
+        raise ApiProblem(409, "practice_baseline_locked", "Keep the practice baseline intact. Edit a What-If layer.")
     if state["locked"] and branch_id == state["baseline_id"]:
         raise ApiProblem(409, "ground_truth_locked", "Keep Ground Truth intact. Fork a What-If layer to edit.")
     current_metadata(state, graph)

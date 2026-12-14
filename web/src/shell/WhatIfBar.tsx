@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { useBlueprint } from "../state/blueprint";
+import { isPracticeOriginal, useBlueprint } from "../state/blueprint";
 
 export function WhatIfBar({ locked = false }: { locked?: boolean }) {
+  const practice = useBlueprint(isPracticeOriginal);
   const layer = useBlueprint((s) => s.whatIf);
   const save = useBlueprint((s) => s.saveWhatIf);
   const revert = useBlueprint((s) => s.revertWhatIf);
@@ -12,10 +13,10 @@ export function WhatIfBar({ locked = false }: { locked?: boolean }) {
   return (
     <section id="what-if" aria-label="What-If preview" aria-busy={saving}>
       <strong role="status">Simulating What-If</strong>
-      <span>Ground Truth is unchanged.</span>
+      <span>{practice ? "Practice original" : "Ground Truth"} is unchanged.</span>
       {!layer.recoverable && <span>Keep this tab open until you save.</span>}
       {(layer.error || error) && <span role="alert">{layer.error || error}</span>}
-      <button type="button" id="what-if-revert" disabled={saving || locked} onClick={revert}>Revert to Ground Truth</button>
+      <button type="button" id="what-if-revert" disabled={saving || locked} onClick={revert}>Revert to {practice ? "original" : "Ground Truth"}</button>
       <button type="button" id="what-if-save" disabled={saving || locked || layer.modifiedNodeIds.length === 0}
         onClick={() => {
           setError("");

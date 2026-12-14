@@ -21,6 +21,7 @@ from fastapi.staticfiles import StaticFiles
 
 from . import __version__
 from .actions import PreviewCache, router as actions_router
+from .ap_practice import router as ap_practice_router
 from .artifacts_api import router as artifacts_router
 from .import_depth_api import router as import_depth_router
 from .config import Settings
@@ -110,10 +111,18 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
                     status_code=403,
                     content={"code": "forbidden_origin", "message": "Unexpected origin for a mutation."},
                 )
-        return await call_next(request)
+        response = await call_next(request)
+        if request.url.path.endswith("/ap-practice"):
+            # Reopen must revalidate both the permission and the exercise stage.
+            response.headers["Cache-Control"] = "no-store"
+        return response
 
     @app.exception_handler(RequestValidationError)
     async def validation_error(request: Request, error: RequestValidationError) -> JSONResponse:
+        if request.url.path.endswith("/ap-practice"):
+            return JSONResponse(status_code=422, content={
+                "code": "invalid_ap_practice", "message": "Choose all the required practice answers.",
+            })
         if "/studio-export/" in request.url.path:
             return JSONResponse(status_code=422, headers={"Cache-Control": "no-store"}, content={
                 "code": "invalid_export", "message": "Use the saved revision and prepare again.",
@@ -136,6 +145,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
         return JSONResponse(status_code=problem.status, content=content)
 
     app.include_router(api_router)
+    app.include_router(ap_practice_router)
     app.include_router(studio_router)
     app.include_router(walk_router)
     app.include_router(synthesis_router)

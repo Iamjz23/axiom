@@ -44,6 +44,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from . import store
 from .errors import ApiProblem
 from .imports.projection import effective_scope
+from .studio_state import PRACTICE_VERSION
 
 router = APIRouter(prefix="/api")
 
@@ -296,6 +297,10 @@ def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None
                     (blueprint_id,),
                 ).fetchall()
             ]
+            practice = connection.execute(
+                "SELECT 1 FROM studio_imports WHERE blueprint_id=? AND json_extract(metadata_json,'$.practice')=?",
+                (blueprint_id, PRACTICE_VERSION),
+            ).fetchone() is not None
             blockers = store.outward_blockers(_Pinned(connection), blueprint_id)
             withdrawn = store.withdrawn_subjects(connection, blueprint_id)
             graph = json.loads(branch["graph_json"])
@@ -342,7 +347,7 @@ def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None
         "sources": sources,
         # PROOF-2: a notebook whose every stored source is synthetic is a rehearsal; the
         # client prints the synthetic label on every document it builds from this envelope.
-        "synthetic": bool(sources) and all(s["source_type"] == "synthetic" for s in sources),
+        "synthetic": practice or (bool(sources) and all(s["source_type"] == "synthetic" for s in sources)),
         "logs": logs,
         "blocked": blockers["blocked"],
         "reasons": blockers["reasons"],

@@ -3,11 +3,40 @@ import type { Projection } from "./project";
 import type { BoardEdge, BoardNode } from "./types";
 
 export type TraceInput = {
+  /** Bound to the projection by useDerived/projectProbe. Not a signed receipt. */
+  digest?: string;
   routed: { spec: RoutedSpec | null } | null;
   routedRun: { result: RoutedResult } | null;
   projection: Projection;
   poolTitles?: ReadonlyMap<string, string>;
 };
+
+export type CapacityWitness = { required: number; remaining: number };
+
+/** A deferred step is not charged. Read prior charges on this pool, including
+ * this invoice's earlier hops, never the balance after later orders ran.
+ * With unresolved earlier work, the recorded balance may only be an upper
+ * bound. Suppress the explanation instead of asserting an exact remainder. */
+export function capacityAtStop(result: RoutedResult, index: number, id: string, required: number): CapacityWitness | undefined {
+  const pool = result.ledger.pools.find((item) => item.id === id);
+  const rows = result.trace;
+  if (rows[index]?.disposition !== "deferred" || !rows[index].deferredAt || !pool ||
+    pool.availableSeconds == null || rows.length !== result.ledger.arrived ||
+    !Number.isSafeInteger(required) || required <= 0 || !Number.isSafeInteger(pool.availableSeconds)) return;
+  let charged = 0;
+  let remaining = 0;
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    if (i < index && row.disposition === "capacity_unknown") return;
+    const used = Object.hasOwn(row.charged, id) ? row.charged[id] : 0;
+    if (!Number.isSafeInteger(used) || used < 0) return;
+    charged += used;
+    if (charged > pool.availableSeconds) return;
+    if (i === index) remaining = pool.availableSeconds - charged;
+  }
+  if (charged !== pool.usedSeconds || remaining >= required) return;
+  return { required, remaining };
+}
 
 type Route = RoutedCaseTrace["route"];
 type Hop = { node: BoardNode; edgeId: string | null; poolId?: string; seconds?: number };

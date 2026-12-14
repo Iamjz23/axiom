@@ -52,7 +52,7 @@ export function StudioQuickBar({ frozen, disabled, onCommit, probing = false, sy
   };
   return (
     <div id="studio-quick-bar" role="group" aria-label="Quick inputs">
-      {synthesizing ? <span className="studio-truth">Baseline</span> : probing ? <span className="studio-truth">Before fault</span> : frozen ? <span className="studio-truth" title="Editing a number previews a What-If. The original is locked.">Ground Truth</span> :
+      {synthesizing ? <span className="studio-truth">Baseline</span> : probing ? <span className="studio-truth">Before fault</span> : frozen ? <span className="studio-truth" title="Editing a number previews a What-If. The original is locked.">{meta?.practice ? "Practice · original" : "Ground Truth"}</span> :
         assumed ? <span className="studio-assumed" title="Inputs include editable industry assumptions, not measurements.">Assumed</span> : null}
       {fields.map(([key, label, id]) => {
         const lock = probing || synthesizing ? "Close the preview to edit the model." : disabled ? "Resolve the pending changes before editing." : locks[key];

@@ -23,6 +23,7 @@ import sqlite3
 from .currency import currency_exponent
 from .errors import ApiProblem
 from .identity import same_person
+from .practice_eligibility import require_non_practice
 from .proof import (
     _CURRENCY,
     _blueprint_or_404,
@@ -275,6 +276,7 @@ def record_artifact(db, blueprint_id: str, payload: dict) -> dict:
     artifact_id = _new("art")
     with db.write() as connection:
         _blueprint_or_404(connection, blueprint_id)
+        require_non_practice(connection, blueprint_id)
         history: list[sqlite3.Row] = []
         if engagement_id:
             history = _history(connection, engagement_id)
@@ -512,6 +514,7 @@ def create_learning_record(db, blueprint_id: str, payload: dict) -> dict:
     record_id = _new("lrn")
     with db.write() as connection:
         _blueprint_or_404(connection, blueprint_id)
+        require_non_practice(connection, blueprint_id)
         try:
             connection.execute(
                 """INSERT INTO learning_records(
@@ -585,7 +588,7 @@ def advance_learning(db, learning_id: str, payload: dict) -> dict:
                 "SELECT * FROM assessments WHERE id=? AND blueprint_id=?",
                 (assessment_id, row["blueprint_id"]),
             ).fetchone()
-            if found is None or found["case_key"] != row["case_key"]:
+            if found is None or found["rubric_version"] == assessments.AP_RUBRIC or found["case_key"] != row["case_key"]:
                 raise ApiProblem(
                     422,
                     "invalid_reference",

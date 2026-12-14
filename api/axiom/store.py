@@ -28,6 +28,7 @@ from . import evidence, friction, replay
 from .imports.projection import effective_scope
 from .errors import ApiProblem
 from .graph import GraphIn, dump_graph, load_graph
+from .practice_eligibility import require_non_practice
 from .studio_state import check_confirmed_cohort, prepare_graph_write
 from .synthesis import GhostInput, identical_inputs, save_lineage, validate_synthesis
 
@@ -2553,6 +2554,8 @@ def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
         ).fetchone()
         if blueprint is None:
             raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+        if payload["basis"] != "synthetic_example":
+            require_non_practice(connection, blueprint_id)
         run_id = payload.get("decision_run_id")
         if run_id:
             run = connection.execute(

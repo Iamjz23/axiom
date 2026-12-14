@@ -4,7 +4,9 @@
 The instrument can produce the empty sheet and score a completed one; it never
 labels its own output. Run with --write to create the sheet, give it to two
 reviewers who fill `reviewer_a`/`reviewer_b` independently, then run --score.
-A partially filled sheet is refused: one reviewer is not a reliability study.
+An incomplete sheet gets a coverage receipt but no agreement. Explicit
+cannot_tell is a third label; an empty cell is missing. A single unanimous
+category gives raw agreement, not a defined kappa or a release qualification.
 
 Usage:
   python scripts/label_sheet.py --dataset fixtures/evaluation/validation.json --write out/sheet.json
@@ -39,19 +41,28 @@ def main() -> int:
         sheet = evaluation.label_sheet(dataset)
         target = Path(args.write)
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(sheet, indent=2) + "\n", encoding="utf-8")
+        try:
+            with target.open("x", encoding="utf-8") as handle:
+                handle.write(json.dumps(sheet, indent=2) + "\n")
+        except FileExistsError:
+            parser.error("choose a new path; a reviewer sheet must never replace existing labels")
         print(f"sheet written: {target} ({len(sheet['cases'])} cases, {sheet['status']})")
         return 0
-    sheet = json.loads(Path(args.score).read_text(encoding="utf-8"))
-    agreement = evaluation.score_agreement(sheet)
-    if agreement is None:
-        print("not scored: both reviewer slots must be filled for every case")
-        return 2
+    source = Path(args.score)
+    try:
+        report = evaluation.agreement_report(json.loads(source.read_text(encoding="utf-8")))
+    except (OSError, ValueError) as exc:
+        parser.error(f"invalid sheet: {exc}")
     if args.json:
         target = Path(args.json)
+        if target.exists() and target.samefile(source):
+            parser.error("a receipt cannot overwrite the original labels")
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(json.dumps(agreement, indent=2) + "\n", encoding="utf-8")
-    print(json.dumps(agreement))
+        target.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+    print(json.dumps(report))
+    if report["agreement"] is None:
+        print("not scored: both reviewer slots must be filled for every case")
+        return 2
     return 0
 
 

@@ -12,7 +12,7 @@ import { fromGraphPayload, type GraphPayload } from "../../src/domain/snapshot";
 import { studioTemplate } from "../../src/domain/studioTemplates";
 import { projectRouted } from "../../src/domain/routedProjection";
 import { simulateRouted } from "../../src/engine/routed.mjs";
-import { useBlueprint } from "../../src/state/blueprint";
+import { isPracticeOriginal, useBlueprint } from "../../src/state/blueprint";
 import type { StudioMeta } from "../../src/domain/studio";
 
 const get = useBlueprint.getState;
@@ -73,6 +73,83 @@ afterEach(() => {
   useBlueprint.setState(initial);
   sessionStorage.clear();
   localStorage.clear();
+});
+
+describe("an immutable rehearsal is not observed ground truth", () => {
+  beforeEach(async () => {
+    const training = { ...root, graph: structuredClone(ap.graph) as GraphPayload };
+    vi.mocked(api.readBranch).mockResolvedValue(training);
+    vi.mocked(api.readStudio).mockResolvedValue({
+      meta: { ...meta, practice: "ap-practice/1" }, practice_branch_id: root.id, ground_truth_branch_id: null,
+    });
+    expect(await get().openBlueprint(bp.id)).toBe(true);
+  });
+
+  it("never writes the original; preview, recovery, revert and explicit fork preserve its identity", async () => {
+    expect(isPracticeOriginal(get())).toBe(true);
+    expect(get().groundTruthBranchId).toBeNull();
+    expect(get().practiceBranchId).toBe(root.id);
+    get().updateNodeData(id, { availableSeconds: 0 });
+    expect(read().availableSeconds).toBe(1140);
+    get().beginInlineEdit("ap-exception");
+    get().applyInlineEdit("ap-exception", 330);
+    get().finishInlineEdit("ap-exception");
+    expect(get().whatIf?.branchId).toBe(root.id);
+    expect(run().completed).toBe(10);
+    expect(get().leavePractice()).toBe(false);
+    await expect(get().flushSave()).rejects.toThrow(/What-If/);
+    expect(api.saveBranch).not.toHaveBeenCalled();
+    useBlueprint.setState(initial);
+    await get().hydrate();
+    expect(get().whatIf?.branchId).toBe(root.id);
+    get().revertWhatIf();
+    expect(run().completed).toBe(9);
+    get().applyQuickBar({ teamSize: 2 });
+    await get().saveWhatIf("My rehearsal");
+    expect(isPracticeOriginal(get())).toBe(false);
+    expect(get().practiceBranchId).toBe(root.id);
+    expect(get().studioMeta?.practice).toBe("ap-practice/1");
+    expect(get().leavePractice()).toBe(false);
+    get().updateNodeData(id, { availableSeconds: 1180 });
+    await get().flushSave();
+    expect(api.saveBranch).toHaveBeenCalledTimes(1);
+    expect(api.saveBranch).toHaveBeenCalledWith(get().branchId, 0, expect.anything());
+  });
+
+  it("exits only the stable saved practice original; never deletes or clears another active project", () => {
+    const remove = vi.spyOn(api, "deleteBlueprint");
+    get().beginInlineEdit("ap-exception");
+    expect(get().leavePractice()).toBe(false);
+    get().cancelInlineEdit("ap-exception");
+    useBlueprint.setState({ saveState: "conflict" });
+    expect(get().leavePractice()).toBe(false);
+    useBlueprint.setState({ saveState: "saved" });
+    localStorage.setItem("axiom:blueprint", "bp_another");
+    expect(get().leavePractice()).toBe(true);
+    expect(localStorage.getItem("axiom:blueprint")).toBe("bp_another");
+    expect(get().branchId).toBeNull();
+    expect(get().studioMeta).toBeNull();
+    expect(get().practiceBranchId).toBeNull();
+    expect(get().nodes).toEqual([]);
+    expect(get().leavePractice()).toBe(false);
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it("removes only the active pointer so the stored practice remains reopenable", async () => {
+    expect(get().leavePractice()).toBe(true);
+    expect(localStorage.getItem("axiom:blueprint")).toBeNull();
+    vi.spyOn(api, "state").mockResolvedValue({
+      blueprint: bp, branch: { ...root, graph: structuredClone(ap.graph) as GraphPayload }, sources: [], private_logs: 0,
+    });
+    useBlueprint.setState(initial);
+    await get().hydrate();
+    expect(get().hydrated).toBe(true);
+    expect(get().blueprintId).toBeNull();
+    expect(get().nodes).toEqual([]);
+    expect(await get().openBlueprint(bp.id)).toBe(true);
+    expect(isPracticeOriginal(get())).toBe(true);
+    expect(run().completed).toBe(9);
+  });
 });
 
 describe("bounded card controls", () => {

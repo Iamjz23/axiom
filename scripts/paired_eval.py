@@ -8,7 +8,8 @@ and fallback policy are recorded so the comparison cannot be rerun under differe
 terms and still be called the same measurement.
 
 Usage:
-  python scripts/paired_eval.py --out docs/v4/paired-evaluation.json
+  python scripts/paired_eval.py --out out/paired.json --write-review-sheet out/blind.json
+  python scripts/paired_eval.py --out out/paired-rated.json --review-sheet out/blind.json
   python scripts/paired_eval.py --candidate fixture --corpus validation
 """
 
@@ -24,7 +25,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "api"))
 
-from axiom import prompts  # noqa: E402
+from axiom import evaluation, prompts  # noqa: E402
 from axiom.config import Settings  # noqa: E402
 from axiom.paired import SERVED_SKILLS, compare, require_complete  # noqa: E402
 from tests.corpus_harness import CapturingFixture, run_case  # noqa: E402
@@ -67,11 +68,21 @@ def run_side(cases: list[dict], root: Path, provider, label: str) -> tuple[list,
 
 def main() -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--out", default=str(ROOT / "docs/v4/paired-evaluation.json"))
+    parser.add_argument("--out", default=str(ROOT / "docs/v4/paired-evaluation-v2.json"))
+    reviews = parser.add_mutually_exclusive_group()
+    reviews.add_argument("--write-review-sheet", type=Path, help="New blank candidate-usefulness instrument.")
+    reviews.add_argument("--review-sheet", type=Path, help="Original blind ratings for this candidate/config.")
     parser.add_argument("--corpus", default="validation", choices=["validation", "sealed_test"])
     parser.add_argument("--candidate", default="fixture", choices=["fixture", "offline"])
     parser.add_argument("--baseline", default="template", choices=["template", "offline"])
     args = parser.parse_args()
+    target = Path(args.out)
+    labels = args.review_sheet or args.write_review_sheet
+    if labels and (labels.resolve() == target.resolve() or
+                   (labels.exists() and target.exists() and target.samefile(labels))):
+        parser.error("reviewer labels and paired results need separate paths")
+    if args.write_review_sheet and args.write_review_sheet.exists():
+        parser.error("choose a new path for the blank reviewer sheet")
     if args.corpus == "sealed_test" and args.candidate != "fixture":
         parser.error("the sealed corpus is reserved for the frozen-label gate; run fixture candidates only")
 
@@ -139,7 +150,23 @@ def main() -> int:
     thin = [row["action"] for row in table["rows"] if row["secondary"]["calls"] < 2]
     if thin:
         raise SystemExit(f"fewer than two paired cases for: {', '.join(thin)}")
-    Path(args.out).write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
+    try:
+        config = table["config"]
+        if args.review_sheet:
+            sheet = json.loads(args.review_sheet.read_text(encoding="utf-8"))
+            if not isinstance(sheet, dict):
+                parser.error("the reviewer sheet must be an object")
+        else:
+            sheet = evaluation.paired_review_sheet(corpus, evaluated_cases, config)
+        table["human_review"] = evaluation.paired_review_receipt(corpus, evaluated_cases, config, sheet)
+        if args.write_review_sheet:
+            args.write_review_sheet.parent.mkdir(parents=True, exist_ok=True)
+            with args.write_review_sheet.open("x", encoding="utf-8") as handle:
+                handle.write(json.dumps(sheet, indent=2) + "\n")
+    except (OSError, ValueError) as exc:
+        parser.error(f"invalid reviewer sheet: {exc}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"guard": table["guard"], "rows": len(table["rows"])}))
     return 0
 

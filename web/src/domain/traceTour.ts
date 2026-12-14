@@ -1,9 +1,9 @@
-import { routedTraceToll, type RoutedDisposition, type RoutedResult } from "../engine/routed.mjs";
+import { routedTraceToll, type RoutedDisposition } from "../engine/routed.mjs";
 import { simulate, type ResultRow, type Status } from "../engine/simulate.mjs";
 import { formatCentsExact } from "./format";
 import type { StudioMeta } from "./studio";
 import { formatWorkSeconds, primaryPool } from "./telemetry";
-import { lastHop, routedPath, type TraceInput } from "./tracePath";
+import { capacityAtStop, lastHop, routedPath, type CapacityWitness, type TraceInput } from "./tracePath";
 import type { BoardEdge, BoardNode } from "./types";
 
 /** All identifiers point into the active board, not the engine's synthetic arm IDs. */
@@ -56,39 +56,12 @@ export function displayDuration(seconds: number): string {
   return seconds.toLocaleString("en-CA") + " s";
 }
 
-type CapacityWitness = { required: number; remaining: number };
-
-/** A deferred step is not charged. Read prior charges on this pool, including
- * this invoice's earlier hops, never the balance after later orders ran.
- * With unresolved earlier work, the recorded balance may only be an upper
- * bound. Suppress the explanation instead of asserting an exact remainder. */
-function capacityAtStop(result: RoutedResult, index: number, id: string, required: number): CapacityWitness | undefined {
-  const pool = result.ledger.pools.find((item) => item.id === id);
-  const rows = result.trace;
-  if (rows[index]?.disposition !== "deferred" || !rows[index].deferredAt || !pool ||
-    pool.availableSeconds == null || rows.length !== result.ledger.arrived ||
-    !Number.isSafeInteger(required) || required <= 0 || !Number.isSafeInteger(pool.availableSeconds)) return;
-  let charged = 0;
-  let remaining = 0;
-  for (let i = 0; i < rows.length; i++) {
-    const row = rows[i];
-    if (i < index && row.disposition === "capacity_unknown") return;
-    const used = Object.hasOwn(row.charged, id) ? row.charged[id] : 0;
-    if (!Number.isSafeInteger(used) || used < 0) return;
-    charged += used;
-    if (charged > pool.availableSeconds) return;
-    if (i === index) remaining = pool.availableSeconds - charged;
-  }
-  if (charged !== pool.usedSeconds || remaining >= required) return;
-  return { required, remaining };
-}
-
 export function capacitySummary({ required, remaining }: CapacityWitness) {
   return displayDuration(required) + " needed · " + displayDuration(remaining) + " left";
 }
 
 const terminal: Record<RoutedDisposition, string> = {
-  completed: "Released. All required checks passed.",
+  completed: "Completed in this model. Real-world approval is separate.",
   held: "Held for evidence. Nothing released.",
   rejected: "Rejected. A required release check failed.",
   deferred: "Deferred. This step needs more capacity than remains.",

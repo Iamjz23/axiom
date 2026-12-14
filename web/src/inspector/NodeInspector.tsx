@@ -16,7 +16,7 @@ import { capacityKey, type Projection } from "../domain/project";
 import { resolveVariableCost } from "../domain/variableCost";
 import { firstBreakEven } from "../engine/simulate.mjs";
 import type { BoardEdge, BoardNode, CardData, GateState, Provenance, VariableBasis } from "../domain/types";
-import { useBlueprint } from "../state/blueprint";
+import { isPracticeOriginal, useBlueprint } from "../state/blueprint";
 import { useWorkspace } from "../state/workspace";
 
 function serializeObservedCases(
@@ -250,7 +250,8 @@ export function NodeInspector({
   const branchId = useBlueprint((state) => state.branchId);
   const parentId = useBlueprint((state) => state.parentId);
   const groundTruth = useBlueprint((state) => state.groundTruthBranchId);
-  const frozenCases = Boolean(branchId && branchId === groundTruth);
+  const practiceOriginal = useBlueprint(isPracticeOriginal);
+  const frozenCases = practiceOriginal || Boolean(branchId && branchId === groundTruth);
   useEffect(() => setCaseDraft(null), [node.id, branchId, observedCanonical]);
   const confirmCases = () => {
     const live = useBlueprint.getState();
@@ -1006,7 +1007,8 @@ export function NodeInspector({
                 />
               </label>
               <p className="hint" role="status" id="field-observation-notice">
-                {frozenCases ? "Ground Truth is locked. Fork a variant to explore another mix." :
+                {practiceOriginal ? "This practice original is locked. Fork a variant to explore another mix." :
+                  frozenCases ? "Ground Truth is locked. Fork a variant to explore another mix." :
                   caseError ?? (caseDraft === null && data.provenance?.observedCases === "observed"
                     ? "Confirmed observations. Switch to Scenario counts to test an assumed mix."
                     : "Draft only. Use de-identified source records. Keep hypothetical cases in Scenario counts." +

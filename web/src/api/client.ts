@@ -982,7 +982,7 @@ function objectGrainMapping(mapping: ImportMapping): boolean {
   );
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   // A Blob body (a staged file) carries its own content type; everything else
   // in this client speaks JSON.
@@ -1038,7 +1038,7 @@ export const api = {
     }),
 
   readStudio: (blueprintId: string, branchId: string, baseRev: number) =>
-    request<{ meta: StudioMeta | null; ground_truth_branch_id: string | null }>(
+    request<{ meta: StudioMeta | null; ground_truth_branch_id: string | null; practice_branch_id?: string | null }>(
       `/api/blueprints/${encodeURIComponent(blueprintId)}/studio?branch_id=${encodeURIComponent(branchId)}&base_rev=${baseRev}`,
     ),
 

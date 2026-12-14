@@ -348,6 +348,33 @@ def test_the_paired_table_keeps_the_failure_stages():
     assert table["rows"][0]["primary"]["schema_failures"] == 1
     assert table["rows"][0]["primary"]["reference_failures"] == 0
 
+def test_paired_review_scope_rejects_a_different_arm_or_case_even_if_count_matches():
+    from axiom.evaluation import CorpusError, paired_review_receipt, paired_review_sheet
+
+    corpus = {"dataset": "demo", "version": 1, "cases": [
+        {"id": "C1", "action": "rewire"}, {"id": "C2", "action": "rewire"},
+    ]}
+    config = {"primary": {"provider": "template"}, "secondary": {"provider": "fixture"}}
+    sheet = paired_review_sheet(corpus, corpus["cases"], config)
+    sheet["cases"][0]["reviewer_a"]["useful"] = "cannot_tell"
+    for row in sheet["cases"]:
+        row["reviewer_b"]["useful"] = True
+    report = paired_review_receipt(corpus, corpus["cases"], config, sheet)
+    assert report["status"] == "not_run"
+    assert report["coverage"]["missing_slots"] == 1
+    assert report["coverage"]["reviewers"]["reviewer_a"]["cannot_tell"] == 1
+    sheet["cases"][1]["reviewer_a"]["useful"] = False
+    report = paired_review_receipt(corpus, corpus["cases"], config, sheet)
+    assert report["status"] == "descriptive_only"
+    assert report["agreement"]["observed_agreement"] == 0
+    with pytest.raises(CorpusError):
+        paired_review_receipt(corpus, corpus["cases"], {**config, "secondary": {"provider": "another"}}, sheet)
+    with pytest.raises(CorpusError):
+        paired_review_receipt(corpus, list(reversed(corpus["cases"])), config, sheet)
+    with pytest.raises(CorpusError):
+        paired_review_receipt({**corpus, "version": 2}, corpus["cases"], config, sheet)
+
+
 def test_the_paired_script_records_the_packet_allowlist(tmp_path):
     """A silent empty allowlist was the round-1 bug; the script now refuses it."""
     import json
@@ -357,8 +384,10 @@ def test_the_paired_script_records_the_packet_allowlist(tmp_path):
 
     root = Path(__file__).resolve().parents[2]
     out = tmp_path / "paired.json"
+    sheet = tmp_path / "blind.json"
     completed = subprocess.run(
-        [sys.executable, str(root / "scripts" / "paired_eval.py"), "--out", str(out)],
+        [sys.executable, str(root / "scripts" / "paired_eval.py"), "--out", str(out),
+         "--write-review-sheet", str(sheet)],
         cwd=root,
         text=True,
         capture_output=True,
@@ -367,6 +396,12 @@ def test_the_paired_script_records_the_packet_allowlist(tmp_path):
     assert completed.returncode == 0, completed.stderr
     table = json.loads(out.read_text(encoding="utf-8"))
     assert table["guard"]["complete"] is True
+    labels = json.loads(sheet.read_text(encoding="utf-8"))
+    assert labels["instrument"] == "axiom-usefulness/2"
+    assert labels["paired_scope_sha256"] == table["human_review"]["paired_scope_sha256"]
+    assert table["human_review"]["status"] == "not_run"
+    assert table["human_review"]["coverage"]["missing_slots"] == 2 * table["corpus"]["cases"]
+    assert "guard" not in labels and "config" not in labels and "rows" not in labels
     assert table["config"]["secondary"]["packet_fields"]
     assert table["config"]["secondary"]["max_output_tokens"] > 0
     # Every served skill (the five M5.3 actions plus audit, stress and

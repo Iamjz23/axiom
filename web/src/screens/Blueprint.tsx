@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LiveContext, useLiveBoard, type CanvasTools } from "../canvas/liveBoard";
+import { APEvidence, APPracticeRail, APReading, usePracticeSession } from "../panels/APPractice";
 import { useProbe } from "../panels/Probe";
 import { capacitySummary } from "../domain/traceTour";
 import { useSynthesis } from "../panels/Synthesis";
@@ -54,7 +55,7 @@ import type { StudioTarget } from "../domain/studioTarget";
 import { BuyerImpact } from "../panels/BuyerImpact";
 import { FrictionPanel } from "../panels/FrictionPanel";
 import { SkillsPanel } from "../panels/SkillsPanel";
-import { useBlueprint } from "../state/blueprint";
+import { isPracticeOriginal, useBlueprint } from "../state/blueprint";
 import { NodeInspector } from "../inspector/NodeInspector";
 import { EdgeInspector } from "../inspector/EdgeInspector";
 import { describeEdge } from "../domain/edgeDetail";
@@ -129,6 +130,9 @@ export function BlueprintScreen() {
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const studioMeta = useBlueprint((s) => s.studioMeta);
+  const practiceSession = usePracticeSession();
+  const rehearsal = studioMeta?.practice === "ap-practice/1";
+  const practiceOriginal = useBlueprint(isPracticeOriginal);
   const groundTruth = useBlueprint((s) => s.groundTruthBranchId);
   const whatIf = useBlueprint((s) => s.whatIf);
   const deleting = useBlueprint((s) => !!s.deletingBranchId);
@@ -148,7 +152,7 @@ export function BlueprintScreen() {
   const prediction = useBlueprint((state) => state.prediction);
   // Declared here, not beside the strip, so the live-region effect below can
   // withhold the number it would otherwise announce while Predict is masked.
-  const masked = predictOpen && prediction === null;
+  const masked = practiceSession.hold || (predictOpen && prediction === null);
   const predictCase = useBlueprint((state) => state.predictCase);
   const connectError = useBlueprint((state) => state.connectError);
   const hydrated = useBlueprint((state) => state.hydrated);
@@ -387,7 +391,7 @@ export function BlueprintScreen() {
   useEffect(() => {
     // Studio's trust pill reads the same read-only snapshot as the drawer.
     // An actual send still fetches and checks its own fresh destination envelope.
-    if ((proof && !exportOpen) || !blueprintId || !branchId) {
+    if (practiceSession.hold || (proof && !exportOpen) || !blueprintId || !branchId) {
       setPreviewEnvelope(null);
       setPreviewFailed(false);
       return;
@@ -431,7 +435,7 @@ export function BlueprintScreen() {
       live = false;
       if (expiry !== undefined) window.clearTimeout(expiry);
     };
-  }, [proof, exportOpen, blueprintId, branchId, rev, sources, logs, privateLogCount, previewTick]);
+  }, [practiceSession.hold, proof, exportOpen, blueprintId, branchId, rev, sources, logs, privateLogCount, previewTick]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -1033,7 +1037,7 @@ export function BlueprintScreen() {
     openPanel("export");
   };
 
-  const frozen = Boolean(branchId && branchId === groundTruth);
+  const frozen = practiceOriginal || Boolean(branchId && branchId === groundTruth);
   const editingDisabled = deleting || (!!whatIf && whatIf.status !== "preview") ||
     saveState === "error" || saveState === "conflict" || printBusy;
   useEffect(() => {
@@ -1059,7 +1063,7 @@ export function BlueprintScreen() {
     onOpen: startReview,
   });
   const reviewing = probe.active || synthesis.active;
-  reviewInProgress.current = reviewing;
+  reviewInProgress.current = reviewing || practiceSession.hold;
   const liability = useLiability({
     board, branchId, revision: rev, saved: saveState === "saved", masked: masked || proof,
     suspended: reviewing || previewing || !blueprintId,
@@ -1165,6 +1169,15 @@ export function BlueprintScreen() {
   </>;
   const injectorBody = <BlueprintInjector
     onBusy={setInjecting}
+    onPractice={() => {
+      setInjector(false);
+      setAutoTourFor(null);
+      setToolsOpen(false);
+      setDetailsOpen(false);
+      closePanel();
+      closeTrial();
+      withdrawPrint();
+    }}
     onTarget={(target) => {
       setStudioTarget(target);
       setInjector(false);
@@ -1184,6 +1197,9 @@ export function BlueprintScreen() {
     setDetailsOpen(true);
     requestAnimationFrame(() => document.getElementById("close-results")?.focus());
   };
+  // Never put a result, live announcement, inspector or print copy behind
+  // the exercise. The server must have accepted the learner's second decision.
+  if (practiceSession.hold) return <APReading session={practiceSession} />;
   return (
     <>
       <div className={proof ? "app-shell proof-workspace" : "app-shell studio-workspace"} data-what-if={previewing || undefined} data-probing={probe.active || undefined} data-synthesizing={synthesis.active || undefined} data-hydrated={hydrated ? "true" : "false"}>
@@ -1213,7 +1229,7 @@ export function BlueprintScreen() {
             <button id="open-sources" type="button" className="button button--quiet" onClick={() => openPanel("sources", { invokerId: "open-sources" })}>
               Sources
             </button>
-            <button id="open-fieldlog" type="button" className="button button--quiet" onClick={() => openPanel("fieldlog", { invokerId: "open-fieldlog" })}>
+            <button id="open-fieldlog" disabled={rehearsal} type="button" className="button button--quiet" onClick={() => openPanel("fieldlog", { invokerId: "open-fieldlog" })}>
               Field log
             </button>
             <button id="open-trace" type="button" className="button button--quiet" onClick={() => openPanel("trace", { invokerId: "open-trace" })}>
@@ -1256,6 +1272,7 @@ export function BlueprintScreen() {
             <button id="open-projects" type="button" className="button button--quiet" onClick={() => openPanel("projects", { invokerId: "open-projects" })}>
               Projects
             </button>
+            {!rehearsal && <>
             <button id="open-trials" type="button" className="button button--quiet" onClick={() => openPanel("trials", { invokerId: "open-trials" })}>
               Trials
             </button>
@@ -1284,6 +1301,7 @@ export function BlueprintScreen() {
             <button id="open-import" type="button" className="button button--quiet" onClick={() => openPanel("import", { invokerId: "open-import" })}>
               Import
             </button>
+            </>}
             {blueprintId && (
               <button id="open-library" type="button" className="button button--quiet" onClick={() => openPanel("library", { invokerId: "open-library" })}>
                 Cases
@@ -1984,7 +2002,7 @@ export function BlueprintScreen() {
               </ul>
             </section>
 
-            <section>
+            {!rehearsal && <section>
               <h2>Predict</h2>
               {!predictOpen && (
                 <button id="predict-button" type="button" className="button button--quiet" onClick={openPredict}>
@@ -2124,7 +2142,7 @@ export function BlueprintScreen() {
                   )}
                 </div>
               )}
-            </section>
+            </section>}
 
             <section className="assumptions">
               <h2>Assumptions</h2>
@@ -2259,6 +2277,10 @@ export function BlueprintScreen() {
         )}
 
         {blueprintId && !proof && (synthesis.active ? synthesis.controls : probe.active ? probe.controls : player.controls)}
+        {blueprintId && !proof && practiceSession.reviewed && !masked && !reviewing &&
+          !previewing && !player.controls && !detailsOpen && !panelOpen && !injector &&
+          saveState === "saved" && <APPracticeRail practice={practiceSession.practice}
+            board={{ ...board, meta: studioMeta }} traceReady={player.traceReady} onTrace={player.startTrace} />}
         {blueprintId && !proof && (
           <AdaptiveHud derived={display.derived} meta={studioMeta} masked={masked} whatIf={previewing}
             probing={probe.active} injected={!!probe.preview} synthesizing={synthesis.active} liability={liability}
@@ -2345,6 +2367,10 @@ export function BlueprintScreen() {
 
       <PanelHost
         render={(panel) => {
+          if (rehearsal && ["sources", "fieldlog", "trials", "protocol", "outcomes", "review", "field-records", "import"].includes(panel.type)) {
+            return <APEvidence key={practiceSession.practice.decisionId} session={practiceSession}
+              onClose={() => closePanel(panel.type)} />;
+          }
           switch (panel.type) {
             case "sources":
               return (

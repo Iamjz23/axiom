@@ -43,6 +43,8 @@ from fastapi import APIRouter, Request
 from pydantic import Field
 
 from .errors import ApiProblem
+from .practice_eligibility import require_non_practice
+from .studio_state import PRACTICE_VERSION
 from .identity import normalize_identity, same_person
 from .proof import (
     _blueprint_or_404,
@@ -662,6 +664,7 @@ def create_cohort(db, blueprint_id: str, payload: dict) -> dict:
     cohort_id = _new("fco")
     with db.write() as connection:
         _blueprint_or_404(connection, blueprint_id)
+        require_non_practice(connection, blueprint_id)
         try:
             connection.execute(
                 """INSERT INTO field_cohorts(
@@ -760,6 +763,7 @@ def create_enrolment(db, blueprint_id: str, payload: dict) -> dict:
     enrolment_id = _new("fen")
     with db.write() as connection:
         _blueprint_or_404(connection, blueprint_id)
+        require_non_practice(connection, blueprint_id)
         cohort = _cohort(connection, blueprint_id, str(payload.get("cohort_id") or ""))
         if cohort["counterbalanced"] and consent == "granted" and eligibility != "ineligible" and arm is None:
             raise ApiProblem(
@@ -1335,11 +1339,13 @@ def _link_pretest(
     if not assessment_id:
         return
     row = connection.execute(
-        "SELECT case_key, learner, learner_ref, created_at, observed_at FROM assessments WHERE id=? AND blueprint_id=?",
+        "SELECT case_key, learner, learner_ref, created_at, observed_at, rubric_version FROM assessments WHERE id=? AND blueprint_id=?",
         (assessment_id, blueprint_id),
     ).fetchone()
     if row is None:
         raise ApiProblem(422, "invalid_reference", "That pretest is not in this notebook.")
+    if row["rubric_version"] == PRACTICE_VERSION:
+        raise ApiProblem(422, "practice_not_eligible", "Synthetic practice cannot be a field pretest.")
     if row["case_key"] != case_key:
         raise ApiProblem(422, "case_mismatch", "That pretest is for a different case.")
     owner = connection.execute(
