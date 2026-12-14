@@ -9,11 +9,26 @@ from test_field import ALL, cohort, enrol, first_day, graded, make_db, transfer
 from test_migration_atomicity import v1_database
 
 
-def records(db, bp, branch):
+def records(db, bp, branch, *, legacy=False):
     person = enrol(db, bp, cohort(db, bp)["id"], "learner", "L-01")
     day = first_day(db, bp, person["id"])
     assessment = graded(db, bp, branch, "return", "case-b", ALL)
-    attempt = transfer(db, bp, person["id"], day["id"], assessment["id"])
+    if legacy:
+        # Rehearse a real schema-45 row. The modern API immediately reads
+        # its result with the schema-46 qualification reader; a pre-migration
+        # database must never call that reader to seed the legacy fixture.
+        attempt = {"id": "return-before-46"}
+        with db.write() as tx:
+            assert tx.execute("PRAGMA user_version").fetchone()[0] == 45
+            tx.execute("""INSERT INTO field_transfer_attempts (
+                id,blueprint_id,enrolment_id,first_day_id,transfer_case_key,attempted_at,
+                key_shown,changed_surface,changed_resource,changed_authority,latency_minutes,
+                reasoning,justified_hold,protocol_assessment_id,recorded_by)
+                VALUES(?,?,?,?,'case-b','2026-12-10T09:00:00Z',0,'Freight booking','Dock slots',
+                       'Dispatcher',14,'Limited dock space','yes',?,'Ana')""",
+                       (attempt["id"], bp, person["id"], day["id"], assessment["id"]))
+    else:
+        attempt = transfer(db, bp, person["id"], day["id"], assessment["id"])
     with db.connection() as tx:
         digest, = tx.execute("SELECT record_digest FROM protocol_assessments WHERE id=?", (assessment["id"],)).fetchone()
     return person["id"], dict(id="a1", blueprint_id=bp, transfer_id=attempt["id"], first_day_id=day["id"],
@@ -37,7 +52,7 @@ def test_45_to_46_no_backfill_atomic_failure_and_recovery(tmp_path):
         for version in range(2, 46):
             dbmod.apply_migration(tx, version, dbmod.migration_script(version).read_text(encoding="utf8"))
     root = store.create_blueprint(db, title="Portable", mode="business", graph=GraphIn(nodes=[], edges=[]))
-    _, row = records(db, root["blueprint"]["id"], root["branch_id"])
+    _, row = records(db, root["blueprint"]["id"], root["branch_id"], legacy=True)
     with db.connection() as tx:
         before = list(map(tuple, tx.execute("SELECT * FROM field_transfer_attempts")))
         assert len(before) == 1
