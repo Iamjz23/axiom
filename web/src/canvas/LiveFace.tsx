@@ -81,8 +81,8 @@ function InlineParameter({ nodeId, title, control, disabled }: ControlProps) {
         onChange={(e) => { setText(e.target.value); setProblem(""); }}
         onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }} />
       <span className="live-unit">{unit}</span>
-      {!locked && control.value != null && control.max > control.min && (
-        <input id={"inline-slider-" + nodeId} type="range" aria-label={"Adjust " + label}
+      {!control.lockReason && control.value != null && control.max > control.min && (
+        <input id={"inline-slider-" + nodeId} type="range" disabled={locked} aria-label={"Adjust " + label}
           min={control.min} max={active.current ? limit.current : travel(control)} step={control.step}
           aria-valuetext={control.value + " " + control.unit} value={control.value}
           onPointerDown={start} onPointerUp={() => finish()} onPointerCancel={() => finish(true)}

@@ -22,6 +22,8 @@ export type RouteEdgeData = {
   description?: string;
   curved?: boolean;
   reading?: string;
+  probing?: boolean;
+  flagged?: boolean;
   private?: boolean;
   step?: TraceHighlight | null;
   /** The layer-specific sentence shown on a selected decision wire. */
@@ -86,6 +88,7 @@ export function InsertableEdge({
         <div
           className={`route-edge-label${route.layer ? ` route-edge-label--${route.layer}` : ""}`}
           data-edge-label={id}
+          data-xray={route.flagged || undefined}
           title={route.description || undefined}
           style={{
             transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
@@ -111,9 +114,10 @@ export function InsertableEdge({
           {route.arm && count !== null ? (
             <button
               id={`route-count-${id}`}
+              disabled={route.probing}
               type="button"
               className="route-edge-label__count"
-              aria-label={`${count} cases on the ${route.arm} arm. Show the contributing case set.`}
+              aria-label={`${count} cases on the ${route.arm} arm.${route.probing ? "" : " Show the contributing case set."}`}
               onClick={(event) => {
                 event.stopPropagation();
                 route.onOpenCases?.(id, route.arm as RouteEdgeArm);

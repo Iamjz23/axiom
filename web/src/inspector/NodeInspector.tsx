@@ -748,6 +748,25 @@ export function NodeInspector({
             onChange={(value) => update(node.id, { activeSeconds: value })}
           />
           <NumberField
+            id="field-queue-wait-seconds"
+            label="Queue wait before step"
+            value={data.queueWaitSeconds}
+            scale={1}
+            max={1_000_000_000}
+            suffix={`s / ${unitLabel}`}
+            onChange={(value) => {
+              if (value === data.queueWaitSeconds) return;
+              const fieldMeta = { ...data.fieldMeta };
+              delete fieldMeta.queueWaitSeconds;
+              update(node.id, {
+                queueWaitSeconds: value,
+                provenance: { ...data.provenance, queueWaitSeconds: value === null ? "unknown" : "assumed" },
+                fieldMeta,
+              });
+            }}
+          />
+          <small>Same cases as active time. Blank means unknown. Waiting is not labor.</small>
+          <NumberField
             id="field-setup-minutes"
             label="Setup"
             value={data.setupSeconds}
@@ -810,6 +829,7 @@ export function NodeInspector({
             onChange={(value) => update(node.id, { rateCentsPerHour: value })}
           />
           {provenanceField("activeSeconds", "Time")}
+          {provenanceField("queueWaitSeconds", "Queue wait provenance")}
           {provenanceField("rateCentsPerHour", "Rate")}
           {provenanceField("unitCents", "Material cost")}
           <label className="mini-field" htmlFor="field-gate">

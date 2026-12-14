@@ -226,6 +226,9 @@ export interface CardData extends Record<string, unknown> {
   owner?: string;
   failure?: string;
   activeSeconds?: number | null;
+  /** Queue immediately before this step, seconds per unit for the same cohort.
+   * Diagnostic only: never occupied time, capacity usage or elapsed days. */
+  queueWaitSeconds?: number | null;
   setupSeconds?: number | null;
   batchSize?: number;
   reworkBps?: number | null;

@@ -23,7 +23,9 @@ function parse(key: Key, text: string): number | null {
   return Number(BigInt(whole) * 100n + BigInt(cents.padEnd(2, "0")));
 }
 
-export function StudioQuickBar({ frozen, disabled, onCommit }: { frozen: boolean; disabled: boolean; onCommit: () => void }) {
+export function StudioQuickBar({ frozen, disabled, onCommit, probing = false }: {
+  frozen: boolean; disabled: boolean; onCommit: () => void; probing?: boolean;
+}) {
   const nodes = useBlueprint((s) => s.nodes);
   const meta = useBlueprint((s) => s.studioMeta);
   const apply = useBlueprint((s) => s.applyQuickBar);
@@ -50,10 +52,10 @@ export function StudioQuickBar({ frozen, disabled, onCommit }: { frozen: boolean
   };
   return (
     <div id="studio-quick-bar" role="group" aria-label="Quick inputs">
-      {frozen ? <span className="studio-truth" title="Editing a number previews a What-If. The original is locked.">Ground Truth</span> :
+      {probing ? <span className="studio-truth">Before fault</span> : frozen ? <span className="studio-truth" title="Editing a number previews a What-If. The original is locked.">Ground Truth</span> :
         assumed ? <span className="studio-assumed" title="Inputs include editable industry assumptions, not measurements.">Assumed</span> : null}
       {fields.map(([key, label, id]) => {
-        const lock = disabled ? "Resolve the pending changes before editing." : locks[key];
+        const lock = probing ? "Close Probe to edit the model." : disabled ? "Resolve the pending changes before editing." : locks[key];
         const value = values[key];
         const shown = value == null ? "" : key === "priceCents" ? (value / 100).toFixed(2) : String(value);
         return <label htmlFor={id} key={key} title={lock} className={lock ? "quick-locked" : ""}>
@@ -61,7 +63,7 @@ export function StudioQuickBar({ frozen, disabled, onCommit }: { frozen: boolean
           <input id={id} type="text" aria-label={label} inputMode={key === "priceCents" ? "decimal" : "numeric"}
             maxLength={14} readOnly={!!lock} aria-description={lock}
             onFocus={() => setReason(lock ?? "")}
-            placeholder={lock ? "Locked" : "Unknown"} value={edit?.key === key ? edit.text : shown}
+            placeholder={lock && !probing ? "Locked" : "Unknown"} value={edit?.key === key ? edit.text : shown}
             onChange={(e) => { setError(""); setEdit({ key, text: e.target.value }); }}
             onBlur={() => { setReason(""); commit(key); }}
             onKeyDown={(e) => {

@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
 from .schemas import Gate, StrictModel
 
@@ -290,6 +290,8 @@ class ProcessCard(CommonCard):
     owner: str | None = Field(default=None, max_length=120)
     failure: str | None = Field(default=None, max_length=300)
     activeSeconds: int | None = Field(default=None, ge=0, le=10**9)
+    # Per unit, immediately before this step; never labor or a calendar-time proxy.
+    queueWaitSeconds: int | None = Field(default=None, ge=0, le=10**9)
     setupSeconds: int | None = Field(default=None, ge=0, le=10**9)
     batchSize: int | None = Field(default=None, ge=1, le=10_000)
     reworkBps: int | None = Field(default=None, ge=0, le=10_000)
@@ -298,6 +300,15 @@ class ProcessCard(CommonCard):
     repeatCents: int | None = Field(default=None, ge=0, le=10**12)
     setupCents: int | None = Field(default=None, ge=0, le=10**12)
     resourceId: str | None = Field(default=None, max_length=64)
+
+    @model_serializer(mode="wrap")
+    def preserve_missing_wait(self, serialize):
+        # Missing on old snapshots is different from an explicit "unknown".
+        # Preserve the historical bytes used by replay and evidence digests.
+        payload = serialize(self)
+        if "queueWaitSeconds" not in self.model_fields_set:
+            payload.pop("queueWaitSeconds", None)
+        return payload
 
 
 class ConstraintCard(CommonCard):

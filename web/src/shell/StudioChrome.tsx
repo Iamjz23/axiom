@@ -19,16 +19,16 @@ export function useStudioMode() {
   };
   return {
     proof,
-    modeToggle: (
+    modeToggle: (locked = false) => (
       <div className="studio-modes" aria-label="Workspace" role="group" data-control="mode">
         <button id="mode-studio" type="button" aria-pressed={!proof} onClick={() => choose(false)}>Studio</button>
-        <button id="mode-proof" type="button" disabled={simulating} aria-pressed={proof} onClick={() => choose(true)}>Field &amp; Proof</button>
+        <button id="mode-proof" type="button" disabled={simulating || locked} aria-pressed={proof} onClick={() => choose(true)}>Field &amp; Proof</button>
       </div>
     ),
   };
 }
 
-type IconName = "service" | "enterprise" | "role" | "case" | "export" | "file" | "compare" | "delete" | "arrow" | "undo" | "redo" | "tools" | "evidence" | "tour" | "chevron";
+type IconName = "service" | "enterprise" | "role" | "case" | "export" | "file" | "compare" | "delete" | "arrow" | "undo" | "redo" | "tools" | "evidence" | "tour" | "chevron" | "xray" | "probe";
 const paths: Record<IconName, string> = {
   service: "M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM9 20v-5h6v5",
   enterprise: "M2 20h20M5 20V4h10v16M15 9h5v11M8 8h.6M11.5 8h.6M8 12h.6M11.5 12h.6M9 20v-4h2v4",
@@ -45,6 +45,8 @@ const paths: Record<IconName, string> = {
   evidence: "M3 5h7l2 2 2-2h7v14h-7l-2 2-2-2H3ZM12 7v14",
   tour: "M4 12a8 8 0 1 1 16 0 8 8 0 1 1-16 0ZM15.5 8.5 13 13l-4.5 2.5L11 11Z",
   chevron: "M6 9l6 6 6-6",
+  xray: "M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M2 12h6l2-4 4 8 2-4h6",
+  probe: "M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0ZM11 12h2",
 };
 
 export function Icon({ name }: { name: IconName }) {
@@ -194,14 +196,15 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy }: {
   );
 }
 
-export function StudioHeader({ modeToggle, children, onNew }: {
+export function StudioHeader({ modeToggle, children, onNew, locked = false }: {
+  locked?: boolean;
   modeToggle: ReactNode;
   children: ReactNode;
   onNew: () => void;
 }) {
   const title = useBlueprint((s) => s.title);
   const branchId = useBlueprint((s) => s.branchId);
-  const preview = useBlueprint((s) => !!s.whatIf);
+  const preview = useBlueprint((s) => !!s.whatIf) || locked;
   const branches = useBlueprint((s) => s.branches);
   const saveState = useBlueprint((s) => s.saveState);
   const branchName = useBlueprint((s) => s.branchName);

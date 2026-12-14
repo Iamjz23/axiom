@@ -2998,6 +2998,20 @@
           "default": null,
           "title": "Activeseconds"
         },
+        "queueWaitSeconds": {
+          "anyOf": [
+            {
+              "maximum": 1000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Queuewaitseconds"
+        },
         "setupSeconds": {
           "anyOf": [
             {

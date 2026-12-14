@@ -1,6 +1,7 @@
 import { useContext, useEffect, useRef, useState } from "react";
 import { LiveContext } from "./liveBoard";
 import { LiveFace } from "./LiveFace";
+import { Icon } from "../shell/StudioChrome";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { BoardNode, CardData, Family, Lens } from "../domain/types";
 import type { DiffMark } from "../domain/diff";
@@ -136,6 +137,13 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   const family = data.family;
   const live = useContext(LiveContext);
   const signal = live?.nodes.get(id);
+  const tools = live && !live.masked ? live.tools : null;
+  const path = tools?.path;
+  const fault = path?.rootIds.includes(id);
+  const jam = path?.jamId === id;
+  const loss = path?.lossId === id;
+  const marker = [fault && "Fault", jam && "Jam", loss && "Loss"].filter(Boolean).join(" · ");
+  const flags = !tools?.probing && tools?.diagnosis.flags.get(id);
   const trace = live?.trace;
   // In a serial workflow the pool feeds all its steps from a separate lane.
   // Keep its pins off the horizontal work channel; pin IDs stay canonical.
@@ -177,7 +185,9 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
     const card = articleRef.current;
     if (!card) return;
     for (const handle of card.querySelectorAll<HTMLElement>(".react-flow__handle")) {
-      handle.tabIndex = 0;
+      handle.tabIndex = tools?.probing ? -1 : 0;
+      if (tools?.probing) handle.setAttribute("aria-disabled", "true");
+      else handle.removeAttribute("aria-disabled");
       handle.setAttribute("role", "button");
       const handleId = handle.getAttribute("data-handleid");
       if (!handleId) continue;
@@ -186,9 +196,10 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       else handle.removeAttribute("aria-pressed");
       handle.classList.toggle("is-pending", isPending);
     }
-  }, [family, pending, id]);
+  }, [family, pending, id, tools?.probing]);
 
   const activatePin = (handleId: string) => {
+    if (tools?.probing) { announce("Close Probe before changing connections."); return; }
     if (live?.sandbox) { announce("Save this variant or revert before changing connections."); return; }
     const info = pinInfo(handleId);
     if (!info) return;
@@ -230,6 +241,12 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       data-private={signal?.private || undefined}
       data-modified={signal?.modified || undefined}
       data-trace={traced}
+      data-diagnosed={tools?.inspected === id || undefined}
+      data-probe-target={tools?.target === id || undefined}
+      data-probe-path={path?.nodeIds.includes(id) || undefined}
+      data-probe-root={fault || undefined}
+      data-probe-jam={jam || undefined}
+      data-probe-loss={loss || undefined}
       data-diff-status={diffMark ? diffMark.status : undefined}
       tabIndex={0}
       onPointerDown={(event) => {
@@ -255,6 +272,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       }}
       onKeyDown={(event) => {
         if (event.target instanceof Element && event.target.closest("[data-live-input]")) return;
+        if (tools?.probing) return;
         const handle = handleAt(event.target);
         const handleId = handle?.getAttribute("data-handleid");
         if (handle && handleId) {
@@ -476,22 +494,41 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
           {signal && <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={glyphs[family]} /></svg>}
           {FAMILY_LABEL[family]}
         </span>
-        {signal?.private && <span className="live-private">Private</span>}
-        {signal?.modified && <span className="live-modified">Modified</span>}
+        {signal?.private && <span className="live-private" title="Private">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <rect x="3" y="7" width="10" height="7" rx="2" /><path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+          </svg><span className="sr-only">Private</span>
+        </span>}
+        {signal?.modified && <span className="live-modified" title="Modified"><span className="sr-only">Modified</span></span>}
         {signal?.pool && <span className="live-health-dot" title={signal.pool.state} aria-label={"Pool: " + signal.pool.state} />}
-        {signal?.why && signal.tax && !live?.masked && (
-          <span className="live-hint nodrag nopan" data-live-input="" onMouseLeave={() => setHint(false)}>
-            <button type="button" aria-label={"Why keep " + data.title + "?"}
-              aria-expanded={hint} aria-controls={hint ? "why-" + id : undefined}
-              onMouseEnter={() => setHint(true)}
-              onClick={(e) => { e.stopPropagation(); setHint(true); }}
+        {marker && <span className="probe-marker">{marker}</span>}
+        {tools && <span className="node-instruments nodrag nopan" data-live-input=""
+          onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}>
+          {flags && flags.length > 0 && <button type="button" className="xray-node" id={"xray-node-" + id}
+            aria-label={"X-Ray: " + data.title + ", " + flags.length + " flagged"}
+            title={flags.map((item) => item.title).join(" · ")}
+            onClick={() => tools.discover(id, "xray-node-" + id)}>
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10 2 19 18H1ZM10 7v5m0 2v1"/>
+            </svg>
+          </button>}
+          {!tools.probing && <span className="live-hint" onMouseLeave={() => setHint(false)}>
+            <button id={"discover-" + id} type="button" aria-label={"Why keep " + data.title + "?"}
+              aria-describedby={hint && signal?.why ? "why-" + id : undefined}
+              onMouseEnter={() => setHint(true)} onClick={() => tools.discover(id, "discover-" + id)}
               onFocus={() => setHint(true)} onBlur={() => setHint(false)}
-              onKeyDown={(e) => { e.stopPropagation(); if (e.key === "Escape") setHint(false); }}>?</button>
-            {hint && <span id={"why-" + id} role="tooltip">
+              onKeyDown={(e) => { if (e.key === "Escape") setHint(false); }}>?</button>
+            {hint && signal?.why && signal.tax && <span id={"why-" + id} role="tooltip">
               <b>Why insiders keep it</b>{signal.why}<b>Hidden tax</b>{signal.tax}
             </span>}
-          </span>
-        )}
+          </span>}
+          {tools.canProbe(id) && <button type="button" className="node-probe" id={"probe-node-" + id}
+            data-probe-node={id} aria-pressed={tools.target === id} aria-label={"Probe " + data.title}
+            title={"Probe " + data.title} onClick={() => tools.probe(id)}>
+            <Icon name="probe" /><span>Probe</span>
+          </button>}
+        </span>}
         {diffMark && (
           <span
             id={`card-diff-${id}`}

@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LiveContext, useLiveBoard } from "../canvas/liveBoard";
+import { LiveContext, useLiveBoard, type CanvasTools } from "../canvas/liveBoard";
+import { useProbe } from "../panels/Probe";
+import { DiagnosticLedger, useDiagnosis, type LedgerView } from "../panels/DiagnosticLedger";
 import { primaryPool } from "../domain/telemetry";
 import { useTraceTour } from "../panels/TraceTour";
 import { WhatIfBar } from "../shell/WhatIfBar";
@@ -113,6 +115,9 @@ export function BlueprintScreen() {
   const [injector, setInjector] = useState(false);
   const [injecting, setInjecting] = useState(false);
   const [toolsOpen, setToolsOpen] = useState(false);
+  const [ledger, setLedger] = useState<LedgerView | null>(null);
+  const probing = useRef(false);
+  const panelOpen = useWorkspace((state) => !!state.panel);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [csvFile, setCsvFile] = useState<File | null>(null);
   const studioMeta = useBlueprint((s) => s.studioMeta);
@@ -426,6 +431,7 @@ export function BlueprintScreen() {
       const target = event.target as HTMLElement | null;
       if (target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName)) return;
       event.preventDefault();
+      if (probing.current) return;
       if (event.shiftKey) redo();
       else undo();
     };
@@ -775,7 +781,7 @@ export function BlueprintScreen() {
   // no claim, no number) until an envelope for THIS revision has arrived, when the
   // read failed, and when the envelope has expired or belongs to another revision.
   const documentView: DocumentView = (() => {
-    if (!exportOpen || !previewEnvelope) return heldDocument(docKind, previewFailed);
+    if (!exportOpen || !previewEnvelope || probing.current) return heldDocument(docKind, previewFailed);
     const composition = composeOutward({
       envelope: previewEnvelope,
       kind: docKind,
@@ -820,7 +826,7 @@ export function BlueprintScreen() {
     destination: "markdown" | "print",
   ): Promise<PreparedArtifact | null> => {
     const state = useBlueprint.getState();
-    if (state.whatIf || !state.hydrated || !state.blueprintId || !state.branchId) {
+    if (probing.current || state.whatIf || !state.hydrated || !state.blueprintId || !state.branchId) {
       window.alert("Save this case before it leaves the app, then try again.");
       return null;
     }
@@ -845,6 +851,7 @@ export function BlueprintScreen() {
       return null;
     }
     const latest = useBlueprint.getState();
+    if (probing.current) return null;
     const composition = composeOutward({
       envelope,
       kind: docKind,
@@ -925,7 +932,7 @@ export function BlueprintScreen() {
           now: Date.now(),
         });
         if (stale) throw new PrintRefused(`print_${stale.code}`, stale.message);
-        if (printEpoch.current !== epoch) {
+        if (probing.current || printEpoch.current !== epoch) {
           // Withdrawn while the check was in flight (expiry, or a keyboard print).
           throw new PrintRefused("print_unverified", "The prepared print was withdrawn, so it did not go out.");
         }
@@ -1037,9 +1044,65 @@ export function BlueprintScreen() {
     autoTour: !!autoTourFor && autoTourFor === blueprintId && !previewing,
     onAutoTourConsumed: clearTourRequest, whatIf: previewing,
   });
+  const sessionKey = [blueprintId, branchId, rev, previewing].join(":");
+  const probe = useProbe({
+    derived, nodes, edges, meta: studioMeta, sessionKey, branchId,
+    revision: rev, saved: saveState === "saved", whatIf: previewing,
+    masked: masked || proof, disabled: editingDisabled || panelOpen || injector || !blueprintId,
+  });
+  probing.current = probe.active;
+  const display = probe.preview ?? { nodes, edges, derived };
+  const diagnosticMode = !!blueprintId && !proof && !masked && !probe.active;
+  const diagnosis = useDiagnosis(diagnosticMode, { derived, nodes, edges, meta: studioMeta });
+  const showLedger = diagnosticMode && ledger && ledger.branchId === branchId && !selected && !selectedEdge;
+  useEffect(() => {
+    if (!showLedger && ledger) setLedger(null);
+  }, [showLedger, ledger]);
+
+  function openLedger(nodeId: string | null, opener: string) {
+    if (!diagnosticMode) return;
+    useBlueprint.getState().select(null);
+    useBlueprint.getState().selectEdge(null);
+    setToolsOpen(false);
+    setLedger({ nodeId, opener, branchId });
+  }
+  function dismissLedger() {
+    setLedger(null);
+    requestAnimationFrame(() => (document.getElementById(ledger?.opener ?? "") ??
+      document.getElementById("studio-xray"))?.focus({ preventScroll: true }));
+  }
+
+  function openProbe(id: string) {
+    if (!probe.canOpen(id) || panelOpen || printBusy) return;
+    if (!probe.active) {
+      // Probe owns the preview slot. It never replaces the stored graph or
+      // enters a drawer capable of saving, exporting or sending a prompt.
+      if (player.controls) player.close();
+      setLedger(null);
+      setToolsOpen(false);
+      setDetailsOpen(false);
+      closeTrial();
+      useWorkspace.getState().clearPendingConnection();
+      useBlueprint.getState().select(null);
+      useBlueprint.getState().selectEdge(null);
+      withdrawPrint();
+    }
+    probe.openAt(id);
+  }
+
+  // Stable event adapters avoid invalidating every ReactFlow card during a drag.
+  const actions = useRef({ openLedger, openProbe, canProbe: probe.canOpen });
+  actions.current = { openLedger, openProbe, canProbe: probe.canOpen };
+  const inspected = showLedger ? ledger.nodeId : null;
+  const boardTools = useMemo<CanvasTools>(() => ({
+    diagnosis, inspected, probing: probe.active, target: probe.targetId, path: probe.highlight,
+    discover: (id, opener) => actions.current.openLedger(id, opener),
+    probe: (id) => actions.current.openProbe(id),
+    canProbe: (id) => !editingDisabled && actions.current.canProbe(id),
+  }), [diagnosis, inspected, probe.active, probe.targetId, probe.highlight, editingDisabled]);
   const live = useLiveBoard({
-    enabled: !proof && !!blueprintId, derived, nodes, edges, meta: studioMeta, masked,
-    disabled: editingDisabled, trace: player.highlight, modified: whatIf?.modifiedNodeIds,
+    enabled: !proof && !!blueprintId, ...display, meta: studioMeta, masked, tools: boardTools,
+    disabled: editingDisabled || probe.active, trace: player.highlight, modified: whatIf?.modifiedNodeIds,
     envelope: previewEnvelope && previewEnvelope.blueprint_id === blueprintId &&
       previewEnvelope.branch_id === branchId && previewEnvelope.branch_revision === rev
         ? previewEnvelope : null,
@@ -1084,12 +1147,12 @@ export function BlueprintScreen() {
   };
   return (
     <>
-      <div className={proof ? "app-shell proof-workspace" : "app-shell studio-workspace"} data-what-if={previewing || undefined} data-hydrated={hydrated ? "true" : "false"}>
+      <div className={proof ? "app-shell proof-workspace" : "app-shell studio-workspace"} data-what-if={previewing || undefined} data-probing={probe.active || undefined} data-hydrated={hydrated ? "true" : "false"}>
         <a className="skip-link" href="#board">
           Skip to the board
         </a>
         {!proof ? (
-          <StudioHeader modeToggle={modeToggle} onNew={() => setInjector(true)}>
+          <StudioHeader modeToggle={modeToggle(probe.active)} locked={probe.active} onNew={() => setInjector(true)}>
             {engineState}
           </StudioHeader>
         ) : (
@@ -1102,7 +1165,7 @@ export function BlueprintScreen() {
             <h1>{title}</h1>
           </div>
           <div className="topbar__actions">
-            {blueprintId && modeToggle}
+            {blueprintId && modeToggle()}
             {engineState}
             <button id="open-export" type="button" className="button button--quiet" onClick={() => openPanel("export", { invokerId: "open-export" })}>
               Export
@@ -1228,7 +1291,7 @@ export function BlueprintScreen() {
         </header>
         )}
 
-        {showReturnBanner && !previewing && (
+        {showReturnBanner && !previewing && !probe.active && (
           <div className="save-banner save-banner--return" role="status" id="return-banner">
             <span>
               {firstVisit
@@ -1453,24 +1516,29 @@ export function BlueprintScreen() {
           </div>
         )}
 
-        {previewing && <WhatIfBar />}
+        {previewing && <WhatIfBar locked={probe.active} />}
         {blueprintId && !proof && (
           <div className="studio-dock">
             <div role="group" aria-label="Board tools">
-              <button type="button" id="studio-tools" disabled={previewing} aria-expanded={toolsOpen} aria-controls={toolsOpen ? "studio-rail" : undefined}
-                onClick={() => setToolsOpen(!toolsOpen)}><Icon name="tools" />Tools</button>
-              <button type="button" id="undo-edit" disabled={editingDisabled || (frozen && !previewing) || !history.length} onClick={() => undo()} aria-label="Undo" title="Undo"><Icon name="undo" /></button>
-              <button type="button" id="redo-edit" disabled={editingDisabled || (frozen && !previewing) || !future.length} onClick={() => redo()} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
+              <button type="button" id="studio-tools" disabled={previewing || probe.active} aria-expanded={toolsOpen} aria-controls={toolsOpen ? "studio-rail" : undefined}
+                onClick={() => { setLedger(null); setToolsOpen(!toolsOpen); }}><Icon name="tools" />Tools</button>
+              <button type="button" id="undo-edit" disabled={probe.active || editingDisabled || (frozen && !previewing) || !history.length} onClick={() => undo()} aria-label="Undo" title="Undo"><Icon name="undo" /></button>
+              <button type="button" id="redo-edit" disabled={probe.active || editingDisabled || (frozen && !previewing) || !future.length} onClick={() => redo()} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
             </div>
-            <StudioQuickBar key={branchId} frozen={frozen} disabled={editingDisabled || masked} onCommit={announceResult} />
+            <StudioQuickBar key={branchId} frozen={frozen} probing={probe.active} disabled={editingDisabled || masked || probe.active} onCommit={announceResult} />
             <div role="group" aria-label="Learn and verify">
-              <button type="button" id="studio-tour" disabled={!player.tourReady} onClick={player.startTour}><Icon name="tour" />Tour</button>
-              <button type="button" id="studio-sources" disabled={previewing} onClick={() => openPanel("sources", { invokerId: "studio-sources" })}><Icon name="evidence" />Evidence</button>
+              <button type="button" id="studio-xray" disabled={!diagnosticMode}
+                aria-expanded={!!showLedger} aria-controls={showLedger ? "xray-ledger" : undefined}
+                onClick={() => showLedger ? dismissLedger() : openLedger(null, "studio-xray")}>
+                <Icon name="xray" />X-Ray{diagnosis.count > 0 && <span>{diagnosis.count}</span>}
+              </button>
+              <button type="button" id="studio-tour" disabled={probe.active || !player.tourReady} onClick={player.startTour}><Icon name="tour" />Tour</button>
+              <button type="button" id="studio-sources" disabled={previewing || probe.active} onClick={() => openPanel("sources", { invokerId: "studio-sources" })}><Icon name="evidence" />Evidence</button>
             </div>
           </div>
         )}
         {(proof || blueprintId) && (
-        <main className="workbench" data-tools={toolsOpen} data-inspecting={!previewing && !!(selected || selectedEdge)}>
+        <main className="workbench" data-tools={toolsOpen} data-inspecting={!!showLedger || (!previewing && !probe.active && !!(selected || selectedEdge))}>
           {(proof || toolsOpen) && (
           <aside className="rail" id="studio-rail" aria-label="Inputs">
             <section>
@@ -2072,7 +2140,11 @@ export function BlueprintScreen() {
             </LiveContext.Provider>
           </section>
 
-          {!previewing && (proof || selected || selectedEdge) && (
+          {showLedger && <DiagnosticLedger report={diagnosis} view={ledger}
+            nodes={nodes} meta={studioMeta} hypothetical={previewing}
+            onClose={dismissLedger} onSelect={(nodeId) => setLedger({ ...ledger, nodeId })}
+            onProbe={openProbe} canProbe={probe.canOpen} />}
+          {!showLedger && !probe.active && !previewing && (proof || selected || selectedEdge) && (
           <aside className="inspector" id="inspector" aria-label="Inspector" tabIndex={-1}>
             {!proof && <button type="button" className="studio-dismiss" aria-label="Close inspector"
               onClick={() => {
@@ -2137,14 +2209,15 @@ export function BlueprintScreen() {
         </main>
         )}
 
-        {blueprintId && !proof && player.controls}
+        {blueprintId && !proof && (probe.active ? probe.controls : player.controls)}
         {blueprintId && !proof && (
-          <AdaptiveHud derived={derived} meta={studioMeta} masked={masked} whatIf={previewing}
+          <AdaptiveHud derived={display.derived} meta={studioMeta} masked={masked} whatIf={previewing}
+            probing={probe.active} injected={!!probe.preview}
             audit={{ envelope: previewEnvelope, blueprintId, branchId, revision: rev, saved: saveState === "saved" }}
             onDetails={showDetails} traceReady={player.traceReady} onTrace={player.startTrace}
-            onTrust={() => { if (!previewing) openPanel("export", { invokerId: "open-export" }); }} />
+            onTrust={() => { if (!previewing && !probe.active) openPanel("export", { invokerId: "open-export" }); }} />
         )}
-        {(proof || detailsOpen) && <>
+        {(proof || (detailsOpen && !probe.active)) && <>
         {!proof && <button id="close-results" type="button" onClick={() => {
           setDetailsOpen(false);
           document.querySelector<HTMLElement>("#studio-hud button")?.focus();
@@ -2207,7 +2280,7 @@ export function BlueprintScreen() {
         {hydrated && proof && !blueprintId && (
           <div className="start-gate" id="start-gate">
             <div>
-              {modeToggle}
+              {modeToggle()}
               <h2>Start with a decision</h2>
               <p>
                 Pick a case by the decision it asks you to make, or start from your own source.
@@ -2356,7 +2429,7 @@ export function BlueprintScreen() {
         }}
       />
 
-      {trial && !previewing ? (
+      {trial && !previewing && !probe.active ? (
         <CounterfactualPanel
           baselineId={trial.baselineId}
           baselineName={trialBaseline?.name ?? trial.baselineName}

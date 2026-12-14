@@ -29,6 +29,31 @@ afterEach(() => {
 });
 
 describe("Observed split inspector & counterfactual UI regressions", () => {
+  it("keeps same-cohort queue seconds independent from occupied time and rejects invalid precision", () => {
+    const pack = instantiatePack(packById("ap-routed")!);
+    const step = pack.nodes.find((node) => node.data.family === "process")!;
+    useBlueprint.setState({ nodes: pack.nodes, edges: pack.edges, requestedUnits: 10 });
+    render(
+      <NodeInspector
+        node={step} nodes={pack.nodes} edges={pack.edges} requestedUnits={10}
+        projection={projectGraph(pack.nodes, pack.edges, 10)}
+        onOpenDrill={noop} onOpenSources={noop} onTrace={noop} onOpenClaimSource={noop}
+      />,
+    );
+    const current = () => useBlueprint.getState().nodes.find((node) => node.id === step.id)!.data;
+    const input = screen.getByLabelText(/Queue wait before step/);
+    expect((input as HTMLInputElement).value).toBe("");
+    expect(document.querySelector("#field-prov-queueWaitSeconds")).not.toBeNull();
+    fireEvent.change(input, { target: { value: "600" } });
+    expect(current().queueWaitSeconds).toBe(600);
+    expect(current().provenance?.queueWaitSeconds).toBe("assumed");
+    for (const value of ["-1", "600.5", "1000000001"]) {
+      fireEvent.change(input, { target: { value } });
+      expect(current().queueWaitSeconds).toBe(600);
+    }
+    expect(current().activeSeconds).toBe(step.data.activeSeconds);
+  });
+
   it("edits the pinned old route in seconds and rejects values beyond the API bounds", () => {
     const pack = instantiatePack(packById("ap-routed")!);
     const decision = pack.nodes.find((node) => node.data.family === "decision")!;

@@ -23,6 +23,8 @@ type Props = {
   onTrace: () => void;
   traceReady?: boolean;
   whatIf?: boolean;
+  probing?: boolean;
+  injected?: boolean;
 };
 
 function useTooltip() {
@@ -43,9 +45,9 @@ function useTooltip() {
   return { description, open, setOpen };
 }
 
-function Trace({ ready, traceable, onTrace }: { ready: boolean; traceable: boolean; onTrace: () => void }) {
+function Trace({ ready, traceable, onTrace, probing }: { ready: boolean; traceable: boolean; onTrace: () => void; probing: boolean }) {
   const { description, open, setOpen } = useTooltip();
-  const reason = !ready ? "Order tracing is not available yet." : !traceable ? "No cases to trace." : null;
+  const reason = probing ? "Close Probe before tracing an order." : !ready ? "Order tracing is not available yet." : !traceable ? "No cases to trace." : null;
   return (
     <span className="hud-trace-wrap" tabIndex={reason ? 0 : undefined} role="group"
       aria-label="Order trace" aria-describedby={reason ? description : undefined}
@@ -123,7 +125,7 @@ function Trust({ audit, onTrust }: Pick<Props, "audit" | "onTrust">) {
   );
 }
 
-export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, traceReady = false, whatIf = false }: Props) {
+export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, traceReady = false, whatIf = false, probing = false, injected = false }: Props) {
   const { routed, routedRun, projection, poolTitles } = derived;
   const model = useMemo(() => masked ? null : hudTelemetry(
     { routed, routedRun, projection, poolTitles }, meta?.domain_kpis,
@@ -140,18 +142,19 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
   const detail = bottleneck ? heading + " · " + bottleneck.detail : "Check the route and capacity inputs.";
   const note = flow.held === "—" ? "This route does not track individual holds." : flow.note;
   return (
-    <section id="studio-hud" aria-label="Live telemetry">
+    <section id="studio-hud" data-injected={injected || undefined}
+      aria-label={injected ? "Hypothetical Probe telemetry" : "Live telemetry"}>
       <div className="hud-flow">
-        <button type="button" onClick={onDetails} title={note || "See case details"}>
+        <button type="button" disabled={probing} onClick={onDetails} title={note || "See case details"}>
           <span className="hud-caption">Served / Held</span>
           <span className="hud-line">
             <strong>{flow.served} / {flow.held}</strong>
             {flow.note && flow.note !== "Holds not tracked" && <small>{flow.note}</small>}
           </span>
         </button>
-        <Trace ready={traceReady} traceable={flow.traceable} onTrace={onTrace} />
+        <Trace probing={probing} ready={traceReady} traceable={flow.traceable} onTrace={onTrace} />
       </div>
-      <button type="button" className="hud-pool" onClick={onDetails} title={detail} data-state={state}>
+      <button type="button" className="hud-pool" disabled={probing} onClick={onDetails} title={detail} data-state={state}>
         <span className="hud-caption"><span>{heading}</span></span>
         <span className="hud-line">
           <strong>{bottleneck?.load ?? "Unknown"}</strong>
@@ -162,7 +165,12 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
         <span className="sr-only">{bottleneck?.detail ?? detail}</span>
       </button>
       {outcomes.map((outcome, index) => <Outcome key={index} {...outcome} />)}
-      {whatIf ? (
+      {probing ? (
+        <button type="button" className="hud-trust" disabled title="Close Probe before checking sharing.">
+          <span>{injected ? "SIMULATED" : "PROBE"}</span>
+          <span>{injected ? "Fault injected" : "No fault applied"}</span>
+        </button>
+      ) : whatIf ? (
         <button type="button" className="hud-trust" disabled title="Save this variant before checking sharing.">
           <span>UNPROVEN</span>
           <span>Save variant first</span>

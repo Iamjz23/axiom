@@ -90,7 +90,11 @@ function styledEdges(
       : edgeState === "At capacity" || edgeState === "Blocked" ? "#ff667e"
       : edgeState === "Clear" ? "#4fc99f" : edgeState === "Warning" ? "#f7b95f" : undefined;
     const stroke = cue ?? (live && edge.relation === "flows_to" ? "#96a5bf" : look.stroke);
+    const tools = live?.tools;
+    const fault = !!tools?.path?.edgeIds.includes(edge.id);
+    const flags = tools && !tools.probing ? tools.diagnosis.wires.get(edge.id) : undefined;
     const description = [info?.countLabel, info?.private ? "Private boundary" : undefined,
+      fault ? "Fault path" : undefined, flags?.length ? "X-Ray: " + flags.join(", ") : undefined,
       info?.load ? info.load.name + " · " + info.load.load + " " + info.load.state : undefined].filter(Boolean).join(" · ");
     const className = [
       context ? `edge-annotation edge-annotation--${context}` : "",
@@ -98,6 +102,8 @@ function styledEdges(
       diff ? `edge-diff--${diff}` : "",
       info?.private ? "edge-private" : "",
       info?.load ? "edge-loaded" : "",
+      fault ? "edge-fault" : tools?.path && !info?.private ? "edge-unaffected" : "",
+      flags?.length ? "edge-xray" : "",
       live?.trace?.edgeId === edge.id ? "edge-current" :
         live?.trace?.visitedEdgeIds.includes(edge.id) ? "edge-traced" : "",
     ]
@@ -113,6 +119,8 @@ function styledEdges(
       className,
       data: {
         label: live && edge.relation === "uses_resource" ? "" : label,
+        probing: tools?.probing,
+        flagged: !!flags?.length,
         curved: !!live && (edge.relation === "flows_to" || (!live.routed && edge.relation === "uses_resource")),
         reading: live && description ? description : undefined,
         decision: live?.masked ? null : decision,
@@ -134,7 +142,7 @@ function styledEdges(
       },
       markerEnd: {
         type: MarkerType.ArrowClosed,
-        color: stroke,
+        color: fault && !info?.private ? "#ff667e" : stroke,
         width: live ? 18 / (info?.width ?? 1.6) : 16,
         height: live ? 18 / (info?.width ?? 1.6) : 16,
       },
@@ -220,6 +228,13 @@ export function Board({
   const [insertKind, setInsertKind] = useState<InsertKind | null>(null);
   const caseArm = useWorkspace((state) => state.caseArm);
   const setCaseArm = useWorkspace((state) => state.setCaseArm);
+  const probing = !!live?.tools.probing;
+  useEffect(() => {
+    if (!probing) return;
+    setInsertEdgeId(null);
+    setInsertKind(null);
+    setCaseArm(null);
+  }, [probing, setCaseArm]);
 
   const onInsert = useCallback((edgeId: string) => {
     setInsertEdgeId(edgeId);
@@ -445,11 +460,14 @@ export function Board({
         edges={drawnEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onNodeClick={(_event, node) => select(node.id)}
-        onEdgeClick={(_event, edge) => selectEdge(edge.id)}
-        onPaneClick={() => select(null)}
+        onNodesChange={probing ? undefined : onNodesChange}
+        onEdgesChange={probing ? undefined : onEdgesChange}
+        elementsSelectable={!probing}
+        // React Flow disables pointer events on a read-only node if it has no
+        // click handler. Keep the child Probe button reachable for stacking.
+        onNodeClick={(_event, node) => { if (!probing) select(node.id); }}
+        onEdgeClick={probing ? undefined : (_event, edge) => selectEdge(edge.id)}
+        onPaneClick={probing ? undefined : () => select(null)}
         onConnect={live?.sandbox ? undefined : onConnect}
         nodesConnectable={!live?.sandbox}
         nodesDraggable={!live?.sandbox}
@@ -594,7 +612,7 @@ export function Board({
         />
       ) : null}
 
-      {caseSet && !live?.masked ? (
+      {caseSet && !live?.masked && !probing ? (
         <aside
           className="route-case-set"
           id="route-case-set"

@@ -463,3 +463,50 @@ def test_upgrade_from_39_preserves_unannotated_notebooks(tmp_path):
         assert con.execute("PRAGMA user_version").fetchone()[0] == dbmod.SCHEMA_VERSION
         assert con.execute("PRAGMA foreign_key_check").fetchall() == []
         assert con.execute("SELECT COUNT(*) FROM studio_imports WHERE blueprint_id=?", (bp,)).fetchone()[0] == 0
+
+
+def test_legacy_process_serialization_omits_queue_measurement_entirely(client):
+    from hashlib import sha256
+    from axiom.graph import dump_graph
+    from axiom.studio import parse_packet
+
+    original = parse_packet(EXAMPLE.read_bytes()).graph
+    encoded = dump_graph(original).encode()
+    # Computed against unmodified Phase 2 importer and graph serializer.
+    assert sha256(encoded).hexdigest() == "5bc8289af76a82c1b5d43cf6940cc69bc3d19305e5db9c4abf36c169502c8389"
+    _, root = post(client, packet())
+    assert "queueWaitSeconds" not in branch(client, root)["graph"]["nodes"][1]["data"]
+
+
+@pytest.mark.parametrize("wait,kind", [(None, "missing"), (0, "base_rate"), (1_000_000_000, "quoted")])
+def test_queue_time_is_optional_confidence_bound_and_never_an_elapsed_estimate(client, wait, kind):
+    p = packet()
+    node = p["graph"]["nodes"][1]
+    node["data"]["queueWaitSeconds"] = wait
+    tags = p["confidence"][node["id"]]
+    assert client.post("/api/studio/import", json=p).status_code == 422
+    tags["queueWaitSeconds"] = {"kind": kind}
+    if kind == "quoted":
+        tags["queueWaitSeconds"].update(source_label="Timing study", source_excerpt="Private queue observation")
+    bp, root = post(client, p)
+    graph = branch(client, root)["graph"]
+    assert graph["nodes"][1]["data"]["queueWaitSeconds"] == wait
+    state = meta(client, bp)
+    assert "Private queue observation" not in json.dumps(state)
+    tag = state["meta"]["confidence"][node["id"]]["queueWaitSeconds"]
+    assert tag["kind"] == kind and ("source_id" in tag) == (kind == "quoted")
+    graph["nodes"][1]["data"]["queueWaitSeconds"] = 17
+    assert client.put(f"/api/branches/{root}", json={"base_rev": 0, "graph": graph}).status_code == 200
+    modified = meta(client, bp)["meta"]["confidence"][node["id"]]["queueWaitSeconds"]
+    assert modified == {"kind": "base_rate", "modified": True}
+    assert branch(client, root)["graph"]["nodes"][1]["data"]["provenance"]["queueWaitSeconds"] == "assumed"
+
+
+@pytest.mark.parametrize("wait", [-1, 1_000_000_001, 0.25, "600", True])
+def test_queue_measurement_refuses_lossy_or_out_of_bounds_data(client, wait):
+    p = packet()
+    p["graph"]["nodes"][1]["data"]["queueWaitSeconds"] = wait
+    p["confidence"]["ap-intake"]["queueWaitSeconds"] = {"kind": "base_rate"}
+    with pytest.raises(ValueError):
+        GraphIn.model_validate(p["graph"])
+    assert client.post("/api/studio/import", json=p).status_code == 422

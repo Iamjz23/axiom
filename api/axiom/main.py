@@ -31,6 +31,7 @@ from .friction_api import router as friction_router
 from .loop_api import router as loop_router
 from .skills_api import router as skills_router
 from .llm import provider_for
+from .probe_api import router as probe_router
 from .proof_routes import router as proof_router
 from .routes import router as api_router
 from .studio_api import router as studio_router
@@ -117,6 +118,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.include_router(studio_router)
     app.include_router(actions_router)
     app.include_router(envelope_router)
+    app.include_router(probe_router)
     app.include_router(proof_router)
     app.include_router(drawer_router)
     app.include_router(field_router)

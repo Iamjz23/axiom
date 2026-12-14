@@ -6,6 +6,20 @@ import type { TraceHighlight } from "../domain/traceTour";
 import type { BoardEdge, BoardNode } from "../domain/types";
 import type { OutwardEnvelope } from "../domain/outwardEnvelope";
 import type { useDerived } from "../state/derived";
+import type { useDiagnosis } from "../panels/DiagnosticLedger";
+import type { useProbe } from "../panels/Probe";
+
+/** Ephemeral view actions never enter the board graph, branch or undo history. */
+export type CanvasTools = {
+  diagnosis: ReturnType<typeof useDiagnosis>;
+  inspected: string | null;
+  probing: boolean;
+  target: string | null;
+  path: ReturnType<typeof useProbe>["highlight"];
+  discover: (nodeId: string, opener: string) => void;
+  probe: (nodeId: string) => void;
+  canProbe: (nodeId: string) => boolean;
+};
 
 export type LiveNode = {
   control: InlineControl | null;
@@ -24,6 +38,7 @@ export type LiveEdge = {
   width?: number;
 };
 export type LiveBoard = {
+  tools: CanvasTools;
   nodes: ReadonlyMap<string, LiveNode>;
   edges: ReadonlyMap<string, LiveEdge>;
   masked: boolean;
@@ -35,6 +50,7 @@ export type LiveBoard = {
 export const LiveContext = createContext<LiveBoard | null>(null);
 
 type Input = {
+  tools: CanvasTools;
   enabled: boolean;
   derived: ReturnType<typeof useDerived>;
   nodes: BoardNode[];
@@ -52,7 +68,7 @@ type Input = {
  * never merged into card.data, persisted as observations, or passed to exports.
  */
 export function useLiveBoard(input: Input): LiveBoard | null {
-  const { enabled, derived, edges, meta, masked, disabled, modified, trace, envelope } = input;
+  const { enabled, derived, edges, meta, masked, disabled, modified, trace, envelope, tools } = input;
   const { digest, projection, routed, routedRun, poolTitles } = derived;
   const latest = useRef(input);
   latest.current = input;
@@ -119,6 +135,7 @@ export function useLiveBoard(input: Input): LiveBoard | null {
     return { nodes: liveNodes, edges: liveEdges };
   }, [enabled, digest, projection, routed, routedRun, poolTitles, edges, meta, masked, modified, envelope]);
   return useMemo(() => signals ? {
-    ...signals, masked, disabled, routed: !!routed, sandbox: modified !== undefined, trace: masked ? null : trace,
-  } : null, [signals, masked, disabled, routed, modified, trace]);
+    ...signals, masked, disabled, routed: !!routed, sandbox: modified !== undefined || tools.probing,
+    tools, trace: masked || tools.probing ? null : trace,
+  } : null, [signals, masked, disabled, routed, modified, trace, tools]);
 }
