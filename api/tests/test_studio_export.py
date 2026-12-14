@@ -122,6 +122,28 @@ def test_one_snapshot_across_formats_no_free_text_or_ids(client):
     assert branch(client, key)["graph"]["nodes"][0]["data"]["title"] == CANARY
 
 
+@pytest.mark.parametrize(("family", "term", "value"), [
+    ("demand", "buyerMaxDays", 3),
+    ("demand", "committedLoad", "PRIVATE_COMMITTED_LOAD"),
+    ("economics", "perspective", "PRIVATE_PAYER"),
+])
+def test_changed_service_contract_never_exports_a_matched_pair(client, family, term, value):
+    _, parent = post(client, packet())
+    graph = branch(client, parent)["graph"]
+    data = next(node["data"] for node in graph["nodes"] if node["data"]["family"] == family)
+    assert data.get(term) != value
+    data[term] = value
+    result = client.post(f"/api/branches/{parent}/fork", json={
+        "base_rev": 0, "graph": graph, "name": CANARY, "child_id": "changed-terms",
+    })
+    assert result.status_code == 201, result.text
+    prepared = ready(client, "changed-terms")
+    snapshot = prepared["snapshot"]
+    assert snapshot["comparison"] == "unpaired" and snapshot["before"] is None
+    assert "PRIVATE_COMMITTED_LOAD" not in str(snapshot) and "PRIVATE_PAYER" not in str(snapshot)
+    assert release(client, "changed-terms", prepared).status_code == 200
+
+
 def test_parent_movement_invalidates_release_and_next_export_is_unpaired(client):
     bp, key = post(client, packet())
     child = fork(client, key)

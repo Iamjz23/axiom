@@ -63,7 +63,8 @@ def contract(graph: GraphIn) -> tuple:
         sequence = (split.order, split.standardCases, split.exceptionCases, split.missingCases,
                     [(c.id, c.route) for c in split.observedCases or []])
     return (d.requestedUnits, d.unitLabel, d.cohort, d.unitOfWork, d.period, d.qualityFloor,
-            d.outcomeDefinition, economics[0].currency or "CAD", sequence)
+            d.outcomeDefinition, d.buyerMaxDays, d.committedLoad,
+            economics[0].currency or "CAD", economics[0].perspective, sequence)
 
 
 def _aliases(values, prefix):
