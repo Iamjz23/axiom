@@ -25,7 +25,7 @@ export function useStudioMode() {
     proof,
     modeToggle: (locked = false) => (
       <div className="studio-modes" aria-label="Workspace" role="group" data-control="mode">
-        <button id="mode-studio" type="button" aria-pressed={!proof} onClick={() => choose(false)}>Studio</button>
+        <button id="mode-studio" type="button" disabled={locked} aria-pressed={!proof} onClick={() => choose(false)}>Studio</button>
         <button id="mode-proof" type="button" disabled={simulating || locked} aria-pressed={proof} onClick={() => choose(true)}>Field &amp; Proof</button>
       </div>
     ),
@@ -118,6 +118,11 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const openFile = (accept: string) => {
+    if (!picker.current || busy) return;
+    picker.current.accept = accept;
+    picker.current.click();
+  };
   const current = useBlueprint((s) => s.blueprintId);
   const practice = useBlueprint((s) => s.studioMeta?.practice === "ap-practice/1");
   const run = async (task: () => Promise<void>) => {
@@ -136,7 +141,7 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
     }
   };
   const start = (template: StudioTemplate) => void run(() =>
-    useBlueprint.getState().startStudio({ template, lens, prompt: prompt.trim() }),
+    useBlueprint.getState().startStudio({ template, lens, prompt: "" }),
   );
   const readFile = (file?: File) => {
     if (!file || busy) return;
@@ -150,8 +155,9 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
         // A cold import needs its own notebook, not an invented sample model.
         const state = useBlueprint.getState();
         if (!state.blueprintId || practice) {
-          await state.startSeed("blank", prompt.trim() || "CSV intake");
-          if (!useBlueprint.getState().blueprintId) throw new Error("Unable to prepare a notebook for CSV review.");
+          await state.startSeed("blank", "CSV intake");
+          const next = useBlueprint.getState();
+          if (!next.blueprintId || next.blueprintId === state.blueprintId || next.studioMeta?.practice || next.saveState !== "saved") throw new Error("Unable to prepare a notebook for CSV review.");
         }
         onCsv(file);
       } else throw new Error("Choose an .axiom.json blueprint or a CSV file.");
@@ -201,9 +207,15 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
         e.preventDefault();
         if (prompt.trim()) void run(async () => onTarget(await startStudioTarget(prompt, lens)));
       }}>
-        <button type="button" disabled={busy} className="studio-icon" aria-label="Import a blueprint or CSV" title="Import a blueprint or CSV" onClick={() => picker.current?.click()}><Icon name="file" /></button>
+        <button type="button" disabled={busy} className="studio-icon" aria-label="Import a blueprint or CSV" title="Import a blueprint or CSV" onClick={() => openFile(".json,.csv")}><Icon name="file" /></button>
         <input hidden ref={picker} id="studio-file" type="file" accept=".json,.csv" onChange={(e) => {
-          readFile(e.target.files?.[0]); e.target.value = "";
+          const file = e.target.files?.[0];
+          const accept = e.target.accept;
+          e.target.value = "";
+          e.target.accept = ".json,.csv";
+          if (file && accept === ".csv" && !/\.csv$/i.test(file.name)) setError("Choose a CSV to review.");
+          else if (file && accept === ".json" && !/\.axiom\.json$/i.test(file.name)) setError("Choose an .axiom.json blueprint.");
+          else readFile(file);
         }} />
         <input type="text" id="studio-prompt" aria-label="Workflow, business or role" disabled={busy}
           maxLength={120} value={prompt} onChange={(e) => setPrompt(e.target.value)}
@@ -211,9 +223,15 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
         <button id="studio-deconstruct" className="studio-submit" type="submit" disabled={busy || !prompt.trim()}
           aria-label="Review deconstruction" title="Review deconstruction"><span>Review</span><Icon name="arrow"/></button>
       </form>
-      <p className="injector-hint" id="injector-privacy">{prompt.trim()
-        ? "Creates a local draft. Review before sending anything to a provider."
-        : <>Drop an .axiom.json file or {current && !practice ? "review a CSV in this project" : "start a new CSV review"}.</>}</p>
+      <p className="injector-hint" id="injector-privacy">Review creates a local draft. Nothing goes to a provider without your approval.</p>
+      <div className="intake-files" role="group" aria-label="Local files">
+        <button type="button" id="studio-open-file" disabled={busy} onClick={() => openFile(".json")}>
+          Open .axiom.json <small>New project</small>
+        </button>
+        <button type="button" id="studio-review-csv" disabled={busy} onClick={() => openFile(".csv")}>
+          Review CSV <small>{current && !practice ? "This project" : "New project"}</small>
+        </button>
+      </div>
       <h2>Explore a local example</h2>
       <div className="injector-templates">
         <button type="button" id="ap-investigate" disabled={busy} onClick={() => {
@@ -225,7 +243,7 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
             <small>{{ service: "Repair bookings", enterprise: "Quote desk", role: "Implementation analyst" }[id]}</small>
           </span><Icon name="arrow" /></button>)}
       </div>
-      <p className="injector-hint studio-example-note">Test changes without altering the original case.</p>
+      <p className="injector-hint studio-example-note">{prompt.trim() ? "Examples use sample data, not your description." : "Explore without sending data or changing the original."}</p>
       {busy && <p role="status">Preparing your blueprint…</p>}
       {error && <p role="alert">{error}</p>}
       <div className="injector-links">

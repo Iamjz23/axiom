@@ -1,0 +1,75 @@
+@media print { #save-recovery, #input-origin { display: none !important; } }
+@media screen {
+  .proof-save-guard { display: contents; }
+  #save-recovery {
+    display: flex; align-items: center; flex-wrap: wrap; flex: 0 0 auto; gap: 7px 20px;
+    min-width: 0; padding: 11px 19px; line-height: 1.45; font-size: 14px;
+    font-variant-numeric: tabular-nums; overflow-wrap: anywhere;
+  }
+  #save-recovery > [role="alert"] { flex: 1 1 360px; }
+  #save-recovery small { font-size: 13px; }
+  #save-recovery strong { font-weight: 620; }
+  #save-recovery .recovery-actions { display: flex; flex-wrap: wrap; gap: 5px 8px; }
+  #save-recovery button {
+    font: inherit; font-weight: 480; color: inherit; border: 1px solid currentColor; border-radius: 7px;
+    padding: 5px 11px; min-height: 35px; background: transparent;
+  }
+  #save-recovery button:disabled { opacity: .65; }
+  #save-recovery #reload-saved { border-color: transparent; }
+  #save-recovery #reload-saved:only-child { border-color: currentColor; }
+  #save-recovery button:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+  .studio-workspace #studio-header #open-export:disabled {
+    background: #292b30; color: #9298a3; cursor: not-allowed;
+  }
+  .studio-workspace:has(#save-recovery) #studio-header :is(button,select):disabled:not([aria-pressed="true"]) {
+    color: #969da7; cursor: not-allowed;
+  }
+  .studio-workspace #save-recovery {
+    color: #e4e3e2; background: #211e1a; border-bottom: 1px solid #463e31;
+  }
+  .studio-workspace #save-recovery strong { color: #ffd497; }
+  .studio-workspace #save-recovery small { color: #c1bdb6; }
+  .studio-workspace #save-recovery :is(#retry-save, #cancel-replace) {
+    background: #efeeeb; color: #1d1d1b; border-color: transparent; font-weight: 560;
+  }
+  .studio-workspace #save-recovery #replace-revision { color: #ffd497; border-color: #876d47; }
+  #save-recovery :is(button, [tabindex]):focus-visible, #input-origin:focus-visible,
+  #studio-injector .intake-files button:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  #inspector #input-origin {
+    display: flex; justify-content: space-between; align-items: center; gap: 8px; text-align: left;
+    width: 100%; padding: 0 0 11px; margin: 0 0 12px; font: inherit; color: inherit;
+    background: transparent; border: none; border-radius: 0;
+    border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent);
+    font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums;
+  }
+  #input-origin b { font-size: 15px; font-weight: 550; }
+  #input-origin small { display: block; font-size: 13px; }
+  #input-origin > span:last-child { white-space: nowrap; }
+  #input-origin:hover > span:last-child { text-decoration: underline; text-underline-offset: 3px; }
+  .studio-workspace #inspector #input-origin { color: #e9ebee; }
+  .studio-workspace #input-origin small, .studio-workspace #input-origin > span:last-child { color: #bac1ca; }
+  .studio-workspace #input-origin:is([data-basis="disputed"],[data-basis="missing"]) small { color: #ffd497; }
+  #studio-injector .intake-files {
+    display: flex; gap: 4px 28px; flex-wrap: wrap; padding: 9px 0 0;
+  }
+  #studio-injector .intake-files + h2 { margin-top: 22px; }
+  #studio-injector .intake-files button {
+    display: inline-flex; align-items: baseline; gap: 8px; background: transparent;
+    border: 0; padding: 8px 2px; color: #e4e7ec; border-radius: 3px; font-size: 14px; font-weight: 530;
+  }
+  #studio-injector .intake-files small { color: #acb1bb; font-weight: 430; font-size: 13px; }
+  #studio-injector .intake-files button:hover { text-decoration: underline; text-underline-offset: 3px; }
+  @media (max-width: 760px) {
+    #save-recovery { padding: 8px 12px; font-size: 13px; gap: 6px; }
+    #studio-injector .intake-files { column-gap: 17px; }
+  }
+  @media (pointer: coarse) {
+    #save-recovery button, #studio-injector .intake-files button { min-height: 44px; }
+  }
+  @media (forced-colors: active) {
+    #save-recovery button, #input-origin, #studio-injector .intake-files button { border: 1px solid ButtonText !important; }
+    #save-recovery button:focus-visible, #input-origin:focus-visible, #studio-injector button:focus-visible {
+      outline: 3px solid Highlight;
+    }
+  }
+}

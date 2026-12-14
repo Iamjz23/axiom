@@ -62,7 +62,7 @@ function reading({ nodes, edges, derived }: PlaybackInput): Reading | null {
   return { spec, result, computeKey };
 }
 
-function fieldInput(board: PlaybackInput, node: BoardNode, field: string): WitnessInput {
+export function fieldInput(board: Pick<PlaybackInput,"meta">, node: BoardNode, field: string): WitnessInput {
   const value = node.data[field];
   const ref = { nodeId: node.id, field };
   const tag = board.meta?.confidence[node.id]?.[field];

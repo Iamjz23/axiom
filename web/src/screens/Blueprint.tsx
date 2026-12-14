@@ -9,6 +9,7 @@ import { useLiability } from "../panels/Liability";
 import { DiagnosticLedger, useDiagnosis, type LedgerView } from "../panels/DiagnosticLedger";
 import { primaryPool } from "../domain/telemetry";
 import { useTraceTour } from "../panels/TraceTour";
+import { SaveRecovery } from "../shell/SaveRecovery";
 import { WhatIfBar } from "../shell/WhatIfBar";
 import { Board } from "../canvas/Board";
 import { BlueprintInjector, Icon, StudioDialog, StudioHeader, useStudioMode } from "../shell/StudioChrome";
@@ -178,8 +179,9 @@ export function BlueprintScreen() {
   const addDecision = useBlueprint((state) => state.addDecision);
   const switchBranch = useBlueprint((state) => state.switchBranch);
   const forkCurrent = useBlueprint((state) => state.forkCurrent);
-  const retrySave = useBlueprint((state) => state.retrySave);
-  const reloadSaved = useBlueprint((state) => state.reloadSaved);
+  const saveUnconfirmed = useBlueprint((state) => state.saveUnconfirmed);
+  const parked = !!branchId && (saveState === "error" || saveState === "conflict" || saveUnconfirmed);
+  const holdNavigation = parked || saveState === "saving";
   const setRequestedUnits = useBlueprint((state) => state.setRequestedUnits);
   const setRoute = useBlueprint((state) => state.setRoute);
   const setLens = useBlueprint((state) => state.setLens);
@@ -392,7 +394,7 @@ export function BlueprintScreen() {
   useEffect(() => {
     // Studio's trust pill reads the same read-only snapshot as the drawer.
     // An actual send still fetches and checks its own fresh destination envelope.
-    if (practiceSession.hold || (proof && !exportOpen) || !blueprintId || !branchId) {
+    if (practiceSession.hold || parked || (proof && !exportOpen) || !blueprintId || !branchId) {
       setPreviewEnvelope(null);
       setPreviewFailed(false);
       return;
@@ -436,7 +438,7 @@ export function BlueprintScreen() {
       live = false;
       if (expiry !== undefined) window.clearTimeout(expiry);
     };
-  }, [practiceSession.hold, proof, exportOpen, blueprintId, branchId, rev, sources, logs, privateLogCount, previewTick]);
+  }, [practiceSession.hold, parked, proof, exportOpen, blueprintId, branchId, rev, sources, logs, privateLogCount, previewTick]);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -454,14 +456,14 @@ export function BlueprintScreen() {
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (saveState === "unsaved" || saveState === "saving") {
+      if (saveState === "unsaved" || saveState === "saving" || parked) {
         event.preventDefault();
         event.returnValue = "";
       }
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [saveState]);
+  }, [saveState, parked]);
 
   useEffect(() => {
     let live = true;
@@ -848,7 +850,8 @@ export function BlueprintScreen() {
     try {
       await state.flushSave();
       const settled = useBlueprint.getState();
-      if (!settled.blueprintId || !settled.branchId) return null;
+      if (!settled.blueprintId || !settled.branchId || settled.saveState !== "saved" ||
+          settled.blueprintId !== state.blueprintId || settled.branchId !== state.branchId) return null;
       const rootNow = settled.branches.find((branch) => branch.parent_id === null)?.id ?? null;
       [envelope, baseline] = await Promise.all([
         fetchOutwardEnvelope(settled.blueprintId, settled.branchId, destination),
@@ -864,7 +867,8 @@ export function BlueprintScreen() {
       return null;
     }
     const latest = useBlueprint.getState();
-    if (reviewInProgress.current) return null;
+    if (reviewInProgress.current || latest.saveState !== "saved" ||
+        latest.branchId !== state.branchId || latest.blueprintId !== state.blueprintId) return null;
     const composition = composeOutward({
       envelope,
       kind: docKind,
@@ -945,7 +949,7 @@ export function BlueprintScreen() {
           now: Date.now(),
         });
         if (stale) throw new PrintRefused(`print_${stale.code}`, stale.message);
-        if (reviewInProgress.current || printEpoch.current !== epoch) {
+        if (reviewInProgress.current || current.saveState !== "saved" || printEpoch.current !== epoch) {
           // Withdrawn while the check was in flight (expiry, or a keyboard print).
           throw new PrintRefused("print_unverified", "The prepared print was withdrawn, so it did not go out.");
         }
@@ -1013,7 +1017,8 @@ export function BlueprintScreen() {
       await initial.flushSave();
       // Re-read after the flush so base_rev is the revision the server has.
       const state = useBlueprint.getState();
-      if (!state.blueprintId || !state.branchId) return;
+      if (!state.blueprintId || !state.branchId || state.saveState !== "saved" ||
+          state.blueprintId !== initial.blueprintId || state.branchId !== initial.branchId) return;
       const response = await api.runAction("battle-card", {
         request_id: crypto.randomUUID(),
         blueprint_id: state.blueprintId,
@@ -1035,14 +1040,17 @@ export function BlueprintScreen() {
     } catch {
       setDocumentSelection(localSelection(useBlueprint.getState().nodes));
     }
-    openPanel("export");
+    const current = useBlueprint.getState();
+    if (!reviewInProgress.current && current.saveState === "saved" && current.branchId === initial.branchId) {
+      openPanel("export");
+    }
   };
 
   const frozen = practiceOriginal || Boolean(branchId && branchId === groundTruth);
   const editingDisabled = deleting || (!!whatIf && whatIf.status !== "preview") ||
-    saveState === "error" || saveState === "conflict" || printBusy;
+    parked || printBusy;
   useEffect(() => {
-    if (!previewing) return;
+    if (!previewing && !parked) return;
     setToolsOpen(false);
     setDetailsOpen(false);
     setInjector(false);
@@ -1050,7 +1058,7 @@ export function BlueprintScreen() {
     closeTrial();
     useWorkspace.getState().clearPendingConnection();
     withdrawPrint();
-  }, [previewing, closePanel, closeTrial]);
+  }, [previewing, parked, closePanel, closeTrial]);
   const sessionKey = [blueprintId, branchId, rev, previewing].join(":");
   const probe = useProbe({
     derived, nodes, edges, meta: studioMeta, sessionKey, branchId,
@@ -1064,13 +1072,13 @@ export function BlueprintScreen() {
     onOpen: startReview,
   });
   const reviewing = probe.active || synthesis.active;
-  reviewInProgress.current = reviewing || practiceSession.hold;
+  reviewInProgress.current = reviewing || practiceSession.hold || parked;
   const liability = useLiability({
     board, branchId, revision: rev, saved: saveState === "saved", masked: masked || proof,
     suspended: reviewing || previewing || !blueprintId,
   });
   const display = synthesis.preview ?? probe.preview ?? board;
-  const diagnosticMode = !!blueprintId && !proof && !masked && !reviewing;
+  const diagnosticMode = !!blueprintId && !proof && !masked && !reviewing && !parked;
   const diagnosis = useDiagnosis(diagnosticMode, { derived, nodes, edges, meta: studioMeta });
   const showLedger = diagnosticMode && ledger && ledger.branchId === branchId && !selected && !selectedEdge;
   useEffect(() => {
@@ -1165,7 +1173,7 @@ export function BlueprintScreen() {
               role="status"
               aria-live="polite"
             >
-              {synthesis.active ? "Preview" : SAVE_LABEL[saveState]}
+              {synthesis.active ? "Preview" : saveUnconfirmed && saveState === "error" ? "Save unconfirmed" : SAVE_LABEL[saveState]}
             </span>
   </>;
   const injectorBody = <BlueprintInjector
@@ -1208,7 +1216,7 @@ export function BlueprintScreen() {
           Skip to the board
         </a>
         {!proof ? (
-          <StudioHeader modeToggle={modeToggle(reviewing)} locked={reviewing}
+          <StudioHeader modeToggle={modeToggle(reviewing || holdNavigation)} locked={reviewing || holdNavigation}
             sharingPaused={masked || printBusy || panelOpen || injector} onNew={() => setInjector(true)}>
             {engineState}
           </StudioHeader>
@@ -1222,8 +1230,9 @@ export function BlueprintScreen() {
             <h1>{title}</h1>
           </div>
           <div className="topbar__actions">
-            {blueprintId && modeToggle()}
+            {blueprintId && modeToggle(holdNavigation)}
             {engineState}
+            <fieldset className="proof-save-guard" disabled={holdNavigation} aria-label="Project actions">
             <button id="open-export" type="button" className="button button--quiet" onClick={() => openPanel("export", { invokerId: "open-export" })}>
               Export
             </button>
@@ -1346,11 +1355,12 @@ export function BlueprintScreen() {
             >
               Print document
             </button>
+            </fieldset>
           </div>
         </header>
         )}
 
-        {showReturnBanner && !previewing && !reviewing && (
+        {showReturnBanner && !previewing && !reviewing && !parked && (
           <div className="save-banner save-banner--return" role="status" id="return-banner">
             <span>
               {firstVisit
@@ -1404,26 +1414,11 @@ export function BlueprintScreen() {
           </div>
         )}
 
-        {(saveState === "conflict" || saveState === "error") && (
-          <div className="save-banner" role="alert">
-            <span>{saveError ?? "The save did not complete."}</span>
-            {saveState === "conflict" && (
-              <>
-                <button id="reload-saved" type="button" className="button button--quiet" onClick={() => void reloadSaved()}>
-                  Reload saved
-                </button>
-                <button id="retry-save" type="button" className="button button--quiet" onClick={() => void retrySave()}>
-                  Keep my draft
-                </button>
-              </>
-            )}
-            {saveState === "error" && (
-              <button id="retry-save" type="button" className="button button--quiet" onClick={() => void retrySave()}>
-                Retry
-              </button>
-            )}
-          </div>
-        )}
+        {parked && <SaveRecovery key={branchId} />}
+        {!branchId && saveState === "error" && !proof && <div className="studio-warning" role="alert">
+          The last project couldn’t be opened. Check your connection or choose a saved project.
+          <button type="button" onClick={() => void hydrate()}>Try again</button>
+        </div>}
 
         {proof && blueprintId && packRef && (
           <div className="case-brief" id="case-brief">
@@ -1508,6 +1503,7 @@ export function BlueprintScreen() {
 
         {proof && blueprintId && (
           <div className="branchbar">
+            <fieldset className="proof-save-guard" disabled={holdNavigation} aria-label="Branch actions">
             <label htmlFor="branch-select">Branch</label>
             <select
               id="branch-select"
@@ -1566,6 +1562,7 @@ export function BlueprintScreen() {
             >
               Redo
             </button>
+            </fieldset>
             <span className="small muted">
               {branchName}
               {branches.find((branch) => branch.id === branchId)?.parent_id
@@ -1579,7 +1576,7 @@ export function BlueprintScreen() {
         {blueprintId && !proof && (
           <div className="studio-dock">
             <div role="group" aria-label="Board tools">
-              <button type="button" id="studio-tools" disabled={previewing || reviewing} aria-expanded={toolsOpen} aria-controls={toolsOpen ? "studio-rail" : undefined}
+              <button type="button" id="studio-tools" disabled={previewing || reviewing || parked} aria-expanded={toolsOpen} aria-controls={toolsOpen ? "studio-rail" : undefined}
                 onClick={() => { setLedger(null); setToolsOpen(!toolsOpen); }}><Icon name="tools" />Tools</button>
               <button type="button" id="undo-edit" disabled={reviewing || editingDisabled || (frozen && !previewing) || !history.length} onClick={() => undo()} aria-label="Undo" title="Undo"><Icon name="undo" /></button>
               <button type="button" id="redo-edit" disabled={reviewing || editingDisabled || (frozen && !previewing) || !future.length} onClick={() => redo()} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
@@ -1592,12 +1589,12 @@ export function BlueprintScreen() {
                 <Icon name="xray" />X-Ray{diagnosis.count > 0 && <span>{diagnosis.count}</span>}
               </button>
               <button type="button" id="studio-tour" disabled={reviewing || !player.tourReady} onClick={player.startTour}><Icon name="tour" />Tour</button>
-              <button type="button" id="studio-sources" disabled={previewing || reviewing} onClick={() => openPanel("sources", { invokerId: "studio-sources" })}><Icon name="evidence" />Evidence</button>
+              <button type="button" id="studio-sources" disabled={previewing || reviewing || parked} onClick={() => openPanel("sources", { invokerId: "studio-sources" })}><Icon name="evidence" />Evidence</button>
             </div>
           </div>
         )}
         {(proof || blueprintId) && (
-        <main className="workbench" data-tools={toolsOpen} data-inspecting={!!synthesis.inspector || !!showLedger || (!previewing && !reviewing && !!(selected || selectedEdge))}>
+        <main className="workbench" inert={parked} data-tools={toolsOpen} data-inspecting={!!synthesis.inspector || !!showLedger || (!previewing && !reviewing && !!(selected || selectedEdge))}>
           {(proof || toolsOpen) && (
           <aside className="rail" id="studio-rail" aria-label="Inputs">
             <section>
@@ -2223,12 +2220,12 @@ export function BlueprintScreen() {
               </section>}
             {selected ? (
               <NodeInspector
-                node={selected}
+                node={selected} showOrigin={!masked}
                 claimCheck={branchId && (selected.data.family === "process" || selected.data.family === "evidence") &&
                   saveState === "saved" && !masked && !rehearsal && !editingDisabled && !trial && !trialBusy &&
                   !pendingSource && !panelOpen && !injector && !player.controls &&
                   <ClaimCheck key={sessionKey + selected.id + proof} branchId={branchId} revision={rev}
-                    nodes={nodes} edges={edges} selectedId={selected.id} sources={sources}
+                    board={board} nodes={nodes} edges={edges} selectedId={selected.id} sources={sources}
                     generation={previewEnvelope?.generation_id}
                     onLocate={(id) => {
                       useBlueprint.getState().select(id);
@@ -2294,11 +2291,11 @@ export function BlueprintScreen() {
           saveState === "saved" && <APPracticeRail practice={practiceSession.practice}
             board={{ ...board, meta: studioMeta }} traceReady={player.traceReady} onTrace={player.startTrace} />}
         {blueprintId && !proof && (
-          <AdaptiveHud derived={display.derived} meta={studioMeta} masked={masked} whatIf={previewing}
+          <AdaptiveHud derived={display.derived} meta={studioMeta} masked={masked} whatIf={previewing} saveParked={parked}
             probing={probe.active} injected={!!probe.preview} synthesizing={synthesis.active} liability={liability}
             audit={{ envelope: previewEnvelope, blueprintId, branchId, revision: rev, saved: saveState === "saved" }}
             onDetails={showDetails} traceLabel={player.traceLabel} traceReady={player.traceReady} onTrace={player.startTrace}
-            onTrust={() => { if (!previewing && !reviewing) openPanel("export", { invokerId: "open-export" }); }} />
+            onTrust={() => { if (!previewing && !reviewing && !parked) openPanel("export", { invokerId: "open-export" }); }} />
         )}
         {(proof || (detailsOpen && !reviewing)) && <>
         {!proof && <button id="close-results" type="button" onClick={() => {
@@ -2379,6 +2376,7 @@ export function BlueprintScreen() {
 
       <PanelHost
         render={(panel) => {
+          if (parked) return null;
           if (rehearsal && ["sources", "fieldlog", "trials", "protocol", "outcomes", "review", "field-records", "import"].includes(panel.type)) {
             return <APEvidence key={practiceSession.practice.decisionId} session={practiceSession}
               onClose={() => closePanel(panel.type)} />;

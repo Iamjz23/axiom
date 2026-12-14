@@ -1,4 +1,5 @@
 import type { BoardEdge, BoardNode, Relation } from "./types";
+import { timeStage } from "./solverTiming";
 
 /**
  * The semantic digest (UX-02, UX-04, UX-08).
@@ -154,5 +155,5 @@ export function semanticDigest(
   edges: BoardEdge[],
   options: SemanticOptions = {},
 ): string {
-  return hashText(semanticCanonical(nodes, edges, options));
+  return timeStage("semantic", () => hashText(semanticCanonical(nodes, edges, options)));
 }

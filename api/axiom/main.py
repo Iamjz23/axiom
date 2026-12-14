@@ -36,6 +36,7 @@ from .friction_api import router as friction_router
 from .loop_api import router as loop_router
 from .skills_api import router as skills_router
 from .llm import provider_for
+from .po_traces_api import router as po_traces_router
 from .probe_api import router as probe_router
 from .proof_routes import router as proof_router
 from .routes import router as api_router
@@ -102,6 +103,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
         "/ap-practice": ("invalid_ap_practice", "Choose all the required practice answers."),
         "/evidence-check": ("invalid_evidence_check", "Select a saved claim and its current target."),
         "/ap-outcomes": ("invalid_ap_outcomes", "Confirm the mapped case scope and observation window."),
+        "/po-traces": ("invalid_po_traces", "Confirm the selected purchase-line trace and its scope."),
     }
 
     @app.middleware("http")
@@ -120,7 +122,9 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
                     content={"code": "forbidden_origin", "message": "Unexpected origin for a mutation."},
                 )
         response = await call_next(request)
-        if request.url.path.endswith(tuple(private_checks)):
+        if request.url.path.endswith(tuple(private_checks)) or (
+            request.method == "PUT" and request.url.path.startswith("/api/branches/")
+        ):
             # Reopening must revalidate the current permission and revision.
             response.headers["Cache-Control"] = "no-store"
         return response
@@ -131,6 +135,11 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
         for suffix, (code, message) in private_checks.items():
             if request.url.path.endswith(suffix):
                 return JSONResponse(status_code=422, content={"code": code, "message": message})
+        if (request.method == "PUT" and request.url.path.startswith("/api/branches/")
+                and isinstance(error.body, dict) and "command_id" in error.body):
+            return JSONResponse(status_code=422, content={
+                "code": "invalid_save_command", "message": "Check this save command and its draft.",
+            })
         if "/studio-export/" in request.url.path:
             return JSONResponse(status_code=422, headers={"Cache-Control": "no-store"}, content={
                 "code": "invalid_export", "message": "Use the saved revision and prepare again.",
@@ -156,6 +165,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.include_router(ap_outcomes_router)
     app.include_router(ap_practice_router)
     app.include_router(evidence_check_router)
+    app.include_router(po_traces_router)
     app.include_router(studio_router)
     app.include_router(walk_router)
     app.include_router(synthesis_router)

@@ -6,7 +6,7 @@ import re
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Request
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from . import (
     ENGINE_VERSION,
@@ -77,6 +77,14 @@ class IntentSeenIn(StrictModel):
 class BranchSaveIn(StrictModel):
     base_rev: int = Field(ge=0, le=2**63 - 1)
     graph: GraphIn
+    command_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$", max_length=32)
+
+    @field_validator("command_id")
+    @classmethod
+    def valid_command(cls, key: str | None) -> str:
+        if key is None:
+            raise ValueError("Omit a legacy command key; do not pass null.")
+        return key
 
 
 class ForkIn(StrictModel):
@@ -393,7 +401,7 @@ def read_branch(branch_id: str, request: Request) -> dict:
 
 @router.put("/branches/{branch_id}")
 def save_branch(branch_id: str, payload: BranchSaveIn, request: Request) -> dict:
-    return store.save_branch(_db(request), branch_id, payload.base_rev, payload.graph)
+    return store.save_branch(_db(request), branch_id, payload.base_rev, payload.graph, command_id=payload.command_id)
 
 
 @router.post("/branches/{branch_id}/fork", status_code=201)

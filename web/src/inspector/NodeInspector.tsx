@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { branchCurrency, formatMoney, pluralUnit, unitNoun } from "../domain/format";
+import { InputOrigin } from "./InputOrigin";
 import { GateEditor } from "./GateEditor";
 import { LoopPanel } from "../panels/LoopPanel";
 import { StressPanel } from "../panels/StressPanel";
@@ -177,6 +178,7 @@ export function NodeInspector({
   onTrace,
   onOpenClaimSource,
   claimCheck,
+  showOrigin = false,
   bindingPoolId = null,
   trialOpen = false,
   trialBusy = false,
@@ -191,6 +193,7 @@ export function NodeInspector({
   onOpenSources: () => void;
   onTrace: () => void;
   claimCheck?: ReactNode;
+  showOrigin?: boolean;
   onOpenClaimSource: (focus: { id: string; start: number; end: number }) => void;
   /** W5c.3: the pool the comparison binds on, so only the binding card offers a trial. */
   bindingPoolId?: string | null;
@@ -246,6 +249,7 @@ export function NodeInspector({
   const [designs, setDesigns] = useState<DesignSet | null>(null);
   const forkPrepared = useBlueprint((state) => state.forkPrepared);
   const flushSave = useBlueprint((state) => state.flushSave);
+  const meta = useBlueprint(s => s.studioMeta);
   const branchName = useBlueprint((state) => state.branchName);
   const rev = useBlueprint((state) => state.rev);
   const blueprintId = useBlueprint((state) => state.blueprintId);
@@ -268,7 +272,9 @@ export function NodeInspector({
       exceptionCases: cases.filter((c) => c.route === "exception").length,
       missingCases: cases.filter((c) => c.route === "unknown").length,
     }, { syncRequestedUnits: cases.length });
-    if (branchId) void flushSave();
+    if (branchId) void flushSave().catch(() => {
+      // Keep this draft. SaveRecovery owns the retry and any conflict decision.
+    });
   };
   const sources = useBlueprint((state) => state.sources);
   const evidenceScope =
@@ -332,6 +338,8 @@ export function NodeInspector({
       pendingMechanismNotice = "forked " + child;
       pendingMechanismPreset = preview.presetId;
       useBlueprint.getState().select(node.id);
+    } catch {
+      setMechanismStatus("save_failed");
     } finally {
       setMechanismBusy(false);
     }
@@ -432,6 +440,14 @@ export function NodeInspector({
     <div className="inspector__body" data-testid="inspector-body">
       <p className="inspector__family">{data.family}</p>
       <h3>{data.title}</h3>
+      {showOrigin && <InputOrigin node={node} meta={meta} currency={currency} onInspect={id => {
+        setTab("inputs");
+        requestAnimationFrame(() => {
+          if (useBlueprint.getState().selectedId !== node.id) return;
+          const field = document.getElementById(id) ?? document.getElementById("field-split-evidence-mode");
+          field?.focus();
+        });
+      }} />}
       {claimCheck}
       <div className="row">
         <button

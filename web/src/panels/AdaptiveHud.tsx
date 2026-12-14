@@ -22,6 +22,7 @@ type Props = {
   audit?: Audit;
   onDetails: () => void;
   onTrust: () => void;
+  saveParked?: boolean;
   onTrace: () => void;
   traceReady?: boolean;
   traceLabel?: string;
@@ -142,7 +143,7 @@ function Trust({ audit, onTrust, liability, digest }: Pick<Props, "audit" | "onT
   );
 }
 
-export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, traceReady = false, traceLabel, whatIf = false, probing = false, injected = false, synthesizing = false, liability }: Props) {
+export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, saveParked, traceReady = false, traceLabel, whatIf = false, probing = false, injected = false, synthesizing = false, liability }: Props) {
   const { routed, routedRun, projection, poolTitles } = derived;
   const model = useMemo(() => masked ? null : hudTelemetry(
     { routed, routedRun, projection, poolTitles }, meta?.domain_kpis,
@@ -197,6 +198,11 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
         <button type="button" className="hud-trust" disabled title="Save this variant before checking sharing.">
           <span>UNPROVEN</span>
           <span>Save variant first</span>
+        </button>
+      ) : saveParked ? (
+        <button type="button" className="hud-trust" disabled title="Resolve the save before sharing.">
+          <span>UNPROVEN</span>
+          <span>Sharing paused</span>
         </button>
       ) : <Trust audit={audit} onTrust={onTrust} liability={liability} digest={derived.digest} />}
     </section>

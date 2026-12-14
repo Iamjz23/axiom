@@ -1,9 +1,12 @@
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { checkEvidence, type EvidenceCheck } from "../api/evidenceCheck";
 import type { BoardNode, BoardEdge } from "../domain/types";
+import { DecisionCheck } from "./DecisionCheck";
+import type { ProbeBoard } from "../domain/probe";
 import "../styles/claimCheck.css";
 
 type Props = {
+  board?: ProbeBoard;
   nodes: BoardNode[]; edges: BoardEdge[]; selectedId: string;
   branchId: string; revision: number; sources?: readonly unknown[];
   generation?: string; onLocate: (nodeId: string) => void;
@@ -46,7 +49,7 @@ function attachments(nodes: BoardNode[], edges: BoardEdge[], selectedId: string)
   return { byClaim, choices, attached };
 }
 
-export function ClaimCheck({ nodes, edges, selectedId, branchId, revision, sources, generation, onLocate }: Props) {
+export function ClaimCheck({ board, nodes, edges, selectedId, branchId, revision, sources, generation, onLocate }: Props) {
   const links = useMemo(() => attachments(nodes, edges, selectedId), [nodes, edges, selectedId]);
   const { choices, byClaim } = links;
   const [choice, setChoice] = useState("");
@@ -168,11 +171,14 @@ export function ClaimCheck({ nodes, edges, selectedId, branchId, revision, sourc
             <span>{relation(item)}</span>
           </li>;
         })}</ul>
-        <div id="claim-next">
+        {board && targetId && claimId ? <DecisionCheck key={result.receipt} board={board} branchId={branchId}
+          revision={revision} targetId={targetId} claimId={claimId} evidence={result}
+          onUnavailable={() => setRun(previous => previous === result ? "unavailable" : previous)} />
+        : <div id="claim-next">
           <b>Ask next · {result.next_check.answerable_by}</b>
           <p>{result.next_check.question}</p>
           <p>{result.next_check.answer_that_changes}</p>
-        </div>
+        </div>}
         <small>Up to three permitted records. Reviews are opinions, not authorization.</small>
       </div>}
     </div>

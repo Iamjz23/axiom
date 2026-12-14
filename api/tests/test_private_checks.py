@@ -11,6 +11,7 @@ from axiom.main import create_app
     ("/api/branches/nonexistent/evidence-check", "invalid_evidence_check"),
     ("/api/branches/nonexistent/ap-outcomes", "invalid_ap_outcomes"),
     ("/api/ap-practice", "invalid_ap_practice"),
+    ("/api/branches/nonexistent/po-traces", "invalid_po_traces"),
 ])
 def test_private_routes_never_echo_validation_payloads_or_cache_errors(tmp_path, route, code):
     marker = "PRIVATE_SOURCE_TEXT_MUST_NOT_LEAK"
@@ -64,7 +65,12 @@ def test_a_receipt_from_another_scope_fails_before_any_local_read_or_release(
             "window_start": "2026-02-06T09:00:00-05:00", "cutoff": "2026-02-06T17:00:00-05:00",
             "observed_through": "2026-02-06T22:00:00Z", "confirmed_invoice": True, "confirmed_authorized": True,
         }
-        for route, body in (("/ap-outcomes", outcomes), ("/evidence-check", check)):
+        from axiom import po_traces_api
+
+        monkeypatch.setattr(po_traces_api, "read_snapshot", read_if_reached)
+        lines = {k: outcomes[k] for k in ("base_rev", "current", "confirmed_authorized")}
+        lines["confirmed_line"] = True
+        for route, body in (("/ap-outcomes", outcomes), ("/evidence-check", check), ("/po-traces", lines)):
             denied = client.post(path + route, json=body)
             assert not reads, "an unscoped receipt touched the cohort"
             assert denied.status_code == 409, denied.text

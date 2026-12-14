@@ -1,4 +1,6 @@
 import { create } from "zustand";
+import { BranchSession, bounded, matchesFork, snapshot, type SaveState } from "./branchSession";
+import { pushHistory, recordEdit, travelEdit, type GraphSnapshot } from "./edits";
 import {
   applyEdgeChanges,
   applyNodeChanges,
@@ -94,19 +96,7 @@ function rescueSelection(input: {
 
 export type Route = "individual" | "pooled";
 export type Prediction = PredictionKey;
-export type SaveState = "idle" | "saving" | "saved" | "unsaved" | "conflict" | "error";
-
-/** One reversible graph edit. A slider drag coalesces into one entry. */
-export type GraphSnapshot = {
-  studioMeta: StudioMeta | null;
-  nodes: BoardNode[];
-  edges: BoardEdge[];
-  requestedUnits: number;
-  nextNodeNumber: number;
-};
-
-const HISTORY_LIMIT = 20;
-const EDIT_COALESCE_MS = 600;
+export type { SaveState, GraphSnapshot };
 
 export const ROUTE_PRESETS: Record<Route, Partial<CardData>> = {
   individual: {
@@ -128,14 +118,6 @@ export const ROUTE_PRESETS: Record<Route, Partial<CardData>> = {
 };
 
 const ROUTE_PROMISE: Record<Route, number> = { individual: 2, pooled: 5 };
-
-let saveTimer: ReturnType<typeof setTimeout> | null = null;
-let inFlight = false;
-let pendingSave = false;
-let lastSaved = "";
-let saveEpoch = 0;
-/** Resolves flushSave as soon as the current write lands, however long it takes. */
-let saveWaiters: Array<() => void> = [];
 
 /**
  * One write of a pending source. The id and key were chosen before the first
@@ -212,13 +194,6 @@ function rememberProject(id: string | null | undefined): void {
   }
 }
 
-function clearSaveTimer() {
-  if (saveTimer) {
-    clearTimeout(saveTimer);
-    saveTimer = null;
-  }
-}
-
 function emptyProjectState() {
   return {
     ...studioSession(),
@@ -262,10 +237,6 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : "Something went wrong.";
 }
 
-function snapshot(nodes: BoardNode[], edges: BoardEdge[], version: 1 | 2): string {
-  return JSON.stringify(toGraphPayload(nodes, edges, version));
-}
-
 type StudioInfo = Awaited<ReturnType<typeof api.readStudio>>;
 
 /** Undo stacks and quote confidence never cross the boundary between two boards. */
@@ -276,7 +247,7 @@ function studioSession(version: 1 | 2 = 1, info?: StudioInfo) {
     studioMeta: info?.meta ?? null,
     groundTruthBranchId: info?.ground_truth_branch_id ?? null,
     practiceBranchId: info?.practice_branch_id ?? null,
-    deletingBranchId: null,
+    deletingBranchId: null, conflictRev: null, saveUnconfirmed: false,
     history: [], future: [], lastEditKey: null, lastEditAt: 0,
   };
 }
@@ -291,14 +262,10 @@ function protectedOriginal(state: Partial<BlueprintState>): boolean {
 }
 
 function readOnly(state: BlueprintState): boolean {
-  const confirming = state.saveState === "saving" && !state.parentId &&
+  const confirming = (state.saveState === "saving" || state.saveUnconfirmed) && !state.parentId &&
     state.nodes.some((node) => node.data.family === "decision" && node.data.observedCases?.length);
   return !!state.whatIf || !!state.branchId && (confirming || protectedOriginal(state) ||
     state.branchId === state.deletingBranchId);
-}
-
-function canLeave(state: BlueprintState, epoch: number) {
-  return epoch === saveEpoch && !state.whatIf && !state.deletingBranchId && (!state.branchId || state.saveState === "saved");
 }
 
 const PREVIEW_ONLY = "Save or revert the What-If layer before continuing.";
@@ -584,6 +551,8 @@ type BlueprintState = {
   rev: number;
   saveState: SaveState;
   saveError: string | null;
+  conflictRev: number | null;
+  saveUnconfirmed: boolean;
   /** A pasted source that failed to save after its project was created (M1.4). */
   pendingSource: PendingSource | null;
   sourceNotice: string | null;
@@ -662,7 +631,7 @@ type BlueprintState = {
   touch: () => void;
   saveNow: () => Promise<void>;
   flushSave: () => Promise<void>;
-  retrySave: () => Promise<void>;
+  retrySave: (mode?: "replace") => Promise<void>;
   reloadSaved: () => Promise<void>;
   /** Both return the snapshot they just read, so a caller can build an
    * outward artifact from the SAME read instead of from a later render. */
@@ -810,6 +779,24 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     history: GraphSnapshot[]; future: GraphSnapshot[]; dirty: boolean; saveState: SaveState;
   } | null = null;
 
+  const session = new BranchSession(get, set, (confirming) => {
+    const s = get();
+    // An interrupted confirmation can itself have locked the original. Only
+    // replay its identical command to fetch that receipt, never a fresh write.
+    return !!s.whatIf || !!s.deletingBranchId || isPracticeOriginal(s) || (!confirming && protectedOriginal(s));
+  }, () => !!gesture?.dirty);
+
+  function canLeave(state: BlueprintState, epoch: number) {
+    return epoch === session.epoch && !session.busy && !state.whatIf && !state.deletingBranchId &&
+      !state.saveUnconfirmed && (!state.branchId || state.saveState === "saved");
+  }
+
+  async function settled(epoch: number) {
+    try { await get().flushSave(); }
+    catch { return false; }
+    return canLeave(get(), epoch);
+  }
+
   // Commit graph + confidence atomically, including edits from the v4 tools.
   function set(update: Partial<BlueprintState> | ((s: BlueprintState) => Partial<BlueprintState>)) {
     write((state) => {
@@ -834,9 +821,9 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   }
   function changeControls(nodes: BoardNode[], before: GraphSnapshot, addHistory: boolean) {
     const state = get();
-    const history = addHistory ? [...state.history, before].slice(-HISTORY_LIMIT) : state.history;
+    const history = addHistory ? pushHistory(state.history, before) : state.history;
     const common = { history, future: [], lastEditKey: null, saveState: "unsaved" as const };
-    clearSaveTimer();
+    session.clearTimer();
     if (state.branchId && protectedOriginal(state) && state.blueprintId) {
       const layer = state.whatIf ?? beginLayer({
         branchId: state.branchId, blueprintId: state.blueprintId, rev: state.rev, graphVersion: state.graphVersion,
@@ -850,26 +837,33 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     set({ ...common, ...edit, requestedUnits: requestedUnits ?? before.requestedUnits });
   }
 
-  function travelLayer(direction: "undo" | "redo") {
+  function travel(direction: "undo" | "redo") {
+    if (gesture) get().finishInlineEdit(gesture.nodeId);
     const state = get();
     const layer = state.whatIf;
-    if (layer?.status !== "preview") return;
-    const back = direction === "undo";
-    const step = back ? state.history.at(-1) : state.future[0];
-    if (!step) return;
-    const now = captureLayer(state);
-    set({
-      ...previewLayer(layer, step.nodes),
-      history: back ? state.history.slice(0, -1) : [...state.history, now].slice(-HISTORY_LIMIT),
-      future: back ? [now, ...state.future].slice(0, HISTORY_LIMIT) : state.future.slice(1),
+    if (layer ? layer.status !== "preview" : readOnly(state)) return;
+    const change = travelEdit(state, direction);
+    if (!change) return;
+    const { step, history, future } = change;
+    if (layer) {
+      set({ ...previewLayer(layer, step.nodes), history, future });
+      return;
+    }
+    set({ ...step, history, future, selectedId: null, lastEditKey: null });
+    clearSelectedEdge();
+    const rescue = rescueSelection({
+      prevNodes: state.nodes, prevEdges: state.edges,
+      prevSelectedId: state.selectedId, prevSelectedEdgeId: null,
+      removedIds: state.nodes.filter(n => !step.nodes.some(kept => kept.id === n.id)).map(n => n.id),
+      nextNodes: step.nodes, nextEdges: step.edges,
     });
+    if (rescue.requested && rescue.survivorId) set({ selectedId: rescue.survivorId });
+    get().touch();
   }
 
   function adoptBranch(branch: Branch, studio: StudioInfo, branches = get().branches) {
     const graph = fromGraphPayload(branch.graph);
-    lastSaved = snapshot(graph.nodes, graph.edges, branch.graph.schema_version);
-    clearSaveTimer();
-    saveEpoch += 1;
+    session.reset(snapshot(graph.nodes, graph.edges, branch.graph.schema_version));
     try {
       localStorage.setItem(`axiom:branch:${branch.blueprint_id}`, branch.id);
     } catch {
@@ -901,30 +895,22 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
 
   /** A successful fork cannot switch away from a newer draft or a different board. */
   async function forkAndSelect(parentId: string, input: Omit<Parameters<typeof api.forkBranch>[1], "child_id">) {
-    const epoch = saveEpoch;
-    const { rev, blueprintId } = get();
-    const childId = `br_${crypto.randomUUID().replace(/-/g, "").slice(0, 12)}`;
-    const current = () => canLeave(get(), epoch) && get().rev === rev;
+    const epoch = session.epoch;
+    const { rev, blueprintId, branchId } = get();
+    if (!blueprintId || !branchId) return null;
+    const current = () => canLeave(get(), epoch) && get().rev === rev &&
+      get().branchId === branchId && get().blueprintId === blueprintId;
     try {
-      let child: Branch;
-      try {
-        child = await api.forkBranch(parentId, { ...input, child_id: childId });
-      } catch (error) {
-        // A lost response may have created this exact child. Never mint a second one here.
-        const existing = await api.readBranch(childId).catch(() => null);
-        if (existing?.id !== childId) throw error;
-        child = existing;
-      }
-      if (child.blueprint_id !== blueprintId || child.parent_id !== parentId || !current()) return null;
-      await get().refreshBranches();
+      const child = await session.fork(parentId, input, current);
       if (!current()) return null;
-      await get().switchBranch(child.id);
+      const studio = await bounded(api.readStudio(blueprintId, child.id, child.rev));
+      if (!current()) return null;
+      const branches = get().branches.filter(b => b.id !== child.id);
+      adoptBranch(child, studio, [...branches, { id: child.id, name: child.name, parent_id: parentId, rev: 0 }]);
+      await Promise.allSettled([get().refreshProjects(), get().refreshLogs(), get().refreshDrills()]);
       return get().branchId === child.id ? child.id : null;
     } catch (error) {
-      if (current()) {
-        if (readOnly(get())) set({ connectError: message(error) });
-        else set({ saveState: "error", saveError: message(error) });
-      }
+      if (current()) set({ connectError: message(error) });
       return null;
     }
   }
@@ -969,9 +955,9 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   refreshStudio: async () => {
     const { blueprintId, branchId, rev, nodes } = get();
     if (!blueprintId || !branchId) return;
-    const epoch = saveEpoch;
+    const epoch = session.epoch;
     const info = await api.readStudio(blueprintId, branchId, rev);
-    if (epoch !== saveEpoch || get().branchId !== branchId || get().rev !== rev) return;
+    if (epoch !== session.epoch || get().branchId !== branchId || get().rev !== rev) return;
     set({
       groundTruthBranchId: info.ground_truth_branch_id,
       practiceBranchId: info.practice_branch_id ?? null,
@@ -985,15 +971,13 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   leavePractice: () => {
     const state = get();
     if (!state.hydrated || !state.blueprintId || !isPracticeOriginal(state) || state.parentId ||
-        !canLeave(state, saveEpoch) || gesture || inFlight || pendingSave || state.pendingSource) return false;
+        !canLeave(state, session.epoch) || gesture || state.pendingSource) return false;
     try {
       if (typeof localStorage !== "undefined" && localStorage.getItem("axiom:blueprint") === state.blueprintId) {
         localStorage.removeItem("axiom:blueprint");
       }
     } catch { /* A blocked storage API must not trap the current session. */ }
-    clearSaveTimer();
-    saveEpoch += 1;
-    lastSaved = "";
+    session.reset();
     set({ ...emptyProjectState(), parentId: null, branchName: "Baseline", rev: 0, pack: null,
       sourceNotice: null, pendingSource: null, connectError: null, focusMode: false, nextNodeNumber: 1 });
     clearSelectedEdge();
@@ -1003,7 +987,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   startStudio: async (input) => get().importStudio(JSON.stringify(studioTemplate(input))),
 
   importStudio: async (raw) => {
-    const epoch = saveEpoch;
+    const epoch = session.epoch;
     await get().flushSave();
     if (!canLeave(get(), epoch)) throw new Error("Resolve pending changes before importing.");
     const created = await api.importStudio(raw);
@@ -1027,12 +1011,12 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   },
 
   beginInlineEdit: (nodeId) => {
-    if (gesture?.nodeId === nodeId && gesture.epoch === saveEpoch) return;
+    if (gesture?.nodeId === nodeId && gesture.epoch === session.epoch) return;
     if (gesture) get().finishInlineEdit(gesture.nodeId);
     const state = get();
     editableControl(state);
     gesture = {
-      nodeId, epoch: saveEpoch, before: captureLayer(state), previous: state.whatIf,
+      nodeId, epoch: session.epoch, before: captureLayer(state), previous: state.whatIf,
       history: state.history, future: state.future, dirty: false, saveState: state.saveState,
     };
   },
@@ -1052,20 +1036,20 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   finishInlineEdit: (nodeId) => {
     const active = gesture;
     if (!active || active.nodeId !== nodeId) return;
-    if (active.dirty && active.epoch === saveEpoch &&
+    if (active.dirty && active.epoch === session.epoch &&
         get().nodes.find((n) => n.id === nodeId)?.data === active.before.nodes.find((n) => n.id === nodeId)?.data) {
       get().cancelInlineEdit(nodeId);
       return;
     }
     gesture = null;
-    if (active.dirty && active.epoch === saveEpoch) get().touch();
+    if (active.dirty && active.epoch === session.epoch) get().touch();
   },
 
   cancelInlineEdit: (nodeId) => {
     const active = gesture;
     if (!active || active.nodeId !== nodeId) return;
     gesture = null;
-    if (!active.dirty || active.epoch !== saveEpoch) return;
+    if (!active.dirty || active.epoch !== session.epoch) return;
     const layer = get().whatIf;
     if (layer && !active.previous) clearLayer(layer);
     const restored = active.previous ? previewLayer(active.previous, active.before.nodes) : null;
@@ -1097,19 +1081,20 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     const submittedName = layer.submittedName ?? (name?.trim() || "What-If " + state.branches.length);
     if (submittedName.length > 80) throw new Error("Use at most 80 characters for a variant name.");
     const pending = previewLayer({ ...layer, status: "saving", error: null, submittedName }, state.nodes);
-    const epoch = saveEpoch;
-    const current = () => saveEpoch === epoch && get().whatIf?.childId === layer.childId;
+    const epoch = session.epoch;
+    const current = () => session.epoch === epoch && get().whatIf?.childId === layer.childId;
     set(pending);
     try {
       // One explicit transaction, never a PUT to the parent. Reuse the exact
       // child identity and payload across retries, including a tab reload.
-      const child = await api.forkBranch(layer.branchId, {
+      const request = {
         child_id: layer.childId, name: submittedName, base_rev: layer.rev,
         graph: toGraphPayload(pending.nodes, layer.original.edges, layer.graphVersion),
-      });
-      if (child.id !== layer.childId || child.blueprint_id !== layer.blueprintId || child.parent_id !== layer.branchId ||
-          child.parent_rev !== layer.rev || child.rev !== 0) throw new Error("Variant response did not match the original.");
-      const studio = await api.readStudio(layer.blueprintId, child.id, child.rev);
+      };
+      const child = await bounded(api.forkBranch(layer.branchId, request));
+      if (!matchesFork(child, layer.blueprintId, layer.branchId, request))
+        throw new Error("Variant response did not match the original.");
+      const studio = await bounded(api.readStudio(layer.blueprintId, child.id, child.rev));
       if (!current()) return;
       const branches = get().branches.filter((branch) => branch.id !== child.id);
       adoptBranch(child, studio, [...branches, { id: child.id, rev: child.rev, name: child.name, parent_id: child.parent_id }]);
@@ -1124,7 +1109,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   },
 
   deleteCurrentBranch: async () => {
-    const epoch = saveEpoch;
+    const epoch = session.epoch;
     const { blueprintId, branchId, parentId } = get();
     if (!branchId || !blueprintId || !parentId || readOnly(get())) {
       throw new Error("Only an editable variant can be deleted.");
@@ -1143,7 +1128,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     try {
       const result = await api.deleteBranch(branchId, rev);
       if (!result.deleted || result.parent_id !== parentId) throw new Error("Could not confirm deletion.");
-      if (epoch !== saveEpoch || get().branchId !== branchId) return;
+      if (epoch !== session.epoch || get().branchId !== branchId) return;
       adoptBranch(parent, studio, get().branches.filter((b) => b.id !== branchId));
       await Promise.allSettled([get().refreshProjects(), get().refreshLogs(), get().refreshDrills()]);
     } finally {
@@ -1152,7 +1137,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   },
 
   hydrate: async () => {
-    if (get().whatIf) return;
+    if (get().whatIf || get().branchId && !canLeave(get(), session.epoch)) return;
     try {
       const storedBlueprint =
         typeof localStorage !== "undefined"
@@ -1165,9 +1150,9 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
           localStorage.removeItem("axiom:blueprint");
         }
       }
-      const hydrationEpoch = saveEpoch;
+      const hydrationEpoch = session.epoch;
       const state = await api.state();
-      if (hydrationEpoch !== saveEpoch) return;
+      if (hydrationEpoch !== session.epoch) return;
       if (!state.blueprint || !state.branch) {
         set({
           ...studioSession(),
@@ -1195,7 +1180,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
         }
       }
       const studio = await api.readStudio(state.blueprint.id, branch.id, branch.rev);
-      if (hydrationEpoch !== saveEpoch) return;
+      if (hydrationEpoch !== session.epoch) return;
       // /state falls back to the most recently created notebook, not the
       // user's last selection. A rehearsal is opt-in, including after Leave.
       // Explicit selections and tab-local What-If recovery use openBlueprint.
@@ -1205,9 +1190,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
         return;
       }
       const graph = fromGraphPayload(branch.graph);
-      lastSaved = snapshot(graph.nodes, graph.edges, branch.graph.schema_version);
-      clearSaveTimer();
-      saveEpoch += 1;
+      session.reset(snapshot(graph.nodes, graph.edges, branch.graph.schema_version));
       set({
         ...studioSession(branch.graph.schema_version, studio),
         hydrated: true,
@@ -1327,7 +1310,8 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
    */
   createProject: async ({ seed, word, title, synthetic, source, intent }) => {
     if (get().whatIf) throw new Error(PREVIEW_ONLY);
-    await get().flushSave();
+    const epoch = session.epoch;
+    if (!await settled(epoch)) return;
     // A refused save on an open board blocks a new start; a failed first
     // creation (offline, server down) must not, or the retry would do nothing.
     if (get().blueprintId && (get().saveState === "conflict" || get().saveState === "error")) {
@@ -1355,10 +1339,12 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
         graph: payload,
         ...(intent ? { intent } : {}),
       });
-      lastSaved = JSON.stringify(payload);
+      if (!canLeave(get(), epoch)) {
+        await get().refreshProjects();
+        return;
+      }
+      session.reset(JSON.stringify(payload));
       rememberProject(created.blueprint.id);
-      clearSaveTimer();
-      saveEpoch += 1;
       if (typeof localStorage !== "undefined") {
         localStorage.setItem(`axiom:branch:${created.blueprint.id}`, created.branch_id);
         localStorage.setItem("axiom:blueprint", created.blueprint.id);
@@ -1479,13 +1465,14 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       }
       if (synthetic.length > 0 || source) await get().refreshSources();
     } catch (error) {
-      set({
-        saveState: "error",
-        saveError:
-          typeof navigator !== "undefined" && navigator.onLine === false
-            ? "You are offline. Nothing was saved; your draft is kept on this device and can be started again when the connection returns."
-            : message(error),
-      });
+      // A refused creation did not fail a PUT on the open project. Leave
+      // that branch's save badge, its draft and any concurrent conflict alone.
+      const current = get();
+      if (!canLeave(current, epoch)) return;
+      const saveError = typeof navigator !== "undefined" && navigator.onLine === false
+        ? "You are offline. Nothing was saved; your draft is kept on this device and can be started again when the connection returns."
+        : message(error);
+      set(current.branchId ? { saveError, connectError: saveError } : { saveState: "error", saveError });
     }
   },
 
@@ -1516,7 +1503,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   },
 
   deleteProject: async (id) => {
-    if (get().whatIf) return false;
+    if (get().whatIf || (get().blueprintId === id && !await settled(session.epoch))) return false;
     try {
       await api.deleteBlueprint(id);
       if (typeof localStorage !== "undefined") {
@@ -1530,9 +1517,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       }
       await get().refreshProjects();
       if (get().blueprintId === id) {
-        clearSaveTimer();
-        saveEpoch += 1;
-        pendingSave = false;
+        session.reset();
         set(emptyProjectState());
       }
       return true;
@@ -1543,9 +1528,8 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
 
   openBlueprint: async (id) => {
     if (get().whatIf) return false;
-    const epoch = saveEpoch;
-    await get().flushSave();
-    if (!canLeave(get(), epoch)) return false;
+    const epoch = session.epoch;
+    if (!await settled(epoch)) return false;
     try {
       const detail = await api.readBlueprint(id);
       const baseline =
@@ -1568,9 +1552,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       const studio = await api.readStudio(id, branch.id, branch.rev);
       if (!canLeave(get(), epoch)) return false;
       const graph = fromGraphPayload(branch.graph);
-      lastSaved = snapshot(graph.nodes, graph.edges, branch.graph.schema_version);
-      clearSaveTimer();
-      saveEpoch += 1;
+      session.reset(snapshot(graph.nodes, graph.edges, branch.graph.schema_version));
       if (typeof localStorage !== "undefined") {
         localStorage.setItem("axiom:blueprint", id);
         rememberProject(id);
@@ -1703,9 +1685,8 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
 
   switchBranch: async (id) => {
     if (get().whatIf) return;
-    const epoch = saveEpoch;
-    await get().flushSave();
-    if (!canLeave(get(), epoch)) return;
+    const epoch = session.epoch;
+    if (!await settled(epoch)) return;
     const branch = await api.readBranch(id);
     if (branch.id !== id || branch.blueprint_id !== get().blueprintId) return;
     const studio = await api.readStudio(branch.blueprint_id, branch.id, branch.rev);
@@ -1717,8 +1698,8 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
 
   forkCurrent: async (name) => {
     if (get().whatIf) return null;
-    const epoch = saveEpoch;
-    await get().flushSave();
+    const epoch = session.epoch;
+    if (!await settled(epoch)) return null;
     const state = get();
     if (!state.branchId || !canLeave(state, epoch)) return null;
     return forkAndSelect(state.branchId, {
@@ -1730,13 +1711,12 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
 
   forkFrom: async (branchId, name) => {
     if (get().whatIf) return null;
-    const epoch = saveEpoch;
-    await get().flushSave();
-    if (!canLeave(get(), epoch)) return null;
-    // The branch list can lag behind saves; prefer the selected parent's live revision.
-    const parent = await api.readBranch(branchId).catch(() => null);
-    if (!canLeave(get(), epoch) || (parent && parent.blueprint_id !== get().blueprintId)) return null;
-    const baseRev = parent?.rev ?? get().branches.find((branch) => branch.id === branchId)?.rev;
+    const epoch = session.epoch;
+    if (!await settled(epoch)) return null;
+    // Fork only what the user saw. A stale branch list must get a conflict,
+    // not silently bind the fork to someone else's newer revision.
+    const shown = get();
+    const baseRev = shown.branchId === branchId ? shown.rev : shown.branches.find(b => b.id === branchId)?.rev;
     if (baseRev === undefined) return null;
     return forkAndSelect(branchId, { name, base_rev: baseRev });
   },
@@ -1747,7 +1727,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   acceptGhost: async ({ branchId, baseRev, childId, name, input }) => {
     const state = get();
     const { blueprintId, graphVersion } = state;
-    const epoch = saveEpoch;
+    const epoch = session.epoch;
     if (!blueprintId || !branchId || state.branchId !== branchId || state.rev !== baseRev ||
         !canLeave(state, epoch) || !childId || childId === branchId || !name.trim() || gesture) return null;
     const board = projectProbe(state.nodes, state.edges, state.requestedUnits);
@@ -1759,15 +1739,15 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       get().blueprintId === blueprintId && get().rev === baseRev && !gesture &&
       snapshot(get().nodes, get().edges, get().graphVersion) === parent;
     try {
-      const child = await api.forkBranch(branchId, {
+      const request = {
         child_id: childId, name, base_rev: baseRev, synthesis,
         graph: toGraphPayload(ghost.preview.nodes, ghost.preview.edges, graphVersion),
-      });
-      if (!current() || child.id !== childId || child.blueprint_id !== blueprintId || child.parent_id !== branchId ||
-          child.parent_rev !== baseRev || child.rev !== 0) return null;
-      const [receipt, studio] = await Promise.all([
+      };
+      const child = await bounded(api.forkBranch(branchId, request));
+      if (!current() || !matchesFork(child, blueprintId, branchId, request)) return null;
+      const [receipt, studio] = await bounded(Promise.all([
         api.readSynthesis(childId, 0), api.readStudio(blueprintId, childId, 0),
-      ]);
+      ]));
       if (!current() || receipt.stale || receipt.branch_id !== childId || receipt.base_rev !== 0 ||
           receipt.parent_id !== branchId || receipt.parent_rev !== baseRev ||
           stableStringify(receipt.synthesis) !== stableStringify(synthesis)) return null;
@@ -1784,151 +1764,45 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   /** Transactional candidate fork at a captured revision. No edits or saves to the parent. */
   forkPrepared: async (input) => {
     const state = get();
-    if (!state.branchId || !canLeave(state, saveEpoch) || input.baseRev !== state.rev) return null;
+    if (!state.branchId || !canLeave(state, session.epoch) || input.baseRev !== state.rev) return null;
     return forkAndSelect(state.branchId, {
       name: input.name, base_rev: input.baseRev,
       graph: toGraphPayload(input.nodes, input.edges, state.graphVersion),
     });
   },
 
-  touch: () => {
-    if (readOnly(get())) return;
-    if (!get().branchId) return;
-    set({ saveState: "unsaved" });
-    if (saveTimer) clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => {
-      saveTimer = null;
-      void get().saveNow();
-    }, 500);
-  },
-
-  saveNow: async () => {
-    const state = get();
-    if (!state.branchId || readOnly(state) || gesture?.dirty) return;
-    const branchId = state.branchId;
-    const epoch = saveEpoch;
-    const payload = toGraphPayload(state.nodes, state.edges, state.graphVersion);
-    const fingerprint = JSON.stringify(payload);
-    if (fingerprint === lastSaved) {
-      set({ saveState: "saved", saveError: null });
-      return;
-    }
-    if (inFlight) {
-      pendingSave = true;
-      return;
-    }
-    inFlight = true;
-    set({ saveState: "saving", saveError: null });
-    let succeeded = false;
-    let stale = false;
-    try {
-      const response = await api.saveBranch(branchId, state.rev, payload);
-      if (epoch !== saveEpoch || get().branchId !== branchId) {
-        stale = true;
-        pendingSave = false;
-        return;
-      }
-      lastSaved = fingerprint;
-      const locked = response.ground_truth_branch_id === branchId;
-      set({
-        rev: response.rev, saveState: gesture?.dirty ? "unsaved" : "saved", graphVersion: payload.schema_version,
-        ...(locked ? { groundTruthBranchId: branchId, history: [], future: [], lastEditKey: null } : {}),
-      });
-      succeeded = true;
-    } catch (error) {
-      if (epoch !== saveEpoch || get().branchId !== branchId) {
-        stale = true;
-        pendingSave = false;
-        return;
-      }
-      // Only a moved branch is a conflict. A refused upgrade (D-06) needs the
-      // operator to fork, and calling that a conflict would suggest a reload
-      // resolves it.
-      if (error instanceof ApiError && error.status === 409 && error.code === "ground_truth_locked") {
-        set({ groundTruthBranchId: branchId, saveState: "conflict", saveError: error.message });
-      } else if (error instanceof ApiError && error.status === 409 && error.code === "practice_baseline_locked") {
-        set({ practiceBranchId: branchId, saveState: "conflict", saveError: error.message });
-      } else if (error instanceof ApiError && error.status === 409 && error.code === "revision_conflict") {
-        set({ saveState: "conflict", saveError: error.message });
-      } else {
-        set({ saveState: "error", saveError: message(error) });
-      }
-      pendingSave = false;
-    } finally {
-      inFlight = false;
-      const waiters = saveWaiters;
-      saveWaiters = [];
-      for (const waiter of waiters) waiter();
-    }
-    if (stale) return;
-    const again = pendingSave || (succeeded && snapshot(get().nodes, get().edges, get().graphVersion) !== lastSaved);
-    pendingSave = false;
-    if (again) {
-      void get().saveNow();
-    }
-  },
+  touch: () => session.touch(),
+  saveNow: () => session.save(),
 
   flushSave: async () => {
-    // Export, provider, drill and freeze paths await this before sending the
-    // current branch/revision. Returning success would authorize the *parent*.
     if (get().whatIf) throw new Error(PREVIEW_ONLY);
     if (gesture) get().finishInlineEdit(gesture.nodeId);
-    await get().saveNow();
-    // Wait for the actual write instead of abandoning a queued draft after a
-    // fixed poll. Each in-flight save wakes the waiters; a new save loops.
-    for (let attempt = 0; attempt < 60; attempt += 1) {
-      const state = get();
-      if (state.whatIf) throw new Error(PREVIEW_ONLY);
-      // A queued write (pendingSave) has not started yet, so `inFlight` is false
-      // and the state can still read "saved" while an edit is unsaved. Waiting
-      // only on those two returned before the edit landed, which is how a
-      // comparison could read a branch one revision behind the canvas.
-      if (
-        !inFlight &&
-        !pendingSave &&
-        state.saveState !== "saving" &&
-        state.saveState !== "unsaved"
-      ) {
-        return;
-      }
-      await new Promise<void>((resolve) => {
-        saveWaiters.push(resolve);
-        setTimeout(resolve, 1_000);
-      });
-    }
+    await session.flush();
+    if (get().whatIf) throw new Error(PREVIEW_ONLY);
   },
 
-  retrySave: async () => {
-    if (readOnly(get())) return;
-    const state = get();
-    if (!state.branchId) return;
-    const epoch = saveEpoch;
-    try {
-      const branch = await api.readBranch(state.branchId);
-      if (epoch !== saveEpoch || get().branchId !== branch.id || get().rev !== state.rev || readOnly(get())) return;
-      set({ rev: branch.rev, saveState: "unsaved", saveError: null });
-      await get().saveNow();
-    } catch (error) {
-      if (epoch !== saveEpoch) return;
-      set({ saveState: "error", saveError: message(error) });
-    }
-  },
+  retrySave: (mode) => session.save(mode ?? "retry"),
 
   reloadSaved: async () => {
     const state = get();
-    if (state.whatIf || state.deletingBranchId) return;
-    const epoch = saveEpoch;
-    if (!state.branchId) return;
+    if (state.whatIf || state.deletingBranchId || !state.branchId || session.busy || gesture) return;
+    const epoch = session.epoch;
+    const draft = snapshot(state.nodes, state.edges, state.graphVersion);
+    const current = () => epoch === session.epoch && get().branchId === state.branchId &&
+      get().blueprintId === state.blueprintId && get().rev === state.rev && !session.busy && !gesture &&
+      !get().whatIf && !get().deletingBranchId && snapshot(get().nodes, get().edges, get().graphVersion) === draft;
     const prevEdgeId = useWorkspace.getState().selectedEdgeId;
     try {
-      const branch = await api.readBranch(state.branchId);
+      const branch = await bounded(api.readBranch(state.branchId));
+      if (!current()) return;
+      if (branch.id !== state.branchId || branch.blueprint_id !== state.blueprintId ||
+        !Number.isSafeInteger(branch.rev) || branch.rev < Math.max(state.rev, state.conflictRev ?? 0))
+        throw new Error("The saved branch could not be confirmed. Your draft was kept.");
       const studio = state.studioMeta || state.groundTruthBranchId || state.practiceBranchId || branch.graph.schema_version === 2
-        ? await api.readStudio(branch.blueprint_id, branch.id, branch.rev) : undefined;
-      if (epoch !== saveEpoch || get().branchId !== branch.id) return;
+        ? await bounded(api.readStudio(branch.blueprint_id, branch.id, branch.rev)) : undefined;
+      if (!current()) return;
       const graph = fromGraphPayload(branch.graph);
-      lastSaved = snapshot(graph.nodes, graph.edges, branch.graph.schema_version);
-      clearSaveTimer();
-      saveEpoch += 1;
+      session.reset(snapshot(graph.nodes, graph.edges, branch.graph.schema_version));
       set({
         ...studioSession(branch.graph.schema_version, studio),
         rev: branch.rev,
@@ -1959,7 +1833,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       });
       if (rescue.requested && rescue.survivorId) set({ selectedId: rescue.survivorId });
     } catch (error) {
-      set({ saveState: "error", saveError: message(error) });
+      if (current()) set({ saveState: state.saveState === "conflict" ? "conflict" : "error", saveError: message(error) });
     }
   },
 
@@ -2214,103 +2088,10 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   },
 
   record: (key) => {
-    if (readOnly(get())) return;
-    const state = get();
-    const now = Date.now();
-    if (
-      key &&
-      key === state.lastEditKey &&
-      now - state.lastEditAt < EDIT_COALESCE_MS
-    ) {
-      set({ lastEditAt: now });
-      return;
-    }
-    const snapshot: GraphSnapshot = {
-      studioMeta: state.studioMeta,
-      nodes: state.nodes,
-      edges: state.edges,
-      requestedUnits: state.requestedUnits,
-      nextNodeNumber: state.nextNodeNumber,
-    };
-    set({
-      history: [...state.history, snapshot].slice(-HISTORY_LIMIT),
-      future: [],
-      lastEditKey: key ?? null,
-      lastEditAt: now,
-    });
+    if (!readOnly(get())) set(recordEdit(get(), key, Date.now()));
   },
-
-  undo: () => {
-    if (gesture) get().finishInlineEdit(gesture.nodeId);
-    if (get().whatIf) return travelLayer("undo");
-    if (readOnly(get())) return;
-    const state = get();
-    const previous = state.history[state.history.length - 1];
-    if (!previous) return;
-    const current: GraphSnapshot = {
-      studioMeta: state.studioMeta,
-      nodes: state.nodes,
-      edges: state.edges,
-      requestedUnits: state.requestedUnits,
-      nextNodeNumber: state.nextNodeNumber,
-    };
-    set({
-      history: state.history.slice(0, -1),
-      future: [current, ...state.future].slice(0, HISTORY_LIMIT),
-      studioMeta: previous.studioMeta,
-      nodes: previous.nodes,
-      edges: previous.edges,
-      requestedUnits: previous.requestedUnits,
-      nextNodeNumber: previous.nextNodeNumber,
-      selectedId: null,
-      lastEditKey: null,
-    });
-    clearSelectedEdge();
-    const undoRescue = rescueSelection({
-      prevNodes: state.nodes, prevEdges: state.edges,
-      prevSelectedId: state.selectedId, prevSelectedEdgeId: null,
-      removedIds: state.nodes.filter((node) => !previous.nodes.some((kept) => kept.id === node.id)).map((node) => node.id),
-      nextNodes: previous.nodes, nextEdges: previous.edges,
-    });
-    if (undoRescue.requested && undoRescue.survivorId) set({ selectedId: undoRescue.survivorId });
-    get().touch();
-  },
-
-  redo: () => {
-    if (gesture) get().finishInlineEdit(gesture.nodeId);
-    if (get().whatIf) return travelLayer("redo");
-    if (readOnly(get())) return;
-    const state = get();
-    const next = state.future[0];
-    if (!next) return;
-    const current: GraphSnapshot = {
-      studioMeta: state.studioMeta,
-      nodes: state.nodes,
-      edges: state.edges,
-      requestedUnits: state.requestedUnits,
-      nextNodeNumber: state.nextNodeNumber,
-    };
-    set({
-      history: [...state.history, current].slice(-HISTORY_LIMIT),
-      future: state.future.slice(1),
-      studioMeta: next.studioMeta,
-      nodes: next.nodes,
-      edges: next.edges,
-      requestedUnits: next.requestedUnits,
-      nextNodeNumber: next.nextNodeNumber,
-      selectedId: null,
-      lastEditKey: null,
-    });
-    clearSelectedEdge();
-    const redoRescue = rescueSelection({
-      prevNodes: state.nodes, prevEdges: state.edges,
-      prevSelectedId: state.selectedId, prevSelectedEdgeId: null,
-      removedIds: state.nodes.filter((node) => !next.nodes.some((kept) => kept.id === node.id)).map((node) => node.id),
-      nextNodes: next.nodes, nextEdges: next.edges,
-    });
-    if (redoRescue.requested && redoRescue.survivorId) set({ selectedId: redoRescue.survivorId });
-    get().touch();
-  },
+  undo: () => travel("undo"),
+  redo: () => travel("redo"),
 
   updateNodeData: (id, patch, options) => {
     if (readOnly(get())) return;

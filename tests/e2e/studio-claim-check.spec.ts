@@ -106,6 +106,44 @@ test("Check the chosen claim: anchor, contrary reviewer and next question, no ot
   expect(await read()).toEqual(before);
 });
 
+test("Test this decision pairs actual thresholds with this receipt, then withdraws the entire result on permission loss", async ({page}) => {
+  const {path, calls, read, before, sources} = await fixture(page);
+  await selectStep(page);
+  await expect(page.locator("#decision-inspect")).toHaveCount(0);
+  await page.locator("#claim-choice").selectOption("1");
+  await page.locator("#claim-run").press("Enter");
+  const run = page.locator("#decision-inspect");
+  await expect(run).toHaveText("Test this decision");
+  expect(calls).toEqual([path + "/evidence-check"]);
+  const checks: string[] = [];
+  page.on("request", req => {
+    if (req.url().endsWith("/evidence-check")) checks.push(req.postDataJSON().expected_receipt);
+  });
+  await run.press("Enter");
+  const finding = page.locator("#decision-result");
+  await expect(finding).toHaveAttribute("data-status","disputed");
+  for (const text of ["9/10","10/10","330 s","331 s","#10","Not payment approval"]) {
+    await expect(finding).toContainText(text);
+  }
+  await expect(finding).not.toContainText(/SYNTHETIC_REVIEWER|stayed under|Test record/);
+  expect(checks).toHaveLength(2);
+  expect(checks[0]).toMatch(/^[a-f0-9]{64}$/);
+  expect(checks[1]).toEqual(checks[0]);
+  expect(calls).toEqual(Array(3).fill(path + "/evidence-check"));
+  expect(await read()).toEqual(before);
+  await page.locator("#claim-next").scrollIntoViewIfNeeded();
+  await shot(page,"c-inspection");
+  await run.press("Enter");
+  await expect(finding).toHaveCount(0);
+  const restricted = await page.request.patch("/api/sources/" + sources[1] + "/share",
+    { data: { share_scope:"private" } });
+  expect(restricted.ok()).toBeTruthy();
+  await run.press("Enter");
+  await expect(page.locator("#claim-check [role=alert]")).toContainText("unavailable");
+  await expect(page.locator("#claim-finding,#decision-result,[data-claim-pin]")).toHaveCount(0);
+  expect(calls).toEqual(Array(4).fill(path + "/evidence-check"));
+});
+
 test("A quote is not proof: different scope, touch selection, inspection and reload", async ({ browser }) => {
   const page = await browser.newPage({ hasTouch:true, viewport:{ width:683, height:384 }, reducedMotion:"reduce" });
   try {

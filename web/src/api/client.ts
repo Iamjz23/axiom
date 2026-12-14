@@ -1106,10 +1106,10 @@ export const api = {
 
   listBlueprints: () => request<{ items: BlueprintListItem[] }>("/api/blueprints"),
 
-  saveBranch: (branchId: string, baseRev: number, graph: GraphPayload) =>
-    request<{ id: string; rev: number; ground_truth_branch_id?: string }>(`/api/branches/${branchId}`, {
+  saveBranch: (branchId: string, baseRev: number, graph: GraphPayload, commandId?: string) =>
+    request<{ id: string; rev: number; ground_truth_branch_id?: string; replayed?: true }>(`/api/branches/${branchId}`, {
       method: "PUT",
-      body: JSON.stringify({ base_rev: baseRev, graph }),
+      body: JSON.stringify({ base_rev: baseRev, graph, command_id: commandId }),
     }),
 
   readSynthesis: (branchId: string, rev: number) =>

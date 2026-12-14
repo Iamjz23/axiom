@@ -1,0 +1,19 @@
+#claim-check #decision-inspect {
+  display: block;
+  padding: 4px 10px;
+  margin: 0 0 10px;
+  min-height: 33px;
+  font: inherit;
+  font-weight: 550;
+  color: inherit;
+  background: transparent;
+  border: 1px solid var(--line-soft);
+  border-radius: 6px;
+}
+.studio-workspace #claim-check #decision-inspect { color: #bcd9ff; border-color: #475e79; }
+#decision-result { margin: 0 0 12px; font-variant-numeric: tabular-nums; }
+#decision-result strong { font-weight: 580; }
+.studio-workspace #decision-result:is([data-status="blocked"],[data-status="disputed"]) strong { color: #ffc784; }
+#claim-finding #decision-result small { margin-top: 4px; }
+@media (pointer: coarse) { #claim-check #decision-inspect { min-height: 44px; } }
+@media (forced-colors: active) { #claim-check #decision-inspect { border-color: ButtonText; } }

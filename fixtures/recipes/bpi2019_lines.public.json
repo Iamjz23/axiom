@@ -1,0 +1,44 @@
+{
+  "allocation": {
+    "consignment": 1,
+    "invoice_first_permitted": 1,
+    "receipt_first": 9,
+    "two_way": 1
+  },
+  "archive": "https://icpmconference.org/2019/wp-content/uploads/sites/6/2019/01/log_IEEE.xes_.gz",
+  "changes": "Trace and event ordinals only; item labels replaced. UTC instants, coded activities, policy flags. No people, companies, values or original IDs.",
+  "counts": {
+    "events": 1595923,
+    "excluded_events": 1595753,
+    "excluded_lines": 251722,
+    "lines": 251734,
+    "policy_counts": {
+      "consignment": 14498,
+      "invoice_first_permitted": 221010,
+      "receipt_first": 15182,
+      "two_way": 1044
+    },
+    "retained_events": 170,
+    "retained_lines": 12
+  },
+  "creator": "Boudewijn van Dongen",
+  "csv_sha256_lf": "718fa5662ad2067bdfcd7fcc86c7bb02dc9661f2566be2ee261a4f90bcceb230",
+  "dataset": "BPI Challenge 2019",
+  "doi": "10.4121/uuid:d06aff4b-79f0-45e6-8ec8-e19730c248f1",
+  "gzip_bytes": 16901365,
+  "gzip_sha256_local": "43edc7abe7b53c75f53f91b6720ba20878de8a3216b5202ae22a0442b92e9c9a",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "limits": "Not representative. Unknown observation horizon. No inferred approval, paid status, matching, labor or causality.",
+  "metadata": "https://data.4tu.nl/v2/articles/12715853",
+  "policy_source": "https://icpmconference.org/2019/icpm-2019/contests-challenges/bpi-challenge-2019/",
+  "publisher": "4TU.ResearchData",
+  "retrieved": "2026-12-14",
+  "selection": "First lines in source order per policy, before reading outcomes. All events for each selected line.",
+  "synthetic": false,
+  "transform": "bpi2019-lines/1",
+  "version": 1,
+  "xes_bytes": 728558522,
+  "xes_md5_publisher": "4eb909242351193a61e1c15b9c3cc814",
+  "xes_sha256_local": "af63bc687fc4152f2123b05c3af7772b37ef3fce2d3f67f812666c9e356baae7"
+}

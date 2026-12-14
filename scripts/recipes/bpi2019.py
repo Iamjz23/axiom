@@ -1,21 +1,22 @@
 #!/usr/bin/env python3
 """BPI Challenge 2019 recipe: one bounded purchase-item subset, all its events.
 
-The archive is a 2019 process-mining event log. The recipe selects a stable
-purchase-item id, keeps every related event for that item, and reports the two
-controls the handbook asks for: a receipt before the invoice, and a release that
-waits for a receipt. Actors and amounts are anonymized upstream; batch users are
-kept distinct from human actors where the log allows it.
+Legacy four-column adapter. This cannot verify the line policy, causal controls
+or original archive. Use bpi2019_xes.py for the hash-verified public derivative.
 """
 
 from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "api"))
+from axiom.imports.po_traces import normalized_time  # noqa: E402
 
 from _common import Source, provenance, write_json
 
-TRANSFORM_VERSION = "bpi2019/1"
+TRANSFORM_VERSION = "bpi2019/2"
 REQUIRED = ["purchase_item", "activity", "timestamp", "user"]
 
 
@@ -42,26 +43,27 @@ def main() -> int:
             if len(selected) >= 10_000:
                 raise SystemExit("purchase item event limit exceeded")
             selected.append(row)
-    selected.sort(key=lambda row: ((row.get("timestamp") or ""), row["activity"]))
     if not selected:
         raise SystemExit("that purchase item is not in the source")
 
-    def when(activity: str) -> str | None:
-        for row in selected:
-            if row["activity"].strip() == activity:
-                return (row.get("timestamp") or "").strip()
-        return None
+    def before(left: str, right: str) -> bool | None:
+        pair = [[normalized_time(row["timestamp"].strip()) for row in selected
+                 if row["activity"].strip() == code] for code in (left, right)]
+        if any(len(values) != 1 or not values[0] for values in pair):
+            return None
+        if any(row["activity"].strip() in {"receipt_reversal", "invoice_reversal",
+                                           "cancel_goods_receipt", "cancel_invoice_receipt"} for row in selected):
+            return None
+        a, b = pair[0][0], pair[1][0]
+        return a < b if a != b else None
 
-    receipt = when("goods_receipt")
-    invoice = when("invoice_received")
-    release = when("release")
     actors = {(row.get("user") or "").strip() for row in selected}
-    batch_users = sorted(user for user in actors if "batch" in user.lower())
+    batch_users = sorted(user for user in actors if user == "system-batch" and args.fixture)
 
     payload = {
         "provenance": provenance(
             dataset="BPI Challenge 2019",
-            publisher="Eindhoven University of Technology (4TU.ResearchData)",
+            publisher="4TU.ResearchData (declared by caller; not authenticated by this adapter)",
             licence="CC BY 4.0 (see the dataset record)",
             retrieval_date=args.retrieval_date,
             source_sha256=source.checksum(),
@@ -73,20 +75,21 @@ def main() -> int:
         "counts": {"events": len(selected), "actors": len(actors), "source_rows": source_rows},
         "batch_users_kept_apart": batch_users,
         "controls": {
-            "receipt_before_invoice": bool(receipt and invoice and receipt < invoice),
-            "release_awaits_receipt": bool(release and receipt and release >= receipt),
+            "receipt_before_invoice": before("goods_receipt", "invoice_received"),
+            "release_awaits_receipt": before("goods_receipt", "release"),
         },
         "events": [
             {
                 "activity": row["activity"].strip(),
                 "timestamp": (row.get("timestamp") or "").strip(),
-                "user": (row.get("user") or "").strip(),
+                "user": (row.get("user") or "").strip() if args.fixture else None,
             }
             for row in selected
         ],
         "limits": [
             "Amounts in the public log are anonymized; no monetary comparison is derived.",
-            "Trace order is observed order in this sample, not a causal claim.",
+            "Legacy controls are posting order only; null means unknown. No causal wait or approval inferred.",
+            "Input order retained. No human/batch inference outside the fixture, policy not verified.",
         ],
     }
     write_json(Path(args.out), payload)

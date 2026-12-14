@@ -3,11 +3,18 @@
 Pinned, attributed public extracts with a reproducible transform. Every script
 reads a **local** copy, writes a provenance JSON (publisher, dataset id, licence,
 retrieval date, source SHA-256, transform version, row counts, synthetic flag) and
-never touches the network. CI runs them against the labelled synthetic fixtures in
-`fixtures/recipes/`; the real datasets are not in this checkout, so the
-public-data gate stays open.
+never touches the network. CI runs against labelled synthetic fixtures and a
+verified 12-line, 170-event **public BPI 2019 derivative**. The latter checks
+posting-order reconstruction, not invoice or approval outcomes. The raw
+archives are not included; no customer or pilot qualification follows.
 
-For each command below, append `--fixture` for synthetic inputs. For an
+**Start here for purchase order lines:** [Inspect the public subset, reproduce
+the two-pass gzip extraction, or run the field protocol](PO_LINES.md). Adapted
+from Boudewijn van Dongen, [BPI Challenge 2019 v1](https://doi.org/10.4121/uuid:d06aff4b-79f0-45e6-8ec8-e19730c248f1),
+4TU.ResearchData, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+Identifiers removed, activity codes and UTC timestamps normalized.
+
+For each **legacy adapter** below, append `--fixture` for synthetic inputs. For an
 attributed public extract, append `--retrieval-date YYYY-MM-DD --sha256 <digest>`
 using the independently pinned hash of that exact local extract. A checksum
 mismatch or over-limit input stops before output is written. A hash verifies
@@ -24,7 +31,7 @@ instead of silently truncating a larger source.
 | Script | Source | Command |
 |---|---|---|
 | `uci_online_retail.py` | UCI Online Retail, dataset 352 | `python scripts/recipes/uci_online_retail.py --csv <copy.csv> --out out/uci.json` |
-| `bpi2019.py` | BPI Challenge 2019 (TU/e) | `python scripts/recipes/bpi2019.py --csv <copy.csv> --purchase-item PO-1 --out out/bpi.json` |
+| `bpi2019.py` | Four-column adapter, not policy-verified. Legacy order fields are nullable for missing, repeated, reversed or tied postings. | `python scripts/recipes/bpi2019.py --csv <copy.csv> --purchase-item PO-1 --out out/bpi.json` |
 | `onet_role.py` | O*NET database | `python scripts/recipes/onet_role.py --json <record.json> --out out/onet.json` |
 
 Recipes preserve the source currency (UCI is GBP) and suppress monetary

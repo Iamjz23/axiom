@@ -73,7 +73,8 @@ describe("Studio branch lifecycle", () => {
     expect(get().studioMeta?.confidence.demand.unitPriceCents).toEqual({ kind: "base_rate", modified: true });
     expect(get().nodes[0].data.provenance?.unitPriceCents).toBe("assumed");
     await get().flushSave();
-    expect(api.saveBranch).toHaveBeenCalledWith(parent.id, 1, expect.objectContaining({ schema_version: 2 }));
+    expect(api.saveBranch).toHaveBeenCalledWith(parent.id, 1, expect.objectContaining({ schema_version: 2 }),
+      expect.stringMatching(/^[a-f0-9]{32}$/));
     get().undo();
     expect(get().nodes[0].data.unitPriceCents).toBe(seed.graph.nodes[0].data.unitPriceCents);
     expect(get().studioMeta?.confidence.demand.unitPriceCents.kind).toBe("quoted");
@@ -120,7 +121,8 @@ describe("Studio branch lifecycle", () => {
     expect(api.readStudio).toHaveBeenLastCalledWith(bp.id, child.id, child.rev);
     get().applyQuickBar({ volume: 11 });
     await get().flushSave();
-    expect(api.saveBranch).toHaveBeenCalledWith(child.id, 1, expect.objectContaining({ schema_version: 2 }));
+    expect(api.saveBranch).toHaveBeenCalledWith(child.id, 1, expect.objectContaining({ schema_version: 2 }),
+      expect.stringMatching(/^[a-f0-9]{32}$/));
   });
 
   it("cannot undo across branches or re-use an old branch's quote status", async () => {
@@ -180,14 +182,21 @@ describe("Studio branch lifecycle", () => {
     expect(get().requestedUnits).toBe(14);
   });
 
-  it("does not apply a delayed save retry's revision to a new branch", async () => {
+  it("a late retry response after moving to a new branch cannot change its revision", async () => {
     await get().startStudio(input);
-    let resolve!: (value: Branch) => void;
-    vi.mocked(api.readBranch).mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    get().applyQuickBar({ volume: 14 });
+    let resolve!: (value: { id: string; rev: number }) => void;
+    vi.mocked(api.saveBranch).mockRejectedValueOnce(new TypeError("Lost reply"))
+      .mockImplementationOnce(() => new Promise((done) => { resolve = done; }));
+    await get().saveNow();
     const pending = get().retrySave();
-    await get().switchBranch(child.id);
-    resolve({ ...parent, rev: 87 });
+    await vi.advanceTimersByTimeAsync(15_001);
     await pending;
+    expect(get().saveUnconfirmed).toBe(true);
+    await get().reloadSaved();
+    await get().switchBranch(child.id);
+    resolve({ id: parent.id, rev: 2 });
+    await vi.advanceTimersByTimeAsync(0);
     expect(get().rev).toBe(child.rev);
     expect(get().branchId).toBe(child.id);
   });
@@ -221,7 +230,7 @@ describe("Studio branch lifecycle", () => {
     decision.data.order = "observed";
     decision.data.observedCases = cases;
     const root = { ...parent, graph };
-    let variant = { ...child, graph };
+    let variant = { ...child, graph, rev: 0, name: "What-If" };
     vi.mocked(api.readBranch).mockImplementation(async (id) => id === root.id ? root : variant);
     vi.mocked(api.readStudio).mockResolvedValue({
       ground_truth_branch_id: root.id,

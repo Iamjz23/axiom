@@ -18,6 +18,8 @@ import {
 } from "../domain/importLocator";
 import { useBlueprint } from "../state/blueprint";
 import { AP_COLUMNS, AP_MAPPING, APOutcomes, invoiceMapping } from "./APOutcomes";
+import { PO_HEADER, PO_MAPPING, poMapping } from "../api/poTraces";
+import { POTraces } from "./POTraces";
 
 const EMPTY: ImportMapping = {
   case_key: "",
@@ -174,6 +176,9 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
   const objectType = objectColumn ? mapping.object_keys?.[objectColumn] ?? "order" : "";
   const invoiceProfile = columns.length === AP_COLUMNS.length && AP_COLUMNS.every((c) => columns.includes(c));
   const invoiceLedger = invoiceProfile && invoiceMapping(mapping);
+  const poProfile = columns.join(",") === PO_HEADER;
+  const poLedger = poProfile && poMapping(mapping);
+  const postingsOnly = invoiceLedger || poLedger;
 
   /**
    * Read the stored events for one case and the exact lines they came from, so
@@ -187,7 +192,7 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
       const all = await api.readImportTrace(blueprintId, caseKey);
       // The invoice check is receipt-specific: do not silently merge a prior
       // file into the row witness for this snapshot of the same invoices.
-      const trace = invoiceLedger && receipt ? {
+      const trace = postingsOnly && receipt ? {
         ...all, events: all.events.filter((e) => e.import_id === receipt.id),
         ordering: "this receipt only", parent_key: null, siblings: [],
       } : all;
@@ -422,7 +427,13 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
         </button>
       </header>
       <section className="drawer__body">
-        {!receipt && !text.trim() && !staged && !busy && <APOutcomes receipt={null} />}
+        {!receipt && !text.trim() && !staged && !busy && <>
+          <APOutcomes receipt={null} />
+          <POTraces loadExample={(sample) => {
+            setText(sample); setError(null);
+            patch({ ...EMPTY, ...PO_MAPPING, currency: "EUR" });
+          }} />
+        </>}
         <label className="mini-field" htmlFor="import-text">
           <span>Paste CSV rows (the header must name the columns)</span>
           <textarea
@@ -483,6 +494,12 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
 
         {columns.length > 0 && (
           <>
+            {poProfile && !poLedger && <button type="button" className="button button--quiet"
+              id="po-map" disabled={busy} onClick={() => patch({ ...EMPTY, ...PO_MAPPING, currency: "EUR" })}>
+              Map purchase order lines
+            </button>}
+            {poLedger && <p className="small">One purchase order line per case. No monetary amounts.
+              Saving adds this file to the current project and may lock its baseline.</p>}
             {invoiceProfile && !invoiceLedger && (
               <button id="ap-map" className="button button--quiet" type="button" disabled={busy}
                 onClick={() => patch({ ...EMPTY, currency: mapping.currency, delimiter: mapping.delimiter, ...AP_MAPPING })}>
@@ -588,8 +605,8 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
               {preview.totals.rows} rows · {preview.totals.imported} imported ·{" "}
               {preview.totals.excluded} excluded · {preview.totals.quarantined} quarantined ·{" "}
               {preview.cohort.cases} case(s) ·{" "}
-              {!invoiceLedger && <>{preview.cohort.units} unit(s) ·{" "}</>}
-              {invoiceLedger ? "no money measured" :
+              {!postingsOnly && <>{preview.cohort.units} unit(s) ·{" "}</>}
+              {postingsOnly ? "no money measured" :
                 formatMoney(preview.cohort.value_minor, preview.cohort.currency, preview.cohort.price_exponent)}
             </p>
             <p className="small muted">
@@ -609,8 +626,8 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
                   <tr key={row.key} data-case={row.key}>
                     <th scope="row">{row.key}</th>
                     <td>{row.lines}</td>
-                    <td>{invoiceLedger ? "n/a" : row.units}</td>
-                    <td>{invoiceLedger ? "n/a" : formatMoney(row.value_minor, preview.cohort.currency, preview.cohort.price_exponent)}</td>
+                    <td>{postingsOnly ? "n/a" : row.units}</td>
+                    <td>{postingsOnly ? "n/a" : formatMoney(row.value_minor, preview.cohort.currency, preview.cohort.price_exponent)}</td>
                     <td>
                       <button
                         type="button"
@@ -655,7 +672,7 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
                           <th scope="row">{row.locator}</th>
                           <td>{row.case_key ?? "—"}</td>
                           <td>{row.disposition}</td>
-                          <td>{invoiceLedger ? useFlags(row).replace(/^F/, "-") : useFlags(row)}</td>
+                          <td>{postingsOnly ? useFlags(row).replace(/^F/, "-") : useFlags(row)}</td>
                           <td>{rowNote(row)}</td>
                         </tr>
                       ))}
@@ -841,6 +858,7 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
           </p>
         )}
         {receipt && invoiceMapping(receipt.mapping) && <APOutcomes receipt={receipt} />}
+        {receipt && poMapping(receipt.mapping) && <POTraces receipt={receipt} />}
         {receipt?.depth && (
           <section id="import-depth" aria-label="Committed row depth">
             <h3>Committed facts</h3>
@@ -854,7 +872,7 @@ export function ImportReview({ onClose, initialFile }: { onClose: () => void; in
             <p className="small" id="import-depth-dispositions">
               {dispositionSummary(receipt.depth.dispositions ?? {})}
             </p>
-            {!invoiceLedger && <p className="small" id="import-depth-monetary">
+            {!postingsOnly && <p className="small" id="import-depth-monetary">
               {receipt.depth.source.currency} source currency ·{" "}
               {receipt.depth.monetary?.comparison_allowed
                 ? "money comparison available"

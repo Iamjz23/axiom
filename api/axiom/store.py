@@ -29,6 +29,7 @@ from .imports.projection import effective_scope
 from .errors import ApiProblem
 from .graph import GraphIn, dump_graph, load_graph
 from .practice_eligibility import require_non_practice
+from .save_commands import SaveCommand
 from .studio_state import check_confirmed_cohort, prepare_graph_write
 from .synthesis import GhostInput, identical_inputs, save_lineage, validate_synthesis
 
@@ -517,19 +518,41 @@ def check_gate_sources(connection, blueprint_id: str, graph: GraphIn) -> None:
         )
 
 
-def save_branch(db: Database, branch_id: str, base_rev: int, graph: GraphIn) -> dict:
+def _save_ack(connection, branch_id: str, current, graph: GraphIn, rev: int) -> dict:
+    result = {"id": branch_id, "rev": rev}
+    if current["parent_id"] is None and any(getattr(n.data, "observedCases", None) for n in graph.nodes):
+        if connection.execute("SELECT 1 FROM studio_ground_truth WHERE branch_id=?", (branch_id,)).fetchone():
+            result["ground_truth_branch_id"] = branch_id
+    return result
+
+
+def save_branch(db: Database, branch_id: str, base_rev: int, graph: GraphIn, *, command_id: str | None = None) -> dict:
     with db.write() as connection:
         current = connection.execute(
             "SELECT rev,parent_id,graph_json,blueprint_id FROM branches WHERE id=?", (branch_id,)
         ).fetchone()
         if current is None:
             raise ApiProblem(404, "not_found", "That branch does not exist.")
+        command = None
+        if command_id is not None:
+            command = SaveCommand.bind(connection, command_id, current["blueprint_id"], branch_id, base_rev, graph)
+            # A confirmed cohort can lock this very baseline. Exact redelivery
+            # only reads the accepted result; it never grants a fresh write.
+            if command.accepted == current["rev"]:
+                return {**_save_ack(connection, branch_id, current, graph, command.accepted), "replayed": True}
+            # Confidence projection mutates its input. Preserve the command for
+            # callers that retry the same model instance after a lost response.
+            graph = graph.model_copy(deep=True)
+            if current["rev"] != base_rev:
+                # An immutable root must never offer the client a Replace action.
+                prepare_graph_write(connection, current["blueprint_id"], branch_id, graph)
         check_gate_sources(connection, current["blueprint_id"], graph)
         if int(current["rev"]) != base_rev:
             raise ApiProblem(
                 409,
                 "revision_conflict",
                 f"The branch is at revision {current['rev']}, not {base_rev}. The draft was kept.",
+                {"current_rev": current["rev"]},
             )
         prepare_graph_write(connection, current["blueprint_id"], branch_id, graph)
         graph_json = dump_graph(graph)
@@ -551,11 +574,9 @@ def save_branch(db: Database, branch_id: str, base_rev: int, graph: GraphIn) -> 
         if cursor.rowcount != 1:
             raise ApiProblem(409, "revision_conflict", "The branch moved during the save. The draft was kept.")
         row = connection.execute("SELECT rev FROM branches WHERE id=?", (branch_id,)).fetchone()
-        result = {"id": branch_id, "rev": row["rev"]}
-        if current["parent_id"] is None and any(getattr(n.data, "observedCases", None) for n in graph.nodes):
-            if connection.execute("SELECT 1 FROM studio_ground_truth WHERE branch_id=?", (branch_id,)).fetchone():
-                result["ground_truth_branch_id"] = branch_id
-        return result
+        if command is not None:
+            command.record(connection, row["rev"])
+        return _save_ack(connection, branch_id, current, graph, row["rev"])
 
 
 def fork_branch(

@@ -113,7 +113,7 @@ describe("an immutable rehearsal is not observed ground truth", () => {
     get().updateNodeData(id, { availableSeconds: 1180 });
     await get().flushSave();
     expect(api.saveBranch).toHaveBeenCalledTimes(1);
-    expect(api.saveBranch).toHaveBeenCalledWith(get().branchId, 0, expect.anything());
+    expect(api.saveBranch).toHaveBeenCalledWith(get().branchId, 0, expect.anything(), expect.stringMatching(/^[a-f0-9]{32}$/));
   });
 
   it("exits only the stable saved practice original; never deletes or clears another active project", () => {
@@ -386,7 +386,7 @@ describe("a local What-If on the immutable baseline", () => {
     await get().openBlueprint(bp.id);
     vi.mocked(api.saveBranch).mockRejectedValueOnce(new ApiError(409, "ground_truth_locked", "Original locked"));
     get().updateNodeData(id, { availableSeconds: 1270 });
-    await get().flushSave();
+    await expect(get().flushSave()).rejects.toThrow("Original locked");
     expect(get().groundTruthBranchId).toBe(root.id);
     expect(get().saveState).toBe("conflict");
     await get().retrySave();
@@ -419,10 +419,10 @@ describe("a local What-If on the immutable baseline", () => {
     expect(api.forkBranch).not.toHaveBeenCalled();
   });
 
-  it("does not adopt an unrelated child or an already advanced one after a lost reply", async () => {
+  it.each([{rev:1},{name:"Other variant"}])("does not adopt a mismatched variant receipt %j", async patch => {
     get().applyQuickBar({ teamSize: 2 });
     vi.mocked(api.forkBranch).mockImplementationOnce(async (_id, input) => ({
-      ...root, id: input.child_id, parent_id: root.id, parent_rev: root.rev, rev: 1, graph: input.graph!,
+      ...root, id: input.child_id, parent_id: root.id, parent_rev: root.rev, rev: 0, name: input.name, graph: input.graph!, ...patch,
     }));
     await expect(get().saveWhatIf()).rejects.toThrow();
     expect(get().branchId).toBe(root.id);

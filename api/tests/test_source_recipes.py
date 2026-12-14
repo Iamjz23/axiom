@@ -1,7 +1,7 @@
 """W7a / D-71: the pinned source recipes, provenance and monetary policy.
 
-Each recipe reads a labelled synthetic fixture (the real public datasets are not
-in this checkout) and must produce the same counts and provenance every run. The
+These legacy recipes read labelled synthetic fixtures. The separate verified
+PO-line extract has its own hand-key test in test_po_traces.py. The
 expected numbers are hand-computed from the fixture, not recomputed here.
 """
 
@@ -156,6 +156,26 @@ def test_the_bpi_recipe_keeps_one_item_and_reports_its_controls(tmp_path):
     second = read(other)
     # The invoice arrived before the receipt in this item: neither control may claim otherwise.
     assert second["controls"]["receipt_before_invoice"] is False
+
+
+def test_bpi_legacy_fixture_uses_real_instants_and_never_calls_a_tie_or_missing_pair(tmp_path):
+    csv_path = tmp_path / "po.csv"
+    out = tmp_path / "po.json"
+    for other, expected in [
+        ("invoice_received,2019-01-01T09:00:00Z", True),
+        ("invoice_received,2019-01-01T08:00:00Z", None),
+        ("invoice_received,2019-01-01T08:00:00", None),
+        ("release,2019-01-01T07:00:00Z", None),
+        ("invoice_received,2019-01-01T09:00:00Z,b\nA,goods_receipt,2019-01-01T08:10:00Z", None),
+    ]:
+        csv_path.write_text("purchase_item,activity,timestamp,user\nA,goods_receipt,2019-01-01T10:00:00+02:00,a\n"
+                            + "A," + other + ",b\n", encoding="utf-8")
+        run(str(RECIPES / "bpi2019.py"), "--csv", str(csv_path), "--purchase-item", "A",
+            "--out", str(out), "--fixture")
+        result = read(out)
+        assert result["controls"]["receipt_before_invoice"] is expected
+        assert result["events"][0]["activity"] == "goods_receipt"
+
 
 
 def test_the_onet_recipe_states_what_a_public_profile_cannot_supply(tmp_path):

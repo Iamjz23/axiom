@@ -4,6 +4,7 @@ import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
 import { summariseRouted } from "../domain/routedSummary";
 import { projectGraph } from "../domain/project";
 import { semanticDigest } from "../domain/semantic";
+import { timeStage } from "../domain/solverTiming";
 import { simulateRouted } from "../engine/routed.mjs";
 import type { BoardEdge, BoardNode } from "../domain/types";
 
@@ -26,18 +27,19 @@ export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnit
   // than the serial path. The strip below renders that result, not a serial
   // approximation with the split erased.
   const routed = useMemo(
-    () => (hasDecisionCard(board.current.nodes) ? projectRouted(board.current.nodes, board.current.edges) : null),
+    () => (hasDecisionCard(board.current.nodes) ? timeStage("compile", () => projectRouted(board.current.nodes, board.current.edges)) : null),
     [digest],
   );
   const routedRun = useMemo(() => {
-    if (!routed?.spec) return null;
+    const spec = routed?.spec;
+    if (!spec) return null;
     try {
-      const result = simulateRouted(routed.spec);
+      const result = timeStage("solve", () => simulateRouted(spec));
       return {
         result,
-        summary: summariseRouted(result, routed.spec),
+        summary: summariseRouted(result, spec),
         // The old route is only drawn when the split records its baseline.
-        comparison: compareRouted(routed.spec, result, routed.baselineSeconds),
+        comparison: timeStage("compare", () => compareRouted(spec, result, routed.baselineSeconds)),
       };
     } catch {
       return null;
@@ -45,7 +47,7 @@ export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnit
   }, [routed]);
   const routedSummary = routedRun?.summary ?? null;
   const projection = useMemo(
-    () => projectGraph(board.current.nodes, board.current.edges, requestedUnits),
+    () => timeStage("serial", () => projectGraph(board.current.nodes, board.current.edges, requestedUnits)),
     [digest, requestedUnits],
   );
   const poolTitles = useMemo(() => new Map(
