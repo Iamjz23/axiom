@@ -1,0 +1,51 @@
+/* A record has two identities: the public-facing project name and the
+   private body. Give the full text the reading surface, never the title. */
+@media screen {
+  #studio-injector .injector-input #studio-prompt {
+    resize: none; color: var(--hi); font-family: inherit; font-weight: 400;
+    min-height: 0; line-height: 1.46; width: 100%; border-radius: 0;
+  }
+  #studio-injector[data-case] :is(.studio-lenses, .injector-input .studio-icon) { display:none; }
+  #studio-injector[data-case] .injector-input { padding: 0; margin: 0; }
+  #studio-injector[data-case] .injector-input #studio-prompt {
+    height: clamp(120px,31vh,292px); margin: 0; padding: 14px 16px;
+    font-size: 14px; letter-spacing: 0; line-height: 1.55;
+    font-variant-numeric: tabular-nums; resize: vertical; min-height: 100px;
+  }
+  #studio-injector .intake-files { gap: 4px 18px; }
+  #studio-injector .case-intake { min-width:0; width:100%; color:var(--hi); }
+  #case-size { margin: 8px 0 18px; font-size: 13px; color: #aeb5be; font-variant-numeric: tabular-nums; }
+  #case-size[data-over], .case-intake:has([aria-invalid=true]) small { color: #ffc685; }
+  .case-intake label { display: flex; align-items: baseline; justify-content: space-between; font-size: 14px; }
+  .case-intake small { color: var(--lo); font-variant-numeric: tabular-nums; }
+  #studio-injector #case-title { width: 100%; margin-top: 6px; padding: 9px 12px; color: var(--hi);
+    font-size: 16px; border-radius: 6px; background: #16181b; border: 1px solid #ffffff30; }
+  #studio-injector .case-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 16px; }
+  #studio-injector .case-actions button { min-height: 40px; font-size: 14px; }
+  #studio-injector .case-actions #case-save { padding-inline: 14px; background: #ededef; color: #15171a; font-weight: 550; }
+  #studio-injector .case-actions #case-save:disabled { color: #b9bdc2; background: #292c31; }
+  #studio-injector .case-actions #case-save:enabled:hover { background: white; }
+  #studio-injector :is(button,input):focus-visible,
+  .source-workspace :is(select,textarea,button,summary):focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+  .source-workspace :is(.source-list button, #claim-target, #use-selection, #attach-claim) {
+    min-height: 38px; font-size: 14px; overflow-wrap: anywhere;
+  }
+  .source-workspace .source-reader { scroll-margin-block: 16px; }
+  .source-workspace .source-reader :is(p, h3, button) { overflow-wrap: anywhere; }
+  .source-workspace #claim-target { width: 100%; text-overflow: ellipsis; min-width:0; }
+  .source-workspace .source-metadata { margin-block: 6px 10px; }
+  .source-workspace .source-metadata summary { padding-block: 8px; cursor:pointer; font-size: 14px; }
+  .source-workspace :is(#claim-target, #use-selection, #source-body) { margin-bottom: 8px; }
+  .source-workspace #attach-note { padding-block: 6px; }
+  .source-workspace #source-error { position: sticky; top: 0; background: var(--paper); padding: 8px; z-index: 1; }
+  @media (pointer:coarse) {
+    #studio-injector .case-actions button, .source-workspace :is(button,select) { min-height: 44px; }
+  }
+  @media (forced-colors: active) {
+    #studio-injector .case-actions #case-save, #case-title { border: 1px solid ButtonText; }
+    #studio-injector .case-actions #case-save:disabled { border-color: GrayText; }
+  }
+}
+@media print {
+  #case-receipt, .case-intake, .source-workspace { display:none !important; }
+}

@@ -212,7 +212,7 @@ def permitted_facts(
     }
 
 
-def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None) -> dict:
+def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None, *, local_only: bool = False) -> dict:
     if destination not in DESTINATIONS:
         raise ApiProblem(
             422,
@@ -235,6 +235,8 @@ def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None
             ).fetchone()
             if blueprint is None:
                 raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+            if not local_only:
+                store.require_outward(connection, blueprint_id)
             if branch_id is None:
                 branch = connection.execute(
                     "SELECT id, rev, graph_json FROM branches WHERE blueprint_id=? "

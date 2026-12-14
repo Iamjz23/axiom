@@ -19,6 +19,7 @@ import { BlueprintInjector, Icon, StudioDialog, StudioHeader, useStudioMode } fr
 import { StudioQuickBar } from "../shell/StudioQuickBar";
 import { AdaptiveHud } from "../panels/AdaptiveHud";
 import "../styles/studio.css";
+import { PrivateCase } from "../panels/PrivateCase";
 import { edgeLabels } from "../domain/connections";
 import { heldDocument, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
 import { fetchOutwardEnvelope, PrintRefused, releasePrintArtifact } from "../api/envelope";
@@ -158,6 +159,8 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
 }) {
   const { proof, modeToggle } = useStudioMode();
   const [injector, setInjector] = useState(false);
+  const [caseBoard, setCaseBoard] = useState<string | null>(null);
+  const isRootBranch = useBlueprint(state => !state.parentId);
   const [studioTarget, setStudioTarget] = useState<StudioTarget | null>(null);
   const targeting = useWorkspace((state) => state.panel?.type === "ai" && state.panel.invokerId === "studio-target");
   useEffect(() => { if (!targeting) setStudioTarget(null); }, [targeting]);
@@ -1107,7 +1110,10 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
     onOpen: startReview,
   });
   const reviewing = probe.active || synthesis.active;
-  reviewInProgress.current = reviewing || practiceSession.hold || parked;
+  const caseSource = !proof && isRootBranch && !masked && !rehearsal &&
+    sources.find(s => s.source_type === "case_record" && s.share_scope === "private");
+  const readingCase = !!caseSource && !!branchId && caseBoard !== branchId && !previewing && !reviewing;
+  reviewInProgress.current = reviewing || practiceSession.hold || parked || readingCase;
   const liability = useLiability({
     board, branchId, revision: rev, saved: saveState === "saved", masked: masked || proof,
     suspended: reviewing || previewing || !blueprintId,
@@ -1256,12 +1262,12 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
   return (
     <>
       <div className={proof ? "app-shell proof-workspace" : "app-shell studio-workspace"} data-what-if={previewing || undefined} data-probing={probe.active || undefined} data-synthesizing={synthesis.active || undefined} data-hydrated={hydrated ? "true" : "false"}>
-        <a className="skip-link" href="#board">
-          Skip to the board
+        <a className="skip-link" href={readingCase ? "#case-receipt" : "#board"}>
+          {readingCase ? "Skip to the case" : "Skip to the board"}
         </a>
         {!proof ? (
           <StudioHeader modeToggle={modeToggle(reviewing || holdNavigation)} locked={reviewing || holdNavigation}
-            sharingPaused={masked || printBusy || panelOpen || injector} onNew={() => setInjector(true)}>
+            sharingPaused={masked || printBusy || panelOpen || injector || readingCase} onNew={() => setInjector(true)}>
             {engineState}
           </StudioHeader>
         ) : (
@@ -1619,25 +1625,41 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
         {previewing && <WhatIfBar locked={reviewing} />}
         {blueprintId && !proof && (
           <div className="studio-dock">
-            <div role="group" aria-label="Board tools">
+            {caseSource && <div role="group" aria-label="Case views" className="case-views">
+              <button type="button" id="case-view" aria-pressed={readingCase}
+                disabled={reviewing || previewing || holdNavigation} onClick={() => {
+                  player.close(); setDetailsOpen(false); setLedger(null); setToolsOpen(false); setCaseBoard(null);
+                }}>Case record</button>
+              <button type="button" id="case-board" aria-pressed={!readingCase}
+                disabled={reviewing || previewing || holdNavigation} onClick={() => setCaseBoard(branchId)}>Blueprint</button>
+            </div>}
+            {!readingCase && <div role="group" aria-label="Board tools">
               <button type="button" id="studio-tools" disabled={previewing || reviewing || parked} aria-expanded={toolsOpen} aria-controls={toolsOpen ? "studio-rail" : undefined}
                 onClick={() => { setLedger(null); setToolsOpen(!toolsOpen); }}><Icon name="tools" />Tools</button>
               <button type="button" id="undo-edit" disabled={reviewing || editingDisabled || (frozen && !previewing) || !history.length} onClick={() => undo()} aria-label="Undo" title="Undo"><Icon name="undo" /></button>
               <button type="button" id="redo-edit" disabled={reviewing || editingDisabled || (frozen && !previewing) || !future.length} onClick={() => redo()} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
-            </div>
-            <StudioQuickBar key={branchId} frozen={frozen} probing={probe.active} synthesizing={synthesis.active} disabled={editingDisabled || masked || reviewing} onCommit={announceResult} />
+            </div>}
+            {!readingCase && <StudioQuickBar key={branchId} frozen={frozen} probing={probe.active} synthesizing={synthesis.active} disabled={editingDisabled || masked || reviewing} onCommit={announceResult} />}
+            {readingCase && <span className="case-privacy">Private record · No permission to share or send to AI</span>}
             <div role="group" aria-label="Learn and verify">
-              <button type="button" id="studio-xray" disabled={!diagnosticMode}
+              {!readingCase && <><button type="button" id="studio-xray" disabled={!diagnosticMode}
                 aria-expanded={!!showLedger} aria-controls={showLedger ? "xray-ledger" : undefined}
                 onClick={() => showLedger ? dismissLedger() : openLedger(null, "studio-xray")}>
                 <Icon name="xray" />X-Ray{diagnosis.count > 0 && <span>{diagnosis.count}</span>}
               </button>
-              <button type="button" id="studio-tour" disabled={reviewing || !player.tourReady} onClick={player.startTour}><Icon name="tour" />Tour</button>
+              <button type="button" id="studio-tour" disabled={reviewing || !player.tourReady} onClick={player.startTour}><Icon name="tour" />Tour</button></>}
               <button type="button" id="studio-sources" disabled={previewing || reviewing || parked} onClick={() => openPanel("sources", { invokerId: "studio-sources" })}><Icon name="evidence" />Evidence</button>
             </div>
           </div>
         )}
-        {(proof || blueprintId) && (
+        {readingCase && caseSource && branchId && blueprintId && !panelOpen && !injector &&
+          <PrivateCase key={JSON.stringify([blueprintId, branchId, rev, caseSource.id, caseSource.sha256])}
+            blueprintId={blueprintId} branchId={branchId} revision={rev} source={caseSource} saved={saveState === "saved" && !parked}
+            onSource={(start,end) => {
+              setSourceFocus({id:caseSource.id,start,end});
+              openPanel("sources",{invokerId:"studio-sources"});
+            }} />}
+        {!readingCase && (proof || blueprintId) && (
         <main className="workbench" inert={parked} data-tools={toolsOpen} data-inspecting={!!synthesis.inspector || !!showLedger || (!previewing && !reviewing && !!(selected || selectedEdge))}>
           {(proof || toolsOpen) && (
           <aside className="rail" id="studio-rail" aria-label="Inputs">
@@ -2335,19 +2357,19 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
         </main>
         )}
 
-        {blueprintId && !proof && (synthesis.active ? synthesis.controls : probe.active ? probe.controls : player.controls)}
+        {blueprintId && !proof && !readingCase && (synthesis.active ? synthesis.controls : probe.active ? probe.controls : player.controls)}
         {blueprintId && !proof && practiceSession.reviewed && !masked && !reviewing &&
           !previewing && !player.controls && !detailsOpen && !panelOpen && !injector &&
           saveState === "saved" && onBike && <APPracticeRail practice={practiceSession.practice} onBike={onBike} restoreBike={restoreBike}
             board={{ ...board, meta: studioMeta }} traceReady={player.traceReady} onTrace={player.startTrace} />}
-        {blueprintId && !proof && (
+        {blueprintId && !proof && !readingCase && (
           <AdaptiveHud derived={display.derived} meta={studioMeta} masked={masked} whatIf={previewing} saveParked={parked}
             probing={probe.active} injected={!!probe.preview} synthesizing={synthesis.active} liability={liability}
             audit={{ envelope: previewEnvelope, blueprintId, branchId, revision: rev, saved: saveState === "saved" }}
             onDetails={showDetails} traceLabel={player.traceLabel} traceReady={player.traceReady} onTrace={player.startTrace}
             onTrust={() => { if (!previewing && !reviewing && !parked) openPanel("export", { invokerId: "open-export" }); }} />
         )}
-        {(proof || (detailsOpen && !reviewing)) && <>
+        {(proof || (detailsOpen && !reviewing && !readingCase)) && <>
         {!proof && <button id="close-results" type="button" onClick={() => {
           setDetailsOpen(false);
           document.querySelector<HTMLElement>("#studio-hud button")?.focus();
@@ -2394,7 +2416,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
         )}
         </>}
         <p id="result-announcement" role="status" aria-live="polite" className="sr-only">
-          {masked && announcement.result ? "Predict before revealing the result." : announcement.text}
+          {readingCase ? "" : masked && announcement.result ? "Predict before revealing the result." : announcement.text}
         </p>
 
         {!hydrated && (
@@ -2434,7 +2456,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
           switch (panel.type) {
             case "sources":
               return (
-                <SourcesDrawer
+                <SourcesDrawer key={JSON.stringify([blueprintId, branchId])}
                   focus={sourceFocus}
                   returnTo={
                     sourceReturnEdge

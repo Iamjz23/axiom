@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
-import { api, type LocateResult, type SourceSummary } from "../api/client";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { api, type SourceSummary } from "../api/client";
+import { useQuoteAttachment } from "./useQuoteAttachment";
+import { readCaseReceipt } from "../api/caseIntake";
 import { useBlueprint } from "../state/blueprint";
 
 /**
@@ -22,7 +24,12 @@ export function SourcesDrawer({
   const sources = useBlueprint((state) => state.sources);
   const refreshSources = useBlueprint((state) => state.refreshSources);
   const addSource = useBlueprint((state) => state.addSource);
-  const addEvidence = useBlueprint((state) => state.addEvidence);
+  const branchId = useBlueprint(state => state.branchId);
+  const rev = useBlueprint(state => state.rev);
+  const loading = useRef(0);
+  useLayoutEffect(() => () => { ++loading.current; }, [blueprintId, branchId]);
+  const current = (ticket: number) => ticket === loading.current &&
+    useBlueprint.getState().blueprintId === blueprintId && useBlueprint.getState().branchId === branchId;
 
   const [title, setTitle] = useState("");
   const [text, setText] = useState("");
@@ -36,15 +43,48 @@ export function SourcesDrawer({
   const [refresh, setRefresh] = useState("");
   const [selected, setSelected] = useState<SourceSummary | null>(null);
   const [body, setBody] = useState("");
-  const [result, setResult] = useState<LocateResult | null>(null);
-  const [attached, setAttached] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [opened, setOpened] = useState<{ revision: number; receipt: string } | null>(null);
+  const closePrivate = () => {
+    ++loading.current;
+    setSelected(null); setBody(""); setOpened(null);
+  };
+  const claim = useQuoteAttachment(selected, body, setError, closePrivate, opened);
+  const { result, attached } = claim;
   const [busy, setBusy] = useState(false);
   const [sourceKey, setSourceKey] = useState<string | null>(null);
 
   useEffect(() => {
-    if (blueprintId) void refreshSources();
+    if (blueprintId) void refreshSources().catch(() => setError("Could not refresh the source list."));
   }, [blueprintId, refreshSources]);
+
+  useEffect(() => {
+    if (!selected || selected.source_type !== "case_record" || !branchId || !opened) return;
+    const ticket = loading.current;
+    let live = true;
+    const revoke = () => {
+      if (live && current(ticket)) {
+        claim.reset(); closePrivate();
+        setError("Reopen the record to check the current version.");
+      }
+    };
+    const check = () => {
+      if (document.hidden) return revoke();
+      void readCaseReceipt(branchId, rev, opened.revision === rev ? opened.receipt : undefined)
+        .then(packet => {
+          if (live && current(ticket) && opened.revision !== rev) setOpened({revision:rev,receipt:packet.receipt});
+        }).catch(revoke);
+    };
+    const timer = window.setInterval(check, 60_000);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      live = false;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [selected, opened, branchId, rev]);
 
   const save = async () => {
     setError(null);
@@ -52,6 +92,8 @@ export function SourcesDrawer({
       setError("A source needs a title and some text.");
       return;
     }
+    const ticket = ++loading.current;
+    claim.reset();
     setBusy(true);
     try {
       const source = await addSource({
@@ -67,6 +109,7 @@ export function SourcesDrawer({
         owner_role: ownerRole.trim() || null,
         refresh_policy: refresh.trim() || null,
       });
+      if (!current(ticket)) return;
       setTitle("");
       setText("");
       setAuthor("");
@@ -78,31 +121,37 @@ export function SourcesDrawer({
       setSourceKey(null);
       setSelected(source as SourceSummary);
       setBody(text);
-      setResult(null);
+      spanRef.current = null;
     } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Could not save the source.");
+      if (current(ticket)) setError("Could not save the source. Review the record and try again.");
     } finally {
       setBusy(false);
     }
   };
 
   const open = async (source: SourceSummary, span?: { start: number; end: number }) => {
+    const ticket = ++loading.current;
     setError(null);
-    setResult(null);
+    claim.reset();
+    if (source.id !== selected?.id) { setSelected(null); setBody(""); }
     try {
-      const detail = await api.readSource(source.id);
-      setSelected(source);
+      if (source.source_type === "case_record" && !branchId) throw new Error();
+      const packet = source.source_type === "case_record" && branchId ? await readCaseReceipt(branchId, rev) : null;
+      const detail = packet ? packet.source : await api.readSource(source.id);
+      if (!current(ticket)) return;
+      if (detail.id !== source.id || detail.sha256 !== source.sha256 || detail.version !== source.version ||
+          detail.share_scope !== source.share_scope ||
+          (source.source_type === "case_record" && useBlueprint.getState().rev !== rev)) throw new Error();
+      setOpened(packet ? {revision: rev, receipt: packet.receipt} : null);
+      setSelected(detail);
       setBody(detail.text);
-      if (sourceKey) setSourceKey(null);
-      if (span) {
-        // The selection is applied by the effect below, once the textarea holds
-        // this text: a requestAnimationFrame raced the render under load.
-        spanRef.current = { start: span.start, end: span.end, text: detail.text };
-      } else {
-        spanRef.current = null;
-      }
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Could not read the source.");
+      setSourceKey(null);
+      spanRef.current = span ? { ...span, text: detail.text } : null;
+    } catch {
+      if (!current(ticket)) return;
+      setSelected(null);
+      setBody("");
+      setError("The source could not be confirmed. Reopen Evidence to refresh.");
     }
   };
 
@@ -115,68 +164,22 @@ export function SourcesDrawer({
   }, [focus?.id, focus?.start, focus?.end, sources.length]);
 
   const spanRef = useRef<{ start: number; end: number; text: string } | null>(null);
-  const appliedRef = useRef<string | null>(null);
+
 
   // The stored offsets are code points (the server counts them); a textarea
   // selects UTF-16 units, and an emoji is one code point but two units.
   useEffect(() => {
     const span = spanRef.current;
     if (!span || body !== span.text) return;
-    const key = `${span.start}-${span.end}`;
-    if (appliedRef.current === key) return;
-    const area = document.getElementById("source-body") as HTMLTextAreaElement | null;
+    const area = claim.area.current;
     if (!area) return;
     const points = Array.from(span.text);
-    const toUnits = (index: number) => points.slice(0, index).join("").length;
+    const toUnits = (index: number) => points.slice(0, index).join("").replace(/\r\n?/g, "\n").length;
     area.focus();
     area.setSelectionRange(toUnits(span.start), toUnits(span.end));
     area.scrollTop = Math.max(0, (span.start / Math.max(1, points.length)) * area.scrollHeight - 40);
-    appliedRef.current = key;
-  }, [body]);
-
-  const useSelection = async () => {
-    if (!selected) return;
-    const area = document.getElementById("source-body") as HTMLTextAreaElement | null;
-    if (!area) return;
-    const start = area.selectionStart;
-    const end = area.selectionEnd;
-    if (start === end) {
-      setError("Select a sentence in the source text first.");
-      return;
-    }
-    const quote = body.slice(start, end);
-    const startPoint = Array.from(body.slice(0, start)).length;
-    const endPoint = startPoint + Array.from(quote).length;
-    setError(null);
-    setAttached(null);
-    try {
-      const located = await api.locate(selected.id, {
-        start: startPoint,
-        end: endPoint,
-        quote,
-      });
-      setResult(located);
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "Could not check the quote.");
-    }
-  };
-
-  const attachClaim = () => {
-    if (!selected || !result?.context || !result.span) return;
-    const context = result.context;
-    const id = addEvidence({
-      title: `${selected.title}: claim`,
-      quote: context.match,
-      sourceId: selected.id,
-      sourceTitle: selected.title,
-      sourceStart: result.span.start,
-      sourceEnd: result.span.end,
-      sourceSha256: result.source_sha256,
-      quoteContext: `${context.prefix}${context.match}${context.suffix}`,
-      attachTo: useBlueprint.getState().selectedId,
-    });
-    setAttached(id);
-  };
+    spanRef.current = null;
+  }, [body, selected, claim.area]);
 
   return (
     <div className="drawer" role="dialog" aria-modal="true" aria-label="Sources">
@@ -198,7 +201,7 @@ export function SourcesDrawer({
         </button>
       </header>
 
-      <section className="drawer__body">
+      <section className="drawer__body source-workspace">
         <h3>Paste a source</h3>
         <label className="mini-field" htmlFor="source-title">
           <span>Title</span>
@@ -212,6 +215,7 @@ export function SourcesDrawer({
           <span>Text</span>
           <textarea id="source-text" rows={5} value={text} onChange={(event) => setText(event.target.value)} />
         </label>
+        <details className="source-metadata"><summary>Collection details (optional)</summary>
         <label className="mini-field" htmlFor="source-purpose">
           <span>Why this record was collected</span>
           <input
@@ -261,6 +265,7 @@ export function SourcesDrawer({
             />
           </label>
         </div>
+        </details>
         <label className="mini-field" htmlFor="source-share">
           <span>Share scope</span>
           <select
@@ -313,6 +318,7 @@ export function SourcesDrawer({
               {selected.owner_role ?? "not stated"} · refresh{" "}
               {selected.refresh_policy ?? "not stated"}
             </p>
+            {selected.source_type === "case_record" ? <p className="hint">Private case record · locked to this project.</p> :
             <div className="row">
               <button
                 id="new-version-source"
@@ -334,9 +340,12 @@ export function SourcesDrawer({
                 className="button button--quiet"
                 onClick={async () => {
                   try {
+                    const ticket = ++loading.current;
+                    claim.reset();
                     const next =
                       selected.share_scope === "shareable" ? "private" : "shareable";
                     const updated = await api.setSourceShare(selected.id, next);
+                    if (!current(ticket) || updated.id !== selected.id || updated.sha256 !== selected.sha256) return;
                     setSelected(updated);
                     await refreshSources();
                   } catch (problem) {
@@ -353,14 +362,28 @@ export function SourcesDrawer({
                   saving as a new version
                 </span>
               )}
-            </div>
-            <textarea id="source-body" className="source-body" readOnly value={body} rows={7} />
-            <button id="use-selection" type="button" className="button button--quiet" onClick={() => void useSelection()}>
+            </div>}
+            <label className="mini-field" htmlFor="source-body"><span>Select a quote · 8–240 characters</span></label>
+            <textarea ref={claim.area} id="source-body" className="source-body" readOnly value={body} rows={7} onSelect={claim.onSelect} />
+            {!claim.locked && <label className="mini-field" htmlFor="claim-target">
+              <span>Attach evidence to</span>
+              <select id="claim-target" value={claim.target} onChange={event => {
+                claim.reset();
+                claim.setTarget(event.target.value);
+                setError(null);
+              }}>
+                <option value="">Standalone claim</option>
+                {claim.eligible.map((node, index) =>
+                  <option key={node.id} value={node.id}>{index+1}. {node.data.title} · {node.data.family}</option>)}
+              </select>
+            </label>}
+            <button id="use-selection" type="button" className="button button--quiet"
+              disabled={claim.pending || !claim.unchanged || busy || !claim.saved} onClick={() => void claim.check()}>
               Check selected quote
             </button>
             {result && (
               <div id="locate-result" className={`locate locate--${result.status}`} role="status">
-                <strong>{result.status}</strong>
+                <strong>{result.status}</strong>{result.status === "matched" && " · Exact text, not proof of the claim."}
                 {result.context ? (
                   <p>
                     …{result.context.prefix}
@@ -376,18 +399,13 @@ export function SourcesDrawer({
                 )}
               </div>
             )}
-            {result?.status === "matched" && result.span && (
-              <div className="row">
-                <button id="attach-claim" type="button" className="button" onClick={attachClaim}>
-                  Attach as claim card
-                </button>
-                {attached && (
-                  <span id="attach-note" className="hint">
-                    Attached as {attached}; the claim keeps its source version, span and hash.
-                  </span>
-                )}
-              </div>
-            )}
+            {result?.status === "matched" && result.span && (claim.locked
+              ? <p className="hint">This version is read-only. Attach evidence on an editable branch.</p>
+              : <button id="attach-claim" type="button" className="button" disabled={claim.pending || !claim.saved}
+                  onClick={() => void claim.attach()}>
+                  {claim.recipient ? "Attach to " + claim.recipient.data.title : "Add standalone claim"}
+                </button>)}
+            {attached && <p id="attach-note" role="status" className="hint">{attached}</p>}
           </section>
         )}
       </section>

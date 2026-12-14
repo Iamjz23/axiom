@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { sourceDigest } from "../api/caseIntake";
 import { api, type ActionResult } from "../api/client";
 import type { DraftCitation, DraftPayload, DraftStep } from "../domain/hydrate";
 import {
@@ -39,6 +40,22 @@ export function ActionPanel({ onClose, initialTarget, onTargetAccepted }: {
     : <BoardActions onClose={onClose} />;
 }
 
+type Passage = {
+  sourceId: string;
+  digest: string;
+  start: number;
+  end: number;
+  quote: string;
+  truncated: boolean;
+};
+
+function matchesBookmark(node: BoardNode | undefined, passage: Passage) {
+  const d = node?.data;
+  return d?.family === "evidence" && d.sourceId === passage.sourceId &&
+    d.sourceSha256 === passage.digest && d.sourceStart === passage.start &&
+    d.sourceEnd === passage.end && d.quote === passage.quote;
+}
+
 function BoardActions({ onClose }: { onClose: () => void }) {
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const branchId = useBlueprint((state) => state.branchId);
@@ -57,7 +74,11 @@ function BoardActions({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [contextId, setContextId] = useState("");
-  const [contextText, setContextText] = useState<string | null>(null);
+  const rev = useBlueprint((state) => state.rev);
+  const saved = useBlueprint((state) => state.saveState === "saved" && !state.saveUnconfirmed &&
+    !state.whatIf && !state.deletingBranchId);
+  const generation = useRef(0);
+  const [passage, setPassage] = useState<Passage | null>(null);
   const [includeContext, setIncludeContext] = useState(false);
   const [spanNodeId, setSpanNodeId] = useState("");
   const abortRef = useRef<AbortController | null>(null);
@@ -65,31 +86,31 @@ function BoardActions({ onClose }: { onClose: () => void }) {
   // A bookmark is an evidence card with a stored offset pair. It is the only
   // precise way to send a later clause: the opening characters are a fallback,
   // never the default.
-  const bookmarks = (frozen?.nodes ?? nodes).filter(
+  const bookmarks = nodes.filter(
     (node) =>
       node.data.family === "evidence" &&
       Boolean(node.data.sourceId) &&
       typeof node.data.sourceStart === "number" &&
       typeof node.data.sourceEnd === "number",
   );
-  const bookmark = bookmarks.find((node) => node.id === spanNodeId) ?? null;
-  const contextQuote = contextText ? Array.from(contextText).slice(0, 200).join("") : "";
-  const fallbackSpan =
-    includeContext && contextId && contextQuote.length >= 8
-      ? [{ source_id: contextId, start: 0, end: Array.from(contextQuote).length }]
-      : [];
-  const contextSpans =
-    bookmark && bookmark.data.sourceId
-      ? [
-          {
-            source_id: bookmark.data.sourceId,
-            start: bookmark.data.sourceStart as number,
-            end: bookmark.data.sourceEnd as number,
-          },
-        ]
-      : fallbackSpan;
+  const bookmark = bookmarks.find((node) => node.id === spanNodeId);
+  const verified = passage && (spanNodeId ? matchesBookmark(bookmark, passage) : passage.sourceId === contextId)
+    ? passage : null;
+  const contextSpans = verified && (includeContext || spanNodeId)
+    ? [{ source_id: verified.sourceId, start: verified.start, end: verified.end }]
+    : [];
   const shareableSources = sources.filter((source) => source.share_scope === "shareable");
-  const sourceOf = (id: string | undefined) => sources.find((source) => source.id === id) ?? null;
+  const sourceOf = (id: string | undefined) => shareableSources.find((source) => source.id === id);
+
+  // A preview and its opt-in belong to one opening of a particular branch revision.
+  // Invalidate pending reads also on unmount and on any permission-list refresh.
+  useLayoutEffect(() => {
+    setContextId("");
+    setSpanNodeId("");
+    setIncludeContext(false);
+    setPassage(null);
+    return () => { generation.current++; };
+  }, [blueprintId, branchId, rev, sources, saved]);
 
   /** The one staleness test: branch, captured revision, and the captured graph. */
   const staleReason = (): string | null => {
@@ -109,18 +130,45 @@ function BoardActions({ onClose }: { onClose: () => void }) {
     return null;
   };
 
-  const chooseContext = async (id: string) => {
-    setContextId(id);
+  const chooseContext = async (sourceId: string, nodeId = "") => {
+    const token = ++generation.current;
+    setContextId(sourceId);
+    setSpanNodeId(nodeId);
+    setPassage(null);
     setIncludeContext(false);
-    if (!id) {
-      setContextText(null);
-      return;
-    }
+    setError(null);
+    if (!sourceId && !nodeId) return;
+    const current = () => {
+      const live = useBlueprint.getState();
+      return generation.current === token && live.blueprintId === blueprintId &&
+        live.branchId === branchId && live.rev === rev && live.sources === sources;
+    };
+    const node = bookmarks.find((n) => n.id === nodeId);
+    const source = sourceOf(nodeId ? node?.data.sourceId : sourceId);
+    const stale = "This source or bookmarked passage no longer matches. Select it again before running.";
     try {
-      const detail = await api.readSource(id);
-      setContextText(detail.text);
+      if (!source) throw new Error(stale);
+      const file = await api.readSource(source.id);
+      if (!current()) return;
+      if (file.id !== source.id || file.source_key !== source.source_key || file.version !== source.version ||
+          file.share_scope !== "shareable" || file.sha256 !== source.sha256 ||
+          typeof file.text !== "string" || await sourceDigest(file.text) !== source.sha256) throw new Error(stale);
+      if (!current()) return;
+      const points = Array.from(file.text);
+      const start = node?.data.sourceStart ?? 0;
+      const end = node?.data.sourceEnd ?? Math.min(200, points.length);
+      const candidate: Passage = {
+        sourceId: file.id, digest: file.sha256, start, end, quote: points.slice(start, end).join(""),
+        truncated: !nodeId && end < points.length,
+      };
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 ||
+          end > points.length || end - start < 8 || end - start > 12_000 ||
+          (nodeId && !matchesBookmark(useBlueprint.getState().nodes.find((n) => n.id === nodeId), candidate))) {
+        throw new Error(stale);
+      }
+      setPassage(candidate);
     } catch {
-      setContextText(null);
+      if (current()) setError(stale);
     }
   };
 
@@ -135,7 +183,14 @@ function BoardActions({ onClose }: { onClose: () => void }) {
     args: Record<string, unknown>,
     targetId: string | null = null,
   ) => {
-    if (!blueprintId || !branchId) return;
+    if (!blueprintId || !branchId || busy) return;
+    const token = generation.current;
+    const before = useBlueprint.getState();
+    const wantsPassage = !!spanNodeId || includeContext;
+    if ((spanNodeId || contextId || includeContext) && !verified) {
+      setError("Check this source or bookmarked passage before running.");
+      return;
+    }
     setError(null);
     setAccepted(null);
     setBusy(true);
@@ -144,12 +199,22 @@ function BoardActions({ onClose }: { onClose: () => void }) {
     try {
       await useBlueprint.getState().flushSave();
       const state = useBlueprint.getState();
+      // Saving may finish on a different revision. Never rebind a consented
+      // excerpt (or an action target) to the now-selected branch.
+      if (controller.signal.aborted || state.blueprintId !== blueprintId || state.branchId !== branchId ||
+          state.saveState !== "saved" || state.whatIf || state.deletingBranchId || state.saveUnconfirmed ||
+          before.nodes !== state.nodes || before.edges !== state.edges ||
+          (wantsPassage && (token !== generation.current || state.rev !== rev ||
+            state.sources !== sources || !verified ||
+            (spanNodeId && !matchesBookmark(state.nodes.find((n) => n.id === spanNodeId), verified))))) {
+        throw new Error("The branch or passage changed. Review it again before running.");
+      }
       const response = await api.runAction(
         action,
         {
           request_id: crypto.randomUUID(),
-          blueprint_id: state.blueprintId ?? blueprintId,
-          branch_id: state.branchId ?? branchId,
+          blueprint_id: blueprintId,
+          branch_id: branchId,
           base_rev: state.rev,
           target_id: targetId,
           source_spans: contextSpans,
@@ -333,12 +398,14 @@ function BoardActions({ onClose }: { onClose: () => void }) {
         </div>
 
         <div className="action-context">
+          {!saved && <p className="hint">Save the current branch before selecting a passage.</p>}
           <label className="mini-field" htmlFor="action-span">
             <span>Bookmarked passage (a stored span, not the opening characters)</span>
             <select
               id="action-span"
               value={spanNodeId}
-              onChange={(event) => setSpanNodeId(event.target.value)}
+              disabled={busy || !saved}
+              onChange={(event) => void chooseContext("", event.target.value)}
             >
               <option value="">none</option>
               {bookmarks.map((node) => (
@@ -349,17 +416,14 @@ function BoardActions({ onClose }: { onClose: () => void }) {
               ))}
             </select>
           </label>
-          {bookmark && (
+          {bookmark && verified && (
             <div id="action-span-detail" className="context-detail">
               <p className="small muted">
                 Source: {sourceOf(bookmark.data.sourceId)?.title ?? bookmark.data.sourceTitle ?? "unknown"} ·{" "}
                 offsets {bookmark.data.sourceStart}–{bookmark.data.sourceEnd} ·{" "}
                 sha256 {(bookmark.data.sourceSha256 ?? sourceOf(bookmark.data.sourceId)?.sha256 ?? "").slice(0, 12)}
               </p>
-              <pre className="context-preview">{bookmark.data.quote}</pre>
-              <p className="small muted">
-                Surrounding text: {bookmark.data.quoteContext ?? "not captured when this span was bound"}
-              </p>
+              <pre className="context-preview">{verified.quote}</pre>
             </div>
           )}
           {bookmarks.length === 0 && (
@@ -370,7 +434,7 @@ function BoardActions({ onClose }: { onClose: () => void }) {
           )}
           <label className="mini-field" htmlFor="action-source">
             <span>Source context (fallback: opening 200 characters)</span>
-            <select id="action-source" value={contextId} onChange={(event) => void chooseContext(event.target.value)}>
+            <select id="action-source" disabled={busy || !saved} value={contextId} onChange={(event) => void chooseContext(event.target.value)}>
               <option value="">none</option>
               {shareableSources.map((source) => (
                 <option key={source.id} value={source.id}>
@@ -384,14 +448,14 @@ function BoardActions({ onClose }: { onClose: () => void }) {
               No shareable source yet. Mark a version shareable before sending an excerpt.
             </p>
           )}
-          {contextText && (
+          {contextId && verified && (
             <>
               <label className="row" htmlFor="include-context">
                 <input
                   id="include-context"
                   type="checkbox"
                   checked={includeContext}
-                  disabled={Boolean(bookmark)}
+                  disabled={busy}
                   onChange={(event) => setIncludeContext(event.target.checked)}
                 />
                 <span className="small">
@@ -399,8 +463,8 @@ function BoardActions({ onClose }: { onClose: () => void }) {
                 </span>
               </label>
               <pre id="action-context-preview" className="context-preview">
-                {contextQuote}
-                {contextText.length > contextQuote.length ? "…" : ""}
+                {verified.quote}
+                {verified.truncated ? "…" : ""}
               </pre>
             </>
           )}

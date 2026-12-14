@@ -1,0 +1,173 @@
+[
+  {
+    "case_id": "M7",
+    "observations": [
+      {
+        "id": "C",
+        "kind": "reviewed_header_status",
+        "tenant": "A",
+        "record": "J3",
+        "refreshed_at": "2026-12-01T10:04:00Z",
+        "status": "P"
+      }
+    ]
+  },
+  {
+    "case_id": "B2",
+    "observations": [
+      {
+        "id": "C",
+        "kind": "reviewed_header_status",
+        "tenant": "A",
+        "record": "J3",
+        "refreshed_at": "2026-12-01T09:57:00Z",
+        "status": "R"
+      }
+    ]
+  },
+  {
+    "case_id": "C8",
+    "observations": [
+      {
+        "id": "C",
+        "kind": "reviewed_header_status",
+        "tenant": "A",
+        "record": "J3",
+        "refreshed_at": "2026-12-01T10:04:00Z",
+        "status": "C"
+      }
+    ]
+  },
+  {
+    "case_id": "K3",
+    "observations": [
+      {
+        "id": "C",
+        "kind": "reviewed_header_status",
+        "tenant": "A",
+        "record": "J3",
+        "refreshed_at": "2026-12-01T10:04:00Z",
+        "status": "R"
+      }
+    ]
+  },
+  {
+    "case_id": "N5",
+    "observations": [
+      {
+        "id": "C",
+        "kind": "reviewed_header_status",
+        "tenant": "A",
+        "record": "J4",
+        "refreshed_at": "2026-12-01T10:04:00Z",
+        "status": "R"
+      }
+    ]
+  },
+  {
+    "case_id": "P9",
+    "observations": [
+      {
+        "id": "C",
+        "kind": "reviewed_header_status",
+        "tenant": "A",
+        "record": "J3",
+        "refreshed_at": "2026-12-01T10:08:00Z",
+        "status": "R"
+      }
+    ]
+  },
+  {
+    "case_id": "G6",
+    "observations": []
+  },
+  {
+    "case_id": "T2",
+    "observations": [
+      {
+        "id": "C",
+        "kind": "reviewed_header_status",
+        "tenant": "A",
+        "record": "J3",
+        "refreshed_at": "2026-12-01T10:04:00Z",
+        "status": "R"
+      },
+      {
+        "id": "D",
+        "kind": "reviewed_header_status",
+        "tenant": "A",
+        "record": "J3",
+        "refreshed_at": "2026-12-01T10:04:00Z",
+        "status": "C"
+      }
+    ]
+  },
+  {
+    "case_id": "F4",
+    "observations": [
+      {
+        "id": "D",
+        "kind": "reviewed_header_status",
+        "tenant": "A",
+        "record": "J3",
+        "refreshed_at": "2026-12-01T10:04:00Z",
+        "status": "C"
+      },
+      {
+        "id": "C",
+        "kind": "reviewed_header_status",
+        "tenant": "A",
+        "record": "J3",
+        "refreshed_at": "2026-12-01T10:04:00Z",
+        "status": "R"
+      }
+    ]
+  },
+  {
+    "case_id": "J8",
+    "observations": [
+      {
+        "id": "C",
+        "kind": "reviewed_header_status",
+        "tenant": "A",
+        "record": "J3",
+        "refreshed_at": "2026-12-01T10:04:00Z",
+        "status": "R"
+      },
+      {
+        "id": "D",
+        "kind": "reviewed_header_status",
+        "tenant": "A",
+        "record": "J3",
+        "refreshed_at": "2026-12-01T09:57:00Z",
+        "status": "C"
+      }
+    ]
+  },
+  {
+    "case_id": "L1",
+    "observations": [
+      {
+        "id": "C",
+        "kind": "reviewed_header_status",
+        "tenant": "A",
+        "record": "J3",
+        "refreshed_at": "2026-12-01",
+        "status": "R"
+      }
+    ]
+  },
+  {
+    "case_id": "Q6",
+    "observations": [
+      {
+        "id": "C",
+        "kind": "reviewed_header_status",
+        "tenant": "B",
+        "record": "J3",
+        "refreshed_at": "2026-12-01T10:04:00Z",
+        "status": "R"
+      }
+    ]
+  }
+]

@@ -435,6 +435,8 @@ def list_sources(blueprint_id: str, request: Request) -> dict:
 
 @router.post("/blueprints/{blueprint_id}/sources", status_code=201)
 def add_source(blueprint_id: str, payload: SourceIn, request: Request) -> dict:
+    if payload.source_type == "case_record":
+        raise ApiProblem(422, "case_source", "Create a private case through its intake.")
     return store.add_source(
         _db(request),
         blueprint_id,

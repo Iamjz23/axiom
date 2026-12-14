@@ -635,6 +635,21 @@ def fork_branch(
         return _branch(connection.execute("SELECT * FROM branches WHERE id=?", (child_id,)).fetchone())
 
 
+def is_private_case(connection, blueprint_id: str) -> bool:
+    """Only the transactional intake can establish this marker, not a source label."""
+    # Restore drills exercise old schemas without the case registry.
+    if connection.execute("PRAGMA user_version").fetchone()[0] < 47:
+        return False
+    return connection.execute(
+        "SELECT 1 FROM case_intakes WHERE blueprint_id=?", (blueprint_id,)
+    ).fetchone() is not None
+
+
+def require_outward(connection, blueprint_id: str) -> None:
+    if is_private_case(connection, blueprint_id):
+        raise ApiProblem(422, "case_local_only", "This case is local only. Provider and export permissions are not available for its private mappings.")
+
+
 def add_source(
     db: Database,
     blueprint_id: str,
@@ -669,6 +684,8 @@ def add_source(
         ).fetchone()
         if blueprint is None:
             raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+        if share_scope == "shareable":
+            require_outward(connection, blueprint_id)
         prior = connection.execute(
             "SELECT COALESCE(MAX(version),0) FROM sources WHERE blueprint_id=? AND source_key=?",
             (blueprint_id, source_key),
@@ -711,7 +728,12 @@ def add_source(
 
 def get_source(db: Database, source_id: str) -> dict:
     with db.connection() as connection:
+        connection.execute("BEGIN")
         row = connection.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
+        if (row and is_private_case(connection, row["blueprint_id"])
+                and any(item["subject_kind"] == "source" and item["subject_id"] == source_id
+                        for item in withdrawn_subjects(connection, row["blueprint_id"]))):
+            raise ApiProblem(409, "case_changed", "This private source is no longer available.")
     if row is None:
         raise ApiProblem(404, "not_found", "That source does not exist.")
     return {**_source_meta(row), "text": row["source_text"]}
@@ -812,6 +834,7 @@ def set_source_share(db: Database, source_id: str, share_scope: str) -> dict:
         if row is None:
             raise ApiProblem(404, "not_found", "That source does not exist.")
         if share_scope == "shareable":
+            require_outward(connection, row["blueprint_id"])
             _refuse_if_withdrawn(connection, row["blueprint_id"], "source", source_id)
             _refuse_uncleared_import(connection, row)
         connection.execute(

@@ -24,6 +24,7 @@ from .actions import PreviewCache, router as actions_router
 from .ap_outcomes_api import router as ap_outcomes_router
 from .ap_practice import router as ap_practice_router
 from .bike_practice import router as bike_practice_router
+from .case_receipt import router as case_router
 from .transfer_qualification import router as transfer_qualification_router
 from .evidence_check import router as evidence_check_router
 from .artifacts_api import router as artifacts_router
@@ -103,6 +104,8 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.state.walk_tickets = WalkTickets()
 
     private_checks = {
+        "/case-intake": ("invalid_case_intake", "Use a title and one complete nonblank record up to 200,000 characters."),
+        "/case-receipt": ("invalid_case_receipt", "Choose a current source, revision and complete line mappings."),
         "/plan-probes": ("invalid_plan_probe", "Choose a known capacity or work time on a saved plan."),
         "/bike-practice": ("invalid_bike_practice", "Choose the required practice answers."),
         "/attestation": ("invalid_attestation", "Check the required assessment and declaration fields."),
@@ -128,7 +131,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
                     content={"code": "forbidden_origin", "message": "Unexpected origin for a mutation."},
                 )
         response = await call_next(request)
-        if request.url.path.endswith(tuple(private_checks)) or (
+        if request.url.path.endswith(tuple(private_checks)) or request.url.path.startswith("/api/sources/") or (
             request.method == "PUT" and request.url.path.startswith("/api/branches/")
         ):
             # Reopening must revalidate the current permission and revision.
@@ -185,6 +188,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
         return JSONResponse(status_code=problem.status, content=content)
 
     app.include_router(api_router)
+    app.include_router(case_router)
     app.include_router(ap_outcomes_router)
     app.include_router(ap_practice_router)
     app.include_router(bike_practice_router)

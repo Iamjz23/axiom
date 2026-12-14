@@ -1,4 +1,5 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import "../styles/case.css";
 import type { EconomicLens, StudioTemplate } from "../domain/studio";
 import { startStudioTarget, type StudioTarget } from "../domain/studioTarget";
 import { useBlueprint } from "../state/blueprint";
@@ -116,6 +117,31 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
   const [investigate, setInvestigate] = useState(false);
   const [lens, setLens] = useState<EconomicLens>("owner_pl");
   const [prompt, setPrompt] = useState("");
+  const [privateMode, setPrivateMode] = useState(false);
+  const [title, setTitle] = useState("Private case");
+  const [attempt, setAttempt] = useState<{ command_id: string; title: string; text: string } | null>(null);
+  const count = useMemo(() => Array.from(prompt).length, [prompt]);
+  const bytes = useMemo(() => new TextEncoder().encode(prompt).length, [prompt]);
+  const long = count > 120 || /[\r\n]/.test(prompt);
+  // Once a paste is recognized as evidence, editing it down must not
+  // silently turn it back into a topic for a provider.
+  const asCase = long || privateMode;
+  const titleLength = Array.from(title).length;
+  const valid = !!(title.trim() && prompt.trim()) && count <= 200_000 && titleLength <= 120;
+  const retry = attempt?.text === prompt && attempt.title === title.trim();
+  const saveCase = () => {
+    if (!asCase || busy || !valid) return;
+    const packet = retry ? attempt : {
+      command_id: crypto.randomUUID().replaceAll("-", ""), title: title.trim(), text: prompt,
+    };
+    setAttempt(packet);
+    void run(async () => {
+      try { await useBlueprint.getState().startPrivateCase(packet); }
+      catch {
+        throw new Error("Save not confirmed. Retry with the same text and title, or check Projects before starting a different case.");
+      }
+    });
+  };
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
@@ -195,19 +221,19 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
         setDragging(false);
         if (e.dataTransfer.files.length !== 1) setError("Drop one file at a time.");
         else readFile(e.dataTransfer.files[0]);
-      }} data-dragging={dragging} aria-busy={busy}>
+      }} data-dragging={dragging} data-case={asCase || undefined} aria-busy={busy}>
       <div className="studio-intake-heading">
-        <span>New blueprint</span>
-        <h1 id="injector-title">What are you mapping?</h1>
+        <span>{asCase ? "Private source" : "New blueprint"}</span>
+        <h1 id="injector-title">{asCase ? "Review the full record" : "What are you mapping?"}</h1>
       </div>
-      <div role="group" aria-label="Economic lens" className="studio-lenses">
+      <div role="group" hidden={asCase} aria-label="Economic lens" className="studio-lenses">
         <span>View as</span>
         {lenses.map(([id, name]) => <button type="button" key={id} id={"lens-" + id}
           disabled={busy} aria-pressed={lens === id} onClick={() => setLens(id)}>{name}</button>)}
       </div>
       <form className="injector-input" onSubmit={(e) => {
         e.preventDefault();
-        if (prompt.trim()) void run(async () => onTarget(await startStudioTarget(prompt, lens)));
+        if (!asCase && prompt.trim()) void run(async () => onTarget(await startStudioTarget(prompt, lens)));
       }}>
         <button type="button" disabled={busy} className="studio-icon" aria-label="Import a blueprint or CSV" title="Import a blueprint or CSV" onClick={() => openFile(".json,.csv")}><Icon name="file" /></button>
         <input hidden ref={picker} id="studio-file" type="file" accept=".json,.csv" onChange={(e) => {
@@ -219,14 +245,44 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
           else if (file && accept === ".json" && !/\.axiom\.json$/i.test(file.name)) setError("Choose an .axiom.json blueprint.");
           else readFile(file);
         }} />
-        <input type="text" id="studio-prompt" aria-label="Workflow, business or role" disabled={busy}
-          maxLength={120} value={prompt} onChange={(e) => setPrompt(e.target.value)}
-          aria-describedby="injector-privacy" placeholder={dragging ? "Drop your file here" : "Describe a workflow, business or role"} />
-        <button id="studio-deconstruct" className="studio-submit" type="submit" disabled={busy || !prompt.trim()}
-          aria-label="Review deconstruction" title="Review deconstruction"><span>Review</span><Icon name="arrow"/></button>
+        <textarea rows={asCase ? 8 : 1} id="studio-prompt" aria-label={asCase ? "Private source text" : "Workflow, business or role"}
+          disabled={busy} spellCheck={false} autoComplete="off" value={prompt} onChange={(e) => {
+            const text = e.target.value;
+            if (/[\r\n]/.test(text) || (text.length > 120 && Array.from(text).length > 120)) setPrivateMode(true);
+            setPrompt(text);
+          }} onKeyDown={(event) => {
+            if (!asCase && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              event.currentTarget.form?.requestSubmit();
+            }
+          }} aria-invalid={count > 200_000} aria-describedby={asCase ? "case-size injector-privacy" : "injector-privacy"}
+          placeholder={dragging ? "Drop your file here" : asCase ? "Paste a log, email or case notes" : "Describe a workflow or paste case notes"} />
+        {!asCase && <button id="studio-deconstruct" className="studio-submit" type="submit" disabled={busy || !prompt.trim()}
+          aria-label="Review deconstruction" title="Review deconstruction"><span>Review</span><Icon name="arrow"/></button>}
       </form>
-      <p className="injector-hint" id="injector-privacy">Review creates a local draft. Nothing goes to a provider without your approval.</p>
+      {asCase ? <div className="case-intake">
+        <p id="case-size" aria-live="polite" data-over={count > 200_000 || undefined}>
+          {count.toLocaleString("en-CA")} / 200,000 characters · {bytes.toLocaleString("en-CA")} UTF-8 bytes
+          {count > 200_000 && " · Shorten the record to save. Nothing has been cut."}
+        </p>
+        <label htmlFor="case-title">Project title <small>{titleLength} / 120</small></label>
+        <input id="case-title" disabled={busy} value={title} autoComplete="off" aria-invalid={titleLength > 120}
+          onChange={(event) => setTitle(event.target.value)} />
+        <p className="injector-hint" id="injector-privacy">Keep sensitive details out of the title. The full text stays private in a new local project. No AI provider receives it.</p>
+        <div className="case-actions">
+          <button id="case-save" type="button" className="button" onClick={saveCase} disabled={!valid || busy}>
+            {retry ? "Retry private save" : "Save private case"} <Icon name="arrow" />
+          </button>
+          {!long && <button type="button" disabled={busy} onClick={() => setPrivateMode(false)}>Use as short topic</button>}
+          {long && <button type="button" disabled={busy} onClick={() => { setPrompt(""); setPrivateMode(false); setAttempt(null); setError(""); }}>Clear &amp; start over</button>}
+        </div>
+      </div> : <>
+      <p className="injector-hint" id="injector-privacy">One line, up to 120 characters. Review creates a local draft. Nothing goes to a provider without your approval.</p>
       <div className="intake-files" role="group" aria-label="Local files">
+        <button type="button" id="studio-case" disabled={busy} onClick={() => {
+          setPrivateMode(true);
+          document.getElementById("studio-prompt")?.focus();
+        }}>Paste a record <small>Private case</small></button>
         <button type="button" id="studio-open-file" disabled={busy} onClick={() => openFile(".json")}>
           Open .axiom.json <small>New project</small>
         </button>
@@ -250,10 +306,11 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
           </span><Icon name="arrow" /></button>)}
       </div>
       <p className="injector-hint studio-example-note">{prompt.trim() ? "Examples use sample data, not your description." : "Explore without sending data or changing the original."}</p>
-      {busy && <p role="status">Preparing your blueprint…</p>}
+      </>}
+      {busy && <p role="status">{asCase ? "Saving your private record…" : "Preparing your blueprint…"}</p>}
       {error && <p role="alert">{error}</p>}
       <div className="injector-links">
-        <button disabled={busy} type="button" onClick={() => onOpen("library")}><Icon name="evidence" />Browse examples</button>
+        {!asCase && <button disabled={busy} type="button" onClick={() => onOpen("library")}><Icon name="evidence" />Browse examples</button>}
         <button disabled={busy} type="button" onClick={() => onOpen("projects")}><Icon name="case" />Open a project</button>
       </div>
     </section>

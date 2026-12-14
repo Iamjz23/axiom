@@ -20,7 +20,7 @@ export type TargetProvider = Awaited<ReturnType<typeof api.actionUsage>>;
  * board's evidence nor a dummy process a fixture could mistakenly retain. */
 export async function startStudioTarget(text: string, lens: EconomicLens): Promise<StudioTarget> {
   const topic = text.trim();
-  if (!topic || topic.length > 120) throw new Error("Name a target in 120 characters or less.");
+  if (!topic || Array.from(topic).length > 120 || /[\r\n]/.test(text)) throw new Error("Name a target in one line of 120 characters or less.");
   const state = useBlueprint.getState();
   const mode = lens === "role_mastery" ? "career" : lens === "client_pitch" ? "workflow" : "business";
   const blank = seedFor("blank");

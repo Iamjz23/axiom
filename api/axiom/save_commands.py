@@ -22,7 +22,7 @@ def _policy(tx, project: str, branch: str) -> tuple[str, int]:
 
     # Use the same transaction as the CAS, not a later/reopened connection.
     # Reinstate must not resurrect an old acknowledgement (the ABA case).
-    stamp = read_envelope(_Pinned(tx), project, "print", branch)["policy_revision"]
+    stamp = read_envelope(_Pinned(tx), project, "print", branch, local_only=True)["policy_revision"]
     last = tx.execute("SELECT max(rowid) FROM withdrawals WHERE blueprint_id=?", (project,)).fetchone()[0]
     return stamp, last or 0
 

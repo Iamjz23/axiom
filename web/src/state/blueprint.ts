@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { BranchSession, bounded, matchesFork, snapshot, type SaveState } from "./branchSession";
+import { createPrivateCase } from "../api/caseIntake";
 import { pushHistory, recordEdit, travelEdit, type GraphSnapshot } from "./edits";
 import {
   applyEdgeChanges,
@@ -531,6 +532,7 @@ type BlueprintState = {
   refreshStudio: () => Promise<void>;
   startStudio: (input: StudioStart) => Promise<void>;
   importStudio: (raw: string) => Promise<void>;
+  startPrivateCase: (input: Parameters<typeof createPrivateCase>[0]) => Promise<void>;
   deleteCurrentBranch: () => Promise<void>;
   applyQuickBar: (input: QuickBarInput) => void;
   title: string;
@@ -1007,6 +1009,26 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   },
 
   startStudio: async (input) => get().importStudio(JSON.stringify(studioTemplate(input))),
+
+  startPrivateCase: async (input) => {
+    // The command key stays with the editor. A timeout may hide a successful
+    // transaction; retrying the exact payload must not duplicate the project.
+    const epoch = session.epoch;
+    const settledHere = () => canLeave(get(), epoch) && !get().pendingSource && !gesture;
+    if (!await settled(epoch) || !settledHere()) throw new Error("Finish saving the current project first.");
+    const created = await bounded(createPrivateCase(input));
+    if (!settledHere() || !await get().openBlueprint(created.blueprint.id)) {
+      throw new Error("The private case was saved. Open it from Projects.");
+    }
+    const current = get();
+    if (current.blueprintId === created.blueprint.id && current.branchId === created.branch_id &&
+        current.rev === created.rev && current.saveState === "saved" &&
+        current.sources.some(s => s.id === created.source_id && s.sha256 === created.source_sha256 &&
+          s.source_type === "case_record" && s.share_scope === "private") &&
+        current.nodes.some(n => n.id === created.target_id && n.data.family === "process")) {
+      current.select(created.target_id);
+    }
+  },
 
   importStudio: async (raw) => {
     const epoch = session.epoch;
@@ -2232,7 +2254,13 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   },
 
   addEvidence: (input) => {
-    if (readOnly(get())) return "";
+    const current = get();
+    const source = current.sources.find(s => s.id === input.sourceId);
+    if (readOnly(current) || current.saveState !== "saved" || current.saveUnconfirmed ||
+        current.graphVersion > 2 || current.deletingBranchId || !current.branchId ||
+        !source || source.sha256 !== input.sourceSha256 ||
+        (input.attachTo !== null && !current.nodes.some(node => node.id === input.attachTo &&
+          ["demand", "process", "economics"].includes(node.data.family)))) return "";
     get().record();
     const state = get();
     const taken = new Set(state.nodes.map((node) => node.id));
@@ -2257,10 +2285,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
         quoteContext: input.quoteContext,
       },
     };
-    const anchor =
-      input.attachTo && state.nodes.some((candidate) => candidate.id === input.attachTo)
-        ? input.attachTo
-        : null;
+    const anchor = input.attachTo;
     const edges = anchor
       ? [
           ...state.edges,
