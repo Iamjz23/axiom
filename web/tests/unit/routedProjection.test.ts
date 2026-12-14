@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { simulateRouted } from "../../src/engine/routed.mjs";
 import { projectRouted } from "../../src/domain/routedProjection";
+import { validateConnection } from "../../src/domain/connections";
 import { compareRouted } from "../../src/domain/routedComparison";
 import type { BoardEdge, BoardNode } from "../../src/domain/types";
 
@@ -101,6 +102,41 @@ function graph(overrides: Overrides = {}) {
 }
 
 describe("the routed projection", () => {
+  it("requires an unbroken path from the sole demand through at most one intake", () => {
+    const { nodes, edges } = graph();
+    const rest = edges.filter((wire) => wire.id !== "e1");
+    expect(projectRouted(nodes, rest).spec).toBeNull();
+    const extra = node("pre", { family: "process", activeSeconds: 3600, resourceId: "clerk" } as never);
+    const chained = projectRouted([...nodes, extra], [...rest, edge("pre1", "demand", "pre"), edge("pre2", "pre", "intake")]);
+    expect(chained.spec).toBeNull();
+    expect(chained.diagnostics[0].message).toContain("intake");
+    expect(projectRouted([...nodes, extra], [...edges, edge("pre3", "pre", "score")]).spec).toBeNull();
+    expect(projectRouted(nodes, [...edges, edge("bypass", "demand", "score")]).spec).toBeNull();
+    const secondDemand = node("more", { family: "demand", requestedUnits: 10 } as never);
+    expect(projectRouted([secondDemand, ...nodes], edges).spec).toBeNull();
+  });
+
+  it("never prices one outcome using a different boundary", () => {
+    const { nodes, edges } = graph();
+    const other = node("other", { family: "economics", currency: "USD" } as never);
+    for (const cards of [[other, ...nodes], [...nodes, other]]) {
+      expect(projectRouted(cards, edges).spec).toBeNull();
+      const separate = edges.map((wire) => wire.id === "e6" ? { ...wire, target: "other" } : wire);
+      expect(projectRouted(cards, separate).spec).toBeNull();
+    }
+  });
+
+  it("rejects a second resource wire before editing and when loading a conflicting draft in either order", () => {
+    const { nodes, edges } = graph();
+    const extra = { ...edges.find((wire) => wire.id === "r2")!, id: "conflict", source: "clerk" };
+    expect(validateConnection(nodes, edges, { sourceId: "clerk", targetId: "std", relation: "uses_resource" }).ok).toBe(false);
+    for (const wires of [[extra, ...edges], [...edges, extra]]) {
+      const compiled = projectRouted(nodes, wires);
+      expect(compiled.spec).toBeNull();
+      expect(compiled.diagnostics[0].code).toBe("multiple_resource_wires");
+    }
+  });
+
   it("compiles the hand fixture and evaluates it to the oracle", () => {
     const { nodes, edges } = graph();
     const { spec, diagnostics } = projectRouted(nodes, edges);

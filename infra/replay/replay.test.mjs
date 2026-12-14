@@ -247,6 +247,22 @@ const SHAPES = {
       "exceptions", "new_completed", "new_seconds", "released_minutes", "verdict",
     ],
   },
+  // /5 corrects derived values and observed coverage, not key names.
+  "axiom-replay/5": {
+    serial: ["comparable", "currency", "reasons", "requested_units", "rows", "sweep", "verdict", "verdict_reason"],
+    routed: [
+      "comparable", "comparison", "currency", "diagnostics", "eligibility", "engine_version",
+      "ledgers", "reasons", "requested_units", "rows", "verdict", "verdict_reason",
+    ],
+    "routed.comparison": [
+      "baseline_step_seconds", "basis", "basis_text", "coverage", "new_minutes", "new_units",
+      "old_minutes", "old_route_seconds", "old_units", "pinned_note", "pool", "released_minutes",
+      "reversal", "sweep", "throughput_delta",
+    ],
+    "routed.comparison.sweep": [
+      "exceptions", "new_completed", "new_seconds", "released_minutes", "verdict",
+    ],
+  },
 };
 
 test("the output keys of the current version are the ones pinned for it", () => {

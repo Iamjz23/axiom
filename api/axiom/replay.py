@@ -31,7 +31,7 @@ ARTIFACT = ROOT / "web" / "replay-dist" / "replay.mjs"
 #: /3 (R4-4, R5-9): a routed tie names only the measures it compared, and the
 #: routed comparison records the pinned old-route time and the baseline's own step
 #: time. `infra/replay/replay.test.mjs` pins the output keys per version (R4-7).
-RUNNER_VERSION = "axiom-replay/4"
+RUNNER_VERSION = "axiom-replay/5"
 MAX_INPUT_BYTES = 4_000_000
 TIMEOUT_SECONDS = 20
 
@@ -101,7 +101,8 @@ ENGINE_SEMANTIC_KEYS: dict[str, tuple[str, ...]] = {
 #: `released_minutes` to each comparison sweep row (minutes at the same completions),
 #: so every routed run recorded before it differs only under `comparison`. A key
 #: changed by a later version hides nothing else: any other differing key is still a
-#: mismatch.
+#: mismatch. /5 corrects routed arithmetic and coverage, not output shape:
+#: no /5 key is exempted. If an affected /4 result changes it must not verify.
 RUNNER_VALUE_CHANGES: dict[str, dict[int, tuple[str, ...]]] = {
     ROUTED_ENGINE: {3: ("comparison", "verdict_reason"), 4: ("comparison",)},
 }

@@ -287,7 +287,7 @@ export function BlueprintScreen() {
   const [trialBaselineError, setTrialBaselineError] = useState<string | null>(null);
   const [trialReading, setTrialReading] = useState(false);
   const [trialBusy, setTrialBusy] = useState(false);
-  const [announcement, setAnnouncement] = useState("");
+  const [announcement, setAnnouncement] = useState({ text: "", result: false });
   const [outlineQuery, setOutlineQuery] = useState("");
   const [outlineActiveId, setOutlineActiveId] = useState<string | null>(null);
   // Where an outline move came from, so "Return to step" can reverse a jump.
@@ -298,9 +298,9 @@ export function BlueprintScreen() {
   const announceResult = () => setAnnouncePending(true);
   // The same sentence twice is a React no-op, and a screen reader then hears
   // nothing the second time (delete, undo, redo repeats). Clear first.
-  const announce = (text: string) => {
-    setAnnouncement("");
-    window.setTimeout(() => setAnnouncement(text), 30);
+  const announce = (text: string, result = false) => {
+    setAnnouncement({ text: "", result: false });
+    window.setTimeout(() => setAnnouncement({ text, result }), 30);
   };
 
   useEffect(() => {
@@ -428,7 +428,9 @@ export function BlueprintScreen() {
     };
   }, []);
 
-  const { digest, routedRun, routedSummary, projection } = useDerived(nodes, edges, requestedUnits);
+  const { digest, routed, routedRun, routedSummary, projection } = useDerived(nodes, edges, requestedUnits);
+  const routeProblem = routed?.diagnostics.find((issue) => issue.severity === "error")?.message ??
+    "Check the split and its resource connections.";
 
   // --- W5c.1/W5c.3: the trial ------------------------------------------------
   // The pool the comparison binds on. The routed strip names it; a serial board
@@ -587,12 +589,18 @@ export function BlueprintScreen() {
       announce("Predict before revealing the result.");
       return;
     }
+    if (routed) {
+      const reading = routedSummary?.note ?? "Routed result not computed. " + routeProblem;
+      announce(`${requestedUnits} requested. ${reading}`, true);
+      return;
+    }
     announce(
       `${requestedUnits} requested, ${projection.result?.feasible?.units ?? "unknown"} feasible, ${
         projection.result ? statusLabel(projection.result.requested.status) : "not computed"
       }.`,
+      true,
     );
-  }, [announcePending, requestedUnits, projection, masked]);
+  }, [announcePending, requestedUnits, projection, routed, routedSummary, routeProblem, masked]);
 
   // W4a.6: a removed selection moves focus to its nearest survivor card and
   // announces why. Declared after the result announcement so the survivor
@@ -2047,6 +2055,13 @@ export function BlueprintScreen() {
               period: demand?.data.period ?? null,
             })}
           />
+        ) : routed ? (
+          <section className="scorebar" aria-label="Routed weekly result">
+            <div className="scorebar__cell scorebar__cell--note">
+              <strong id="feasible-units">Routed result not computed</strong>
+              <span id="result-note">{masked ? "Predict before revealing the result." : routeProblem}</span>
+            </div>
+          </section>
         ) : (
           <ScoreBar
             projection={projection}
@@ -2065,7 +2080,7 @@ export function BlueprintScreen() {
           />
         )}
         <p id="result-announcement" role="status" aria-live="polite" className="sr-only">
-          {announcement}
+          {masked && announcement.result ? "Predict before revealing the result." : announcement.text}
         </p>
 
         {!hydrated && (

@@ -29,6 +29,28 @@ afterEach(() => {
 });
 
 describe("Observed split inspector & counterfactual UI regressions", () => {
+  it("edits the pinned old route in seconds and rejects values beyond the API bounds", () => {
+    const pack = instantiatePack(packById("ap-routed")!);
+    const decision = pack.nodes.find((node) => node.data.family === "decision")!;
+    useBlueprint.setState({ nodes: pack.nodes, edges: pack.edges, requestedUnits: 10 });
+    render(
+      <NodeInspector
+        node={decision} nodes={pack.nodes} edges={pack.edges} requestedUnits={10}
+        projection={projectGraph(pack.nodes, pack.edges, 10)}
+        onOpenDrill={noop} onOpenSources={noop} onTrace={noop} onOpenClaimSource={noop}
+      />,
+    );
+    const current = () => useBlueprint.getState().nodes.find((node) => node.id === decision.id)!.data;
+    const old = screen.getByLabelText(/Old route per case/);
+    fireEvent.change(old, { target: { value: "181" } });
+    expect(current().baselineSeconds).toBe(181);
+    fireEvent.change(old, { target: { value: "86401" } });
+    expect(current().baselineSeconds).toBe(181);
+    const initial = current().standardCases;
+    fireEvent.change(screen.getByLabelText("Standard cases"), { target: { value: "1000000000" } });
+    expect(current().standardCases).toBe(initial);
+  });
+
   it("syncs demand requestedUnits and clamps observed id/source bounds in NodeInspector", () => {
     const pack = instantiatePack(packById("ap-routed")!);
     const units = pack.nodes.find((n) => n.data.family === "demand")?.data.requestedUnits ?? 10;
@@ -254,6 +276,8 @@ describe("Observed split inspector & counterfactual UI regressions", () => {
       vi.advanceTimersByTime(300);
     });
 
+    expect(document.querySelector("#cf-reversal")?.textContent).toMatch(/standard-first scenario/i);
+    expect(document.querySelector("#cf-tested")?.textContent).toMatch(/replaces the observed/i);
     const flipBtn = screen
       .getAllByRole("button")
       .find((btn) => btn.id.startsWith("cf-flip-"));

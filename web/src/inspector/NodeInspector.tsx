@@ -74,6 +74,7 @@ function NumberField({
   scale,
   suffix,
   step = 1,
+  max,
   onChange,
 }: {
   id: string;
@@ -82,6 +83,7 @@ function NumberField({
   scale: number;
   suffix?: string;
   step?: number;
+  max?: number;
   onChange: (value: number | null) => void;
 }) {
   const display = value === null || value === undefined ? "" : String(value / scale);
@@ -94,6 +96,7 @@ function NumberField({
           id={id}
           type="number"
           min={0}
+          max={max}
           step={step}
           value={display}
           aria-invalid={invalid}
@@ -107,7 +110,7 @@ function NumberField({
             const parsed = Number(raw);
             if (!Number.isFinite(parsed) || parsed < 0) return;
             const scaled = parsed * scale;
-            if (Math.abs(scaled - Math.round(scaled)) > 1e-6) {
+            if ((max !== undefined && parsed > max) || Math.abs(scaled - Math.round(scaled)) > 1e-6) {
               // Reject out-of-scale input instead of silently rounding it.
               setInvalid(true);
               return;
@@ -121,6 +124,7 @@ function NumberField({
       {invalid && (
         <span id={`${id}-precision`} className="hint error-text" role="alert">
           Use the declared precision (at most {scale === 1 ? "a whole number" : "two decimals"}).
+          {max !== undefined && ` Maximum: ${max}.`}
         </span>
       )}
     </label>
@@ -202,6 +206,7 @@ export function NodeInspector({
     Array.isArray(data.observedCases) ? data.observedCases : [],
   );
   const [observedDraft, setObservedDraft] = useState(observedCanonical);
+  const scenarioTotal = (data.standardCases ?? 0) + (data.exceptionCases ?? 0) + (data.missingCases ?? 0);
   const lastCommittedObserved = useRef(observedCanonical);
   useEffect(() => {
     if (observedCanonical !== lastCommittedObserved.current) {
@@ -908,6 +913,15 @@ export function NodeInspector({
               <option value="after_exception">After exception review</option>
             </select>
           </label>
+          <NumberField
+            id="field-split-baseline-seconds"
+            label="Old route per case"
+            value={data.baselineSeconds}
+            scale={1}
+            max={86_400}
+            suffix="seconds; blank or 0 disables comparison"
+            onChange={(value) => update(node.id, { baselineSeconds: value })}
+          />
           <label className="mini-field" htmlFor="field-split-evidence-mode">
             <span>Routing evidence mode</span>
             <select
@@ -915,6 +929,7 @@ export function NodeInspector({
               value={Array.isArray(data.observedCases) && data.observedCases.length > 0 ? "observed" : "scenario"}
               onChange={(event) => {
                 if (event.target.value === "observed") {
+                  if (scenarioTotal > 10_000) return;
                   const seedObs =
                     Array.isArray(data.observedCases) && data.observedCases.length > 0
                       ? data.observedCases
@@ -960,7 +975,9 @@ export function NodeInspector({
               }}
             >
               <option value="scenario">Scenario counts (assumed mix)</option>
-              <option value="observed">Observed case list (arrival order)</option>
+              <option value="observed" disabled={scenarioTotal > 10_000}>
+                {scenarioTotal > 10_000 ? "Reduce the mix to 10,000 cases first" : "Observed case list (arrival order)"}
+              </option>
             </select>
           </label>
           {Array.isArray(data.observedCases) && data.observedCases.length > 0 ? (
@@ -1023,6 +1040,7 @@ export function NodeInspector({
           <NumberField
             id="field-split-standard"
             label="Standard cases"
+            max={10_000}
             value={data.standardCases ?? null}
             scale={1}
             step={1}
@@ -1031,6 +1049,7 @@ export function NodeInspector({
           <NumberField
             id="field-split-exception"
             label="Exception cases"
+            max={10_000}
             value={data.exceptionCases ?? null}
             scale={1}
             step={1}
@@ -1039,6 +1058,7 @@ export function NodeInspector({
           <NumberField
             id="field-split-missing-cases"
             label="Cases with no classification"
+            max={10_000}
             value={data.missingCases ?? null}
             scale={1}
             suffix="cases of the requested volume"

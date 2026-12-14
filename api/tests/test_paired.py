@@ -384,5 +384,3 @@ def test_abstained_with_valid_draft_counts_as_abstention():
     summary = summarise([row])["audit"]
     assert summary["valid_drafts"] == 1
     assert summary["abstentions"] == 1
-
-

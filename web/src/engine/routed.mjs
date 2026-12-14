@@ -280,6 +280,20 @@ function roundRatio(numerator, denominator) {
   return sign * ((2n * positive + denominator) / (2n * denominator));
 }
 
+/** A scenario queue is at most one alternating run and three single-class runs. */
+function scenarioRuns(plan) {
+  const { standard, exception, missing } = plan.cases;
+  const pairs = plan.order === "interleaved" ? Math.min(standard, exception) : 0;
+  const runs = [
+    { sequence: ["standard"], count: standard - pairs },
+    { sequence: ["exception"], count: exception - pairs },
+  ];
+  if (plan.order === "exception_first") runs.reverse();
+  if (pairs) runs.unshift({ sequence: ["standard", "exception"], count: pairs });
+  runs.push({ sequence: ["missing"], count: missing });
+  return runs;
+}
+
 /**
  * Arrival order is declared, never inferred: the classified cases follow the
  * stated order, then every missing-classification case arrives last (so a case
@@ -291,28 +305,9 @@ function arrivalOrder(plan) {
     return plan.observed.map((entry) => (entry.route === "unknown" ? "missing" : entry.route));
   }
   const list = [];
-  if (plan.order === "exception_first") {
-    for (let i = 0; i < plan.cases.exception; i += 1) list.push("exception");
-    for (let i = 0; i < plan.cases.standard; i += 1) list.push("standard");
-  } else if (plan.order === "interleaved") {
-    let standardLeft = plan.cases.standard;
-    let exceptionLeft = plan.cases.exception;
-    let takeStandard = true;
-    while (standardLeft > 0 || exceptionLeft > 0) {
-      if (takeStandard && standardLeft > 0) {
-        list.push("standard");
-        standardLeft -= 1;
-      } else if (exceptionLeft > 0) {
-        list.push("exception");
-        exceptionLeft -= 1;
-      }
-      takeStandard = !takeStandard;
-    }
-  } else {
-    for (let i = 0; i < plan.cases.standard; i += 1) list.push("standard");
-    for (let i = 0; i < plan.cases.exception; i += 1) list.push("exception");
+  for (const { sequence, count } of scenarioRuns(plan)) {
+    for (let i = 0; i < count; i += 1) list.push(...sequence);
   }
-  for (let i = 0; i < plan.cases.missing; i += 1) list.push("missing");
   return list;
 }
 
@@ -363,10 +358,19 @@ function requestedOverlay(plan) {
  *                    missing classification
  *   rejected         refused: a gate recorded as failed
  *   deferred         a pool with a known capacity could not supply the step
- *   capacity_unknown a pool with no recorded capacity was asked for the step;
+ *   capacity_unknown capacity or an earlier claim on it is unresolved;
  *                    whether the case completes is unknown, not zero
  */
 export function simulateRouted(spec) {
+  return runRouted(spec, null);
+}
+
+/** One scenario sensitivity point, never a substitute for the case ledger. */
+export function routedSweepPoint(spec, poolId) {
+  return runRouted(spec, poolId);
+}
+
+function runRouted(spec, summaryPool) {
   const plan = compileRouted(spec);
   const pools = new Map(
     plan.pools.map((pool) => [
@@ -390,11 +394,21 @@ export function simulateRouted(spec) {
   };
   const trace = [];
 
+  // If an unresolved case could still take capacity downstream, that capacity
+  // cannot be promised to later cases. Track affected pools, not the whole
+  // queue: independent arms and work completed before the uncertainty stand.
+  const uncertainClaims = new Set();
+  const markRemaining = (steps, start) => {
+    for (let index = start; index < steps.length; index += 1) {
+      if (steps[index].seconds > 0) uncertainClaims.add(steps[index].poolId);
+    }
+  };
   const consume = (poolId, seconds) => {
     const pool = pools.get(poolId);
     if (seconds === 0) return { ok: true, state: "pass" };
     if (pool.availableSeconds === null) return { ok: false, state: "unknown" };
     if (pool.usedSeconds + seconds > pool.availableSeconds) return { ok: false, state: "blocked" };
+    if (uncertainClaims.has(poolId)) return { ok: false, state: "unknown", earlier: true };
     pool.usedSeconds += seconds;
     return { ok: true, state: "pass" };
   };
@@ -418,8 +432,7 @@ export function simulateRouted(spec) {
     return null;
   };
 
-  const order = arrivalOrder(plan);
-  order.forEach((classification, index) => {
+  const visit = (classification, index) => {
     const observedCase = plan.observed ? plan.observed[index] : null;
     const id = observedCase ? observedCase.id : "case-" + String(index + 1);
     const route =
@@ -454,7 +467,9 @@ export function simulateRouted(spec) {
         ledger.capacityUnknownByPool[poolId] = (ledger.capacityUnknownByPool[poolId] ?? 0) + 1;
         caseTrace.disposition = "capacity_unknown";
         caseTrace.capacityUnknownAt = stepId;
-        caseTrace.reason = "pool " + poolId + " has no recorded capacity";
+        caseTrace.reason = taken.earlier
+          ? "an earlier unresolved case may consume capacity at pool " + poolId
+          : "pool " + poolId + " has no recorded capacity";
       } else {
         ledger.deferred += 1;
         ledger.deferredByStep[stepId] = (ledger.deferredByStep[stepId] ?? 0) + 1;
@@ -478,9 +493,15 @@ export function simulateRouted(spec) {
       }
     };
 
+    const holdStop =
+      route === "exception" && plan.hold ? gateStop([plan.hold.gateId]) : null;
+    const stopsBeforeReview = holdStop && plan.hold.placement === "before_exception";
     if (plan.intake) {
       const intake = consume(plan.intake.poolId, plan.intake.seconds);
       if (!intake.ok) {
+        if (intake.state === "unknown" && route !== "hold" && !stopsBeforeReview) {
+          markRemaining(plan.arms[route], 0);
+        }
         stopAt(intake, "intake", plan.intake.poolId);
         return;
       }
@@ -499,16 +520,17 @@ export function simulateRouted(spec) {
       return;
     }
 
-    const holdStop =
-      route === "exception" && plan.hold ? gateStop([plan.hold.gateId]) : null;
     if (holdStop && plan.hold.placement === "before_exception") {
       stopAtGate(holdStop);
       return;
     }
 
-    for (const step of plan.arms[route]) {
+    const steps = plan.arms[route];
+    for (let i = 0; i < steps.length; i += 1) {
+      const step = steps[i];
       const taken = consume(step.poolId, step.seconds);
       if (!taken.ok) {
+        if (taken.state === "unknown") markRemaining(steps, i + 1);
         stopAt(taken, step.id, step.poolId);
         return;
       }
@@ -528,7 +550,46 @@ export function simulateRouted(spec) {
 
     ledger.completed += 1;
     ledger.released[route] += 1;
-  });
+  };
+
+  if (summaryPool !== null) {
+    // Evaluate one period with the same step and gate logic as a full trace.
+    // A blocked step stays blocked as capacity falls. Repeat the period only
+    // while *all* successful charges still fit and no new uncertainty propagates.
+    // The sweep reads just completions, occupied time and whether any case is
+    // unresolved. The full ledger and case IDs always take the trace path below.
+    if (plan.observed) throw new Error("Sweep points require a scenario, not observations");
+    const resources = [...pools.values()];
+    for (const { sequence, count } of scenarioRuns(plan)) {
+      let left = count;
+      while (left > 0) {
+        const before = resources.map((pool) => pool.usedSeconds);
+        const priorClaims = uncertainClaims.size;
+        const completed = ledger.completed;
+        for (const classification of sequence) visit(classification, ledger.arrived);
+        trace.length = 0;
+        left -= 1;
+        if (priorClaims !== uncertainClaims.size || !left) continue;
+        let repeats = left;
+        const spent = resources.map((pool, i) => pool.usedSeconds - before[i]);
+        resources.forEach((pool, i) => {
+          if (spent[i] > 0) {
+            repeats = Math.min(repeats, Math.floor((pool.availableSeconds - pool.usedSeconds) / spent[i]));
+          }
+        });
+        resources.forEach((pool, i) => { pool.usedSeconds += repeats * spent[i]; });
+        ledger.completed += repeats * (ledger.completed - completed);
+        left -= repeats;
+      }
+    }
+    return {
+      completed: ledger.completed,
+      seconds: pools.get(summaryPool)?.usedSeconds ?? 0,
+      known: ledger.capacityUnknown === 0,
+    };
+  }
+
+  arrivalOrder(plan).forEach(visit);
 
   if (
     ledger.arrived !==
@@ -586,11 +647,13 @@ export function simulateRouted(spec) {
     },
     feasible: {
       units: ledger.completed,
+      // Release, not economics. The requested overlay still answers only
+      // whether the declared load fits the pools before gate decisions.
       status:
-        overlay.some((pool) => pool.state === "unknown") || !revenueKnown
-          ? "unknown"
-          : overlay.some((pool) => pool.state === "blocked")
-            ? "blocked"
+        ledger.rejected > 0 || ledger.deferred > 0
+          ? "blocked"
+          : ledger.capacityUnknown > 0 || ledger.held > 0
+            ? "unknown"
             : "pass",
     },
     ledger: {

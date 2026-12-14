@@ -73,10 +73,10 @@ export function RoutedStatus({
         <div className="scorebar__cell scorebar__cell--note" id="routed-comparison">
           <span className="scorebar__label">Old route versus routed week</span>
           <span id="comparison-old">
-            Old route: {comparison.oldUnits} completed · {comparison.oldMinutes} min on {comparison.pool}
+            Old route: {comparison.oldLedger.completedKnown ? "" : "at least "}{comparison.oldUnits} completed · {comparison.oldLedger.completedKnown ? comparison.oldMinutes : "unknown"} min on {comparison.pool}
           </span>
           <span id="comparison-new">
-            Routed: {comparison.newUnits} released · {comparison.newMinutes} min on {comparison.pool}
+            Routed: {summary.completedKnown ? "" : "at least "}{comparison.newUnits} released · {summary.completedKnown ? comparison.newMinutes : "unknown"} min on {comparison.pool}
           </span>
           <span id="comparison-basis" className="small">
             {comparison.basisText}

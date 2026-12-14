@@ -26,7 +26,6 @@ sys.path.insert(0, str(ROOT / "api"))
 
 from axiom import prompts  # noqa: E402
 from axiom.config import Settings  # noqa: E402
-from axiom.llm import FixtureProvider  # noqa: E402
 from axiom.paired import SERVED_SKILLS, compare, require_complete  # noqa: E402
 from tests.corpus_harness import CapturingFixture, run_case  # noqa: E402
 

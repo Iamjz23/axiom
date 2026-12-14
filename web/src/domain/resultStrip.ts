@@ -42,7 +42,7 @@ export type StripModel = {
 };
 
 export type StripInput = {
-  /** The pack's main metric; absent for a hand-built board (contribution). */
+  /** Hand-built boards default to throughput for splits and contribution for serial paths. */
   mainMetric?: Metric | null;
   projection: Projection | null;
   /** The routed week's summary, when the board has a split. */
@@ -115,7 +115,7 @@ function fromRouted(metric: Metric | null | undefined, routed: RoutedSummary, pr
   if (metric?.kind === "throughput") {
     // A lower bound of zero says nothing, so it reads unknown rather than 0.
     if (!routed.completedKnown && routed.completed === 0) {
-      return UNKNOWN("Some cases reached a pool with no recorded capacity.", metric.unit);
+      return UNKNOWN("Some cases depend on missing capacity, directly or through earlier work.", metric.unit);
     }
     return {
       text: `${routed.completedKnown ? "" : "at least "}${routed.completed}`,
@@ -164,10 +164,12 @@ function fromProjection(metric: Metric | null | undefined, projection: Projectio
 }
 
 export function stripModel(input: StripInput): StripModel {
-  const { id, headline } = headlineOf(input.mainMetric, input.fixedCosts === true);
+  const metric: Metric | null | undefined = input.mainMetric ??
+    (input.routed ? { kind: "throughput", unit: "cases", period: "week" } : null);
+  const { id, headline } = headlineOf(metric, input.fixedCosts === true);
   const value = input.routed
-    ? fromRouted(input.mainMetric, input.routed, input.projection)
-    : fromProjection(input.mainMetric, input.projection);
+    ? fromRouted(metric, input.routed, input.projection)
+    : fromProjection(metric, input.projection);
   const known = value.bound !== "unknown";
   const period = input.period?.trim() ? input.period.trim() : null;
   return {

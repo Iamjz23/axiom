@@ -10,7 +10,8 @@ import {
   type FlipInputKind,
   type FlipPoint,
 } from "../domain/counterfactualCard";
-import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
+import { hasDecisionCard, projectRouted, routedSpecCounts } from "../domain/routedProjection";
+import { compareRouted } from "../domain/routedComparison";
 import { evaluateRoutedRun } from "../domain/routedRun";
 import { summariseRouted } from "../domain/routedSummary";
 import { simulateRouted } from "../engine/routed.mjs";
@@ -149,9 +150,21 @@ export function CounterfactualPanel({
           ? projectRouted(current.nodes, current.edges)
           : null;
         let routedSummary = null;
+        let routedScenario = null;
         if (routedPlan?.spec) {
           try {
             routedSummary = summariseRouted(simulateRouted(routedPlan.spec), routedPlan.spec);
+            if (Array.isArray(routedPlan.spec.cases)) {
+              // The trial buttons apply a standard-first scenario. Evaluate
+              // that same assumption at EVERY point, including the saved mix.
+              // Never replace the observed totals or the saved comparison.
+              const scenario = {
+                ...routedPlan.spec,
+                cases: routedSpecCounts(routedPlan.spec.cases),
+                order: "standard_first" as const,
+              };
+              routedScenario = compareRouted(scenario, simulateRouted(scenario), routedPlan.baselineSeconds);
+            }
           } catch {
             routedSummary = null;
           }
@@ -183,6 +196,7 @@ export function CounterfactualPanel({
           generation: digest,
           routed,
           routedSummary,
+          routedScenario,
           paused: comparisonParked ? { right: true } : undefined,
           sweepKind,
           sweepNodeId: processId || undefined,

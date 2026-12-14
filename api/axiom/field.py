@@ -523,19 +523,57 @@ def _source_pin(connection, blueprint_id: str, source_id: str | None) -> tuple[s
 
 
 def _current_ids(connection, table: str, blueprint_id: str, as_of: str | None = None) -> set[str]:
-    """Rows of a supersede chain that no later row (recorded by `as_of`) replaces."""
+    """Only an entry both recorded and effective by the cutoff can replace a prior row."""
+    event_column = {
+        "field_first_day": "started_at",
+        "field_transfer_attempts": "attempted_at",
+        "field_interviews": "interviewed_at",
+        "field_use_decisions": "decided_on",
+        "field_destination_proofs": "observed_on",
+        "field_usability_sessions": "started_at",
+    }[table]
     cutoff = as_of or "9999-12-31"
+    # Trace *all* ancestors: a middle correction may have a later event date than its successor.
     rows = connection.execute(
-        f"""SELECT id FROM {table} t WHERE blueprint_id=? AND substr(t.recorded_at,1,10) <= ?
-              AND NOT EXISTS (SELECT 1 FROM {table} n WHERE n.supersedes_id = t.id
-                              AND substr(n.recorded_at,1,10) <= ?)""",
+        f"""WITH RECURSIVE visible AS (
+                SELECT id, supersedes_id FROM {table}
+                WHERE blueprint_id=? AND substr(recorded_at,1,10)<=? AND substr({event_column},1,10)<=?
+            ), replaced(id) AS (
+                SELECT supersedes_id FROM visible WHERE supersedes_id IS NOT NULL
+                UNION
+                SELECT t.supersedes_id FROM {table} t JOIN replaced r ON t.id=r.id
+                WHERE t.supersedes_id IS NOT NULL
+            )
+            SELECT id FROM visible EXCEPT SELECT id FROM replaced""",
         (blueprint_id, cutoff, cutoff),
     ).fetchall()
     return {row["id"] for row in rows}
 
 
 # ------------------------------------------------------- the protocol standing
-def assessment_standing(connection, protocol_assessment_id: str | None) -> dict | None:
+def _grade_owners(connection, blueprint_id: str, first_ids: set[str], transfer_ids: set[str]) -> dict:
+    """One protocol session + case is one assessment, including its amendments.
+
+    Resolve ownership once for the snapshot. In older notebooks a grade may already
+    have conflicting links. Neither person gets credit until the link is corrected.
+    """
+    owners: dict[tuple[str, str], set[str]] = {}
+    for table, ids in (("field_first_day", first_ids), ("field_transfer_attempts", transfer_ids)):
+        if not ids:
+            continue
+        for link in connection.execute(
+            f"""SELECT t.id, t.enrolment_id, a.session_id, a.case_key FROM {table} t
+                JOIN protocol_assessments a ON a.id=t.protocol_assessment_id
+                WHERE t.blueprint_id=?""", (blueprint_id,),
+        ):
+            if link["id"] in ids:
+                owners.setdefault((link["session_id"], link["case_key"]), set()).add(link["enrolment_id"])
+    return owners
+
+
+def assessment_standing(
+    connection, protocol_assessment_id: str | None, *, as_of: str | None = None, owners: dict | None = None,
+) -> dict | None:
     """What the human marked, re-read from the rubric: the app never takes a pass on trust.
 
     A pass is at least four of the five rubric elements unaided with the binding
@@ -548,16 +586,20 @@ def assessment_standing(connection, protocol_assessment_id: str | None) -> dict 
     row = connection.execute(
         "SELECT * FROM protocol_assessments WHERE id=?", (protocol_assessment_id,)
     ).fetchone()
-    if row is None:
+    if row is None or (owners and len(owners.get((row["session_id"], row["case_key"]), ())) > 1):
         return None
-    followed = False
-    while True:
-        successor = connection.execute(
+    # An amendment is evidence only from the later of observation and entry.
+    visible = None
+    while row is not None:
+        if as_of is None or (_counted(row["observed_at"], as_of) and _counted(row["recorded_at"], as_of)):
+            visible = row
+        row = connection.execute(
             "SELECT * FROM protocol_assessments WHERE supersedes_id=?", (row["id"],)
         ).fetchone()
-        if successor is None:
-            break
-        row, followed = successor, True
+    if visible is None:
+        return None
+    row = visible
+    followed = row["id"] != protocol_assessment_id
     record = json.loads(row["record_json"] or "{}")
     marks = record.get("marks") if isinstance(record, dict) else None
     unaided = {
@@ -1211,7 +1253,7 @@ def _exceptions(connection, blueprint_id: str, interviews: list[dict]) -> list[d
 
 
 # --------------------------------------------------------------- first day
-def _first_day_view(connection, row, current: bool) -> dict:
+def _first_day_view(connection, row, current: bool, *, owners: dict | None = None) -> dict:
     pretest = None
     if row["pretest_assessment_id"]:
         found = connection.execute(
@@ -1223,7 +1265,7 @@ def _first_day_view(connection, row, current: bool) -> dict:
                 "score": found["score"],
                 "help_used": json.loads(found["help_used_json"]),
             }
-    standing = assessment_standing(connection, row["protocol_assessment_id"])
+    standing = assessment_standing(connection, row["protocol_assessment_id"], owners=owners)
     return {
         "id": row["id"],
         "blueprint_id": row["blueprint_id"],
@@ -1258,16 +1300,27 @@ def _first_day_view(connection, row, current: bool) -> dict:
     }
 
 
-def _link_protocol_assessment(connection, blueprint_id: str, assessment_id: str | None, case_key: str) -> None:
+def _link_protocol_assessment(
+    connection, blueprint_id: str, assessment_id: str | None, case_key: str, enrolment_id: str,
+) -> None:
     if not assessment_id:
         return
     row = connection.execute(
-        "SELECT case_key FROM protocol_assessments WHERE id=? AND blueprint_id=?", (assessment_id, blueprint_id)
+        "SELECT session_id, case_key FROM protocol_assessments WHERE id=? AND blueprint_id=?",
+        (assessment_id, blueprint_id),
     ).fetchone()
     if row is None:
         raise ApiProblem(422, "invalid_reference", "That protocol assessment is not in this notebook.")
     if row["case_key"] != case_key:
         raise ApiProblem(422, "case_mismatch", "That protocol assessment is for a different case.")
+    owners = _grade_owners(
+        connection, blueprint_id, _current_ids(connection, "field_first_day", blueprint_id),
+        _current_ids(connection, "field_transfer_attempts", blueprint_id),
+    )
+    if owners.get((row["session_id"], case_key), set()) - {enrolment_id}:
+        raise ApiProblem(
+            409, "assessment_in_use", "That assessment or an amendment is already linked to another learner.",
+        )
 
 
 def _link_pretest(
@@ -1349,7 +1402,9 @@ def record_first_day(db, blueprint_id: str, payload: dict) -> dict:
             raise ApiProblem(422, "wrong_role", "A first-day record belongs to a learning cohort.")
         delay = int(cohort["declared_delay_days"])
         due = (date.fromisoformat(started_at[:10]) + timedelta(days=delay)).isoformat()
-        _link_protocol_assessment(connection, blueprint_id, payload.get("protocol_assessment_id"), case_key)
+        _link_protocol_assessment(
+            connection, blueprint_id, payload.get("protocol_assessment_id"), case_key, payload["enrolment_id"],
+        )
         _link_pretest(connection, blueprint_id, payload.get("pretest_assessment_id"), case_key, enrolment, started_at)
         supersedes, reason = _correction(connection, "field_first_day", blueprint_id, payload)
         _require_supersede(
@@ -1397,7 +1452,7 @@ def record_first_day(db, blueprint_id: str, payload: dict) -> dict:
 
 
 # ---------------------------------------------------------------- transfer
-def transfer_result(connection, row) -> dict:
+def transfer_result(connection, row, *, first=None, as_of: str | None = None, owners: dict | None = None) -> dict:
     """How a return attempt stands. It is graded only by a protocol assessment a human made.
 
     * `not graded`: no protocol assessment is linked; no outcome is invented for it;
@@ -1405,8 +1460,16 @@ def transfer_result(connection, row) -> dict:
       delay; the attempt is kept but supplies no independent transfer result;
     * `passed` / `not passed`: the 4/5 rule on the linked assessment's marks.
     """
-    first = connection.execute("SELECT * FROM field_first_day WHERE id=?", (row["first_day_id"],)).fetchone()
-    standing = assessment_standing(connection, row["protocol_assessment_id"])
+    if first is None:
+        # A transfer pins the original first-day row for audit. Its delay, however,
+        # follows the current correction of that same learner and case.
+        first = connection.execute(
+            """SELECT d.* FROM field_first_day d JOIN field_first_day original
+                 ON original.enrolment_id=d.enrolment_id AND original.case_key=d.case_key
+               WHERE original.id=? AND NOT EXISTS (SELECT 1 FROM field_first_day n WHERE n.supersedes_id=d.id)""",
+            (row["first_day_id"],),
+        ).fetchone()
+    standing = assessment_standing(connection, row["protocol_assessment_id"], as_of=as_of, owners=owners)
     early = row["attempted_at"][:10] < first["return_due_on"]
     reasons = []
     if row["key_shown"]:
@@ -1429,8 +1492,8 @@ def transfer_result(connection, row) -> dict:
     }
 
 
-def _transfer_view(connection, row, current: bool) -> dict:
-    result = transfer_result(connection, row)
+def _transfer_view(connection, row, current: bool, *, owners: dict | None = None) -> dict:
+    result = transfer_result(connection, row, owners=owners)
     changes = connection.execute(
         "SELECT * FROM field_transfer_changes WHERE transfer_id=? ORDER BY rowid", (row["id"],)
     ).fetchall()
@@ -1498,12 +1561,30 @@ def record_transfer(db, blueprint_id: str, payload: dict) -> dict:
                 "invalid_transfer",
                 "A transfer attempt is a different case from the first day; the same case supplies no transfer result.",
             )
-        _link_protocol_assessment(connection, blueprint_id, payload.get("protocol_assessment_id"), case_key)
-        supersedes, reason = _correction(connection, "field_transfer_attempts", blueprint_id, payload)
-        _require_supersede(
-            connection, "field_transfer_attempts", "first_day_id=? AND transfer_case_key=?",
-            (first["id"], case_key), supersedes,
+        _link_protocol_assessment(
+            connection, blueprint_id, payload.get("protocol_assessment_id"), case_key, payload["enrolment_id"],
         )
+        supersedes, reason = _correction(connection, "field_transfer_attempts", blueprint_id, payload)
+        # A correction to the first day must neither open a second attempt nor
+        # make the existing one impossible to correct. Preserve its physical FK.
+        day_id = first["id"]
+        if supersedes:
+            prior = connection.execute(
+                """SELECT t.first_day_id FROM field_transfer_attempts t
+                   JOIN field_first_day d ON d.id=t.first_day_id
+                   WHERE t.id=? AND d.enrolment_id=? AND d.case_key=? AND t.transfer_case_key=?""",
+                (supersedes, first["enrolment_id"], first["case_key"], case_key),
+            ).fetchone()
+            if prior is None:
+                raise ApiProblem(422, "invalid_reference", "That correction belongs to another transfer.")
+            day_id = prior["first_day_id"]
+        else:
+            _require_supersede(
+                connection, "field_transfer_attempts",
+                "first_day_id IN (SELECT id FROM field_first_day WHERE enrolment_id=? AND case_key=?) "
+                "AND transfer_case_key=?",
+                (first["enrolment_id"], first["case_key"], case_key), supersedes,
+            )
         try:
             connection.execute(
                 """INSERT INTO field_transfer_attempts(
@@ -1516,7 +1597,7 @@ def record_transfer(db, blueprint_id: str, payload: dict) -> dict:
                     record_id,
                     blueprint_id,
                     payload["enrolment_id"],
-                    first["id"],
+                    day_id,
                     case_key,
                     attempted_at,
                     1 if payload["key_shown"] else 0,
@@ -1581,7 +1662,10 @@ def record_transfer_change(db, transfer_id: str, payload: dict) -> dict:
 
 # ------------------------------------------------------------ field-use (M8.1)
 def _use_decision_view(connection, row, current: bool) -> dict:
-    enrolment = connection.execute("SELECT synthetic FROM field_enrolments WHERE id=?", (row["enrolment_id"],)).fetchone()
+    enrolment = connection.execute(
+        """SELECT e.synthetic, e.eligibility, c.kind FROM field_enrolments e
+           JOIN field_cohorts c ON c.id=e.cohort_id WHERE e.id=?""", (row["enrolment_id"],),
+    ).fetchone()
     trial = (
         connection.execute("SELECT id, basis FROM trials WHERE id=?", (row["trial_id"],)).fetchone()
         if row["trial_id"]
@@ -1589,6 +1673,12 @@ def _use_decision_view(connection, row, current: bool) -> dict:
     )
     if enrolment["synthetic"]:
         closes, why = False, "a rehearsal participant: a simulated pass cannot close this ticket"
+    elif enrolment["eligibility"] == "ineligible" or enrolment["kind"] != "field_use":
+        closes, why = False, "the participant is outside the eligible field-use cohort"
+    elif not current:
+        closes, why = False, "this decision was superseded"
+    elif row["decided_on"] > _now()[:10]:
+        closes, why = False, "the operator decision is dated in the future"
     elif trial is not None and trial["basis"] != "live_trial":
         closes, why = False, f"the trial is {trial['basis'].replace('_', ' ')}, not live: a simulated pass cannot close this ticket"
     else:
@@ -2170,6 +2260,7 @@ def _learning_non_return(connection, learning_id: str | None, as_of: str) -> boo
 def _learning_section(connection, blueprint_id: str, enrolled: list, events: dict, as_of: str) -> dict:
     current_first = _current_ids(connection, "field_first_day", blueprint_id, as_of)
     current_transfer = _current_ids(connection, "field_transfer_attempts", blueprint_id, as_of)
+    owners = _grade_owners(connection, blueprint_id, current_first, current_transfer)
     assessed = unaided_passes = independent_passes = help_used = 0
     due = returned = non_returns = due_open = not_yet_due = 0
     retention_assessed = retention_passes = not_independent = not_graded = first_day_recorded = 0
@@ -2184,7 +2275,7 @@ def _learning_section(connection, blueprint_id: str, enrolled: list, events: dic
         if first is None:
             continue
         first_day_recorded += 1
-        standing = assessment_standing(connection, first["protocol_assessment_id"])
+        standing = assessment_standing(connection, first["protocol_assessment_id"], as_of=as_of, owners=owners)
         if standing is not None:
             assessed += 1
             if standing["passed"]:
@@ -2196,7 +2287,9 @@ def _learning_section(connection, blueprint_id: str, enrolled: list, events: dic
         attempts = [
             row
             for row in connection.execute(
-                "SELECT * FROM field_transfer_attempts WHERE first_day_id=? ORDER BY rowid", (first["id"],)
+                """SELECT t.* FROM field_transfer_attempts t JOIN field_first_day d ON d.id=t.first_day_id
+                   WHERE d.enrolment_id=? AND d.case_key=? ORDER BY t.rowid""",
+                (first["enrolment_id"], first["case_key"]),
             ).fetchall()
             if row["id"] in current_transfer and _counted(row["attempted_at"], as_of)
         ]
@@ -2209,7 +2302,7 @@ def _learning_section(connection, blueprint_id: str, enrolled: list, events: dic
         due += 1  # a non-return is still due: it stays in the denominator
         if attempts:
             returned += 1
-            outcome = transfer_result(connection, attempts[-1])["result"]
+            outcome = transfer_result(connection, attempts[-1], first=first, as_of=as_of, owners=owners)["result"]
             if outcome in ("passed", "not passed"):
                 retention_assessed += 1
                 if outcome == "passed":
@@ -2329,7 +2422,7 @@ def _cohort_report(connection, cohort, as_of: str) -> dict:
         report["field_use"] = {
             "decisions": len(rows),
             **{key: sum(1 for row in rows if row["decision"] == key) for key in DECISIONS},
-            "enrolled_without_decision": len(enrolled) - len(rows),
+            "enrolled_without_decision": len(enrolled) - len({row["enrolment_id"] for row in rows}),
         }
     elif cohort["kind"] == "destination":
         current = _current_ids(connection, "field_destination_proofs", cohort["blueprint_id"], as_of)
@@ -2535,6 +2628,7 @@ def overview(db, blueprint_id: str, as_of: str | None = None) -> dict:
         interviews = [_interview_view(connection, row, row["id"] in interview_current) for row in rows("field_interviews")]
         first_current = _current_ids(connection, "field_first_day", blueprint_id)
         transfer_current = _current_ids(connection, "field_transfer_attempts", blueprint_id)
+        owners = _grade_owners(connection, blueprint_id, first_current, transfer_current)
         use_current = _current_ids(connection, "field_use_decisions", blueprint_id)
         proof_current = _current_ids(connection, "field_destination_proofs", blueprint_id)
         usability_current = _current_ids(connection, "field_usability_sessions", blueprint_id)
@@ -2543,8 +2637,14 @@ def overview(db, blueprint_id: str, as_of: str | None = None) -> dict:
             "enrolments": [_enrolment_view(connection, row) for row in rows("field_enrolments", "enrolled_at, rowid")],
             "interviews": interviews,
             "exceptions": _exceptions(connection, blueprint_id, interviews),
-            "first_day": [_first_day_view(connection, row, row["id"] in first_current) for row in rows("field_first_day")],
-            "transfers": [_transfer_view(connection, row, row["id"] in transfer_current) for row in rows("field_transfer_attempts")],
+            "first_day": [
+                _first_day_view(connection, row, row["id"] in first_current, owners=owners)
+                for row in rows("field_first_day")
+            ],
+            "transfers": [
+                _transfer_view(connection, row, row["id"] in transfer_current, owners=owners)
+                for row in rows("field_transfer_attempts")
+            ],
             "use_decisions": [_use_decision_view(connection, row, row["id"] in use_current) for row in rows("field_use_decisions")],
             "destination_proofs": [_proof_view(connection, row, row["id"] in proof_current) for row in rows("field_destination_proofs")],
             "usability": [_usability_view(connection, row, row["id"] in usability_current) for row in rows("field_usability_sessions")],

@@ -14,9 +14,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from axiom import actions, evaluation, fixtures, skills
+from axiom import actions, fixtures, skills
 from axiom.config import Settings
-from axiom.llm import FixtureProvider
 from axiom.main import create_app
 from tests.corpus_harness import GRAPH_BUILDERS
 

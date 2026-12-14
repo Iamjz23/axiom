@@ -112,6 +112,12 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
   const economics = nodes.find((node) => node.data.family === "economics");
   if (!demand) return fail("missing_demand", "A routed week needs one demand card.");
   if (!economics) return fail("missing_economics", "A routed week needs one outcome boundary.");
+  if (nodes.filter((node) => node.data.family === "demand").length > 1) {
+    return fail("multiple_demands", "A routed week starts at exactly one demand card.");
+  }
+  if (nodes.filter((node) => node.data.family === "economics").length > 1) {
+    return fail("multiple_outcomes", "Both arms must end at the same, single outcome card.");
+  }
 
   const observedCases = Array.isArray(decision.data.observedCases) && decision.data.observedCases.length > 0
     ? decision.data.observedCases
@@ -156,7 +162,10 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
   }
 
   const nodeById = new Map<string, BoardNode>();
-  for (const node of nodes) nodeById.set(node.id, node);
+  for (const node of nodes) {
+    if (nodeById.has(node.id)) return fail("duplicate_card", "Two cards have the same id: " + node.id);
+    nodeById.set(node.id, node);
+  }
 
   const wiredPool = new Map<string, string>();
   const incomingByTarget = new Map<string, BoardEdge[]>();
@@ -164,9 +173,13 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
   for (const edge of edges) {
     if (edge.relation === "uses_resource") {
       const source = nodeById.get(edge.source);
-      if (source && source.data.family === "constraint") {
-        wiredPool.set(edge.target, source.data.resourceId ?? source.id);
+      if (!source || source.data.family !== "constraint" || nodeById.get(edge.target)?.data.family !== "process") {
+        return fail("invalid_resource_wire", "Wire " + edge.id + " must connect a capacity card to a process.");
       }
+      if (wiredPool.has(edge.target)) {
+        return fail("multiple_resource_wires", edge.target + " has two resource wires. Keep one capacity card per step.");
+      }
+      wiredPool.set(edge.target, source.data.resourceId ?? source.id);
     } else if (edge.relation === "flows_to") {
       let inc = incomingByTarget.get(edge.target);
       if (!inc) {
@@ -236,6 +249,17 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
   } else if (!entry || entry.data.family !== "demand") {
     return fail("missing_entry", "The split must be fed by the demand card or an intake process.");
   }
+  const start = outgoing(demand.id);
+  if (
+    incoming(demand.id).length !== 0 || start.length !== 1 ||
+    start[0].target !== (intake ? entry.id : decision.id) ||
+    (intake && incoming(entry.id).length !== 1)
+  ) {
+    return fail(
+      "invalid_entry_path",
+      "Connect " + demand.id + ".volume_out directly to the split or through one intake step (" + entry.id + ").",
+    );
+  }
 
   const compileArm = (port: "standard_out" | "exception_out", label: string) => {
     const wires = outgoing(decision.id, port);
@@ -302,6 +326,22 @@ export function projectRouted(nodes: BoardNode[], edges: BoardEdge[]): RoutedCom
   // share an identical trailing suffix leading directly to the outcome, suffix-tag
   // each arm's step id so routed.mjs charges the shared pool once per case on
   // each arm without colliding on step id; any non-suffix sharing stays refused.
+  // Account for every executable wire. A disconnected sketch can be saved,
+  // but an extra branch or an uncharged path must not enter a verified total.
+  const routedIds = new Set([
+    demand.id, entry.id, decision.id,
+    ...standard.steps.map((step) => step.id),
+    ...exception.steps.map((step) => step.id),
+  ]);
+  const stray = edges.find((wire) => wire.relation === "flows_to" && (
+    !routedIds.has(wire.source) || wire.targetHandle !== "volume_in" ||
+    (wire.source === decision.id
+      ? wire.sourceHandle !== "standard_out" && wire.sourceHandle !== "exception_out"
+      : wire.sourceHandle !== "volume_out")
+  ));
+  if (stray) {
+    return fail("unsupported_path", "Remove the unsupported volume wire at " + stray.source + "." + stray.sourceHandle + ".");
+  }
   const standardIds = new Set(standard.steps.map((step) => step.id));
   const shared = exception.steps.filter((step) => standardIds.has(step.id));
   let standardSteps = standard.steps;

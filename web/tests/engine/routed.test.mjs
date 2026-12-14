@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MAX_OBSERVED_CASES, ROUTED_ENGINE_VERSION, compileRouted, simulateRouted } from "../../src/engine/routed.mjs";
+import { MAX_OBSERVED_CASES, ROUTED_ENGINE_VERSION, compileRouted, routedSweepPoint, simulateRouted } from "../../src/engine/routed.mjs";
 import { dealClasses, observedClasses, referenceEvaluate } from "./routedReference.mjs";
 
 /**
@@ -40,6 +40,88 @@ function pool(result, id) {
 function reviewerMinutes(result) {
   return pool(result, "reviewer").usedSeconds / 60;
 }
+
+test("an unresolved prerequisite cannot promise later cases the same shared capacity", () => {
+  const scenario = (precheck) => spec({
+    requestedUnits: 7,
+    cases: { standard: 6, exception: 1 },
+    order: "exception_first",
+    intake: null,
+    pools: [
+      { id: "precheck", availableSeconds: precheck, rateCentsPerHour: 0 },
+      { id: "reviewer", availableSeconds: 360, rateCentsPerHour: 0 },
+    ],
+    arms: {
+      standard: [{ id: "std", poolId: "reviewer", seconds: 60 }],
+      exception: [
+        { id: "check", poolId: "precheck", seconds: 60 },
+        { id: "exc", poolId: "reviewer", seconds: 360 },
+      ],
+    },
+  });
+  const uncertain = simulateRouted(scenario(null));
+  const resolved = [0, 60].map((cap) => simulateRouted(scenario(cap)).ledger.completed);
+  assert.deepEqual(resolved, [6, 1]);
+  const { min, max } = uncertain.ledger.completedBounds;
+  for (const count of resolved) assert.ok(min <= count && count <= max, JSON.stringify({ min, max, count }));
+  assert.equal(uncertain.ledger.completed, min);
+  assert.equal(uncertain.trace[1].disposition, "capacity_unknown");
+  assert.match(uncertain.trace[1].reason, /earlier/);
+});
+
+test("release feasibility cannot pass or depend on price when a gate stops the case", () => {
+  for (const unitPriceCents of [null, 100]) {
+    const run = (state) => simulateRouted(spec({
+      unitPriceCents,
+      gates: [{ id: "release", state }],
+      requiredGates: ["release"],
+    }));
+    assert.equal(run("fail").feasible.status, "blocked");
+    assert.equal(run("unknown").feasible.status, "unknown");
+    assert.equal(run("pass").feasible.status, "pass");
+    assert.equal(run("fail").requested.status, "pass"); // capacity overlay only
+  }
+});
+
+test("the fast sweep matches the full trace for all orders, early stops and repeated pool visits", () => {
+  for (const order of ["standard_first", "exception_first", "interleaved"]) {
+    for (const capacity of [0, 300, 601, 3600, null]) {
+      for (const state of ["fail", "unknown", "pass"]) {
+        for (const placement of ["before_exception", "after_exception"]) {
+          for (let exception = 0; exception <= 12; exception += 1) {
+            const plan = spec({
+              requestedUnits: 14,
+              cases: { standard: 12 - exception, exception, missing: 2 },
+              missing: { disposition: exception % 2 === 0 ? "hold" : "exception" },
+              order,
+              pools: [
+                { id: "clerk", availableSeconds: 550 },
+                { id: "reviewer", availableSeconds: capacity },
+              ],
+              intake: { poolId: "clerk", seconds: 30 },
+              arms: {
+                standard: [{ id: "std", poolId: "reviewer", seconds: 31 }],
+                exception: [
+                  { id: "exc", poolId: "reviewer", seconds: 62 },
+                  { id: "return", poolId: "clerk", seconds: 60 },
+                  { id: "exc2", poolId: "reviewer", seconds: 1 },
+                ],
+              },
+              gates: [{ id: "ok", state }],
+              hold: { gateId: "ok", placement },
+            });
+            const full = simulateRouted(plan);
+            for (const pool of full.ledger.pools) {
+              assert.deepEqual(routedSweepPoint(plan, pool.id), {
+                completed: full.ledger.completed, seconds: pool.usedSeconds, known: full.ledger.completedKnown,
+              }, JSON.stringify({ order, capacity, state, placement, exception, pool }));
+            }
+          }
+        }
+      }
+    }
+  }
+});
 
 test("the mix table: candidate reviewer minutes are 10 + 5e and all ten complete", () => {
   for (const exceptions of [0, 2, 3, 4, 5, 10]) {

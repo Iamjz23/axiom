@@ -121,7 +121,7 @@ export type RoutedResult = {
     rejected: number;
     /** A pool with a known capacity could not supply the step. */
     deferred: number;
-    /** A pool with no recorded capacity was asked for the step: unresolved, not zero. */
+    /** Capacity or an earlier claim on it is unresolved, not zero. */
     capacityUnknown: number;
     released: { standard: number; exception: number };
     routeVisits: { standard: number; exception: number; hold: number };
@@ -154,3 +154,6 @@ export const MISSING_CLASSIFICATION: string;
 export const MAX_OBSERVED_CASES: number;
 export function compileRouted(spec: RoutedSpec | RoutedObservedSpec): unknown;
 export function simulateRouted(spec: RoutedSpec | RoutedObservedSpec): RoutedResult;
+export function routedSweepPoint(
+  spec: RoutedSpec, poolId: string,
+): { completed: number; seconds: number; known: boolean };

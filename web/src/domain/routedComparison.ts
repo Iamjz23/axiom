@@ -1,4 +1,4 @@
-import { MISSING_CLASSIFICATION, simulateRouted } from "../engine/routed.mjs";
+import { MISSING_CLASSIFICATION, routedSweepPoint, simulateRouted } from "../engine/routed.mjs";
 import type { RoutedResult, RoutedSpec } from "../engine/routed.mjs";
 import { routedSpecCounts } from "./routedProjection";
 import { sameCompletionMinutesSentence } from "./sweep";
@@ -71,7 +71,8 @@ export function pinnedRouteText(seconds: number, pool: string): string {
 export const MAX_SWEEP_POINTS = 400;
 
 function minutes(seconds: number): number {
-  return Math.round((seconds / 60) * 10) / 10;
+  // Keep a one-second difference visible, including its sign.
+  return Math.round((seconds / 60) * 100) / 100;
 }
 
 /** The pool both arms draw on; otherwise the busiest non-intake pool. */
@@ -214,24 +215,23 @@ export function compareRouted(
   // Enumerate the exception counts through the solver at the current capacity.
   let from = 0;
   let to = classified;
-  if (classified + 1 > MAX_SWEEP_POINTS) {
+  const observed = Array.isArray(spec.cases);
+  if (observed) {
+    // An observed queue says nothing about the order at a different mix.
+    // Never splice standard-first scenarios around an observed verdict.
+    from = to = specCounts.exception;
+  } else if (classified + 1 > MAX_SWEEP_POINTS) {
     from = Math.max(0, Math.min(specCounts.exception - Math.floor(MAX_SWEEP_POINTS / 2), classified - MAX_SWEEP_POINTS + 1));
     to = from + MAX_SWEEP_POINTS - 1;
   }
   const sweep: RoutedSweepRow[] = [];
   for (let exceptions = from; exceptions <= to; exceptions += 1) {
-    const at = exceptions === specCounts.exception
-      ? result
-      : simulateRouted({
+    const now = exceptions === specCounts.exception
+      ? newSide
+      : routedSweepPoint({
           ...spec,
           cases: { standard: classified - exceptions, exception: exceptions, missing },
-          order: Array.isArray(spec.cases) ? "standard_first" : spec.order,
-        });
-    const now = {
-      completed: at.ledger.completed,
-      seconds: poolSeconds(at, pool),
-      known: at.ledger.capacityUnknown === 0,
-    };
+        }, pool);
     const verdict = verdictOf(now, oldSide);
     sweep.push({
       exceptions,
@@ -266,7 +266,9 @@ export function compareRouted(
           " the comparison is unknown: a pool has no recorded capacity.";
   const reversal =
     headline +
-    " Running the solver at " + from + "–" + to + " exceptions at this capacity: " +
+    (observed
+      ? " Only the observed order was evaluated. Use a scenario to vary the mix: "
+      : " Running the solver at " + from + "-" + to + " exceptions at this capacity: ") +
     describeSweep(sweep) +
     (firstBehind
       ? " (first behind at " + firstBehind.exceptions + (firstBehind.exceptions === 1 ? " exception)" : " exceptions)")
@@ -335,7 +337,7 @@ export function compareRouted(
       target: "map-new-split",
       text:
         result.ledger.capacityUnknown +
-        " case(s) reach a pool with no recorded capacity; whether they complete is unknown.",
+        " case(s) depend on missing capacity, directly or through earlier work; whether they complete is unknown.",
     });
   }
   changes.push({ id: "reversal", target: "map-old-step", text: reversal });

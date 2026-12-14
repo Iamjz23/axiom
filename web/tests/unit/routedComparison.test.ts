@@ -40,6 +40,35 @@ const AT_19 = {
 };
 
 describe("the routed comparison", () => {
+  it("does not mix an observed row with a different, invented arrival order", () => {
+    const observed = compare({
+      requestedUnits: 3,
+      order: "observed",
+      cases: [
+        { id: "E", route: "exception" },
+        { id: "S1", route: "standard" },
+        { id: "S2", route: "standard" },
+      ],
+    });
+    expect(observed.coverage).toEqual({ from: 1, to: 1, omitted: 3 });
+    expect(observed.sweep).toHaveLength(1);
+    expect(observed.reversal).toMatch(/observed order/i);
+  });
+
+  it("does not round a one-second improvement into zero minutes more", () => {
+    const result = compare({
+      requestedUnits: 1,
+      cases: { standard: 1, exception: 0 },
+      arms: {
+        standard: [{ id: "std", poolId: "reviewer", seconds: 179 }],
+        exception: [{ id: "exc", poolId: "reviewer", seconds: 360 }],
+      },
+    });
+    expect(result.sweep[0].verdict).toBe("ahead");
+    expect(result.releasedMinutes).toBeGreaterThan(0);
+    expect(result.reversal).toMatch(/minutes less/);
+  });
+
   it("draws the old route from the recorded baseline and finds where it reverses", () => {
     const comparison = compare();
     expect(comparison.oldUnits).toBe(10);

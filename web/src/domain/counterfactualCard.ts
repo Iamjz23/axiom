@@ -13,6 +13,7 @@ import { graphDiff, type AssumptionChange, type GraphDiff } from "./diff";
 import { formatMinutes, formatMoney, pluralUnit, unitNoun } from "./format";
 import { hasDecisionCard } from "./routedProjection";
 import type { RoutedRunOutput } from "./routedRun";
+import type { RoutedComparison } from "./routedComparison";
 import type { RoutedSummary } from "./routedSummary";
 import {
   sweepOf,
@@ -124,6 +125,8 @@ export type CounterfactualInput = {
   /** The routed evaluation, when the candidate has a split. */
   routed?: RoutedRunOutput | null;
   routedSummary?: RoutedSummary | null;
+  /** Explicit what-if for the flip buttons only. Never substitute it for observed totals. */
+  routedScenario?: RoutedComparison | null;
   paused?: { left?: boolean; right?: boolean };
   /** The input the flip points sweep. Default: exceptions on a routed week, else requested units. */
   sweepKind?: FlipInputKind;
@@ -766,17 +769,20 @@ export function buildCounterfactual(input: CounterfactualInput): CounterfactualM
   let tested: CounterfactualModel["tested"] = null;
   let firstReversal = "No value was swept, so no reversal is claimed.";
   if (routedMode && input.routed?.comparison) {
-    const rows = input.routed.comparison.sweep;
+    const comparison = input.routedScenario ?? input.routed.comparison;
+    const rows = comparison.sweep;
     flips = routedFlipPoints(rows, flipInput, names);
     tested = {
-      from: input.routed.comparison.coverage.from,
-      to: input.routed.comparison.coverage.to,
-      unit: "exceptions",
+      from: comparison.coverage.from,
+      to: comparison.coverage.to,
+      unit: input.routedScenario
+        ? "exceptions in a standard-first scenario. Applying a flip replaces the observed list on this trial; Undo restores it"
+        : "exceptions",
     };
-    firstReversal =
-      flips.length > 0
-        ? `First reversal: ${flips[0].sentence} ${input.routed.comparison.reversal}`
-        : `No reversal between ${tested.from} and ${tested.to} exceptions; the verdict holds. ${input.routed.comparison.reversal}`;
+    firstReversal = (input.routedScenario ? "Standard-first scenario, not the observed queue. " : "") +
+      (flips.length > 0
+        ? `First reversal: ${flips[0].sentence} ${comparison.reversal}`
+        : `No reversal found between ${tested.from} and ${tested.to} exceptions. ${comparison.reversal}`);
   } else if (!routedMode) {
     const bounds = {
       from: input.sweepFrom ?? sweepBoundsFor(flipInput, input.candidate).from,
@@ -830,7 +836,7 @@ export function buildCounterfactual(input: CounterfactualInput): CounterfactualM
         paused: input.paused,
       });
   const conditional =
-    state.state === "comparable" && flips.length > 0
+    !input.routedScenario && state.state === "comparable" && flips.length > 0
       ? `Conditional: ${winnerLabel(state.leader)} It holds at the saved mix; the first reversal is ${flips[0].previousText} → ${flips[0].valueText}.`
       : null;
 

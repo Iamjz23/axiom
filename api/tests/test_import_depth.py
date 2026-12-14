@@ -11,13 +11,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 
 from axiom import store
 from axiom.config import Settings
-from axiom.imports import batches, capacity
-from axiom.imports.mapping import Mapping
+from axiom.imports import capacity
 from axiom.main import create_app
 
 GRAPH = {"schema_version": 1, "nodes": [], "edges": []}

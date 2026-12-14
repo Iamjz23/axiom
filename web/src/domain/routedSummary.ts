@@ -20,7 +20,7 @@ export type RoutedSummary = {
   /** Refused by a failed gate: distinct from held (evidence missing). */
   rejected: number;
   deferred: number;
-  /** Cases that reached a pool with no recorded capacity: unresolved, not zero. */
+  /** Cases depending on missing capacity directly or through earlier work. */
   capacityUnknown: number;
   /** False when capacityUnknown > 0: `completed` is then a lower bound. */
   completedKnown: boolean;

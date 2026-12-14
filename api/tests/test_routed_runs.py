@@ -759,6 +759,18 @@ def test_a_routed_run_frozen_under_runner_2_is_not_a_mismatch_when_only_later_ke
     assert '"history"' not in stored["verification_json"]
 
 
+def test_corrected_routed_math_is_not_excused_as_a_runner_shape_change(tmp_path, runner):
+    """A /4 record is immutable and a changed /5 answer must not pass recheck."""
+    assert replay.RUNNER_VERSION == "axiom-replay/5"
+    database, run = _frozen_routed(tmp_path, runner)
+    _frozen_under(database, run["id"], "axiom-replay/4")
+    runner.answer = routed_output(comparison={"pool": "reviewer", "released_minutes": 0.02})
+    rechecked = store.replay_decision_run(database, run["id"])
+    assert rechecked["verification_status"] == "mismatch"
+    assert rechecked["output"] == run["output"]
+    assert "recheck" not in rechecked
+
+
 def test_a_real_difference_is_still_a_mismatch_for_an_older_runner(tmp_path, runner):
     database, run = _frozen_routed(tmp_path, runner)
     _frozen_under(database, run["id"], "axiom-replay/2")
