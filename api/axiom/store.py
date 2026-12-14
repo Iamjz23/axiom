@@ -320,6 +320,11 @@ def rename_blueprint(db: Database, blueprint_id: str, title: str) -> dict:
 
 def delete_blueprint(db: Database, blueprint_id: str) -> None:
     with db.write() as connection:
+        # Their non-cascading branch references protect a branch-only delete.
+        # A whole-notebook delete owns these two records too. Remove only this
+        # project's sidecars; a failed parent delete rolls all of it back.
+        connection.execute("DELETE FROM probe_pins WHERE blueprint_id=?", (blueprint_id,))
+        connection.execute("DELETE FROM synthesis_lineage WHERE blueprint_id=?", (blueprint_id,))
         result = connection.execute(
             "DELETE FROM blueprints WHERE id=?", (blueprint_id,)
         )
