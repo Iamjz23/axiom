@@ -1,4 +1,6 @@
-# AXIOM 4.2.0 candidate | performance certification pending
+# AXIOM 4.2.0 | Earlier provisional result
+
+**Historical record.** This is the earlier failed run, not the current release status. See [the subsequent complete offline verification](V42-RELEASE.md).
 
 **Full offline gate: FAILED.** This is a local, provisional build, not a release approval. The performance limits were unchanged. Do not treat [the historical 4.1.0 receipt](gate-receipt-historical-4.1.0.json) as evidence for this candidate.
 
@@ -24,6 +26,6 @@ The same application code also missed in a separate fresh synthetic library, bef
 
 ## Retest
 
-Run `bash infra/ci/verify.sh` from the repository root in an isolated clean environment with no provider credentials or live records. Preserve earlier evidence first. This run set VITEST_MIN_FORKS=1, VITEST_MAX_FORKS=3, VITEST_MIN_THREADS=1 and VITEST_MAX_THREADS=3 for worker count only; the timeouts and performance limits are unchanged. The separate fault sweep used one Vitest worker per target with six external low-priority workers. Compare the input digest above; a different input needs new evidence. Do not label this build certified unless a fresh complete gate passes. The ignored local evidence is `docs/v4/gate-receipt.json.failed.json` (SHA-256 `dd1d7f42466095b505bbf2459c39ce0433e852817ba930e22c8ab78e88c4c4a6`) and `docs/v4/gate-latest.log` (SHA-256 `33a296f5e714c9693c7736aab24c8b2628042281110c1bb90f5e978163e0890c`). There is no passing 4.2.0 receipt for this run.
+Run `bash infra/ci/verify.sh` from the repository root in an isolated clean environment with no provider credentials or live records. Preserve earlier evidence first. This run set VITEST_MIN_FORKS=1, VITEST_MAX_FORKS=3, VITEST_MIN_THREADS=1 and VITEST_MAX_THREADS=3 for worker count only; the timeouts and performance limits are unchanged. The separate fault sweep used one Vitest worker per target with six external low-priority workers. Compare the input digest above; a different input needs new evidence. Do not label this build certified unless a fresh complete gate passes. The ignored local evidence is `docs/v4/gate-receipt.json.failed.json` (SHA-256 `dd1d7f42466095b505bbf2459c39ce0433e852817ba930e22c8ab78e88c4c4a6`) and `docs/v4/gate-provisional-20261214.log` (SHA-256 `33a296f5e714c9693c7736aab24c8b2628042281110c1bb90f5e978163e0890c`). There is no passing 4.2.0 receipt for this run.
 
 The [roadmap evidence map](V42-ROADMAP-EVIDENCE.md) identifies coverage and the limits of the field and synthetic results. Previous Phase E checkpoint: `70a62f86ce09714be586875301e4788872935dd4`. No external model, customer project or paid service was used for this gate.
