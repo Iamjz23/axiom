@@ -57,3 +57,71 @@ def test_precise_bilingual_retrieval_and_stable_ties(query: str) -> None:
     assert [row["score"] for row in ranked] == ([2, 2, 0] if "/" in query else [1, 1, 0])
     assert rank_nodes([{"id": "n", "data": {"title": "AP / PO / 发票审批"}}], query)[0]["node_id"] == "n"
     assert rank_spans([{"quote": "to 发"}], "to 发")[0]["score"] == 0
+
+
+@pytest.mark.parametrize("full, issued, outcome", [
+    ("Customers will pay $40.", "Customers will pay $40.", "pass"),
+    ("Customers will pay $40. This has since been retracted.", "Customers will pay $40.", "open_question"),
+    ("Not true: Customers will pay $40.", "Customers will pay $40.", "open_question"),
+])
+def test_only_an_uncut_buyer_statement_can_close_the_priced_intent_check(tmp_path, full, issued, outcome):
+    from tests.corpus_harness import CapturingFixture
+    from tests.test_skills import STRESS_ARGS, _post, _results, _source, branch_with_source, client_with_skills
+
+    provider = CapturingFixture()
+    client = client_with_skills(tmp_path, provider=provider)
+    context = branch_with_source(client)
+    source = _source(client, context, "Buyer note", full)
+    start = full.index(issued)
+    spans = [{"source_id": source["id"], "start": start, "end": start + len(issued)}]
+    args = dict(STRESS_ARGS, willingness_to_buy={"excerpt_id": "ex_1"})
+    response = _post(client, context, "stress", "req-intent-clip", args, spans)
+    assert response.status_code == 200, response.text
+    # The caller's permitted excerpt is never silently widened.
+    assert [s["quote"] for s in provider.packets[0]["spans"]] == [issued]
+    assert _results(response.json())["skeptic"] == outcome
+
+
+@pytest.mark.parametrize("full, issued, topic, claim, flagged", [
+    ("False: The buyer paid CAD 200.", "The buyer paid CAD 200.",
+     "cash", "The buyer paid CAD 200.", True),
+    ("The buyer paid CAD 200. Correction: this was not received.", "The buyer paid CAD 200.",
+     "cash", "The buyer paid CAD 200.", True),
+    ("Packets wait nine days.", "Packets wait nine days.", "wait_time", "The buyer paid CAD 200.", True),
+    ("Packets wait nine days.", "Packets wait nine days.", "wait_time", "The buyer made a payment.", True),
+    ("PO 11: Packets wait 9 days.", "Packets wait 9 days.", "wait_time", "Packets wait 9 days.", False),
+    ("PO 11: CAD drawings wait 9 days.", "CAD drawings wait 9 days.",
+     "wait_time", "CAD drawings wait 9 days.", False),
+    ("The buyer paid CAD 200.", "The buyer paid CAD 200.", "cash", "The buyer paid CAD 200.", False),
+])
+def test_topic_input_cannot_bypass_payment_attribution(tmp_path, full, issued, topic, claim, flagged):
+    from tests.corpus_harness import CapturingFixture
+    from tests.test_skills import _post, _source, branch_with_source, client_with_skills
+
+    provider = CapturingFixture()
+    client = client_with_skills(tmp_path, provider=provider)
+    context = branch_with_source(client)
+    source = _source(client, context, "Ledger note", full)
+    start = full.index(issued)
+    spans = [{"source_id": source["id"], "start": start, "end": start + len(issued)}]
+    args = {"scope": "evidence", "statements": [
+        {"id": "s", "claim_topic": topic, "text": claim, "excerpt_id": "ex_1"},
+    ]}
+    response = _post(client, context, "audit", "req-payment-clip", args, spans)
+    assert response.status_code == 200, response.text
+    assert [s["quote"] for s in provider.packets[0]["spans"]] == [issued]
+    unsupported = response.json()["payload"]["unsupported_statements"]
+    assert [row["statement_id"] for row in unsupported] == (["s"] if flagged else [])
+
+
+def test_incomplete_source_identity_is_not_interpreted_as_a_direct_statement():
+    from hashlib import sha256
+
+    text = "Customers will pay $40."
+    digest = sha256(text.encode()).hexdigest()
+    span = {"excerpt_id": "x", "source_id": "s", "quote": text, "start": 0,
+            "end": len(text), "source_version_id": digest, "sha256": digest}
+    args = {"scenarios": [{"id": "b", "kind": "skeptical_buyer"}], "willingness_to_buy": {"excerpt_id": "x"}}
+    for key in ("source_version_id", "start", "end", "sha256"):
+        partial = {k: v for k, v in span.items() if k != key}
+        assert stress_review(args, [partial])["results"][0]["outcome"] == "open_question"

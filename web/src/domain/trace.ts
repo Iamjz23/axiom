@@ -79,6 +79,12 @@ function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+// A placeholder in a manual map isn't a person or an accountable role.
+function named(value: unknown) {
+  const role = text(value);
+  return role?.toLowerCase() === "unknown" ? null : role;
+}
+
 function numberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -139,7 +145,7 @@ export function traceOf(
     const gates: TraceGate[] = (data.gates ?? []).map((gate) => ({
       id: gate.id,
       state: gate.state,
-      reviewer: text(gate.reviewer),
+      reviewer: named(gate.reviewer),
       condition: text(gate.condition),
     }));
     const evidence = evidenceFor(node.id);
@@ -148,7 +154,7 @@ export function traceOf(
     if (!text(data.artifactOut)) unknowns.push("artifact out");
     // The actor does the work; the owner is accountable for it. A step that
     // names only an actor has no accountable owner, and that is a finding.
-    if (!text(data.owner)) unknowns.push("accountable owner");
+    if (!named(data.owner)) unknowns.push("accountable owner");
     if (numberOrNull(data.activeSeconds) === null) unknowns.push("active time");
     for (const gate of gates) {
       if (gate.state === "unknown") unknowns.push(`${gate.id} approval`);
@@ -163,8 +169,8 @@ export function traceOf(
       id: node.id,
       index: index + 1,
       title: data.title,
-      actor: text(data.actor) ?? "",
-      owner: text(data.owner) ?? "",
+      actor: named(data.actor) ?? "",
+      owner: named(data.owner) ?? "",
       tag: text(data.tag),
       artifactIn: text(data.artifactIn),
       artifactOut: text(data.artifactOut),
@@ -181,7 +187,7 @@ export function traceOf(
     ? {
         id: demand.id,
         title: demand.data.title,
-        actor: text(demand.data.actor) ?? "",
+        actor: named(demand.data.actor) ?? "",
         units: numberOrNull(demand.data.requestedUnits),
         unitLabel: text(demand.data.unitLabel) ?? "order",
         priceKnown: numberOrNull(demand.data.unitPriceCents) !== null,
@@ -223,11 +229,11 @@ export function traceOf(
   const releaseOwner =
     lastNaming?.gate.reviewer ||
     lastStep?.owner ||
-    text(demand?.data.decisionOwner) ||
+    named(demand?.data.decisionOwner) ||
     null;
   const releaseCondition =
     lastNaming?.gate.condition ??
-    (lastStep ? `${lastStep.owner || "the owner"} accepts ${lastStep.artifactOut ?? "the artifact"}` : null);
+    (lastStep?.owner && lastStep.artifactOut ? `${lastStep.owner} accepts ${lastStep.artifactOut}` : null);
 
   return {
     request,

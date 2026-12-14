@@ -12,7 +12,8 @@ export type BreakReport = {
   reduced: Trial | null;
   extra: Trial | null;
   priority: WitnessComparison | null;
-  controls: { kind: "current" | GhostInput["kind"] | "full_review"; trial: Trial; extra?: Trial | null }[];
+  controls: { kind: "current" | GhostInput["kind"] | "full_review"; trial: Trial;
+    extra?: Trial | null; reduced?: Trial | null }[];
 };
 
 function contrasts(board: ProbeBoard) {
@@ -80,9 +81,16 @@ export function stressBreakpoints(board: ProbeBoard, input: GhostInput, target: 
   let reduced: Trial | null = null;
   const pool = board.nodes.find(n => n.data.family === "constraint" && (n.data.resourceId ?? n.id) === p.poolId);
   const available = current.poolAvailableSeconds;
-  if (pool && core.met && available != null && available >= 20) {
+  if (pool && available != null && available >= 20 && (core.met || input.kind === "standardize")) {
     const cut = editInline(board.nodes, board.edges, pool.id, available - Math.floor(available / 20));
-    reduced = trial(projectProbe(cut, board.edges, current.requested), { ...input, active_seconds: core.met.value });
+    const scaled = projectProbe(cut, board.edges, current.requested);
+    // The limit and the proposed action are different experiments. Reuse a
+    // result only when the tested step time is identical; never change mix.
+    if (core.met) reduced = trial(scaled, { ...input, active_seconds: core.met.value });
+    if (input.kind === "standardize") {
+      const proposal = controls.find(c => c.kind === input.kind);
+      if (proposal) proposal.reduced = core.met?.value === input.active_seconds ? reduced : trial(scaled, input);
+    }
   }
   return { core, passShare, passShareMix, reduced, priority, controls,
     extra: controls.find(c => c.kind === input.kind)?.extra ?? null };

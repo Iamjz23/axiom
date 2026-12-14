@@ -73,7 +73,9 @@ function valid(data: EvidenceCheck, selection: Selection) {
   const [question, reversal] = checks[data.status];
   const first = data.items[0];
   const status = first.anchor === "missing" ? "missing" : data.items.some(i => i.relation === "contradicts")
-    ? "counterevidence" : first.relation === "supports" ? "reviewed_only" : first.relation;
+    ? "counterevidence" : first.relation === "out_of_scope" ? "out_of_scope"
+    : data.items.some(i => i.reason_code === "review_conflict") ? "insufficient"
+    : first.relation === "supports" ? "reviewed_only" : first.relation;
   return status === data.status && (status !== "missing" || data.items.length === 1) &&
     data.items.slice(1).every(i => i.anchor === "located") &&
     data.next_check.question === question && data.next_check.answerable_by === "Process owner" &&

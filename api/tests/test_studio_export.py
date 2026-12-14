@@ -362,3 +362,58 @@ def test_withdraw_reinstate_requires_new_consent(client):
     store.set_source_share(client.app.state.database, source, "shareable")
     refused(release(client, key, ticket), "export_stale")
     assert ready(client, key)["generation_id"] != ticket["generation_id"]
+
+
+@pytest.mark.parametrize("change", [
+    "removed", "state", "reviewer", "condition", "measured", "source", "scope", "placement",
+    "missing", "attribute", "predicate", "owner", "same", "timing", "capacity", "price",
+])
+def test_legacy_bundle_compares_the_actual_release_contract_before_aliasing(client, change):
+    bp, key = post(client, packet())
+    source = share_source(client.app.state.database, bp)
+    graph = branch(client, key)["graph"]
+    data = {n["id"]: n["data"] for n in graph["nodes"]}
+    gate = {"id": "approval", "state": "fail", "reviewer": CANARY, "measured": "Unchecked",
+            "condition": "Only reviewed payments", "sourceId": source}
+    data["ap-intake"]["gates"] = [gate]
+    data["ap-split"].update(holdGate="approval", holdPlacement="before_exception")
+    save(client, key, graph)
+    if change == "removed":
+        data["ap-intake"]["gates"] = []
+        data["ap-split"].update(holdGate=None, holdPlacement=None)
+    elif change == "scope":
+        data["ap-split"].update(holdGate=None, holdPlacement=None)
+    elif change == "placement":
+        data["ap-split"]["holdPlacement"] = "after_exception"
+    elif change == "state":
+        gate["state"] = "pass"
+    elif change in ("reviewer", "condition", "measured"):
+        gate[change] = "Changed"
+    elif change == "source":
+        gate["sourceId"] = None
+    elif change == "missing":
+        data["ap-split"]["missing"] = "exception"
+    elif change == "attribute":
+        data["ap-split"]["attribute"] = "receipt"
+    elif change == "predicate":
+        data["ap-split"]["standardWhen"] = "cleared"
+    elif change == "owner":
+        data["ap-demand"]["decisionOwner"] = "Controller"
+    elif change == "timing":
+        data["ap-exception"]["activeSeconds"] = 150
+    elif change == "capacity":
+        next(d for d in data.values() if d["family"] == "constraint")["availableSeconds"] = 1800
+    elif change == "price":
+        data["ap-demand"]["unitPriceCents"] = 1200
+
+    created = client.post(f"/api/branches/{key}/fork", json={
+        "base_rev": 1, "graph": graph, "name": CANARY, "child_id": "variant",
+    })
+    assert created.status_code == 201, created.text
+    ticket = ready(client, "variant")
+    snapshot = ticket["snapshot"]
+    matched = change in {"same", "timing", "capacity", "price"}
+    assert snapshot["comparison"] == ("matched" if matched else "unpaired")
+    assert (snapshot["before"] is not None) == matched
+    assert snapshot["current"]["graph"]["nodes"]
+    assert release(client, "variant", ticket).status_code == 200

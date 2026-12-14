@@ -24,6 +24,7 @@ from .schemas import StrictModel
 
 router = APIRouter(prefix="/api")
 _VERSION = "evidence-check/1"
+_REVIEW_POLICY = "scope-conflicts/2"
 _ID = r"^[A-Za-z0-9_-]{1,64}$"
 _SCOPE = ("subject", "period", "units", "eligibility", "direction")
 _LIMIT = "Reviews are recorded opinions. Up to three permitted references, not proof or authorization."
@@ -145,14 +146,16 @@ def _select(anchors: list[_Anchor], selected: _Anchor) -> tuple[str, list[Refere
     rank = {item["excerpt_id"]: pos for pos, item in enumerate(ranked)}
     judgments: dict[tuple, set[str]] = {}
     for row in anchors:
-        if row.review in ("supported", "contradicted"):
+        if row.review in ("supported", "contradicted") and (not row.period or row.period == row.scope[1]):
             judgments.setdefault((row.quote, row.scope), set()).add(row.review)
     ordered = []
-    priority = {"contradicts": 0, "supports": 1, "insufficient": 2, "out_of_scope": 3}
+    priority = {"contradicts": 0, "supports": 2, "insufficient": 3, "out_of_scope": 4}
     for row in anchors:
         conflict = len(judgments.get((row.quote, row.scope), set())) > 1
         item = _reference(row, selected, conflict)
-        ordered.append((row.key != selected.key, priority[item.relation], rank[row.key], row.quote, item))
+        # Repeated lexical support must not displace a permitted disagreement.
+        tier = 1 if item.reason_code == "review_conflict" else priority[item.relation]
+        ordered.append((row.key != selected.key, tier, rank[row.key], row.quote, item))
     items: list[Reference] = []
     seen: set[str] = set()
     for _, _, _, quote, item in sorted(ordered):
@@ -165,6 +168,8 @@ def _select(anchors: list[_Anchor], selected: _Anchor) -> tuple[str, list[Refere
         return "counterevidence", items
     if items[0].relation == "out_of_scope":
         return "out_of_scope", items
+    if any(item.reason_code == "review_conflict" for item in items):
+        return "insufficient", items
     if items[0].relation == "supports":
         return "reviewed_only", items
     return "insufficient", items
@@ -216,7 +221,7 @@ def _run(tx, branch_id: str, body: Check) -> EvidenceCheck:
     if not selected and nodes[body.claim_id].get("sourceId"):
         raise _unavailable()
     receipt = hashlib.sha256(json.dumps([
-        _VERSION, bp, branch_id, body.base_rev, body.target_id, body.claim_id,
+        _VERSION, _REVIEW_POLICY, bp, branch_id, body.base_rev, body.target_id, body.claim_id,
         policy["policy_revision"], policy["permitted_fingerprint"],
         [(a.key, a.identity) for a in anchors],
     ], separators=(",", ":")).encode()).hexdigest()

@@ -35,6 +35,9 @@ it("uses a deliberate fresh worker for a certificate plus a lower-tech benchmark
   await finish();
   expect(get("report").getAttribute("data-proof")).toBe("certified");
   for(const token of ["40 s","10/10","39 s","9/10","#10","390 s","19 s","10 s","38 s"]) expect(get("report").textContent).toContain(token);
+  expect(get("report").querySelector(".limit-witness")!.textContent).toContain("At 39 s · #10");
+  expect(get("report").textContent).toContain("At 40 s: 1 gained · 0 lost vs current");
+  expect(get("report").textContent).toContain("−5% from 40 s");
   expect(onTry).not.toHaveBeenCalled();
   expect(get("pin")).toBeTruthy();
   click("try");

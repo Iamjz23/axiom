@@ -67,6 +67,17 @@ describe("trace one case", () => {
     expect(trace.releaseCondition).toContain("Printed labels");
   });
 
+  it("does not give an unknown placeholder release rights", () => {
+    const unmapped = seedNodes.map(node => ({ ...node, data: {
+      ...node.data, decisionOwner: " Unknown ", owner: "unknown", actor: "unknown",
+      gates: [{ id: "proof", state: "pass" as const, reviewer: "UNKNOWN" }],
+    }}));
+    const trace = traceOf(unmapped, seedEdges);
+    expect(trace.releaseOwner).toBeNull();
+    expect(trace.releaseCondition).toBeNull();
+    expect(trace.steps[0].unknowns).toEqual(expect.arrayContaining(["accountable owner", "no named releaser for proof"]));
+  });
+
   it("names every gap instead of filling it", () => {
     const unknownTime = seedNodes.map((node) =>
       node.id === "demand"

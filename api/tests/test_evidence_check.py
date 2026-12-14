@@ -228,3 +228,30 @@ def test_incomplete_policy_fails_closed_before_ranking(client, monkeypatch, patc
     monkeypatch.setattr(envelope, "read_envelope", lambda *a, **kw: {**reader(*a, **kw), **patch})
     monkeypatch.setattr(retrieval, "rank_spans", lambda *a: pytest.fail("must authorize first"))
     board.check(409)
+
+
+@pytest.mark.parametrize("supporters", [0, 5])
+def test_conflicting_peer_reviews_are_not_buried_by_supporters(client, supporters):
+    board = Board(client)
+    board.attach("main", "PO checks typically take under two minutes.")
+    for i in range(supporters):
+        board.attach(f"e{i}", f"PO checks take under two minutes on shift {i}.")
+    board.attach("agree", "Both checks were timed independently.")
+    board.attach("disagree", "Both checks were timed independently.", review="contradicted")
+    board.save()
+    data = board.check()
+    assert data["status"] == "insufficient"
+    assert data["items"][0]["reason_code"] == "review_supports"
+    assert data["items"][1]["reason_code"] == "review_conflict"
+    assert len(data["items"]) == min(3, supporters + 2)
+    assert board.check(expected_receipt=data["receipt"]) == data
+
+
+def test_period_mismatch_cannot_create_a_review_conflict(client):
+    board = Board(client)
+    board.attach("main", "Both checks were timed independently.")
+    board.attach("prior", "Both checks were timed independently.", review="contradicted", period="week B")
+    board.save()
+    data = board.check()
+    assert data["status"] == "reviewed_only"
+    assert [item["reason_code"] for item in data["items"]] == ["review_supports"]

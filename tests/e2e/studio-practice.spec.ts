@@ -16,6 +16,7 @@ async function start(page: Page) {
   await page.locator("#ap-investigate").press("Enter");
   await expect(page.locator("#ap-predict")).toContainText("Friday intake");
   await expect(page.locator("#ap-prediction input:checked")).toHaveCount(0);
+  await expect(page.locator("#ap-policy")).toHaveCount(0);
   await expect(page.locator("#ap-begin")).toBeDisabled();
   await expect(page.locator("#ap-predict")).not.toContainText(/footer|4821|6 min|5 min|deferred|blank/i);
   await capture(page, "first");
@@ -28,6 +29,9 @@ async function start(page: Page) {
   expect(record).toMatchObject({ stage: "reveal", prediction: "supplier", revision: null, review: null });
   await expect(page.locator("#ap-reveal")).toContainText("PO 4821");
   await expect(page.locator("#ap-reveal")).toContainText("blank");
+  expect(record.policy.version).toBe("ap-release/1");
+  await expect(page.locator("#ap-policy")).toContainText(record.policy.rule);
+  await expect(page.locator("#ap-policy")).toContainText("Payment requires sign-off by an AP reviewer.");
   await expect(page.locator("#board,#studio-hud,#studio-playback,#ap-defense,#result-announcement,#open-export")).toHaveCount(0);
   await expect(page.locator("#ap-cause input:checked")).toHaveCount(0);
   await expect(page.locator("body")).not.toContainText(/6 min|5 min|105\.26|capture gap|not approval/i);
@@ -74,6 +78,18 @@ test("A first prediction, a conflicting record and a revised decision lead to th
   await expect(page.locator("#studio-hud")).toContainText("9 of 10 served");
   await expect(page.locator("#studio-playback")).toHaveCount(0);
   await capture(page, "baseline");
+  const seconds = page.locator("#inline-value-ap-exception");
+  const card = page.locator('[data-id="ap-exception"] article');
+  await expect(seconds).toHaveValue("360");
+  for (const state of ["rest", "hover", "focus"]) {
+    if (state === "hover") await seconds.hover();
+    if (state === "focus") await seconds.focus();
+    await expect(seconds).toHaveCSS("opacity", "1");
+    await expect(card.locator(".live-unit")).toHaveText("s");
+    await expect(card.locator(".live-duration")).toHaveText("6 min");
+    await expect(card.locator(".live-duration")).toBeVisible();
+  }
+  await expect(page.locator('[data-id="ap-outcome"] .live-output')).toHaveText("9 completed in model");
   await page.locator("#studio-sources").press("Enter");
   await expect(page.locator("#ap-evidence")).toContainText("footer shows PO 4821");
   await expect(page.locator("#ap-evidence input,#ap-evidence textarea")).toHaveCount(0);

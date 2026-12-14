@@ -44,6 +44,12 @@
   #plan-summary { display: flex; flex-wrap: wrap; gap: 3px 14px; margin-top: 6px; color: var(--lo); }
   #plan-summary strong { color: var(--hi); font-weight: 600; }
   .plan-canvas { position: relative; flex: 1; min-height: 0; }
+  .plan-canvas article[data-plan-inspect] { cursor: pointer; }
+  .plan-canvas article[data-plan-inspect]:is(:hover,:focus-visible,[aria-current="true"]) {
+    outline: 2px solid var(--hi); outline-offset: 3px;
+  }
+  .plan-workspace #plan-context { flex-basis: 100%; line-height: 1.35; color: var(--lo); }
+  .plan-workspace .plan-body :is(input,select):focus { outline: 2px solid var(--hi); outline-offset: 2px; }
   .plan-empty {
     position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 8px;
     color: var(--lo); text-align: center; padding: 14px; overflow: auto;

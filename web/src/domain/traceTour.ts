@@ -289,7 +289,7 @@ function serialOrder({ derived, nodes, edges }: PlaybackInput): Playback | null 
   const end = released && single.variableCentsPerUnit !== undefined ? simulate(single).requested : last;
   frames.push({
     nodeId: outcome.id, edgeId: edge.id, poolNodeId: null, title: outcome.data.title,
-    story: released ? "One order fits and passes the release checks."
+    story: released ? "One order fits this model. Real-world approval is separate."
       : last.failedGates.length ? "Release is blocked by a failed check." : "Release still needs evidence.",
     time: activeTime(end), cost: money(end.costCents, single.currency), disposition: end.status,
   });
@@ -328,9 +328,12 @@ export function tourStops({ derived, nodes, meta }: PlaybackInput): Playback | n
   return {
     mode: "tour", basis: "Tour", ordinal: 1, caseCount: 0,
     frames: [
-      stop(resource, "Top jam", resource.data.title + " · " + peak.load + " · " + peak.state),
-      stop(second, "Rework loop", rework),
-      stop(price == null ? demand : outcome, "Margin leak", price == null
+      stop(resource, peak.state === "Blocked" ? "Top jam" : peak.state === "Unknown" ? "Check capacity" : "Capacity",
+        peak.state === "Unknown" ? resource.data.title + " · Add work time and available capacity before identifying a bottleneck."
+          : resource.data.title + " · " + peak.load + " · " + peak.state),
+      stop(second, route ? "Exception route" : repeat?.reworkBps ? "Modeled rework" : "Check for repeats", rework),
+      stop(price == null ? demand : outcome, price == null ? "Check price" : margin === null ? "Check costs"
+        : BigInt(margin) < 0n ? "Negative contribution" : "Modeled contribution", price == null
         ? "Add a price before assessing margin."
         : margin === null ? "Contribution is unknown. Check capacity and cost inputs."
         : "Modeled contribution: " + money(margin, currency) + (BigInt(margin) < 0n ? ". Costs exceed revenue." : ".")),

@@ -7,6 +7,7 @@ answer key, reviewer judgment, charge, real evidence or external trial is issued
 
 from __future__ import annotations
 
+import hashlib
 import json
 from typing import Literal
 
@@ -22,6 +23,10 @@ from .studio_api import _AtomicStore
 
 router = APIRouter(prefix="/api")
 Cause = Literal["supplier", "extraction", "lookup", "cannot_tell"]
+_RELEASE_RULE = (
+    "Resolving a purchase-order mismatch and approving payment are separate duties. "
+    "Payment requires sign-off by an AP reviewer."
+)
 
 
 class Start(StrictModel):
@@ -90,10 +95,20 @@ def _assessment(tx, *, blueprint_id: str):
     return assessments.assessment_view(tx, row)
 
 
+def _with_policy(scope: dict) -> dict:
+    # This is an authored instruction, not a sixth invoice exhibit or a
+    # permission on the simulated graph. The decision binds both separately.
+    packet = {**scope, "exercise_policy": {"version": "ap-release/1", "rule": _RELEASE_RULE}}
+    return {**packet, "decision_id": hashlib.sha256(_encoded(packet).encode()).hexdigest()}
+
+
 def _scope(tx, item: dict) -> dict:
-    return read_ap_scope(
+    original = read_ap_scope(
         tx, blueprint_id=item["blueprint_id"], branch_id=item["branch_id"], base_rev=item["revision"],
     )
+    # Only an exact pre-policy receipt can take the historical path. Scope
+    # drift must still fail closed in _present, including on duplicate POSTs.
+    return original if item["answer_label"] == _encoded(original) else _with_policy(original)
 
 
 def _present(item: dict, scope: dict) -> dict:
@@ -108,12 +123,25 @@ def _present(item: dict, scope: dict) -> dict:
             raise ApiProblem(409, "practice_changed", "The saved exercise cannot be verified.") from None
     elif item["version"] != 1:
         raise ApiProblem(409, "practice_changed", "The saved practice step is not supported.")
+    review = feedback(revision) if revision else None
+    if "exercise_policy" not in scope:
+        if review is None:
+            # Require a refreshed reveal before an old open form can submit.
+            scope = _with_policy(scope)
+        else:
+            # The prior verdict and answer remain historical, not a new grade.
+            review["authority"] = (
+                "Historical exercise: the approval rule was not shown before this answer. "
+                "The five exhibits do not establish release authority. Saying you cannot tell was reasonable. "
+                "The original verdict is unchanged. " + review["authority"]
+            )
     return {
         "blueprintId": item["blueprint_id"], "branchId": item["branch_id"], "baseRev": item["revision"],
         "decisionId": scope["decision_id"], "evidenceRevision": scope["evidence_revision"],
         "stage": "review" if revision else "reveal", "prediction": item["first_answer"],
         "revision": revision.model_dump() if revision else None,
-        "witnesses": ap_excerpts(revealed=True), "review": feedback(revision) if revision else None,
+        "witnesses": ap_excerpts(revealed=True), "review": review,
+        **({"policy": scope["exercise_policy"]} if "exercise_policy" in scope else {}),
     }
 
 
@@ -135,6 +163,7 @@ def start(payload: Start, request: Request, response: Response) -> dict:
         created = create_ap_practice(tx)
         bp = created["blueprint"]["id"]
         scope = read_ap_scope(tx, blueprint_id=bp, branch_id=created["branch_id"], base_rev=created["rev"])
+        scope = _with_policy(scope)
         item = assessments.create_assessment(_AtomicStore(tx), bp, {
             "id": key, "branch_id": created["branch_id"], "revision": created["rev"],
             "session_id": key, "case_key": "synthetic-ap-10",
@@ -167,9 +196,12 @@ def revise(blueprint_id: str, payload: Submit, request: Request, response: Respo
             if current["revision"] == payload.revision.model_dump():
                 return current
             raise ApiProblem(409, "practice_conflict", "The revised answer was already saved. Reopen to review.")
+        if "exercise_policy" not in scope:
+            scope = _with_policy(scope)
         saved = assessments.update_assessment(_AtomicStore(tx), item["id"], {
             "expected_version": 1,
+            "answer_label": _encoded(scope),
             "answer": json.dumps([getattr(payload.revision, key) for key in _CHOICES], separators=(",", ":")),
-            "reason": "Reviewed E3–E5 in the synthetic exercise.",
+            "reason": "Reviewed E3-E5 and ap-release/1 in the synthetic exercise.",
         }, practice=True)
         return _present(saved, scope)

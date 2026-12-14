@@ -16,6 +16,7 @@ call a quote-for-cash statement supported or invent a scenario result.
 from __future__ import annotations
 
 import re
+from hashlib import sha256
 from typing import Any
 
 #: The subject a quote or a claim is about. A statement is supported only by a quote whose
@@ -116,11 +117,18 @@ def quote_topics(text: str) -> list[str]:
 
 
 # Topic overlap is a relevance check, not entailment. For quantified cash or
-# payment events allow only attribution of an entire issued quote, not a
-# substring (which can drop a negation). This never verifies a real receipt.
+# payment events allow attribution only to a complete statement. A valid
+# substring can omit a negation or a retraction. This never verifies payment.
 _CASH_EVENT = re.compile(
     r"\d|[$€£%]|\b(?:pay|pays|paid|paying|payments?|collect(?:s|ed|ing|ion)?|receipts?|"
     r"receiv(?:e|es|ed|ing)|settled|deposited|refunded|earned|saved|gained|profit|revenue)\b",
+    re.IGNORECASE,
+)
+# A selected topic cannot waive the monetary check. A number in an ordinary
+# timing claim is not by itself a monetary assertion.
+_PAYMENT = re.compile(
+    r"[$€£¥]|\b(?:cad|usd|eur|gbp)\s*\d|\b(?:dollars?|paid|collected|settled|deposited|"
+    r"refunded|profit|revenue|earned|cash (?:received|collected)|payment (?:received|made))\b",
     re.IGNORECASE,
 )
 # Intentionally small, full-utterance grammar. Ambiguous terms, conditions,
@@ -134,13 +142,40 @@ _PRICED_INTENT = re.compile(
 )
 
 
-def statement_supported(claim_topic: str, quote: str, text: str = "") -> tuple[bool, list[str]]:
+def _complete_statement(span: dict[str, Any]) -> bool:
+    """Never expand the permitted range. Compare it to the server's snapshot pin locally."""
+    quote = span.get("quote")
+    if not isinstance(quote, str) or not quote.strip():
+        return False
+    # The pure helper also accepts a literal statement without source metadata.
+    # Server excerpts always carry the source and all four pins, never just the text.
+    if span.keys() <= {"excerpt_id", "quote"}:
+        return True
+    digest = sha256(quote.encode("utf-8")).hexdigest()
+    return (
+        span.get("start") == 0 and span.get("end") == len(quote)
+        and span.get("sha256") == digest and span.get("source_version_id") == digest
+    )
+
+
+def _money_attribution(topic: str, text: str) -> bool:
+    if _PAYMENT.search(text):
+        return True
+    subjects = quote_topics(text)
+    if topic != "cash":
+        return "cash" in subjects and topic not in subjects
+    return not text.strip() or bool(_CASH_EVENT.search(text)) or "cash" not in subjects
+
+
+def statement_supported(
+    claim_topic: str, quote: str, text: str = "", *, complete: bool = True
+) -> tuple[bool, list[str]]:
     topics = quote_topics(quote)
     if claim_topic == "other":
         return False, topics
-    if claim_topic == "cash" and "cash" in topics:
-        if not text.strip() or _CASH_EVENT.search(text) or "cash" not in quote_topics(text):
-            return bool(text.strip()) and text.split() == quote.split(), topics
+    if _money_attribution(claim_topic, text):
+        if not complete or not text.strip() or text.split() != quote.split():
+            return False, topics
     return claim_topic in topics, topics
 
 
@@ -212,14 +247,15 @@ def audit_review(args: dict[str, Any], spans: list[dict[str, Any]], current_rev:
             ok, topics = False, []
             reason = "the cited excerpt was not issued with this request"
         else:
+            text = statement.get("text") or ""
             ok, topics = statement_supported(
-                statement["claim_topic"], span.get("quote", ""), statement.get("text") or ""
+                statement["claim_topic"], span.get("quote", ""), text, complete=_complete_statement(span)
             )
             if ok:
                 continue
             shown = ", ".join(topics) if topics else "no recognisable subject"
-            if statement["claim_topic"] == "cash" and "cash" in topics:
-                reason = "cash topic alone is insufficient; an exact quote shows wording, not payment"
+            if _money_attribution(statement["claim_topic"], text):
+                reason = "a payment claim requires the complete matching statement; even that is not a receipt"
             else:
                 reason = f"the quote is about {shown}; the claim is about {statement['claim_topic']}"
         unsupported.append(
@@ -344,9 +380,12 @@ def stress_review(args: dict[str, Any], spans: list[dict[str, Any]]) -> dict[str
             )
         elif kind == "skeptical_buyer":
             constraint = args.get("willingness_to_buy")
-            quotes = {span.get("excerpt_id"): span.get("quote") for span in spans}
-            quote = quotes.get(constraint.get("excerpt_id")) if constraint else None
-            supported = _PRICED_INTENT.fullmatch(" ".join((quote or "").split()))
+            key = constraint.get("excerpt_id") if constraint else None
+            span = next((s for s in spans if key and s.get("excerpt_id") == key), None)
+            supported = (
+                span and _complete_statement(span)
+                and _PRICED_INTENT.fullmatch(" ".join(span["quote"].split()))
+            )
             if supported:
                 results.append(
                     {**base, "outcome": "pass",
@@ -356,7 +395,7 @@ def stress_review(args: dict[str, Any], spans: list[dict[str, Any]]) -> dict[str
                 results.append(
                     {**base, "outcome": "open_question",
                      "detail": (
-                         "no clear priced buyer intent recognized; demand is an open question"
+                         "no complete priced buyer statement established; demand is an open question"
                          if constraint and constraint.get("excerpt_id") in issued
                          else "no sourced willingness-to-buy constraint; demand is an open question"
                      )}

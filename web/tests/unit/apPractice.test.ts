@@ -9,6 +9,7 @@ const revision = { cause: "extraction", check: "compare_fields", authority: "rev
 const marker = { practice: "ap-practice/1" } as StudioMeta;
 const record: APPracticeRecord = {
   stage: "reveal", blueprintId: "practice", decisionId: "a".repeat(64), branchId: "baseline", baseRev: 0,
+  policy: { version: "ap-release/1", rule: "Resolving a purchase-order mismatch and approving payment are separate duties. Payment requires sign-off by an AP reviewer." },
   evidenceRevision: "b".repeat(64), prediction: "supplier", revision: null, review: null,
   witnesses: [...AP_INITIAL, ...(["E3", "E4", "E5"] as const).map((id) => ({ id, label: id, quote: id }))],
 };
@@ -53,6 +54,23 @@ describe("synthetic AP rehearsal", () => {
     expect(practice.getState()).toMatchObject(reviewed);
     await practice.getState().submit({ ...revision, authority: "auto_release" } as APRevision);
     expect(revised).toHaveBeenCalledTimes(1);
+  });
+
+  it("never grades a new answer without the exact exercise policy and preserves a historical review", async () => {
+    open("practice");
+    vi.spyOn(practiceApi, "resume")
+      .mockResolvedValueOnce({ ...record, policy: undefined })
+      .mockResolvedValueOnce({ ...record, policy: { version: "ap-release/1", rule: "Unrecognized policy" } })
+      .mockResolvedValueOnce({ ...reviewed, policy: undefined });
+    const revised = vi.spyOn(practiceApi, "revise");
+    for (let i = 0; i < 2; i++) {
+      await practice.getState().resume("practice");
+      expect(practice.getState()).toMatchObject({ stage: "error", witnesses: [], policy: undefined });
+      await practice.getState().submit(revision);
+      expect(revised).not.toHaveBeenCalled();
+    }
+    await practice.getState().resume("practice");
+    expect(practice.getState()).toMatchObject({ stage: "review", policy: undefined, review: reviewed.review });
   });
 
   it("does not assign late replies to the next project or fetch for an ordinary board", async () => {

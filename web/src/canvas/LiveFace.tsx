@@ -25,8 +25,9 @@ function InlineParameter({ nodeId, title, control, disabled }: ControlProps) {
   const limit = useRef(control.max);
   const locked = disabled || !!control.lockReason;
   const unit = control.unit === "seconds" ? "s" : "cases";
-  const duration = control.unit === "seconds" && text === null && control.value !== null &&
-    control.value >= 60 && control.value % 60 === 0 ? displayDuration(control.value) : null;
+  const seconds = text === null ? control.value : /^\d+$/.test(text) ? Number(text) : null;
+  const duration = control.unit === "seconds" && seconds !== null && seconds <= control.max &&
+    seconds >= 60 && seconds % 60 === 0 ? displayDuration(seconds) : null;
   const clear = () => { setText(null); setProblem(""); };
   const begin = () => {
     if (active.current || locked) return;
@@ -77,7 +78,9 @@ function InlineParameter({ nodeId, title, control, disabled }: ControlProps) {
         e.stopPropagation();
         if (e.key === "Escape") { e.preventDefault(); finish(true); clear(); }
       }}>
-      <label htmlFor={"inline-value-" + nodeId}>{control.label}</label>
+      <label htmlFor={"inline-value-" + nodeId}>{control.label}
+        {duration && <span className="live-duration" aria-hidden="true">{duration}</span>}
+      </label>
       <input id={"inline-value-" + nodeId} aria-label={label} type="number" inputMode="numeric"
         min={control.min} max={control.max} step={control.step} readOnly={locked}
         aria-describedby={problem || control.lockReason ? lockedId : undefined}
@@ -85,7 +88,6 @@ function InlineParameter({ nodeId, title, control, disabled }: ControlProps) {
         data-digits={String(text ?? control.value ?? "Unknown").length}
         onChange={(e) => { setText(e.target.value); setProblem(""); }}
         onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }} />
-      {duration && <span className="live-duration" aria-hidden="true">{duration}</span>}
       <span className="live-unit">{control.value == null && !text ? "" : unit}</span>
       {!control.lockReason && control.value != null && control.max > control.min && (
         <input id={"inline-slider-" + nodeId} type="range" disabled={locked} aria-label={"Adjust " + label}

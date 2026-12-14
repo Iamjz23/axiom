@@ -46,3 +46,30 @@ it("refuses stale, misbound, unsupported or prose-injected checks", async () => 
     await expect(checkEvidence({ ...selection, expectedReceipt: result.receipt })).rejects.toThrow(/unavailable/i);
   }
 });
+
+it("requires insufficient evidence when a permitted peer review is conflicted", async () => {
+  const packet = {
+    ...result, status: "insufficient",
+    items: [
+      { ...result.items[0], relation: "supports", reason_code: "review_supports" },
+      { ...result.items[0], claim_id: "peer", relation: "insufficient", reason_code: "review_conflict" },
+    ],
+    next_check: {
+      question: "Which recorded case would distinguish the claim from its opposite?",
+      answerable_by: "Process owner",
+      answer_that_changes: "A named review of that record with matching scope would change the assessment.",
+    },
+  };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(packet))));
+  expect(await checkEvidence(selection)).toEqual(packet);
+  const optimistic = {
+    ...packet, status: "reviewed_only",
+    next_check: {
+      question: "Can you show one eligible case from this period where the claim failed?",
+      answerable_by: "Process owner",
+      answer_that_changes: "A contrary record for the same scope would reopen the claim.",
+    },
+  };
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify(optimistic))));
+  await expect(checkEvidence(selection)).rejects.toThrow(/unavailable/i);
+});

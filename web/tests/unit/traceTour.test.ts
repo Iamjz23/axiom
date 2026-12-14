@@ -188,6 +188,12 @@ describe("one-order trace", () => {
 });
 
 describe("three-stop tour", () => {
+  it("never calls a clear pool a jam, an unrecorded repeat a loop, or positive contribution a leak", () => {
+    const tour = tourStops(serial({ print: { reworkBps: 0 } }))!;
+    expect(tour.frames.map(f => f.title)).toEqual(["Capacity", "Check for repeats", "Modeled contribution"]);
+    const split = tourStops(fixture())!;
+    expect(split.frames.map(f => f.title)).toEqual(["Top jam", "Exception route", "Check price"]);
+  });
   it("does not call exceptions rework or invent margin with no price", () => {
     const tour = tourStops(fixture())!;
     expect(tour.frames.map((f) => f.nodeId)).toEqual(["ap-reviewer", "ap-split", "ap-demand"]);

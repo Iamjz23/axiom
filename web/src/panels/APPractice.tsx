@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   AP_BRIEF, AP_INITIAL, AP_PREDICTIONS, AP_CAUSES, AP_CHECKS, AP_AUTHORITIES, AP_FLIPS,
-  type APCause, type APExcerpt, type APFeedback, type APRevision,
+  issuedPolicy, type APPolicy, type APCause, type APExcerpt, type APFeedback, type APRevision,
 } from "../domain/apPractice";
 import { practiceApi } from "../api/apPractice";
 import { useAPPractice } from "../state/apPractice";
@@ -87,8 +87,8 @@ function Exhibit({ rows, review }: { rows: readonly APExcerpt[]; review?: APFeed
 
 /** The updated account is a draft until the last explicit action. No local
  * answer evaluation, hinted defaults, scores or guesses about the engine. */
-export function APRevisionCard({ prediction, witnesses, busy, onSubmit }: {
-  prediction: APCause; witnesses: APExcerpt[]; busy: boolean; onSubmit: (answer: APRevision) => void;
+export function APRevisionCard({ prediction, witnesses, policy, busy, onSubmit }: {
+  prediction: APCause; witnesses: APExcerpt[]; policy?: APPolicy; busy: boolean; onSubmit: (answer: APRevision) => void;
 }) {
   const [position, setPosition] = useState(0);
   const [answers, setAnswers] = useState<Partial<APRevision>>({});
@@ -96,12 +96,15 @@ export function APRevisionCard({ prediction, witnesses, busy, onSubmit }: {
   const final = position === prompts.length - 1;
   const selected = answers[key];
   if (!complete(witnesses)) return <p role="alert">The case file is unavailable. Reopen the exercise.</p>;
+  const instruction = issuedPolicy(policy);
+  if (!instruction) return <p role="alert">The exercise policy is unavailable. Reopen the case before answering.</p>;
   return <section id="ap-reveal" className="ap-paper" aria-labelledby="ap-title" aria-busy={busy}>
     <div className="ap-file">
       <span className="ap-kicker">Invoice 10 · Synthetic case</span>
       <h1 id="ap-title">Three records arrived.</h1>
       <p className="ap-first"><span>First explanation</span> {label(AP_PREDICTIONS, prediction)}</p>
       <Exhibit rows={witnesses.slice(2)} />
+      <p className="ap-first" id="ap-policy"><span>Synthetic exercise policy</span>{instruction.rule}</p>
       <details><summary>Original report · E1 &amp; E2</summary><Exhibit rows={witnesses.slice(0, 2)} /></details>
     </div>
     <div id="ap-revise">
@@ -175,11 +178,13 @@ export function APReading({ session }: { session: ReturnType<typeof usePracticeS
       {waiting ? <p role="status">Checking your case…</p> :
         revealing && practice.prediction ?
           <APRevisionCard key={practice.decisionId}
-            prediction={practice.prediction} witnesses={practice.witnesses} busy={waiting}
+            prediction={practice.prediction} witnesses={practice.witnesses} policy={practice.policy} busy={waiting}
             onSubmit={(answers) => void practice.submit(answers)} /> :
           <section className="ap-problem">
             <h1>Case unavailable</h1>
-            <p role="alert">The saved exercise or its sharing permissions could not be verified. Evidence is hidden.</p>
+            <p role="alert">{practice.error === "The exercise policy is unavailable."
+              ? "The exercise policy is unavailable. Check again before answering."
+              : "The saved exercise or its sharing permissions could not be verified. Evidence is hidden."}</p>
             {preview && <button type="button" disabled={preview.status === "saving"}
               onClick={() => useBlueprint.getState().revertWhatIf()}>Discard What-If</button>}
             <button type="button" className="ap-primary" id="ap-retry" onClick={() => void practice.resume(id)}>Check again</button>
@@ -249,6 +254,7 @@ function DecisionRecord({ practice, shortfall, witness }: {
     <div>
       <h3>How to defend it</h3>
       <p>{review.authority}</p>
+      {issuedPolicy(practice.policy) && <p className="ap-note">Exercise policy · {practice.policy?.rule}</p>}
       <p><strong>Capacity, not permission. </strong>{shortfall ? "Invoice 10 was deferred. " + shortfall + "." :
         "The exact balance is unknown."} This model does not grant approval or establish savings.</p>
       <p>{review.next_check}</p>

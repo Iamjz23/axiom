@@ -65,11 +65,20 @@ def contract(graph: GraphIn) -> tuple:
     sequence = None
     if decisions:
         split = decisions[0]
-        sequence = (split.order, split.standardCases, split.exceptionCases, split.missingCases,
-                    [(c.id, c.route) for c in split.observedCases or []])
-    return (d.requestedUnits, d.unitLabel, d.cohort, d.unitOfWork, d.period, d.qualityFloor,
-            d.outcomeDefinition, d.buyerMaxDays, d.committedLoad,
-            economics[0].currency or "CAD", economics[0].perspective, sequence)
+        sequence = (split.attribute, split.standardWhen, split.missing, split.holdGate,
+                    split.holdPlacement, split.order, split.standardCases, split.exceptionCases,
+                    split.missingCases, tuple((c.id, c.route) for c in split.observedCases or []))
+    # Changing who can release a case (or when) is not a capacity improvement.
+    # Compare the original gate records here, before reviewer and source aliases
+    # erase differences. A different rule can still be exported on its own.
+    approvals = tuple(
+        (n.id, n.data.family, tuple(n.data.gates))
+        for n in sorted(graph.nodes, key=lambda n: n.id) if n.data.gates
+    )
+    return (graph.schema_version, d.requestedUnits, d.unitLabel, d.cohort, d.unitOfWork,
+            d.period, d.qualityFloor, d.outcomeDefinition, d.buyerMaxDays, d.committedLoad,
+            d.decisionOwner, d.currency, economics[0].currency or "CAD",
+            economics[0].perspective, sequence, approvals)
 
 
 def plan_contract(graph: GraphIn) -> tuple:

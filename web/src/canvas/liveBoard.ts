@@ -14,6 +14,7 @@ import type { ProposalLane } from "../panels/Synthesis";
 export type CanvasTools = {
   diagnosis: ReturnType<typeof useDiagnosis>;
   inspected: string | null;
+  inspectPlan?: (id:string) => void;
   reviewing: boolean;
   lane: ProposalLane | null;
   synthesizing: boolean;
@@ -146,8 +147,8 @@ export function useLiveBoard(input: Input): LiveBoard | null {
         const ledger = routedRun?.result.ledger;
         const feasible = projection.result?.feasible;
         metric = routed
-          ? ledger ? (ledger.completedKnown ? "" : "At least ") + ledger.completed + " released" : "Release unknown"
-          : feasible ? feasible.units + " served" : "Throughput unknown";
+          ? ledger ? (ledger.completedKnown ? "" : "At least ") + ledger.completed + " completed in model" : "Completion unknown"
+          : feasible ? feasible.units + " completed in model" : "Throughput unknown";
       }
       liveNodes.set(id, { control, pool, metric,
         resourceBreakdown: !masked && !!atomic && (joint || data.family === "constraint"),

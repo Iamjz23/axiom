@@ -68,14 +68,15 @@ function counterexample(r: BreakReport) {
  * to change a numeric input. The comparator is an illustrative manual option. */
 export function summarizeInspection(evidence: EvidenceCheck, report: BreakReport | null): Inspection {
   const current = report?.controls.find(c => c.kind === "current")?.trial;
-  const simple = report?.controls.find(c => c.kind === "standardize")?.trial;
+  const proposal = report?.controls.find(c => c.kind === "standardize");
+  const simple = proposal?.trial;
   const output = (status: Inspection["status"], finding: string, comparison = "", witness = "",
     next = evidence.next_check): Inspection => ({ version: "decision-check/1", status, finding, comparison, witness, next });
-  if (!report || !current || !simple || current.requested !== simple.requested)
+  if (!report || !current || !proposal || !simple || current.requested !== simple.requested)
     return output("unsupported", "No comparable low-tech test for this step.");
   const comparison = "Same arrivals: current " + served(current) + " · standardize at " + simple.value +
     " s → " + served(simple) + " (assumed).";
-  const witness = counterexample(report);
+  const witness = "Step limit: " + counterexample(report);
   if (report.core.proof === "blocked" || simple.held || simple.rejected)
     return output("blocked", "Release conditions still stop cases.", comparison, witness, {
       question: "Which required approval or rule stopped these cases?",
@@ -92,10 +93,25 @@ export function summarizeInspection(evidence: EvidenceCheck, report: BreakReport
       answerable_by: "Process owner",
       answer_that_changes: "Record usable time for that period before testing the limit.",
     });
-  const misses = [report.core.miss, report.reduced, report.extra].some(t => t?.served != null && t.served < t.requested);
-  const status = simple.served === simple.requested && misses ? "reversal" : "no_reversal";
-  const finding = status === "reversal" ? "A tested change misses the full target." :
-    simple.served !== simple.requested ? "The low-tech option misses the target." : "No reversal in these tests.";
+  // Only a replay of this action can reverse it. A miss at the nearby
+  // theoretical limit is useful context, not evidence that the action failed.
+  const tests: { trial: Trial; when: string }[] = [];
+  const sameAction = (trial?: Trial | null): trial is Trial =>
+    trial?.value === simple.value && trial.requested === simple.requested;
+  const { reduced, extra } = proposal;
+  if (sameAction(reduced) && reduced.poolAvailableSeconds != null && simple.poolAvailableSeconds != null &&
+      reduced.poolAvailableSeconds < simple.poolAvailableSeconds)
+    tests.push({ trial: reduced, when: "with " + reduced.poolAvailableSeconds + " s available" });
+  if (sameAction(extra) && extra.poolAvailableSeconds === simple.poolAvailableSeconds)
+    tests.push({ trial: extra, when: "with one more exception at the same total" });
+  const miss = tests.find(({ trial }) => trial.served != null && trial.served < trial.requested);
+  const met = simple.served === simple.requested;
+  if (met && !miss && (!tests.length || tests.some(({ trial }) => trial.served == null)))
+    return output("unknown", "No conclusive stress result for this step time.", comparison, witness);
+  const status = met && miss ? "reversal" : "no_reversal";
+  const finding = !met ? "The low-tech option misses the target." :
+    miss ? "At " + simple.value + " s: " + served(miss.trial) + " " + miss.when + "." :
+      "At " + simple.value + " s: " + served(simple) + " " + tests.map(t => t.when).join(" and separately ") + ".";
   return output(status, finding, comparison, witness, {
     question: "How long did this step take on a comparable case after standardization?",
     answerable_by: "Process owner",

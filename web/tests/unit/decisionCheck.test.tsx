@@ -157,3 +157,52 @@ describe("one local inspection of a saved claim", () => {
     expect(result()).toBeNull();
   });
 });
+
+describe("the proposed intervention, not a different step-time boundary", () => {
+  const reviewed: EvidenceCheck = { ...evidence, status: "reviewed_only", items: [evidence.items[0]] };
+  function proposal(availableSeconds: number, fixed: boolean) {
+    const { nodes, edges } = fromGraphPayload(ap.graph as GraphPayload);
+    const observedCases = Array.from({ length: 10 }, (_, i) => ({
+      id: "fiction-" + i, source: "fiction", route: i < 8 ? "standard" as const : "exception" as const,
+    }));
+    const board = projectProbe(nodes.map(n => n.id === "ap-reviewer"
+      ? { ...n, data: { ...n.data, availableSeconds } }
+      : fixed && n.id === "ap-split" ? { ...n, data: { ...n.data, observedCases, order: "observed" as const } }
+      : n), edges, 10);
+    return stressBreakpoints(board, ghostOptions(board, targetId)[0], 10)!;
+  }
+
+  it.each([[1140, true], [1260, false]] as const)("does not label a miss at the limit a reversal at 270s (%i)", (cap, fixed) => {
+    const report = proposal(cap, fixed);
+    expect(report.reduced?.served).toBe(9);
+    expect(report.reduced?.value).not.toBe(270);
+    const result = summarizeInspection(reviewed, report);
+    expect(result.status).toBe("no_reversal");
+    const proposed = report.controls.find(c => c.kind === "standardize")!;
+    expect(proposed.reduced).toMatchObject({ value: 270, served: 10, poolAvailableSeconds: cap - Math.floor(cap / 20) });
+    expect(result.finding).toMatch(/270 s.*10\/10/);
+    expect(result.witness).toMatch(/limit/i);
+    if (fixed) expect(proposed.extra).toBeNull();
+  });
+
+  it("names the tested action and changed mix that actually miss", () => {
+    const report = proposal(1140, false);
+    const result = summarizeInspection(reviewed, report);
+    expect(result.status).toBe("reversal");
+    expect(result.finding).toMatch(/270 s.*9\/10.*exception/i);
+    expect(result.witness).toMatch(/330 s.*331 s/);
+  });
+
+  it("names the actual cut instead of the step-time limit when capacity reverses a proposal", () => {
+    const report = proposal(1030, true);
+    const result = summarizeInspection(reviewed, report);
+    expect(result.status).toBe("reversal");
+    expect(result.finding).toMatch(/270 s.*9\/10.*979 s available/);
+  });
+
+  it("does not count a different action or a missing test as a survival", () => {
+    const report = proposal(1140, true);
+    for (const row of report.controls) if (row.kind === "standardize") row.reduced = report.reduced;
+    expect(summarizeInspection(reviewed, report).status).toBe("unknown");
+  });
+});

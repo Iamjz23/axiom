@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { practiceApi } from "../api/apPractice";
-import { AP_INITIAL, type APCause, type APExcerpt, type APFeedback, type APPracticeRecord, type APRevision } from "../domain/apPractice";
+import { AP_INITIAL, issuedPolicy, type APCause, type APExcerpt, type APFeedback, type APPracticeRecord, type APRevision } from "../domain/apPractice";
 import { useBlueprint } from "./blueprint";
 
 type Practice = {
@@ -15,6 +15,7 @@ type Practice = {
   revision: APRevision | null;
   witnesses: APExcerpt[];
   review: APFeedback | null;
+  policy?: APPracticeRecord["policy"];
   error: string | null;
   resume: (id: string | null) => Promise<void>;
   submit: (answer: APRevision) => Promise<void>;
@@ -22,7 +23,7 @@ type Practice = {
 
 const empty = {
   stage: "off" as const, blueprintId: null, previousId: null, branchId: null, baseRev: null,
-  decisionId: null, evidenceRevision: null, prediction: null, revision: null, witnesses: [], review: null, error: null,
+  decisionId: null, evidenceRevision: null, prediction: null, revision: null, witnesses: [], review: null, policy: undefined, error: null,
 };
 
 // Titles are editable. Only the server-created metadata marker selects this UI.
@@ -49,7 +50,12 @@ function accept(id: string, data: APPracticeRecord, previousId: string | null) {
       data.witnesses.map((e) => e.id).join() !== "E1,E2,E3,E4,E5") {
     throw new Error("This exercise could not be verified. Reopen it.");
   }
-  useAPPractice.setState({ ...data, previousId, error: null });
+  // A historical review may predate the rule. Never retroactively supply it,
+  // and never let a new answer proceed without the server-issued version.
+  if ((revealing || data.policy !== undefined) && !issuedPolicy(data.policy)) {
+    throw new Error("The exercise policy is unavailable.");
+  }
+  useAPPractice.setState({ ...data, policy: data.policy, previousId, error: null });
 }
 
 function fail(id: string | null, previousId: string | null, error: unknown) {
@@ -78,7 +84,7 @@ export const useAPPractice = create<Practice>((set, get) => ({
   },
   async submit(answer) {
     const { blueprintId: id, previousId, stage, decisionId } = get();
-    if (stage !== "reveal" || !id || !decisionId || !isAPPractice(id)) return;
+    if (stage !== "reveal" || !id || !decisionId || !isAPPractice(id) || !issuedPolicy(get().policy)) return;
     const token = ++generation;
     set({ stage: "loading", error: null });
     try {

@@ -23,11 +23,11 @@ export function candidate(report: Report) {
     miss.value === met.value + (axis.kind === "capacity" ? -1 : 1) && miss.witness?.disposition === "deferred" ? met : null;
 }
 
-function Stop({ trial, label }: { trial: PlanTrial; label: (poolId:string) => string }) {
+function Stop({ trial, label, scope }: { trial: PlanTrial; label: (poolId:string) => string; scope: string }) {
   const row = trial.witness;
   if (!row || row.disposition === "completed") return null;
   return <div className="limit-witness">
-    <b>#{row.ordinal} {stop[row.disposition]}{row.attempt && " · attempt " + row.attempt}</b>
+    <b>{scope} · #{row.ordinal} {stop[row.disposition]}{row.attempt && " · attempt " + row.attempt}</b>
     <span>{time(row.chargedSeconds)} of work kept</span>
     {row.claims.map(c => <span key={c.poolId}>
       {label(c.poolId)}: {time(c.requiredSeconds)} needed · {time(c.remainingSeconds)} left · {states[c.status]}
@@ -61,14 +61,19 @@ export function PlanLimitReport({ report, pool, currency, scenario }: {
         ? "Adjacent tests only" : report.proof === "sampled" ? "Sample only" : report.proof === "blocked" ? "Blocked" : "Unknown"}</strong>
       {trialLine(current,report.axis,"Now")}
       {report.met && trialLine(report.met,report.axis,"Meets")}
+      {trial && trial.gained != null && trial.lost != null &&
+        <span>At {time(trial.value)}: {trial.gained} gained · {trial.lost} lost vs current</span>}
       {report.miss && report.proof !== "blocked" && trialLine(report.miss,report.axis,"Misses")}
       {report.proof !== "certified" && <span>{report.reason}</span>}
-      {report.reduced && <span>−5% capacity (rounded down) · {time(report.reduced.availableSeconds)} → {served(report.reduced)}</span>}
     </>}
-    <Stop trial={failed} label={pool} />
-    {trial && trial.gained != null && trial.lost != null && <span>{trial.gained} gained · {trial.lost} lost vs current</span>}
+    <Stop trial={failed} label={pool} scope={adverse ? "Setback" :
+      failed === current || failed.value == null ? "Current" : "At " + time(failed.value)} />
+    {adverse && trial && trial.gained != null && trial.lost != null &&
+      <span>Setback: {trial.gained} gained · {trial.lost} lost vs current</span>}
     {!adverse && report.miss && report.miss.gained != null && report.miss.lost != null &&
       (report.miss.gained > 0 || report.miss.lost > 0) && <span>At {time(report.miss.value)}: {report.miss.gained} gained · {report.miss.lost} lost vs current</span>}
+    {!adverse && report.reduced && report.load &&
+      <span>Capacity −5% from {time(report.load.capacity)} (rounded down) · {time(report.reduced.availableSeconds)} → {served(report.reduced)}</span>}
     {!adverse && report.alternative && <>
       {trialLine(report.alternative.trial, report.alternative.axis, "Instead")}
       <span>{report.alternative.axis.kind === "seconds"
@@ -86,7 +91,8 @@ export function PlanLimitReport({ report, pool, currency, scenario }: {
       {!adverse && report.alternative && <span>Alternative labour: {money(report.alternative.trial.labourCents)}</span>}
       <span>No implementation costs or measured savings. Actual approval is separate.</span>
     </details>
-    {!adverse && <small>{report.tested.length} values tested · {report.omitted.toLocaleString("en-CA")} untested.
-      {report.proof === "certified" && " Fixed work, same cases and rules. Both neighbors replayed."}</small>}
+    {!adverse && <small>{report.tested.length} values tested · {report.proof === "certified"
+      ? "Both sides of the limit replayed. Same cases and rules, not an exhaustive search."
+      : report.omitted.toLocaleString("en-CA") + " untested."}</small>}
   </>;
 }

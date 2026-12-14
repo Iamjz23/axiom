@@ -47,7 +47,16 @@ export type APFeedback = {
   authority: string;
   flip: string;
 };
+// Exercise instructions are not invoice exhibits or real approval. Reject
+// version drift rather than accepting answers against a changed rule.
+export const AP_RELEASE_RULE = "Resolving a purchase-order mismatch and approving payment are separate duties. Payment requires sign-off by an AP reviewer.";
+export type APPolicy = { version: "ap-release/1"; rule: string };
+export function issuedPolicy(policy?: APPolicy) {
+  return policy?.version === "ap-release/1" && policy.rule === AP_RELEASE_RULE ? policy : null;
+}
+
 export type APPracticeRecord = {
+  policy?: APPolicy;
   blueprintId: string;
   decisionId: string;
   branchId: string;

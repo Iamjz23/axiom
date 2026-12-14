@@ -11,7 +11,7 @@ import { fromBoardPayload, toGraphPayload } from "../domain/snapshot";
 import { PlanDifference, type DifferenceSource } from "../panels/PlanDifference";
 import { WalkExport } from "../panels/WalkExport";
 import type { BoardNode, BoardEdge } from "../domain/types";
-import type { PlanResult, PlanTrace } from "../engine/routedPlan.mjs";
+import type { PlanResult, PlanTrace, PlanSpec, VectorSpec, VectorWork } from "../engine/routedPlan.mjs";
 import { AdaptiveHud } from "../panels/AdaptiveHud";
 import { useDiagnosis } from "../panels/DiagnosticLedger";
 import { useTraceTour } from "../panels/TraceTour";
@@ -69,6 +69,27 @@ function drawResourceLinks(graph: { nodes: BoardNode[]; edges: BoardEdge[] }) {
       sourceHandle: "resource_out", targetHandle: "resource_in"});
   }
   return {nodes:graph.nodes, edges:[...graph.edges, ...links]};
+}
+
+/** Only expose fields that this topology's settings adapter can edit.
+ * A repeated title or a position on screen never identifies a parameter. */
+function planField(node: BoardNode, spec: PlanSpec | VectorSpec, joint: boolean) {
+  const [first, second] = spec.decisions;
+  const approval: VectorWork | undefined = second.arms.exception.steps[0];
+  if (!approval) return null;
+  if (node.data.family === "constraint") {
+    const pool = node.data.resourceId ?? node.id;
+    if (pool === approval.poolId) return "plan-capacity";
+    if (joint && pool === approval.extraResources?.[0]?.resourceId) return "joint-capacity";
+  }
+  if (node.id === second.id) return "plan-gate-state";
+  if (node.id === approval.id) return joint ? "joint-signer-seconds" : "plan-sign";
+  if (!joint) {
+    if (node.id === second.arms.standard.steps[0]?.id) return "plan-filing";
+    if (node.id === first.arms.exception.steps[0]?.id) return "plan-exception";
+    if (node.id === first.id && spec.basis === "scenario") return "plan-overlap";
+  }
+  return null;
 }
 
 type LocalEdit = { form: PlanForm | JointForm; rev: number; nodes: BoardNode[]; edges: BoardEdge[] };
@@ -156,13 +177,6 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
   const player = useTraceTour({ ...graph, meta, derived, masked: !result,
     sessionKey: [branch, revision, version, !!edit].join(":") });
   const diagnosis = useDiagnosis(false, { ...graph, meta, derived });
-  const tools = useMemo<CanvasTools>(() => ({
-    diagnosis, inspected: null, reviewing: true, target: null, path: null, lane: null,
-    synthesizing: false, canSynthesize: false, canProbe: () => false,
-    synthesize: () => {}, discover: () => {}, probe: () => {},
-  }), [diagnosis]);
-  const live = useLiveBoard({ enabled: !!result, ...graph, meta, derived, tools, trace: player.highlight,
-    disabled: true, masked: !result, envelope: null });
 
   const stopped = useMemo(() => result?.trace.find(t => t.disposition !== "completed")?.ordinal ?? 1, [result]);
   const ordinal = player.ordinal ?? (order == null ? stopped : Number(order));
@@ -306,6 +320,51 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
       digest={derived.digest} preview={!!edit} disabled={!limitReady}
       onTry={limitForm && valid ? tryLimit : undefined} /> : null;
 
+  // Card navigation is view-only. Bind it to the committed render as well as
+  // branch identity: siblings intentionally reuse the same node and input IDs.
+  const workspace = useRef<HTMLElement>(null);
+  const generation = useMemo(() => ({ graph, project, branch, revision, version, ordinal }),
+    [graph, project, branch, revision, version, ordinal, locked, showing, sharing, !!player.controls]);
+  const active = useRef<typeof generation | null>(null);
+  useLayoutEffect(() => {
+    active.current = generation;
+    return () => { active.current = null; };
+  }, [generation]);
+  const [selection, setSelection] = useState<{scope:typeof generation; id:string; note:string} | null>(null);
+  const inspected = selection?.scope === generation ? selection : null;
+  const interactive = !!result && !!spec && !locked && !stale && !error && !showing && !sharing && !player.controls;
+  function inspectPlan(id: string) {
+    const state = useBlueprint.getState();
+    const main = workspace.current;
+    if (!main || !spec || !interactive || active.current !== generation || working.current ||
+        !branch || !project || state.branchId !== branch || state.blueprintId !== project ||
+        state.rev !== revision || state.nodes !== nodes || state.edges !== edges || state.graphVersion !== version ||
+        state.saveState !== "saved" || state.saveUnconfirmed || state.pendingSource || state.deletingBranchId) return;
+    const node = graph.nodes.find(n => n.id === id);
+    if (!node) return;
+    const key = valid && limitForm ? planField(node, spec, joint) : null;
+    const input = key ? main.querySelector<HTMLElement>("#" + key + ":not(:disabled)") : null;
+    const target = input ?? main.querySelector<HTMLInputElement>("#plan-case:not(:disabled)");
+    if (!target) return;
+    const reached = current && (node.data.family === "constraint"
+      ? current.attempts.some(a => a.poolId === (node.data.resourceId ?? node.id)) : current.nodeIds.includes(id));
+    const note = input ? "" : node.data.title + " · Fixed in this view. " +
+      (!current ? "Choose a case." : "Case #" + ordinal + (reached ? " reached this card." : " has no recorded visit here."));
+    setSelection({scope:generation, id, note});
+    const disclosure = target.closest("details");
+    if (disclosure) disclosure.open = true;
+    // No queued focus and no form mutation. Keep keyboard and pointer paths identical.
+    target.focus({preventScroll:true});
+    target.scrollIntoView({block:"nearest",inline:"nearest"});
+  }
+  const tools: CanvasTools = {
+    diagnosis, inspected: inspected?.id ?? null, reviewing: true, target: null, path: null, lane: null,
+    inspectPlan: interactive ? inspectPlan : undefined,
+    synthesizing: false, canSynthesize: false, canProbe: () => false,
+    synthesize: () => {}, discover: () => {}, probe: () => {},
+  };
+  const live = useLiveBoard({ enabled: !!result, ...graph, meta, derived, tools, trace: player.highlight,
+    disabled: true, masked: !result, envelope: null });
   function focusCase() {
     document.getElementById(player.ordinal ? "playback-order" : "plan-case")?.focus();
   }
@@ -335,7 +394,7 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
       </>}
     </header>
     {parked && <SaveRecovery />}
-    <main className="plan-body" data-joint={joint || undefined}
+    <main ref={workspace} className="plan-body" data-joint={joint || undefined}
       id={joint ? (upgrade ? "joint-preview" : "joint-workspace") : (upgrade ? "plan-preview" : "plan-workspace")} inert={parked}>
       <div className="plan-main">
         {showing ? <PlanDifference source={showing} onClose={dismissComparison} onFirstChange={firstChanged}
@@ -366,8 +425,9 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
               <p>{issue}</p><small>Results and tracing stay off until the route is complete.</small></div>}
         </section>
         <section id="plan-inspection" aria-label="Inspect one case">
+          {inspected?.note && <span id="plan-context" role="status">{inspected.note}</span>}
           <div className="plan-case-controls">
-            <label>Case <input id="plan-case" type="number" min="1" step="1" max={result?.trace.length}
+            <label>{edit || upgrade ? "Preview" : "Current"} · Case <input id="plan-case" type="number" min="1" step="1" max={result?.trace.length}
               value={result ? (player.ordinal ?? order ?? stopped) : ""} disabled={!result || !!player.ordinal}
               onChange={e => setOrder(e.target.value)} /></label>
             <button id="plan-trace" type="button" disabled={!current || !player.traceReady}

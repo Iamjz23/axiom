@@ -234,7 +234,10 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       ref={articleRef}
       className={`card card--${family}${selected ? " is-selected" : ""}${diffMark ? ` card--diff-${diffMark.status}` : ""}`}
       aria-label={`${FAMILY_LABEL[family]}: ${data.title}`}
-      aria-current={selected ? true : undefined}
+      aria-current={selected || tools?.inspected === id ? true : undefined}
+      aria-keyshortcuts={tools?.inspectPlan ? "Enter Space" : undefined}
+      data-plan-inspect={tools?.inspectPlan ? true : undefined}
+      title={tools?.inspectPlan ? "Show this card’s setting or case details" : undefined}
       aria-describedby={diffMark ? `card-diff-${id}` : undefined}
       data-family={family}
       data-live={signal ? "true" : undefined}
@@ -262,7 +265,13 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       onClick={(event) => {
         const handle = handleAt(event.target);
         const handleId = handle?.getAttribute("data-handleid");
-        if (!handleId) return;
+        if (!handleId) {
+          if (tools?.inspectPlan) {
+            event.stopPropagation();
+            tools.inspectPlan(id);
+          }
+          return;
+        }
         event.stopPropagation();
         const start = pointerStart.current;
         pointerStart.current = null;
@@ -275,7 +284,15 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       }}
       onKeyDown={(event) => {
         if (event.target instanceof Element && event.target.closest("[data-live-input]")) return;
-        if (tools?.reviewing) return;
+        if (tools?.reviewing) {
+          if (event.target === event.currentTarget && tools.inspectPlan &&
+              (event.key === "Enter" || event.key === " ")) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) tools.inspectPlan(id);
+          }
+          return;
+        }
         const handle = handleAt(event.target);
         const handleId = handle?.getAttribute("data-handleid");
         if (handle && handleId) {

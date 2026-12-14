@@ -157,7 +157,8 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
 
   const { flow, bottleneck, outcomes } = model;
   const state = bottleneck?.state ?? "Unknown";
-  const label = plan ? "Peak planned load" : "Bottleneck";
+  const label = plan ? "Peak planned load" : state === "Unknown" ? "Check capacity"
+    : state === "Blocked" ? "Bottleneck" : "Peak planned load";
   const heading = bottleneck ? label + " · " + bottleneck.name : label;
   const detail = bottleneck ? heading + " · " + bottleneck.detail : "Check the route and capacity inputs.";
   const total = plan ? plan.result?.ledger.arrived
