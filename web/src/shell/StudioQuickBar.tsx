@@ -23,8 +23,8 @@ function parse(key: Key, text: string): number | null {
   return Number(BigInt(whole) * 100n + BigInt(cents.padEnd(2, "0")));
 }
 
-export function StudioQuickBar({ frozen, disabled, onCommit, probing = false }: {
-  frozen: boolean; disabled: boolean; onCommit: () => void; probing?: boolean;
+export function StudioQuickBar({ frozen, disabled, onCommit, probing = false, synthesizing = false }: {
+  frozen: boolean; disabled: boolean; onCommit: () => void; probing?: boolean; synthesizing?: boolean;
 }) {
   const nodes = useBlueprint((s) => s.nodes);
   const meta = useBlueprint((s) => s.studioMeta);
@@ -52,10 +52,10 @@ export function StudioQuickBar({ frozen, disabled, onCommit, probing = false }: 
   };
   return (
     <div id="studio-quick-bar" role="group" aria-label="Quick inputs">
-      {probing ? <span className="studio-truth">Before fault</span> : frozen ? <span className="studio-truth" title="Editing a number previews a What-If. The original is locked.">Ground Truth</span> :
+      {synthesizing ? <span className="studio-truth">Baseline</span> : probing ? <span className="studio-truth">Before fault</span> : frozen ? <span className="studio-truth" title="Editing a number previews a What-If. The original is locked.">Ground Truth</span> :
         assumed ? <span className="studio-assumed" title="Inputs include editable industry assumptions, not measurements.">Assumed</span> : null}
       {fields.map(([key, label, id]) => {
-        const lock = probing ? "Close Probe to edit the model." : disabled ? "Resolve the pending changes before editing." : locks[key];
+        const lock = probing || synthesizing ? "Close the preview to edit the model." : disabled ? "Resolve the pending changes before editing." : locks[key];
         const value = values[key];
         const shown = value == null ? "" : key === "priceCents" ? (value / 100).toFixed(2) : String(value);
         return <label htmlFor={id} key={key} title={lock} className={lock ? "quick-locked" : ""}>
@@ -63,7 +63,7 @@ export function StudioQuickBar({ frozen, disabled, onCommit, probing = false }: 
           <input id={id} type="text" aria-label={label} inputMode={key === "priceCents" ? "decimal" : "numeric"}
             maxLength={14} readOnly={!!lock} aria-description={lock}
             onFocus={() => setReason(lock ?? "")}
-            placeholder={lock && !probing ? "Locked" : "Unknown"} value={edit?.key === key ? edit.text : shown}
+            placeholder={lock && !probing && !synthesizing ? "Locked" : "Unknown"} value={edit?.key === key ? edit.text : shown}
             onChange={(e) => { setError(""); setEdit({ key, text: e.target.value }); }}
             onBlur={() => { setReason(""); commit(key); }}
             onKeyDown={(e) => {

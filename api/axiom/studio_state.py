@@ -52,7 +52,10 @@ def current_metadata(state, graph: GraphIn):
                 # packet. Never reinstate the obsolete missing tag or invent a citation.
                 del entries[field]
                 continue
-            if originals[node_id][field] != fingerprint(data.family, value):
+            # An explicit assumption (including a synthesized work estimate)
+            # cannot inherit an old quotation just because the numbers collide.
+            if (originals[node_id][field] != fingerprint(data.family, value)
+                    or (tag["kind"] == "quoted" and data.provenance.get(field) == "assumed")):
                 tag = {"kind": "missing" if value is None else "base_rate", "modified": True}
                 entries[field] = tag
             data.provenance[field] = stored_tag(value, tag["kind"])

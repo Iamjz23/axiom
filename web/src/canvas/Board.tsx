@@ -13,6 +13,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { CardNode } from "./Card";
+import { ProposalNode, proposalGraph } from "./ProposalLane";
 import { ReadOnlyCard } from "./ReadOnlyCard";
 import { InsertableEdge } from "./InsertableEdge";
 import { InsertMenu, type InsertKind } from "./InsertMenu";
@@ -29,7 +30,7 @@ import { useWorkspace } from "../state/workspace";
 /** A wire is a thin target; this is the width of the invisible hit area around it. */
 const EDGE_INTERACTION_WIDTH = 28;
 
-const nodeTypes = { card: CardNode, ghost: ReadOnlyCard } satisfies NodeTypes;
+const nodeTypes = { card: CardNode, ghost: ReadOnlyCard, proposal: ProposalNode } satisfies NodeTypes;
 const edgeTypes = { insertable: InsertableEdge } satisfies EdgeTypes;
 
 /**
@@ -92,7 +93,7 @@ function styledEdges(
     const stroke = cue ?? (live && edge.relation === "flows_to" ? "#96a5bf" : look.stroke);
     const tools = live?.tools;
     const fault = !!tools?.path?.edgeIds.includes(edge.id);
-    const flags = tools && !tools.probing ? tools.diagnosis.wires.get(edge.id) : undefined;
+    const flags = tools && !tools.reviewing ? tools.diagnosis.wires.get(edge.id) : undefined;
     const description = [info?.countLabel, info?.private ? "Private boundary" : undefined,
       fault ? "Fault path" : undefined, flags?.length ? "X-Ray: " + flags.join(", ") : undefined,
       info?.load ? info.load.name + " · " + info.load.load + " " + info.load.state : undefined].filter(Boolean).join(" · ");
@@ -119,7 +120,7 @@ function styledEdges(
       className,
       data: {
         label: live && edge.relation === "uses_resource" ? "" : label,
-        probing: tools?.probing,
+        probing: tools?.reviewing,
         flagged: !!flags?.length,
         curved: !!live && (edge.relation === "flows_to" || (!live.routed && edge.relation === "uses_resource")),
         reading: live && description ? description : undefined,
@@ -172,21 +173,36 @@ export type BoardDiffOverlay = {
  */
 // Only band crossings trigger a render. Panning and continuous zoom do not
 // subscribe the graph or each card to the viewport transform.
-function ZoomBand({ host }: { host: RefObject<HTMLDivElement | null> }) {
+function ZoomBand({ host, focus }: { host: RefObject<HTMLDivElement | null>; focus?: string[] }) {
   const overview = useStore((s) => s.transform[2] < 0.56);
-  const { fitView, getZoom } = useReactFlow();
+  const { fitView, getZoom, getViewport, setViewport } = useReactFlow();
+  const previous = useRef<ReturnType<typeof getViewport> | null>(null);
+  const focusKey = JSON.stringify(focus ?? []);
   const height = useStore((s) => s.height);
   const width = useStore((s) => s.width);
   const priorZoom = useRef<number | null>(null);
   // Auto-fit layouts when the tour, HUD, or inspector changes the usable area.
   // Do not fight deliberate zoom or update the viewport on every calculation.
   useEffect(() => {
-    if (!height || !width || (priorZoom.current !== null && Math.abs(getZoom() - priorZoom.current) > 0.01)) return;
+    if (!height || !width) return;
+    if (focus?.length) {
+      previous.current ??= getViewport();
+      const frame = requestAnimationFrame(() => {
+        void fitView({ nodes: focus.map((id) => ({ id })), maxZoom: 1.12, padding: 0.13 });
+      });
+      return () => cancelAnimationFrame(frame);
+    }
+    if (previous.current) {
+      void setViewport(previous.current);
+      previous.current = null;
+      return;
+    }
+    if (priorZoom.current !== null && Math.abs(getZoom() - priorZoom.current) > 0.01) return;
     const frame = requestAnimationFrame(() => {
       void fitView({ padding: 0.13 }).then(() => { priorZoom.current = getZoom(); });
     });
     return () => cancelAnimationFrame(frame);
-  }, [height, width, fitView, getZoom]);
+  }, [height, width, fitView, getZoom, getViewport, setViewport, focusKey]);
   useEffect(() => {
     const board = host.current;
     if (!board) return;
@@ -228,13 +244,13 @@ export function Board({
   const [insertKind, setInsertKind] = useState<InsertKind | null>(null);
   const caseArm = useWorkspace((state) => state.caseArm);
   const setCaseArm = useWorkspace((state) => state.setCaseArm);
-  const probing = !!live?.tools.probing;
+  const reviewing = !!live?.tools.reviewing;
   useEffect(() => {
-    if (!probing) return;
+    if (!reviewing) return;
     setInsertEdgeId(null);
     setInsertKind(null);
     setCaseArm(null);
-  }, [probing, setCaseArm]);
+  }, [reviewing, setCaseArm]);
 
   const onInsert = useCallback((edgeId: string) => {
     setInsertEdgeId(edgeId);
@@ -453,21 +469,24 @@ export function Board({
     return { ...caseArm, edge, rows, simulated, count };
   }, [caseArm, edges, nodes, routedSummary]);
 
+  const lane = live?.tools.lane;
+  const proposal = useMemo(() => lane ? proposalGraph(drawnNodes as BoardNode[], drawnEdges, lane) : null,
+    [drawnNodes, drawnEdges, lane]);
   return (
     <div ref={host} className="board" id="board" tabIndex={-1} aria-label="Blueprint canvas">
       <ReactFlow
-        nodes={drawnNodes}
-        edges={drawnEdges}
+        nodes={proposal?.nodes ?? drawnNodes}
+        edges={proposal?.edges ?? drawnEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        onNodesChange={probing ? undefined : onNodesChange}
-        onEdgesChange={probing ? undefined : onEdgesChange}
-        elementsSelectable={!probing}
+        onNodesChange={reviewing ? undefined : onNodesChange}
+        onEdgesChange={reviewing ? undefined : onEdgesChange}
+        elementsSelectable={!reviewing}
         // React Flow disables pointer events on a read-only node if it has no
         // click handler. Keep the child Probe button reachable for stacking.
-        onNodeClick={(_event, node) => { if (!probing) select(node.id); }}
-        onEdgeClick={probing ? undefined : (_event, edge) => selectEdge(edge.id)}
-        onPaneClick={probing ? undefined : () => select(null)}
+        onNodeClick={(_event, node) => { if (!reviewing) select(node.id); }}
+        onEdgeClick={reviewing ? undefined : (_event, edge) => selectEdge(edge.id)}
+        onPaneClick={reviewing ? undefined : () => select(null)}
         onConnect={live?.sandbox ? undefined : onConnect}
         nodesConnectable={!live?.sandbox}
         nodesDraggable={!live?.sandbox}
@@ -487,7 +506,7 @@ export function Board({
         maxZoom={1.6}
         proOptions={{ hideAttribution: true }}
       >
-        {live && <ZoomBand host={host} />}
+        {live && <ZoomBand host={host} focus={proposal?.focus} />}
         <Background gap={22} size={1} color="#d8d2c4" />
         <Controls showInteractive={false} />
       </ReactFlow>
@@ -612,7 +631,7 @@ export function Board({
         />
       ) : null}
 
-      {caseSet && !live?.masked && !probing ? (
+      {caseSet && !live?.masked && !reviewing ? (
         <aside
           className="route-case-set"
           id="route-case-set"

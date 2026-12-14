@@ -14,6 +14,8 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
+from fastapi.exception_handlers import request_validation_exception_handler
+from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -35,6 +37,7 @@ from .probe_api import router as probe_router
 from .proof_routes import router as proof_router
 from .routes import router as api_router
 from .studio_api import router as studio_router
+from .synthesis import router as synthesis_router
 
 ALLOWED_HOSTS = {"127.0.0.1", "localhost", "testserver"}
 LOOPBACK_ORIGINS = {"127.0.0.1", "localhost", "::1"}
@@ -107,6 +110,18 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
                 )
         return await call_next(request)
 
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, error: RequestValidationError) -> JSONResponse:
+        # FastAPI's normal validation response echoes the invalid input. A
+        # proposal can carry the board and private fallback-owner information.
+        if (request.url.path.endswith("/fork") and isinstance(error.body, dict)
+                and "synthesis" in error.body):
+            return JSONResponse(status_code=422, content={
+                "code": "invalid_synthesis",
+                "message": "Check the selected step, versions, review inputs and fallback owner.",
+            })
+        return await request_validation_exception_handler(request, error)
+
     @app.exception_handler(ApiProblem)
     async def problem_handler(_request: Request, problem: ApiProblem) -> JSONResponse:
         content: dict[str, object] = {"code": problem.code, "message": problem.message}
@@ -116,6 +131,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
 
     app.include_router(api_router)
     app.include_router(studio_router)
+    app.include_router(synthesis_router)
     app.include_router(actions_router)
     app.include_router(envelope_router)
     app.include_router(probe_router)

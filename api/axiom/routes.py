@@ -26,6 +26,7 @@ from .graph import GRAPH_SCHEMA_VERSION, LEGACY_GRAPH_SCHEMA_VERSIONS, GraphIn
 from .grounding import locate_quote
 from .imports import batches
 from .schemas import StrictModel
+from .synthesis import GhostInput
 
 router = APIRouter(prefix="/api")
 
@@ -83,6 +84,7 @@ class ForkIn(StrictModel):
     name: str = Field(min_length=1, max_length=120)
     base_rev: int = Field(ge=0, le=2**63 - 1)
     graph: GraphIn | None = None
+    synthesis: GhostInput | None = None
 
 
 class BlueprintPatch(StrictModel):
@@ -403,6 +405,7 @@ def fork_branch(branch_id: str, payload: ForkIn, request: Request) -> dict:
         name=payload.name,
         base_rev=payload.base_rev,
         graph=payload.graph,
+        synthesis=payload.synthesis,
     )
 
 

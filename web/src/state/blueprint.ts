@@ -28,6 +28,9 @@ import { fromGraphPayload, toGraphPayload } from "../domain/snapshot";
 import { editQuickBar, reviseConfidence, type QuickBarInput, type StudioMeta, type StudioStart } from "../domain/studio";
 import { studioTemplate } from "../domain/studioTemplates";
 import { editInline } from "../domain/inlineControl";
+import { previewGhost, type GhostInput } from "../domain/synthesis";
+import { projectProbe } from "../domain/probe";
+import { stableStringify } from "../domain/stress";
 import { beginLayer, captureLayer, clearLayer, previewLayer, restoreLayer, type WhatIf } from "../domain/whatIf";
 import type { Branch } from "../api/client";
 import {
@@ -634,6 +637,9 @@ type BlueprintState = {
   refreshBranches: () => Promise<void>;
   switchBranch: (id: string) => Promise<void>;
   forkCurrent: (name: string) => Promise<string | null>;
+  acceptGhost: (request: {
+    branchId: string; baseRev: number; childId: string; name: string; input: GhostInput;
+  }) => Promise<string | null>;
   forkFrom: (branchId: string, name: string) => Promise<string | null>;
   forkPrepared: (input: {
     name: string;
@@ -1689,6 +1695,46 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     const baseRev = parent?.rev ?? get().branches.find((branch) => branch.id === branchId)?.rev;
     if (baseRev === undefined) return null;
     return forkAndSelect(branchId, { name, base_rev: baseRev });
+  },
+
+  /** Rebuild the selected hypothesis against the saved parent. Never trust a
+   * UI verdict or graph, and never guess which child an interrupted POST made.
+   * A retry reuses the caller's child ID and must match the same transaction. */
+  acceptGhost: async ({ branchId, baseRev, childId, name, input }) => {
+    const state = get();
+    const { blueprintId, graphVersion } = state;
+    const epoch = saveEpoch;
+    if (!blueprintId || !branchId || state.branchId !== branchId || state.rev !== baseRev ||
+        !canLeave(state, epoch) || !childId || childId === branchId || !name.trim() || gesture) return null;
+    const board = projectProbe(state.nodes, state.edges, state.requestedUnits);
+    const synthesis = { ...input };
+    const ghost = previewGhost(board, synthesis);
+    if (!ghost || ghost.guard === "regression" || ghost.tax?.status === "negative") return null;
+    const parent = snapshot(state.nodes, state.edges, graphVersion);
+    const current = () => canLeave(get(), epoch) && get().branchId === branchId &&
+      get().blueprintId === blueprintId && get().rev === baseRev && !gesture &&
+      snapshot(get().nodes, get().edges, get().graphVersion) === parent;
+    try {
+      const child = await api.forkBranch(branchId, {
+        child_id: childId, name, base_rev: baseRev, synthesis,
+        graph: toGraphPayload(ghost.preview.nodes, ghost.preview.edges, graphVersion),
+      });
+      if (!current() || child.id !== childId || child.blueprint_id !== blueprintId || child.parent_id !== branchId ||
+          child.parent_rev !== baseRev || child.rev !== 0) return null;
+      const [receipt, studio] = await Promise.all([
+        api.readSynthesis(childId, 0), api.readStudio(blueprintId, childId, 0),
+      ]);
+      if (!current() || receipt.stale || receipt.branch_id !== childId || receipt.base_rev !== 0 ||
+          receipt.parent_id !== branchId || receipt.parent_rev !== baseRev ||
+          stableStringify(receipt.synthesis) !== stableStringify(synthesis)) return null;
+      const branches = get().branches.filter((b) => b.id !== childId);
+      adoptBranch(child, studio, [...branches, { id: childId, name: child.name, parent_id: branchId, rev: 0 }]);
+      await Promise.allSettled([get().refreshProjects(), get().refreshLogs(), get().refreshDrills()]);
+      return get().branchId === childId ? childId : null;
+    } catch (error) {
+      if (error instanceof ApiError && error.status < 500) return null;
+      throw new Error("Could not confirm this variant. Retry with the same proposal or check the branch list.");
+    }
   },
 
   /** Transactional candidate fork at a captured revision. No edits or saves to the parent. */

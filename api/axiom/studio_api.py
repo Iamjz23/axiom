@@ -117,7 +117,7 @@ def read_studio(
 # Include nullable/non-FK references and ON DELETE CASCADE/SET NULL links.
 # No branch-level operation should silently remove or detach evidence.
 _HISTORY = (
-    ("probe_pins", "branch_id"),
+    ("probe_pins", "branch_id"), ("synthesis_lineage", "branch_id"),
     ("field_logs", "branch_id"), ("drill_attempts", "branch_id"),
     ("decision_runs", "baseline_branch_id"), ("decision_runs", "candidate_branch_id"),
     ("protocol_sessions", "branch_id"), ("protocol_assessments", "branch_id"),

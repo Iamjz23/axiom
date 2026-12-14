@@ -139,11 +139,12 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   const signal = live?.nodes.get(id);
   const tools = live && !live.masked ? live.tools : null;
   const path = tools?.path;
+  const prior = tools?.lane?.targetId === id ? tools.lane.seconds : null;
   const fault = path?.rootIds.includes(id);
   const jam = path?.jamId === id;
   const loss = path?.lossId === id;
   const marker = [fault && "Fault", jam && "Jam", loss && "Loss"].filter(Boolean).join(" · ");
-  const flags = !tools?.probing && tools?.diagnosis.flags.get(id);
+  const flags = !tools?.reviewing && tools?.diagnosis.flags.get(id);
   const trace = live?.trace;
   // In a serial workflow the pool feeds all its steps from a separate lane.
   // Keep its pins off the horizontal work channel; pin IDs stay canonical.
@@ -185,8 +186,8 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
     const card = articleRef.current;
     if (!card) return;
     for (const handle of card.querySelectorAll<HTMLElement>(".react-flow__handle")) {
-      handle.tabIndex = tools?.probing ? -1 : 0;
-      if (tools?.probing) handle.setAttribute("aria-disabled", "true");
+      handle.tabIndex = tools?.reviewing ? -1 : 0;
+      if (tools?.reviewing) handle.setAttribute("aria-disabled", "true");
       else handle.removeAttribute("aria-disabled");
       handle.setAttribute("role", "button");
       const handleId = handle.getAttribute("data-handleid");
@@ -196,10 +197,10 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       else handle.removeAttribute("aria-pressed");
       handle.classList.toggle("is-pending", isPending);
     }
-  }, [family, pending, id, tools?.probing]);
+  }, [family, pending, id, tools?.reviewing]);
 
   const activatePin = (handleId: string) => {
-    if (tools?.probing) { announce("Close Probe before changing connections."); return; }
+    if (tools?.reviewing) { announce("Close the preview before changing connections."); return; }
     if (live?.sandbox) { announce("Save this variant or revert before changing connections."); return; }
     const info = pinInfo(handleId);
     if (!info) return;
@@ -242,6 +243,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       data-modified={signal?.modified || undefined}
       data-trace={traced}
       data-diagnosed={tools?.inspected === id || undefined}
+      data-ghost-old={prior != null || undefined}
       data-probe-target={tools?.target === id || undefined}
       data-probe-path={path?.nodeIds.includes(id) || undefined}
       data-probe-root={fault || undefined}
@@ -272,7 +274,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       }}
       onKeyDown={(event) => {
         if (event.target instanceof Element && event.target.closest("[data-live-input]")) return;
-        if (tools?.probing) return;
+        if (tools?.reviewing) return;
         const handle = handleAt(event.target);
         const handleId = handle?.getAttribute("data-handleid");
         if (handle && handleId) {
@@ -500,9 +502,9 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
           </svg><span className="sr-only">Private</span>
         </span>}
         {signal?.modified && <span className="live-modified" title="Modified"><span className="sr-only">Modified</span></span>}
-        {signal?.pool && <span className="live-health-dot" title={signal.pool.state} aria-label={"Pool: " + signal.pool.state} />}
+        {prior == null && signal?.pool && <span className="live-health-dot" title={signal.pool.state} aria-label={"Pool: " + signal.pool.state} />}
         {marker && <span className="probe-marker">{marker}</span>}
-        {tools && <span className="node-instruments nodrag nopan" data-live-input=""
+        {tools && !tools.synthesizing && <span className="node-instruments nodrag nopan" data-live-input=""
           onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}
           onKeyDown={(e) => e.stopPropagation()}>
           {flags && flags.length > 0 && <button type="button" className="xray-node" id={"xray-node-" + id}
@@ -513,7 +515,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
               <path d="M10 2 19 18H1ZM10 7v5m0 2v1"/>
             </svg>
           </button>}
-          {!tools.probing && <span className="live-hint" onMouseLeave={() => setHint(false)}>
+          {!tools.reviewing && <span className="live-hint" onMouseLeave={() => setHint(false)}>
             <button id={"discover-" + id} type="button" aria-label={"Why keep " + data.title + "?"}
               aria-describedby={hint && signal?.why ? "why-" + id : undefined}
               onMouseEnter={() => setHint(true)} onClick={() => tools.discover(id, "discover-" + id)}
@@ -523,6 +525,14 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
               <b>Why insiders keep it</b>{signal.why}<b>Hidden tax</b>{signal.tax}
             </span>}
           </span>}
+          {family === "process" && !tools.reviewing && <button type="button"
+            className="node-probe node-synthesize" id={"synthesize-" + id}
+            disabled={!tools.canSynthesize || !data.activeSeconds || data.activeSeconds < 2}
+            aria-label={"Synthesize alternatives for " + data.title}
+            title={!tools.canSynthesize ? "Save the model before comparing alternatives." : "Synthesize modeled alternatives"}
+            onClick={() => tools.synthesize(id)}>
+            <Icon name="synthesize" /><span>Synthesize</span>
+          </button>}
           {tools.canProbe(id) && <button type="button" className="node-probe" id={"probe-node-" + id}
             data-probe-node={id} aria-pressed={tools.target === id} aria-label={"Probe " + data.title}
             title={"Probe " + data.title} onClick={() => tools.probe(id)}>
@@ -554,7 +564,8 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
         )}
       </header>
       <h3 className="card__title">{data.title}</h3>
-      {signal && live && (signal.control || signal.metric || live.masked)
+      {prior != null ? <p className="ghost-old-value">Before · {prior} s / case</p>
+        : signal && live && (signal.control || signal.metric || live.masked)
         ? <LiveFace id={id} title={data.title} signal={signal} disabled={live.disabled} masked={live.masked} />
         : <>
       {data.subtitle && <p className="card__subtitle">{data.subtitle}</p>}

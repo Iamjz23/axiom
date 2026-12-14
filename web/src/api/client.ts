@@ -1,6 +1,7 @@
 import type { Intent, IntentFields } from "../domain/intent";
 import type { GraphPayload } from "../domain/snapshot";
 import type { StudioMeta } from "../domain/studio";
+import type { GhostInput } from "../domain/synthesis";
 import type { OutcomeSearchResult } from "../domain/outcomeSearch";
 import type { DrawerRival, DrawerWithdrawal, ReviewDrawerView } from "../domain/reviewDrawer";
 import type {
@@ -58,6 +59,11 @@ export type Branch = {
   graph: GraphPayload;
 };
 export type BranchMeta = { id: string; name: string; parent_id: string | null; rev: number };
+export type SynthesisInfo = {
+  branch_id: string; base_rev: number;
+  parent_id: string | null; parent_rev: number | null;
+  synthesis: GhostInput | null; stale: boolean;
+};
 export type BlueprintListItem = BlueprintSummary & { branches: BranchMeta[] };
 export type BlueprintDetail = {
   blueprint: BlueprintSummary;
@@ -1105,9 +1111,12 @@ export const api = {
       body: JSON.stringify({ base_rev: baseRev, graph }),
     }),
 
+  readSynthesis: (branchId: string, rev: number) =>
+    request<SynthesisInfo>(`/api/branches/${branchId}/synthesis?base_rev=${rev}`),
+
   forkBranch: (
     branchId: string,
-    input: { child_id: string; name: string; base_rev: number; graph?: GraphPayload },
+    input: { child_id: string; name: string; base_rev: number; graph?: GraphPayload; synthesis?: GhostInput },
   ) =>
     request<Branch>(`/api/branches/${branchId}/fork`, {
       method: "POST",

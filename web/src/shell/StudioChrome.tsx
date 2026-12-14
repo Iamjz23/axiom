@@ -28,7 +28,7 @@ export function useStudioMode() {
   };
 }
 
-type IconName = "service" | "enterprise" | "role" | "case" | "export" | "file" | "compare" | "delete" | "arrow" | "undo" | "redo" | "tools" | "evidence" | "tour" | "chevron" | "xray" | "probe";
+type IconName = "service" | "enterprise" | "role" | "case" | "export" | "file" | "compare" | "delete" | "arrow" | "undo" | "redo" | "tools" | "evidence" | "tour" | "chevron" | "xray" | "probe" | "synthesize";
 const paths: Record<IconName, string> = {
   service: "M4 10v10h16V10M3 10l2-6h14l2 6a3 3 0 0 1-6 0 3 3 0 0 1-6 0 3 3 0 0 1-6 0ZM9 20v-5h6v5",
   enterprise: "M2 20h20M5 20V4h10v16M15 9h5v11M8 8h.6M11.5 8h.6M8 12h.6M11.5 12h.6M9 20v-4h2v4",
@@ -47,6 +47,7 @@ const paths: Record<IconName, string> = {
   chevron: "M6 9l6 6 6-6",
   xray: "M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5M2 12h6l2-4 4 8 2-4h6",
   probe: "M12 2v5m0 10v5M2 12h5m10 0h5M4 12a8 8 0 1 0 16 0 8 8 0 1 0-16 0ZM11 12h2",
+  synthesize: "M2 12h6c4 0 4-7 8-7h5m-4-3 4 3-4 3M8 12h13m-4-3 4 3-4 3M8 12c4 0 4 7 8 7h5m-4-3 4 3-4 3",
 };
 
 export function Icon({ name }: { name: IconName }) {

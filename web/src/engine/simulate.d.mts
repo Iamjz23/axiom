@@ -43,6 +43,15 @@ export interface ResultRow {
   coversCosts: boolean | null;
 }
 export const ENGINE_VERSION: string;
+export function verificationTax(input: {
+  auto_pass_bps: number | null; review_seconds: number | null; escape_bps: number | null;
+  escaped_error_cents: number | null; review_rate_cents_per_hour: number | null;
+  gross_savings_cents: number | null; automation_fee_cents: number | null;
+}): {
+  status: "positive" | "even" | "negative" | "unknown";
+  reviewCents: string | null; errorCents: string | null; netCents: string | null;
+  reviewSeconds: number;
+};
 export function simulate(s: Scenario): {
   engineVersion: string;
   currency: Currency;

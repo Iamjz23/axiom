@@ -47,6 +47,7 @@ type LedgerProps = {
   onSelect: (id: string | null) => void;
   onProbe: (id: string) => void;
   canProbe: (id: string) => boolean;
+  onSynthesize?: (id: string) => void;
 };
 
 function checkState(rows: XRayFinding[]) {
@@ -56,7 +57,7 @@ function checkState(rows: XRayFinding[]) {
 const labels = { flag: "Flagged", unknown: "Unknown", clear: "Clear" };
 
 export function DiagnosticLedger({
-  view, report, nodes, meta, hypothetical, onClose, onSelect, onProbe, canProbe,
+  view, report, nodes, meta, hypothetical, onClose, onSelect, onProbe, canProbe, onSynthesize,
 }: LedgerProps) {
   const byId = useMemo(() => new Map(nodes.map((node) => [node.id, node])), [nodes]);
   const selected = view.nodeId ? byId.get(view.nodeId) : undefined;
@@ -105,6 +106,8 @@ export function DiagnosticLedger({
         </section>}
         {canProbe(selected.id) && <button type="button" id="xray-probe"
           onClick={() => onProbe(selected.id)}>Probe this step</button>}
+        {onSynthesize && selected.data.family === "process" && (selected.data.activeSeconds ?? 0) > 1 &&
+          <button type="button" id="xray-synthesize" onClick={() => onSynthesize(selected.id)}>Synthesize alternatives</button>}
       </> : <>
         <p className="xray-summary">{report.count} of {entries.length} checks flagged
           {unknowns > 0 && " · " + unknowns + " need evidence"}</p>

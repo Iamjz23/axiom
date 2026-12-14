@@ -29,6 +29,7 @@ from .imports.projection import effective_scope
 from .errors import ApiProblem
 from .graph import GraphIn, dump_graph, load_graph
 from .studio_state import check_confirmed_cohort, prepare_graph_write
+from .synthesis import GhostInput, identical_inputs, save_lineage, validate_synthesis
 
 
 def _now() -> str:
@@ -559,6 +560,7 @@ def fork_branch(
     name: str,
     base_rev: int,
     graph: GraphIn | None = None,
+    synthesis: GhostInput | None = None,
 ) -> dict:
     # Serialize validation, retry recognition and insertion. Replaying by ID
     # alone could acknowledge a different preview or an already edited child.
@@ -573,6 +575,8 @@ def fork_branch(
                 409, "revision_conflict",
                 f"The parent is at revision {parent['rev']}, not {base_rev}. Fork from the current one.",
             )
+        if synthesis is not None:
+            validate_synthesis(parent["graph_json"], graph, synthesis)
         if graph is not None:
             check_gate_sources(connection, parent["blueprint_id"], graph)
             prepare_graph_write(connection, parent["blueprint_id"], None, graph)
@@ -581,7 +585,8 @@ def fork_branch(
         if existing is not None:
             if (existing["parent_id"] == parent_id and existing["parent_rev"] == base_rev
                     and existing["rev"] == 0 and existing["name"] == name
-                    and json.loads(existing["graph_json"]) == json.loads(graph_json)):
+                    and json.loads(existing["graph_json"]) == json.loads(graph_json)
+                    and identical_inputs(connection, child_id, synthesis)):
                 return {**_branch(existing), "replayed": True}
             raise ApiProblem(409, "exists", "That branch id already belongs to a different or modified variant.")
         cursor = connection.execute(
@@ -591,6 +596,8 @@ def fork_branch(
         )
         if cursor.rowcount != 1:
             raise ApiProblem(409, "revision_conflict", "The parent changed before the fork was saved.")
+        if synthesis is not None:
+            save_lineage(connection, parent["blueprint_id"], parent_id, base_rev, child_id, synthesis)
         return _branch(connection.execute("SELECT * FROM branches WHERE id=?", (child_id,)).fetchone())
 
 

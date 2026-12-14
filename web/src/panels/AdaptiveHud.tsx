@@ -4,6 +4,8 @@ import { FACT_IDS } from "../domain/permittedFacts";
 import type { StudioMeta } from "../domain/studio";
 import { hudTelemetry } from "../domain/telemetry";
 import type { useDerived } from "../state/derived";
+import type { LiabilityView } from "./Liability";
+import { unproven } from "../domain/liability";
 import "../styles/telemetry.css";
 
 type Audit = {
@@ -23,6 +25,8 @@ type Props = {
   onTrace: () => void;
   traceReady?: boolean;
   whatIf?: boolean;
+  liability?: LiabilityView;
+  synthesizing?: boolean;
   probing?: boolean;
   injected?: boolean;
 };
@@ -45,9 +49,9 @@ function useTooltip() {
   return { description, open, setOpen };
 }
 
-function Trace({ ready, traceable, onTrace, probing }: { ready: boolean; traceable: boolean; onTrace: () => void; probing: boolean }) {
+function Trace({ ready, traceable, onTrace, probing, synthesizing }: { ready: boolean; traceable: boolean; onTrace: () => void; probing: boolean; synthesizing: boolean }) {
   const { description, open, setOpen } = useTooltip();
-  const reason = probing ? "Close Probe before tracing an order." : !ready ? "Order tracing is not available yet." : !traceable ? "No cases to trace." : null;
+  const reason = synthesizing ? "Close the Ghost to trace the saved branch." : probing ? "Close Probe before tracing an order." : !ready ? "Order tracing is not available yet." : !traceable ? "No cases to trace." : null;
   return (
     <span className="hud-trace-wrap" tabIndex={reason ? 0 : undefined} role="group"
       aria-label="Order trace" aria-describedby={reason ? description : undefined}
@@ -89,8 +93,14 @@ function Outcome({ label, why, value }: ReturnType<typeof hudTelemetry>["outcome
 
 /** An informational link to the existing sharing check, never export authorization.
  * A refresh may briefly retain its previous envelope. Retire counts at expiry even
- * when the replacement is still in flight. No stress-test evidence exists in Phase 1. */
-function Trust({ audit, onTrust }: Pick<Props, "audit" | "onTrust">) {
+ * when the replacement is still in flight. Fault survival never grants export permission. */
+function Trust({ audit, onTrust, liability, digest }: Pick<Props, "audit" | "onTrust" | "liability"> & { digest: string }) {
+  const { description, open, setOpen } = useTooltip();
+  const matched = audit?.saved && liability && !liability.suspended && liability.digest === digest &&
+    liability.receipt && !liability.receipt.stale && liability.receipt.branch_id === audit.branchId &&
+    liability.receipt.base_rev === audit.revision;
+  const evidence = matched ? liability : unproven(liability?.receipt
+    ? "Refresh this revision to check its tests." : liability?.reason ?? "Apply a proposal to test a saved candidate.");
   const snapshot = useMemo(() => {
     const envelope = parseEnvelope(audit?.envelope);
     if (!envelope) return null;
@@ -118,14 +128,20 @@ function Trust({ audit, onTrust }: Pick<Props, "audit" | "onTrust">) {
   }) ? snapshot : null;
 
   return (
-    <button type="button" className="hud-trust" onClick={onTrust} title="Review export restrictions">
-      <span>UNPROVEN</span>
-      <span className={verified?.restricted ? "hud-private" : ""}>{verified?.status ?? "Check sharing"} <span aria-hidden="true">↗</span></span>
-    </button>
+    <div className="hud-trust-wrap" onMouseEnter={() => setOpen(true)} onMouseLeave={() => setOpen(false)}>
+      <button type="button" className="hud-trust" onClick={onTrust} aria-describedby={description}
+        onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}>
+        <span data-liability={evidence.status}>{evidence.status}</span>
+        <span className={verified?.restricted ? "hud-private" : ""}>{verified?.status ?? "Check sharing"} <span aria-hidden="true">↗</span></span>
+      </button>
+      <span role="tooltip" id={description} hidden={!open}>
+        <b>{evidence.reason}</b>{evidence.criterion} Select to check sharing restrictions separately.
+      </span>
+    </div>
   );
 }
 
-export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, traceReady = false, whatIf = false, probing = false, injected = false }: Props) {
+export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, traceReady = false, whatIf = false, probing = false, injected = false, synthesizing = false, liability }: Props) {
   const { routed, routedRun, projection, poolTitles } = derived;
   const model = useMemo(() => masked ? null : hudTelemetry(
     { routed, routedRun, projection, poolTitles }, meta?.domain_kpis,
@@ -143,18 +159,18 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
   const note = flow.held === "—" ? "This route does not track individual holds." : flow.note;
   return (
     <section id="studio-hud" data-injected={injected || undefined}
-      aria-label={injected ? "Hypothetical Probe telemetry" : "Live telemetry"}>
+      aria-label={synthesizing ? "Ghost preview telemetry" : injected ? "Hypothetical Probe telemetry" : "Live telemetry"}>
       <div className="hud-flow">
-        <button type="button" disabled={probing} onClick={onDetails} title={note || "See case details"}>
+        <button type="button" disabled={probing || synthesizing} onClick={onDetails} title={note || "See case details"}>
           <span className="hud-caption">Served / Held</span>
           <span className="hud-line">
             <strong>{flow.served} / {flow.held}</strong>
             {flow.note && flow.note !== "Holds not tracked" && <small>{flow.note}</small>}
           </span>
         </button>
-        <Trace probing={probing} ready={traceReady} traceable={flow.traceable} onTrace={onTrace} />
+        <Trace probing={probing} synthesizing={synthesizing} ready={traceReady} traceable={flow.traceable} onTrace={onTrace} />
       </div>
-      <button type="button" className="hud-pool" disabled={probing} onClick={onDetails} title={detail} data-state={state}>
+      <button type="button" className="hud-pool" disabled={probing || synthesizing} onClick={onDetails} title={detail} data-state={state}>
         <span className="hud-caption"><span>{heading}</span></span>
         <span className="hud-line">
           <strong>{bottleneck?.load ?? "Unknown"}</strong>
@@ -165,7 +181,12 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
         <span className="sr-only">{bottleneck?.detail ?? detail}</span>
       </button>
       {outcomes.map((outcome, index) => <Outcome key={index} {...outcome} />)}
-      {probing ? (
+      {synthesizing ? (
+        <button type="button" className="hud-trust" disabled title="Apply or close the Ghost before sharing.">
+          <span>GHOST</span>
+          <span>Not saved</span>
+        </button>
+      ) : probing ? (
         <button type="button" className="hud-trust" disabled title="Close Probe before checking sharing.">
           <span>{injected ? "SIMULATED" : "PROBE"}</span>
           <span>{injected ? "Fault injected" : "No fault applied"}</span>
@@ -175,7 +196,7 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
           <span>UNPROVEN</span>
           <span>Save variant first</span>
         </button>
-      ) : <Trust audit={audit} onTrust={onTrust} />}
+      ) : <Trust audit={audit} onTrust={onTrust} liability={liability} digest={derived.digest} />}
     </section>
   );
 }

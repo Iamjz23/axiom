@@ -8,12 +8,17 @@ import type { OutwardEnvelope } from "../domain/outwardEnvelope";
 import type { useDerived } from "../state/derived";
 import type { useDiagnosis } from "../panels/DiagnosticLedger";
 import type { useProbe } from "../panels/Probe";
+import type { ProposalLane } from "../panels/Synthesis";
 
 /** Ephemeral view actions never enter the board graph, branch or undo history. */
 export type CanvasTools = {
   diagnosis: ReturnType<typeof useDiagnosis>;
   inspected: string | null;
-  probing: boolean;
+  reviewing: boolean;
+  lane: ProposalLane | null;
+  synthesizing: boolean;
+  synthesize: (id: string) => void;
+  canSynthesize: boolean;
   target: string | null;
   path: ReturnType<typeof useProbe>["highlight"];
   discover: (nodeId: string, opener: string) => void;
@@ -135,7 +140,7 @@ export function useLiveBoard(input: Input): LiveBoard | null {
     return { nodes: liveNodes, edges: liveEdges };
   }, [enabled, digest, projection, routed, routedRun, poolTitles, edges, meta, masked, modified, envelope]);
   return useMemo(() => signals ? {
-    ...signals, masked, disabled, routed: !!routed, sandbox: modified !== undefined || tools.probing,
-    tools, trace: masked || tools.probing ? null : trace,
+    ...signals, masked, disabled, routed: !!routed, sandbox: modified !== undefined || tools.reviewing,
+    tools, trace: masked || tools.reviewing ? null : trace,
   } : null, [signals, masked, disabled, routed, modified, trace, tools]);
 }
