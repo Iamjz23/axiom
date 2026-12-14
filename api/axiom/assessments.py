@@ -27,6 +27,9 @@ from .studio_state import PRACTICE_VERSION as AP_RUBRIC
 
 RUBRIC_VERSION = "axiom-predict/1"
 AP_PREFIX = "asm_ap_"
+BIKE_PREFIX = "asm_bike_"
+BIKE_RUBRIC = "bike-practice/1"
+PRACTICE_RUBRICS = {AP_RUBRIC: AP_PREFIX, BIKE_RUBRIC: BIKE_PREFIX}
 CRITERIA = (
     "names the outcome",
     "names the binding constraint",
@@ -164,7 +167,9 @@ def create_assessment(db, blueprint_id: str, payload: dict, *, practice: bool = 
     help_used = [str(item)[:120] for item in payload.get("help_used") or []][:8]
     assessment_id = payload.get("id") or _new("asm")
     rubric = str(payload.get("rubric_version") or RUBRIC_VERSION)[:40]
-    if practice != (rubric.strip() == AP_RUBRIC) or practice != str(assessment_id).startswith(AP_PREFIX):
+    prefix = PRACTICE_RUBRICS.get(rubric.strip())
+    if (practice != bool(prefix) or practice != str(assessment_id).startswith(tuple(PRACTICE_RUBRICS.values()))
+            or (prefix and not str(assessment_id).startswith(prefix))):
         raise ApiProblem(422, "reserved_practice", "Practice uses its own recording path.")
     observed_at = _observed_at(payload.get("observed_at"))
     with db.write() as connection:
@@ -245,7 +250,7 @@ def update_assessment(db, assessment_id: str, payload: dict, *, practice: bool =
         ).fetchone()
         if row is None:
             raise ApiProblem(404, "not_found", "That assessment does not exist.")
-        if practice != (row["rubric_version"] == AP_RUBRIC):
+        if practice != (row["rubric_version"] in PRACTICE_RUBRICS):
             raise ApiProblem(409, "reserved_practice", "This record cannot be amended here.")
         current = assessment_view(connection, row)
         expected = payload.get("expected_version")
@@ -320,7 +325,7 @@ def assess(db, assessment_id: str, payload: dict) -> dict:
         ).fetchone()
         if row is None:
             raise ApiProblem(404, "not_found", "That assessment does not exist.")
-        if row["rubric_version"] == AP_RUBRIC:
+        if row["rubric_version"] in PRACTICE_RUBRICS:
             raise ApiProblem(409, "practice_not_eligible", "Rehearsal cannot be assessed as field work.")
         assessor_ref = str(payload.get("assessor_ref") or "").strip()[:120] or None
         if row["learner"] and same_person(
@@ -366,8 +371,8 @@ def assess(db, assessment_id: str, payload: dict) -> dict:
 
 
 def list_assessments(db, blueprint_id: str, filters: dict) -> dict:
-    clauses = ["blueprint_id=?", "rubric_version<>?"]
-    values: list[object] = [blueprint_id, AP_RUBRIC]
+    clauses = ["blueprint_id=?", "rubric_version NOT IN (?,?)"]
+    values: list[object] = [blueprint_id, AP_RUBRIC, BIKE_RUBRIC]
     if filters.get("session_id"):
         clauses.append("session_id=?")
         values.append(filters["session_id"])

@@ -34,7 +34,7 @@ import sqlite3
 from .errors import ApiProblem
 from .plan_boundary import require_legacy, require_legacy_run
 from .practice_eligibility import require_non_practice
-from .studio_state import PRACTICE_VERSION
+from .assessments import PRACTICE_RUBRICS
 from .store import _encoded, _new, _now
 
 RUBRIC_VERSION = "axiom-protocol/1"
@@ -409,7 +409,7 @@ def save_session(db, blueprint_id: str, payload: dict) -> dict:
         ][:20]
     autosaved_at = _now() if payload.get("autosave") else None
     rubric_version = str(payload.get("rubric_version") or RUBRIC_VERSION)[:40]
-    if rubric_version.strip() == PRACTICE_VERSION:
+    if rubric_version.strip() in PRACTICE_RUBRICS:
         raise ApiProblem(422, "reserved_practice", "Practice uses its own recording path.")
     unanswered = str(payload.get("unanswered") or "")[:1000]
     next_evidence = str(payload.get("next_evidence") or "")[:1000]

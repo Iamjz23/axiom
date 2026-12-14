@@ -588,7 +588,7 @@ def advance_learning(db, learning_id: str, payload: dict) -> dict:
                 "SELECT * FROM assessments WHERE id=? AND blueprint_id=?",
                 (assessment_id, row["blueprint_id"]),
             ).fetchone()
-            if found is None or found["rubric_version"] == assessments.AP_RUBRIC or found["case_key"] != row["case_key"]:
+            if found is None or found["rubric_version"] in assessments.PRACTICE_RUBRICS or found["case_key"] != row["case_key"]:
                 raise ApiProblem(
                     422,
                     "invalid_reference",

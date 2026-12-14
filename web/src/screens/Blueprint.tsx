@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { LiveContext, useLiveBoard, type CanvasTools } from "../canvas/liveBoard";
 import { APEvidence, APPracticeRail, APReading, usePracticeSession } from "../panels/APPractice";
+import { BikePractice } from "../panels/BikePractice";
 import { useProbe } from "../panels/Probe";
 import { capacitySummary } from "../domain/traceTour";
 import { useSynthesis } from "../panels/Synthesis";
@@ -127,6 +128,12 @@ export function BlueprintScreen() {
   const branch = useBlueprint(s => s.branchId);
   const version = useBlueprint(s => s.graphVersion);
   const [preview, setPreview] = useState<{ branch: string; example: boolean } | null>(null);
+  const [bike,openBike] = useState<string|null>(null);
+  const restoreBike = useRef(false);
+  const eligible = useBlueprint(s=>isPracticeOriginal(s) && s.studioMeta?.practice === "ap-practice/1" &&
+    s.rev===0 && !s.whatIf && !s.pendingSource && !s.deletingBranchId && s.saveState==="saved" &&
+    !s.saveUnconfirmed ? s.blueprintId : null);
+  useEffect(()=>{ if (bike && bike !== eligible) openBike(null); },[bike,eligible]);
   useEffect(() => { void hydrate(); }, [hydrate]);
   useEffect(() => {
     if (preview && (version >= 3 || branch !== preview.branch)) setPreview(null);
@@ -135,7 +142,9 @@ export function BlueprintScreen() {
     return <PlanWorkspace key={branch} training={version === 2 && !!preview?.example}
       onCancel={() => setPreview(null)} />;
   }
-  return <SimpleWorkspace onPlan={example => {
+  if (bike && bike===eligible && branch) return <BikePractice project={bike} branch={branch}
+    onBack={()=>{restoreBike.current=true;openBike(null);}}/>;
+  return <SimpleWorkspace onBike={eligible ? ()=>openBike(eligible) : undefined} restoreBike={restoreBike} onPlan={example => {
     const state = useBlueprint.getState();
     if (state.graphVersion === 2 && state.branchId && state.saveState === "saved" &&
         !state.pendingSource && !state.whatIf && !state.deletingBranchId && !state.studioMeta?.practice) {
@@ -144,7 +153,9 @@ export function BlueprintScreen() {
   }} />;
 }
 
-function SimpleWorkspace({ onPlan }: { onPlan: (example: boolean) => void }) {
+function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
+  onPlan: (example: boolean) => void; onBike?: ()=>void; restoreBike: {current:boolean};
+}) {
   const { proof, modeToggle } = useStudioMode();
   const [injector, setInjector] = useState(false);
   const [studioTarget, setStudioTarget] = useState<StudioTarget | null>(null);
@@ -2326,7 +2337,7 @@ function SimpleWorkspace({ onPlan }: { onPlan: (example: boolean) => void }) {
         {blueprintId && !proof && (synthesis.active ? synthesis.controls : probe.active ? probe.controls : player.controls)}
         {blueprintId && !proof && practiceSession.reviewed && !masked && !reviewing &&
           !previewing && !player.controls && !detailsOpen && !panelOpen && !injector &&
-          saveState === "saved" && <APPracticeRail practice={practiceSession.practice}
+          saveState === "saved" && onBike && <APPracticeRail practice={practiceSession.practice} onBike={onBike} restoreBike={restoreBike}
             board={{ ...board, meta: studioMeta }} traceReady={player.traceReady} onTrace={player.startTrace} />}
         {blueprintId && !proof && (
           <AdaptiveHud derived={display.derived} meta={studioMeta} masked={masked} whatIf={previewing} saveParked={parked}

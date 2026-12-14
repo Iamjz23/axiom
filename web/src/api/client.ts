@@ -913,6 +913,15 @@ export type FrictionPacket = {
     incident_ref?: string | null;
     incident_kind?: "buyer" | "incident" | null;
   };
+  /** References legacy sensitivity ranks; the server does not infer release rights. */
+  decision_order?: {
+    version: "decision-order/1";
+    authority_first: boolean;
+    entries: Array<{
+      legacy_rank: number;
+      reason: "different_actions" | "same_action" | "incomplete_actions" | "not_enough_outcomes";
+    }>;
+  };
   information_purchases: FrictionPurchase[];
   alternatives: FrictionAlternative[];
   human_steps: string[];

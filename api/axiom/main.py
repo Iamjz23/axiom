@@ -23,6 +23,8 @@ from . import __version__
 from .actions import PreviewCache, router as actions_router
 from .ap_outcomes_api import router as ap_outcomes_router
 from .ap_practice import router as ap_practice_router
+from .bike_practice import router as bike_practice_router
+from .transfer_qualification import router as transfer_qualification_router
 from .evidence_check import router as evidence_check_router
 from .artifacts_api import router as artifacts_router
 from .import_depth_api import router as import_depth_router
@@ -102,6 +104,8 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
 
     private_checks = {
         "/plan-probes": ("invalid_plan_probe", "Choose a known capacity or work time on a saved plan."),
+        "/bike-practice": ("invalid_bike_practice", "Choose the required practice answers."),
+        "/attestation": ("invalid_attestation", "Check the required assessment and declaration fields."),
         "/ap-practice": ("invalid_ap_practice", "Choose all the required practice answers."),
         "/evidence-check": ("invalid_evidence_check", "Select a saved claim and its current target."),
         "/ap-outcomes": ("invalid_ap_outcomes", "Confirm the mapped case scope and observation window."),
@@ -183,6 +187,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.include_router(api_router)
     app.include_router(ap_outcomes_router)
     app.include_router(ap_practice_router)
+    app.include_router(bike_practice_router)
     app.include_router(evidence_check_router)
     app.include_router(po_traces_router)
     app.include_router(studio_router)
@@ -195,6 +200,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.include_router(proof_router)
     app.include_router(drawer_router)
     app.include_router(field_router)
+    app.include_router(transfer_qualification_router)
     app.include_router(loop_router)
     app.include_router(friction_router)
     app.include_router(artifacts_router)

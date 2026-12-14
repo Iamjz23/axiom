@@ -16,7 +16,7 @@ function label(options: readonly Choice[], answer: string) {
   return options.find((item) => item.value === answer)?.label ?? "Not available";
 }
 
-function Choices<T extends string>({ id, question, options, choice, onChoose, busy }: {
+export function Choices<T extends string>({ id, question, options, choice, onChoose, busy }: {
   id: string; question: string; options: readonly { value: T; label: string }[];
   choice?: T; onChoose: (value: T) => void; busy: boolean;
 }) {
@@ -26,7 +26,7 @@ function Choices<T extends string>({ id, question, options, choice, onChoose, bu
     <legend ref={title} tabIndex={-1}>{question}</legend>
     {options.map(({ value, label }) => (
       <label key={value}>
-        <input type="radio" name={id} value={value} checked={choice === value}
+        <input type="radio" id={id+"-"+value} name={id} value={value} checked={choice === value}
           onChange={() => onChoose(value)} />
         <span>{label}</span>
       </label>
@@ -266,8 +266,9 @@ function DecisionRecord({ practice, shortfall, witness }: {
   </div>;
 }
 
-export function APPracticeRail({ practice, board, onTrace, traceReady }: {
+export function APPracticeRail({ practice, board, onTrace, traceReady, onBike, restoreBike }: {
   practice: PracticeState; board: PlaybackInput; onTrace: () => void; traceReady: boolean;
+  onBike: () => void; restoreBike: {current:boolean};
 }) {
   const { review, prediction, revision, branchId, baseRev, evidenceRevision } = practice;
   const [expanded, setExpanded] = useState(false);
@@ -284,8 +285,12 @@ export function APPracticeRail({ practice, board, onTrace, traceReady }: {
   useEffect(() => {
     // The preceding form was replaced by the board. Do not pull focus away
     // from a graph edit, an open panel or an active player.
-    if (document.activeElement === document.body) trigger.current?.focus({ preventScroll: true });
-  }, []);
+    if (document.activeElement === document.body) {
+      if (restoreBike.current) document.getElementById("ap-open-bike")?.focus();
+      else trigger.current?.focus({ preventScroll: true });
+    }
+    restoreBike.current = false;
+  }, [restoreBike]);
   if (!review || !prediction || !revision) return null;
   return <section id="ap-practice-rail" aria-label="Guided invoice case" data-verdict={review.status}
     onKeyDown={(event) => {
@@ -305,6 +310,7 @@ export function APPracticeRail({ practice, board, onTrace, traceReady }: {
       <button id="ap-read" type="button" ref={trigger} aria-expanded={expanded}
         aria-controls={expanded ? "ap-defense" : undefined} onClick={() => setExpanded(!expanded)}>
         {expanded ? "Close review" : "Defend your decision"}</button>
+      <button type="button" id="ap-open-bike" onClick={onBike}>Practice · Bike shop</button>
       {traceReady && shortfall && <button id="ap-trace" type="button" className="ap-primary" onClick={onTrace}>
         Follow the delay
       </button>}

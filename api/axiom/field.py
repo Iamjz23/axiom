@@ -44,7 +44,8 @@ from pydantic import Field
 
 from .errors import ApiProblem
 from .practice_eligibility import require_non_practice
-from .studio_state import PRACTICE_VERSION
+from .assessments import PRACTICE_RUBRICS
+from .transfer_qualification import qualification
 from .identity import normalize_identity, same_person
 from .proof import (
     _blueprint_or_404,
@@ -1344,7 +1345,7 @@ def _link_pretest(
     ).fetchone()
     if row is None:
         raise ApiProblem(422, "invalid_reference", "That pretest is not in this notebook.")
-    if row["rubric_version"] == PRACTICE_VERSION:
+    if row["rubric_version"] in PRACTICE_RUBRICS:
         raise ApiProblem(422, "practice_not_eligible", "Synthetic practice cannot be a field pretest.")
     if row["case_key"] != case_key:
         raise ApiProblem(422, "case_mismatch", "That pretest is for a different case.")
@@ -1523,6 +1524,7 @@ def _transfer_view(connection, row, current: bool, *, owners: dict | None = None
         "justified_hold": row["justified_hold"],
         "protocol_assessment_id": row["protocol_assessment_id"],
         **result,
+        "qualification": qualification(connection, row, result["standing"], current=current),
         "changes": [
             {
                 "id": change["id"],
@@ -1669,7 +1671,9 @@ def record_transfer_change(db, transfer_id: str, payload: dict) -> dict:
 # ------------------------------------------------------------ field-use (M8.1)
 def _use_decision_view(connection, row, current: bool) -> dict:
     enrolment = connection.execute(
-        """SELECT e.synthetic, e.eligibility, c.kind FROM field_enrolments e
+        """SELECT e.synthetic, e.eligibility, e.role, e.consent, c.kind,
+                  EXISTS(SELECT 1 FROM field_enrolment_events v WHERE v.enrolment_id=e.id AND v.kind='withdrew') AS withdrawn
+           FROM field_enrolments e
            JOIN field_cohorts c ON c.id=e.cohort_id WHERE e.id=?""", (row["enrolment_id"],),
     ).fetchone()
     trial = (
@@ -1679,8 +1683,10 @@ def _use_decision_view(connection, row, current: bool) -> dict:
     )
     if enrolment["synthetic"]:
         closes, why = False, "a rehearsal participant: a simulated pass cannot close this ticket"
-    elif enrolment["eligibility"] == "ineligible" or enrolment["kind"] != "field_use":
+    elif enrolment["eligibility"] != "eligible" or enrolment["kind"] != "field_use":
         closes, why = False, "the participant is outside the eligible field-use cohort"
+    elif enrolment["role"] not in ("operator", "lead") or enrolment["consent"] != "granted" or enrolment["withdrawn"]:
+        closes, why = False, "a current consenting operator or lead is required"
     elif not current:
         closes, why = False, "this decision was superseded"
     elif row["decided_on"] > _now()[:10]:
@@ -2270,6 +2276,8 @@ def _learning_section(connection, blueprint_id: str, enrolled: list, events: dic
     assessed = unaided_passes = independent_passes = help_used = 0
     due = returned = non_returns = due_open = not_yet_due = 0
     retention_assessed = retention_passes = not_independent = not_graded = first_day_recorded = 0
+    qualified = qualified_passes = 0
+    excluded: dict[str, int] = {}
     for person in enrolled:
         first = None
         for row in connection.execute(
@@ -2308,6 +2316,21 @@ def _learning_section(connection, blueprint_id: str, enrolled: list, events: dic
         due += 1  # a non-return is still due: it stays in the denominator
         if attempts:
             returned += 1
+            # The first distinct task is the transfer endpoint; a later
+            # retest cannot silently replace it. Follow amendments to it.
+            first_task = connection.execute(
+                """SELECT t.transfer_case_key FROM field_transfer_attempts t JOIN field_first_day d ON d.id=t.first_day_id
+                   WHERE d.enrolment_id=? AND d.case_key=? AND substr(t.recorded_at,1,10)<=?
+                   AND substr(t.attempted_at,1,10)<=? ORDER BY t.rowid LIMIT 1""",
+                (first["enrolment_id"],first["case_key"],as_of,as_of),
+            ).fetchone()
+            primary = next(t for t in attempts if t["transfer_case_key"] == first_task["transfer_case_key"])
+            grade = assessment_standing(connection,primary["protocol_assessment_id"],as_of=as_of,owners=owners)
+            check = qualification(connection,primary,grade,first=first,as_of=as_of)
+            qualified += int(check["assessed"])
+            qualified_passes += int(check["passed"])
+            for reason in check["reasons"]:
+                excluded[reason] = excluded.get(reason,0) + 1
             outcome = transfer_result(connection, attempts[-1], first=first, as_of=as_of, owners=owners)["result"]
             if outcome in ("passed", "not passed"):
                 retention_assessed += 1
@@ -2331,6 +2354,14 @@ def _learning_section(connection, blueprint_id: str, enrolled: list, events: dic
             "passes_over_enrolled": _rate(unaided_passes, len(enrolled)),
             "passes_over_assessed": _rate(unaided_passes, assessed),
             "enrolled_not_assessed": len(enrolled) - assessed,
+        },
+        "qualified_retention": {
+            "version": "transfer/2", "due": due, "returned": returned, "non_returns": non_returns,
+            "due_open": due_open, "returned_unqualified": returned - qualified, "assessed": qualified,
+            "passes": qualified_passes, "failures": qualified - qualified_passes,
+            "passes_over_due": _rate(qualified_passes,due),
+            "passes_over_assessed": _rate(qualified_passes,qualified),
+            "excluded_reasons": excluded,
         },
         "retention": {
             "due": due,
