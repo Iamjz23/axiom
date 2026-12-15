@@ -1,3 +1,4 @@
+import { studyCapacity } from "./optionStudy";
 import { simulatePlan, simulateVectorPlan } from "../engine/routedPlan.mjs";
 import type { PlanSide } from "./planComparison";
 import { assessPlanPair, toPlanProbeAxis, type PlanAxis, type PlanTrial } from "./planLimits";
@@ -44,7 +45,7 @@ export function planSetback(graph: GraphPayload, axis: PlanAxis, fault: PlanFaul
     let after: PlanSide | null;
     if (fault.kind === "capacity") {
       if (binding.kind !== "capacity" || !data.availableSeconds) return null;
-      data.availableSeconds = Math.floor(data.availableSeconds * 95 / 100);
+      data.availableSeconds = studyCapacity(data.availableSeconds, 500, "retained_floor_v1").realized;
       after = patch();
     } else if (fault.kind === "seconds") {
       if (binding.kind === "primary" && data.activeSeconds) {

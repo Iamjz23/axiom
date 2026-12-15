@@ -39,7 +39,7 @@ def hashed(path):
 
 
 def answer(args, version=replay.RUNNER_VERSION, payload=None):
-    text = version + " " + hashed(replay.ARTIFACT)[:12] if args[-1] == "--version" else json.dumps(
+    text = version + " " + hashed(replay.ARTIFACT)[:12] + " axiom-run-policy/5" if args[-1] == "--version" else json.dumps(
         payload if payload is not None else {"verdict": "same"}
     )
     return subprocess.CompletedProcess(args, 0, text, "")
@@ -189,7 +189,7 @@ def test_real_ledger_round_trip_keeps_full_identity_and_preserves_earlier_proof(
 def test_a_misreported_build_hash_must_not_receive_verification(monkeypatch, binaries):
     def wrong(args, **_):
         if args[-1] == "--version":
-            return subprocess.CompletedProcess(args, 0, replay.RUNNER_VERSION + " " + "0" * 12, "")
+            return subprocess.CompletedProcess(args, 0, replay.RUNNER_VERSION + " " + "0" * 12 + " axiom-run-policy/5", "")
         return answer(args)
 
     monkeypatch.setattr(replay.subprocess, "run", wrong)

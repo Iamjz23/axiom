@@ -1089,8 +1089,15 @@ def list_drill_attempts(db: Database, branch_id: str) -> dict:
 #:   /4  /3 canonicalization, and a serial run's verified digest also covers its
 #:       sweep (R2-1). Runs under /2 and /3 never digested a sweep and are still
 #:       re-derived under their own key set.
-POLICY_VERSION = "axiom-run-policy/4"
-FINGERPRINT_POLICIES = ("axiom-run-policy/2", "axiom-run-policy/3", "axiom-run-policy/4")
+#:   /5  /4 keys but a new ordinary pair boundary and exact money ordering.
+#:       Single-plan receipts have no paired arithmetic and remain on /4.
+POLICY_VERSION = "axiom-run-policy/5"
+PLAN_POLICY_VERSION = "axiom-run-policy/4"
+FINGERPRINT_POLICIES = (*replay.ARCHIVED_COMPARISON_POLICIES, POLICY_VERSION)
+
+
+def _policy_for(engine_version: str) -> str:
+    return PLAN_POLICY_VERSION if engine_version in replay.PLAN_ENGINES else POLICY_VERSION
 
 
 def _canonical_graph(graph_json: str, policy: str = POLICY_VERSION) -> str:
@@ -1126,7 +1133,7 @@ def _run_fingerprint(
     contract: dict | None = None,
     evidence_manifest: list | None = None,
     case_set: list | None = None,
-    policy: str = POLICY_VERSION,
+    policy: str | None = None,
 ) -> str:
     """A deterministic digest of exactly what was compared.
 
@@ -1148,6 +1155,8 @@ def _run_fingerprint(
     def canon(value) -> str:
         return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
+    if policy is None:
+        policy = _policy_for(engine_version)
     parts = [
         policy,
         engine_version,
@@ -1213,13 +1222,19 @@ def validate_run_request(
                 f"{scope}.requested_units",
                 f"{scope}.requested_units must be a whole number from 0 to {MAX_RUN_UNITS}.",
             )
+        # A historical comparison is selected only from a stored row. These
+        # values are not proposals that a caller may put in a new run.
+        for key in ("comparison_policy", "archive_v4", "archive_window_v5"):
+            if key in body:
+                raise _unsupported("unsupported_policy", f"{scope}.{key}",
+                                   "Archive controls cannot be supplied for a new comparison.")
         for key in POLICY_KEYS:
-            if key in body and body[key] != POLICY_VERSION:
+            if key in body and body[key] != _policy_for(engine_version):
                 raise _unsupported(
                     "unsupported_policy",
                     f"{scope}.{key}",
                     f"{scope}.{key} {body[key]!r} is not a policy this build can run; "
-                    f"use {POLICY_VERSION}.",
+                    f"use {_policy_for(engine_version)}.",
                 )
     for position, value in enumerate(case_set or []):
         if not _valid_units(value):
@@ -1244,7 +1259,7 @@ def policy_identity(engine_version: str) -> dict:
     early, so a reload or a hot change is seen.
     """
     return {
-        "policy_version": POLICY_VERSION,
+        "policy_version": _policy_for(engine_version),
         "engine_version": engine_version,
         "runner": replay.RUNNER_VERSION,
     }
@@ -1720,7 +1735,7 @@ def preview_decision_run(
         # covers), so a client can pin exactly these on the freeze.
         "evidence_manifest": manifest,
         "evidence_check": manifest_check,
-        "policy_version": POLICY_VERSION,
+        "policy_version": _policy_for(engine_version),
         "policy_identity": policy_identity(engine_version),
         "engine_version": engine_version,
         # What the server resolved from the saved board, so the screen can show
@@ -2082,7 +2097,7 @@ def create_decision_run(
             )
         # Policy identity at commit (D-09). The graphs are unchanged, so the only
         # way the digest could now differ is a different policy, engine or runner
-        # than the freeze started under; the row records POLICY_VERSION, so a run
+        # than the freeze started under; the row records that policy, so a run
         # must never be stored under one that did not produce its fingerprint.
         policy_moved = policy_identity(engine_version) != started_under or fingerprint != _run_fingerprint(
             engine_version,
@@ -2094,7 +2109,7 @@ def create_decision_run(
             contract=contract,
             evidence_manifest=manifest,
             case_set=case_set,
-            policy=POLICY_VERSION,
+            policy=_policy_for(engine_version),
         )
         if policy_moved:
             raise ApiProblem(
@@ -2128,7 +2143,7 @@ def create_decision_run(
                 _encoded(manifest) if manifest is not None else None,
                 _encoded(case_set) if case_set is not None else None,
                 fingerprint,
-                POLICY_VERSION,
+                started_under["policy_version"],
                 request_key,
                 verification_status,
                 _encoded(verification),

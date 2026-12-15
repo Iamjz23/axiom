@@ -1,3 +1,4 @@
+import { studyCapacity } from "./optionStudy";
 import { breakpointProblem, fullLoadProposal, readTrial, searchBoundary, type Breakpoint, type Trial } from "./breakpointSearch";
 import { compareWitnesses, type WitnessComparison } from "./decisionWitness";
 import { editInline, getInlineControl } from "./inlineControl";
@@ -82,7 +83,7 @@ export function stressBreakpoints(board: ProbeBoard, input: GhostInput, target: 
   const pool = board.nodes.find(n => n.data.family === "constraint" && (n.data.resourceId ?? n.id) === p.poolId);
   const available = current.poolAvailableSeconds;
   if (pool && available != null && available >= 20 && (core.met || input.kind === "standardize")) {
-    const cut = editInline(board.nodes, board.edges, pool.id, available - Math.floor(available / 20));
+    const cut = editInline(board.nodes, board.edges, pool.id, studyCapacity(available, 500, "remove_floor_v1").realized);
     const scaled = projectProbe(cut, board.edges, current.requested);
     // The limit and the proposed action are different experiments. Reuse a
     // result only when the tested step time is identical; never change mix.

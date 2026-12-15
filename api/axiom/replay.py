@@ -38,6 +38,10 @@ ARTIFACT = ROOT / "web" / "replay-dist" / "replay.mjs"
 # Matching earlier plans are re-executed without altering their old receipts.
 RUNNER_VERSION = "axiom-replay/8"
 RUNNER_V7 = "axiom-replay/7"
+# /8 exposes the same key sets, but pre-/5 bundles cannot dispatch the
+# archived ordinary comparator. A runner string alone is insufficient.
+COMPARISON_CAPABILITY = "axiom-run-policy/5"
+ARCHIVED_COMPARISON_POLICIES = ("axiom-run-policy/2", "axiom-run-policy/3", "axiom-run-policy/4")
 MAX_INPUT_BYTES = 4_000_000
 TIMEOUT_SECONDS = 20
 
@@ -250,7 +254,7 @@ def _artifact_identity() -> tuple[str, str | None]:
         return entry[1], entry[2]
     try:
         result = subprocess.run(
-            [node_executable() or "node", str(RUNNER), "--version"],
+            [node_executable() or "node", str(RUNNER), "--capabilities", "--version"],
             cwd=str(ROOT),
             capture_output=True,
             text=True,
@@ -265,10 +269,12 @@ def _artifact_identity() -> tuple[str, str | None]:
     if result.returncode != 0:
         detail = (result.stderr or result.stdout or "the version check failed").strip()[:300]
         raise ReplayUnavailable(f"the replay version check failed: {detail}")
-    # "<version> <short hash>"; a runner from before R4-7 prints the version alone.
+    # The capability comes from the built bundle, not an API or wrapper default.
     words = result.stdout.split()
     version = words[0] if words else "unversioned"
     content_hash = words[1] if len(words) > 1 else None
+    if version == RUNNER_VERSION and words[2:] != [COMPARISON_CAPABILITY]:
+        version = f"{version} (missing compiled {COMPARISON_CAPABILITY} support)"
     _check_build(key)
     _VERSION_CACHE["entry"] = (key, version, content_hash)
     return version, content_hash
@@ -312,6 +318,7 @@ def evaluate(
     candidate_name: str | None = None,
     engine_version: str = SERIAL_ENGINE,
     archive_window_v5: bool = False,
+    _archive_comparison: bool = False,
     _proof: dict | None = None,
 ) -> dict:
     """Run the pinned local entry point over both stored snapshots.
@@ -336,6 +343,8 @@ def evaluate(
         }
         if archive_window_v5:
             payload["archive_window_v5"] = True
+        if _archive_comparison:
+            payload["comparison_policy"] = "archive_v4"
     except (TypeError, ValueError) as exc:
         raise ReplayUnsupported("a stored snapshot is not readable JSON") from exc
     encoded = canonical(payload)
@@ -456,6 +465,10 @@ def verify(
         candidate_name=(candidate or {}).get("name") if isinstance(candidate, dict) else None,
         engine_version=engine_version,
     )
+    # The API derives this solely from the immutable run policy, not a
+    # client's projection or the current bundle. Plans are never paired here.
+    if engine_version not in PLAN_ENGINES and policy in ARCHIVED_COMPARISON_POLICIES:
+        request["_archive_comparison"] = True
     proof: dict = {}
     replayed = evaluate(**request, _proof=proof)
     schema = VERSION_BY_ENGINE.get(engine_version)

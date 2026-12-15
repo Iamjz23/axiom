@@ -1,4 +1,5 @@
 import { compareEligibility, sideOf, type CompareSide } from "./compare";
+import type { ComparisonPolicy } from "./comparisonBoundary";
 import type { BoardEdge, BoardNode } from "./types";
 
 /**
@@ -187,8 +188,8 @@ const domainMax = (input: SweepInput): number =>
   input.kind === "requestedUnits" ? 10_000 : 1_000_000;
 
 export function sweepOf(input: {
-  left: { name: string; nodes: BoardNode[]; edges: BoardEdge[]; requestedUnits: number };
-  right: { name: string; nodes: BoardNode[]; edges: BoardEdge[]; requestedUnits: number };
+  left: SweepSide;
+  right: SweepSide;
   sweep: SweepInput;
   from: number;
   to: number;
@@ -197,7 +198,7 @@ export function sweepOf(input: {
   scope?: SweepScope;
   /** The pool whose exact occupied minutes the minutes objective means. */
   poolId?: string;
-}): SweepResult {
+}, policy: ComparisonPolicy = "current"): SweepResult {
   const metric = input.metric ?? "served";
   const higherIsBetter = metric !== "minutes";
   const scope = input.scope ?? "both";
@@ -308,16 +309,18 @@ export function sweepOf(input: {
     );
     const leftSide = sideOf({
       name: input.left.name,
+      schema_version: input.left.schema_version,
       nodes: leftApplied.nodes,
       edges: input.left.edges,
       requestedUnits: leftApplied.requestedUnits,
-    });
+    }, policy);
     const rightSide = sideOf({
       name: input.right.name,
+      schema_version: input.right.schema_version,
       nodes: rightApplied.nodes,
       edges: input.right.edges,
       requestedUnits: rightApplied.requestedUnits,
-    });
+    }, policy);
     const left = exactOf(leftSide, metric, input.poolId);
     const right = exactOf(rightSide, metric, input.poolId);
     // Minutes are only a measure of the same thing when both sides complete the
@@ -330,7 +333,7 @@ export function sweepOf(input: {
     let reason: string | null = null;
     // The same eligibility test the comparison itself uses (handbook 6.5): an
     // ineligible pair has no preference at all, not a ranking with a footnote.
-    const eligibility = compareEligibility(leftSide, rightSide);
+    const eligibility = compareEligibility(leftSide, rightSide, policy);
     if (!eligibility.comparable) {
       preference = "ineligible";
       reason = eligibility.reasons.join(" ");
@@ -702,14 +705,15 @@ export function minutesAtSameCompletionsSentence(
   return sameCompletionMinutesSentence(points, poolLabel, unitLabel);
 }
 
-export type SweepSide = { name: string; nodes: BoardNode[]; edges: BoardEdge[]; requestedUnits: number };
+export type SweepSide = { name: string; schema_version?: number; nodes: BoardNode[]; edges: BoardEdge[]; requestedUnits: number };
 
 /**
  * The one volume sweep the comparison shows, freezes and exports: ten units
  * either side of the request, on completed units. The panel, the frozen run and
  * the Markdown all call this, so none of them can report a different range.
  */
-export function comparisonSweep(left: SweepSide, right: SweepSide, requestedUnits: number): SweepResult {
+export function comparisonSweep(left: SweepSide, right: SweepSide, requestedUnits: number,
+  policy: ComparisonPolicy = "current"): SweepResult {
   return sweepOf({
     left: { ...left, requestedUnits },
     right: { ...right, requestedUnits },
@@ -717,7 +721,7 @@ export function comparisonSweep(left: SweepSide, right: SweepSide, requestedUnit
     from: Math.max(0, requestedUnits - 10),
     to: requestedUnits + 10,
     metric: "served",
-  });
+  }, policy);
 }
 
 /** How much of the requested range was actually tested, in whole values. */

@@ -8,6 +8,7 @@ import legacy from "../../../fixtures/studio/ap.axiom.json";
 import type { GraphPayload } from "../../src/domain/snapshot";
 import type { WalkSnapshot } from "../../src/api/export";
 import { projectPlanWalk } from "../../src/domain/planComparison";
+import { compileOfflineSimulator } from "../../src/domain/offlineSimulator";
 import { buildBattleCard } from "../../src/domain/battleCard";
 
 function packet(source: unknown = ap, pair = false): WalkSnapshot {
@@ -177,5 +178,24 @@ describe("advanced Battle Card", () => {
     const b = packet(ap, true);
     field(b, "ap-approval").gates![0].state = "unknown";
     await expect(buildBattleCard(b)).rejects.toThrow();
+  });
+});
+
+describe("V1.5 advanced artifacts", () => {
+  it("blocks the same ordered cases with a different owner from both portable projections", async () => {
+    const data = packet(ap, true);
+    field(data, "ap-demand").decisionOwner = "SECRET other owner";
+    const results = await Promise.allSettled([buildBattleCard(data), compileOfflineSimulator(data)]);
+    expect(results.map(r => r.status)).toEqual(["rejected", "rejected"]);
+    const { text } = await read({ ...data, before: null, comparison: "unpaired" });
+    expect(text).not.toContain("Matched parent");
+  });
+  it("displays matched parent scope and currency without inferring an owner or measured use", async () => {
+    const data = packet(ap, true);
+    for (const b of [data.current, data.before!]) delete b.graph.nodes.find(n => n.id === "ap-demand")!.data.decisionOwner;
+    const { text } = await read(data);
+    expect(text).toContain("Matched parent");
+    expect(text).toContain("CAD");
+    expect(text).not.toMatch(/verified authority|actual approval/);
   });
 });

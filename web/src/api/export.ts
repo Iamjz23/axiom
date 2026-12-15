@@ -1,3 +1,4 @@
+import { classifyPair } from "../domain/comparisonBoundary";
 import type { GraphPayload } from "../domain/snapshot";
 import type { StudioMeta } from "../domain/studio";
 import { ApiError } from "./client";
@@ -41,6 +42,10 @@ export function checkWalk(snapshot: WalkSnapshot) {
     (snapshot.version === 2 && snapshot.before &&
       snapshot.before.graph?.schema_version !== snapshot.current.graph.schema_version) ||
     (snapshot.comparison === "matched" ? !board(snapshot.before) : snapshot.before !== null)) throw invalid();
+  // The issuer checks the original terms before anonymizing. Never trust a
+  // "matched" flag over a visible mismatch, or pair by re-aliased ordinals.
+  if (snapshot.before &&
+      classifyPair(snapshot.before.graph, snapshot.current.graph, "portable").level !== "matched") throw invalid();
 }
 
 async function request(branch: string, rev: number, format: WalkFormat, version: 1 | 2, ticket?: PreparedWalk) {

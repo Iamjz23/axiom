@@ -12,7 +12,7 @@ type Branch = { id:string; rev:number; graph:GraphPayload; parent_id:string };
 type Comparison = "matched"|"unpaired";
 type Spec = PlanSpec|VectorSpec;
 type Packet = {version:2;engine:string;engineSha256:string;current:Spec;before:Spec|null;comparison:Comparison};
-type Ticket = {token:string;generation_id:string;snapshot:{version:number;comparison:Comparison}};
+type Ticket = {token:string;generation_id:string;snapshot:{version:number;comparison:Comparison;before:object|null}};
 type Ledger = ReturnType<typeof run>["ledger"];
 export const canary = "LOCAL_ONLY_NOT_IN_WALK";
 export const data = (g:GraphPayload,id:string) => g.nodes.find(n=>n.id===id)!.data;
@@ -63,7 +63,8 @@ export async function saveHypothesis(page:Page,parent:Branch) {
 }
 
 async function download(page:Page,branch:Branch,format:"bundle"|"battle_card"|"simulator") {
-  if(!await page.locator("#walk-export").isVisible()) await page.locator("#plan-export").click();
+  const advanced = branch.graph.schema_version >= 3;
+  if(!await page.locator("#walk-export").isVisible()) await page.locator(advanced ? "#plan-export" : "#open-export").click();
   const url="/api/branches/"+branch.id+"/studio-export/";
   const calls:string[]=[];
   const watch=(r:import("@playwright/test").Request)=>{if(r.url().includes(url)) calls.push(r.url().split("/").at(-1)!);};
@@ -78,10 +79,11 @@ async function download(page:Page,branch:Branch,format:"bundle"|"battle_card"|"s
     expect(calls).toEqual(["prepare","release"]);
     expect(prepare.status()).toBe(200);
     expect(release.status()).toBe(200);
-    const body={base_rev:branch.rev,format,snapshot_version:2};
+    const body={base_rev:branch.rev,format,...(advanced ? {snapshot_version:2} : {})};
     expect(prepare.request().postDataJSON()).toEqual(body);
     const ticket:Ticket=await prepare.json();
-    expect(ticket.snapshot.version).toBe(2);
+    expect(ticket.snapshot.version).toBe(advanced ? 2 : 1);
+    expect(ticket.snapshot.before == null).toBe(ticket.snapshot.comparison !== "matched");
     expect(release.request().postDataJSON()).toEqual({...body,token:ticket.token,generation_id:ticket.generation_id});
     expect((await release.json()).released).toBe(true);
     expect(file.suggestedFilename()).toBe(({bundle:"axiom-walk-in.zip",battle_card:pdfFile,simulator:htmlFile})[format]);

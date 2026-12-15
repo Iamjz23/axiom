@@ -561,7 +561,7 @@ def test_the_version_is_read_from_the_artifact_and_cached_per_build(monkeypatch,
     monkeypatch.setattr(
         replay.subprocess,
         "run",
-        lambda args, **kwargs: subprocess.CompletedProcess(args, 0, replay.RUNNER_VERSION, ""),
+        lambda args, **kwargs: subprocess.CompletedProcess(args, 0, replay.RUNNER_VERSION + " 0123456789ab axiom-run-policy/5", ""),
     )
     replay.check_artifact()  # a rebuild is noticed
 
@@ -575,7 +575,7 @@ def test_the_bundle_hash_is_read_from_the_version_line_and_recorded_with_a_verif
     monkeypatch.undo()
     monkeypatch.setattr(replay, "ARTIFACT", artifact)
     monkeypatch.setattr(replay, "_VERSION_CACHE", {})
-    line = f"{replay.RUNNER_VERSION} 0123456789ab\n"
+    line = f"{replay.RUNNER_VERSION} 0123456789ab axiom-run-policy/5\n"
     monkeypatch.setattr(
         replay.subprocess,
         "run",

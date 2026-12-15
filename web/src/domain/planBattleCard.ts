@@ -194,7 +194,7 @@ export function planBattleCard(snapshot: WalkSnapshot) {
         " modeled contribution. This is not measured savings. Cash collected is unknown.";
   return {
     synthetic: walk.synthetic, matched: !!prior, method: result.engineVersion === "routed-week/3" ? "Joint work" : "Two decisions",
-    intro: headline(walk, now.map.served), mix: assignments(walk.current),
+    intro: headline(walk, now.map.served), mix: assignments(walk.current), currency: result.currency,
     stats: now.stats.map((s, i) => ({ ...s, prior: prior?.stats[i].value ?? null })),
     before: prior?.map ?? null, after: now.map, witness: evidence,
     chain: { text: counts + retries, active: held + rejected + deferred + capacityUnknown > 0 },

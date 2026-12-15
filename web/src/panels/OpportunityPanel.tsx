@@ -1,15 +1,16 @@
 import { useState } from "react";
 import { api } from "../api/client";
-import { sideOf } from "../domain/compare";
+import { sideOf, verdictFingerprint } from "../domain/compare";
 import {
-  candidateCases,
+  parseCandidateCases,
+  EXACT_ROWS_NOTE,
+  INVALID_VOLUME,
   evaluateCandidate,
   type CandidateEvaluation,
 } from "../domain/evaluateCandidate";
-import { verdictFingerprint } from "../domain/compare";
-import { bindingPoolId, projectGraph } from "../domain/project";
+import { projectGraph } from "../domain/project";
 import { fromGraphPayload } from "../domain/snapshot";
-import type { BoardEdge, BoardNode, Candidate, ScenarioCard } from "../domain/types";
+import type { BoardNode, Candidate, ScenarioCard } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
 
 type Status = "ready" | "check_first" | "parked";
@@ -22,9 +23,18 @@ const STATUS_LABEL: Record<Status, string> = {
 
 const ORDER: Record<Status, number> = { ready: 0, check_first: 1, parked: 2 };
 
-/** The pool that binds the baseline at the tested volume, when none is named. */
-function bindingPoolOf(nodes: BoardNode[], edges: BoardEdge[], units: number): string | null {
-  return bindingPoolId(projectGraph(nodes, edges, units).result);
+// A cache key, not a proof or permission grant. The old unversioned record
+// cannot establish exact amounts or the new scope checks. Do not overwrite it
+// merely by opening an old notebook.
+const POLICY = "shortlist/1:";
+function keyFor(candidate: Candidate, graphKey: string) {
+  const terms = JSON.stringify([candidate.id, candidate.proposedBranchId, candidate.baselineBranchId,
+    candidate.metric, candidate.owner, candidate.stopIf, candidate.sampleAccess, candidate.poolId ?? null,
+    candidate.conditionId, candidate.requiredConditions ?? [], candidate.requiredClaimIds ?? [],
+    parseCandidateCases(candidate.cases)]);
+  let hash = 0;
+  for (let i = 0; i < terms.length; i++) hash = (hash * 31 + terms.charCodeAt(i)) | 0;
+  return POLICY + graphKey + "." + (hash >>> 0).toString(36);
 }
 
 const EMPTY_SCENARIO: ScenarioCard = {
@@ -50,7 +60,6 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   const branches = useBlueprint((state) => state.branches);
   const forkFrom = useBlueprint((state) => state.forkFrom);
   const currentBranchId = useBlueprint((state) => state.branchId);
-  const currentRev = useBlueprint((state) => state.rev);
   const pack = useBlueprint((state) => state.pack);
   // The sharing state is part of what a verdict rests on (handbook 9 item 5).
   const sources = useBlueprint((state) => state.sources);
@@ -97,7 +106,6 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   const [nodeId, setNodeId] = useState("");
   const [caseUnit, setCaseUnit] = useState("contribution");
   const [busy, setBusy] = useState(false);
-  const [evaluations, setEvaluations] = useState<Record<string, CandidateEvaluation>>({});
   const [error, setError] = useState<string | null>(null);
 
   const conditionState = (id: string | null): "pass" | "fail" | "unknown" => {
@@ -110,15 +118,6 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   };
 
   /**
-   * Handbook 2 (P2) and 6.5: a status comes from a saved comparison and its
-   * evidence review, never from three favourable typed numbers. Without a
-   * recomputation the candidate is Check first — the estimates are an input to
-   * the test, not its result.
-   */
-  const evaluationOf = (candidate: Candidate): CandidateEvaluation | null =>
-    evaluations[candidate.id] ?? null;
-
-  /**
    * Handbook 9 item 5: "A revised price or permission invalidates the relevant
    * conclusion." A stored verdict is bound to the revisions it was computed
    * from; once either branch moves, the verdict is history, not a status.
@@ -126,50 +125,26 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   const evaluationStale = (candidate: Candidate): boolean => {
     const record = candidate.evaluation;
     if (!record) return false;
+    if (!record.fingerprint?.startsWith(POLICY) || record.metric !== candidate.metric ||
+        record.rows.some(row => [row.baseline, row.candidate, row.delta].some(value =>
+          value != null && (!Number.isFinite(value) || Math.abs(value) > Number.MAX_SAFE_INTEGER ||
+            (record.metric !== "review_minutes_released" && !Number.isSafeInteger(value)))))) return true;
     const chosen = candidate.proposedBranchId;
-    const isCurrent = Boolean(chosen) && chosen === currentBranchId;
+    if (!chosen || chosen !== currentBranchId || !candidate.baselineBranchId) return true;
 
-    // The candidate branch is usually the one being edited, and recording a
-    // verdict is itself an edit. Compare the comparison inputs instead of the
-    // revision, so a verdict cannot invalidate itself on write.
-    if (isCurrent) {
-      if (record.fingerprint) {
-        const current = verdictFingerprint(nodes, edges, {
-          sources,
-          logs,
-          privateLogs: privateLogCount,
-        });
-        if (record.fingerprint !== current) return true;
-      } else if (record.candidateRev != null && record.candidateRev !== currentRev) {
-        return true;
-      }
-      // A scenario case pins its own volume; otherwise the slider is an input.
-      const pinned = candidateCases(candidate.cases);
-      if (pinned.length === 0 && record.units != null && record.units !== requestedUnits) {
-        return true;
-      }
-    } else {
-      const candidateNow = branches.find((branch) => branch.id === chosen)?.rev ?? null;
-      if (record.candidateRev != null && candidateNow !== null && record.candidateRev !== candidateNow) {
-        return true;
-      }
-    }
-
-    const baselineNow = candidate.baselineBranchId
-      ? branches.find((branch) => branch.id === candidate.baselineBranchId)?.rev ?? null
-      : null;
-    if (record.baselineRev != null && baselineNow !== null && record.baselineRev !== baselineNow) {
-      return true;
-    }
-    return false;
+    const current = verdictFingerprint(nodes, edges, {
+      sources, logs, privateLogs: privateLogCount,
+    });
+    if (record.fingerprint !== keyFor(candidate, current)) return true;
+    const pinned = parseCandidateCases(candidate.cases);
+    if (pinned === null) return true;
+    if (pinned.length === 0 && record.units !== requestedUnits) return true;
+    const baselineNow = branches.find((branch) => branch.id === candidate.baselineBranchId)?.rev;
+    return record.baselineRev == null || baselineNow !== record.baselineRev;
   };
 
   const statusOf = (candidate: Candidate): Status => {
-    // Staleness is checked before any cached verdict: the in-memory evaluation
-    // from an earlier recompute is just as old as the stored one.
     if (evaluationStale(candidate)) return "check_first";
-    const fresh = evaluationOf(candidate);
-    if (fresh) return fresh.verdict;
     if (candidate.evaluation) return candidate.evaluation.verdict;
     const required = candidate.requiredConditions?.length
       ? candidate.requiredConditions
@@ -183,12 +158,10 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   const reasonsOf = (candidate: Candidate): string[] => {
     if (evaluationStale(candidate)) {
       return [
-        "The saved comparison is stale: a branch has moved since it was computed.",
+        "The saved comparison is stale: the inputs or comparison policy need checking.",
         "Recompute against its baseline before relying on this verdict.",
       ];
     }
-    const fresh = evaluationOf(candidate);
-    if (fresh) return fresh.reasons;
     if (candidate.evaluation) return candidate.evaluation.reasons;
     return [
       "No saved baseline and candidate comparison yet. Fork the design, edit the fork, then recompute against its parent.",
@@ -217,7 +190,7 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
   const questionOf = (candidate: Candidate): string | null =>
     evaluationStale(candidate)
       ? "Which field changed, and what does the engine say now?"
-      : evaluationOf(candidate)?.question ?? candidate.evaluation?.question ?? null;
+      : candidate.evaluation?.question ?? null;
 
   const recompute = async (candidate: Candidate) => {
     setBusy(true);
@@ -225,9 +198,10 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
     try {
       await useBlueprint.getState().flushSave();
       const state = useBlueprint.getState();
-      const baselineId = candidate.baselineBranchId ?? state.branchId;
+      const baselineId = candidate.baselineBranchId;
       const candidateId = candidate.proposedBranchId;
-      if (!baselineId || !candidateId) {
+      if (!baselineId || !candidateId || baselineId === candidateId || candidateId !== state.branchId ||
+          currentBranchId !== state.branchId) {
         setError("Fork the design first: a status needs two saved revisions.");
         return;
       }
@@ -235,11 +209,23 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
         api.readBranch(baselineId),
         api.readBranch(candidateId),
       ]);
+      const current = useBlueprint.getState();
+      if (current.branchId !== candidateId || current.rev !== state.rev || current.nodes !== state.nodes ||
+          current.edges !== state.edges || current.whatIf || current.requestedUnits !== state.requestedUnits ||
+          current.sources !== state.sources || current.logs !== state.logs || current.privateLogCount !== state.privateLogCount ||
+          baseBranch.id !== baselineId || candBranch.id !== candidateId || candBranch.rev !== state.rev ||
+          candBranch.parent_id !== baselineId || candBranch.parent_rev !== baseBranch.rev ||
+          baseBranch.blueprint_id !== state.blueprintId || candBranch.blueprint_id !== state.blueprintId ||
+          baseBranch.rev !== state.branches.find(b => b.id === baselineId)?.rev)
+        throw new Error("The branch or its parent changed. Reload before comparing.");
       if (baseBranch.graph.schema_version >= 3 || candBranch.graph.schema_version >= 3)
         throw new Error("Two-decision variants are available for tracing, not opportunity scoring.");
+      if (baseBranch.graph.schema_version !== candBranch.graph.schema_version)
+        throw new Error("These revisions use different graph versions. Review them separately.");
       const baseGraph = fromGraphPayload(baseBranch.graph);
       const candGraph = fromGraphPayload(candBranch.graph);
-      const cases = candidateCases(candidate.cases);
+      const cases = parseCandidateCases(candidate.cases);
+      if (cases === null) throw new Error(INVALID_VOLUME);
       const units = cases[0] ?? state.requestedUnits;
       const claims = (candidate.requiredClaimIds ?? []).map((id) => {
         const node = state.nodes.find((candidateNode) => candidateNode.id === id);
@@ -256,11 +242,15 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
           : [];
       // Handbook 9 item 5: a permission change invalidates the conclusion, so the
       // digest a verdict is bound to covers the sharing state as well as the graph.
-      const fingerprint = verdictFingerprint(candGraph.nodes, candGraph.edges, {
+      const fingerprint = keyFor(candidate, verdictFingerprint(candGraph.nodes, candGraph.edges, {
         sources: state.sources,
         logs: state.logs,
         privateLogs: state.privateLogCount,
-      });
+      }));
+      // Check the original saved volumes first. Testing at one common volume
+      // cannot repair different contracts on the stored branches.
+      const baselineSide = sideOf({ name: baseBranch.name, ...baseGraph });
+      const candidateSide = sideOf({ name: candBranch.name, ...candGraph });
       const evaluation = evaluateCandidate({
         contract: {
           metric: candidate.metric,
@@ -269,30 +259,19 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
           sampleAccess: candidate.sampleAccess,
           requiredConditions,
           // The measured pool is the one the candidate's own step draws on.
-          pool: candidate.poolId ?? bindingPoolOf(baseGraph.nodes, baseGraph.edges, units),
+          pool: candidate.poolId ?? baselineSide.bindingPool,
         },
         // Handbook 9 item 5: the shortlist reports how well the inputs are
         // known, separately from whether the change wins. Every quantity the
         // engine reads on either side is listed with its review state.
         inputFields: inputFieldsOf(baseGraph.nodes.concat(candGraph.nodes)),
-        baseline: sideOf({
-          name: baseBranch.name,
-          nodes: baseGraph.nodes,
-          edges: baseGraph.edges,
-          requestedUnits: units,
-        }),
-        candidate: sideOf({
-          name: candBranch.name,
-          nodes: candGraph.nodes,
-          edges: candGraph.edges,
-          requestedUnits: units,
-        }),
+        baseline: baselineSide,
+        candidate: candidateSide,
         cases,
         claims,
         baselineRev: baseBranch.rev,
         candidateRev: candBranch.rev,
       });
-      setEvaluations((current) => ({ ...current, [candidate.id]: evaluation }));
       const economicsNow = state.nodes.find((node) => node.data.family === "economics");
       if (economicsNow) {
         const list = economicsNow.data.candidates ?? [];
@@ -716,7 +695,7 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
                     {(() => {
                       // Handbook 9 item 5: confidence is its own axis, printed
                       // beside the verdict, never folded into it.
-                      const evaluation = (evaluationOf(candidate) ?? candidate.evaluation) as
+                      const evaluation = candidate.evaluation as
                         | (CandidateEvaluation & {
                             inputConfidence?: "measured" | "mixed" | "assumed";
                             confidenceBasis?: { supported: number; assumed: number; gaps: string[] };
@@ -743,9 +722,10 @@ export function OpportunityPanel({ onClose }: { onClose: () => void }) {
                         Next question: {questionOf(candidate)}
                       </p>
                     )}
-                    {(evaluationOf(candidate) ?? candidate.evaluation)?.rows.length ? (
+                    {!evaluationStale(candidate) && candidate.evaluation?.rows.length &&
+                    !candidate.evaluation.reasons.some(reason => reason.startsWith(EXACT_ROWS_NOTE)) ? (
                       <p className="small muted" data-rows={candidate.id}>
-                        {((evaluationOf(candidate) ?? candidate.evaluation)?.rows ?? [])
+                        {candidate.evaluation.rows
                           .map(
                             (row) =>
                               `${row.units}: ${row.baseline ?? "?"} → ${row.candidate ?? "?"} (${

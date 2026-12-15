@@ -1,3 +1,4 @@
+import { studyCapacity } from "./optionStudy";
 import type { PlanSide } from "./planComparison";
 import { projectPlan, projectVectorPlan } from "./planProjection";
 import { fromBoardPayload, type GraphPayload } from "./snapshot";
@@ -168,7 +169,7 @@ function chargeStable(side: PlanSide, events: number) {
 
 const reason = "Partial and constrained targets can be non-monotonic. Tested values only; not a global threshold.";
 const fits = (row: PlanTrial, target: number) => row.served != null && row.served >= target;
-const cutPool = (capacity: number) => Math.floor(capacity * 95 / 100);
+const cutPool = (capacity: number) => studyCapacity(capacity, 500, "retained_floor_v1").realized;
 
 /** An explicitly requested analysis, suitable for a disposable worker. Keep
  * only one reference trace and compact trial summaries, never a grid of ledgers. */

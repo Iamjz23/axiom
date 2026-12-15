@@ -566,7 +566,7 @@ def test_a_policy_that_changes_while_the_run_is_verified_is_not_committed(tmp_pa
             legacy_unchecked=True,
         )
     assert (error.value.status, error.value.code) == (409, "policy_mismatch")
-    assert error.value.details["started_under"]["policy_version"] == "axiom-run-policy/4"
+    assert error.value.details["started_under"]["policy_version"] == "axiom-run-policy/5"
     assert error.value.details["current"]["policy_version"] == "axiom-run-policy/9"
     assert store.list_decision_runs(database, blueprint_id)["items"] == []
 

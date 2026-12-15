@@ -245,3 +245,20 @@ describe("verdictState: precedence", () => {
     expect(flipSplitCases(10, 2, 3)).toEqual({ standardCases: 5, exceptionCases: 3 });
   });
 });
+
+describe("V1.3 counterfactual: use exact measured values in the explanation", () => {
+  it.each([false, true])("keeps the same winner as the supplied exact verdict (negative %s)", (negative) => {
+    const high = negative ? "-9007199254740992" : "9007199254740993";
+    const low = negative ? "-9007199254740993" : "9007199254740992";
+    const a = { ...left(), contributionCents: low, minutesTicks: "9007199254740993" };
+    const b = { ...right(), contributionCents: high, minutesTicks: "9007199254740992" };
+    const measures = ["weekly contribution", "operator minutes"];
+    for (const flip of [false, true]) {
+      const verdict = flip ? "left" : "right";
+      const result = verdictState({ left: flip ? b : a, right: flip ? a : b,
+        dominance: { verdict, dominates: true, basis: measures, missing: [], reason: "Exact inputs" } });
+      expect(result).toMatchObject({ state: "comparable", leader: verdict,
+        wins: flip ? [] : measures, loses: flip ? measures : [] });
+    }
+  });
+});

@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { decodePDFRawStream, PDFArray, PDFDocument, PDFHexString, PDFRawStream } from "pdf-lib";
 import ap from "../../../fixtures/studio/ap.axiom.json";
 import type { WalkSnapshot } from "../../src/api/export";
+import { compileOfflineSimulator } from "../../src/domain/offlineSimulator";
 import { buildBattleCard } from "../../src/domain/battleCard";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 import { toGraphPayload } from "../../src/domain/snapshot";
@@ -116,5 +117,56 @@ describe("Executive Battle Card", () => {
     const invalid = pair();
     invalid.current.graph.nodes = [];
     await expect(buildBattleCard(invalid)).rejects.toThrow();
+  });
+});
+
+describe("V1.5 paired artifact agreement", () => {
+  it.each(["owner", "gate", "cohort", "record"] as const)("refuses a falsely matched %s before aliasing", async (field) => {
+    const input = pair();
+    const find = (board: WalkSnapshot["current"], id: string) => board.graph.nodes.find(n => n.id === id)!.data;
+    if (field === "owner") find(input.current, "ap-demand").decisionOwner = "Other owner";
+    if (field === "cohort") find(input.current, "ap-demand").cohort = "Other cohort";
+    if (field === "gate") find(input.current, "ap-outcome").gates = [{ id: "another", state: "pass" }];
+    if (field === "record") {
+      for (const board of [input.current, input.before!]) {
+        const split = find(board, "ap-split");
+        split.order = "observed";
+        split.observedCases = Array.from({ length: 10 }, (_, i) => ({ id: "case-" + i, route: "standard" }));
+      }
+      find(input.current, "ap-split").observedCases![0].id = "other";
+    }
+    const results = await Promise.allSettled([buildBattleCard(input), compileOfflineSimulator(input)]);
+    expect(results.map(r => r.status)).toEqual(["rejected", "rejected"]);
+  });
+  it("does not hide changed completions behind equal totals", async () => {
+    const input = pair();
+    for (const board of [input.current, input.before!]) {
+      const data = (id: string) => board.graph.nodes.find(n => n.id === id)!.data;
+      data("ap-demand").requestedUnits = 2;
+      Object.assign(data("ap-split"), { standardCases: 1, exceptionCases: 1, order: "exception_first" });
+      data("ap-reviewer").availableSeconds = 180;
+      data("ap-exception").activeSeconds = board === input.current ? 360 : 180;
+      data("ap-standard").activeSeconds = board === input.current ? 60 : 180;
+    }
+    const { text } = await inspect(input);
+    expect(text).toContain("1 gained (#2)");
+    expect(text).toContain("1 lost (#1)");
+    expect(text).toContain("Matched parent");
+    expect(text).toContain("CAD");
+    expect(text).not.toMatch(/AP lead|minutes saved|minutes freed/);
+  });
+  it("prints both one-cent neighbors without narrowing or leaking the contract", async () => {
+    const serial = (fixedWeeklyCents: number) => {
+      const nodes = structuredClone(seedNodes);
+      Object.assign(nodes[0].data, { requestedUnits: 10000, unitPriceCents: 900719925475, decisionOwner: "HIDDEN" });
+      Object.assign(nodes[1].data, { activeSeconds: 1, rateCentsPerHour: 0, unitCents: 0 });
+      nodes[2].data.availableSeconds = 10000;
+      nodes[3].data.fixedWeeklyCents = fixedWeeklyCents;
+      return { graph: toGraphPayload(nodes, seedEdges), meta: null };
+    };
+    const { text } = await inspect({ ...pair(), current: serial(9007), before: serial(9008) });
+    expect(text).toContain("CAD 90,071,992,547,409.93");
+    expect(text).toContain("CAD 90,071,992,547,409.92");
+    expect(text).not.toContain("HIDDEN");
   });
 });

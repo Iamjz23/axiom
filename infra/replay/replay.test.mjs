@@ -430,3 +430,33 @@ test("the output keys of the current version are the ones pinned for it", () => 
   assert.deepEqual([...REPLAY_OUTPUT_KEYS.routed], pinned.routed);
   assert.deepEqual([...REPLAY_OUTPUT_KEYS["routed.comparison"]], pinned["routed.comparison"]);
 });
+
+test("ordinary policy /5 capability is compiled, legacy --version stays two words", () => {
+  const run = (...args) => execFileSync(process.execPath, [runner, ...args], {cwd:root,encoding:"utf8"}).trim();
+  assert.equal(run("--capabilities", "--version"), run("--version") + " axiom-run-policy/5");
+  assert.throws(() => evaluateRun({ baseline: empty(), candidate: empty(),
+    comparison_policy:"archive_v2" }), /unsupported comparison policy/);
+  assert.throws(() => evaluateRun({ baseline:planGraph(),candidate:planGraph(),
+    engine_version:"routed-week/2",comparison_policy:"archive_v4" }), /matching candidate/);
+});
+
+test("schema identity survives hydration of two serial-shaped graphs", () => {
+  const baseline = {
+    schema_version: 1,
+    nodes: [
+      card("d", "demand", { requestedUnits: 1, unitPriceCents:100 }),
+      card("p", "process", { activeSeconds:1, batchSize:1, setupSeconds:0, reworkBps:0,
+        resourceId:"c", unitCents:0, repeatCents:0, setupCents:0, rateCentsPerHour:0 }),
+      card("c", "constraint", { resourceId:"c", availableSeconds:1 }),
+      card("e", "economics", { currency:"CAD", fixedWeeklyCents:0, variableBasis:"excluded" }),
+    ],
+    edges: [wire("d-p","d","p"),wire("p-e","p","e")],
+  };
+  const request={baseline, candidate:{...baseline, schema_version:2}};
+  const result = runCli(request);
+  assert.equal(result.status, 0);
+  const body = JSON.parse(result.stdout);
+  assert.equal(body.comparable, false);
+  assert.ok(body.reasons.includes("The model versions differ."));
+  assert.equal(evaluateRun({...request, comparison_policy:"archive_v4"}).comparable, true);
+});

@@ -1,4 +1,5 @@
-import { compareEligibility, sideOf, type CompareSide } from "./compare";
+import { compareEligibility, normalizeTerm, sideOf, type CompareSide } from "./compare";
+import { exactInteger } from "./comparisonBoundary";
 
 /**
  * One selector for "is this candidate ready for a bounded test?" (handbook 6.5).
@@ -114,27 +115,38 @@ function poolOf(side: CompareSide, pool?: string | null, source: "answer" | "req
   return feasible.find((candidate) => candidate.id === wanted) ?? requested.find((candidate) => candidate.id === wanted);
 }
 
-function metricValue(side: CompareSide, metric: CandidateMetric, pool?: string | null): number | null {
-  const result = side.projection.result;
-  if (!result) return null;
-  if (metric === "weekly_contribution_delta") {
-    return side.contributionCents === null ? null : Number(side.contributionCents);
-  }
-  // Completed units are the engine's own feasible answer. A required condition
-  // that is unknown leaves it null, so "suppresses Ready" is structural.
-  if (metric === "throughput") {
-    return side.served;
-  }
-  // Review minutes belong to a named pool. Reading "the first pool", or falling
-  // back to a side's overall minutes, would let a different constraint answer
-  // for the reviewer. An absent named pool is unknown, never substituted. Only
-  // an EXACT load counts: `minimumTicks` is a floor for an incomplete load and
-  // is reported separately as a lower bound.
-  const named = poolOf(side, pool);
-  if (!named) return null;
-  const ticks = named.usedTicks;
-  if (ticks === null || ticks === undefined) return null;
-  return Number(ticks) / 600_000;
+// Retain the signed engine unit through ranking: cents, whole completions or
+// 1/10,000-second ticks. No sign or comparison comes from rendered minutes.
+function metricValue(side: CompareSide, metric: CandidateMetric, pool?: string | null): bigint | null {
+  if (!side.projection.result) return null;
+  if (metric === "weekly_contribution_delta") return exactInteger(side.contributionCents);
+  if (metric === "throughput") return exactInteger(side.served);
+  return exactInteger(poolOf(side, pool)?.usedTicks);
+}
+
+const MAX_SAFE = BigInt(Number.MAX_SAFE_INTEGER);
+const fits = (x: bigint) => x >= -MAX_SAFE && x <= MAX_SAFE;
+function numeric(value: bigint | null, metric: CandidateMetric) {
+  if (value === null || !fits(value)) return null;
+  return metric === "review_minutes_released" ? Number(value) / 600_000 : Number(value);
+}
+
+type ExactRow = { units: number; baseline: bigint | null; candidate: bigint | null; delta: bigint | null };
+
+// The existing record accepts only numbers or null. Keep known but unrepresentable
+// integers as exact labeled text in reasons, not rounded doubles or new JSON keys.
+function storeRows(rows: ExactRow[], metric: CandidateMetric, notes: string[]): CandidateEvaluation["rows"] {
+  // The display switches the entire comparison to one exact-text series.
+  const needsText = rows.some(row => [row.baseline, row.candidate, row.delta].some(x => x !== null && !fits(x)));
+  return rows.map(({ units, baseline, candidate, delta }) => {
+    if (needsText) {
+      const scale = metric === "review_minutes_released" ? "ticks (lower is better)" : "cents";
+      const sign = delta !== null && delta > 0n ? "+" : "";
+      notes.push(`${units} units: exact ${scale} ${baseline ?? "unknown"} to ${candidate ?? "unknown"}; change ${sign}${delta ?? "unknown"}.`);
+    }
+    return { units, baseline: numeric(baseline, metric), candidate: numeric(candidate, metric),
+      delta: numeric(delta, metric) };
+  });
 }
 
 /** The floor of an incomplete load at the side's own requested volume, or null. */
@@ -143,7 +155,8 @@ function lowerBoundOf(side: CompareSide, pool?: string | null): { pool: string; 
   if (!named) return null;
   if (named.usedTicks !== null && named.usedTicks !== undefined) return null;
   if (named.minimumTicks === null || named.minimumTicks === undefined) return null;
-  return { pool: named.id, minutes: Number(named.minimumTicks) / 600_000 };
+  const minutes = numeric(exactInteger(named.minimumTicks), "review_minutes_released");
+  return minutes === null ? null : { pool: named.id, minutes };
 }
 
 function metricLabel(metric: CandidateMetric): string {
@@ -152,49 +165,27 @@ function metricLabel(metric: CandidateMetric): string {
   return "operator minutes (lower is better)";
 }
 
-/**
- * Contribution cents are decimal strings that can exceed 2^53, where `Number()`
- * rounds: two amounts one cent apart read as equal and the candidate "ties" its
- * baseline (R1-11). The difference is taken as BigInt, as `sweep.ts` does, and
- * only that difference (small whenever the sign matters) becomes a number.
- */
-function exactContributionDelta(
-  baseline: CompareSide,
-  candidate: CompareSide,
-): number | null | undefined {
-  const left = baseline.contributionCents;
-  const right = candidate.contributionCents;
-  if (left === null || right === null) return null;
-  try {
-    return Number(BigInt(right) - BigInt(left));
-  } catch {
-    // Not an integer string: leave it to the inexact path rather than invent one.
-    return undefined;
-  }
+function exactRow(units: number, metric: CandidateMetric, baseline: CompareSide, candidate: CompareSide, pool?: string | null): ExactRow {
+  const a = metricValue(baseline, metric, pool), b = metricValue(candidate, metric, pool);
+  const delta = a === null || b === null ? null : metric === "review_minutes_released" ? a - b : b - a;
+  return { units, baseline: a, candidate: b, delta };
 }
 
-function deltaOf(
-  metric: CandidateMetric,
-  baseline: number | null,
-  candidate: number | null,
-  sides?: { baseline: CompareSide; candidate: CompareSide },
-) {
-  if (metric === "weekly_contribution_delta" && sides) {
-    const exact = exactContributionDelta(sides.baseline, sides.candidate);
-    if (exact !== undefined) return exact;
-  }
-  if (baseline === null || candidate === null) return null;
-  // Only the minutes metric is reversed: less is better. Money and throughput
-  // both read as "the candidate's value minus the baseline's".
-  return metric === "review_minutes_released" ? baseline - candidate : candidate - baseline;
-}
+type ScenarioVolumes = { low: string | null; base: string | null; high: string | null } | undefined;
+const validUnits = (units: number) => Number.isSafeInteger(units) && units >= 0 && units <= 10_000;
+export const INVALID_VOLUME = "Use whole demand counts from 0 to 10,000 for the comparison.";
+export const EXACT_ROWS_NOTE = "Large amounts omitted from numeric rows. ";
 
-export function candidateCases(cases: { low: string | null; base: string | null; high: string | null } | undefined): number[] {
+// Keep blank (use saved demand) distinct from invalid (do not compare).
+export function parseCandidateCases(cases: ScenarioVolumes): number[] | null {
   if (!cases) return [];
-  const parsed = [cases.low, cases.base, cases.high]
-    .map((value) => (value === null || value === undefined || value.trim() === "" ? null : Number(value)))
-    .filter((value): value is number => value !== null && Number.isFinite(value) && value >= 0);
-  return [...new Set(parsed.map((value) => Math.round(value)))];
+  const entries = [cases.low, cases.base, cases.high].map(value => value?.trim() ?? "").filter(Boolean);
+  if (entries.some(value => !/^[0-9]+$/.test(value) || !validUnits(Number(value)))) return null;
+  return [...new Set(entries.map(Number))];
+}
+
+export function candidateCases(cases: ScenarioVolumes): number[] {
+  return parseCandidateCases(cases) ?? [];
 }
 
 /**
@@ -226,6 +217,13 @@ function confidenceOf(input: EvaluationInput): {
 }
 
 export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
+  const notes: string[] = [];
+  const result = assess(input, notes);
+  if (notes.length) result.reasons.push(EXACT_ROWS_NOTE + notes.join(" "));
+  return result;
+}
+
+function assess(input: EvaluationInput, notes: string[]): CandidateEvaluation {
   const { contract, baseline, candidate, claims } = input;
   const confidence = confidenceOf(input);
   const base: CandidateEvaluation = {
@@ -253,20 +251,14 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
       question: "Which saved revisions were compared?",
     };
   }
-  const eligibility = compareEligibility(baseline, candidate);
-  if (!eligibility.comparable) {
-    return {
-      ...base,
-      reasons: [
-        `The two revisions are not comparable: ${eligibility.reasons.join(" ")}`,
-        "Show the two results separately until a common contract exists.",
-      ],
-      question: "Which contract term — unit, cohort, perspective, deadline or currency — should both revisions share?",
-    };
+  const cases = input.cases.length > 0 ? input.cases : [baseline.requestedUnits];
+  if (cases.length > 8 || !cases.every(validUnits)) {
+    return { ...base, reasons: [INVALID_VOLUME], question: "Which demand levels should be tested?" };
   }
-  const failed = (candidate.projection.result?.requested.failedGates ?? []).filter((id) =>
-    contract.requiredConditions.includes(id),
-  );
+  // The shortlist may name additional requirements; it cannot waive the
+  // workflow's own conditions, including a derived buyer delivery window.
+  const gates = candidate.projection.scenario?.gates ?? [];
+  const failed = gates.filter(gate => gate.state === "fail").map(gate => gate.id);
   if (failed.length > 0) {
     return {
       ...base,
@@ -277,10 +269,8 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
   }
   // A required condition that is not recorded at all is not a pass: intersecting
   // failed ids let an absent mandatory gate escape the check entirely.
-  const gateStates = new Map(
-    (candidate.projection.scenario?.gates ?? []).map((gate) => [gate.id, gate.state]),
-  );
-  const absentConditions = contract.requiredConditions.filter((id) => !gateStates.has(id));
+  const recorded = new Set(gates.map(gate => gate.id));
+  const absentConditions = contract.requiredConditions.filter((id) => !recorded.has(id));
   if (absentConditions.length > 0) {
     return {
       ...base,
@@ -290,7 +280,28 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
       question: "Who can record that condition on this revision, and what artifact would support it?",
     };
   }
-  const namedPool = contract.pool ?? null;
+  const unresolved = gates.filter(gate => gate.state === "unknown").map(gate => gate.id);
+  if (unresolved.length) {
+    return {
+      ...base,
+      rows: cases.map((units) => ({ units, baseline: null, candidate: null, delta: null })),
+      reasons: [`A required condition is unknown on this revision: ${unresolved.join(", ")}.`],
+      question: "Who can verify the required condition on this revision?",
+    };
+  }
+  const eligibility = compareEligibility(baseline, candidate);
+  if (!eligibility.comparable) {
+    return {
+      ...base,
+      reasons: [
+        `The two revisions are not comparable: ${eligibility.reasons.join(" ")}`,
+        "Show the two results separately until a common contract exists.",
+      ],
+      question: "Which decision owner, rule or case term should both revisions share?",
+    };
+  }
+  // Pin one pool across all scenarios, including when the bottleneck moves.
+  const namedPool = contract.pool || baseline.bindingPool;
   // A requested named pool must resolve on BOTH sides. When it does not, the
   // metric row still exists, with an unknown value and a reason that names the
   // pool; no other pool's minutes stand in for it.
@@ -301,34 +312,23 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
             !(which.projection.result?.requested.pools ?? []).some((entry) => entry.id === namedPool),
         )
       : [];
-  const cases = input.cases.length > 0 ? input.cases : [baseline.requestedUnits];
   const sideAt = (which: CompareSide, units: number) =>
     sideOf({ name: which.name, nodes: which.nodes, edges: which.edges, requestedUnits: units });
-  const rows = cases.map((units) => {
+  const exact = cases.map((units): ExactRow => {
     const left = sideAt(baseline, units);
     const right = sideAt(candidate, units);
-    if (contract.metric !== "review_minutes_released") {
-      const a = metricValue(left, contract.metric, contract.pool);
-      const b = metricValue(right, contract.metric, contract.pool);
-      return {
-        units,
-        baseline: a,
-        candidate: b,
-        delta: deltaOf(contract.metric, a, b, { baseline: left, candidate: right }),
-      };
-    }
+    if (contract.metric !== "review_minutes_released") return exactRow(units, contract.metric, left, right);
     // Review minutes are compared for a *common number of completions*: at the
     // larger route's own output, doing less work per case would look like using
     // more minutes in total.
     const served = Math.min(left.served ?? 0, right.served ?? 0);
-    if (served <= 0) {
+    if (!namedPool || served <= 0) {
       return { units, baseline: null, candidate: null, delta: null };
     }
-    const a = metricValue(sideAt(baseline, served), contract.metric, contract.pool);
-    const b = metricValue(sideAt(candidate, served), contract.metric, contract.pool);
-    return { units, baseline: a, candidate: b, delta: deltaOf(contract.metric, a, b) };
+    return exactRow(units, contract.metric, sideAt(baseline, served), sideAt(candidate, served), namedPool);
   });
-  const missing = rows.filter((row) => row.delta === null);
+  const rows = storeRows(exact, contract.metric, notes);
+  const missing = exact.filter((row) => row.delta === null);
   if (missing.length > 0) {
     const reasons = [
       `${metricLabel(contract.metric)} is unknown on at least one revision at ${missing
@@ -359,7 +359,7 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
           `Lower bound only, not an exact figure: ${lowerBounds
             .map(
               (bound) =>
-                `${bound.side} at least ${Math.round(bound.minutes * 10) / 10} min on ${bound.pool} at ${bound.units} unit(s)`,
+                `${bound.side} at least ${Math.floor(bound.minutes * 10) / 10} min on ${bound.pool} at ${bound.units} unit(s)`,
             )
             .join("; ")}. The load is incomplete, so the true minutes are unknown.`,
         );
@@ -380,8 +380,7 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
               : "Which saved branch records the operator minutes on both revisions?",
     };
   }
-  const deltas = rows.map((row) => row.delta as number);
-  if (deltas.every((delta) => delta <= 0)) {
+  if (exact.every(({ delta }) => delta !== null && delta <= 0n)) {
     return {
       ...base,
       verdict: "parked",
@@ -390,13 +389,13 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
       question: null,
     };
   }
-  if (deltas.some((delta) => delta <= 0)) {
-    const losing = rows.find((row) => (row.delta as number) <= 0);
+  const losing = exact.find(({ delta }) => delta !== null && delta <= 0n);
+  if (losing) {
     return {
       ...base,
       rows,
       reasons: [
-        `The candidate loses at ${losing?.units} unit(s) and wins elsewhere; that reversal is the decision.`,
+        `The candidate ${losing.delta === 0n ? "ties" : "loses"} at ${losing.units} unit(s) and wins elsewhere; that reversal is the decision.`,
       ],
       question: `What observation distinguishes the case at ${losing?.units} unit(s) from the rest?`,
     };
@@ -412,7 +411,15 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
       question: "Which exact passage or row would let a reviewer support the decisive claim?",
     };
   }
-  if (!contract.owner || !contract.stopRule || contract.sampleAccess !== "available") {
+  if (!normalizeTerm(baseline.nodes.find((n) => n.data.family === "demand")?.data.decisionOwner)) {
+    return {
+      ...base,
+      rows,
+      reasons: ["The arithmetic is conditional: no decision owner is recorded on the workflow."],
+      question: "Who owns this decision on both revisions?",
+    };
+  }
+  if (!normalizeTerm(contract.owner) || !normalizeTerm(contract.stopRule) || contract.sampleAccess !== "available") {
     return {
       ...base,
       rows,
@@ -431,7 +438,7 @@ export function evaluateCandidate(input: EvaluationInput): CandidateEvaluation {
   return {
     verdict: "ready",
     reasons: [
-      `Every tested case improves on ${metricLabel(contract.metric)}; ${claimClause} and an owner can stop the test.`,
+      `Every tested case improves on ${metricLabel(contract.metric)}; ${claimClause} and an owner can stop the test. This is not approval to release work.`,
     ],
     rows,
     question: null,

@@ -1,3 +1,4 @@
+import { studyCapacity } from "./optionStudy";
 import { simulateRouted } from "../engine/routed.mjs";
 import { simulate } from "../engine/simulate.mjs";
 import { hashText } from "./semantic";
@@ -270,7 +271,7 @@ function sensitivity(input: XRayInput): XRayFinding {
   if (pool?.availableSeconds == null || !run?.requested.units || run.requested.status !== "pass" ||
       run.feasible?.units !== run.requested.units || (routed && !routedRun?.result.ledger.completedKnown)) return unknown();
   const available = pool.availableSeconds;
-  const reduced = available - Math.floor(available / 20);
+  const reduced = studyCapacity(available, 500, "remove_floor_v1").realized;
   if (available === reduced) return unknown();
   const before = run.feasible.units;
   let after: number;

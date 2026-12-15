@@ -18,6 +18,7 @@ from fastapi import APIRouter, Request, Response
 from pydantic import Field
 
 from . import envelope, plan_boundary, replay
+from .comparison_boundary import classify_scopes
 from .errors import ApiProblem
 from .graph import load_graph
 from .schemas import StrictModel
@@ -169,7 +170,8 @@ def _snapshot(tx, key: str, rev: int, version: int = 1):
             policies.extend([parent_policy["generation_id"], parent_policy["policy_revision"]])
             if advanced:
                 policies.append(_grant_identity(parent_policy))
-            if (not advanced or current.schema_version == previous.schema_version) and describe(previous) == boundary:
+            if (current.schema_version == previous.schema_version
+                    and classify_scopes(describe(previous), boundary, "portable").level == "matched"):
                 comparison, before = "matched", previous
 
     original = {}

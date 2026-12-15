@@ -417,3 +417,40 @@ def test_legacy_bundle_compares_the_actual_release_contract_before_aliasing(clie
     assert (snapshot["before"] is not None) == matched
     assert snapshot["current"]["graph"]["nodes"]
     assert release(client, "variant", ticket).status_code == 200
+
+
+@pytest.mark.parametrize("change", ["owner", "owner_removed", "title", "quality", "cohort", "order", "case_source"])
+def test_owner_and_observed_evidence_precede_ordinary_aliases(client, change):
+    _, key = post(client, packet())
+    graph = branch(client, key)["graph"]
+    data = {n["id"]: n["data"] for n in graph["nodes"]}
+    demand = data["ap-demand"]
+    assert demand["decisionOwner"] == "AP lead"
+    if change == "case_source":
+        split = data["ap-split"]
+        split.update(order="observed", observedCases=[
+            {"id": f"exact-{i}", "route": "standard" if i < 8 else "exception"} for i in range(10)
+        ])
+        split["provenance"]["observedCases"] = "observed"
+        save(client, key, graph)
+        split["observedCases"][0]["source"] = CANARY
+    elif change == "order":
+        data["ap-split"]["order"] = "exception_first"
+    else:
+        field, value = {
+            "owner": ("decisionOwner", "Procurement lead"),
+            "owner_removed": ("decisionOwner", None), "title": ("title", CANARY),
+            "quality": ("qualityFloor", CANARY), "cohort": ("cohort", CANARY),
+        }[change]
+        demand[field] = value
+    response = client.post(f"/api/branches/{key}/fork", json={
+        "base_rev": int(change == "case_source"), "graph": graph, "name": CANARY, "child_id": "variant",
+    })
+    assert response.status_code == 201, response.text
+    ticket = ready(client, "variant")
+    snap = ticket["snapshot"]
+    assert snap["comparison"] == ("matched" if change == "title" else "unpaired")
+    assert (snap["before"] is not None) is (change == "title")
+    assert snap["current"]["graph"]["schema_version"] == 2
+    assert not any(x in str(snap) for x in ("AP lead", "Procurement lead", "decisionOwner", CANARY))
+    assert release(client, "variant", ticket).status_code == 200

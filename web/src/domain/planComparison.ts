@@ -1,3 +1,4 @@
+import { classifyPair, type ComparisonBoundary } from "./comparisonBoundary";
 import type { Branch } from "../api/client";
 import { checkWalk, type WalkSnapshot } from "../api/export";
 import type { RoutedDisposition } from "../engine/routed.mjs";
@@ -15,42 +16,15 @@ type Metrics = { changes: PlanChange[]; deltaCompleted: number | null; poolNames
 export type PlanWalk = Metrics & {
   comparison: WalkSnapshot["comparison"]; current: PlanSide; before: PlanSide | null; synthetic: boolean;
 };
-export type PlanCompare = (Metrics & { comparison: "matched"; current: PlanSide; before: PlanSide }) |
-  { comparison: "stale" | "unpaired"; reason: string };
+type PlanPair = { current: PlanSide; before: PlanSide };
+export type PlanCompare = { boundary?: ComparisonBoundary } & (
+  (Metrics & PlanPair & { comparison: "matched" }) |
+  { comparison: "stale" | "unpaired"; reason: string; standalone?: PlanPair }
+);
 type PlanRequest = { scope: "parent"; current: Branch; before: Branch } |
   { scope: "preview"; current: Branch; preview: GraphPayload };
 
 const invalid = () => new Error("No verified two-decision model is available.");
-const ordered = (tuples: unknown[][]) => tuples.map(t => JSON.stringify(t)).sort();
-
-/** The server checks the original records before redaction. Apply the same
- * boundary for an in-app comparison, and recheck every visible term on an
- * authorized release. None of these strings are retained by the report. */
-function scope(graph: GraphPayload): string {
-  const nodes = graph.nodes.map(({ id, data: d }) => {
-    const common = [id, d.family, (d.gates ?? []).map(g =>
-      [g.id, g.state, g.reviewer, g.condition, g.measured, g.sourceId])];
-    switch (d.family) {
-      case "demand": return [...common, d.requestedUnits, d.unitLabel, d.cohort, d.unitOfWork, d.period,
-        d.qualityFloor, d.outcomeDefinition, d.buyerMaxDays, d.committedLoad, d.currency];
-      case "economics": return [...common, d.currency, d.perspective];
-      case "constraint": return [...common, d.resourceId];
-      case "process": return [...common, d.resourceId,
-        (d.extraResources ?? []).map(e => e.resourceId),
-        (d.retryEvents ?? []).map(e => [e.ordinal, e.caseId, e.trigger, e.secondOutcome])];
-      case "decision": {
-        const m = d.jointCounts;
-        return [...common, d.holdGate, d.holdPlacement, d.attribute, d.standardWhen, d.missing, d.order,
-          d.standardCases, d.exceptionCases, d.missingCases, m && [m.ss, m.se, m.es, m.ee],
-          d.observedCases?.map(c => [c.id, c.route])];
-      }
-      default: return common;
-    }
-  });
-  const paths = graph.edges.filter(e => e.relation === "flows_to" || e.relation === "uses_resource");
-  return JSON.stringify([graph.schema_version, ordered(nodes), ordered(paths.map(e =>
-    [e.source, e.sourceHandle ?? "", e.relation, e.targetHandle ?? "", e.target]))]);
-}
 
 function compile(graph: GraphPayload) {
   const { nodes, edges, requestedUnits } = fromBoardPayload(graph);
@@ -138,7 +112,7 @@ function execute(s: PlanSpec | VectorSpec, names: ReturnType<typeof vocabulary>)
 }
 
 function project(graph: GraphPayload, prior: GraphPayload | null) {
-  if (prior && scope(graph) !== scope(prior)) throw invalid();
+  if (prior && classifyPair(graph, prior, "portable").level !== "matched") throw invalid();
   const currentSpec = compile(graph), beforeSpec = prior && compile(prior);
   if (beforeSpec && (beforeSpec.basis !== currentSpec.basis || beforeSpec.currency !== currentSpec.currency ||
       beforeSpec.cases.length !== currentSpec.cases.length || beforeSpec.cases.some((a, i) => {
@@ -170,13 +144,22 @@ export function comparePlans(request: PlanRequest): PlanCompare {
         current.parent_id !== before.id || !Number.isSafeInteger(before.rev) ||
         before.rev < 0 || current.parent_rev !== before.rev) return stale;
   } else if (request.scope !== "preview") return stale;
+  const graph=request.scope==="parent" ? current.graph : request.preview;
+  const prior=request.scope==="parent" ? request.before.graph : current.graph;
+  const reason="Use two complete plans with the same version, ordered cases, rules, resources and retry policy.";
   try {
-    const analysis = request.scope === "parent" ? project(current.graph, request.before.graph)
-      : project(request.preview, current.graph);
-    if (!analysis.before) return stale;
-    return { ...analysis, before: analysis.before, comparison: "matched" };
+    const boundary=classifyPair(prior,graph,"local");
+    if(boundary.level!=="matched") {
+      // Compile independently, with independent aliases. No cross-pair deltas,
+      // identity links or inferred matches survive a change of contract.
+      const standalone={current:project(graph,null).current,before:project(prior,null).current};
+      return {comparison:"unpaired",reason,boundary,standalone};
+    }
+    const analysis=project(graph,prior);
+    if(!analysis.before) return stale;
+    return { ...analysis, before:analysis.before, comparison:"matched", boundary };
   } catch {
-    return { comparison: "unpaired", reason: "Use two complete plans with the same version, ordered cases, rules, resources and retry policy." };
+    return {comparison:"unpaired", reason, boundary:{level:"unavailable",reasons:["unavailable"]}};
   }
 }
 

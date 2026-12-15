@@ -179,3 +179,21 @@ describe("offline plan artifact",()=>{
     await expect(compileOfflineSimulator(walk(g))).rejects.toThrow();
   });
 });
+
+describe("V1 plan ownership, independent of reviewer and appearance",()=>{
+  it.each([v3,v4].flatMap(g=>["Procurement lead",undefined].map(owner=>[g,owner] as const)))(
+    "checks demand decision owner before reducing to aliases", (graph,owner)=>{
+      const p=pair(graph);
+      const d=card(p.current.graph,"demand");
+      if(owner) d.decisionOwner=owner;
+      else delete d.decisionOwner;
+      expect(comparePlans(p).comparison).toBe("unpaired");
+      expect(()=>projectPlanWalk(walk(p.current.graph,p.before.graph))).toThrow();
+      expect(JSON.stringify(comparePlans(p))).not.toMatch(/AP lead|Procurement lead/);
+    });
+  it("accepts a change of display title alone",()=>{
+    const p=pair();
+    card(p.current.graph,"demand").title="Renamed";
+    expect(comparePlans(p).comparison).toBe("matched");
+  });
+});

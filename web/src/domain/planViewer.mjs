@@ -141,7 +141,7 @@ async function startSimulator(run, version, expectedHash) {
       const visits = row.visits ?? row.attempts.map(a => ({ attempt: 1, claims: [a] }));
       detail.replaceChildren(line("#" + row.ordinal + " · " + row.first + " / " + row.second,
         charge(row.disposition), "case-disposition"));
-      if (before) detail.append(line("Before · same position", charge(before.trace[i].disposition)));
+      if (before) detail.append(line("Before · same position", charge(before.trace[i].disposition), "case-before"));
       if (row.reason) detail.append(el("p", row.reason + (row.reviewer ? " " + row.reviewer : ""), "warn"));
       for (const v of visits) {
         for (const c of v.claims) {
@@ -192,6 +192,7 @@ async function startSimulator(run, version, expectedHash) {
           rows.push(el("p", changed.join(" · ") + (changes.length > 4 ? " · inspect more below" : ""), "mix"));
         }
       }
+      rows.push(line("Currency", original.currency, "currency"));
       rows.push(line("Revenue", money(l.revenueCents), "revenue"), line("Labour", money(l.labourCents), "labour"),
         line("Contribution", money(l.contributionCents), "contribution"));
       if (l.contributionCents == null) rows.push(el("p", "A price, cost or feasible count is unknown. No margin is assumed."));

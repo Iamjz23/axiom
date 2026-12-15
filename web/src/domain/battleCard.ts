@@ -178,6 +178,27 @@ function headline(prior: Projected, now: Projected) {
   return "The model serves " + now.displayed + " of " + total + " arrivals, compared with " + number(prior.served) + " before.";
 }
 
+function movement(prior: Projected | null, now: Projected): string | null {
+  if (!prior?.ledger || !now.ledger) return null;
+  if (!prior.ledger.completedKnown || !now.ledger.completedKnown)
+    return "Capacity unresolved. The change in completed cases is unknown.";
+  const previous = prior.board.derived.routedRun!.result.trace;
+  const current = now.board.derived.routedRun!.result.trace;
+  if (previous.length !== current.length) throw invalid();
+  const gained: number[] = [], lost: number[] = [];
+  current.forEach((row, i) => {
+    const old = previous[i];
+    if (old.id !== row.id || old.basis !== row.basis || old.classification !== row.classification) throw invalid();
+    if (old.disposition === row.disposition) return;
+    if (row.disposition === "completed") gained.push(i + 1);
+    if (old.disposition === "completed") lost.push(i + 1);
+  });
+  const changes = (rows: number[], verb: string) =>
+    number(rows.length) + " " + verb + (rows.length === 1 ? " (#" + rows[0] + ")" : "");
+  return "Completed positions: " + changes(gained, "gained") + ", " + changes(lost, "lost") +
+    (gained.length && lost.length ? ". Different cases completed. No winner is implied." : ".");
+}
+
 function card(snapshot: WalkSnapshot) {
   checkWalk(snapshot);
   const now = project(snapshot.current);
@@ -188,7 +209,7 @@ function card(snapshot: WalkSnapshot) {
       : "Unpaired snapshot. No baseline is available for comparison."
     : headline(prior, now);
   return {
-    synthetic: snapshot.synthetic, matched, intro,
+    synthetic: snapshot.synthetic, matched, intro, currency: now.currency, movement: movement(prior, now),
     method: now.ledger ? "Routed" : "Serial",
     stats: now.stats.map((s, i) => ({ ...s, prior: prior && prior.stats[i].label === s.label ? prior.stats[i].value : null })),
     before: prior ? processMap(prior) : null, after: processMap(now),

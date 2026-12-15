@@ -91,8 +91,8 @@ export const CASES = [
     id: "R49-policy-version",
     why: "the fingerprint algorithm and its version must move together",
     file: "api/axiom/store.py",
-    find: 'POLICY_VERSION = "axiom-run-policy/4"',
-    replace: 'POLICY_VERSION = "axiom-run-policy/3"',
+    find: "\nPOLICY_VERSION = \"axiom-run-policy/5\"",
+    replace: "\nPOLICY_VERSION = \"axiom-run-policy/4\"",
     test: "PY api/tests/test_decision_runs.py",
   },
   {
@@ -171,7 +171,7 @@ export const CASES = [
     id: "M1.1-absent-gate",
     why: "a mandatory condition that is not recorded must not count as a pass",
     file: "web/src/domain/evaluateCandidate.ts",
-    find: "  const absentConditions = contract.requiredConditions.filter((id) => !gateStates.has(id));",
+    find: "  const absentConditions = contract.requiredConditions.filter((id) => !recorded.has(id));",
     replace: "  const absentConditions: string[] = [];",
     test: "WEB tests/unit/evaluateCandidate.test.ts",
   },
@@ -1148,8 +1148,8 @@ export const CASES = [
     id: "R1-1-routed-eligibility",
     why: "a routed run reads the baseline's contract terms from the baseline, not from the candidate (R1-1)",
     file: "web/src/domain/routedRun.ts",
-    find: "      ...contractTermsOf(baseline.nodes, baselineCurrency),",
-    replace: "      ...contractTermsOf(candidate.nodes, baselineCurrency),",
+    find: "      nodes: baseline.nodes, edges: baseline.edges,\n      ...contractTermsOf(baseline.nodes, baselineCurrency),",
+    replace: "      nodes: candidate.nodes, edges: candidate.edges,\n      ...contractTermsOf(candidate.nodes, baselineCurrency),",
     test: "WEB tests/unit/routedRun.test.ts",
   },
   {
@@ -1236,8 +1236,8 @@ export const CASES = [
     id: "R1-11-exact-contribution",
     why: "contribution is compared as BigInt so two amounts above 2^53 one cent apart do not tie (R1-11)",
     file: "web/src/domain/evaluateCandidate.ts",
-    find: "    return Number(BigInt(right) - BigInt(left));",
-    replace: "    return Number(right) - Number(left);",
+    find: "  if (metric === \"weekly_contribution_delta\") return exactInteger(side.contributionCents);",
+    replace: "  if (metric === \"weekly_contribution_delta\") return side.contributionCents == null ? null : BigInt(Number(side.contributionCents));",
     test: "WEB tests/unit/evaluateCandidate.test.ts",
   },
   {
@@ -1275,7 +1275,7 @@ export const CASES = [
   {
     id: "R1-17-term-whitespace-web",
     why: "free-text contract terms strip the shared whitespace set, not trim() (R1-17)",
-    file: "web/src/domain/compare.ts",
+    file: "web/src/domain/comparisonBoundary.ts",
     find: "  const text = value.replace(TERM_EDGE, \"\");",
     replace: "  const text = value.trim();",
     test: "WEB tests/unit/compare.test.ts",
@@ -2340,9 +2340,9 @@ export const CASES = [
   {
     id: "V42-handout-contract",
     why: "the buyer maximum is compared before any masking or aliasing",
-    file: "api/axiom/walk_snapshot.py",
-    find: "d.qualityFloor, d.outcomeDefinition, d.buyerMaxDays, d.committedLoad, d.currency,",
-    replace: "d.qualityFloor, d.outcomeDefinition, d.committedLoad, d.currency,",
+    file: "api/axiom/comparison_boundary.py",
+    find: "    check(l.buyerMaxDays != r.buyerMaxDays, \"buyer_deadline\")",
+    replace: "    check(False, \"buyer_deadline\")",
     test: "PY api/tests/test_plan_export.py",
   },
   {
@@ -2444,9 +2444,9 @@ export const CASES = [
   {
     id: "V43F-pair-authority",
     why: "Before and after export match release authority before anonymization",
-    file: "api/axiom/walk_snapshot.py",
-    find: "economics[0].perspective, sequence, approvals)",
-    replace: "economics[0].perspective, sequence)",
+    file: "api/axiom/comparison_boundary.py",
+    find: "    rules = tuple(((n.id, n.data.family, g.id), g) for n in nodes for g in n.data.gates)",
+    replace: "    rules = ()",
     test: "PY api/tests/test_studio_export.py",
   },
   {

@@ -78,7 +78,7 @@ test("a recorded run opens as a read-only historical comparison with its old val
   await expect(historical).toContainText(/revision \d+ → revision \d+/);
   await expect(historical.locator("#historical-notice")).toContainText("not recomputed");
   await expect(historical.locator("#historical-versions")).toContainText("Engine");
-  await expect(historical.locator("#historical-versions")).toContainText("axiom-run-policy/4");
+  await expect(historical.locator("#historical-versions")).toContainText("axiom-run-policy/5");
   // The replay status is stated; it is never silently "verified" or hidden.
   const status = historical.locator("#historical-status");
   await expect(status).toContainText(/verified by local replay|historical: not replayed/);

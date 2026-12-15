@@ -2,7 +2,7 @@ import {
   MISSING_CLASSIFICATION, ROUTED_ENGINE_VERSION, routedTraceToll,
   type RoutedCaseTrace, type RoutedResult, type RoutedSpec,
 } from "../engine/routed.mjs";
-import { compareEligibility, contractTermsOf, normalizeTerm } from "./compare";
+import { classifyPair } from "./comparisonBoundary";
 import { semanticDigest } from "./semantic";
 import { capacityAtStop, lastHop, routedPath } from "./tracePath";
 import type { PlaybackInput } from "./traceTour";
@@ -190,12 +190,6 @@ function totals(reading: Reading | null): Totals | null {
   const { completed, held, rejected, deferred, capacityUnknown } = reading.result.ledger;
   return { completed, held, rejected, deferred, capacityUnknown };
 }
-function terms(board: PlaybackInput, reading: Reading) {
-  return {
-    name: "Route", requestedUnits: reading.spec.requestedUnits, projection: { result: reading.result },
-    ...contractTermsOf(board.nodes, reading.result.currency),
-  };
-}
 function releaseRules({ spec }: Reading, board: PlaybackInput) {
   // Source labels are not authority. A differing role, condition, active gate
   // or placement precludes a like-for-like lift claim, even at equal counts.
@@ -219,15 +213,16 @@ export function compareWitnesses(
   if (!a || !b) return stop("unknown", "Both current routed projections are needed.");
   if (mode === "saved_parent" && (!lineage || !savedPair(lineage, a, b)))
     return stop("unpaired", "The saved parent revision is missing or stale. A pinned time is not a saved parent.");
-  const label = (board: PlaybackInput) => normalizeTerm(board.nodes.find(n => n.data.family === "demand")?.data.unitLabel);
-  if (!compareEligibility(terms(before, a), terms(after, b)).comparable || label(before) !== label(after))
-    return stop("unpaired", "Different workload, currency, payer or buyer contract.");
   const observed = Array.isArray(a.spec.cases);
-  if (observed !== Array.isArray(b.spec.cases) ||
+  const boundary = classifyPair(before, after, mode === "priority_test" ? "priority_test" : "local");
+  if (observed !== Array.isArray(b.spec.cases) || boundary.reasons.includes("case_identity") ||
       (a.spec.order !== b.spec.order && (observed || mode !== "priority_test")))
     return stop("unpaired", "Case basis or arrival order changed.");
   if (releaseRules(a, before) !== releaseRules(b, after))
     return stop("unpaired", "Approval requirements or release eligibility changed.");
+  // Priority is an explicit modeled displacement test, not a saved parent.
+  if (boundary.level!=="matched" && !(mode==="priority_test" && boundary.level==="scenario"))
+    return stop("unpaired", "Different workload, currency, payer, decision owner or buyer contract.");
   if (!a.result.ledger.completedKnown || !b.result.ledger.completedKnown)
     return stop("unknown", "Capacity or a preceding claim is unresolved.");
   const identity = (rows: RoutedCaseTrace[]) => {

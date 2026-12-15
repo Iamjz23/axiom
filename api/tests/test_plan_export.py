@@ -310,3 +310,69 @@ def test_same_scope_can_vary_seller_promise_not_buyer_requirement(client):
     packet=ready(client,child(client,graph))
     assert packet["snapshot"]["comparison"]=="matched"
     assert redeem(client,packet,"modeled").json()["released"]
+
+
+@pytest.mark.parametrize("version", [3, 4])
+@pytest.mark.parametrize("change", [
+    "owner", "owner_removed", "title", "quality", "cohort", "buyer_deadline", "payer",
+    "reviewer", "condition", "measured", "source", "scope", "order", "price", "promise",
+])
+def test_only_the_same_raw_advanced_decision_can_travel(client, version, change):
+    """V1.1: standalone work remains available; identity is checked before aliases."""
+    from test_envelope import share_source
+
+    if version == 3:
+        bp, _ = setup_plan(client)
+        source, graph = "plan", plan()
+    else:
+        bp, _ = joint(client)
+        source, graph = "joint", vector()
+    data = cards(graph)
+    demand = data["ap-demand"]
+    assert demand["decisionOwner"] == "AP lead"
+    gate = data["ap-approval"]["gates"][0]
+    if change == "source":
+        gate["sourceId"] = share_source(client.app.state.database, bp, title=CANARY)
+    elif change in {"reviewer", "condition", "measured"}:
+        gate[change] = CANARY
+    elif change == "scope":
+        data["ap-approval"]["holdPlacement"] = "after_exception"
+    elif change == "order":
+        data["ap-split"]["order"] = "exception_first"
+    elif change == "payer":
+        data["ap-outcome"]["perspective"] = "shop"
+    else:
+        field, value = {
+            "owner": ("decisionOwner", "Procurement lead"),
+            "owner_removed": ("decisionOwner", None),
+            "title": ("title", CANARY),
+            "quality": ("qualityFloor", CANARY),
+            "cohort": ("cohort", CANARY),
+            "buyer_deadline": ("buyerMaxDays", 3),
+            "price": ("unitPriceCents", 0),
+            "promise": ("promisedDays", 5),
+        }[change]
+        demand[field] = value
+
+    key = child(client, graph, source)
+    ticket = ready(client, key)
+    snap = ticket["snapshot"]
+    matched = change in {"title", "price", "promise"}
+    assert snap["comparison"] == ("matched" if matched else "unpaired")
+    assert (snap["before"] is not None) is matched
+    assert snap["current"]["graph"]["schema_version"] == version
+    assert not any(x in json.dumps(snap) for x in ("AP lead", "Procurement lead", "decisionOwner", CANARY))
+    assert redeem(client, ticket, key).status_code == 200
+
+
+def test_equal_observed_ids_do_not_mask_a_changed_case_source(client):
+    graph = bike()
+    joint(client, graph)
+    for row in cards(graph).values():
+        if row["family"] == "decision":
+            row["observedCases"][2]["source"] = CANARY
+    key = child(client, graph)
+    ticket = ready(client, key)
+    assert ticket["snapshot"]["comparison"] == "unpaired"
+    assert ticket["snapshot"]["before"] is None
+    assert redeem(client, ticket, key).status_code == 200

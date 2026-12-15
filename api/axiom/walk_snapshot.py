@@ -6,6 +6,7 @@ comment, source or future evidence type must not add it to an export.
 
 from __future__ import annotations
 
+from .comparison_boundary import describe
 from .errors import ApiProblem
 from .graph import GraphIn
 from .studio import KPI, Staffing
@@ -54,66 +55,21 @@ def blocked(*targets):
                       {"targets": sorted(set(targets))})
 
 
-def contract(graph: GraphIn) -> tuple:
-    """Only pair comparable scopes. Private contract text is compared here, never returned."""
-    demand = [n.data for n in graph.nodes if n.data.family == "demand"]
-    economics = [n.data for n in graph.nodes if n.data.family == "economics"]
-    decisions = [n.data for n in graph.nodes if n.data.family == "decision"]
-    if len(demand) != 1 or len(economics) != 1 or len(decisions) > 1:
+def _contract(graph: GraphIn, *, advanced: bool):
+    scope = describe(graph)
+    if scope is None or (scope.version >= 3) != advanced:
         raise blocked("review")
-    d = demand[0]
-    sequence = None
-    if decisions:
-        split = decisions[0]
-        sequence = (split.attribute, split.standardWhen, split.missing, split.holdGate,
-                    split.holdPlacement, split.order, split.standardCases, split.exceptionCases,
-                    split.missingCases, tuple((c.id, c.route) for c in split.observedCases or []))
-    # Changing who can release a case (or when) is not a capacity improvement.
-    # Compare the original gate records here, before reviewer and source aliases
-    # erase differences. A different rule can still be exported on its own.
-    approvals = tuple(
-        (n.id, n.data.family, tuple(n.data.gates))
-        for n in sorted(graph.nodes, key=lambda n: n.id) if n.data.gates
-    )
-    return (graph.schema_version, d.requestedUnits, d.unitLabel, d.cohort, d.unitOfWork,
-            d.period, d.qualityFloor, d.outcomeDefinition, d.buyerMaxDays, d.committedLoad,
-            d.decisionOwner, d.currency, economics[0].currency or "CAD",
-            economics[0].perspective, sequence, approvals)
+    return scope
 
 
-def plan_contract(graph: GraphIn) -> tuple:
-    """Work seconds, prices and capacities are interventions, never identities.
+def contract(graph: GraphIn):
+    """Authorized ordinary terms, before any redaction or aliasing."""
+    return _contract(graph, advanced=False)
 
-    Compare the *original* terms. Distinct reviewers, raw case keys, pool
-    assignments or checks may intentionally get the same aliases on different
-    standalone exports; matching after that transformation would be unsafe.
-    """
-    demand = [n.data for n in graph.nodes if n.data.family == "demand"]
-    outcome = [n.data for n in graph.nodes if n.data.family == "economics"]
-    if graph.schema_version not in (3, 4) or len(demand) != 1 or len(outcome) != 1:
-        raise blocked("review")
-    d, end = demand[0], outcome[0]
-    rows = []
-    for node in sorted(graph.nodes, key=lambda n: n.id):
-        data = node.data
-        # Scope, placement, reviewer, adjudication and binding remain local.
-        rule = tuple((g.id, g.state, g.reviewer, g.condition, g.measured, g.sourceId) for g in data.gates)
-        terms = ()
-        if data.family == "decision":
-            terms = (data.attribute, data.standardWhen, data.missing, data.holdGate, data.holdPlacement,
-                     data.order, data.standardCases, data.exceptionCases, data.missingCases,
-                     data.jointCounts, tuple((c.id, c.route) for c in data.observedCases or []))
-        elif data.family == "process":
-            terms = (data.resourceId, tuple(c.resourceId for c in data.extraResources),
-                     tuple((e.ordinal, e.caseId, e.trigger, e.secondOutcome) for e in data.retryEvents))
-        elif data.family == "constraint":
-            terms = (data.resourceId,)
-        rows.append((node.id, data.family, rule, terms))
-    paths = sorted((e.source, e.sourceHandle or "", e.relation, e.targetHandle or "", e.target)
-                   for e in graph.edges if e.relation in ("flows_to", "uses_resource"))
-    return (graph.schema_version, d.requestedUnits, d.unitLabel, d.cohort, d.unitOfWork, d.period,
-            d.qualityFloor, d.outcomeDefinition, d.buyerMaxDays, d.committedLoad, d.currency,
-            end.currency, end.perspective, rows, paths)
+
+def plan_contract(graph: GraphIn):
+    """Authorized advanced terms, including ordered resources and retry policy."""
+    return _contract(graph, advanced=True)
 
 
 def _aliases(values, prefix):

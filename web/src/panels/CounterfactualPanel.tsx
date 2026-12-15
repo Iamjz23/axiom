@@ -49,13 +49,14 @@ const STATE_TITLE: Record<string, string> = {
   tie: "Exact tie",
   disputed_evidence: "Disputed evidence",
   incomplete_graph: "Incomplete graph",
+  unpaired: "Separate scenarios",
   unknown_buyer_threshold: "Unknown buyer threshold",
   comparable: "Comparable",
 };
 
-function winnerText(flip: FlipPoint, which: "before" | "after"): string {
+function winnerText(flip: FlipPoint, which: "before" | "after", routed: boolean): string {
   const winner = which === "before" ? flip.before : flip.after;
-  if (winner === "baseline") return "the baseline wins";
+  if (winner === "baseline") return routed ? "the pinned route wins" : "the baseline wins";
   if (winner === "candidate") return "the trial wins";
   if (winner === "equal") return "a tie";
   return "no winner established";
@@ -184,7 +185,7 @@ export function CounterfactualPanel({
             name: baselineName,
             nodes: board.nodes,
             edges: board.edges,
-            requestedUnits: current.requestedUnits,
+            requestedUnits: board.nodes.find(node => node.data.family === "demand")?.data.requestedUnits ?? 0,
           },
           candidate: {
             name: current.candidateName,
@@ -298,7 +299,7 @@ export function CounterfactualPanel({
         <div>
           <h2>Try on a branch</h2>
           <p className="small muted" id="cf-subtitle">
-            {candidateName} against {baselineName}
+            {candidateName} against {routedBoard ? "the pinned route" : baselineName}
           </p>
         </div>
         <div className="counterfactual__actions">
@@ -454,7 +455,7 @@ export function CounterfactualPanel({
               <thead>
                 <tr>
                   <th scope="col">Measure</th>
-                  <th scope="col">{baselineName}</th>
+                  <th scope="col">{model?.routed ? "Pinned route" : baselineName}</th>
                   <th scope="col">{candidateName}</th>
                   <th scope="col">Δ</th>
                 </tr>
@@ -555,7 +556,7 @@ export function CounterfactualPanel({
                     data-value={selected.previous}
                     onClick={() => applyFlip(selected, "previous")}
                   >
-                    At {selected.previousText}: {winnerText(selected, "before")}
+                    At {selected.previousText}: {winnerText(selected, "before", model.routed)}
                   </button>
                   <button
                     id="cf-flip-right"
@@ -564,7 +565,7 @@ export function CounterfactualPanel({
                     data-value={selected.value}
                     onClick={() => applyFlip(selected, "value")}
                   >
-                    At {selected.valueText}: {winnerText(selected, "after")}
+                    At {selected.valueText}: {winnerText(selected, "after", model.routed)}
                   </button>
                 </div>
               </div>

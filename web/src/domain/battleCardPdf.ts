@@ -64,7 +64,9 @@ export async function renderCard(card: BattleCard): Promise<Uint8Array<ArrayBuff
   text(card.method.toUpperCase() + "  /  WEEKLY MODEL", 117, 36, 200, 9, bold, grey);
   text(card.synthetic ? "SYNTHETIC  /  TRAINING CASE" : "MODELED  /  NOT FIELD EVIDENCE",
     362, 36, 218, 9, bold, card.synthetic ? warm : grey, "right");
-  text("Executive Battle Card", 32, 79, 548, 29, bold);
+  text("Executive Battle Card", 32, 79, 364, 29, bold);
+  text((card.matched ? "Matched parent" : "Current only") + "  /  " + card.currency,
+    396, 77, 184, 10.2, bold, teal, "right");
   text(card.intro, 33, 101, 546, 12.5, regular, grey);
 
   box(32, 119, 548, 75, ink);
@@ -127,6 +129,7 @@ export async function renderCard(card: BattleCard): Promise<Uint8Array<ArrayBuff
       155, 263, 412, 10.2, regular, grey);
   }
   map(card.after, 320, card.before ? "After" : "Current", true);
+  if ("movement" in card && card.movement) text(card.movement, 32, 351, 548, 9, regular, grey);
   line(32, 357, 580, 357);
   text("witness" in card ? "Case outcomes" : "Constraint chain", 32, 376, 110, 10.3, bold);
   text(card.chain.text, 155, 376, 425, 10.3, bold, card.chain.active ? warm : teal);

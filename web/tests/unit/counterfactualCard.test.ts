@@ -157,6 +157,15 @@ describe("buildCounterfactual: the six states", () => {
     expect(model.generation).toBe("digest-3");
   });
 
+  it("does not borrow a different baseline volume to assert a saved winner", () => {
+    const model = modelFor({ ...faster, requestedUnits: 9 });
+    expect(model.state.state).toBe("unpaired");
+    expect(model.state.leader).toBe("undetermined");
+    expect(model.totals.every(row => row.delta === null)).toBe(true);
+    expect(model.conditional).toBeNull();
+    expect(model.firstReversal).not.toMatch(/wins|holds/i);
+  });
+
   it("an incomplete graph names the smallest missing measurement and its owner", () => {
     const model = modelFor({
       ...baseline,
@@ -244,7 +253,33 @@ describe("buildCounterfactual: a routed trial", () => {
     expect(model.denominator).toBe("10 invoice exceptions / week · CAD · unnamed cohort");
     expect(model.overflow).toContain("reviewer");
     expect(model.totals.some((row) => row.label === "Released cases")).toBe(true);
-    expect(["comparable", "tie"]).toContain(model.state.state);
+    expect(model.state.state).toBe("unpaired");
+    expect(model.state.message).toMatch(/pinned route/i);
+    expect(model.state.reasons.join(" ")).toMatch(/cases|mix|cohort/i);
+    expect(model.totals.every(row => row.delta === null)).toBe(true);
+    expect(model.firstReversal).not.toMatch(/wins|ahead|behind/i);
+  });
+
+  it("preserves the same-mix pinned control without implying parent equivalence", () => {
+    const twin = { ...base, name: "Same mix" };
+    const routed = evaluateRoutedRun({ baseline: base, candidate: twin });
+    const model = modelFor(twin, { baseline: base, routed });
+    expect(routed.comparable).toBe(true);
+    expect(model.state.state).toBe("comparable");
+    expect(model.state.leader).toBe("undetermined");
+    expect(model.flips[0]).toMatchObject({ previous: 4, value: 5 });
+    expect(model.firstReversal).toContain("first behind at 5 exceptions");
+    expect(model.state.message).toMatch(/pinned route/i);
+  });
+
+  it("does not reclassify an uncomputable routed baseline as two lawful separate scenarios", () => {
+    const broken = { ...base, edges: [] };
+    const routed = evaluateRoutedRun({ baseline: broken, candidate: chosen });
+    const model = modelFor(chosen, { baseline: broken, routed });
+    expect(routed.ledgers.baseline).toBeNull();
+    expect(model.state.state).toBe("incomplete_graph");
+    expect(model.flips).toEqual([]);
+    expect(model.conditional).toBeNull();
   });
 
   it("names the decisive pool's work instead of a serial projection that cannot read a split", () => {

@@ -54,6 +54,7 @@ export function PlanLimitReport({ report, pool, currency, scenario }: {
       {report.fault.kind === "seconds" || report.fault.kind === "capacity"
         ? <span>{time(current.value)} → {time(report.changed.value)} · {served(current)} → {served(report.changed)}</span>
         : <span>Different rule or outcome · {served(current)} → {served(report.changed)} completed</span>}
+      {report.fault.kind==="capacity" && <small data-recipe="retained_floor_v1">Round retained 95% down · retained_floor_v1</small>}
       <span>{failed.deferred} deferred · {failed.held} held · {failed.rejected} rejected
         {failed.capacityUnknown > 0 && " · " + failed.capacityUnknown + " unresolved"}</span>
     </> : <>
@@ -73,7 +74,8 @@ export function PlanLimitReport({ report, pool, currency, scenario }: {
     {!adverse && report.miss && report.miss.gained != null && report.miss.lost != null &&
       (report.miss.gained > 0 || report.miss.lost > 0) && <span>At {time(report.miss.value)}: {report.miss.gained} gained · {report.miss.lost} lost vs current</span>}
     {!adverse && report.reduced && report.load &&
-      <span>Capacity −5% from {time(report.load.capacity)} (rounded down) · {time(report.reduced.availableSeconds)} → {served(report.reduced)}</span>}
+      <span data-recipe="retained_floor_v1">Capacity −5% from {time(report.load.capacity)} (rounded down) · {time(report.reduced.availableSeconds)} → {served(report.reduced)}
+        <small>Round retained 95% down · retained_floor_v1</small></span>}
     {!adverse && report.alternative && <>
       {trialLine(report.alternative.trial, report.alternative.axis, "Instead")}
       <span>{report.alternative.axis.kind === "seconds"

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { request, type Branch } from "../api/client";
 import { comparePlans, type PlanCompare, type PlanSide } from "../domain/planComparison";
 import type { GraphPayload } from "../domain/snapshot";
+import { comparisonReason } from "../domain/compare";
 import "../styles/planDifference.css";
 
 export type DifferenceSource = {
@@ -47,6 +48,15 @@ function budgets(data:Matched) {
   });
 }
 
+function Independent({side,label}:{side: PlanSide;label:string}) {
+  const l=side.result.ledger;
+  return <div data-standalone={label} className="diff-cases">
+    <strong>{label}: {amount(side)} of {l.arrived} completed</strong>
+    <span>{l.held} held · {l.deferred} deferred · {l.rejected} rejected · {l.capacityUnknown} capacity unknown</span>
+    <span>{charged(side)} resource-seconds charged</span>
+  </div>;
+}
+
 function Paired({data,onInspect}:{data:Matched;onInspect:(ordinal:number)=>void}) {
   const [start,setStart] = useState(0);
   const {before,current,changes,deltaCompleted} = data;
@@ -84,7 +94,7 @@ function Paired({data,onInspect}:{data:Matched;onInspect:(ordinal:number)=>void}
     <details>
       <summary>Matched cases &amp; work by pool</summary>
       <p>Same {left.arrived} {current.spec.basis==="observed"?"ordered cases":"modeled positions"}, rules and retry policy.
-        Work counts confirmed charges, not elapsed time or cash savings.</p>
+        Work counts modeled charges, not elapsed time or cash savings. A matched model is not approval to release.</p>
       {inputs.slice(size).map(change=><p key={change}>{change}</p>)}
       <table aria-label="Charged resource-seconds by pool"><thead><tr><th>Resource</th><th>Before</th><th>After</th></tr></thead>
         <tbody>{right.pools.map(pool=>{
@@ -103,11 +113,14 @@ type Props = {
 };
 
 export function PlanDifference({source,onClose,onInspect,onFirstChange}:Props) {
-  const [data,setData] = useState<PlanCompare|null>(null);
+  const [checked,setChecked] = useState<{source:DifferenceSource;data:PlanCompare}|null>(null);
+  // A new request must never borrow the last matched report, even for one render.
+  const data = checked?.source===source ? checked.data : null;
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(()=>{
     title.current?.focus({preventScroll:true});
     const controller = new AbortController();
+    const setData = (data:PlanCompare)=>setChecked({source,data});
     const timer = window.setTimeout(()=>{controller.abort();setData(unavailable);},15000);
     void check(source,controller.signal).then(report=>{
       if (controller.signal.aborted) return;
@@ -118,14 +131,24 @@ export function PlanDifference({source,onClose,onInspect,onFirstChange}:Props) {
     }).finally(()=>window.clearTimeout(timer));
     return ()=>{controller.abort();window.clearTimeout(timer);};
   },[source,onFirstChange]);
-  return <section id="plan-difference" data-comparison={data?.comparison ?? "loading"}
+  const level=data?.boundary?.level ?? (!data?"loading":data.comparison==="matched"?"matched":
+    data.comparison==="stale"?"unavailable":"standalone");
+  return <section id="plan-difference" data-level={level} data-comparison={data?.comparison ?? "loading"}
     aria-labelledby="plan-heading" onKeyDown={e=>{if(e.key==="Escape"){e.preventDefault();onClose();}}}>
     <div className="diff-head">
-      <h1 tabIndex={-1} id="plan-heading" ref={title}>{source.preview?"Saved → Preview":"Parent → Variant"}</h1>
-      <span>{data?.comparison==="matched"?"Matched · modeled":data?.comparison==="stale"?"Not current":data?"Not paired":"Checking…"}</span>
+      <h1 tabIndex={-1} id="plan-heading" ref={title}>{level==="matched" ? (source.preview?"Saved → Preview":"Parent → Variant") :
+          source.preview?"Saved vs preview":"Parent vs variant"}</h1>
+      <span>{data?.comparison==="matched"?"Matched · modeled":data?.comparison==="stale"?"Not current":data?level==="unavailable"?"Unavailable":"Standalone models":"Checking…"}</span>
       <button type="button" id="plan-diff-close" onClick={onClose}>Close comparison</button>
     </div>
-    {data?.comparison==="matched" ? <Paired data={data} onInspect={onInspect}/> :
-      <p role="status">{data?.reason ?? "Checking case order, scope and revision…"}</p>}
+    {data?.comparison==="matched" ? <Paired data={data} onInspect={onInspect}/> : <>
+      <p role="status">{data?.boundary?.reasons.length && level!=="unavailable"
+        ? data.boundary.reasons.map(comparisonReason).join(" ")+" Read each model separately. No paired change or release approval."
+        : data?.reason ?? "Checking case order, scope and revision…"}</p>
+      {level==="standalone" && data?.standalone && <>
+        <Independent side={data.standalone.before} label={source.preview?"Saved":"Parent"}/>
+        <Independent side={data.standalone.current} label={source.preview?"Preview":"Variant"}/>
+      </>}
+    </>}
   </section>;
 }

@@ -1,10 +1,16 @@
 import { formatCentsExact, formatMinutes, formatMoney, statusLabel } from "./format";
 import { projectGraph, type Projection } from "./project";
 import { toGraphPayload } from "./snapshot";
+import {
+  classifyPair, exactInteger, normalizeTerm, pinnedRouteBoundary,
+  type BoundaryReason, type ComparisonBoundary, type ComparisonPolicy,
+} from "./comparisonBoundary";
+export { normalizeTerm, TERM_WHITESPACE } from "./comparisonBoundary";
 import type { BoardEdge, BoardNode } from "./types";
 
 export type CompareSide = {
   name: string;
+  schema_version?: number;
   nodes: BoardNode[];
   edges: BoardEdge[];
   requestedUnits: number;
@@ -65,6 +71,7 @@ export type FieldChange = {
 };
 
 export type CompareResult = {
+  boundary?: ComparisonBoundary;
   rows: CompareRow[];
   comparable: boolean;
   reasons: string[];
@@ -116,25 +123,7 @@ export type ContractTerms = Pick<
  * the serial projection cannot read a split (R1-1).
  */
 export type EligibilitySide = ContractTerms &
-  Pick<CompareSide, "name" | "requestedUnits"> & { projection: { result: unknown } };
-
-/**
- * One definition of "blank" for free-text contract terms, shared with the API
- * (`api/axiom/store.py: TERM_WHITESPACE`). `String.prototype.trim` and Python's
- * `str.strip` disagree about U+001C..U+001F and U+0085 (Python only) and U+FEFF
- * (JavaScript only), so a cohort of U+001C alone was a blank term on one side and a
- * named one on the other. Both sides strip exactly this set (R1-17).
- */
-export const TERM_WHITESPACE =
-  "\t\n\u000b\u000c\r\u001c-\u0020\u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff";
-const TERM_EDGE = new RegExp("^[" + TERM_WHITESPACE + "]+|[" + TERM_WHITESPACE + "]+$", "g");
-
-/** A free-text term with surrounding whitespace removed; null when nothing is left. */
-export function normalizeTerm(value: unknown): string | null {
-  if (typeof value !== "string") return null;
-  const text = value.replace(TERM_EDGE, "");
-  return text === "" ? null : text;
-}
+  Pick<CompareSide, "name" | "requestedUnits" | "schema_version" | "nodes" | "edges"> & { projection: { result: unknown } };
 
 /** The contract terms a board's cards record (the same read `sideOf` uses). */
 export function contractTermsOf(nodes: BoardNode[], currency: string): ContractTerms {
@@ -153,8 +142,8 @@ export function contractTermsOf(nodes: BoardNode[], currency: string): ContractT
   };
 }
 
-/** The one eligibility test. Compare, dominance, the shortlist and the routed run call it. */
-export function compareEligibility(
+/** Archived reason strings participate in the immutable /2–4 verification digest. */
+function archivedEligibility(
   left: EligibilitySide,
   right: EligibilitySide,
 ): { comparable: boolean; reasons: string[] } {
@@ -202,6 +191,62 @@ export function compareEligibility(
   return { comparable: reasons.length === 0, reasons };
 }
 
+// Categorical only. Original owner, source text, references and buyer terms
+// must not be reflected by a fresh comparison or anonymized artifact.
+const reasonText: Record<BoundaryReason, string> = {
+  unavailable:"No complete model is available.", version:"The model versions differ.",
+  volume:"The requested volumes differ.", currency:"The currencies differ.",
+  payer:"The payer perspectives differ.", owner:"The decision owners differ.",
+  buyer_deadline:"The buyer's mandatory deadline differs.", unit:"The units of work differ.",
+  period:"The observation periods differ.", cohort:"The eligible cohorts differ.",
+  load:"The committed load differs.", quality:"The quality or service floors differ.",
+  outcome:"The outcome definitions differ.", gate_scope:"The release rule placement or sequence differs.",
+  authority:"The release decisions differ.", reviewer:"The required reviewers differ.",
+  condition:"The release conditions differ.", measurement:"The rule measurements differ.",
+  policy_source:"The rule sources differ.", order:"The arrival orders differ.",
+  case_identity:"The ordered cases or their classification evidence differ.",
+  policy:"The decision rules differ.", resource:"The required resources differ.",
+  retry:"The retry events differ.", route:"The process scopes differ.",
+  unknown_owner:"The decision owner is unconfirmed.", unknown_reviewer:"The required reviewer is unconfirmed.",
+};
+
+export function comparisonReason(code: BoundaryReason): string {
+  return typeof code === "string" && Object.hasOwn(reasonText, code) ? reasonText[code] : reasonText.unavailable;
+}
+
+/** Add solver feasibility and the actual trial volume to the shared input
+ * contract. Pinned scenarios are about one candidate, never its saved parent. */
+export function compareEligibility(
+  left: EligibilitySide, right: EligibilitySide, policy: ComparisonPolicy = "current",
+  purpose: "local" | "pinned" = "local",
+): { comparable: boolean; reasons: string[]; boundary?: ComparisonBoundary } {
+  if (policy === "archive_v4") return archivedEligibility(left, right);
+  const reasons: string[] = [];
+  const boundary = purpose === "pinned" ? pinnedRouteBoundary(left, right) : classifyPair(left, right);
+  if (!left.projection.result) reasons.push(`${left.name} has no computable route.`);
+  if (!right.projection.result) reasons.push(`${right.name} has no computable route.`);
+  if (reasons.length) {
+    boundary.level = "unavailable";
+    if (!boundary.reasons.includes("unavailable")) boundary.reasons.push("unavailable");
+  }
+  if (left.requestedUnits !== right.requestedUnits && !boundary.reasons.includes("volume")) {
+    boundary.reasons.push("volume");
+    if (boundary.level !== "unavailable") boundary.level="standalone";
+  }
+  if (left.currency !== right.currency && !boundary.reasons.includes("currency")) {
+    boundary.reasons.push("currency");
+    if (boundary.level !== "unavailable") boundary.level="standalone";
+  }
+  for(const code of boundary.reasons) {
+    // Keep the structured code, but don't repeat the route-specific cause in frozen prose.
+    if (code === "unavailable" && (!left.projection.result || !right.projection.result)) continue;
+    reasons.push(code==="volume" && left.requestedUnits!==right.requestedUnits
+      ? `The requested volumes differ (${left.requestedUnits} vs ${right.requestedUnits}).`
+      : comparisonReason(code));
+  }
+  return {comparable:reasons.length===0, reasons, boundary};
+}
+
 /**
  * "Feasible" here means the route can release work at all: it computes, no
  * mandatory gate fails, and the outcome is not unknown. Whether it can serve the
@@ -243,8 +288,8 @@ function differingBindingPool(left: CompareSide, right: CompareSide): string | n
  * measure is "undetermined", never a win: skipping the measure with the missing
  * value was how an incomparable pair acquired a dominance verdict.
  */
-export function dominance(left: CompareSide, right: CompareSide): Dominance {
-  const eligibility = compareEligibility(left, right);
+export function dominance(left: CompareSide, right: CompareSide, policy: ComparisonPolicy = "current"): Dominance {
+  const eligibility = compareEligibility(left, right, policy);
   if (!eligibility.comparable) {
     return {
       verdict: "undetermined",
@@ -273,7 +318,8 @@ export function dominance(left: CompareSide, right: CompareSide): Dominance {
       reason: "No dominance claim: one side has no computed result.",
     };
   }
-  const asNumber = (value: string | null): number | null => {
+  const amount = (value: string | null): bigint | number | null => {
+    if (policy !== "archive_v4") return exactInteger(value);
     if (value === null) return null;
     const parsed = Number(value);
     return Number.isFinite(parsed) ? parsed : null;
@@ -286,23 +332,23 @@ export function dominance(left: CompareSide, right: CompareSide): Dominance {
   const anyMoney = left.contributionCents !== null || right.contributionCents !== null;
   const measures: Array<{
     name: string;
-    left: number | null;
-    right: number | null;
+    left: bigint | number | null;
+    right: bigint | number | null;
     higher: boolean;
     required: boolean;
   }> = [
     { name: "served units", left: left.served, right: right.served, higher: true, required: true },
     {
       name: "weekly contribution",
-      left: asNumber(left.contributionCents),
-      right: asNumber(right.contributionCents),
+      left: amount(left.contributionCents),
+      right: amount(right.contributionCents),
       higher: true,
       required: anyMoney,
     },
     {
       name: "operator minutes",
-      left: asNumber(left.minutesTicks),
-      right: asNumber(right.minutesTicks),
+      left: amount(left.minutesTicks),
+      right: amount(right.minutesTicks),
       higher: false,
       required: true,
     },
@@ -434,7 +480,7 @@ function poolUtilisation(pool: {
  * with itself refused a verdict because the two sides named different pools from
  * identical data.
  */
-function bindingPoolOf(result: unknown) {
+function bindingPoolOf(result: unknown, policy: ComparisonPolicy) {
   const typed = result as
     | {
         feasible?: { pools?: unknown[] } | null;
@@ -449,8 +495,22 @@ function bindingPoolOf(result: unknown) {
   }>);
   if (pools.length === 0) return null;
   return pools.reduce((best, pool) => {
-    const delta = poolUtilisation(pool) - poolUtilisation(best);
-    if (Math.abs(delta) > 1e-12) return delta > 0 ? pool : best;
+    if (policy === "archive_v4") {
+      const delta = poolUtilisation(pool) - poolUtilisation(best);
+      if (Math.abs(delta) > 1e-12) return delta > 0 ? pool : best;
+    } else {
+      // Compare integer ticks per second by cross products. No epsilon:
+      // even 1 / 999999999 outranks 1 / 1000000000. Zero capacity
+      // with positive work is infinite, an idle pool has zero load.
+      const ratio = (p: typeof pool) => {
+        const used = exactInteger(p.usedTicks ?? p.minimumTicks);
+        if (!used || p.availableSeconds == null) return [0n, 1n];
+        return [used, BigInt(p.availableSeconds)];
+      };
+      const [an,ad] = ratio(pool), [bn,bd] = ratio(best);
+      const delta = an * bd - bn * ad;
+      if (delta !== 0n) return delta > 0n ? pool : best;
+    }
     // Equal utilisation: the id decides, so the same graph always names the same
     // pool whatever the draw order.
     return String(pool.id ?? "") < String(best.id ?? "") ? pool : best;
@@ -459,15 +519,18 @@ function bindingPoolOf(result: unknown) {
 
 export function sideOf(input: {
   name: string;
+  schema_version?: number;
   nodes: BoardNode[];
   edges: BoardEdge[];
   requestedUnits: number;
-}): CompareSide {
+}, policy: ComparisonPolicy = "current"): CompareSide {
   const projection = projectGraph(input.nodes, input.edges, input.requestedUnits);
   const result = projection.result;
+  const binding = bindingPoolOf(result, policy);
   const demand = input.nodes.find((node) => node.data.family === "demand");
   return {
     name: input.name,
+    schema_version: input.schema_version,
     nodes: input.nodes,
     edges: input.edges,
     requestedUnits: input.requestedUnits,
@@ -476,8 +539,8 @@ export function sideOf(input: {
     contributionCents: result?.feasible?.profitCents ?? null,
     // A lower-bound load is not exact: the table must read "unknown", never the
     // floor as if it were the answer. Per-pool rows already follow this rule.
-    minutesTicks: bindingPoolOf(result)?.usedTicks ?? null,
-    bindingPool: bindingPoolOf(result)?.id ?? null,
+    minutesTicks: binding?.usedTicks ?? null,
+    bindingPool: binding?.id ?? null,
     status: result?.requested.status ?? null,
     ...contractTermsOf(input.nodes, result?.currency ?? "CAD"),
     promisedDays:
@@ -554,10 +617,11 @@ const WHOLE_CENTS = /^-?\d+$/;
 /**
  * Exact for the whole-cent strings the engine writes (R2-9): `Number` cannot tell
  * 9007199254740993 from 9007199254740992, so a one-cent change above 2^53 came
- * out as no change at all. Anything that is not a whole number of cents keeps the
- * old approximate path.
+ * out as no change at all. Only archive verification accepts the legacy fallback.
  */
-export function deltaCents(left: string | null, right: string | null, currency: string): string | null {
+export function deltaCents(left: string | null, right: string | null, currency: string,
+  policy: ComparisonPolicy = "current"): string | null {
+  if (policy !== "archive_v4" && (exactInteger(left) === null || exactInteger(right) === null)) return null;
   if (left === null || right === null) return null;
   if (WHOLE_CENTS.test(left) && WHOLE_CENTS.test(right)) {
     const exact = BigInt(right) - BigInt(left);
@@ -568,13 +632,37 @@ export function deltaCents(left: string | null, right: string | null, currency: 
   return `${value > 0 ? "+" : ""}${formatMoney(value, currency)}`;
 }
 
+function minutesDelta(left: string | null, right: string | null, policy: ComparisonPolicy): string | null {
+  if (policy === "archive_v4") {
+    if (!left || !right) return null;
+    const delta = (Number(right) - Number(left)) / 600_000;
+    return (delta > 0 ? "+" : "") + delta.toFixed(1);
+  }
+  const a = exactInteger(left), b = exactInteger(right);
+  if (a === null || b === null) return null;
+  const ticks = b - a;
+  if (ticks === 0n) return "0.0";
+  const sign = ticks > 0n ? "+" : "-";
+  const magnitude = ticks < 0n ? -ticks : ticks;
+  // One tenth of a minute = 60,000 ticks. Do not label an actual change zero.
+  const tenths = (magnitude + 30_000n) / 60_000n;
+  if (!tenths) return sign + magnitude + (magnitude === 1n ? " tick" : " ticks");
+  return sign + (tenths / 10n) + "." + (tenths % 10n);
+}
+
 /**
  * A headline delta is only honest when both sides describe the same cohort,
  * currency, perspective and mandatory service floor. Everything else still
  * appears, but as two conditions rather than one number.
  */
-export function compareSides(left: CompareSide, right: CompareSide): CompareResult {
-  const { comparable, reasons } = compareEligibility(left, right);
+export function comparisonMoney(value: string | null, currency: string, policy: ComparisonPolicy = "current") {
+  if (policy === "archive_v4") return formatMoney(value, currency);
+  const cents = exactInteger(value);
+  return cents === null ? "unknown" : formatCentsExact(cents, currency);
+}
+
+export function compareSides(left: CompareSide, right: CompareSide, policy: ComparisonPolicy = "current"): CompareResult {
+  const { comparable, reasons, boundary } = compareEligibility(left, right, policy);
 
   // T08: a node/field diff, not just aggregate rows. A fork that changes one
   // card's actor and another's seconds must stay visible.
@@ -645,21 +733,15 @@ export function compareSides(left: CompareSide, right: CompareSide): CompareResu
     },
     {
       label: "Weekly contribution",
-      left: formatMoney(left.contributionCents, left.currency),
-      right: formatMoney(right.contributionCents, right.currency),
-      delta: deltaCents(left.contributionCents, right.contributionCents, left.currency),
+      left: comparisonMoney(left.contributionCents, left.currency, policy),
+      right: comparisonMoney(right.contributionCents, right.currency, policy),
+      delta: deltaCents(left.contributionCents, right.contributionCents, left.currency, policy),
     },
     {
       label: "Operator minutes",
-      left: formatMinutes(left.minutesTicks),
-      right: formatMinutes(right.minutesTicks),
-      delta:
-        left.minutesTicks && right.minutesTicks
-          ? `${(Number(right.minutesTicks) - Number(left.minutesTicks)) / 600_000 > 0 ? "+" : ""}${(
-              (Number(right.minutesTicks) - Number(left.minutesTicks)) /
-              600_000
-            ).toFixed(1)}`
-          : null,
+      left: policy==="archive_v4" || exactInteger(left.minutesTicks)!==null ? formatMinutes(left.minutesTicks) : "unknown",
+      right: policy==="archive_v4" || exactInteger(right.minutesTicks)!==null ? formatMinutes(right.minutesTicks) : "unknown",
+      delta: minutesDelta(left.minutesTicks, right.minutesTicks, policy),
     },
     // One row per pool: a design can release clerk minutes and add reviewer
     // minutes, and the single "operator minutes" figure hides that exchange.
@@ -753,6 +835,7 @@ export function compareSides(left: CompareSide, right: CompareSide): CompareResu
   // established". Each side keeps its own numbers, but no delta is printed for a
   // pair whose contract terms differ — that delta was the misleading verdict.
   return {
+    ...(boundary ? {boundary} : {}),
     rows: comparable ? rows : rows.map((row) => ({ ...row, delta: null })),
     comparable,
     reasons,
@@ -777,12 +860,14 @@ export function sensitivity(
   return cases.map(({ label, units }) => {
     const leftSide = sideOf({
       name: left.name,
+      schema_version: left.schema_version,
       nodes: left.nodes,
       edges: left.edges,
       requestedUnits: units,
     });
     const rightSide = sideOf({
       name: right.name,
+      schema_version: right.schema_version,
       nodes: right.nodes,
       edges: right.edges,
       requestedUnits: units,
@@ -792,8 +877,8 @@ export function sensitivity(
       units,
       leftServed: leftSide.served === null ? "unknown" : String(leftSide.served),
       rightServed: rightSide.served === null ? "unknown" : String(rightSide.served),
-      leftContribution: formatMoney(leftSide.contributionCents, leftSide.currency),
-      rightContribution: formatMoney(rightSide.contributionCents, rightSide.currency),
+      leftContribution: comparisonMoney(leftSide.contributionCents, leftSide.currency),
+      rightContribution: comparisonMoney(rightSide.contributionCents, rightSide.currency),
     };
   });
 }

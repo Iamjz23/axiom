@@ -229,7 +229,8 @@ describe("the selector on a throughput contract", () => {
               data: {
                 ...node.data,
                 activeSeconds: 3 * 60,
-                gates: [{ id: "authorized_release", state: approval, reviewer: "AP lead" }],
+                gates: node.data.gates?.map((gate) => gate.id === "authorized_release"
+                  ? { ...gate, state: approval } : gate),
               },
             }
           : node,
@@ -273,6 +274,18 @@ describe("the selector on a throughput contract", () => {
     expect(wins.rows[0]).toMatchObject({ baseline: 15, candidate: 16, delta: 1 });
     expect(wins.verdict).toBe("ready");
     expect(wins.reasons.join(" ")).toContain("completed units");
+  });
+
+  it("does not promote a faster fork that dropped the release condition", () => {
+    const { baseline, candidate } = apSides(48);
+    const changed = structuredClone(candidate.nodes);
+    const step = changed.find((n) => n.id === "ap-release")!;
+    expect(step.data.gates?.[0].condition).toBe("an authorized reviewer releases the exception");
+    delete step.data.gates![0].condition;
+    const result = evaluate({ contract: throughputContract, baseline, cases: [20],
+      candidate: sideOf({ name: "Dropping policy", nodes: changed, edges: candidate.edges, requestedUnits: 20 }) });
+    expect(result.verdict).toBe("check_first");
+    expect(result.rows).toEqual([]);
   });
 
   it("suppresses Ready when the required approval is unknown", () => {
@@ -502,5 +515,101 @@ describe("R1-11: money is compared exactly", () => {
     const verdict = evaluate({ baseline, candidate, cases: [3] });
     expect(verdict.rows[0].delta).toBe(-1);
     expect(verdict.verdict).toBe("parked");
+  });
+});
+
+describe("V1.3: exact shortlist, numeric-only history", () => {
+  function amount(fixedWeeklyCents: number, price: number | null = 900_719_925_475, unitCents = 0) {
+    const nodes = structuredClone(seedNodes);
+    Object.assign(nodes[0].data, { requestedUnits: 10_000, unitPriceCents: price });
+    Object.assign(nodes[1].data, { activeSeconds: 1, rateCentsPerHour: 0, unitCents });
+    nodes[2].data.availableSeconds = 10_000;
+    nodes[3].data.fixedWeeklyCents = fixedWeeklyCents;
+    return side("Serial", nodes, 10_000);
+  }
+  const run = (baseline: ReturnType<typeof side>, candidate: ReturnType<typeof side>) =>
+    evaluate({ baseline, candidate, cases: [10_000] });
+
+  it.each([false, true])("keeps a one-cent win/loss without persisting rounded endpoints (negative %s)", (negative) => {
+    const high = negative ? amount(992, 0, 900_719_925_474) : amount(9007);
+    const low = negative ? amount(993, 0, 900_719_925_474) : amount(9008);
+    expect(high.contributionCents).toBe(negative ? "-9007199254740992" : "9007199254740993");
+    expect(low.contributionCents).toBe(negative ? "-9007199254740993" : "9007199254740992");
+    for (const [a, b, delta] of [[low, high, 1], [high, low, -1], [high, high, 0]] as const) {
+      const result = run(a, b);
+      expect(result.verdict).toBe(delta === 1 ? "ready" : "parked");
+      expect(result.rows).toEqual([{ units: 10_000, baseline: null, candidate: null, delta }]);
+      expect(result.reasons.join(" ")).toContain(a.contributionCents);
+      expect(result.reasons.join(" ")).toContain(b.contributionCents);
+      expect(() => JSON.stringify(result)).not.toThrow();
+    }
+  });
+  it("distinguishes an unsafe delta from an unknown contribution, including explicit zero", () => {
+    const high = amount(9007), zero = amount(0, 0), missing = amount(0, null);
+    const win = run(zero, high), loss = run(high, zero);
+    expect(win.verdict).toBe("ready");
+    expect(loss.verdict).toBe("parked");
+    expect(win.rows[0]).toMatchObject({ baseline: 0, candidate: null, delta: null });
+    expect(loss.rows[0]).toMatchObject({ baseline: null, candidate: 0, delta: null });
+    expect(win.reasons.join(" ")).toContain("+9007199254740993");
+    expect(loss.reasons.join(" ")).toContain("-9007199254740993");
+    const unresolved = run(zero, missing);
+    expect(unresolved.verdict).toBe("check_first");
+    expect(unresolved.rows).toEqual([{ units: 10_000, baseline: 0, candidate: null, delta: null }]);
+    expect(unresolved.reasons.join(" ")).toMatch(/unknown/i);
+  });
+  it("subtracts ticks before converting a one-tick saving to minutes", () => {
+    const short = structuredClone(seedNodes), long = structuredClone(seedNodes);
+    short[1].data.activeSeconds = long[1].data.activeSeconds = 1;
+    long[1].data.reworkBps = 1;
+    const result = evaluate({ contract: { ...contract, metric: "review_minutes_released" },
+      baseline: side("Long", long, 1), candidate: side("Short", short, 1), cases: [1] });
+    expect(result.verdict).toBe("ready");
+    expect(result.rows[0].delta).toBe(1 / 600_000);
+  });
+  it("a candidate's test owner does not establish a missing or changed decision owner", () => {
+    const unknown = structuredClone(seedNodes), cheap = structuredClone(seedNodes);
+    unknown[0].data.decisionOwner = cheap[0].data.decisionOwner = "\u0085\ufeff";
+    cheap[1].data.unitCents = 0;
+    const both = evaluate({ baseline: side("A", unknown), candidate: side("B", cheap) });
+    expect(both.rows[0].delta).toBeGreaterThan(0);
+    expect(both.verdict).toBe("check_first");
+    expect(both.question).toMatch(/owner|decision/i);
+    cheap[0].data.decisionOwner = "Another owner";
+    const changed = evaluate({ candidate: side("B", cheap) });
+    expect(changed.verdict).toBe("check_first");
+    expect(changed.rows).toEqual([]);
+  });
+});
+
+describe("V1.3: bounded scenarios preserve the actual decision", () => {
+  it("will not turn a failed buyer window into a win by avoiding every loss-making order", () => {
+    const current = structuredClone(seedNodes), refused = structuredClone(seedNodes);
+    current[0].data.unitPriceCents = refused[0].data.unitPriceCents = 0;
+    refused[0].data.promisedDays = 6;
+    const result = evaluate({ baseline: side("A", current), candidate: side("B", refused) });
+    expect(result.verdict).toBe("parked");
+    expect(result.reasons.join(" ")).toContain("delivery_window");
+    expect(result.rows).toEqual([]);
+  });
+  it("does not silently round an invalid demand or emit out-of-contract numeric rows", () => {
+    expect(candidateCases({ low: "1.4", base: "1e3", high: "10001" })).toEqual([]);
+    for (const units of [-1, 1.5, 10_001, Number.MAX_VALUE]) {
+      const result = evaluate({ cases: [units] });
+      expect(result.verdict).toBe("check_first");
+      expect(result.rows).toEqual([]);
+    }
+  });
+  it("keeps the safe small scenario visible when a large scenario needs exact text", () => {
+    const sides = (fixed: number) => {
+      const nodes = structuredClone(seedNodes);
+      Object.assign(nodes[0].data, { requestedUnits: 10000, unitPriceCents: 900719925475 });
+      Object.assign(nodes[1].data, { activeSeconds: 1, rateCentsPerHour: 0, unitCents: 0 });
+      nodes[2].data.availableSeconds = 10000;
+      nodes[3].data.fixedWeeklyCents = fixed;
+      return side("Serial", nodes, 10000);
+    };
+    const result = evaluate({ baseline: sides(9008), candidate: sides(9007), cases: [1, 10000] });
+    expect(result.reasons.join(" ")).toMatch(/900719916467.*900719916468.*9007199254740993/);
   });
 });

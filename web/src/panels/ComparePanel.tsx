@@ -40,7 +40,9 @@ import {
   type SweepResult,
   type SweepScope,
 } from "../domain/sweep";
-import { fromGraphPayload } from "../domain/snapshot";
+import { fromGraphPayload, toGraphPayload, type GraphPayload } from "../domain/snapshot";
+import { classifyPair, pinnedRouteBoundary, type ComparisonBoundary } from "../domain/comparisonBoundary";
+import { comparisonReason } from "../domain/compare";
 import { useBlueprint } from "../state/blueprint";
 import {
   createSweepExecutor,
@@ -49,6 +51,28 @@ import {
   type SweepJobSnapshot,
 } from "../state/jobs";
 import type { SweepJobRequest } from "../workers/sweep.protocol";
+
+type Baseline = CompareSide & { version: GraphPayload["schema_version"]; revision: number; id:string; project:string };
+
+function scopeOf(before: GraphPayload, after: GraphPayload, comparable: boolean, pinned: boolean): ComparisonBoundary {
+  const check = pinned ? pinnedRouteBoundary(before, after) : classifyPair(before, after, "local");
+  return comparable || check.level==="standalone" || check.level==="unavailable"
+    ? check : {level:"unavailable", reasons:["unavailable"]};
+}
+
+function completedText(ledger: NonNullable<RoutedRunOutput["ledgers"]["old_route"]>) {
+  return (ledger.completedKnown ? "" : "at least ")+ledger.completed+" of "+ledger.arrived+" completed · "+
+    ledger.held+" held · "+ledger.rejected+" rejected · "+ledger.deferred+" deferred · "+
+    ledger.capacityUnknown+" capacity unknown";
+}
+
+function recordedLabel(routed: boolean, comparable: boolean) {
+  return !comparable ? "Separate results" : routed ? "Pinned route scenario" : "Recorded model";
+}
+
+// Keep independent arithmetic but omit contract prose, roles and resource identifiers
+// when the two models do not share decision terms.
+const standaloneRows = new Set(["Served units", "Weekly contribution", "Operator minutes", "Open assumptions"]);
 
 const SWEEP_UNITS_MAX = 10_000;
 const SWEEP_MINUTES_MAX = 1_000_000;
@@ -78,10 +102,10 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const [leftId, setLeftId] = useState(
     () => branches.find((branch) => branch.parent_id === null)?.id ?? "",
   );
-  const [loadedLeft, setLoadedLeft] = useState<CompareSide | null>(null);
+  const [loadedLeft, setLoadedLeft] = useState<Baseline | null>(null);
   // A freeze that found the saved branches differ pins the canonical baseline it
   // actually recorded, so the panel shows that result until the pair changes.
-  const [leftOverride, setLeftOverride] = useState<CompareSide | null>(null);
+  const [leftOverride, setLeftOverride] = useState<Baseline | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [frozen, setFrozen] = useState<string | null>(null);
   const [frozenStatus, setFrozenStatus] = useState<string | null>(null);
@@ -107,6 +131,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const requestKey = useRef<{ fingerprint: string; key: string } | null>(null);
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const rev = useBlueprint((state) => state.rev);
+  const version = useBlueprint((state) => state.graphVersion);
   const pack = useBlueprint((state) => state.pack);
   // The frozen run records the metric the case is actually judged on.
   const runMetric =
@@ -140,7 +165,8 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     if (!blueprintId) return;
     try {
       const listing = await api.listDecisionRuns(blueprintId);
-      setRuns(listing.items);
+      if (useBlueprint.getState().blueprintId === blueprintId)
+        setRuns(listing.items.filter(item=>item.blueprint_id===blueprintId));
     } catch {
       // The list is evidence, not the comparison; a read failure must not hide
       // the current screen.
@@ -148,6 +174,8 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   };
 
   useEffect(() => {
+    setOpenRunId(null);
+    setRuns([]);
     void loadRuns();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [blueprintId]);
@@ -175,6 +203,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     setError(null);
     const load = async () => {
       await useBlueprint.getState().flushSave();
+      if (!live) return;
       const target = branches.find((branch) => branch.id === leftId);
       if (!target) {
         setError("Choose a saved branch to compare against.");
@@ -187,17 +216,15 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         return;
       }
       const branch = await api.readBranch(target.id);
+      if (branch.id !== target.id || branch.blueprint_id !== blueprintId || !Number.isSafeInteger(branch.rev))
+        throw new Error("Could not verify the selected branch.");
       if (branch.graph.schema_version >= 3) throw new Error("Open the two-decision variant to trace it. This comparison supports a single decision only.");
       const graph = fromGraphPayload(branch.graph);
       if (live) {
-        setLoadedLeft(
-          sideOf({
-            name: branch.name,
-            nodes: graph.nodes,
-            edges: graph.edges,
-            requestedUnits: graph.requestedUnits,
-          }),
-        );
+        setLoadedLeft({
+          ...sideOf({ name: branch.name, ...graph, schema_version:branch.graph.schema_version }),
+          id: branch.id, project: branch.blueprint_id, version: branch.graph.schema_version, revision: branch.rev,
+        });
       }
     };
     void load().catch((problem: unknown) => {
@@ -206,7 +233,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     return () => {
       live = false;
     };
-  }, [leftId, branchId, branches, reloadToken]);
+  }, [leftId, branchId, blueprintId, branches, reloadToken]);
 
   const leftTarget = branches.find((branch) => branch.id === leftId) ?? null;
   const leftIsCurrent = Boolean(leftTarget && leftTarget.id === branchId);
@@ -215,17 +242,19 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const liveLeft = useMemo(
     () =>
       leftIsCurrent && leftTarget
-        ? sideOf({ name: leftTarget.name, nodes, edges, requestedUnits })
+        ? { ...sideOf({ name: leftTarget.name, nodes, edges, requestedUnits, schema_version:version }),
+          id:leftId, project:blueprintId, version, revision:rev }
         : null,
-    [leftIsCurrent, leftTarget, nodes, edges, requestedUnits],
+    [leftIsCurrent, leftTarget, nodes, edges, requestedUnits, leftId, blueprintId, version, rev],
   );
-  const left = leftOverride ?? liveLeft ?? loadedLeft;
+  const loaded = liveLeft ?? leftOverride ?? loadedLeft;
+  const left = loaded && loaded.id===leftId && loaded.project===blueprintId && leftTarget ? loaded : null;
 
   const historical = (() => {
-    const run = openRunId ? runs.find((entry) => entry.id === openRunId) : undefined;
+    const run = openRunId ? runs.find((entry) => entry.id === openRunId && entry.blueprint_id===blueprintId) : undefined;
     return run ? historicalRunView(run) : null;
   })();
-  const current = sideOf({ name: branchName, nodes, edges, requestedUnits });
+  const current = sideOf({ name: branchName, nodes, edges, requestedUnits, schema_version:version });
   // Version dispatch (D-01): a board with a split is a routed week and freezes
   // under routed-week/1; every other board keeps the serial engine. The panel and
   // the replay runner call the same evaluator for the chosen engine.
@@ -237,11 +266,11 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     () =>
       routedMode && left
         ? evaluateRoutedRun({
-            baseline: { name: left.name, nodes: left.nodes, edges: left.edges },
-            candidate: { name: branchName, nodes, edges },
+            baseline: { name: left.name, nodes: left.nodes, edges: left.edges, schema_version:left.version },
+            candidate: { name: branchName, nodes, edges, schema_version:version },
           })
         : null,
-    [routedMode, left, branchName, nodes, edges],
+    [routedMode, left, branchName, nodes, edges, version],
   );
   const comparison: CompareResult | null = left
     ? routedRun
@@ -269,6 +298,25 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         }
       : dominance(left, current)
     : null;
+  // A routed run evaluates a former-route pin on the candidate's cases. It
+  // never substitutes that modeled pin for what the selected branch served.
+  const scope = useMemo<ComparisonBoundary>(() => left && comparison ? scopeOf(
+    toGraphPayload(left.nodes, left.edges, left.version), toGraphPayload(nodes, edges, version),
+    comparison.comparable, routedMode && routedRun?.eligibility.baseline_kind==="serial",
+  ) : {level:"unavailable", reasons:["unavailable"]},
+    [left, nodes, edges, version, routedMode, routedRun, comparison?.comparable]);
+  const ranked = !routedMode && scope.level==="matched" && comparison?.comparable;
+  const simulated = routedMode && !!routedRun?.comparison && comparison?.comparable &&
+    (scope.level==="matched" || scope.level==="scenario");
+  const canRecord = !!(ranked || simulated);
+  const comparableNumbers = !!(ranked || (simulated && routedRun?.comparison?.basis !== "unknown"));
+  const loadedRevision = left?.revision;
+  const comparisonKey = JSON.stringify([blueprintId,branchId,rev,leftId,loadedRevision,scope,engine]);
+  const displayedKey = useRef(comparisonKey);
+  displayedKey.current = comparisonKey;
+  useEffect(()=>{ displayedKey.current = comparisonKey; return ()=>{ displayedKey.current = ""; }; }, [comparisonKey]);
+  useEffect(()=>{ setFrozen(null); setFreezeError(null); }, [comparisonKey]);
+
   // One sweep, shown on screen and recorded with the run, so the readable limits
   // and the frozen evidence cannot disagree. A routed week's reversal comes from
   // the solver (`routedRun.verdict_reason`), not from the serial volume sweep.
@@ -279,13 +327,13 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const deferredNodes = useDeferredValue(nodes);
   const deferredRequestedUnits = useDeferredValue(requestedUnits);
   const sweep = useMemo(() => {
-    if (!left || routedMode) return null;
+    if (!left || !ranked) return null;
     return comparisonSweep(
-      { name: left.name, nodes: left.nodes, edges: left.edges, requestedUnits: deferredRequestedUnits },
-      { name: branchName, nodes: deferredNodes, edges, requestedUnits: deferredRequestedUnits },
+      { name: left.name, nodes: left.nodes, edges: left.edges, requestedUnits: deferredRequestedUnits, schema_version:left.version },
+      { name: branchName, nodes: deferredNodes, edges, requestedUnits: deferredRequestedUnits, schema_version:version },
       deferredRequestedUnits,
     );
-  }, [left, routedMode, branchName, deferredNodes, edges, deferredRequestedUnits]);
+  }, [left, ranked, branchName, deferredNodes, edges, deferredRequestedUnits, version]);
 
   // The picker's named inputs. Both sides are searched so a pool that exists on
   // only one branch is still a legal (and disclosed) target; the sweep itself
@@ -318,12 +366,11 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   const sweepDigest = useMemo(() => {
     if (!left) return "";
     return [
-      leftId,
-      branchId ?? "",
+      comparisonKey,
       semanticDigest(left.nodes, left.edges),
       semanticDigest(nodes, edges),
     ].join("|");
-  }, [left, leftId, branchId, nodes, edges]);
+  }, [left, comparisonKey, nodes, edges]);
   digestRef.current = sweepDigest;
   revisionRef.current = rev ?? null;
 
@@ -391,12 +438,12 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
   // The job drops the older reply by generation, so this effect cannot race it
   // into a confirmed result for the wrong cards.
   useEffect(() => {
-    if (!left || routedMode) return;
+    if (!left || !ranked) { sweepJob.current?.cancel(); return; }
     const job = sweepJob.current;
     const request = requestRef.current;
     if (!job || !request) return;
     job.start(request, sweepDigest, rev ?? null);
-  }, [left, routedMode, sweepDigest, rev]);
+  }, [left, ranked, sweepDigest, rev]);
 
   const runSweep = () => {
     const job = sweepJob.current;
@@ -431,15 +478,13 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
     setSweepRangeMax(String(Math.floor(minutes) + 10));
   };
 
-  const sweepResult: SweepResult | null =
-    sweepState.result ?? sweepState.confirmed?.result ?? null;
-  const sweepRequest = sweepState.result
-    ? sweepState.request
-    : (sweepState.confirmed?.request ?? null);
-  const sweepCurrent =
-    sweepState.status === "confirmed" &&
-    sweepState.digest === sweepDigest &&
-    sweepState.result !== null;
+  const sweepCurrent = ranked && sweepState.status === "confirmed" &&
+    sweepState.digest === sweepDigest && sweepState.revision === (rev ?? null) &&
+    sweepState.result !== null && nodes === deferredNodes && requestedUnits === deferredRequestedUnits;
+  const sweepResult: SweepResult | null = sweepCurrent ? sweepState.result : null;
+  const sweepRequest = sweepCurrent ? sweepState.request : null;
+  const exactUnit = sweepRequest?.metric === "contribution" ? current.currency+" cents" :
+    sweepRequest?.metric === "minutes" ? "ticks (1/10,000 s)" : "units served";
   const sweepDemandUnit =
     [...(left?.nodes ?? []), ...nodes].find((node) => node.data.family === "demand")?.data
       .unitLabel ?? "order";
@@ -485,7 +530,14 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
    * historical instead of silently rewriting it.
    */
   const freeze = async () => {
-    if (!blueprintId || !left || !leftId || !comparison || !verdict) return;
+    if (!blueprintId || !left || !leftId || !comparison || !verdict || !canRecord || freezing ||
+        (!routedMode && !sweepCurrent)) return;
+    const unchanged = () => {
+      const now = useBlueprint.getState();
+      return displayedKey.current === comparisonKey && now.blueprintId === blueprintId &&
+        now.branchId === branchId && now.rev === rev && now.saveState === "saved" &&
+        now.nodes === nodes && now.edges === edges && now.requestedUnits === requestedUnits;
+    };
     setFreezing(true);
     setFreezeError(null);
     setRecomputed(null);
@@ -500,7 +552,20 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
       // Read the stored baseline fresh: the branch metadata this panel loaded can
       // be older than the row another tab just saved. When the compared branch is
       // also the current one, the same fresh revision must serve both sides.
+      if (!unchanged()) throw new Error("The revision changed. Check the comparison again.");
       const baselineNow = await api.readBranch(leftId);
+      if (!unchanged() || baselineNow.id!==leftId || baselineNow.blueprint_id!==blueprintId ||
+          (leftIsCurrent && baselineNow.rev!==rev))
+        throw new Error("The revision changed. Reopen the latest version.");
+      // A changed baseline can be numerically identical but have a different
+      // decision owner. Never send the obsolete eligibility to a new snapshot.
+      if (baselineNow.rev !== loadedRevision) {
+        const board = fromGraphPayload(baselineNow.graph);
+        setLeftOverride({ ...sideOf({name:baselineNow.name,...board,schema_version:baselineNow.graph.schema_version}),
+          id:leftId, project:blueprintId, version:baselineNow.graph.schema_version, revision:baselineNow.rev });
+        setRecomputed("The saved revisions differ. Check the new scope before freezing again.");
+        return;
+      }
       if (baselineNow.graph.schema_version >= 3) throw new Error("Two-decision variants cannot be frozen in this comparison.");
       const candidateRev = leftId === state.branchId ? baselineNow.rev : state.rev;
       // Handbook 4: the run keeps its own contract, case set and evidence
@@ -549,17 +614,22 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
 
       // 2. Read the numbers from those canonical snapshots, not from a render
       //    that may predate the save.
+      if (!unchanged() || preview.baseline.branch_id !== leftId || preview.candidate.branch_id !== branchId ||
+          preview.baseline.rev !== loadedRevision || preview.candidate.rev !== rev || preview.engine_version !== engine)
+        throw new Error("The revision changed while checking this comparison.");
       if (preview.baseline.graph.schema_version >= 3 || preview.candidate.graph.schema_version >= 3)
         throw new Error("This run cannot evaluate a two-decision variant.");
       const leftGraph = fromGraphPayload(preview.baseline.graph);
       const rightGraph = fromGraphPayload(preview.candidate.graph);
       const freshLeft = sideOf({
+        schema_version:preview.baseline.graph.schema_version,
         name: left.name,
         nodes: leftGraph.nodes,
         edges: leftGraph.edges,
         requestedUnits: leftGraph.requestedUnits,
       });
       const freshRight = sideOf({
+        schema_version:preview.candidate.graph.schema_version,
         name: state.branchName,
         nodes: rightGraph.nodes,
         edges: rightGraph.edges,
@@ -569,8 +639,8 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
       // eligibility, diagnostics), because those are what the verified digest covers.
       const freshRouted: RoutedRunOutput | null = routedMode
         ? evaluateRoutedRun({
-            baseline: { name: left.name, nodes: leftGraph.nodes, edges: leftGraph.edges },
-            candidate: { name: state.branchName, nodes: rightGraph.nodes, edges: rightGraph.edges },
+            baseline: { name: left.name, nodes: leftGraph.nodes, edges: leftGraph.edges, schema_version:preview.baseline.graph.schema_version },
+            candidate: { name: state.branchName, nodes: rightGraph.nodes, edges: rightGraph.edges, schema_version:preview.candidate.graph.schema_version },
           })
         : null;
       const freshComparison = compareSides(freshLeft, freshRight);
@@ -582,26 +652,35 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         : comparisonSweep(
             {
               name: freshLeft.name,
+              schema_version:preview.baseline.graph.schema_version,
               nodes: leftGraph.nodes,
               edges: leftGraph.edges,
               requestedUnits: rightGraph.requestedUnits,
             },
             {
               name: freshRight.name,
+              schema_version:preview.candidate.graph.schema_version,
               nodes: rightGraph.nodes,
               edges: rightGraph.edges,
               requestedUnits: rightGraph.requestedUnits,
             },
             rightGraph.requestedUnits,
           );
-      const displayedDiffers = freshRouted
-        ? JSON.stringify(routedRun) !== JSON.stringify(freshRouted)
-        : JSON.stringify(comparison.rows) !== JSON.stringify(freshComparison.rows) ||
-          verdict.verdict !== freshVerdict.verdict ||
-          JSON.stringify(sweep ? sweepRecord(sweep) : null) !==
-            JSON.stringify(freshSweep ? sweepRecord(freshSweep) : null);
+      const canonical = freshRouted ?? freshComparison;
+      const freshScope = scopeOf(preview.baseline.graph,preview.candidate.graph,canonical.comparable,
+        freshRouted?.eligibility.baseline_kind==="serial");
+      const displayedDiffers = comparison.comparable !== canonical.comparable ||
+        JSON.stringify(comparison.reasons) !== JSON.stringify(canonical.reasons) ||
+        JSON.stringify(scope) !== JSON.stringify(freshScope) ||
+        (freshRouted
+          ? JSON.stringify(routedRun) !== JSON.stringify(freshRouted)
+          : JSON.stringify(comparison.rows) !== JSON.stringify(freshComparison.rows) ||
+            JSON.stringify(verdict) !== JSON.stringify(freshVerdict) ||
+            JSON.stringify(sweep ? sweepRecord(sweep) : null) !==
+              JSON.stringify(freshSweep ? sweepRecord(freshSweep) : null));
       if (displayedDiffers) {
-        setLeftOverride(freshLeft);
+        setLeftOverride({ ...freshLeft, id:leftId, project:blueprintId,
+          version:preview.baseline.graph.schema_version, revision:preview.baseline.rev });
         setRecomputed(
           "The saved branches differ from the comparison this panel showed. It now shows the " +
             "saved revisions; check the result and freeze again to record it.",
@@ -648,11 +727,13 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
           sweep: freshSweep ? sweepRecord(freshSweep) : null,
         },
       });
+      if (!unchanged()) return;
       setFrozen(run.id);
       setFrozenStatus(run.verification_status ?? "historical_unverified");
       setFrozenStale(run.verification?.stale_check ?? null);
       void loadRuns();
     } catch (problem) {
+      if (displayedKey.current !== comparisonKey) return;
       const message = problem instanceof Error ? problem.message : "The run did not freeze.";
       setFreezeError(message);
       const refusal = problem instanceof ApiError ? evidenceRefusal(problem.code, problem.body) : null;
@@ -789,11 +870,14 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
             <select
               id="compare-left"
               value={leftId}
+              disabled={freezing}
               onChange={(event) => {
                 if (event.target.value === leftId) return;
                 setLoadedLeft(null);
                 setLeftOverride(null);
                 setFrozen(null);
+                setRecomputed(null);
+                setStaleMoves([]);
                 setLeftId(event.target.value);
               }}
             >
@@ -814,79 +898,94 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
         {comparison && left && (
           <>
             <p className="small muted">
-              {left.name} → {current.name}. Positive delta means the fork is higher.
+              {left.name}{ranked ? " → " : " and "}{current.name} · revisions {loadedRevision} and {rev}.
             </p>
             {saveState !== "saved" && saveState !== "conflict" && (
               <p id="compare-draft" className="banner" role="status">
                 The current branch has unsaved edits; this comparison includes the draft.
               </p>
             )}
-            {!comparison.comparable && (
-              <div id="compare-warning" className="banner" role="status">
-                <strong>No headline delta.</strong> {comparison.reasons.join(" ")}
+            <div id="compare-scope" data-level={scope.level} role="status"
+              className={canRecord ? "small" : "banner"}>
+              {!canRecord ? <div id="compare-warning">
+                <strong>{scope.level==="standalone" ? "Standalone models." : "Comparison unavailable."}</strong>{" "}
+                {scope.reasons.map(comparisonReason).join(" ")} No headline delta.
+              </div> : <strong>{scope.level==="scenario" ? "Pinned route scenario." : "Matched model inputs."}</strong>}
+              {" "}Modeled work is not release approval or cash received.
+            </div>
+            {routedMode && routedRun && scope.level!=="unavailable" && (
+              <div id="branch-outcomes" className="small">
+                <p>{left.name}: {routedRun.ledgers.baseline
+                  ? completedText(routedRun.ledgers.baseline.ledger)
+                  : (left.served ?? "unknown")+" served"}.</p>
+                <p>{current.name}: {routedRun.ledgers.candidate
+                  ? completedText(routedRun.ledgers.candidate.ledger) : "unknown"}.</p>
               </div>
             )}
-            <p id="dominance" className="small muted" data-verdict={verdict?.verdict ?? "none"}>
-              <strong>
-                {verdict?.verdict === "left"
-                  ? "Dominance:"
-                  : verdict?.verdict === "right"
-                    ? "Dominance:"
-                    : verdict?.verdict === "tie"
-                      ? "Tie:"
-                      : verdict?.verdict === "tradeoff"
-                        ? "Trade-off:"
-                        : "Undetermined:"}
-              </strong>{" "}
-              {verdict?.reason}
+            <p id="dominance" className="small muted" data-verdict={ranked ? verdict?.verdict : "undetermined"}>
+              {ranked ? <>
+                <strong>{verdict?.verdict === "left" || verdict?.verdict === "right" ? "Dominance:"
+                  : verdict?.verdict === "tie" ? "Tie:" : verdict?.verdict === "tradeoff" ? "Trade-off:" : "Undetermined:"}</strong>{" "}
+                {verdict?.reason}
+              </> : simulated
+                ? "The table tests the current route against its pinned former step, not the selected branch."
+                : "No dominance claim. Align the decision inputs before ranking."}
             </p>
-            <table className="compare-table">
+            {simulated && routedRun?.comparison && <p className="hint" id="routed-pinned-note"
+              data-differs={routedRun.comparison.baseline_step_seconds !== null &&
+                routedRun.comparison.baseline_step_seconds !== routedRun.comparison.old_route_seconds}>
+              {routedRun.comparison.pinned_note}
+            </p>}
+            {(simulated || (!routedMode && scope.level!=="unavailable")) && <table className="compare-table">
               <thead>
                 <tr>
                   <th scope="col">Measure</th>
-                  <th scope="col">{left.name}</th>
+                  <th scope="col">{simulated ? "Pinned route" : left.name}</th>
                   <th scope="col">{current.name}</th>
-                  <th scope="col">Delta</th>
+                  <th scope="col">{simulated ? "Scenario change" : "Delta"}</th>
                 </tr>
               </thead>
               <tbody>
-                {comparison.rows.map((row) => (
+                {comparison.rows.filter(row => canRecord || standaloneRows.has(row.label)).map((row) => (
                   <tr key={row.label} data-row={row.label}>
-                    <th scope="row">{row.label}</th>
+                    <th scope="row">{row.label==="Released cases" ? "Completed in model" : row.label}</th>
                     <td>{row.left}</td>
                     <td>{row.right}</td>
-                    <td>{comparison.comparable && row.delta !== null ? row.delta : "—"}</td>
+                    <td>{comparableNumbers && row.delta !== null ? row.delta : "—"}</td>
                   </tr>
                 ))}
               </tbody>
-            </table>
-            <h3>Node changes</h3>
+            </table>}
+            {canRecord && <><h3>Node changes</h3>
             <ul id="node-changes">
               {comparison.nodeChanges.map((change) => (
                 <li key={`${change.nodeId}-${change.field}`}>
                   {change.title} · {change.field}: {change.left} → {change.right}
                 </li>
               ))}
-              {comparison.nodeChanges.length === 0 && <li className="hint">No field changed.</li>}
-            </ul>
+              {comparison.nodeChanges.length === 0 && <li className="hint">
+                {scope.reasons.length ? "See the scope check above." : "No other field changes to display."}
+              </li>}
+            </ul></>}
             <p className="hint">
-              The comparison uses each branch&apos;s own saved inputs. A five-day pooled promise
-              fails a three-day buyer deadline even when its contribution is higher.
+              {simulated ? "The saved branch totals above are separate from the pinned experiment."
+                : canRecord ? "A higher value does not override the buyer’s deadline or approval rules."
+                : "You can inspect each valid model separately. A comparison cannot be frozen in this scope."}
             </p>
             <div className="row">
               <button
                 id="freeze-comparison"
                 type="button"
                 className="button button--quiet"
-                disabled={freezing || rev === undefined || (!routedMode && !sweepCurrent)}
+                disabled={!canRecord || freezing || saveState !== "saved" || rev === undefined || (!routedMode && !sweepCurrent)}
                 title={
-                  !routedMode && !sweepCurrent
+                  !canRecord ? "These models do not support a joint decision." : !routedMode && !sweepCurrent
                     ? "Freeze waits until a sweep confirms against the graph on screen."
                     : undefined
                 }
                 onClick={() => void freeze()}
               >
-                Freeze this comparison
+                {simulated ? "Freeze pinned scenario" : "Freeze this comparison"}
               </button>
               {frozen && (
                 <span id="decision-run" className="good-text">
@@ -984,28 +1083,30 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                         : " · output and replay digests differ"}
                   </p>
                   <p className="small muted" id="historical-notice">
-                    {historical.notice}
+                    {historical.notice} {recordedLabel(historical.engineVersion===ROUTED_ENGINE_VERSION,historical.comparable)}.
+                    Replay checks the recorded arithmetic, not a current match or release approval.
                     {historical.recordedAt ? ` Recorded ${historical.recordedAt}.` : ""}
                   </p>
                   <p className="small muted" id="historical-versions">
                     Engine {historical.engineVersion} · policy {historical.policyVersion ?? "not recorded"} ·
                     metric {historical.metric}
                   </p>
-                  {historical.verdictReason && (
+                  {historical.comparable && historical.verdictReason && historical.engineVersion!==ROUTED_ENGINE_VERSION && (
                     <p className="small" id="historical-verdict">
                       {historical.verdictReason}
                     </p>
                   )}
                   {!historical.comparable && (
                     <p className="small" id="historical-incomparable">
-                      <strong>No headline delta.</strong> {historical.reasons.join(" ")}
+                      <strong>No headline delta.</strong> The recorded models did not share an eligible comparison.
                     </p>
                   )}
                   <table className="compare-table" id="historical-rows">
                     <thead>
                       <tr>
                         <th scope="col">Measure</th>
-                        <th scope="col">{historical.baselineName} (rev {historical.baselineRev})</th>
+                        <th scope="col">{historical.engineVersion===ROUTED_ENGINE_VERSION
+                          ? "Pinned route" : historical.baselineName+" (rev "+historical.baselineRev+")"}</th>
                         <th scope="col">{historical.candidateName} (rev {historical.candidateRev})</th>
                         <th scope="col">Delta</th>
                       </tr>
@@ -1013,7 +1114,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                     <tbody>
                       {historical.rows.map((row) => (
                         <tr key={row.label} data-historical-row={row.label}>
-                          <th scope="row">{row.label}</th>
+                          <th scope="row">{row.label==="Released cases" ? "Completed in model" : row.label}</th>
                           <td>{row.left}</td>
                           <td>{row.right}</td>
                           <td>{historical.comparable && row.delta !== null ? row.delta : "—"}</td>
@@ -1021,7 +1122,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                       ))}
                     </tbody>
                   </table>
-                  {historical.sweep && (
+                  {historical.sweep && historical.comparable && (
                     <div id="historical-sweep" data-sweep-provenance={historical.sweep.provenance}>
                       <p className="small muted" id="historical-sweep-provenance">
                         {historical.sweep.provenanceLabel}
@@ -1073,8 +1174,9 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                         <span>
                           {run.baseline_rev} → {run.candidate_rev} ·{" "}
                           {verificationLabel(status, run.verification?.stale_check)}
+                          {" · "}{recordedLabel(run.engine_version===ROUTED_ENGINE_VERSION,run.output?.comparable===true)}
                           {served
-                            ? ` · ${served.left} vs ${served.right} ${served.label === "Released cases" ? "released" : "served"}`
+                            ? ` · ${served.left} vs ${served.right} ${served.label === "Released cases" ? "released in model only" : "served"}`
                             : ""}
                         </span>{" "}
                         <button
@@ -1119,7 +1221,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                               </li>
                             ))}
                           </ul>
-                          {typeof (run.output?.sweep as { summary?: string } | null)?.summary ===
+                          {run.output?.comparable===true && typeof (run.output?.sweep as { summary?: string } | null)?.summary ===
                             "string" && (
                             <p>
                               {
@@ -1152,7 +1254,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
               )}
             </section>
 
-            {!routedMode && left && (
+            {ranked && left && (
               <section id="sweep-block" aria-label="Sensitivity sweep">
                 <h3>Where the decision changes</h3>
                 <div className="sweep-picker">
@@ -1335,8 +1437,8 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                   <thead>
                     <tr>
                       <th scope="col">{sweepResult?.unit ?? "Value"}</th>
-                      <th scope="col">{left.name}</th>
-                      <th scope="col">{current.name}</th>
+                      <th scope="col">{left.name} · {exactUnit}</th>
+                      <th scope="col">{current.name} · {exactUnit}</th>
                       <th scope="col">Prefers</th>
                     </tr>
                   </thead>
@@ -1351,8 +1453,8 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                       .map((point) => (
                         <tr key={point.value} data-at={point.value}>
                           <th scope="row">{point.value}</th>
-                          <td>{point.leftExact ?? point.left ?? "unknown"}</td>
-                          <td>{point.rightExact ?? point.right ?? "unknown"}</td>
+                          <td>{point.leftExact ?? "unknown"}</td>
+                          <td>{point.rightExact ?? "unknown"}</td>
                           <td>
                             {point.preference === "equal"
                               ? "tie"
@@ -1376,29 +1478,14 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
               </section>
             )}
 
-            {routedMode ? (
+            {simulated ? (
               <>
                 <p className="hint" id="routed-sensitivity-note">
-                  The reversal above comes from running the routed solver at every exception count at
-                  this capacity, not from the serial volume samples.
+                  This is a conditional test of the pinned route, not a comparison of saved branches.
                 </p>
                 {routedRun?.comparison && (
-                  <p
-                    className="hint"
-                    id="routed-pinned-note"
-                    data-differs={
-                      routedRun.comparison.baseline_step_seconds !== null &&
-                      routedRun.comparison.baseline_step_seconds !== routedRun.comparison.old_route_seconds
-                        ? "true"
-                        : "false"
-                    }
-                  >
-                    {routedRun.comparison.pinned_note}
-                  </p>
-                )}
-                {routedRun?.comparison && (
                   <section id="sweep-block" aria-label="Routed sensitivity sweep">
-                    <h3>Where the decision changes</h3>
+                    <h3>Test the pinned route</h3>
                     <p className="small" id="sweep-summary" role="status" aria-live="polite">
                       {routedRun.comparison.reversal}
                     </p>
@@ -1416,9 +1503,9 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                       <thead>
                         <tr>
                           <th scope="col">Exceptions</th>
-                          <th scope="col">{routedRun.comparison.pool} minutes, old</th>
-                          <th scope="col">{routedRun.comparison.pool} minutes, routed</th>
-                          <th scope="col">Verdict</th>
+                          <th scope="col">{routedRun.comparison.pool} seconds, pinned</th>
+                          <th scope="col">{routedRun.comparison.pool} seconds, routed</th>
+                          <th scope="col">Scenario result</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -1432,8 +1519,8 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                           .map((row) => (
                             <tr key={row.exceptions} data-at={row.exceptions}>
                               <th scope="row">{row.exceptions}</th>
-                              <td>{routedRun.comparison?.old_minutes ?? "unknown"}</td>
-                              <td>{(row.new_seconds / 60).toFixed(1).replace(/\.0$/, "")}</td>
+                              <td>{routedRun.ledgers.old_route?.pools.find(pool=>pool.id===routedRun.comparison?.pool)?.usedSeconds ?? "unknown"}</td>
+                              <td>{row.new_seconds}</td>
                               <td>{row.verdict}</td>
                             </tr>
                           ))}
@@ -1442,7 +1529,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
                   </section>
                 )}
               </>
-            ) : (
+            ) : ranked ? (
               <>
             <h3>Sensitivity</h3>
             <table className="compare-table" id="sensitivity-table">
@@ -1471,7 +1558,7 @@ export function ComparePanel({ onClose }: { onClose: () => void }) {
             </table>
             <p className="hint">Three sampled volumes around the saved request, not probabilities.</p>
               </>
-            )}
+            ) : null}
           </>
         )}
       </section>

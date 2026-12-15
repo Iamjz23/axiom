@@ -18,7 +18,8 @@ async function startSimulator(run, version, expectedHash) {
     const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
     if (btoa(String.fromCharCode(...new Uint8Array(bytes))) !== expectedHash) return unavailable();
     const packet = JSON.parse(text);
-    if (packet.version !== 1 || packet.engine !== version) return unavailable();
+    if (packet.version !== 1 || packet.engine !== version ||
+        (packet.comparison === "matched") !== !!packet.before) return unavailable();
     const original = packet.current;
     const routed = "arms" in original;
     const observed = Array.isArray(original.cases);
@@ -90,7 +91,10 @@ async function startSimulator(run, version, expectedHash) {
       : packet.comparison === "stale" ? "The parent changed. No before comparison is available."
         : "No comparable parent was included.";
     const info = element("details");
-    info.append(element("summary", "Model assumptions"), element("p", note),
+    const comparison = element("p", note);
+    comparison.id = "comparison";
+    comparison.dataset.comparison = packet.comparison;
+    info.append(element("summary", "Model assumptions"),
       line("Price per completion", money(original.unitPriceCents)), line("Fixed cost", money(original.fixedWeeklyCents)),
       line("Variable cost per completion", original.variableCentsPerUnit === undefined
         ? "Excluded" : money(original.variableCentsPerUnit)));
@@ -112,11 +116,42 @@ async function startSimulator(run, version, expectedHash) {
       (observed ? "Observed cases are anonymous. Their mix and order are fixed."
         : routed ? "Assumed mix. Change the split without changing the total." : "Test one week of demand against shared capacity."),
       "basis");
-    app.replaceChildren(frame, title, basis, hero, grid, foot);
+    app.replaceChildren(frame, title, basis, hero, comparison, grid, foot);
 
-    let scenario;
+    let scenario, result;
+    const inspect = element("section");
+    inspect.id = "inspect-case";
+    const ordinal = element("input");
+    ordinal.id = "case-ordinal";
+    const detail = element("div");
+    if (routed && saved.trace.length) {
+      const label = element("label", "Queue position (1-" + number(saved.trace.length) + ")", "control");
+      Object.assign(ordinal, { type: "number", min: "1", max: String(saved.trace.length), step: "1", required: true });
+      label.append(ordinal);
+      detail.setAttribute("aria-live", "polite");
+      inspect.append(element("h3", "Inspect a case"), label, detail);
+      ordinal.addEventListener("input", showCase);
+    }
+    const sameMix = () => !routed || observed || scenario.cases.exception === original.cases.exception;
+    function showCase() {
+      const index = ordinal.valueAsNumber - 1;
+      if (!Number.isSafeInteger(index) || !result.trace[index]) {
+        ordinal.setAttribute("aria-invalid", "true");
+        detail.replaceChildren(element("p", "Enter a listed queue position.", "warn"));
+        return;
+      }
+      ordinal.removeAttribute("aria-invalid");
+      const row = result.trace[index];
+      const label = entry => entry.disposition === "capacity_unknown" ? "capacity unknown" : entry.disposition;
+      detail.replaceChildren(line("#" + (index + 1) + " · " + row.classification, label(row), "case-disposition"));
+      if (before && sameMix()) detail.append(line("Before · same position", label(before.trace[index]), "case-before"));
+    }
     function render() {
-      const result = run(scenario);
+      result = run(scenario);
+      const aligned = before && sameMix() && scenario.requestedUnits === original.requestedUnits;
+      comparison.textContent = before && !aligned
+        ? "Live inputs change the cohort. Before applies only to the original export; no live comparison."
+        : note;
       completed.textContent = ratio(result);
       const rows = [element("h2", "Weekly outcome")];
       const ledger = result.ledger;
@@ -134,6 +169,22 @@ async function startSimulator(run, version, expectedHash) {
         const deferred = result.feasible && !gates.failedGates.length && !gates.unknownGates.length
           ? number(gates.units - result.feasible.units) : "Unknown";
         rows.push(line("Capacity deferrals", deferred, "deferred"), element("p", "Serial mode does not track individual holds."));
+      }
+      rows.push(line("Currency", currency, "currency"));
+      if (ledger && ledger.arrived) {
+        if (aligned && ledger.completedKnown && before.ledger.completedKnown) {
+          let gained = 0, lost = 0;
+          result.trace.forEach((row, i) => {
+            const was = before.trace[i].disposition === "completed";
+            const now = row.disposition === "completed";
+            if (now && !was) gained++;
+            if (was && !now) lost++;
+          });
+          rows.push(line("Completed vs. before", number(gained) + " gained, " + number(lost) + " lost", "completion-movement"));
+          if (gained && lost) rows.push(element("p", "Different cases completed. Counts alone do not establish a winner.", "warn"));
+        }
+        showCase();
+        rows.push(inspect);
       }
       rows.push(line("Revenue", money(ledger ? ledger.revenueCents : result.feasible?.revenueCents), "revenue"),
         line("Contribution", money(contribution(result)), "contribution"));
@@ -164,7 +215,7 @@ async function startSimulator(run, version, expectedHash) {
         if (!unknown && max != null && max > 0) {
           const bar = element("progress");
           bar.max = max * 10000;
-          bar.value = Math.min(bar.max, Number(raw));
+          bar.value = raw >= BigInt(bar.max) ? bar.max : Number(raw);
           bar.setAttribute("aria-hidden", "true");
           load.append(bar);
         }
@@ -223,6 +274,10 @@ async function startSimulator(run, version, expectedHash) {
     }
     function initialize() {
       scenario = JSON.parse(JSON.stringify(original));
+      if (routed && saved.trace.length) {
+        const first = saved.trace.findIndex(r => r.disposition !== "completed");
+        ordinal.value = String(first < 0 ? 1 : first + 1);
+      }
       panel.replaceChildren(element("h2", "What if?"));
       if (routed) {
         const orders = { observed: "Observed order", standard_first: "Standard first",

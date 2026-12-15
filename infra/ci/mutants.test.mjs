@@ -30,10 +30,36 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
 
+// V1 moves seven exact fault injection sites, not their subjects, test names
+// or required evidence. Reverse only those source coordinates to authenticate
+// the full 8898a8ba rule set as well as both earlier prefix manifests.
+const priorCoordinates = new Map([
+  ["M1.1-absent-gate", {find:"  const absentConditions = contract.requiredConditions.filter((id) => !gateStates.has(id));"}],
+  ["R49-policy-version", {"find":"POLICY_VERSION = \"axiom-run-policy/4\"","replace":"POLICY_VERSION = \"axiom-run-policy/3\""}],
+  ["R1-1-routed-eligibility", {"find":"      ...contractTermsOf(baseline.nodes, baselineCurrency),","replace":"      ...contractTermsOf(candidate.nodes, baselineCurrency),"}],
+  ["R1-11-exact-contribution", {"find":"    return Number(BigInt(right) - BigInt(left));","replace":"    return Number(right) - Number(left);"}],
+  ["R1-17-term-whitespace-web", {"file":"web/src/domain/compare.ts"}],
+  ["V42-handout-contract", {"file":"api/axiom/walk_snapshot.py","find":"d.qualityFloor, d.outcomeDefinition, d.buyerMaxDays, d.committedLoad, d.currency,","replace":"d.qualityFloor, d.outcomeDefinition, d.committedLoad, d.currency,"}],
+  ["V43F-pair-authority", {"file":"api/axiom/walk_snapshot.py","find":"economics[0].perspective, sequence, approvals)","replace":"economics[0].perspective, sequence)"}],
+]);
+const prior43 = CASES.map(rule => ({ ...rule, ...priorCoordinates.get(rule.id) }));
+test("V1 preserves the 308 faults and three controls across reviewed coordinate changes", () => {
+  const sha = cases => createHash("sha256").update(JSON.stringify(cases)).digest("hex");
+  assert.equal(sha(prior43), "c6ce4b7b496bb014bc9be6d71139e7bb9c600058634d7e2c29d144b7a55f24b0");
+  assert.equal(sha(CASES), "e2a428fa3152cb6393e07550424109779f41b6b87d95912da7a898b720f587ac");
+  for (const [id, coords] of priorCoordinates) {
+    const row = CASES.find(r => r.id === id);
+    assert.ok(row && !row.control && row.expect && row.find !== row.replace, id);
+    const source = readFileSync(join(root, row.file), "utf8");
+    assert.equal(source.split(inLineEndingsOf(source, row.find)).length - 1, 1, id);
+    for (const field of Object.keys(coords)) assert.notEqual(row[field], coords[field], id);
+  }
+});
+
 test("4.2 extends the 278 original checks and three unchanged negative controls", () => {
   // Pin the historical rules AND their exact targets. Changing an anchor or
   // intended assertion requires a reviewed rebase, not just a new total.
-  const prior = CASES.slice(0, 281);
+  const prior = prior43.slice(0, 281);
   assert.equal(createHash("sha256").update(JSON.stringify(prior)).digest("hex"),
     "31ed0e1a99d74caf23b315e4badd78bfbbaf885918f6f5162126505dc19db97f");
   assert.deepEqual(prior.filter((item) => item.control).map((item) => item.id), [
@@ -67,7 +93,7 @@ test("4.2 extends the 278 original checks and three unchanged negative controls"
 test("4.3 extends the prior 292 faults with nine disclosure and seven case checks", () => {
   // Only the AP early-key anchor moved: review is now assigned before
   // serialization. Preserve its premature coach, target and intended failure.
-  const prior = CASES.slice(0, 295);
+  const prior = prior43.slice(0, 295);
   assert.equal(createHash("sha256").update(JSON.stringify(prior)).digest("hex"),
     "65088424a611db72466938471223cac27b49e57bf118be93523aa315034d217f");
   const added = CASES.slice(295);

@@ -10,7 +10,9 @@ import {
 import { formatCentsExact } from "../../src/domain/format";
 import { seedEdges, seedNodes } from "../../src/domain/seed";
 import type { BoardEdge, BoardNode } from "../../src/domain/types";
-import { ROUTE_PRESETS } from "../../src/state/blueprint";
+import { ROUTE_PRESETS, useBlueprint } from "../../src/state/blueprint";
+import { classifyPair, pinnedRouteBoundary } from "../../src/domain/comparisonBoundary";
+import { evaluateRoutedRun } from "../../src/domain/routedRun";
 import termTable from "../../../api/tests/fixtures/term_normalization.json";
 
 function pooledNodes(promise = 5) {
@@ -571,5 +573,115 @@ describe("R2-9: a money delta is exact above 2^53", () => {
     expect(deltaCents("0", "1205", "USD")).toBe("+USD 12.05");
     expect(deltaCents(null, "5", "CAD")).toBeNull();
     expect(formatCentsExact(123456789n, "CAD")).toBe("CAD 1,234,567.89");
+  });
+});
+
+describe("V1 ordinary comparison policy", () => {
+  const run = (nodes:BoardNode[], edges = seedEdges, requestedUnits = 6) =>
+    sideOf({name:"Synthetic", nodes, edges, requestedUnits});
+  it.each(["owner","unknown owner","reviewer","source","measurement","condition","carrier","gate state","payer","quality","unit label","cohort","buyer deadline"])(
+    "withholds matched endorsement for a changed %s", field => {
+      const graph = structuredClone(seedNodes);
+      const demand = graph.find(n=>n.id==="demand")!.data;
+      const work = graph.find(n=>n.id==="print")!.data;
+      const gate=work.gates![0];
+      if(field==="owner") demand.decisionOwner="Other private owner";
+      if(field==="unknown owner") delete demand.decisionOwner;
+      if(field==="reviewer") gate.reviewer="Another reviewer";
+      if(field==="source") gate.sourceId="policy-2";
+      if(field==="measurement") gate.measured="changed";
+      if(field==="condition") gate.condition="control-2";
+      if(field==="carrier") { demand.gates=work.gates; delete work.gates; }
+      if(field==="gate state") gate.state="unknown";
+      if(field==="payer") delete graph.find(n=>n.id==="score")!.data.perspective;
+      if(field==="quality") demand.qualityFloor="new floor";
+      if(field==="unit label") demand.unitLabel="bundle";
+      if(field==="cohort") demand.cohort="new cohort";
+      if(field==="buyer deadline") demand.buyerMaxDays=3;
+      const a=run(seedNodes), b=run(graph);
+      expect(a.projection.result && b.projection.result).toBeTruthy();
+      const pair=compareSides(a,b);
+      expect(pair.comparable).toBe(false);
+      expect(pair.reasons.join(" ")).not.toMatch(/private owner|Another reviewer|policy-2/);
+      expect(pair.rows.every(row=>row.delta===null)).toBe(true);
+      expect(dominance(a,b).verdict).toBe("undetermined");
+    });
+  function money(price:number|null, fixed:number, variable=0) {
+    const graph=structuredClone(seedNodes);
+    Object.assign(graph[0].data,{unitPriceCents:price,requestedUnits:10000});
+    Object.assign(graph[1].data,{unitCents:0,activeSeconds:1,rateCentsPerHour:0});
+    graph[2].data.availableSeconds=10000;
+    Object.assign(graph[3].data,{fixedWeeklyCents:fixed,variableBasis:"known",variableCentsPerUnit:variable});
+    return run(graph, seedEdges, 10000);
+  }
+  it.each([
+    [900719925475,9007,0,"9007199254740993","9007199254740992"],
+    [0,992,900719925474,"-9007199254740992","-9007199254740993"],
+  ] as const)("dominance_preserves_a_cent_past_2pow53 price %s", (price,fixed,variable,l,r)=>{
+    const a=money(price,fixed,variable), b=money(price,fixed+1,variable);
+    expect(JSON.parse(JSON.stringify([a.contributionCents,b.contributionCents]))).toEqual([l,r]);
+    expect(dominance(a,b).verdict).toBe("left");
+    expect(dominance(b,a).verdict).toBe("right");
+    expect(dominance(a,a).verdict).toBe("tie");
+    expect(compareSides(a,b).rows.find(row=>row.label==="Weekly contribution")).toMatchObject({
+      left:formatCentsExact(BigInt(l),"CAD"), right:formatCentsExact(BigInt(r),"CAD"), delta:"-CAD 0.01"});
+  });
+  it("distinguishes zero, missing money and exact integer ticks",()=>{
+    const a=money(0,0);
+    expect(a.contributionCents).toBe("0");
+    expect(dominance(a,money(null,0)).verdict).toBe("undetermined");
+    expect(dominance({...a,minutesTicks:"9007199254740993"},{...a,minutesTicks:"9007199254740992"}).verdict).toBe("right");
+  });
+  it("never emits a delta for noncanonical amounts and preserves sub-display tick differences",()=>{
+    const a=money(0,0);
+    const blank=compareSides({...a,minutesTicks:"1e5",contributionCents:"1e5"},a);
+    for(const label of ["Operator minutes","Weekly contribution"])
+      expect(blank.rows.find(row=>row.label===label)).toMatchObject({left:"unknown",delta:null});
+    const b={...a,minutesTicks:"9007199254740992"};
+    const c={...a,minutesTicks:"9007199254740993"};
+    expect(compareSides(b,c).rows.find(r=>r.label==="Operator minutes")!.delta).toBe("+1 tick");
+    expect(compareSides(b,c,"archive_v4").rows.find(r=>r.label==="Operator minutes")!.delta).toBe("0.0");
+  });
+  it("permits the real split insertion as a pin only when both arms preserve the original approval",()=>{
+    const state=useBlueprint.getState();
+    const baseline={nodes:seedNodes,edges:seedEdges};
+    let candidate:{nodes:BoardNode[];edges:BoardEdge[]};
+    try {
+      useBlueprint.setState({...baseline,requestedUnits:6,history:[],future:[],selectedId:"print",nextNodeNumber:5});
+      expect(useBlueprint.getState().addDecision()).toBeTruthy();
+      const {nodes,edges}=useBlueprint.getState();
+      candidate=structuredClone({nodes,edges});
+    } finally { useBlueprint.setState(state,true); }
+    const arm=candidate.nodes.find(n=>n.id==="step-5")!, split=candidate.nodes.find(n=>n.data.family==="decision")!;
+    expect(arm.data.gates).toEqual(seedNodes[1].data.gates);
+    expect(classifyPair(baseline,candidate,"portable").level).toBe("standalone");
+    expect(pinnedRouteBoundary(baseline,candidate)).toEqual({level:"scenario",reasons:[]});
+    expect(evaluateRoutedRun({baseline,candidate}).comparable).toBe(true);
+    const check=()=>expect(pinnedRouteBoundary(baseline,candidate).level).toBe("standalone");
+    arm.data.gates=structuredClone(arm.data.gates!);
+    arm.data.gates[0].reviewer="other";
+    check();
+    delete arm.data.gates![0].reviewer;
+    split.data.holdGate="proof_approved";
+    check();
+    split.data.holdGate="";
+    delete arm.data.gates;
+    check();
+  });
+  it("distinguishes two unequal loads closer than a floating point epsilon",()=>{
+    const nodes=structuredClone(seedNodes), edges=structuredClone(seedEdges);
+    Object.assign(nodes[1].data,{resourceId:"a",activeSeconds:1});
+    Object.assign(nodes[2].data,{resourceId:"a",availableSeconds:1_000_000_000});
+    nodes.push({...nodes[1],id:"second",data:{...nodes[1].data,resourceId:"z",gates:[]}},
+      {...nodes[2],id:"pool-z",data:{...nodes[2].data,resourceId:"z",availableSeconds:999_999_999}});
+    const exit=edges.find(e=>e.id==="flow-print-score")!;
+    edges.push({...exit,id:"exit-z",source:"second"},
+      {...edges.find(e=>e.relation==="uses_resource")!,id:"resource-z",source:"pool-z",target:"second"});
+    exit.target="second";
+    const a=run(nodes,edges,1);
+    expect(a.served).toBe(1);
+    expect(a.pools.map(p=>p.id).sort()).toEqual(["a","z"]);
+    expect(a.bindingPool).toBe("z");
+    expect(run(nodes.reverse(),edges,1).bindingPool).toBe("z");
   });
 });

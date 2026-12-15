@@ -87,7 +87,11 @@ function Limits({ report, target, onTryCore }: { report: BreakReport; target: nu
     </div>
     {compare ? <Comparison report={report} /> : <div className="limits-readout">
       <div><strong>Core · same mix</strong><Pair edge={core} />
-        {reduced && <span>At ~95% capacity ({reduced.poolAvailableSeconds ?? "?"} s) · {served(reduced)}</span>}
+        {reduced && met && <span data-recipe="remove_floor_v1"
+          title="remove_floor_v1 · subtract floor(5% of capacity)">
+          At {met.value} s · 95% target, round the 5% cut down ({met.poolAvailableSeconds ?? "?"} s → {reduced.poolAvailableSeconds ?? "?"} s) · {served(reduced)}{" "}
+          <small>remove_floor_v1</small>
+        </span>}
         {candidate != null && onTryCore && <button type="button" id="try-certified-core"
           title="Change preview only. No branch saved." onClick={() => onTryCore(candidate)}>Try {candidate} s</button>}
       </div>

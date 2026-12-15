@@ -1,8 +1,9 @@
 import { ROUTED_ENGINE_VERSION, simulateRouted } from "../engine/routed.mjs";
 import type { RoutedResult, RoutedSpec } from "../engine/routed.mjs";
 import { ENGINE_VERSION } from "../engine/simulate.mjs";
-import { compareEligibility, contractTermsOf, sideOf } from "./compare";
-import { branchCurrency, formatMoney } from "./format";
+import { compareEligibility, contractTermsOf, sideOf, comparisonMoney } from "./compare";
+import type { ComparisonPolicy } from "./comparisonBoundary";
+import { branchCurrency } from "./format";
 import type { Diagnostic } from "./project";
 import { compareRouted, pinnedRouteText, type RoutedComparison } from "./routedComparison";
 import { hasDecisionCard, projectRouted, routedSpecCounts } from "./routedProjection";
@@ -32,6 +33,7 @@ export function engineForBoard(nodes: BoardNode[]): string {
 
 export type RoutedSideInput = {
   name?: string;
+  schema_version?: number;
   nodes: BoardNode[];
   edges: BoardEdge[];
 };
@@ -284,7 +286,7 @@ function demandUnits(nodes: BoardNode[]): number | null {
 export function evaluateRoutedRun(input: {
   baseline: RoutedSideInput;
   candidate: RoutedSideInput;
-}, compile = projectRouted): RoutedRunOutput {
+}, compile = projectRouted, policy: ComparisonPolicy = "current"): RoutedRunOutput {
   const { baseline, candidate } = input;
   const baselineName = baseline.name || "baseline";
   const candidateName = candidate.name || "candidate";
@@ -337,20 +339,25 @@ export function evaluateRoutedRun(input: {
         nodes: baseline.nodes,
         edges: baseline.edges,
         requestedUnits: baselineRequested,
-      }).projection;
+      }, policy).projection;
   const eligibility = compareEligibility(
     {
       name: baselineName,
       requestedUnits: baselineRequested,
       projection: baselineProjection,
+      schema_version: baseline.schema_version,
+      nodes: baseline.nodes, edges: baseline.edges,
       ...contractTermsOf(baseline.nodes, baselineCurrency),
     },
     {
       name: candidateName,
       requestedUnits: candidateUnits ?? 0,
       projection: { result: candidateResult },
+      schema_version: candidate.schema_version,
+      nodes: candidate.nodes, edges: candidate.edges,
       ...contractTermsOf(candidate.nodes, currency),
     },
+    policy, baselineRouted ? "local" : "pinned",
   );
   const reasons: string[] = [...eligibility.reasons];
   for (const reason of [candidateRun.reason, baselineRun.reason]) if (reason) reasons.push(reason);
@@ -383,7 +390,7 @@ export function evaluateRoutedRun(input: {
     "No verdict: " + (reasons.length > 0 ? reasons.join(" ") : "the routed week cannot be compared.");
   if (comparison && candidateResult && candidatePlan.spec) {
     const money = (result: RoutedResult["ledger"]) =>
-      result.contributionKnown ? formatMoney(result.contributionCents, currency) : "unknown";
+      result.contributionKnown ? comparisonMoney(result.contributionCents, currency, policy) : "unknown";
     const old = comparison.oldLedger;
     const now = candidateResult.ledger;
     const completed = (ledger: RoutedResult["ledger"]) =>
