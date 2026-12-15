@@ -1,4 +1,4 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { readFile } from "node:fs/promises";
 
 // Production browser, native events and real saves. Synthetic case order is
@@ -35,7 +35,45 @@ async function scenario(page: Page, n: number) {
   return { branch_id, path };
 }
 
-type Mark = { duration: number; updates: number; stale: number; worst: number; load: string; served: string; value: number };
+type Mark = { duration: number; updates: number; stale: number; worst: number; load: string; served: string; value: number; viewport: string | null };
+const dragStroke = 5 + 24 * 1.5;
+
+async function titleView(title: Locator) {
+  return title.evaluate((node, stroke) => {
+    const rect = node.getBoundingClientRect();
+    const board = node.closest("#board")!;
+    const viewport = board.querySelector<HTMLElement>(".react-flow__viewport")!;
+    const bounds = board.getBoundingClientRect();
+    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    return { x, y, hit: node.contains(document.elementFromPoint(x, y)),
+      strokeFits: y > bounds.top && y < Math.min(bounds.bottom, innerHeight) &&
+        x > bounds.left && x + stroke < Math.min(bounds.right, innerWidth),
+      viewport: viewport.style.transform, scale: new DOMMatrixReadOnly(getComputedStyle(viewport).transform).a,
+      node: node.closest<HTMLElement>(".react-flow__node")!.style.transform };
+  }, dragStroke);
+}
+
+async function revealZoomedTitle(page: Page) {
+  const pan = await page.locator("#board").evaluate(board => {
+    const rect = board.getBoundingClientRect();
+    const dy = 64;
+    const isPane = (x: number, y: number) =>
+      document.elementFromPoint(x, y)?.matches(".react-flow__pane");
+    for (const row of [.55, .65, .45, .75]) {
+      for (const column of [.08, .15, .30, .45, .60, .75, .90]) {
+        const x = rect.x + rect.width * column, y = rect.y + rect.height * row;
+        if (isPane(x, y) && isPane(x, y + dy)) return { x, y, dy };
+      }
+    }
+    return null;
+  });
+  expect(pan, "empty native canvas pan path").not.toBeNull();
+  const { x, y, dy } = pan!;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x, y + dy, { steps: 8 });
+  await page.mouse.up();
+}
 type Instrumented = HTMLElement & { sample?: Promise<Mark> };
 
 async function sample(page: Page, n: number, kind: "drag" | "edit", x: number, y: number) {
@@ -83,7 +121,9 @@ async function sample(page: Page, n: number, kind: "drag" | "edit", x: number, y
             if (!correct()) stale++;
             observer.disconnect();
             clearTimeout(timeout);
-            resolve({ duration: now - start, updates, stale, worst: Math.max(worst, now - last), load, served, value });
+            const viewport = kind === "drag"
+              ? document.querySelector<HTMLElement>("#board .react-flow__viewport")!.style.transform : null;
+            resolve({ duration: now - start, updates, stale, worst: Math.max(worst, now - last), load, served, value, viewport });
           });
         };
         requestAnimationFrame(frame);
@@ -123,10 +163,14 @@ for (const n of [10, 400, 1000, 10000]) {
       await expect(page.locator("#studio-hud")).toContainText("105.26%");
       return +(await page.evaluate(() => performance.now())).toFixed(1);
     };
+    const title = page.locator('[data-id="ap-standard"] .card__title');
     const coldMs = await open(true);
+    await expect.poll(async () => (await titleView(title)).hit, { message: "cold fit exposes the same title" }).toBe(true);
     const warmMs = await open(false);
+    await expect.poll(async () => (await titleView(title)).hit, { message: "warm fit exposes the same title" }).toBe(true);
     const slider = page.locator("#inline-slider-ap-standard");
-    for (let i = 0; i < 3 && !(await slider.isVisible()); i++)
+    let zoomClicks = 0;
+    for (; zoomClicks < 3 && !(await slider.isVisible()); zoomClicks++)
       await page.locator(".react-flow__controls-zoomin").click();
     await expect(slider).toBeVisible();
     await expect(page.locator("#save-state")).toHaveText("Saved");
@@ -157,15 +201,33 @@ for (const n of [10, 400, 1000, 10000]) {
       retainedBytes.push(await heap());
     }
     const editCosts = await timings(page);
-    const title = page.locator('[data-id="ap-standard"] .card__title');
-    await expect(title).toBeVisible();
-    const rect = (await title.boundingBox())!;
-    const x = rect.x + rect.width / 2, y = rect.y + rect.height / 2;
+    // Deliberate zoom can put the original title under the Studio dock even
+    // while it has a nonempty DOM box. Restore the hit with one ordinary pan
+    // before starting any measured gesture, without changing scale or cards.
+    const afterEdits = await titleView(title);
+    if (!afterEdits.hit) {
+      expect(zoomClicks, "only a deliberate zoom may require a setup pan").toBeGreaterThan(0);
+      await revealZoomedTitle(page);
+    }
+    const dragStart = await titleView(title);
+    expect(dragStart.hit, "pointer down reaches the ap-standard title itself").toBe(true);
+    expect(dragStart.strokeFits, "the full original stroke is on the board").toBe(true);
+    expect(dragStart.scale).toBe(afterEdits.scale);
+    expect(dragStart.node).toBe(afterEdits.node);
+    if (!afterEdits.hit) expect(dragStart.viewport).not.toBe(afterEdits.viewport);
+    const { x, y } = dragStart;
     await page.mouse.move(x, y);
     await page.mouse.down();
     await page.mouse.move(x + 5, y);
     for (let i = 0; i < 24; i++)
       marks.drag.push(await sample(page, n, "drag", x + 5 + (i + 1) * 1.5, y));
+    const dragEnd = await titleView(title);
+    expect(marks.drag).toHaveLength(24);
+    expect(marks.edit).toHaveLength(24);
+    expect(marks.drag.map(mark => mark.viewport)).toEqual(Array(24).fill(dragStart.viewport));
+    expect(dragEnd.viewport).toBe(dragStart.viewport);
+    expect(dragEnd.node).not.toBe(dragStart.node);
+    expect(dragEnd.x - dragStart.x).toBeCloseTo(dragStroke - 5, 2);
     expect(writes).toEqual(Array(3).fill(path));
     await commit();
     expect(writes).toEqual(Array(4).fill(path));
@@ -192,7 +254,9 @@ for (const n of [10, 400, 1000, 10000]) {
     });
     const edit = totals(marks.edit), drag = totals(marks.drag);
     console.log("E06 " + JSON.stringify({ n, coldMs, warmMs, edit, drag, retainedBytes,
-      editCosts, dragCosts, save: summary(saveMs), exportMs }));
+      editCosts, dragCosts, save: summary(saveMs), exportMs,
+      gesture: { zoomClicks, panNeeded: !afterEdits.hit, viewport: dragStart.viewport,
+        start: dragStart.node, end: dragEnd.node, stroke: dragStroke } }));
     expect(edit.stale + drag.stale).toBe(0);
     expect(editCosts.semantic?.n).toBeGreaterThan(0);
     expect(editCosts.solve?.n).toBeGreaterThan(0);

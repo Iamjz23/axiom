@@ -52,6 +52,7 @@ test("a noncommercial case with an unknown price and a required hold releases no
   await expect(page.locator("#requested-state")).toHaveText("Unknown");
   await expect(page.locator("#feasible-units")).toHaveText("unknown");
   await expect(page.locator("#result-note")).toContainText("unknown");
+  await expect(page.locator("#contribution")).toHaveText("unknown");
 
   // The trace names the hold instead of claiming a release.
   await page.locator("#open-trace").click();
@@ -59,8 +60,12 @@ test("a noncommercial case with an unknown price and a required hold releases no
   // Instantiated card ids carry the pack prefix.
   const hold = page.locator('#trace-gates-ap-release li[data-state="unknown"]');
   await expect(hold).toHaveCount(1);
-  await expect(hold).toContainText("Undecided");
+  await expect(hold).toHaveAttribute("data-gate", "proof_approved");
+  await expect(hold).toHaveAttribute("data-state", "unknown");
+  await expect(hold).toContainText("Gate state unknown. Reviewer:");
+  await expect(hold.locator("strong")).toHaveText("nobody named");
   await expect(page.locator("#trace-step-ap-release")).toHaveAttribute("data-held", "true");
+  await expect(page.locator("#trace-release strong")).toHaveText("Release authority not recorded");
   // The hold, the missing releaser and the unknown price are all named.
   await expect(page.locator("#trace-unverified")).toContainText("proof_approved approval");
   await expect(page.locator("#trace-unverified")).toContainText("no named releaser");
@@ -69,8 +74,11 @@ test("a noncommercial case with an unknown price and a required hold releases no
   // Escape returns focus, and the same hold survives at 900 px.
   await page.keyboard.press("Escape");
   await expect(page.locator("#trace-panel")).toBeHidden();
+  await expect(page.locator("#open-trace")).toBeFocused();
   await page.setViewportSize({ width: 900, height: 800 });
+  await expect(page.locator("#requested-state")).toHaveText("Unknown");
   await expect(page.locator("#feasible-units")).toHaveText("unknown");
+  await expect(page.locator("#contribution")).toHaveText("unknown");
   await page.locator("#open-export").click();
   const preview = page.locator("#export-preview");
   await expect(preview).toContainText("unknown");
