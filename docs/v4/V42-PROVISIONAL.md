@@ -6,10 +6,10 @@
 
 ## What passed and what did not
 
-- Source: `924e8a511c2883418fcbb5056fe869a47fb5bb60`. [Six-step restore](restore-drill-ui.json): 4,919 ms in a disposable fixture.
+- Source: `924e8a511c2883418fcbb5056fe869a47fb5bb60`. [Six-step restore](restore-drill-ui-historical-4.2.0.json): 4,919 ms in a disposable fixture.
 - Tested input: `fb3ad2fc4adbafa7e5a21ab65cbf7cf29acb9ec9`, tree `d644e1c12613f34ab66d03bdeb0324900304fba7`, clean; SHA-256 `d1890e7428486da7492a52084434f18f31a396664dcf5a977994b633a81b1e51` over 842 verification inputs.
 - Passed: 1,564 Python tests and 21 subtests, 1,654 web units, 50 engine checks, 18 replay checks. Chromium: 329 of 330 passed. The only failure was the [100-card performance probe](../../tests/e2e/perf-probe.spec.ts).
-- [Mutation proof](mutation-receipt.json): 292 of 292 deliberate faults caught by the intended checks. Every target passed before injection and again after restoration. All three no-op controls passed. These checks do not waive a latency failure.
+- [Mutation proof](mutation-receipt-historical-4.2.0.json): 292 of 292 deliberate faults caught by the intended checks. Every target passed before injection and again after restoration. All three no-op controls passed. These checks do not waive a latency failure.
 
 ## Timing, not a claim about cause
 
