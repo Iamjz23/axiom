@@ -112,3 +112,27 @@ describe("Candidate liability gate", () => {
     expect(score(board, [one, pin(board, fault("delayed_approval", "print"))]).status).toBe("UNPROVEN");
   });
 });
+
+
+import { studyOptions } from "../../src/domain/optionStudy";
+import { toGraphPayload } from "../../src/domain/snapshot";
+import { ghostOptions } from "../../src/domain/synthesis";
+
+it("compound option cells supply zero saved-fault credit and cannot supply missing fallback ownership",()=>{
+  const board=available(), graph=toGraphPayload(board.nodes,board.edges,2);
+  const pins=[pin(board,load)];
+  const original=structuredClone(pins);
+  const study=studyOptions(graph,{version:1,volume:10,detail:true,rounding:"retained_floor_v1",
+    binding:{blueprintId:"bp",branchId:"child",revision:4,preview:false,session:1,sequence:1,graphVersion:2,
+      evidenceGeneration:"0",policyGeneration:"1",computationDigest:board.derived.digest!},
+    objective:{target:10,burdenPools:["reviewer"],mandatory:["service"]},
+    alternatives:[{id:"manual",kind:"ghost",input:ghostOptions(board,"ap-exception")[0]}],
+    stresses:[{id:"cut",kind:"capacity",poolId:"reviewer",cutBps:500,basis:"candidate",relevance:0},
+      {id:"mix",kind:"mix",exceptions:3,relevance:1}]});
+  expect(study).toMatchObject({complete:true,scheduledCells:6});
+  expect(pins).toEqual(original);
+  expect(score(board,pins)).toMatchObject({status:"UNPROVEN",count:1});
+  expect(score(board,[...pins,pin(board,half)],null).status).toBe("UNPROVEN");
+  expect(score(board,[...pins,pin(board,half)])).toMatchObject({status:"BATTLE-TESTED",count:2});
+  expect(JSON.stringify(study)).not.toMatch(/result_digest|BATTLE-TESTED|pin_id|library_version/);
+});

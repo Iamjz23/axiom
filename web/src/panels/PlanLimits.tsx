@@ -1,3 +1,4 @@
+import {OptionStudy} from "./OptionStudy";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { PlanAxis, PlanProbeAxis } from "../domain/planLimits";
 import type { PlanFault } from "../domain/planProbe";
@@ -177,6 +178,9 @@ function Controls(props: Props) {
       <input type="number" id="plan-limit-retry" min={1} max={graph.requestedUnits}
         value={repeat ?? setback.fault.ordinal} onChange={e=>setRepeat(e.currentTarget.value)} />
     </label>}
+    {branchId && !preview && <OptionStudy key={"study:"+key} nodes={graph.nodes} edges={graph.edges}
+      branchId={branchId} revision={revision} digest={digest} axis={choice.axis} label={choice.label}
+      fault={setback.fault} target={target}/>}
     <Session {...props} key={key} config={config} choice={choice} target={target} setback={setback}/>
   </>;
 }

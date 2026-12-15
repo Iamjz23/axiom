@@ -1,3 +1,4 @@
+import {beginLogRead,beginIntentRead,invalidateStudy} from "./studyScope";
 import { create } from "zustand";
 import { BranchSession, bounded, matchesFork, snapshot, type SaveState } from "./branchSession";
 import { createPrivateCase } from "../api/caseIntake";
@@ -1673,6 +1674,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   },
 
   refreshIntent: async () => {
+    const confirm=beginIntentRead(get());
     const blueprintId = get().blueprintId;
     if (!blueprintId) {
       set({ intent: null, intentRev: null });
@@ -1681,6 +1683,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     try {
       const stored = await api.readIntent(blueprintId);
       if (get().blueprintId !== blueprintId) return;
+      confirm(stored.intent,stored.rev);
       set({ intent: stored.intent, intentRev: stored.rev });
     } catch {
       // A failed read keeps what the board already shows; a save is authority.
@@ -1968,6 +1971,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   },
 
   refreshSources: async () => {
+    invalidateStudy(get());
     const blueprintId = get().blueprintId;
     if (!blueprintId) return [];
     const response = await api.listSources(blueprintId);
@@ -1979,18 +1983,23 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   refreshLogs: async () => {
     const state = get();
     if (!state.branchId) return [];
+    const confirm=beginLogRead(state);
+    let empty=false;
     const response = await api.listLogs(state.branchId);
     let privateLogCount = state.privateLogCount;
     if (state.blueprintId) {
       try {
         const detail = await api.readBlueprint(state.blueprintId);
         privateLogCount = detail.private_logs;
+        empty=detail.blueprint.id===state.blueprintId && !detail.sources.length && privateLogCount===0 &&
+          detail.branches.some(b=>b.id===state.branchId && b.rev===state.rev && b.parent_id===state.parentId);
       } catch {
         // Keep the last known count if the detail read fails.
       }
     }
     if (get().branchId !== state.branchId) return [];
     set({ logs: response.items, privateLogCount });
+    confirm(get(),empty && get().logs===response.items);
     return response.items;
   },
 

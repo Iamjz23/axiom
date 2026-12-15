@@ -1,4 +1,4 @@
-import { studyCapacity } from "./optionStudy";
+import { studyCapacity } from "./studyCapacity";
 import { breakpointProblem, fullLoadProposal, readTrial, searchBoundary, type Breakpoint, type Trial } from "./breakpointSearch";
 import { compareWitnesses, type WitnessComparison } from "./decisionWitness";
 import { editInline, getInlineControl } from "./inlineControl";

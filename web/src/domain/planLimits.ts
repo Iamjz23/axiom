@@ -1,4 +1,4 @@
-import { studyCapacity } from "./optionStudy";
+import { studyCapacity } from "./studyCapacity";
 import type { PlanSide } from "./planComparison";
 import { projectPlan, projectVectorPlan } from "./planProjection";
 import { fromBoardPayload, type GraphPayload } from "./snapshot";

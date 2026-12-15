@@ -1,3 +1,4 @@
+import {OptionStudy} from "./OptionStudy";
 import { useEffect, useRef, useState } from "react";
 import { formatCentsExact } from "../domain/format";
 import type { ProbeBoard } from "../domain/probe";
@@ -209,6 +210,9 @@ export function useSynthesis({ board, branchId, revision, saved, disabled, onOpe
         </dl>}
       </>}
       {field("fallback_owner")}
+      {!disabled && !locked && saved && <OptionStudy nodes={active.board.nodes} edges={active.board.edges}
+        branchId={active.branchId} revision={active.baseRev} digest={active.board.derived.digest}
+        choices={active.choices} chosen={active.index}/>}
       <p>To earn trust: name a fallback owner and pass two independent faults on the saved variant.</p>
     </aside>
   ) : null;

@@ -1,4 +1,4 @@
-import { studyCapacity } from "./optionStudy";
+import { studyCapacity } from "./studyCapacity";
 import { simulatePlan, simulateVectorPlan } from "../engine/routedPlan.mjs";
 import type { PlanSide } from "./planComparison";
 import { assessPlanPair, toPlanProbeAxis, type PlanAxis, type PlanTrial } from "./planLimits";

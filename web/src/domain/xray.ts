@@ -1,4 +1,4 @@
-import { studyCapacity } from "./optionStudy";
+import { studyCapacity } from "./studyCapacity";
 import { simulateRouted } from "../engine/routed.mjs";
 import { simulate } from "../engine/simulate.mjs";
 import { hashText } from "./semantic";
