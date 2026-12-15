@@ -5,6 +5,7 @@ import { type Role, labels, roles, type CaseLine, roleHints, deadlineHint } from
 
 type Props = {
   draft:CaseDraft;
+  onReview:()=>void;
   onSource: (start: number, end: number) => void;
 };
 type Report = ReturnType<typeof deriveReceipt>;
@@ -66,7 +67,7 @@ function Commercial({ draft }: { draft:CaseDraft }) {
 }
 
 const pageSize = 40;
-export function CaseMap({ draft, onSource }: Props) {
+export function CaseMap({ draft, onSource, onReview }: Props) {
   const {form,packet,dirty,page,expanded,notice,issuesOpen,lookingForContents,missingContents} = draft.edit!;
   const {patch,canSave,reason} = draft;
   const writing = draft.phase === "saving";
@@ -253,7 +254,10 @@ export function CaseMap({ draft, onSource }: Props) {
           <summary>Check the links ({report.issues.length})</summary>
           <ul>{report.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
         </details>}
+        {packet.choices && !dirty && selection.length>0 &&
+          <button type="button" id="case-review-open" disabled={writing} onClick={onReview}>Review what was known</button>}
         <p className="case-boundary">
+          {packet.choices && "Retrospective record. "}
           {valid && hasLinks ? "This record only. Meeting the cutoff doesn’t establish eligibility, acceptance or a sale."
             : "Buttons suggest links, not findings. Select any source line to choose its role or see the original."}
         </p>

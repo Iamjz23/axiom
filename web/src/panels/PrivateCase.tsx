@@ -5,9 +5,9 @@ import { HandoffReceipt } from "./HandoffReceipt";
 import { CaseMap } from "./CaseMap";
 import "../styles/receipt.css";
 
-type Props = { draft:CaseDraft; onSource:(start:number,end:number)=>void };
+type Props = { draft:CaseDraft; onReview:()=>void; onSource:(start:number,end:number)=>void };
 
-export function PrivateCase({ draft, onSource }: Props) {
+export function PrivateCase({ draft, onSource, onReview }: Props) {
   const {phase,edit,saved} = draft;
   const packet = edit?.packet;
   return <main id="case-receipt" tabIndex={-1} aria-label="Private case record">
@@ -20,7 +20,7 @@ export function PrivateCase({ draft, onSource }: Props) {
         </div>
       : isHandoff(packet.source.text)
         ? <HandoffReceipt packet={packet} branchId={packet.branch_id} revision={packet.base_rev} onSource={onSource} />
-        : <CaseMap draft={draft} onSource={(start,end) => {draft.remember(); onSource(start,end);}} />}
+        : <CaseMap draft={draft} onReview={onReview} onSource={(start,end) => {draft.remember(); onSource(start,end);}} />}
   </main>;
 }
 
