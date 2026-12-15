@@ -1,3 +1,5 @@
+import {LocalInspection} from "./LocalInspection";
+import type {SourceSummary} from "../api/client";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { checkEvidence, type EvidenceCheck } from "../api/evidenceCheck";
 import type { BoardNode, BoardEdge } from "../domain/types";
@@ -8,7 +10,7 @@ import "../styles/claimCheck.css";
 type Props = {
   board?: ProbeBoard;
   nodes: BoardNode[]; edges: BoardEdge[]; selectedId: string;
-  branchId: string; revision: number; sources?: readonly unknown[];
+  branchId: string; revision: number; sources?: readonly SourceSummary[]; blueprintId?:string;
   generation?: string; onLocate: (nodeId: string) => void;
 };
 type Run = "busy" | "unavailable" | EvidenceCheck;
@@ -49,7 +51,7 @@ function attachments(nodes: BoardNode[], edges: BoardEdge[], selectedId: string)
   return { byClaim, choices, attached };
 }
 
-export function ClaimCheck({ board, nodes, edges, selectedId, branchId, revision, sources, generation, onLocate }: Props) {
+export function ClaimCheck({ blueprintId, board, nodes, edges, selectedId, branchId, revision, sources, generation, onLocate }: Props) {
   const links = useMemo(() => attachments(nodes, edges, selectedId), [nodes, edges, selectedId]);
   const { choices, byClaim } = links;
   const [choice, setChoice] = useState("");
@@ -101,6 +103,9 @@ export function ClaimCheck({ board, nodes, edges, selectedId, branchId, revision
   }, [run]);
 
   const result = typeof run === "object" ? run : null;
+  const selection=useMemo(()=>board && result && targetId && claimId
+    ? Object.freeze({board,branchId,revision,targetId,claimId,evidence:result}) : null,
+    [board,branchId,revision,targetId,claimId,result]);
   // Couple anonymous choices to the actual cards. This touches only ephemeral
   // labels on mounted view elements, never ReactFlow state or serialized data.
   useLayoutEffect(() => {
@@ -191,6 +196,8 @@ export function ClaimCheck({ board, nodes, edges, selectedId, branchId, revision
           <p>{result.next_check.question}</p>
           <p>{result.next_check.answer_that_changes}</p>
         </div>}
+        {selection && blueprintId && sources && <LocalInspection selection={selection}
+          blueprintId={blueprintId} sources={sources} onScopeInvalid={()=>void check()} />}
         <small>Up to three permitted records. Reviews are opinions, not authorization.</small>
       </div>}
     </div>

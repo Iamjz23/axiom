@@ -551,3 +551,59 @@ def friction_packet(record: FrictionRecord, purchases: Iterable[InformationPurch
             "Choose one alternative and record its trigger, owner, handoff and resource in the next review.",
         ],
     }
+
+
+# decision-order/2 is opt-in. Saved sensitivity packets keep decision-order/1.
+@dataclass(frozen=True)
+class RivalAnswer:
+    rival: str
+    observation: str | None
+    action: str | None
+    role: str
+    target: str
+    probability_bps: int | None = None
+
+
+@dataclass(frozen=True)
+class ActionQuestion:
+    key: str
+    answerer: str
+    answers: tuple[RivalAnswer, ...]
+    burden_minutes: int | None = None
+
+
+def decision_order_v2(questions: Iterable[ActionQuestion], *, authority_required: bool) -> tuple[str, ...]:
+    """Only distinguishable rival pairs change the order. No dollar proxy."""
+    seen: set[str] = set()
+    authority_available = False
+    ranking = []
+    for q in questions:
+        cost = q.burden_minutes
+        if (not q.key or q.key in seen or not q.answerer or
+                cost is not None and (type(cost) is not int or cost < 0)):
+            raise ValueError("Expected unique questions, answerers and valid known burdens.")
+        seen.add(q.key)
+        if len({a.rival for a in q.answers}) != len(q.answers):
+            raise ValueError("A rival must make one prediction for this question.")
+        active = []
+        for a in q.answers:
+            p = a.probability_bps
+            if not a.rival or p is not None and (type(p) is not int or not 0 <= p <= 10_000):
+                raise ValueError("Invalid rival or probability.")
+            if p != 0 and a.observation and a.action and a.role and a.target:
+                active.append((a.observation, (a.action, a.role, a.target)))
+        # The observation itself must be enough to choose an action. Count
+        # distinct rival pairs only after discarding ambiguous questions.
+        actions = dict(active)
+        if any(actions[obs] != action for obs, action in active):
+            continue
+        if q.key == "verify_authority":
+            authority_available = True
+            continue
+        pairs = sum(obs != other and action != alternative
+                    for i, (obs, action) in enumerate(active) for other, alternative in active[:i])
+        if pairs:
+            ranking.append((-pairs, cost is None, cost, q.key))
+    if authority_required:
+        return ("verify_authority",) if authority_available else ()
+    return tuple(key for _, _, _, key in sorted(ranking))

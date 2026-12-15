@@ -87,6 +87,17 @@ class _Anchor:
     period: str
     review: str
     identity: tuple
+    complete: bool = True
+
+
+def _complete_range(text: str, start: int, end: int) -> bool:
+    """v1 still verifies literal excerpts; discovery also checks boundaries."""
+    qualification = r"\s*(?:unless|except|provided that|but)\b"
+    return (0 <= start < end <= len(text)
+            and (not start or text[start-1] in "\r\n")
+            and (end == len(text) or text[end] in "\r\n")
+            and not (start and re.match(qualification, text[start:end], re.I))
+            and not re.match(qualification, text[end:], re.I))
 
 
 def _anchor(tx, bp: str, key: str, data: dict, allowed: dict) -> _Anchor | None:
@@ -114,8 +125,9 @@ def _anchor(tx, bp: str, key: str, data: dict, allowed: dict) -> _Anchor | None:
         return None
     scope = tuple((data.get(field) or "").strip() for field in _SCOPE)
     review = data.get("review") if (data.get("reviewer") or "").strip() else None
+    complete = _complete_range(source["source_text"], start, end)
     return _Anchor(key, quote, scope, (source["applicable_period"] or "").strip(),
-                   review or "unresolved", (source_id, source["version"], bound.source_hash, start, end))
+                   review or "unresolved", (source_id, source["version"], bound.source_hash, start, end), complete)
 
 
 def _reference(row: _Anchor, selected: _Anchor, conflict: bool) -> Reference:
@@ -175,7 +187,17 @@ def _select(anchors: list[_Anchor], selected: _Anchor) -> tuple[str, list[Refere
     return "insufficient", items
 
 
-def _run(tx, branch_id: str, body: Check) -> EvidenceCheck:
+@dataclass(frozen=True)
+class Resolution:
+    receipt: str
+    policy: dict
+    allowed: dict
+    anchors: tuple[_Anchor, ...]
+    selected: _Anchor | None
+
+
+def _resolve(tx, branch_id: str, body: Check) -> Resolution:
+    """Authorize and bind all eligible anchors before either ranking policy."""
     row = tx.execute(
         """SELECT b.blueprint_id, b.graph_json, b.rev FROM branches b
            LEFT JOIN studio_imports s ON s.blueprint_id=b.blueprint_id
@@ -227,8 +249,14 @@ def _run(tx, branch_id: str, body: Check) -> EvidenceCheck:
     ], separators=(",", ":")).encode()).hexdigest()
     if body.expected_receipt is not None and body.expected_receipt != receipt:
         raise _unavailable()
+    return Resolution(receipt, policy, allowed, tuple(anchors), selected)
+
+
+def _run(tx, branch_id: str, body: Check) -> EvidenceCheck:
+    resolution = _resolve(tx, branch_id, body)
+    receipt, selected = resolution.receipt, resolution.selected
     if selected:
-        status, items = _select(anchors, selected)
+        status, items = _select(list(resolution.anchors), selected)
     else:
         status, items = "missing", [Reference(claim_id=body.claim_id, anchor="missing", basis="unreviewed",
                                             relation="insufficient", reason_code="anchor_missing")]

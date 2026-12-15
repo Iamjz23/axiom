@@ -1,0 +1,18 @@
+#local-inspection {
+  display: grid; gap: 10px; margin-top: 16px; padding-top: 14px;
+  border-top: 1px solid var(--line-soft, #82899155); font-size: 14px;
+  line-height: 1.5; overflow-wrap: anywhere; min-width: 0;
+}
+#local-inspection h3, #local-inspection p { margin: 0; }
+#local-inspection h3 { font-size: 16px; }
+#local-inspection > label, #inspection-result { display: grid; gap: 8px; }
+#local-inspection select { width: 100%; min-width: 0; }
+#local-inspection fieldset { border: none; margin: 0; padding: 0; min-width: 0; }
+#local-inspection fieldset label { display: inline-flex; gap: 6px; align-items: center; margin-right: 12px; min-height: 32px; }
+#local-inspection fieldset input { width: 16px; height: 16px; min-height: 0; margin: 0; }
+#local-inspection small { display: block; margin: 0; font-size: 13px; }
+#local-inspection .inspection-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+#local-inspection button { width: auto; min-height: 34px; }
+#local-inspection button:disabled { opacity: .55; }
+#local-inspection #inspection-run:not(:disabled) { background: #dbe7fb; color: #162035; }
+#inspection-quote { border-left: 2px solid currentColor; padding-left: 10px; white-space: pre-wrap; }

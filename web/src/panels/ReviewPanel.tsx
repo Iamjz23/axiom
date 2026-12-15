@@ -1,3 +1,4 @@
+import {LocalInspection} from "./LocalInspection";
 import {useLayoutEffect, useRef, useState} from "react";
 import {choices} from "../api/caseReviews";
 import {receiptSlots, type ReceiptSlot} from "../domain/caseReceipt";
@@ -141,6 +142,7 @@ function Findings({review,frame}:Props & {frame:Frame}){
           <p>Revised: {choices[revision.choice]}. The times and authority did not change.</p></> :
           <p>{live.data.revision ? "The contrary observation is not verified in this view." : "No revision saved."}</p>}
       </section>}
+      <LocalInspection frame={frame} packet={live.packet} onScopeInvalid={()=>review.switchTo(live.mode)} />
       <section><h3>Limits</h3>{frame.limitations.map(s=><p key={s}>{s}</p>)}</section>
     </div>
   </div>;

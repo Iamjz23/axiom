@@ -10,7 +10,9 @@ That is the whole access model for this release: one operator, one laptop.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+from secrets import token_bytes
 from urllib.parse import urlsplit
 
 from fastapi import FastAPI, Request
@@ -32,6 +34,7 @@ from .artifacts_api import router as artifacts_router
 from .import_depth_api import router as import_depth_router
 from .config import Settings
 from .db import Database
+from .decision_scope import router as decision_scope_router
 from .drawer import router as drawer_router
 from .envelope import router as envelope_router
 from .errors import ApiProblem
@@ -102,11 +105,14 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.state.database = database
     app.state.provider = provider or provider_for(settings)
     app.state.preview_cache = PreviewCache()
+    app.state.inspection_key = token_bytes(32)
+    app.state.inspection_enabled = os.environ.get("AXIOM_DISABLE_DISCOVERY") != "1"
     app.state.walk_tickets = WalkTickets()
 
     private_checks = {
         "/sources": ("invalid_source", "Check the source fields and project scope."),
         "/case-intake": ("invalid_case_intake", "Use a title and one complete nonblank record up to 200,000 characters."),
+        "/inspect-decision": ("invalid_inspection", "Check the selected references and local confirmation."),
         "/case-reviews": ("invalid_case_review", "Check review fields and linked lines."),
         "/case-receipt": ("invalid_case_receipt", "Choose a current source, revision and complete line mappings."),
         "/plan-probes": ("invalid_plan_probe", "Choose a known capacity or work time on a saved plan."),
@@ -193,6 +199,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.include_router(api_router)
     app.include_router(case_router)
     app.include_router(case_reviews_router)
+    app.include_router(decision_scope_router)
     app.include_router(ap_outcomes_router)
     app.include_router(ap_practice_router)
     app.include_router(bike_practice_router)

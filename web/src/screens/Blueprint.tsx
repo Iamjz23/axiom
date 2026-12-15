@@ -2329,6 +2329,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
                   saveState === "saved" && !masked && !rehearsal && !editingDisabled && !trial && !trialBusy &&
                   !pendingSource && !panelOpen && !injector && !player.controls &&
                   <ClaimCheck key={sessionKey + selected.id + proof} branchId={branchId} revision={rev}
+                    blueprintId={!studioMeta?.practice && !sources.some(s=>s.source_type==="case_record") ? blueprintId ?? undefined : undefined}
                     board={board} nodes={nodes} edges={edges} selectedId={selected.id} sources={sources}
                     generation={previewEnvelope?.generation_id}
                     onLocate={(id) => {
