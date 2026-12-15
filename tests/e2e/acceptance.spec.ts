@@ -10,7 +10,7 @@ test("the first practice loop: six to ten, both routes, predict, print", async (
 
   // T01: the page and the version come from the same origin.
   await expect(page.locator("#health-version")).toContainText("fixture");
-  await expect(page.locator("#health-version")).toContainText("v4.0.0");
+  await expect(page.locator("#health-version")).toContainText("v4.3.0");
 
   // T02: six individual orders.
   await expect(page.locator("#requested-state")).toHaveText("Fits");

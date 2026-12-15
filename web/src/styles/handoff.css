@@ -1,0 +1,39 @@
+#status-handoff {
+  padding-block: 14px;
+  overflow-wrap: anywhere;
+  font-size: 14px;
+  line-height: 1.45;
+  color: var(--hi);
+  font-variant-numeric: tabular-nums;
+  container-type: inline-size;
+}
+#status-handoff h3 { font-size: 18px; line-height: 1.3; margin: 4px 0; }
+#status-handoff dl {
+  display: grid;
+  grid-template-columns: minmax(8em, 26%) 1fr;
+  align-items: baseline;
+  gap: 10px 16px;
+  margin-block: 14px;
+  padding-block: 12px;
+  border-block: 1px solid #ffffff24;
+}
+#status-handoff dd { margin: 0; }
+#status-handoff :is(dt, small) { font-size: 13px; color: var(--lo); }
+#status-handoff[data-status="withheld"] h3 { color: #ffc685; }
+#status-handoff small button {
+  background: transparent;
+  border: none;
+  padding: 4px;
+  color: var(--hi);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+#status-handoff small button:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+@media (pointer:coarse) { #status-handoff small button { min-height: 44px; } }
+@container (max-width: 420px) {
+  #status-handoff dl { grid-template-columns: minmax(0,1fr); gap: 3px; }
+  #status-handoff dt:not(:first-child) { margin-top: 8px; }
+}
+@media print { #status-handoff { display: none !important; } }

@@ -199,11 +199,32 @@ describe("inserting a split", () => {
         setupSeconds: 0,
       },
     };
-    const nodes = [...seedNodes, pack];
+    const extra: BoardNode = {
+      id: "extra",
+      type: "card",
+      position: { x: 0, y: 120 },
+      data: {
+        family: "process",
+        title: "Extra",
+        resourceId: "operator",
+        batchSize: 1,
+        activeSeconds: 30,
+        setupSeconds: 0,
+      },
+    };
+    const nodes = [...seedNodes, pack, extra];
     const edges: BoardEdge[] = [
       ...seedEdges.map((edge) =>
         edge.id === "flow-print-score" ? { ...edge, target: "pack" } : edge,
       ),
+      {
+        id: "flow-extra-pack",
+        source: "extra",
+        target: "pack",
+        sourceHandle: "volume_out",
+        targetHandle: "volume_in",
+        relation: "flows_to",
+      },
       {
         id: "flow-pack-score",
         source: "pack",

@@ -1474,3 +1474,119 @@ def test_pilots_and_cash_read_at_a_past_date_ignore_later_entries(tmp_path, monk
     again = field.denominators(database, blueprint_id, "2026-12-10")
     assert again["pilots"] == december["pilots"] and again["cash"] == december["cash"]
     assert field.denominators(database, blueprint_id, "2027-01-10")["pilots"]["offered"] == 2
+
+
+def test_cohort_counts_stay_frozen_when_records_change_after_as_of(tmp_path):
+    """Retroactive as_of cuts off cohort interviews, field-use,
+    destination, and usability counts — including post-as_of corrections."""
+    database, blueprint_id, _, _ = make_db(tmp_path, "cohort_asof")
+    now = datetime.now(timezone.utc)
+    as_of_date = (now + timedelta(days=2)).strftime("%Y-%m-%d")
+    later_at = (now + timedelta(days=10)).strftime("%Y-%m-%dT10:00:00.000Z")
+    future_date = (now + timedelta(days=20)).strftime("%Y-%m-%d")
+
+    interview_c = cohort(database, blueprint_id, "interview")
+    use_c = cohort(database, blueprint_id, "field_use")
+    dest_c = cohort(database, blueprint_id, "destination")
+    usab_c = cohort(database, blueprint_id, "usability")
+
+    op_int = enrol(database, blueprint_id, interview_c["id"], "operator", "OI")
+    op_use = enrol(database, blueprint_id, use_c["id"], "operator", "OU")
+    buyer = enrol(database, blueprint_id, dest_c["id"], "buyer", "DB")
+    up1 = enrol(database, blueprint_id, usab_c["id"], "usability_participant", "UP1")
+
+    iv1 = field.record_interview(
+        database, blueprint_id,
+        {
+            "enrolment_id": op_int["id"], "interviewed_at": "2026-12-01",
+            "period_start": "2026-11-01", "period_end": "2026-11-30",
+            "costly_time": "Clerk minutes", "stop_errors": "Duplicate invoice", "recorded_by": "Ana",
+        },
+    )
+    ud1 = field.record_use_decision(
+        database, blueprint_id,
+        {
+            "enrolment_id": op_use["id"], "decided_on": "2026-12-01", "decision": "declined",
+            "decision_ref": "Hold rule", "model_corrections": "Raised match", "refusal_reason": "Policy",
+            "missing_observation": "Overrides", "missing_observation_reason": "No access",
+            "evidence_held_at": "Notes", "recorded_by": "Ana",
+        },
+    )
+    dp1 = field.record_destination_proof(
+        database, blueprint_id,
+        {"enrolment_id": buyer["id"], "destination": "pilot", "outcome": "declined", "observed_on": "2026-12-01", "recorded_by": "Ana"},
+    )
+    us1 = field.record_usability(
+        database, blueprint_id,
+        {
+            "enrolment_id": up1["id"], "participant_role": "unfamiliar_learner", "facilitator": "Ana",
+            "prior_familiarity": "None", "device": "Chrome", "accommodations": "None",
+            "app_version": "4.0.0", "data_basis": "seeded", "started_at": "2026-12-01",
+            "started_unaided": True, "outcome": "assisted", "recorded_by": "Ana", "tasks": [],
+        },
+    )
+
+    before = {
+        c["cohort"]["kind"]: c
+        for c in field.denominators(database, blueprint_id, as_of_date)["cohorts"]
+    }
+    assert before["interview"]["interview"]["interviews"] == 1
+    assert before["field_use"]["field_use"]["declined"] == 1
+    assert before["destination"]["destination"]["outcomes"] == {"pilot:declined": 1}
+    assert before["usability"]["usability"]["assisted"] == 1
+
+    # Corrections recorded after as_of must not mutate the snapshot at as_of_date.
+    raw(
+        database,
+        """INSERT INTO field_interviews(
+             id,blueprint_id,enrolment_id,interviewed_at,period_start,period_end,
+             costly_time,stop_errors,supersedes_id,correction_reason,recorded_by,recorded_at)
+           VALUES('fiv_later',?,?, '2026-12-20','2026-11-01','2026-11-30',
+             'Reviewer minutes','Duplicate invoice',?, 'Post-cutoff edit','Ana',?)""",
+        (blueprint_id, op_int["id"], iv1["id"], later_at),
+    )
+    raw(
+        database,
+        """INSERT INTO field_use_decisions(
+             id,blueprint_id,enrolment_id,decided_on,decision,decision_ref,model_corrections,
+             refusal_reason,missing_observation,missing_observation_reason,evidence_held_at,
+             supersedes_id,correction_reason,recorded_by,recorded_at)
+           VALUES('fud_later',?,?, '2026-12-20','no_access','Hold rule','Raised match',
+             'Access lost','Overrides','No access','Notes',?, 'Post-cutoff edit','Ana',?)""",
+        (blueprint_id, op_use["id"], ud1["id"], later_at),
+    )
+    raw(
+        database,
+        """INSERT INTO field_destination_proofs(
+             id,blueprint_id,enrolment_id,destination,outcome,observed_on,
+             supersedes_id,correction_reason,recorded_by,recorded_at)
+           VALUES('fdp_later',?,?, 'pilot','no_response','2026-12-20',?, 'Post-cutoff edit','Ana',?)""",
+        (blueprint_id, buyer["id"], dp1["id"], later_at),
+    )
+    raw(
+        database,
+        """INSERT INTO field_usability_sessions(
+             id,blueprint_id,enrolment_id,participant_role,facilitator,prior_familiarity,
+             device,accommodations,app_version,data_basis,started_at,started_unaided,outcome,
+             supersedes_id,correction_reason,recorded_by,recorded_at)
+           VALUES('fus_later',?,?, 'unfamiliar_learner','Ana','None','Chrome','None','4.0.0',
+             'seeded','2026-12-20',1,'abandoned',?, 'Post-cutoff edit','Ana',?)""",
+        (blueprint_id, up1["id"], us1["id"], later_at),
+    )
+
+    frozen = {
+        c["cohort"]["kind"]: c
+        for c in field.denominators(database, blueprint_id, as_of_date)["cohorts"]
+    }
+    assert frozen["interview"]["interview"] == before["interview"]["interview"]
+    assert frozen["field_use"]["field_use"] == before["field_use"]["field_use"]
+    assert frozen["destination"]["destination"] == before["destination"]["destination"]
+    assert frozen["usability"]["usability"] == before["usability"]["usability"]
+
+    future = {
+        c["cohort"]["kind"]: c
+        for c in field.denominators(database, blueprint_id, future_date)["cohorts"]
+    }
+    assert future["field_use"]["field_use"].get("no_access") == 1
+    assert future["destination"]["destination"]["outcomes"] == {"pilot:no_response": 1}
+    assert future["usability"]["usability"]["abandoned"] == 1

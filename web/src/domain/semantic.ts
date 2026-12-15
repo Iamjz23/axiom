@@ -1,4 +1,5 @@
 import type { BoardEdge, BoardNode, Relation } from "./types";
+import { timeStage } from "./solverTiming";
 
 /**
  * The semantic digest (UX-02, UX-04, UX-08).
@@ -66,14 +67,54 @@ function compare(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
+// Ordered tables can contain 10,000 arrivals. A drag or an edit on another
+// card usually shares the table. Keep the exact canonical bytes in memory only
+// for the lifetime of that array. Revalidate every ordered primitive on each
+// hit: reference equality alone could hide a changed route or source.
+type CaseStamp = { id: string; route: string; source?: string | null };
+const tables = new WeakMap<unknown[], { rows: CaseStamp[]; text: string }>();
+
+function orderedTable(items: unknown[]): string | null {
+  const cached = tables.get(items);
+  let rows: CaseStamp[] | null = cached?.rows.length === items.length ? null : [];
+  for (let i = 0; i < items.length; i++) {
+    const row = items[i];
+    if (!row || typeof row !== "object") return null;
+    // Any new property must use the full canonical encoder. Never accidentally
+    // exclude an input merely because a future schema adds it to a case.
+    const keys = Object.keys(row);
+    if ((keys.length !== 2 && keys.length !== 3) || !keys.includes("id") ||
+        !keys.includes("route") || (keys.length === 3 && !keys.includes("source"))) return null;
+    const { id, route } = row as CaseStamp;
+    const source = keys.length === 3 ? (row as CaseStamp).source : undefined;
+    if (typeof id !== "string" || typeof route !== "string" || (source != null && typeof source !== "string")) return null;
+    if (!rows) {
+      const prev = cached!.rows[i];
+      if (id === prev.id && route === prev.route && source === prev.source) continue;
+      rows = cached!.rows.slice(0, i);
+    }
+    // Alphabetical keys, plain primitives and undefined elision produce the
+    // same JSON as canonical(), independent of incoming property order.
+    rows.push({ id, route, source });
+  }
+  if (!rows) return cached!.text;
+  const text = JSON.stringify(rows);
+  tables.set(items, { rows, text });
+  return text;
+}
+
 /** JSON with sorted keys; `undefined` members are dropped, like a save round trip. */
-function canonical(value: unknown): string {
+function canonical(value: unknown, field?: string): string {
+  if (field === "observedCases" && Array.isArray(value) && value.length >= 128) {
+    const encoded = orderedTable(value);
+    if (encoded !== null) return encoded;
+  }
   if (Array.isArray(value)) return `[${value.map((item) => canonical(item)).join(",")}]`;
   if (value && typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>)
       .filter(([, item]) => item !== undefined)
       .sort(([left], [right]) => compare(left, right))
-      .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item)}`);
+      .map(([key, item]) => `${JSON.stringify(key)}:${canonical(item, key)}`);
     return `{${entries.join(",")}}`;
   }
   return JSON.stringify(value) ?? "null";
@@ -154,5 +195,5 @@ export function semanticDigest(
   edges: BoardEdge[],
   options: SemanticOptions = {},
 ): string {
-  return hashText(semanticCanonical(nodes, edges, options));
+  return timeStage("semantic", () => hashText(semanticCanonical(nodes, edges, options)));
 }

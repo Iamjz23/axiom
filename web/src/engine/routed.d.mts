@@ -48,11 +48,11 @@ export type RoutedSpec = {
   pools: RoutedPool[];
   intake?: { poolId: string; seconds: number } | null;
   arms: { standard: RoutedStep[]; exception: RoutedStep[] };
-  /** Integer class counts. `missing` counts cases whose triage attribute is absent. */
-  cases: { standard: number; exception: number; missing?: number };
+  /** Integer class counts or explicit observed case list. */
+  cases: { standard: number; exception: number; missing?: number } | RoutedObservedCase[];
   /** Required whenever `cases.missing` is above zero. */
   missing?: RoutedMissingRule | null;
-  order?: "standard_first" | "exception_first" | "interleaved";
+  order?: "standard_first" | "exception_first" | "interleaved" | "observed";
   gates?: Array<{ id: string; state: "pass" | "fail" | "unknown"; sourceId?: string }>;
   hold?: {
     gateId: string;
@@ -121,7 +121,7 @@ export type RoutedResult = {
     rejected: number;
     /** A pool with a known capacity could not supply the step. */
     deferred: number;
-    /** A pool with no recorded capacity was asked for the step: unresolved, not zero. */
+    /** Capacity or an earlier claim on it is unresolved, not zero. */
     capacityUnknown: number;
     released: { standard: number; exception: number };
     routeVisits: { standard: number; exception: number; hold: number };
@@ -154,3 +154,18 @@ export const MISSING_CLASSIFICATION: string;
 export const MAX_OBSERVED_CASES: number;
 export function compileRouted(spec: RoutedSpec | RoutedObservedSpec): unknown;
 export function simulateRouted(spec: RoutedSpec | RoutedObservedSpec): RoutedResult;
+export function routedFullLoadCut(
+  spec: RoutedSpec, selected: "intake" | string[],
+  policy: { coreSeconds: number; checkSeconds: number; fullCheckSeconds: number },
+): { visits: number; fixedSeconds: number; availableSeconds: number;
+  maxCoreSeconds: number; minPassBps: number | null } | null;
+export function routedTraceToll(
+  spec: Pick<RoutedSpec, "pools" | "variableCentsPerUnit">,
+  entry: { charged: Record<string, number>; disposition: RoutedDisposition | null },
+): { seconds: number; labourCents: string | null; marginalCents: string | null } | null;
+export function routedSweepPoint(
+  spec: RoutedSpec, poolId: string,
+): { completed: number; seconds: number; known: boolean };
+export function routedSweepCohort(
+  spec: RoutedSpec, poolId: string,
+): ReturnType<typeof routedSweepPoint> & { leadingCompletions: number; stopped: boolean };

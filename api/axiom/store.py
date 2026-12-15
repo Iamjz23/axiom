@@ -28,6 +28,11 @@ from . import evidence, friction, replay
 from .imports.projection import effective_scope
 from .errors import ApiProblem
 from .graph import GraphIn, dump_graph, load_graph
+from .practice_eligibility import require_non_practice
+from . import plan_boundary
+from .save_commands import SaveCommand
+from .studio_state import check_confirmed_cohort, prepare_graph_write
+from .synthesis import GhostInput, identical_inputs, save_lineage, validate_synthesis
 
 
 def _now() -> str:
@@ -218,6 +223,8 @@ def create_blueprint(
 ) -> dict:
     blueprint_id = blueprint_id or _new("bp")
     branch_id = branch_id or _new("br")
+    plan_boundary.guard_transition(None, graph)
+    check_confirmed_cohort(graph)
     graph_json = dump_graph(graph)
     try:
         with db.write() as connection:
@@ -316,6 +323,11 @@ def rename_blueprint(db: Database, blueprint_id: str, title: str) -> dict:
 
 def delete_blueprint(db: Database, blueprint_id: str) -> None:
     with db.write() as connection:
+        # Their non-cascading branch references protect a branch-only delete.
+        # A whole-notebook delete owns these two records too. Remove only this
+        # project's sidecars; a failed parent delete rolls all of it back.
+        connection.execute("DELETE FROM probe_pins WHERE blueprint_id=?", (blueprint_id,))
+        connection.execute("DELETE FROM synthesis_lineage WHERE blueprint_id=?", (blueprint_id,))
         result = connection.execute(
             "DELETE FROM blueprints WHERE id=?", (blueprint_id,)
         )
@@ -508,21 +520,45 @@ def check_gate_sources(connection, blueprint_id: str, graph: GraphIn) -> None:
         )
 
 
-def save_branch(db: Database, branch_id: str, base_rev: int, graph: GraphIn) -> dict:
-    graph_json = dump_graph(graph)
+def _save_ack(connection, branch_id: str, current, graph: GraphIn, rev: int) -> dict:
+    result = {"id": branch_id, "rev": rev}
+    if current["parent_id"] is None and any(getattr(n.data, "observedCases", None) for n in graph.nodes):
+        if connection.execute("SELECT 1 FROM studio_ground_truth WHERE branch_id=?", (branch_id,)).fetchone():
+            result["ground_truth_branch_id"] = branch_id
+    return result
+
+
+def save_branch(db: Database, branch_id: str, base_rev: int, graph: GraphIn, *, command_id: str | None = None) -> dict:
     with db.write() as connection:
         current = connection.execute(
             "SELECT rev,parent_id,graph_json,blueprint_id FROM branches WHERE id=?", (branch_id,)
         ).fetchone()
         if current is None:
             raise ApiProblem(404, "not_found", "That branch does not exist.")
+        command = None
+        if command_id is not None:
+            command = SaveCommand.bind(connection, command_id, current["blueprint_id"], branch_id, base_rev, graph)
+            # A confirmed cohort can lock this very baseline. Exact redelivery
+            # only reads the accepted result; it never grants a fresh write.
+            if command.accepted == current["rev"]:
+                return {**_save_ack(connection, branch_id, current, graph, command.accepted), "replayed": True}
+            # Confidence projection mutates its input. Preserve the command for
+            # callers that retry the same model instance after a lost response.
+            graph = graph.model_copy(deep=True)
+            if current["rev"] != base_rev:
+                # An immutable root must never offer the client a Replace action.
+                prepare_graph_write(connection, current["blueprint_id"], branch_id, graph)
         check_gate_sources(connection, current["blueprint_id"], graph)
         if int(current["rev"]) != base_rev:
             raise ApiProblem(
                 409,
                 "revision_conflict",
                 f"The branch is at revision {current['rev']}, not {base_rev}. The draft was kept.",
+                {"current_rev": current["rev"]},
             )
+        plan_boundary.guard_transition(current["graph_json"], graph)
+        prepare_graph_write(connection, current["blueprint_id"], branch_id, graph)
+        graph_json = dump_graph(graph)
         # D-06 (handbook ch.4 step 2): a schema-1 board keeps its historical
         # projection until an explicit upgrade on a fork. A fork has a parent, so
         # this is also the only branch where a split may first be saved.
@@ -541,7 +577,9 @@ def save_branch(db: Database, branch_id: str, base_rev: int, graph: GraphIn) -> 
         if cursor.rowcount != 1:
             raise ApiProblem(409, "revision_conflict", "The branch moved during the save. The draft was kept.")
         row = connection.execute("SELECT rev FROM branches WHERE id=?", (branch_id,)).fetchone()
-        return {"id": branch_id, "rev": row["rev"]}
+        if command is not None:
+            command.record(connection, row["rev"])
+        return _save_ack(connection, branch_id, current, graph, row["rev"])
 
 
 def fork_branch(
@@ -552,49 +590,64 @@ def fork_branch(
     name: str,
     base_rev: int,
     graph: GraphIn | None = None,
+    synthesis: GhostInput | None = None,
+    upgrade: str | None = None,
 ) -> dict:
-    graph_json = dump_graph(graph) if graph is not None else None
-    try:
-        with db.write() as connection:
-            cursor = connection.execute(
-                """INSERT INTO branches(id,blueprint_id,name,parent_id,parent_rev,rev,graph_json)
-                   SELECT ?,blueprint_id,?,id,rev,0,COALESCE(?,graph_json) FROM branches
-                   WHERE id=? AND rev=?""",
-                (child_id, name, graph_json, parent_id, base_rev),
+    # Serialize validation, retry recognition and insertion. Replaying by ID
+    # alone could acknowledge a different preview or an already edited child.
+    with db.write() as connection:
+        parent = connection.execute(
+            "SELECT blueprint_id, rev, graph_json FROM branches WHERE id=?", (parent_id,)
+        ).fetchone()
+        if parent is None:
+            raise ApiProblem(404, "not_found", "The parent branch does not exist.")
+        if int(parent["rev"]) != base_rev:
+            raise ApiProblem(
+                409, "revision_conflict",
+                f"The parent is at revision {parent['rev']}, not {base_rev}. Fork from the current one.",
             )
-            if cursor.rowcount == 1:
-                row = connection.execute(
-                    "SELECT * FROM branches WHERE id=?", (child_id,)
-                ).fetchone()
-                return _branch(row)
-            parent = connection.execute(
-                "SELECT rev FROM branches WHERE id=?", (parent_id,)
-            ).fetchone()
-    except Exception as error:
-        if "UNIQUE" in str(error):
-            # A retried fork is the same request, not a conflict: handbook 9 asks
-            # that "a successful retry can return the original outcome". Answer
-            # with the child the first attempt created, but only when it really is
-            # the same child of the same parent at the same revision.
-            with db.connection() as connection:
-                existing = connection.execute(
-                    "SELECT * FROM branches WHERE id=?", (child_id,)
-                ).fetchone()
-            if (
-                existing is not None
-                and existing["parent_id"] == parent_id
-                and int(existing["parent_rev"]) == base_rev
-            ):
+        plan_boundary.guard_transition(
+            parent["graph_json"], graph, fork=True, upgrade=upgrade, synthesis=synthesis is not None,
+        )
+        if synthesis is not None:
+            validate_synthesis(parent["graph_json"], graph, synthesis)
+        if graph is not None:
+            check_gate_sources(connection, parent["blueprint_id"], graph)
+            prepare_graph_write(connection, parent["blueprint_id"], None, graph)
+        graph_json = dump_graph(graph) if graph is not None else parent["graph_json"]
+        existing = connection.execute("SELECT * FROM branches WHERE id=?", (child_id,)).fetchone()
+        if existing is not None:
+            if (existing["parent_id"] == parent_id and existing["parent_rev"] == base_rev
+                    and existing["rev"] == 0 and existing["name"] == name
+                    and json.loads(existing["graph_json"]) == json.loads(graph_json)
+                    and identical_inputs(connection, child_id, synthesis)):
                 return {**_branch(existing), "replayed": True}
-            raise ApiProblem(409, "exists", "That child branch id already exists.") from error
-        raise
-    if parent is None:
-        raise ApiProblem(404, "not_found", "The parent branch does not exist.")
-    raise ApiProblem(
-        409,
-        "revision_conflict",
-        f"The parent is at revision {parent['rev']}, not {base_rev}. Fork from the current one.",
-    )
+            raise ApiProblem(409, "exists", "That branch id already belongs to a different or modified variant.")
+        cursor = connection.execute(
+            """INSERT INTO branches(id,blueprint_id,name,parent_id,parent_rev,rev,graph_json)
+               SELECT ?,blueprint_id,?,id,rev,0,? FROM branches WHERE id=? AND rev=?""",
+            (child_id, name, graph_json, parent_id, base_rev),
+        )
+        if cursor.rowcount != 1:
+            raise ApiProblem(409, "revision_conflict", "The parent changed before the fork was saved.")
+        if synthesis is not None:
+            save_lineage(connection, parent["blueprint_id"], parent_id, base_rev, child_id, synthesis)
+        return _branch(connection.execute("SELECT * FROM branches WHERE id=?", (child_id,)).fetchone())
+
+
+def is_private_case(connection, blueprint_id: str) -> bool:
+    """Only the transactional intake can establish this marker, not a source label."""
+    # Restore drills exercise old schemas without the case registry.
+    if connection.execute("PRAGMA user_version").fetchone()[0] < 47:
+        return False
+    return connection.execute(
+        "SELECT 1 FROM case_intakes WHERE blueprint_id=?", (blueprint_id,)
+    ).fetchone() is not None
+
+
+def require_outward(connection, blueprint_id: str) -> None:
+    if is_private_case(connection, blueprint_id):
+        raise ApiProblem(422, "case_local_only", "This case is local only. Provider and export permissions are not available for its private mappings.")
 
 
 def add_source(
@@ -631,6 +684,8 @@ def add_source(
         ).fetchone()
         if blueprint is None:
             raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+        if share_scope == "shareable":
+            require_outward(connection, blueprint_id)
         prior = connection.execute(
             "SELECT COALESCE(MAX(version),0) FROM sources WHERE blueprint_id=? AND source_key=?",
             (blueprint_id, source_key),
@@ -673,7 +728,12 @@ def add_source(
 
 def get_source(db: Database, source_id: str) -> dict:
     with db.connection() as connection:
+        connection.execute("BEGIN")
         row = connection.execute("SELECT * FROM sources WHERE id=?", (source_id,)).fetchone()
+        if (row and is_private_case(connection, row["blueprint_id"])
+                and any(item["subject_kind"] == "source" and item["subject_id"] == source_id
+                        for item in withdrawn_subjects(connection, row["blueprint_id"]))):
+            raise ApiProblem(409, "case_changed", "This private source is no longer available.")
     if row is None:
         raise ApiProblem(404, "not_found", "That source does not exist.")
     return {**_source_meta(row), "text": row["source_text"]}
@@ -774,6 +834,7 @@ def set_source_share(db: Database, source_id: str, share_scope: str) -> dict:
         if row is None:
             raise ApiProblem(404, "not_found", "That source does not exist.")
         if share_scope == "shareable":
+            require_outward(connection, row["blueprint_id"])
             _refuse_if_withdrawn(connection, row["blueprint_id"], "source", source_id)
             _refuse_uncleared_import(connection, row)
         connection.execute(
@@ -1028,8 +1089,15 @@ def list_drill_attempts(db: Database, branch_id: str) -> dict:
 #:   /4  /3 canonicalization, and a serial run's verified digest also covers its
 #:       sweep (R2-1). Runs under /2 and /3 never digested a sweep and are still
 #:       re-derived under their own key set.
-POLICY_VERSION = "axiom-run-policy/4"
-FINGERPRINT_POLICIES = ("axiom-run-policy/2", "axiom-run-policy/3", "axiom-run-policy/4")
+#:   /5  /4 keys but a new ordinary pair boundary and exact money ordering.
+#:       Single-plan receipts have no paired arithmetic and remain on /4.
+POLICY_VERSION = "axiom-run-policy/5"
+PLAN_POLICY_VERSION = "axiom-run-policy/4"
+FINGERPRINT_POLICIES = (*replay.ARCHIVED_COMPARISON_POLICIES, POLICY_VERSION)
+
+
+def _policy_for(engine_version: str) -> str:
+    return PLAN_POLICY_VERSION if engine_version in replay.PLAN_ENGINES else POLICY_VERSION
 
 
 def _canonical_graph(graph_json: str, policy: str = POLICY_VERSION) -> str:
@@ -1065,7 +1133,7 @@ def _run_fingerprint(
     contract: dict | None = None,
     evidence_manifest: list | None = None,
     case_set: list | None = None,
-    policy: str = POLICY_VERSION,
+    policy: str | None = None,
 ) -> str:
     """A deterministic digest of exactly what was compared.
 
@@ -1087,6 +1155,8 @@ def _run_fingerprint(
     def canon(value) -> str:
         return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
 
+    if policy is None:
+        policy = _policy_for(engine_version)
     parts = [
         policy,
         engine_version,
@@ -1152,13 +1222,19 @@ def validate_run_request(
                 f"{scope}.requested_units",
                 f"{scope}.requested_units must be a whole number from 0 to {MAX_RUN_UNITS}.",
             )
+        # A historical comparison is selected only from a stored row. These
+        # values are not proposals that a caller may put in a new run.
+        for key in ("comparison_policy", "archive_v4", "archive_window_v5"):
+            if key in body:
+                raise _unsupported("unsupported_policy", f"{scope}.{key}",
+                                   "Archive controls cannot be supplied for a new comparison.")
         for key in POLICY_KEYS:
-            if key in body and body[key] != POLICY_VERSION:
+            if key in body and body[key] != _policy_for(engine_version):
                 raise _unsupported(
                     "unsupported_policy",
                     f"{scope}.{key}",
                     f"{scope}.{key} {body[key]!r} is not a policy this build can run; "
-                    f"use {POLICY_VERSION}.",
+                    f"use {_policy_for(engine_version)}.",
                 )
     for position, value in enumerate(case_set or []):
         if not _valid_units(value):
@@ -1183,7 +1259,7 @@ def policy_identity(engine_version: str) -> dict:
     early, so a reload or a hot change is seen.
     """
     return {
-        "policy_version": POLICY_VERSION,
+        "policy_version": _policy_for(engine_version),
         "engine_version": engine_version,
         "runner": replay.RUNNER_VERSION,
     }
@@ -1220,6 +1296,16 @@ def check_engine_matches_boards(
     named 422 even when no runner is built, instead of a recorded `unverified`
     run that only looks settled.
     """
+    if engine_version in replay.PLAN_ENGINES:
+        version = replay.VERSION_BY_ENGINE[engine_version]
+        if (json.loads(candidate_graph).get("schema_version") != version
+                or json.loads(baseline_graph).get("schema_version") not in (version - 1, version)):
+            raise _unsupported("engine_board_mismatch", "engine_version",
+                               "Select the plan engine for these exact graph versions.")
+        return
+    if plan_boundary.is_plan(candidate_graph) or plan_boundary.is_plan(baseline_graph):
+        raise _unsupported("engine_board_mismatch", "engine_version",
+                           "Advanced plans require the matching versioned plan engine.")
     candidate_split = _has_split(candidate_graph)
     if engine_version == replay.ROUTED_ENGINE and not candidate_split:
         raise _unsupported(
@@ -1302,6 +1388,8 @@ def resolve_run_terms(
     None when the board states no requested volume: there is nothing to resolve.
     """
     graph = _stored_graph(candidate_graph)
+    if engine_version in replay.PLAN_ENGINES:
+        plan_cells = plan_boundary.case_set(graph)
     demand = _first_card(graph, "demand")
     if demand is None or not _valid_units(demand.get("requestedUnits")):
         return None
@@ -1319,13 +1407,23 @@ def resolve_run_terms(
         "requested_units": demand["requestedUnits"],
     }
     cases: list[int] | None = [demand["requestedUnits"]]
+    if engine_version in replay.PLAN_ENGINES:
+        return terms, plan_cells
     if engine_version == replay.ROUTED_ENGINE:
         decision = _first_card(graph, "decision") or {}
-        counts = [
-            decision.get("standardCases"),
-            decision.get("exceptionCases"),
-            decision.get("missingCases") or 0,
-        ]
+        observed = decision.get("observedCases")
+        if isinstance(observed, list) and observed:
+            counts = [
+                sum(1 for item in observed if isinstance(item, dict) and item.get("route") == "standard"),
+                sum(1 for item in observed if isinstance(item, dict) and item.get("route") == "exception"),
+                sum(1 for item in observed if isinstance(item, dict) and item.get("route") == "unknown"),
+            ]
+        else:
+            counts = [
+                decision.get("standardCases"),
+                decision.get("exceptionCases"),
+                decision.get("missingCases") or 0,
+            ]
         cases = counts if all(_valid_units(count) for count in counts) else None
     return terms, cases
 
@@ -1351,6 +1449,8 @@ def resolve_contract_and_cases(
     if resolved is None:
         return contract, case_set, "caller_supplied"
     terms, cases = resolved
+    if engine_version in replay.PLAN_ENGINES and set(contract or {}) - set(terms) - {"plan_scope_sha256"}:
+        raise _unsupported("contract_mismatch", "contract", "No caller-provided plan terms are accepted.")
     for key, value in terms.items():
         if contract is not None and key in contract and contract[key] != value:
             raise ApiProblem(
@@ -1606,6 +1706,10 @@ def preview_decision_run(
         manifest_kind, manifest, manifest_check = _resolve_evidence(
             connection, blueprint_id, evidence_manifest, baseline_graph, candidate_graph
         )
+        if engine_version in replay.PLAN_ENGINES:
+            pair = plan_boundary.Pair(blueprint_id, baseline_branch_id, baseline_rev,
+                                      candidate_branch_id, candidate_rev)
+            contract = pair.checked_contract(connection, metric, manifest_kind, contract)
     check_engine_matches_boards(engine_version, baseline_graph, candidate_graph)
     contract, case_set, resolution = resolve_contract_and_cases(
         candidate_graph,
@@ -1631,7 +1735,7 @@ def preview_decision_run(
         # covers), so a client can pin exactly these on the freeze.
         "evidence_manifest": manifest,
         "evidence_check": manifest_check,
-        "policy_version": POLICY_VERSION,
+        "policy_version": _policy_for(engine_version),
         "policy_identity": policy_identity(engine_version),
         "engine_version": engine_version,
         # What the server resolved from the saved board, so the screen can show
@@ -1773,6 +1877,9 @@ def create_decision_run(
     validate_run_request(
         engine_version, contract=contract, output=output, case_set=case_set
     )
+    if engine_version in replay.PLAN_ENGINES and (legacy_unchecked or expected_policy_version is None):
+        raise _unsupported("plan_policy_required", "expected_policy_version",
+                           "A plan must be previewed and frozen against its current policy and fingerprint.")
     if expected_input_fingerprint is None and not legacy_unchecked:
         raise _unsupported(
             "fingerprint_required",
@@ -1787,10 +1894,13 @@ def create_decision_run(
     #    only a different body under the same key is a conflict.
     if request_key:
         with db.connection() as connection:
+            connection.execute("BEGIN")
             existing = connection.execute(
                 "SELECT * FROM decision_runs WHERE blueprint_id=? AND request_key=?",
                 (blueprint_id, request_key),
             ).fetchone()
+            if existing is not None:
+                plan_boundary.require_current(connection, existing)
         if existing is not None:
             if not _retry_fingerprint_ok(existing, expected_input_fingerprint):
                 raise ApiProblem(
@@ -1841,6 +1951,10 @@ def create_decision_run(
         manifest_kind, manifest, manifest_check = _resolve_evidence(
             connection, blueprint_id, evidence_manifest, baseline_graph, candidate_graph
         )
+        if engine_version in replay.PLAN_ENGINES:
+            pair = plan_boundary.Pair(blueprint_id, baseline_branch_id, baseline_rev,
+                                      candidate_branch_id, candidate_rev)
+            contract = pair.checked_contract(connection, metric, manifest_kind, contract)
     check_engine_matches_boards(engine_version, baseline_graph, candidate_graph)
     # The contract and case set are facts about the saved board; resolve them here
     # so what is fingerprinted and stored is never merely what a caller claimed.
@@ -1889,6 +2003,10 @@ def create_decision_run(
         engine_version,
         started_under["policy_version"],
     )
+    if engine_version in replay.PLAN_ENGINES and (
+        verification_status != "verified" or output.get("plan", {}).get("case_set") != case_set
+    ):
+        raise _unsupported("plan_replay_mismatch", "output", "The saved plan does not reproduce this result.")
     if manifest_kind in ("legacy", "absent") and verification_status == "verified":
         # A manifest the server cannot resolve (or one never sent, as an older
         # client does) is a caller's claim: the arithmetic
@@ -1920,6 +2038,7 @@ def create_decision_run(
                 (blueprint_id, request_key),
             ).fetchone()
             if existing is not None:
+                plan_boundary.require_current(connection, existing)
                 if not _retry_fingerprint_ok(existing, expected_input_fingerprint):
                     raise ApiProblem(
                         409,
@@ -1960,6 +2079,10 @@ def create_decision_run(
                 "A compared branch changed while the run was being verified. "
                 "Recompute the comparison before freezing it.",
             )
+        if engine_version in replay.PLAN_ENGINES:
+            if pair.scope(connection) != contract["plan_scope_sha256"]:
+                raise plan_boundary.stale()
+            plan_boundary.require_build(verification)
         if manifest_kind == "typed":
             # Freeze step 3: the evidence is rechecked here, in the transaction that
             # writes the row. A source version added or a field log edited while the
@@ -1974,7 +2097,7 @@ def create_decision_run(
             )
         # Policy identity at commit (D-09). The graphs are unchanged, so the only
         # way the digest could now differ is a different policy, engine or runner
-        # than the freeze started under; the row records POLICY_VERSION, so a run
+        # than the freeze started under; the row records that policy, so a run
         # must never be stored under one that did not produce its fingerprint.
         policy_moved = policy_identity(engine_version) != started_under or fingerprint != _run_fingerprint(
             engine_version,
@@ -1986,7 +2109,7 @@ def create_decision_run(
             contract=contract,
             evidence_manifest=manifest,
             case_set=case_set,
-            policy=POLICY_VERSION,
+            policy=_policy_for(engine_version),
         )
         if policy_moved:
             raise ApiProblem(
@@ -2020,7 +2143,7 @@ def create_decision_run(
                 _encoded(manifest) if manifest is not None else None,
                 _encoded(case_set) if case_set is not None else None,
                 fingerprint,
-                POLICY_VERSION,
+                started_under["policy_version"],
                 request_key,
                 verification_status,
                 _encoded(verification),
@@ -2042,6 +2165,7 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
     # Read the recorded inputs, replay outside any write transaction, then write
     # only the label. Holding the write lock across the runner blocked saves.
     with db.connection() as connection:
+        connection.execute("BEGIN")
         row = connection.execute(
             "SELECT * FROM decision_runs WHERE id=?", (run_id,)
         ).fetchone()
@@ -2053,6 +2177,7 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
                 "not_replayable",
                 "This historical run did not store both snapshots, so it cannot be replayed.",
             )
+        plan_boundary.require_current(connection, row, for_recheck=True)
         output = json.loads(row["output_json"])
     # R4-1: a recheck is asked to RE-derive the answer. With no runner built there
     # is nothing to re-derive, so it refuses with 503 and writes nothing, exactly
@@ -2078,6 +2203,20 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
         row["policy_version"],
         recorded_runner=recorded_runner,
     )
+    if row["engine_version"] in replay.PLAN_ENGINES:
+        if status != "verified" or recompute_run_fingerprint(row) != row["input_fingerprint"]:
+            raise plan_boundary.stale()
+        with db.connection() as tx:
+            tx.execute("BEGIN")
+            plan_boundary.require_current(tx, row, for_recheck=True)
+            plan_boundary.require_build(evidence)
+            if recorded_runner == replay.RUNNER_V7:
+                # Compare old plan snapshots with the current engine. Keep both
+                # the /7 stamp and its original verification history untouched.
+                return {**_run(row), "recheck": {
+                    "outcome": "archive_match", "recorded_runner": recorded_runner,
+                    "current_runner": replay.RUNNER_VERSION, "binding": evidence["binding"],
+                }}
     # R6-6: the write below is a compare-and-swap on the evidence this recheck read.
     # The replay itself depends only on the frozen, immutable snapshots, so a lost race
     # re-reads the row and rebuilds the history from what is there now (once); a second
@@ -2088,6 +2227,7 @@ def replay_decision_run(db: Database, run_id: str) -> dict:
             return outcome[1]
         _, new_status, verification = outcome
         with db.write() as connection:
+            plan_boundary.require_current(connection, row)
             changed = connection.execute(
                 """UPDATE decision_runs SET verification_status=?, verification_json=?
                    WHERE id=? AND verification_status=? AND verification_json IS ?""",
@@ -2541,14 +2681,10 @@ def create_trial(db: Database, blueprint_id: str, payload: dict) -> dict:
         ).fetchone()
         if blueprint is None:
             raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+        if payload["basis"] != "synthetic_example":
+            require_non_practice(connection, blueprint_id)
         run_id = payload.get("decision_run_id")
-        if run_id:
-            run = connection.execute(
-                "SELECT id FROM decision_runs WHERE id=? AND blueprint_id=?",
-                (run_id, blueprint_id),
-            ).fetchone()
-            if run is None:
-                raise ApiProblem(422, "invalid_reference", "That frozen run is not in this notebook.")
+        plan_boundary.require_legacy_run(connection, blueprint_id, run_id)
         try:
             connection.execute(
                 """INSERT INTO trials(id,blueprint_id,decision_run_id,basis,owner_role,question,
@@ -4274,10 +4410,11 @@ def _loop_run(row, proposals: list[dict]) -> dict:
 
 def _require_branch_of_blueprint(connection, blueprint_id: str, branch_id: str) -> None:
     found = connection.execute(
-        "SELECT 1 FROM branches WHERE id=? AND blueprint_id=?", (branch_id, blueprint_id)
+        "SELECT graph_json FROM branches WHERE id=? AND blueprint_id=?", (branch_id, blueprint_id)
     ).fetchone()
     if found is None:
         raise ApiProblem(422, "invalid_reference", "That branch is not in this blueprint.")
+    plan_boundary.require_legacy(found["graph_json"])
 
 
 def _require_loop_run(connection, blueprint_id: str, run_id: str):
@@ -4458,7 +4595,7 @@ def create_loop_run(db: Database, blueprint_id: str, payload: dict) -> dict:
         _require_branch_of_blueprint(connection, blueprint_id, payload["branch_id"])
         # An ownership check on the baseline when it names a recorded decision run.
         recorded = connection.execute(
-            "SELECT blueprint_id FROM decision_runs WHERE id=?", (values["baseline_run_id"],)
+            "SELECT blueprint_id,engine_version FROM decision_runs WHERE id=?", (values["baseline_run_id"],)
         ).fetchone()
         if recorded is not None and recorded["blueprint_id"] != blueprint_id:
             raise ApiProblem(
@@ -4466,6 +4603,9 @@ def create_loop_run(db: Database, blueprint_id: str, payload: dict) -> dict:
                 "invalid_reference",
                 "That baseline run belongs to another blueprint.",
             )
+        if recorded is not None and recorded["engine_version"] in replay.PLAN_ENGINES:
+            raise ApiProblem(422, "unsupported_plan_operation",
+                             "A plan cannot be used as the baseline for a legacy stress loop.")
         run_id = payload.get("run_id") or _new("loop")
         try:
             connection.execute(

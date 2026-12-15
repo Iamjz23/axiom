@@ -1,7 +1,28 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import exponents from "../../src/domain/currencyExponents.json";
 import { formatMinutes, formatMoney, statusLabel } from "../../src/domain/format";
 
 describe("money and time formatting", () => {
+  it("reuses decimal formatters without changing any supported currency or legacy scale", () => {
+    const rows = Object.entries(exponents).map(([code, scale], i) => {
+      const amount = (i % 2 ? -1 : 1) * (123456789 + i);
+      const text = (Math.abs(amount) / 10 ** scale).toLocaleString("en-CA", {
+        minimumFractionDigits: 0, maximumFractionDigits: scale,
+      });
+      return { code, amount, expected: (amount < 0 ? "-" : "") + code + " " + text };
+    });
+    const individual = vi.spyOn(Number.prototype, "toLocaleString");
+    try {
+      for (const { code, amount, expected } of rows) expect(formatMoney(amount, code)).toBe(expected);
+      expect(formatMoney("12345", "JPY", 2)).toBe("JPY 123.45");
+      expect(individual).not.toHaveBeenCalled();
+      expect(formatMoney(-12345, "CAD", 5)).toBe("-CAD 0.12345");
+      expect(() => formatMoney(10, "CAD", -1)).toThrow(RangeError);
+    } finally {
+      individual.mockRestore();
+    }
+  });
+
   it("formats cents as the handbook's currency strings", () => {
     expect(formatMoney(7200)).toBe("CAD 72");
     expect(formatMoney("4200")).toBe("CAD 42");

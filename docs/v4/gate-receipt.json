@@ -1,6 +1,6 @@
 {
   "receipt_version": 2,
-  "generated_at": "2026-12-11T21:47:15.230Z",
+  "generated_at": "2026-12-15T01:05:43.414Z",
   "command": "bash infra/ci/verify.sh",
   "result": "CI OK",
   "reasons": [],
@@ -8,15 +8,15 @@
     "exit_code": 0,
     "log": "docs/v4/gate-latest.log"
   },
-  "elapsed_seconds": 604,
+  "elapsed_seconds": 1343,
   "versions": {
-    "release": "4.0.0",
+    "release": "4.3.0",
     "manifests": {
-      "package.json": "4.0.0",
-      "web/package.json": "4.0.0",
-      "api/pyproject.toml": "4.0.0"
+      "package.json": "4.3.0",
+      "web/package.json": "4.3.0",
+      "api/pyproject.toml": "4.3.0"
     },
-    "schema": 38,
+    "schema": 47,
     "engine": "serial-week/1",
     "consistent": true,
     "reasons": []
@@ -27,8 +27,8 @@
     "python": "Python 3.12.14"
   },
   "code": {
-    "branch": "v4-completion",
-    "commit": "05d12c765f8d2193416ae96bac9ab16a6f4983ab",
+    "branch": "v4.3-realworld-workspace",
+    "commit": "c62b08ba93a7faabd2815c95042ab7b1503094fa",
     "dirty": false,
     "changed_files": 0,
     "dirty_basis": "git status --porcelain, excluding the receipt this script writes",
@@ -58,9 +58,9 @@
     "note": "Absent means the gate cleared it before the first stage; a present key would mean a hosted call was possible."
   },
   "inputs": {
-    "digest_sha256": "5154f30880817b2153f91fb68a967873c72e114cfb9232545bd0d3758844c720",
+    "digest_sha256": "334db58a3d24769b80be83112040848fe657957ad78c0d62feb1588bd80776b7",
     "missing": [],
-    "file_count": 553,
+    "file_count": 877,
     "scope": [
       "web/src",
       "web/tests",
@@ -76,6 +76,11 @@
       "tests/e2e",
       "fixtures",
       "infra",
+      "scripts",
+      "schema",
+      "skills/axiom-intake",
+      "docs/v4/perf-baseline.json",
+      "docs/v4/restore-drill-ui.json",
       "package.json",
       "pnpm-lock.yaml",
       "pnpm-workspace.yaml",
@@ -84,17 +89,17 @@
     "note": "Sorted path + canonical-content digest (line endings normalised to LF) over the tracked and untracked working input, excluding generated and vendored files. Normalising is what lets a fresh clone recompute it."
   },
   "tests": {
-    "engine": 42,
-    "python": 862,
+    "engine": 50,
+    "python": 1666,
     "python_subtests": 21,
-    "web_unit": 941,
-    "browser_journeys": 232,
+    "web_unit": 1714,
+    "browser_journeys": 365,
     "failed": 0
   },
   "build": {
     "tool": "vite",
-    "bundle_kb": 1346.85,
-    "bundle_gzip_kb": 393.71
+    "bundle_kb": 1815.78,
+    "bundle_gzip_kb": 548.5
   },
   "browser": {
     "engine": "chromium",
@@ -107,29 +112,29 @@
     "marked_edits": {
       "n": 100,
       "p50_ms": 16.6,
-      "p95_ms": 17.7
+      "p95_ms": 18
     },
     "traced_edits_compare_open": {
       "dom_commit": {
-        "p50_ms": 9.7,
-        "p95_ms": 11.4,
-        "max_ms": 12.3
+        "p50_ms": 11.6,
+        "p95_ms": 14.5,
+        "max_ms": 18.4
       },
       "first_painted_frame": {
-        "p50_ms": 14.5,
-        "p95_ms": 16,
-        "max_ms": 19.8,
+        "p50_ms": 14.8,
+        "p95_ms": 18.2,
+        "max_ms": 20.5,
         "overruns": 0
       }
     },
     "continuous_drag": {
       "input_events": 41,
       "painted": {
-        "p50_ms": 7,
-        "p95_ms": 8.2,
-        "max_ms": 9.4
+        "p50_ms": 8.1,
+        "p95_ms": 9.4,
+        "max_ms": 11.2
       },
-      "worst_frame_gap_ms": 26.1
+      "worst_frame_gap_ms": 27.6
     }
   },
   "omissions": [

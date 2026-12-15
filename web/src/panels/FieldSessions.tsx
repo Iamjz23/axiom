@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { sessionTimestamp } from "../shell/sessionTimestamp";
 import { api, type Assessment, type ProtocolAssessment } from "../api/client";
 import { listEngagements, listMeasurements, listReviews, type Engagement, type Measurement, type ReviewRow } from "../api/artifacts";
 import {
@@ -24,6 +25,7 @@ import {
   type TransferChangeKind,
 } from "../domain/fieldRecords";
 import { CommercialArtifactForm } from "./CommercialArtifactForm";
+import { TransferAttestation } from "./TransferAttestation";
 import { AreaField, CheckField, ClockFields, Fieldset, SelectField, TextField } from "./fieldForm";
 
 type Props = {
@@ -49,6 +51,26 @@ function personOptions(people: FieldEnrolment[]) {
 }
 
 const orNull = (value: string): string | null => (value.trim() ? value.trim() : null);
+
+/** The computer's clock need not be the session's. Require confirmation
+ * again after changing the learner, linked case, date or clock pair. */
+function useSessionClock(prefix:string,day:string,start:string,end:string,person:string,caseKey:string){
+  const [accepted,accept]=useState<object|null>(null);
+  const zone=Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const match=useMemo(()=>zone ? sessionTimestamp(day,start,end) : null,
+    [day,start,end,zone,person,caseKey]);
+  const exact=match && accepted===match;
+  const field=!day || !start || !end ?
+    <p className="hint">For a delayed assessment, enter both local clocks and confirm the time zone.</p> :
+    clockProblem(start,end) ? null : !match ?
+    <p className="hint" id={prefix+"-zone-problem"} role="status">This time is missing, repeated or crosses an offset change in {zone || "the local time zone"}. Timing checks will use the date only.</p> :
+    <>
+      <CheckField id={prefix+"-confirm-zone"} label={"I confirm these clocks used "+zone+" (UTC"+match.offset+") on "+day}
+        checked={!!exact} onChange={yes=>accept(yes?match:null)}/>
+      {!exact && <p className="hint">Without confirmation the date alone cannot establish the delay.</p>}
+    </>;
+  return {stamp:exact && match ? match.stamp : day,field,clear:()=>accept(null)};
+}
 
 /**
  * The four sessions the runbook names that had no form: a first-day study (M7.2), a
@@ -229,6 +251,8 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
   const fdPretestChoice = effectiveChoice(fdPretest, pretests);
   const fdTimeProblem = clockProblem(fdClockStart, fdClockEnd);
   const trTimeProblem = clockProblem(trClockStart, trClockEnd);
+  const firstClock=useSessionClock("fd",fdStart,fdClockStart,fdClockEnd,fdPerson,fdCase);
+  const returnClock=useSessionClock("tr",trAt,trClockStart,trClockEnd,trPerson,trFirst+":"+trCase);
   const udTimeProblem = clockProblem(udClockStart, udClockEnd);
   const dpTimeProblem = clockProblem(dpClockStart, dpClockEnd);
   const fdConfidenceProblem = confidenceProblem(fdConfidence);
@@ -267,6 +291,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
         <TextField id="fd-case" label="Case" value={fdCase} onChange={setFdCase} />
         <TextField id="fd-started" label="Started on" type="date" value={fdStart} onChange={setFdStart} />
         <ClockFields idPrefix="fd" start={fdClockStart} end={fdClockEnd} onStart={setFdClockStart} onEnd={setFdClockEnd} problem={fdTimeProblem} />
+        {firstClock.field}
         <SelectField
           id="fd-assessment"
           label="Graded protocol assessment of this case (blank leaves the day not graded)"
@@ -321,7 +346,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
                 firstDayInput({
                   enrolmentId: fdPerson,
                   caseKey: fdCase,
-                  startedOn: fdStart,
+                  startedOn: firstClock.stamp,
                   startClock: fdClockStart,
                   endClock: fdClockEnd,
                   wholeMinutes: fdWhole,
@@ -335,6 +360,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
                   recorder,
                 }),
               );
+              firstClock.clear();
               setFdCase("");
               setFdOmissions("");
               setFdConfidence("");
@@ -369,6 +395,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
         <TextField id="tr-case" label="Transfer case (a different case)" value={trCase} onChange={setTrCase} />
         <TextField id="tr-at" label="Attempted on" type="date" value={trAt} onChange={setTrAt} />
         <ClockFields idPrefix="tr" start={trClockStart} end={trClockEnd} onStart={setTrClockStart} onEnd={setTrClockEnd} problem={trTimeProblem} />
+        {returnClock.field}
         <CheckField id="tr-key" label="The earlier answer key was shown" checked={trKey} onChange={setTrKey} />
         <TextField id="tr-hints" label="Hints used (blank if none)" value={trHints} onChange={setTrHints} />
         <TextField id="tr-surface" label="What changed: industry surface" value={trSurface} onChange={setTrSurface} />
@@ -412,7 +439,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
                 enrolment_id: trPerson,
                 first_day_id: trFirst,
                 transfer_case_key: trCase.trim(),
-                attempted_at: trAt,
+                attempted_at: returnClock.stamp,
                 ...clockFields(trClockStart, trClockEnd),
                 key_shown: trKey,
                 hints_used: orNull(trHints),
@@ -425,6 +452,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
                 protocol_assessment_id: trAssessment || null,
                 recorded_by: recorder,
               });
+              returnClock.clear();
               setTrCase("");
               setTrReasoning("");
               setTrAssessment("");
@@ -434,6 +462,8 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           Record the return
         </button>
       </Fieldset>
+
+      <TransferAttestation key={blueprintId} overview={overview} recorder={recorder} onChange={onChange} />
 
       <Fieldset id="transfer-change-form" legend="What changed after a failed return">
         <SelectField
@@ -583,7 +613,7 @@ export function FieldSessions({ blueprintId, overview, recorder, onChange, onErr
           ]}
         />
         <p className="small muted" id="dp-speaker">
-          Only a {PROOF_SPEAKER[dpDestination].replace("_", " ")} speaks for this destination; no record substitutes for another.
+          Only an eligible {PROOF_SPEAKER[dpDestination].replace("_", " ")} speaks for this destination; no record substitutes for another.
         </p>
         <SelectField
           id="dp-outcome"

@@ -1,0 +1,24 @@
+#option-study { min-width:0; margin-top:14px; padding-top:10px; border-top:1px solid #83899566; text-align:left;
+  font-size:14px; line-height:1.45; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+#option-study summary { font-size:14px; font-weight:600; cursor:pointer; padding:6px 0; }
+#option-study .study-form,#option-study #study-result { display:grid; grid-template-columns:minmax(0,1fr);gap:9px; }
+#option-study .study-form { margin-block:8px 16px; }
+#option-study .study-form p { font-size:14px; margin:0; color:inherit; }
+#option-study label { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px;
+  font-size:14px; margin:0; padding:0; min-height:32px; color:inherit; }
+#option-study label.study-check { display:grid; grid-template-columns:18px minmax(0,1fr); }
+#option-study input:not([type=checkbox]) { width:85px; min-height:32px; font-size:14px; border:1px solid #83899588; border-radius:6px; }
+#option-study input[type=checkbox] { width:16px;height:16px;min-height:0; margin:0; }
+#option-study select { width:auto; max-width:100%; min-height:32px; }
+#option-study small { display:block; font-size:13px; line-height:1.5; }
+#option-study .study-actions { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+#option-study button { width:auto; min-height:34px; font-size:14px; border:1px solid #83899588; border-radius:7px; padding:5px 9px; }
+#option-study button:disabled { opacity:.55; }
+#option-study #study-run:enabled { background:#dbe7fb; color:#162035; }
+#option-study :is(summary,button,input,select):focus-visible {outline:2px solid currentColor;outline-offset:2px;}
+#option-study .study-comparison>div {display:grid;grid-template-columns:1fr auto;gap:3px 9px;}
+#option-study .study-comparison small {grid-column:1/-1;}
+#option-study .study-comparison>div,#option-study .study-cell {padding-block:8px;border-top:1px solid #83899566;}
+#option-study .study-line {display:block;}
+#option-study h4 {font-size:15px; margin:8px 0;}
+#option-study .study-warning {font-weight:600;}

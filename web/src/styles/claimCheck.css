@@ -1,0 +1,71 @@
+/* The decision lives under the selected card's title. No overlay and no
+   change to the printed or exported artifact. */
+@media print { #claim-check { display: none !important; } }
+@media screen {
+  #claim-check {
+    --line-soft: color-mix(in srgb, currentColor 15%, transparent);
+    min-width: 0; margin: 0 0 12px; padding-block-end: 11px; border-bottom: 1px solid var(--line-soft);
+    font-size: 13px; line-height: 1.45; letter-spacing: 0; overflow-wrap: anywhere;
+  }
+  #claim-check .claim-check-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  #claim-check .claim-check-row :is(button,select) {
+    min-width: 0; border: 1px solid var(--line-soft); border-radius: 7px;
+    font: inherit; min-height: 33px; padding: 4px 9px; color: inherit; background: transparent;
+  }
+  #claim-check .claim-check-row select { width: auto; max-width: 100%; flex: 1 1 90px; }
+  #claim-check #claim-run { background: var(--ink, #1d222a); color: var(--paper, white); font-weight: 550; }
+  .studio-workspace #claim-check #claim-run { color: #16181b; background: #e4e8ee; }
+  #claim-check #claim-run:disabled, #claim-check #claim-run[aria-disabled="true"] { opacity: .6; }
+  #claim-check button:not(:disabled):hover { text-decoration: underline; text-underline-offset: 3px; }
+  #claim-check :is(button,select):focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
+  #claim-check #claim-run:focus-visible { outline: 2px solid var(--ink, #252932); }
+  .studio-workspace #claim-check #claim-run:focus-visible { outline-color: #d5e2fe; }
+  #claim-check p { font-size: inherit; color: inherit; line-height: inherit; margin: 4px 0 0; }
+  #claim-finding, #claim-check [role="alert"] { margin-top: 12px; }
+  #claim-finding > strong { display: block; font-weight: 580; font-size: 17px; line-height: 1.25; letter-spacing: -.015em; }
+  .studio-workspace #claim-finding > p, .studio-workspace #claim-next p:last-child { color: #b7bfc9; }
+  .studio-workspace #claim-finding[data-finding="counterevidence"] > strong { color: #ffc784; }
+  #claim-finding small { display: block; color: inherit; font-size: 12px; margin-top: 8px; }
+  .studio-workspace #claim-finding small { color: #b7bfc9; }
+  /* Evidence cards have two statuses. Keep them together and legible instead
+     of forcing three tags past the edge of the card into the next process. */
+  .studio-workspace #board .card--evidence[data-live] .card__head { flex-wrap: wrap; gap: 6px; }
+  .studio-workspace #board .card--evidence[data-live] .card__family { flex: 1 0 135px; }
+  .studio-workspace #board .card--evidence[data-live] .card__head :is(.chip,.badge) {
+    background: none; border: none; padding: 0; text-transform: none; font: 500 15px/1.25 var(--sans);
+    letter-spacing: 0; border-radius: 0;
+  }
+  .studio-workspace #board .card--evidence[data-live] .card__head .chip + .badge {
+    border-inline-start: 1px solid #484a50; padding-inline-start: 8px; margin-inline-start: 2px;
+  }
+  .studio-workspace #board .card--evidence[data-live] .card__lens { display: none; }
+  .studio-workspace #board .card--evidence[data-live] .card__metric { font-size: 15px; }
+  #board .react-flow__node[data-claim-pin]::after {
+    content: attr(data-claim-pin); position: absolute; pointer-events: none;
+    bottom: calc(100% + 7px); left: 1px; color: var(--ink); background: var(--paper);
+    font-size: 19px; line-height: 1.25; padding: 1px 6px; font-weight: 560; border-radius: 4px;
+  }
+  .studio-workspace #board .react-flow__node[data-claim-pin]::after { color: #e1e6ed; background: #17191c; }
+  .studio-workspace #board .react-flow__node[data-claim-current]::after { color: #111216; background: #e1e6ed; }
+  #board .react-flow__node[data-claim-current] > article { outline: 2px solid var(--focus); outline-offset: 3px; }
+  #claim-finding ul { display: grid; margin: 6px 0 10px; list-style: none; padding: 0; }
+  #claim-finding li { display: flex; align-items: center; justify-content: space-between; gap: 9px; min-height: 28px; }
+  #claim-finding li > :first-child { font: inherit; color: inherit; background: none; white-space: nowrap; border: none; padding: 0; }
+  #claim-finding li button { min-height: 30px; text-decoration: underline; text-underline-offset: 3px; }
+  #claim-finding li > :last-child { text-align: end; }
+  #claim-next { padding-inline-start: 11px; border-inline-start: 2px solid var(--line-soft); }
+  .studio-workspace #claim-next { border-color: #7e899c; }
+  #claim-next b { font-size: 13px; font-weight: 560; }
+  #claim-next p:first-of-type { font-size: 15px; text-wrap: pretty; }
+  @media (pointer: coarse) {
+    #claim-check .claim-check-row :is(select,button), #claim-finding li button { min-height: 44px; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    #claim-finding { animation: evidence-arrive .13s ease-out; }
+    @keyframes evidence-arrive { from { opacity: .4; transform: translateY(-2px); } }
+  }
+  @media (forced-colors: active) {
+    #claim-check :is(button,select) { border-color: ButtonText; }
+    #claim-check :is(button,select):focus-visible { outline-color: Highlight !important; }
+  }
+}

@@ -150,7 +150,7 @@ CREATE TABLE ai_runs (
   request_id TEXT PRIMARY KEY,
   blueprint_id TEXT REFERENCES blueprints(id) ON DELETE SET NULL,
   request_hash TEXT NOT NULL,
-  action TEXT NOT NULL CHECK (action IN ('deconstruct','challenge','rewire','drill','battle-card')),
+  action TEXT NOT NULL CHECK (action IN ('deconstruct','challenge','rewire','drill','battle-card','audit','stress','teach-defend')),
   budget_day TEXT NOT NULL,
   reserved_microusd INTEGER NOT NULL CHECK (reserved_microusd >= 0),
   charged_microusd INTEGER CHECK (charged_microusd >= 0),
@@ -894,7 +894,7 @@ END;
 CREATE TRIGGER commercial_artifacts_money BEFORE INSERT ON commercial_artifacts
 WHEN (NEW.currency IS NOT NULL AND EXISTS (
     SELECT 1 FROM commercial_artifacts e
-    WHERE e.engagement_id = NEW.engagement_id AND e.kind IN ('invoice', 'cash_receipt', 'refund')
+    WHERE e.engagement_id = NEW.engagement_id AND e.kind IN ('scoped_offer', 'signed_order', 'invoice', 'cash_receipt', 'refund')
       AND e.currency <> NEW.currency))
   OR (NEW.kind = 'refund' AND CAST(NEW.amount_minor AS INTEGER) > (
     SELECT COALESCE(SUM(CASE e.kind WHEN 'cash_receipt' THEN CAST(e.amount_minor AS INTEGER)
@@ -2751,6 +2751,369 @@ BEGIN
   SELECT RAISE(ABORT, 'the evidence of a protocol assessment is append-only');
 END;
 
+-- Studio metadata deliberately excludes graph bytes and private excerpt text.
+-- The source store remains the one owner of excerpts and their permissions.
+CREATE TABLE studio_imports (
+  blueprint_id TEXT PRIMARY KEY REFERENCES blueprints(id) ON DELETE CASCADE,
+  metadata_json TEXT NOT NULL CHECK (json_valid(metadata_json)
+    AND json_type(metadata_json) = 'object' AND json_extract(metadata_json, '$.version') IS 1),
+  fingerprints_json TEXT NOT NULL CHECK (json_valid(fingerprints_json) AND json_type(fingerprints_json) = 'object'),
+  has_observations INTEGER NOT NULL CHECK (has_observations IN (0, 1))
+) STRICT;
+
+-- Older inspectors generated CASE-S1 / CASE-E1 / CASE-U1 lists on mode
+-- selection. Preserve the saved file, but do not freeze that exact unsourced
+-- seed. Older explicitly ordered cohorts otherwise retain protection. New
+-- manual cohorts require evidence or explicit confirmation, never an ID guess.
+CREATE TABLE studio_legacy_observations (
+  blueprint_id TEXT PRIMARY KEY REFERENCES blueprints(id) ON DELETE CASCADE
+) STRICT;
+
+CREATE VIEW studio_ground_truth AS
+SELECT b.blueprint_id, b.id AS branch_id
+FROM branches b
+WHERE b.parent_id IS NULL AND (
+  EXISTS (SELECT 1 FROM studio_imports s WHERE s.blueprint_id=b.blueprint_id AND s.has_observations=1)
+  OR EXISTS (SELECT 1 FROM imports i WHERE i.blueprint_id=b.blueprint_id AND i.status='committed' AND i.rows_imported>0)
+  OR EXISTS (SELECT 1 FROM studio_legacy_observations l WHERE l.blueprint_id=b.blueprint_id)
+  OR (instr(b.graph_json, '"observedCases"')>0 AND EXISTS (
+    SELECT 1 FROM json_each(b.graph_json, '$.nodes') n
+    WHERE n.type='object' AND json_extract(n.value, '$.data.family')='decision'
+      AND json_extract(n.value, '$.data.order')='observed'
+      AND json_array_length(n.value, '$.data.observedCases')>0 AND (
+        json_extract(n.value, '$.data.provenance.observedCases')='observed'
+        OR (json_extract(n.value, '$.data.provenance.observedCases') IS NULL AND EXISTS (
+          SELECT 1 FROM json_each(n.value, '$.data.observedCases') c
+          WHERE c.type='object' AND length(trim(json_extract(c.value, '$.source')))>0
+        ))
+      )
+  ))
+);
+
+CREATE TRIGGER studio_ground_truth_guard BEFORE UPDATE OF graph_json ON branches
+WHEN OLD.parent_id IS NULL AND EXISTS (SELECT 1 FROM studio_ground_truth WHERE branch_id=OLD.id)
+BEGIN
+  SELECT RAISE(ABORT, 'ground truth is immutable: fork a variant before editing');
+END;
+
+-- A local, immutable recipe for replay against exactly one saved revision.
+-- Never snapshot the board, source material, case rows or a claimed verdict.
+CREATE TABLE probe_pins (
+  id TEXT PRIMARY KEY,
+  blueprint_id TEXT NOT NULL,
+  branch_id TEXT NOT NULL,
+  base_rev INTEGER NOT NULL CHECK (base_rev >= 0),
+  version INTEGER NOT NULL CHECK (version = 1),
+  engine_version TEXT NOT NULL CHECK (engine_version IN ('serial-week/1', 'routed-week/1')),
+  library_version TEXT NOT NULL CHECK (library_version = 'stress-library/3'),
+  faults_json TEXT NOT NULL CHECK (
+    json_valid(faults_json) AND json_type(faults_json) IS 'array'
+    AND json_array_length(faults_json) BETWEEN 1 AND 3 AND length(faults_json) <= 1024
+  ),
+  result_digest TEXT NOT NULL CHECK (length(result_digest) = 16 AND result_digest NOT GLOB '*[^a-f0-9]*'),
+  UNIQUE (branch_id, base_rev, faults_json),
+  FOREIGN KEY (blueprint_id, branch_id) REFERENCES branches(blueprint_id, id)
+) STRICT;
+
+CREATE TRIGGER probe_pin_revision_guard BEFORE INSERT ON probe_pins
+WHEN NOT EXISTS (
+  SELECT 1 FROM branches WHERE id=NEW.branch_id AND blueprint_id=NEW.blueprint_id AND rev=NEW.base_rev
+) OR (SELECT count(*) FROM probe_pins WHERE branch_id=NEW.branch_id AND base_rev=NEW.base_rev)>=32
+BEGIN
+  SELECT RAISE(ABORT, 'pin needs current revision and an available slot');
+END;
+
+CREATE TRIGGER probe_pin_update_guard BEFORE UPDATE ON probe_pins
+BEGIN
+  SELECT RAISE(ABORT, 'probe recipes are immutable');
+END;
+
+-- A ghost stores the raw assumptions that were actually accepted, never an
+-- outcome. Its guard stamps must be recomputed on exact current revisions.
+CREATE TABLE synthesis_lineage (
+  branch_id TEXT PRIMARY KEY,
+  blueprint_id TEXT NOT NULL,
+  parent_id TEXT NOT NULL,
+  parent_rev INTEGER NOT NULL CHECK (parent_rev >= 0),
+  child_rev INTEGER NOT NULL CHECK (child_rev=0),
+  inputs_json TEXT NOT NULL CHECK (
+    json_valid(inputs_json) AND json_type(inputs_json) IS 'object'
+    AND json_extract(inputs_json, '$.version') IS 1 AND length(inputs_json)<=4096
+  ),
+  FOREIGN KEY (blueprint_id, branch_id) REFERENCES branches(blueprint_id, id),
+  FOREIGN KEY (blueprint_id, parent_id) REFERENCES branches(blueprint_id, id)
+) STRICT;
+
+CREATE TRIGGER synthesis_fork_guard BEFORE INSERT ON synthesis_lineage
+WHEN NOT EXISTS (
+  SELECT 1 FROM branches c JOIN branches p ON p.id=c.parent_id AND p.blueprint_id=c.blueprint_id
+  WHERE c.id=NEW.branch_id AND c.blueprint_id=NEW.blueprint_id AND c.rev=NEW.child_rev
+    AND c.parent_id=NEW.parent_id AND c.parent_rev=NEW.parent_rev AND p.rev=NEW.parent_rev
+)
+BEGIN
+  SELECT RAISE(ABORT, 'synthesis requires the exact newly created fork');
+END;
+
+CREATE TRIGGER synthesis_input_guard BEFORE UPDATE ON synthesis_lineage
+BEGIN
+  SELECT RAISE(ABORT, 'synthesis inputs describe an immutable fork');
+END;
+
+-- A material save is a CAS on a specific branch revision. Keep only its
+-- opaque key and scoped digest, never a second copy of the private graph.
+CREATE TABLE branch_save_commands (
+  command_id TEXT PRIMARY KEY CHECK (length(command_id)=32 AND command_id NOT GLOB '*[^0-9a-f]*'),
+  branch_id TEXT NOT NULL REFERENCES branches(id) ON DELETE CASCADE,
+  base_rev INTEGER NOT NULL CHECK (base_rev>=0),
+  result_rev INTEGER NOT NULL CHECK (result_rev=base_rev+1),
+  request_digest TEXT NOT NULL CHECK (length(request_digest)=64 AND request_digest NOT GLOB '*[^0-9a-f]*'),
+  actor_kind TEXT NOT NULL DEFAULT 'local' CHECK (actor_kind='local'),
+  policy_version TEXT NOT NULL CHECK (length(policy_version) BETWEEN 1 AND 48),
+  recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (branch_id, result_rev)
+) STRICT;
+
+CREATE TRIGGER save_command_revision BEFORE INSERT ON branch_save_commands
+WHEN NOT EXISTS (SELECT 1 FROM branches WHERE id=NEW.branch_id AND rev=NEW.result_rev)
+BEGIN
+  SELECT RAISE(ABORT, 'save command requires its accepted revision');
+END;
+
+CREATE TRIGGER save_command_no_update BEFORE UPDATE ON branch_save_commands
+BEGIN
+  SELECT RAISE(ABORT, 'save commands are immutable');
+END;
+
+-- This is operational retry metadata. Existing deletion rules for a branch
+-- still apply; once its parent row is gone, cascade its acknowledgements too.
+CREATE TRIGGER save_command_no_delete BEFORE DELETE ON branch_save_commands
+WHEN EXISTS (SELECT 1 FROM branches WHERE id=OLD.branch_id)
+BEGIN
+  SELECT RAISE(ABORT, 'save commands are immutable');
+END;
+
+-- One scalar recipe for a saved advanced board. No graph copy, customer
+-- labels, case identifiers, source excerpts, user text or claimed verdict.
+CREATE TABLE plan_probes (
+  receipt TEXT PRIMARY KEY CHECK(length(receipt)=64 AND receipt NOT GLOB '*[^a-f0-9]*'),
+  blueprint_id TEXT NOT NULL,
+  branch_id TEXT NOT NULL,
+  base_rev INTEGER NOT NULL CHECK(base_rev>=0),
+  scope_digest TEXT NOT NULL CHECK(length(scope_digest)=64 AND scope_digest NOT GLOB '*[^a-f0-9]*'),
+  recipe_json TEXT NOT NULL CHECK(
+    length(recipe_json)<=512 AND json_valid(recipe_json) AND json_type(recipe_json) IS 'object'
+    AND json_extract(recipe_json,'$.version') IS 1
+    AND json_extract(recipe_json,'$.base_rev') IS base_rev
+    AND json_extract(recipe_json,'$.engine_version') IN ('routed-week/2','routed-week/3')
+  ),
+  witness_digest TEXT NOT NULL CHECK(length(witness_digest)=64 AND witness_digest NOT GLOB '*[^a-f0-9]*'),
+  summary_json TEXT NOT NULL CHECK(
+    length(summary_json)<=512 AND json_valid(summary_json)
+    AND json_type(summary_json,'$.before') IS 'object' AND json_type(summary_json,'$.after') IS 'object'
+  ),
+  recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE (branch_id,base_rev,scope_digest,recipe_json),
+  FOREIGN KEY (blueprint_id,branch_id) REFERENCES branches(blueprint_id,id) ON DELETE CASCADE
+) STRICT;
+
+CREATE TRIGGER plan_probe_revision BEFORE INSERT ON plan_probes
+WHEN NOT EXISTS (
+  SELECT 1 FROM branches AS b JOIN branches AS p ON b.parent_id=p.id AND b.blueprint_id=p.blueprint_id
+  WHERE b.id=NEW.branch_id AND b.blueprint_id=NEW.blueprint_id AND b.rev=NEW.base_rev
+    AND b.parent_rev=p.rev AND json_extract(b.graph_json,'$.schema_version') IN (3,4)
+) OR (SELECT count(*) FROM plan_probes WHERE branch_id=NEW.branch_id AND base_rev=NEW.base_rev)>=32
+BEGIN
+  SELECT RAISE(ABORT, 'probe needs a current revision and a free slot');
+END;
+
+CREATE TRIGGER plan_probe_no_update BEFORE UPDATE ON plan_probes
+BEGIN
+  SELECT RAISE(ABORT, 'immutable plan probe');
+END;
+
+-- Explicit project deletion may cascade. Ordinary branch deletion checks history.
+CREATE TRIGGER plan_probe_no_delete BEFORE DELETE ON plan_probes
+WHEN EXISTS (SELECT 1 FROM branches WHERE id=OLD.branch_id)
+BEGIN
+  SELECT RAISE(ABORT, 'immutable plan probe');
+END;
+
+-- A recorded declaration is NOT an independent pass. The field reader must
+-- re-check consent, evidence, eligibility, chronology and exact versions at
+-- read time. Older grades retain their original meaning: no backfill.
+CREATE TABLE field_transfer_attestations (
+  id TEXT PRIMARY KEY CHECK(length(trim(id)) > 0),
+  blueprint_id TEXT NOT NULL REFERENCES blueprints(id) ON DELETE CASCADE,
+  transfer_id TEXT NOT NULL,
+  first_day_id TEXT NOT NULL,
+  assessment_id TEXT NOT NULL,
+  assessment_digest TEXT NOT NULL CHECK(length(assessment_digest)=64 AND assessment_digest NOT GLOB '*[^a-f0-9]*'),
+  assessor_key TEXT NOT NULL CHECK(length(assessor_key)=64 AND assessor_key NOT GLOB '*[^a-f0-9]*'),
+  unseen INTEGER CHECK(unseen IN (0,1)),
+  blind_to_method INTEGER CHECK(blind_to_method IN (0,1)),
+  independent INTEGER CHECK(independent IN (0,1)),
+  real_evidence INTEGER CHECK(real_evidence IN (0,1)),
+  recorded_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  UNIQUE(transfer_id,first_day_id,assessment_id),
+  FOREIGN KEY (blueprint_id,transfer_id) REFERENCES field_transfer_attempts(blueprint_id,id) ON DELETE CASCADE,
+  FOREIGN KEY (blueprint_id,first_day_id) REFERENCES field_first_day(blueprint_id,id) ON DELETE CASCADE,
+  FOREIGN KEY (blueprint_id,assessment_id) REFERENCES protocol_assessments(blueprint_id,id) ON DELETE CASCADE
+) STRICT;
+
+-- Follow replacement chains, not just a case label: the original attempt may
+-- reference an older row, but only its own latest descendants can be attested.
+CREATE TRIGGER field_transfer_attestations_scope BEFORE INSERT ON field_transfer_attestations
+WHEN NOT EXISTS (
+  WITH RECURSIVE
+    days(id) AS (
+      SELECT NEW.first_day_id
+      UNION SELECT d.supersedes_id FROM field_first_day d JOIN days ON d.id=days.id
+        WHERE d.blueprint_id=NEW.blueprint_id AND d.supersedes_id IS NOT NULL
+    ),
+    grades(id) AS (
+      SELECT NEW.assessment_id
+      UNION SELECT a.supersedes_id FROM protocol_assessments a JOIN grades ON a.id=grades.id
+        WHERE a.blueprint_id=NEW.blueprint_id AND a.supersedes_id IS NOT NULL
+    )
+  SELECT 1 FROM field_transfer_attempts t
+    JOIN field_enrolments e ON e.id=t.enrolment_id AND e.blueprint_id=t.blueprint_id
+    JOIN field_first_day d ON d.id=NEW.first_day_id AND d.blueprint_id=t.blueprint_id
+    JOIN protocol_assessments a ON a.id=NEW.assessment_id AND a.blueprint_id=t.blueprint_id
+  WHERE t.id=NEW.transfer_id AND t.blueprint_id=NEW.blueprint_id
+    AND e.consent='granted' AND d.enrolment_id=e.id AND d.case_key<>t.transfer_case_key
+    AND a.case_key=t.transfer_case_key AND a.record_digest=NEW.assessment_digest
+    AND t.first_day_id IN (SELECT id FROM days) AND t.protocol_assessment_id IN (SELECT id FROM grades)
+    AND NOT EXISTS (SELECT 1 FROM field_enrolment_events WHERE enrolment_id=e.id AND kind='withdrew')
+    AND NOT EXISTS (SELECT 1 FROM field_transfer_attempts WHERE supersedes_id=t.id)
+    AND NOT EXISTS (SELECT 1 FROM field_first_day WHERE supersedes_id=d.id)
+    AND NOT EXISTS (SELECT 1 FROM protocol_assessments WHERE supersedes_id=a.id)
+)
+BEGIN
+  SELECT RAISE(ABORT, 'transfer attestation requires current linked records and consent');
+END;
+
+-- SQLite REPLACE can otherwise delete a conflicting row without running
+-- BEFORE DELETE when recursive_triggers is off. Refuse both conflict keys.
+CREATE TRIGGER field_transfer_attestations_no_replace BEFORE INSERT ON field_transfer_attestations
+WHEN EXISTS (
+  SELECT 1 FROM field_transfer_attestations
+  WHERE id=NEW.id OR (transfer_id=NEW.transfer_id AND first_day_id=NEW.first_day_id AND assessment_id=NEW.assessment_id)
+)
+BEGIN
+  SELECT RAISE(ABORT, 'immutable transfer attestation');
+END;
+
+CREATE TRIGGER field_transfer_attestations_no_update BEFORE UPDATE ON field_transfer_attestations
+BEGIN
+  SELECT RAISE(ABORT, 'immutable transfer attestation');
+END;
+
+CREATE TRIGGER field_transfer_attestations_no_delete BEFORE DELETE ON field_transfer_attestations
+WHEN EXISTS (SELECT 1 FROM blueprints WHERE id=OLD.blueprint_id)
+BEGIN
+  SELECT RAISE(ABORT, 'immutable transfer attestation');
+END;
+
+-- An explicit local intake, not inferred from a user-supplied source type.
+-- The only copy of the text is its private, immutable source version.
+CREATE TABLE case_intakes (
+  blueprint_id TEXT PRIMARY KEY REFERENCES blueprints(id) ON DELETE CASCADE,
+  branch_id TEXT NOT NULL UNIQUE,
+  source_id TEXT NOT NULL UNIQUE,
+  source_sha256 TEXT NOT NULL CHECK(length(source_sha256)=64 AND source_sha256 NOT GLOB '*[^a-f0-9]*'),
+  target_id TEXT NOT NULL,
+  command_key TEXT NOT NULL UNIQUE CHECK(length(command_key)=64 AND command_key NOT GLOB '*[^a-f0-9]*'),
+  request_digest TEXT NOT NULL CHECK(length(request_digest)=64 AND request_digest NOT GLOB '*[^a-f0-9]*'),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  FOREIGN KEY (blueprint_id,branch_id) REFERENCES branches(blueprint_id,id) ON DELETE CASCADE,
+  FOREIGN KEY (blueprint_id,source_id) REFERENCES sources(blueprint_id,id) ON DELETE CASCADE
+) STRICT;
+
+CREATE TRIGGER case_intake_owner BEFORE INSERT ON case_intakes
+WHEN NOT EXISTS (
+  SELECT 1 FROM branches b JOIN sources s ON s.blueprint_id=b.blueprint_id
+  WHERE b.id=NEW.branch_id AND b.blueprint_id=NEW.blueprint_id AND b.rev=0 AND b.parent_id IS NULL
+  AND s.id=NEW.source_id AND s.source_type='case_record' AND s.share_scope='private'
+  AND s.version=1 AND s.sha256=NEW.source_sha256
+)
+BEGIN
+  SELECT RAISE(ABORT,'invalid intake owner');
+END;
+CREATE TRIGGER case_intake_immutable BEFORE UPDATE ON case_intakes
+BEGIN
+  SELECT RAISE(ABORT,'immutable intake');
+END;
+CREATE TRIGGER case_intake_private BEFORE UPDATE OF share_scope ON sources
+WHEN NEW.share_scope<>'private' AND EXISTS (SELECT 1 FROM case_intakes WHERE blueprint_id=OLD.blueprint_id)
+BEGIN
+  SELECT RAISE(ABORT,'local case source');
+END;
+
+-- Append editor choices only. The digest commits to the exact previous
+-- generation, branch revision, evidence and authorization. A clear is null.
+CREATE TABLE case_mapping_versions (
+  blueprint_id TEXT NOT NULL REFERENCES case_intakes(blueprint_id) ON DELETE CASCADE,
+  sequence INTEGER NOT NULL CHECK(sequence>0),
+  base_rev INTEGER NOT NULL CHECK(base_rev>=0),
+  binding TEXT NOT NULL CHECK(length(binding)=64 AND binding NOT GLOB '*[^a-f0-9]*'),
+  expected_receipt TEXT NOT NULL CHECK(length(expected_receipt)=64 AND expected_receipt NOT GLOB '*[^a-f0-9]*'),
+  receipt TEXT NOT NULL UNIQUE CHECK(length(receipt)=64 AND receipt NOT GLOB '*[^a-f0-9]*'),
+  choices_json TEXT NOT NULL CHECK(json_valid(choices_json) AND json_type(choices_json) IN ('object','null')),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (blueprint_id,sequence),
+  UNIQUE (blueprint_id,expected_receipt)
+) STRICT;
+CREATE TRIGGER case_mapping_immutable BEFORE UPDATE ON case_mapping_versions
+BEGIN
+  SELECT RAISE(ABORT,'immutable mapping');
+END;
+
+-- Append local attestations only. Epochs end at a new mapping or withdrawal.
+CREATE TABLE case_reviews (
+  blueprint_id TEXT NOT NULL,
+  sequence INTEGER NOT NULL CHECK(sequence>0),
+  mapping_sequence INTEGER NOT NULL CHECK(mapping_sequence>0),
+  branch_id TEXT NOT NULL,
+  base_rev INTEGER NOT NULL CHECK(base_rev>=0),
+  target_id TEXT NOT NULL,
+  mapping_receipt TEXT NOT NULL CHECK(length(mapping_receipt)=64 AND mapping_receipt NOT GLOB '*[^a-f0-9]*'),
+  review_version INTEGER NOT NULL CHECK(review_version=1),
+  expected_parent TEXT CHECK(expected_parent IS NULL OR (length(expected_parent)=64 AND expected_parent NOT GLOB '*[^a-f0-9]*')),
+  command_key TEXT NOT NULL CHECK(length(command_key)=64 AND command_key NOT GLOB '*[^a-f0-9]*'),
+  payload_digest TEXT NOT NULL CHECK(length(payload_digest)=64 AND payload_digest NOT GLOB '*[^a-f0-9]*'),
+  review_digest TEXT NOT NULL UNIQUE CHECK(length(review_digest)=64 AND review_digest NOT GLOB '*[^a-f0-9]*'),
+  kind TEXT NOT NULL CHECK(kind IN ('window','prediction','revision','manifest','withdraw_review')),
+  body_json TEXT NOT NULL CHECK(json_valid(body_json) AND json_type(body_json)='object'),
+  created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+  PRIMARY KEY (blueprint_id,sequence),
+  UNIQUE (blueprint_id,command_key),
+  FOREIGN KEY (blueprint_id,mapping_sequence) REFERENCES case_mapping_versions(blueprint_id,sequence) ON DELETE CASCADE,
+  FOREIGN KEY (blueprint_id,branch_id) REFERENCES branches(blueprint_id,id) ON DELETE CASCADE
+) STRICT;
+
+CREATE INDEX case_review_heads ON case_reviews(blueprint_id,mapping_sequence,sequence DESC);
+
+CREATE TRIGGER case_review_owner BEFORE INSERT ON case_reviews
+WHEN NOT EXISTS (
+  SELECT 1 FROM case_mapping_versions m JOIN case_intakes i USING (blueprint_id)
+  JOIN branches b ON b.id=i.branch_id AND b.blueprint_id=i.blueprint_id
+  WHERE m.blueprint_id=NEW.blueprint_id AND m.sequence=NEW.mapping_sequence
+    AND m.sequence=(SELECT MAX(sequence) FROM case_mapping_versions WHERE blueprint_id=NEW.blueprint_id)
+    AND m.receipt=NEW.mapping_receipt AND m.base_rev=NEW.base_rev AND b.rev=NEW.base_rev
+    AND i.branch_id=NEW.branch_id AND i.target_id=NEW.target_id
+    AND EXISTS(SELECT 1 FROM json_each(m.choices_json,'$.picks'))
+) OR NEW.sequence<>1+COALESCE((SELECT MAX(sequence) FROM case_reviews WHERE blueprint_id=NEW.blueprint_id),0)
+  OR NEW.expected_parent IS NOT (SELECT review_digest FROM case_reviews
+    WHERE blueprint_id=NEW.blueprint_id AND mapping_sequence=NEW.mapping_sequence ORDER BY sequence DESC LIMIT 1)
+BEGIN
+  SELECT RAISE(ABORT,'invalid review owner or generation');
+END;
+
+CREATE TRIGGER case_review_immutable BEFORE UPDATE ON case_reviews
+BEGIN
+  SELECT RAISE(ABORT,'immutable review');
+END;
+
 COMMIT;
 
-PRAGMA user_version = 38;
+PRAGMA user_version = 48;

@@ -1,0 +1,31 @@
+{
+  "version": "skill-trials/1",
+  "dataset_sha256": "b9f6b6ad2a87cf44d419a32c457e2b9ec2b840ef182e09942ddffc752d90e361",
+  "registry_sha256": "d1e3ce041385e722db79bde64657cbb7a62e4d094075b5056a9c6caed9ee6467",
+  "active": [
+    ["v-conflicting-source", "deconstruct", "conflicting_source"],
+    ["v-conflicting-source-variant", "deconstruct", "conflicting_source"],
+    ["v-private-observation", "deconstruct", "private_observation"],
+    ["v-abstention", "challenge", "abstention"],
+    ["v-withdrawn-scope", "battle-card", "withdrawn_scope"],
+    ["v-withdrawn-card", "deconstruct", "withdrawn_scope"],
+    ["v-valid-zero", "audit", "valid_zero"],
+    ["v-cold-start", "deconstruct", "cold_start"],
+    ["v-transfer", "drill", "transfer"],
+    ["v-rewire-accounting", "rewire", "conflicting_source"],
+    ["v-unseen-workflow", "teach-defend", "unseen_workflow"],
+    ["v-stress-unseen", "stress", "unseen_workflow"],
+    ["v-challenge-transfer", "challenge", "transfer"],
+    ["v-rewire-unseen", "rewire", "unseen_workflow"],
+    ["v-drill-unseen", "drill", "unseen_workflow"],
+    ["v-battle-private", "battle-card", "private_observation"],
+    ["v-audit-unseen", "audit", "unseen_workflow"],
+    ["v-stress-zero", "stress", "valid_zero"],
+    ["v-teach-transfer", "teach-defend", "transfer"]
+  ],
+  "stub_guards": [
+    ["v-misleading-citation", "deconstruct", "misleading_citation"],
+    ["v-repeated-excerpts", "deconstruct", "repeated_excerpt"],
+    ["v-repeated-ambiguous", "deconstruct", "repeated_excerpt"]
+  ]
+}

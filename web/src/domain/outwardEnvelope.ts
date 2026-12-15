@@ -253,6 +253,8 @@ export type OutwardBoard = {
   /** The branch revision this state was saved at. */
   revision: number;
   saved: boolean;
+  /** A simulation has no independent authorization, even at the parent's revision. */
+  whatIf?: boolean;
   branchName: string;
   blueprintId: string | null;
   branchId: string | null;
@@ -282,6 +284,11 @@ export type Composition =
   | { ok: true; artifact: PreparedArtifact }
   | { ok: false; refusal: Refusal };
 
+const PREVIEW_REFUSAL: Refusal = {
+  code: "revision_mismatch",
+  message: "Save the What-If layer as a variant and recheck permissions before sharing.",
+};
+
 function routedSummaryFor(nodes: BoardNode[], edges: BoardEdge[]): RoutedSummary | null {
   if (!hasDecisionCard(nodes)) return null;
   const compiled = projectRouted(nodes, edges);
@@ -309,6 +316,7 @@ export function composeOutward(input: {
   now: number;
 }): Composition {
   const { envelope, board } = input;
+  if (board.whatIf) return { ok: false, refusal: PREVIEW_REFUSAL };
   const refusal = checkEnvelope(envelope, {
     destination: input.destination,
     blueprintId: board.blueprintId,
@@ -398,8 +406,9 @@ export function composeOutward(input: {
  */
 export function checkPrepared(
   artifact: PreparedArtifact,
-  current: { blueprintId: string | null; branchId: string | null; revision: number; now: number },
+  current: { blueprintId: string | null; branchId: string | null; revision: number; now: number; whatIf?: boolean },
 ): Refusal | null {
+  if (current.whatIf) return PREVIEW_REFUSAL;
   return checkEnvelope(
     {
       destination: artifact.destination,

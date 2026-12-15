@@ -1,0 +1,101 @@
+{
+  "private_case": {
+    "request": {
+      "version": 1,
+      "kind": "private_case",
+      "blueprint_id": "bp_fixture",
+      "base_rev": 2,
+      "target_id": "case-handoff",
+      "question_code": "timing",
+      "confirm_local": true,
+      "prior": null,
+      "mapping_receipt": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "review_receipt": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "layer": "as_known",
+      "selected_slots": [
+        "submitted"
+      ]
+    },
+    "response": {
+      "version": 1,
+      "kind": "private_case",
+      "blueprint_id": "bp_fixture",
+      "base_rev": 2,
+      "target_id": "case-handoff",
+      "question_code": "timing",
+      "branch_id": "br_fixture",
+      "purpose": "inspect_local",
+      "layer": "as_known",
+      "claim_id": null,
+      "expected_receipt": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "scope_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "inspection_receipt": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "expires_at": "2030-01-01T00:05:00Z",
+      "evidence_status": "insufficient",
+      "missing_fields": [
+        "source"
+      ],
+      "check": "check_receipt",
+      "stop_reason": "missing_record",
+      "refs": [
+        {
+          "source_id": "src_fixture",
+          "version": 1,
+          "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "start": 4,
+          "end": 28,
+          "role": "submitted",
+          "claim_id": null
+        }
+      ]
+    }
+  },
+  "attached_claim": {
+    "request": {
+      "version": 1,
+      "kind": "attached_claim",
+      "blueprint_id": "bp_fixture",
+      "base_rev": 2,
+      "target_id": "step",
+      "question_code": "cause",
+      "confirm_local": true,
+      "prior": null,
+      "claim_id": "main",
+      "expected_receipt": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "reviewed_ranges": []
+    },
+    "response": {
+      "version": 1,
+      "kind": "attached_claim",
+      "blueprint_id": "bp_fixture",
+      "base_rev": 2,
+      "target_id": "step",
+      "question_code": "cause",
+      "branch_id": "br_fixture",
+      "purpose": "inspect_local",
+      "layer": null,
+      "claim_id": "main",
+      "expected_receipt": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+      "scope_digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+      "inspection_receipt": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+      "expires_at": "2030-01-01T00:05:00Z",
+      "evidence_status": "disputed",
+      "missing_fields": [
+        "causality"
+      ],
+      "check": "resolve_conflict",
+      "stop_reason": "conflicting_records",
+      "refs": [
+        {
+          "source_id": "src_fixture",
+          "version": 1,
+          "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+          "start": 4,
+          "end": 28,
+          "role": "attached",
+          "claim_id": "main"
+        }
+      ]
+    }
+  }
+}

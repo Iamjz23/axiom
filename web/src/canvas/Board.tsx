@@ -1,14 +1,21 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import {nextBand,type ZoomBand as Band} from "../domain/zoomBand";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { LiveContext, type LiveBoard } from "./liveBoard";
+import "../styles/live-board.css";
 import {
   Background,
   Controls,
   MarkerType,
   ReactFlow,
+  useStoreApi,
+  type Viewport,
+  useReactFlow,
   type EdgeTypes,
   type NodeTypes,
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { CardNode } from "./Card";
+import { ProposalNode, proposalGraph } from "./ProposalLane";
 import { ReadOnlyCard } from "./ReadOnlyCard";
 import { InsertableEdge } from "./InsertableEdge";
 import { InsertMenu, type InsertKind } from "./InsertMenu";
@@ -21,11 +28,12 @@ import type { BoardEdge, BoardNode, ContextLabel } from "../domain/types";
 import type { Relation } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
 import { useWorkspace } from "../state/workspace";
+import { sameRenderedWire, sameWireReaders } from "./drawIdentity";
 
 /** A wire is a thin target; this is the width of the invisible hit area around it. */
 const EDGE_INTERACTION_WIDTH = 28;
 
-const nodeTypes = { card: CardNode, ghost: ReadOnlyCard } satisfies NodeTypes;
+const nodeTypes = { card: CardNode, ghost: ReadOnlyCard, proposal: ProposalNode } satisfies NodeTypes;
 const edgeTypes = { insertable: InsertableEdge } satisfies EdgeTypes;
 
 /**
@@ -57,6 +65,7 @@ function styledEdges(
   onInsert: (edgeId: string) => void,
   onOpenCases: (edgeId: string, arm: RouteArm) => void,
   diffEdges: Map<string, "added" | "changed"> | null = null,
+  live: LiveBoard | null = null,
 ): BoardEdge[] {
   const titleOf = (id: string): string => {
     const node = nodes.find((candidate) => candidate.id === id);
@@ -79,10 +88,28 @@ function styledEdges(
     const decision =
       layer === "decision" && edge.id === selectedEdgeId ? selectedDecisionLine : null;
     const diff = diffEdges?.get(edge.id) ?? null;
+    const info = live?.edges.get(edge.id);
+    const edgeState = info?.private ? "Private" : info?.load?.state;
+    const cue = edgeState === "Private" ? "#e7bf57"
+      : edgeState === "At capacity" || edgeState === "Blocked" ? "#ff667e"
+      : edgeState === "Clear" ? "#4fc99f" : edgeState === "Warning" ? "#f7b95f" : undefined;
+    const stroke = cue ?? (live && edge.relation === "flows_to" ? "#96a5bf" : look.stroke);
+    const tools = live?.tools;
+    const fault = !!tools?.path?.edgeIds.includes(edge.id);
+    const flags = tools && !tools.reviewing ? tools.diagnosis.wires.get(edge.id) : undefined;
+    const description = [info?.countLabel, info?.private ? "Private boundary" : undefined,
+      fault ? "Fault path" : undefined, flags?.length ? "X-Ray: " + flags.join(", ") : undefined,
+      info?.load ? info.load.name + " · " + info.load.load + " " + info.load.state : undefined].filter(Boolean).join(" · ");
     const className = [
       context ? `edge-annotation edge-annotation--${context}` : "",
       `edge-layer--${layer}`,
       diff ? `edge-diff--${diff}` : "",
+      info?.private ? "edge-private" : "",
+      info?.load ? "edge-loaded" : "",
+      fault ? "edge-fault" : tools?.path && !info?.private ? "edge-unaffected" : "",
+      flags?.length ? "edge-xray" : "",
+      live?.trace?.edgeId === edge.id ? "edge-current" :
+        live?.trace?.visitedEdgeIds.includes(edge.id) ? "edge-traced" : "",
     ]
       .filter(Boolean)
       .join(" ");
@@ -92,29 +119,36 @@ function styledEdges(
       selected: edge.id === selectedEdgeId,
       interactionWidth: EDGE_INTERACTION_WIDTH,
       // Screen readers get the ends and the relation, not two raw ids.
-      ariaLabel: `${titleOf(edge.source)} to ${titleOf(edge.target)} (${kind})${diff ? ` — ${diff} by the trial` : ""}`,
+      ariaLabel: `${titleOf(edge.source)} to ${titleOf(edge.target)} (${kind})${diff ? ` — ${diff} by the trial` : ""}${description ? " · " + description : ""}`,
       className,
       data: {
-        label,
-        decision,
+        label: live && edge.relation === "uses_resource" ? "" : label,
+        probing: tools?.reviewing,
+        flagged: !!flags?.length,
+        curved: !!live && (edge.relation === "flows_to" || (!live.routed && edge.relation === "uses_resource")),
+        reading: live && description ? description : undefined,
+        decision: live?.masked ? null : decision,
         layer,
         arm,
-        count: routed?.count ?? null,
-        insertable: edge.relation === "flows_to",
+        description,
+        private: info?.private,
+        step: live?.trace?.edgeId === edge.id ? live.trace : null,
+        count: live?.masked ? null : live ? (arm ? info?.count ?? null : null) : routed?.count ?? null,
+        insertable: edge.relation === "flows_to" && !live?.sandbox,
         diff: diff ?? undefined,
         onInsert,
         onOpenCases,
       },
       style: {
-        stroke: look.stroke,
-        strokeWidth: edge.id === selectedEdgeId ? 3 : 1.6,
-        strokeDasharray: context ? CONTEXT_DASH[context] : look.dash,
+        stroke,
+        strokeWidth: (info?.width ?? 1.6) + (edge.id === selectedEdgeId ? 1.4 : 0),
+        strokeDasharray: info?.private ? "2 6" : context ? CONTEXT_DASH[context] : look.dash,
       },
       markerEnd: {
         type: MarkerType.ArrowClosed,
-        color: look.stroke,
-        width: 16,
-        height: 16,
+        color: fault && !info?.private ? "#ff667e" : stroke,
+        width: live ? 18 / (info?.width ?? 1.6) : 16,
+        height: live ? 18 / (info?.width ?? 1.6) : 16,
       },
     };
   });
@@ -140,15 +174,100 @@ export type BoardDiffOverlay = {
  * insertion menu, the pending connection (from the workspace store), the case set
  * behind a routed arm count, and the trial's diff. None of them is saved.
  */
+// Only band crossings trigger a render. Panning and continuous zoom do not
+// subscribe the graph or each card to the viewport transform.
+function BoardViewport({host,focus,identity,moves,refit}:{
+  host:RefObject<HTMLDivElement|null>;focus?:string[];identity:string;
+  moves:RefObject<number>;refit:RefObject<(()=>void)|null>;
+}) {
+  const store=useStoreApi();
+  const {fitView,getViewport,setViewport}=useReactFlow();
+  const view=useRef<{scope:string;before:Viewport;move:number}|null>(null);
+  const band=useRef<Band|null>(null), width=useRef(0);
+  const focusList=useRef(focus);
+  focusList.current=focus;
+  const focused=!!focus?.length;
+  const focusStamp=JSON.stringify(focus??[]);
+  useEffect(()=>{
+    const root=host.current;
+    if(!root) return;
+    const update=(scale:number)=>{
+      const next=nextBand(band.current,scale);
+      if(!next || next===band.current) return;
+      if(root.contains(document.activeElement) && document.activeElement?.closest("[data-live-input]")) return;
+      band.current=next;
+      root.dataset.zoom=next;
+    };
+    // The canvas itself never renders on transform updates; neither do cards.
+    const pair=store.subscribe((s,p)=>{if(s.transform[2]!==p.transform[2]) update(s.transform[2]);});
+    const settle=()=>queueMicrotask(()=>{if(root.isConnected) update(store.getState().transform[2]);});
+    root.addEventListener("focusout",settle);
+    update(store.getState().transform[2]);
+    return ()=>{pair();root.removeEventListener("focusout",settle);};
+  },[host,store]);
+  useEffect(()=>{
+    refit.current=()=>{
+      const ids=focusList.current;
+      void fitView(ids?.length?{nodes:ids.map(id=>({id})),maxZoom:1.12,padding:0.13}:{padding:0.13});
+    };
+    return ()=>{refit.current=null;};
+  },[fitView,refit]);
+  useEffect(()=>{
+    if(view.current?.scope!==identity) view.current=null;
+    if(!focused){
+      const prior=view.current;
+      view.current=null;
+      if(prior && prior.move===moves.current) void setViewport(prior.before);
+      return;
+    }
+    const move=moves.current;
+    view.current ??={scope:identity,before:getViewport(),move};
+    // A different option can add or remove a verification card. Fit its
+    // structural bounds once, but never chase numeric values or a manual pan.
+    if(view.current.move!==move) return;
+    const frame=requestAnimationFrame(()=>{if(move===moves.current) refit.current?.();});
+    return ()=>cancelAnimationFrame(frame);
+  },[identity,focused,focusStamp,fitView,getViewport,setViewport,moves,refit]);
+  useEffect(()=>{
+    // Resize can fit an untouched base once, but a pan and a zoom are both
+    // deliberate transforms even when the other coordinate stays unchanged.
+    const measure=()=>{
+      const w=host.current?.clientWidth??0;
+      if(w===width.current) return;
+      width.current=w;
+      if(!focused && !moves.current) refit.current?.();
+    };
+    const root=host.current;
+    if(!root) return;
+    const observer=new ResizeObserver(measure);
+    observer.observe(root);
+    return ()=>observer.disconnect();
+  },[host,moves,focused,refit]);
+  return null;
+}
+
+type CachedCardDraw = { selected: boolean; dimmed: boolean; status: DiffMark["status"] | undefined; fields: string[] | undefined; draw: BoardNode };
+
 export function Board({
   routedSummary = null,
   diffOverlay = null,
+  readOnlyPlan,
 }: {
+  readOnlyPlan?: { nodes: BoardNode[]; edges: BoardEdge[] };
   routedSummary?: RoutedSummary | null;
   diffOverlay?: BoardDiffOverlay | null;
 }) {
-  const nodes = useBlueprint((state) => state.nodes);
-  const edges = useBlueprint((state) => state.edges);
+  const host = useRef<HTMLDivElement>(null);
+  const blueprintId = useBlueprint(s => s.blueprintId);
+  const branchId = useBlueprint(s => s.branchId);
+  const identity = [blueprintId, branchId].join(":");
+  const cameraMoves=useRef(0), refit=useRef<(()=>void)|null>(null);
+  const navigate=()=>{cameraMoves.current++;};
+  useEffect(()=>{cameraMoves.current=0;},[identity]);
+  const live = useContext(LiveContext);
+  // The preview topology is ephemeral; do not install it in the saved store.
+  const nodes = useBlueprint((state) => readOnlyPlan?.nodes ?? state.nodes);
+  const edges = useBlueprint((state) => readOnlyPlan?.edges ?? state.edges);
   const onNodesChange = useBlueprint((state) => state.onNodesChange);
   const onEdgesChange = useBlueprint((state) => state.onEdgesChange);
   const onConnect = useBlueprint((state) => state.connectFromConnection);
@@ -158,18 +277,48 @@ export function Board({
   const insertProcess = useBlueprint((state) => state.insertProcess);
   const insertSplit = useBlueprint((state) => state.insertSplit);
   const connectPins = useBlueprint((state) => state.connectPins);
-  const layer = useWorkspace((state) => state.layer);
-  const selectedEdgeId = useWorkspace((state) => state.selectedEdgeId);
-  const pending = useWorkspace((state) => state.pendingConnection);
+  const layer = useWorkspace((state) => readOnlyPlan ? "work" : state.layer);
+  const selectedEdgeId = useWorkspace((state) => readOnlyPlan ? null : state.selectedEdgeId);
+  const pending = useWorkspace((state) => readOnlyPlan ? null : state.pendingConnection);
   const clearPending = useWorkspace((state) => state.clearPendingConnection);
   const announce = useWorkspace((state) => state.setPendingAnnouncement);
-  const selectedId = useBlueprint((state) => state.selectedId);
+  const selectedId = useBlueprint((state) => readOnlyPlan ? null : state.selectedId);
   const focusMode = useBlueprint((state) => state.focusMode);
 
   const [insertEdgeId, setInsertEdgeId] = useState<string | null>(null);
   const [insertKind, setInsertKind] = useState<InsertKind | null>(null);
   const caseArm = useWorkspace((state) => state.caseArm);
   const setCaseArm = useWorkspace((state) => state.setCaseArm);
+  const reviewing = !!readOnlyPlan || !!live?.tools.reviewing;
+
+  // Only this proven ordinary, editable trial has a reusable draw buffer.
+  // No cache crosses projects, sibling trials, baseline replacements,
+  // read-only review, live/proposal rendering or the removed-item toggle.
+  // Ghost cards and removed wires are never added to these normal buffers.
+  const baselineNodes = diffOverlay?.baseline.nodes;
+  const baselineEdges = diffOverlay?.baseline.edges;
+  const baselineName = diffOverlay?.baselineName;
+  const showRemoved = diffOverlay?.showRemoved;
+  const reuseScope = useMemo(
+    () => blueprintId && branchId && !readOnlyPlan && !live && showRemoved !== undefined
+      ? { blueprintId, branchId, baselineNodes, baselineEdges, baselineName } : null,
+    [blueprintId, branchId, readOnlyPlan, live, showRemoved, baselineNodes, baselineEdges, baselineName],
+  );
+  const committed = useRef<{
+    scope: NonNullable<typeof reuseScope>;
+    nodes: BoardNode[];
+    edgeInputs: readonly unknown[];
+    normalEdges: BoardEdge[];
+    wires: Map<BoardEdge, BoardEdge>;
+    cards: Map<BoardNode, CachedCardDraw>;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!reviewing) return;
+    setInsertEdgeId(null);
+    setInsertKind(null);
+    setCaseArm(null);
+  }, [reviewing, setCaseArm]);
 
   const onInsert = useCallback((edgeId: string) => {
     setInsertEdgeId(edgeId);
@@ -266,61 +415,72 @@ export function Board({
     });
   }, [diffOverlay, nodes, layer]);
 
-  const drawnEdges = useMemo(
-    () => [
-      ...styledEdges(
-        edges,
-        nodes,
-        selectedEdgeId,
-        layer,
-        routedSummary,
-        selectedDecisionLine,
-        onInsert,
-        onOpenCases,
-        diffEdges,
-      ),
-      ...removedEdges,
-    ],
-    [
-      edges,
-      nodes,
-      selectedEdgeId,
-      layer,
-      routedSummary,
-      selectedDecisionLine,
-      onInsert,
-      onOpenCases,
-      diffEdges,
-      removedEdges,
-    ],
+  const edgeInputs = useMemo(() =>
+    [edges, selectedEdgeId, layer, routedSummary, selectedDecisionLine, onInsert, onOpenCases, diffEdges, live] as const,
+    [edges, selectedEdgeId, layer, routedSummary, selectedDecisionLine, onInsert, onOpenCases, diffEdges, live],
+  );
+  const normalEdges = useMemo(() => {
+    const prior = reuseScope && committed.current?.scope === reuseScope ? committed.current : null;
+    // A geometry-only tick leaves all the exact wire readers unchanged.
+    if (prior?.edgeInputs === edgeInputs && sameWireReaders(prior.nodes, nodes)) return prior.normalEdges;
+    const fresh = styledEdges(edges, nodes, selectedEdgeId, layer, routedSummary,
+      selectedDecisionLine, onInsert, onOpenCases, diffEdges, live);
+    if (!prior) return fresh;
+    return fresh.map((edge, i) => {
+      const old = prior.wires.get(edges[i]);
+      return old && sameRenderedWire(old, edge) ? old : edge;
+    });
+  }, [nodes, edgeInputs, reuseScope]);
+  const drawnEdges = useMemo(() =>
+    removedEdges.length ? [...normalEdges, ...removedEdges] : normalEdges,
+    [normalEdges, removedEdges],
   );
   const visible = useMemo(
     () => (focusMode ? neighborIds(edges, selectedId) : null),
     [focusMode, edges, selectedId],
   );
-  const drawnNodes = useMemo(() => {
+  const nodeProjection = useMemo(() => {
+    const prior = reuseScope && committed.current?.scope === reuseScope ? committed.current : null;
+    const cards = reuseScope ? new Map<BoardNode, CachedCardDraw>() : null;
     const drawn = nodes.map((node) => {
+      const selected = node.id === selectedId;
       const dimmed = visible !== null && !visible.has(node.id);
-      const mark: DiffMark | undefined = diffMarks?.added.has(node.id)
-        ? { status: "added" }
-        : diffMarks?.changed.has(node.id)
-          ? { status: "changed", fields: diffMarks.changed.get(node.id) }
-          : undefined;
-      return {
+      const status = diffMarks?.added.has(node.id) ? "added"
+        : diffMarks?.changed.has(node.id) ? "changed" : undefined;
+      const fields = status === "changed" ? diffMarks?.changed.get(node.id) : undefined;
+      const old = prior?.cards.get(node);
+      if (old && old.selected === selected && old.dimmed === dimmed &&
+          old.status === status && old.fields === fields) {
+        cards?.set(node, old);
+        return old.draw;
+      }
+      const mark: DiffMark | undefined = status === "changed" ? { status, fields }
+        : status ? { status } : undefined;
+      const draw: BoardNode = {
         ...node,
-        selected: node.id === selectedId,
+        selected,
         className: [
           dimmed ? "is-dimmed" : "",
-          mark ? `node-diff--${mark.status}` : "",
+          mark ? "node-diff--" + mark.status : "",
         ]
           .filter(Boolean)
           .join(" ") || undefined,
         style: { ...node.style, opacity: dimmed ? 0.22 : 1 },
-        data: mark ? { ...node.data, __diff: mark } : node.data,
+        data: mark ? { ...node.data, __diff: mark } as BoardNode["data"] : node.data,
       };
+      cards?.set(node, { selected, dimmed, status, fields, draw });
+      return draw;
     });
-    return [...drawn, ...ghostNodes];
-  }, [nodes, selectedId, visible, diffMarks, ghostNodes]);
+    return { drawn: ghostNodes.length ? [...drawn, ...ghostNodes] : drawn, cards };
+  }, [nodes, selectedId, visible, diffMarks, ghostNodes, reuseScope]);
+  const drawnNodes = nodeProjection.drawn;
+  // An abandoned or concurrent render never publishes cache entries.
+  useLayoutEffect(() => {
+    committed.current = reuseScope && nodeProjection.cards ? {
+      scope: reuseScope, nodes, edgeInputs, normalEdges, cards: nodeProjection.cards,
+      wires: new Map(edges.map((edge, i) => [edge, normalEdges[i]])),
+    } : null;
+  }, [reuseScope, nodes, edges, edgeInputs, normalEdges, nodeProjection]);
 
   const insertEdge = insertEdgeId
     ? edges.find((candidate) => candidate.id === insertEdgeId) ?? null
@@ -379,44 +539,61 @@ export function Board({
     const rows = (economics?.data.exceptionRegister ?? []).filter(
       (row) => row.path === caseArm.arm,
     );
+    const simulated = (routedSummary?.trace ?? []).filter(
+      (entry) => entry.route === caseArm.arm || (caseArm.arm === "exception" && entry.disposition === "held"),
+    );
     const count = edge ? routedCountFor(edge, nodes, routedSummary)?.count ?? null : null;
-    return { ...caseArm, edge, rows, count };
+    return { ...caseArm, edge, rows, simulated, count };
   }, [caseArm, edges, nodes, routedSummary]);
 
+  const lane = live?.tools.lane;
+  const proposal = useMemo(() => lane ? proposalGraph(drawnNodes as BoardNode[], drawnEdges, lane) : null,
+    [drawnNodes, drawnEdges, lane]);
   return (
-    <div className="board" id="board" tabIndex={-1} aria-label="Blueprint canvas">
+    <div ref={host} className="board" id="board" tabIndex={-1} aria-label="Blueprint canvas"
+      onClickCapture={e=>{if((e.target as Element).closest(".react-flow__controls")) navigate();}}>
       <ReactFlow
-        nodes={drawnNodes}
-        edges={drawnEdges}
+        nodes={proposal?.nodes ?? drawnNodes}
+        edges={proposal?.edges ?? drawnEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        onNodesChange={onNodesChange}
-        onEdgesChange={onEdgesChange}
-        onNodeClick={(_event, node) => select(node.id)}
-        onEdgeClick={(_event, edge) => selectEdge(edge.id)}
-        onPaneClick={() => select(null)}
-        onConnect={onConnect}
-        nodesConnectable
+        onNodesChange={reviewing ? undefined : onNodesChange}
+        onEdgesChange={reviewing ? undefined : onEdgesChange}
+        elementsSelectable={!reviewing}
+        // React Flow disables pointer events on a read-only node if it has no
+        // click handler. Keep the child Probe button reachable for stacking.
+        onNodeClick={(_event, node) => { if (!reviewing) select(node.id); }}
+        onEdgeClick={reviewing ? undefined : (_event, edge) => selectEdge(edge.id)}
+        onPaneClick={reviewing ? undefined : () => select(null)}
+        onConnect={readOnlyPlan || live?.sandbox ? undefined : onConnect}
+        nodesConnectable={!readOnlyPlan && !live?.sandbox}
+        nodesDraggable={!readOnlyPlan && !live?.sandbox}
         deleteKeyCode={null}
+        onMoveStart={event=>{if(event) navigate();}}
         zoomOnScroll={false}
         preventScrolling={false}
         connectOnClick={false}
         onInit={(instance) => {
           // React Flow measures node boxes after the first paint; fit once more
           // so the widest card is not clipped under the inspector.
-          window.requestAnimationFrame(() => instance.fitView({ padding: 0.18 }));
+          if (!live) window.requestAnimationFrame(() => instance.fitView({ padding: 0.18 }));
         }}
         connectionLineStyle={{ stroke: "#454a45", strokeWidth: 1.6 }}
         fitView
-        fitViewOptions={{ padding: 0.18 }}
-        minZoom={0.3}
+        fitViewOptions={{ padding: live ? 0.13 : 0.18 }}
+        minZoom={readOnlyPlan ? 0.14 : 0.3}
         maxZoom={1.6}
         proOptions={{ hideAttribution: true }}
       >
+        {live && <BoardViewport host={host} identity={identity} focus={proposal?.focus} moves={cameraMoves} refit={refit} />}
         <Background gap={22} size={1} color="#d8d2c4" />
         <Controls showInteractive={false} />
       </ReactFlow>
 
+      {live && proposal && <button id="board-refit" type="button" className="button button--quiet"
+        onClick={()=>{navigate();refit.current?.();}}>Fit this experiment</button>}
+      {live && !live.masked && selectedId && <span className="board-selected" aria-hidden="true">
+        {nodes.find(n=>n.id===selectedId)?.data.title}</span>}
       {diffOverlay ? (
         <aside
           className="diff-legend"
@@ -469,7 +646,7 @@ export function Board({
         </aside>
       ) : null}
 
-      {pending ? (
+      {pending && !live?.sandbox ? (
         <section
           className="pending-connection"
           id="pending-connection"
@@ -516,7 +693,7 @@ export function Board({
         </section>
       ) : null}
 
-      {insertEdge ? (
+      {insertEdge && !live?.sandbox ? (
         <InsertMenu
           edge={insertEdge}
           kind={insertKind}
@@ -537,7 +714,7 @@ export function Board({
         />
       ) : null}
 
-      {caseSet ? (
+      {caseSet && !live?.masked && !reviewing ? (
         <aside
           className="route-case-set"
           id="route-case-set"
@@ -564,6 +741,17 @@ export function Board({
                   <strong>{row.caseKey}</strong> · {row.outcome}
                   {row.duplicateCandidate ? " · duplicate candidate" : ""}
                   {row.note ? <span className="small muted"> · {row.note}</span> : null}
+                </li>
+              ))}
+            </ul>
+          ) : caseSet.simulated.length > 0 ? (
+            <ul id="route-case-rows">
+              {caseSet.simulated.slice(0, 25).map((entry) => (
+                <li key={entry.id} data-case={entry.id} data-outcome={entry.disposition}>
+                  <strong>{entry.id}</strong> · {entry.disposition}
+                  {entry.heldAt ? ` (held at ${entry.heldAt})` : ""}
+                  {entry.rejectedAt ? ` (rejected at ${entry.rejectedAt})` : ""}
+                  {entry.deferredAt ? ` (deferred at ${entry.deferredAt})` : ""}
                 </li>
               ))}
             </ul>

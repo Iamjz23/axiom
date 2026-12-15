@@ -1,0 +1,38 @@
+/* A compact, case-linked ledger in the existing inspection row. */
+#joint-witness {
+  flex: 1 1 300px; min-width: 0; max-height: 148px; overflow: auto;
+  color: #d9dce1; font-size: 13px; line-height: 1.35; font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere; scrollbar-width: thin;
+}
+#joint-witness .joint-heading {
+  display: flex; align-items: baseline; flex-wrap: wrap; column-gap: 12px; color: var(--hi,#edf1f7);
+}
+#joint-witness strong { font-size: 14px; font-weight: 600; }
+#joint-witness .joint-total { margin-left: auto; }
+#joint-witness .joint-summary { color: var(--lo,#b5b9c1); }
+#joint-witness table {
+  width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 5px; line-height: 1.45;
+}
+#joint-witness :is(td,th) { padding: 0 0 0 8px; text-align: right; font-weight: 460; }
+#joint-witness :is(th[scope="row"],th:first-child) { text-align: left; padding-left: 0; }
+#joint-witness .joint-attempt { width: 32px; color: var(--lo,#b5b9c1); vertical-align: top; }
+#joint-witness thead { color: var(--lo,#b5b9c1); }
+#joint-witness thead th:nth-last-child(4) { text-align: left; padding-left: 0; }
+#joint-witness tbody { border-top: 1px solid var(--hair,#303338); }
+#joint-witness :is(td span,.joint-summary) { color: #b5bac4; }
+#joint-witness [data-claim="deferred"] td:last-child,
+#joint-witness [data-claim="deferred"] td span,
+#joint-witness:is([data-disposition="deferred"],[data-disposition="rejected"]) strong { color: #ff929e; }
+#joint-witness:is([data-disposition="held"],[data-disposition="capacity_unknown"]) strong { color: #f5ce8d; }
+#joint-witness[data-disposition="completed"] strong { color: #70dfb0; }
+.studio-workspace .card[data-resource-breakdown] .live-face .live-output {
+  font: 510 16px/1.35 var(--sans); color: var(--hi,#eff1f6); white-space: pre-line;
+  overflow-wrap: anywhere; letter-spacing: -.01em; margin-bottom: 6px;
+}
+@media (max-width: 700px), (max-height: 630px) {
+  #joint-witness { max-height: none; }
+  #joint-witness .joint-total { margin-left: 0; }
+}
+@media (forced-colors: active) {
+  #joint-witness tbody { border-color: CanvasText; }
+}

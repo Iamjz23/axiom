@@ -783,3 +783,17 @@ def test_deleting_a_notebook_removes_the_ledger_and_offers_and_a_restore_keeps_t
     with database.connection() as connection:
         for table in ("ledger_entries", "offer_records", "buyer_experiments", "commercial_artifacts"):
             assert connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0] == 0, table
+
+
+def test_offer_and_invoice_currencies_must_match_on_the_same_engagement(tmp_path):
+    database, blueprint_id, _ = make_db(tmp_path)
+    engagement_id, ids = pilot(database, blueprint_id, through="signed_order")
+    with pytest.raises(sqlite3.IntegrityError, match="one currency per engagement"):
+        raw(
+            database,
+            """INSERT INTO commercial_artifacts(
+                 id,blueprint_id,engagement_id,seq,track,kind,scope,evidence_label,
+                 amount_minor,currency,evidence_source_id,occurred_on,synthetic)
+               VALUES('com_cur',?,?,5,'buyer','invoice','Pilot','Invoice USD','240000','USD',?,'2026-12-02',0)""",
+            (blueprint_id, engagement_id, ids["Invoice"]),
+        )

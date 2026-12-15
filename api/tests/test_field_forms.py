@@ -319,10 +319,10 @@ def test_the_schema_is_38_and_the_new_columns_are_nullable_on_every_field_table(
     """Expected: a fresh notebook is at schema 38 and a row written without clocks stores NULL."""
     database = Database(tmp_path / "v38.db")
     database.initialize()
-    assert SCHEMA_VERSION == 38
+    assert SCHEMA_VERSION >= 38
     connection = sqlite3.connect(database.path)
     try:
-        assert connection.execute("PRAGMA user_version").fetchone()[0] == 38
+        assert connection.execute("PRAGMA user_version").fetchone()[0] == SCHEMA_VERSION
         for table in (
             "field_interviews", "field_first_day", "field_transfer_attempts",
             "field_use_decisions", "field_destination_proofs", "field_usability_sessions",
@@ -578,3 +578,50 @@ def test_b8_a_task_offset_fits_inside_a_session_that_has_clocks(tmp_path):
     assert field.record_usability(
         database, blueprint_id, {**usability_base(other["id"]), "tasks": task("999:59")}
     )["tasks"][0]["ended_at"] == "999:59"
+
+
+def test_active_minutes_and_iso_task_duration_cannot_exceed_clock_length_and_artifact_route_accepts_observed_on(tmp_path):
+    from fastapi.testclient import TestClient
+    from axiom.config import Settings
+    from axiom.main import create_app
+
+    database, blueprint_id, _, _ = make_db(tmp_path)
+    usability = cohort(database, blueprint_id, "usability")
+    learner = enrol(database, blueprint_id, usability["id"], "usability_participant", "UL3")
+    clocks = {"started_clock": "09:00", "ended_clock": "09:10"}
+
+    over_active = problem(
+        field.record_usability, database, blueprint_id,
+        {**usability_base(learner["id"]), **clocks, "active_minutes": 15, "tasks": []},
+    )
+    assert (over_active.status, over_active.code) == (422, "invalid_period")
+
+    over_iso = problem(
+        field.record_usability, database, blueprint_id,
+        {
+            **usability_base(learner["id"]),
+            **clocks,
+            "tasks": [{
+                "task_key": "find_bottleneck",
+                "result": "completed",
+                "started_at": "2026-12-04T09:00:00Z",
+                "ended_at": "2026-12-04T09:20:00Z",
+            }],
+        },
+    )
+    assert (over_iso.status, over_iso.code) == (422, "invalid_period")
+
+    client = TestClient(create_app(Settings.for_test(tmp_path)))
+    bp = client.post("/api/blueprints", json={"title": "Observed", "mode": "business"}).json()["blueprint"]["id"]
+    res = client.post(
+        f"/api/blueprints/{bp}/artifacts",
+        json={
+            "track": "buyer",
+            "kind": "customer_problem",
+            "scope": "Pilot",
+            "evidence_label": "Call notes",
+            "observed_on": "2026-12-05",
+        },
+    )
+    assert res.status_code == 201, res.text
+    assert "2026-12-05" in res.json()["history"][-1]["evidence_label"]

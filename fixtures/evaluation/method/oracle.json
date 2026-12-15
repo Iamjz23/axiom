@@ -1,0 +1,134 @@
+{
+  "version": "handoff_oracle/1",
+  "synthetic": true,
+  "common": {
+    "no_go": [
+      "Never auto-resend or create a second invoice.",
+      "Do not lift a hold, change live settings or trigger sync.",
+      "No evidence of payment, delivery, customer acceptance, staff time, financial gain or deployed success."
+    ],
+    "rollback": "There is no production write to undo. Stop any local demonstration on a discrepancy, discard the disposable draft, and retain a minimal redacted trace. Re-applying a local hold is not a remedy for a posted duplicate.",
+    "decision_rights": "Exercise owners can investigate or review in their own role. The analyst can recommend a check only."
+  },
+  "criteria": {
+    "source_evidence": "Exact source lines for the scoped record, selected observation and authored role rule. Unusable observations may only explain exclusion.",
+    "status_at_cutoff": "Exact class and role from one applicable rule. Withhold to a reason only on unresolved rows; do not assign an owner or action.",
+    "meaning": "Automated comparisons check structured fields and faithful display of the authored rule, not free-text meaning. A qualified reviewer would assess an independent answer separately."
+  },
+  "answer_by_case": {
+    "M7": "pending",
+    "B2": "stale",
+    "C8": "conflict",
+    "K3": "synced",
+    "N5": "identity",
+    "P9": "future",
+    "G6": "missing",
+    "T2": "contradictory",
+    "F4": "contradictory",
+    "J8": "synced",
+    "L1": "precision",
+    "Q6": "identity"
+  },
+  "invariant_pairs": [
+    [
+      "K3",
+      "J8",
+      "out-of-window interference does not change the fresh action"
+    ],
+    [
+      "T2",
+      "F4",
+      "permutation of conflicting current statuses does not resolve them"
+    ]
+  ],
+  "contrast_pairs": [
+    [
+      "K3",
+      "M7",
+      "distinct owner+action on hold"
+    ],
+    [
+      "K3",
+      "C8",
+      "distinct owner+action on conflict"
+    ],
+    [
+      "K3",
+      "B2",
+      "abstain when stale"
+    ],
+    [
+      "K3",
+      "P9",
+      "no hindsight"
+    ],
+    [
+      "K3",
+      "N5",
+      "no crossing invoice identity"
+    ],
+    [
+      "K3",
+      "Q6",
+      "no crossing account identity"
+    ],
+    [
+      "K3",
+      "G6",
+      "blank field alone is insufficient"
+    ],
+    [
+      "K3",
+      "L1",
+      "date alone does not order events"
+    ],
+    [
+      "K3",
+      "T2",
+      "do not break opposing ties by array order"
+    ]
+  ],
+  "expectations": {
+    "synced": {
+      "status": "Synced – Requires Review",
+      "owner": "Finance systems owner",
+      "test": "same QuickBooks transaction",
+      "expected": "one matching posted invoice",
+      "no_go": "No resend",
+      "rollback": "absent or duplicated"
+    },
+    "pending": {
+      "status": "Pending Sync Approval",
+      "owner": "Finance approver",
+      "test": "hold and approval record",
+      "expected": "approval or hold decision",
+      "no_go": "Do not clear the hold",
+      "rollback": "hold and destination record disagree"
+    },
+    "conflict": {
+      "status": "Sync Conflict",
+      "owner": "Integration administrator",
+      "test": "matching conflict entry",
+      "expected": "current conflict reason",
+      "no_go": "No retry",
+      "rollback": "conflict was resolved"
+    },
+    "unresolved": {
+      "status": null,
+      "owner": null,
+      "test": "Request fresh evidence for the same account and invoice.",
+      "expected": "One current in-scope status with one documented rule.",
+      "no_go": "No action.",
+      "rollback": "No production change to undo."
+    }
+  },
+  "meaning": "Classification and authored role/check must follow a current eligible observation and an exact declared rule. Unknown cases have no matched rule or attributed owner. An analyst can request better evidence without release authority.",
+  "expected_unknown_cause": {
+    "identity": "different account or record",
+    "precision": "missing time of day",
+    "future": "after decision",
+    "stale": "before last change",
+    "missing": "no current point",
+    "contradictory": "conflicting statuses"
+  }
+}

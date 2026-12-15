@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test, type Page } from "@playwright/test";
 
 /**
@@ -15,7 +16,7 @@ import { expect, test, type Page } from "@playwright/test";
  *   classification, which still spent their clerk minute.
  */
 async function openApRouted(page: Page): Promise<void> {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
     await page.locator("#open-library").click();
@@ -25,6 +26,48 @@ async function openApRouted(page: Page): Promise<void> {
   await expect(page.locator("#feasible-units")).toHaveText("8 released");
   await expect(page.locator("#save-state")).toHaveText("Saved");
 }
+
+test("only confirmed case rows lock a baseline; partial and duplicate IDs never autosave", async ({ page }) => {
+  await openApRouted(page);
+  const root = await page.locator("#branch-select").inputValue();
+  const api = "/api/branches/" + encodeURIComponent(root);
+  const initial = await (await page.request.get(api)).json();
+  expect(initial.parent_id).toBeNull();
+  const writes: string[] = [];
+  page.on("request", (req) => {
+    if (req.method() === "PUT" && new URL(req.url()).pathname === api) writes.push(req.url());
+  });
+  const card = page.getByRole("article", {name: /Split: Route by receipt match/});
+  await card.click();
+  const mode = page.locator("#field-split-evidence-mode");
+  await mode.selectOption("observed");
+  const draft = page.locator("#field-split-observed");
+  await expect(draft).toHaveValue("");
+  await draft.fill("I-1, standard\nI-1, exception");
+  const confirm = page.locator("#field-split-confirm-observed");
+  await expect(confirm).toBeDisabled();
+  await expect(page.locator("#field-observation-notice")).toContainText("unique ID");
+  await mode.selectOption("scenario");
+  await expect(page.locator("#requested-load")).toHaveText("8 standard + 2 exception");
+  await mode.selectOption("observed");
+  await expect(draft).toHaveValue("");
+  await draft.fill("I-1, standard\nI-2, exception");
+  await expect(confirm).toBeEnabled();
+  expect(writes).toHaveLength(0);
+  const saved = page.waitForResponse((r) => r.request().method() === "PUT" && new URL(r.url()).pathname === api);
+  await confirm.click();
+  expect((await (await saved).json()).ground_truth_branch_id).toBe(root);
+  await expect(page.locator("#field-observation-notice")).toContainText("Ground Truth is locked");
+  await expect(mode).toBeDisabled();
+  await expect(page.locator("#requested-load")).toHaveText("1 standard + 1 exception");
+  expect(writes).toHaveLength(1);
+  await page.reload();
+  await expect(page.locator("#requested-load")).toHaveText("1 standard + 1 exception");
+  await card.click();
+  await expect(mode).toBeDisabled();
+  await expect(draft).toHaveValue("I-1, standard\nI-2, exception");
+  expect((await (await page.request.get(api)).json()).rev).toBe(initial.rev + 1);
+});
 
 test("a complete routing observation reloads and replays the same result", async ({ page }) => {
   await openApRouted(page);

@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Background, ReactFlow } from "@xyflow/react";
 import { ReadOnlyCard } from "../canvas/ReadOnlyCard";
 import { branchCurrency } from "../domain/format";
+import { flipSplitCases } from "../domain/counterfactual";
 import {
   assumptionText,
   buildCounterfactual,
@@ -9,7 +10,8 @@ import {
   type FlipInputKind,
   type FlipPoint,
 } from "../domain/counterfactualCard";
-import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
+import { hasDecisionCard, projectRouted, routedSpecCounts } from "../domain/routedProjection";
+import { compareRouted } from "../domain/routedComparison";
 import { evaluateRoutedRun } from "../domain/routedRun";
 import { summariseRouted } from "../domain/routedSummary";
 import { simulateRouted } from "../engine/routed.mjs";
@@ -47,16 +49,17 @@ const STATE_TITLE: Record<string, string> = {
   tie: "Exact tie",
   disputed_evidence: "Disputed evidence",
   incomplete_graph: "Incomplete graph",
+  unpaired: "Separate scenarios",
   unknown_buyer_threshold: "Unknown buyer threshold",
   comparable: "Comparable",
 };
 
-function winnerText(flip: FlipPoint, which: "before" | "after"): string {
+function winnerText(flip: FlipPoint, which: "before" | "after", routed: boolean): string {
   const winner = which === "before" ? flip.before : flip.after;
-  if (winner === "baseline") return "the baseline wins";
+  if (winner === "baseline") return routed ? "the pinned route wins" : "the baseline wins";
   if (winner === "candidate") return "the trial wins";
   if (winner === "equal") return "a tie";
-  return "no answer";
+  return "no winner established";
 }
 
 export type CounterfactualPanelProps = {
@@ -148,9 +151,21 @@ export function CounterfactualPanel({
           ? projectRouted(current.nodes, current.edges)
           : null;
         let routedSummary = null;
+        let routedScenario = null;
         if (routedPlan?.spec) {
           try {
             routedSummary = summariseRouted(simulateRouted(routedPlan.spec), routedPlan.spec);
+            if (Array.isArray(routedPlan.spec.cases)) {
+              // The trial buttons apply a standard-first scenario. Evaluate
+              // that same assumption at EVERY point, including the saved mix.
+              // Never replace the observed totals or the saved comparison.
+              const scenario = {
+                ...routedPlan.spec,
+                cases: routedSpecCounts(routedPlan.spec.cases),
+                order: "standard_first" as const,
+              };
+              routedScenario = compareRouted(scenario, simulateRouted(scenario), routedPlan.baselineSeconds);
+            }
           } catch {
             routedSummary = null;
           }
@@ -170,7 +185,7 @@ export function CounterfactualPanel({
             name: baselineName,
             nodes: board.nodes,
             edges: board.edges,
-            requestedUnits: current.requestedUnits,
+            requestedUnits: board.nodes.find(node => node.data.family === "demand")?.data.requestedUnits ?? 0,
           },
           candidate: {
             name: current.candidateName,
@@ -182,6 +197,7 @@ export function CounterfactualPanel({
           generation: digest,
           routed,
           routedSummary,
+          routedScenario,
           paused: comparisonParked ? { right: true } : undefined,
           sweepKind,
           sweepNodeId: processId || undefined,
@@ -238,10 +254,17 @@ export function CounterfactualPanel({
     if (input.kind === "requestedUnits") {
       setRequestedUnits(value);
     } else if (input.kind === "exceptions" && input.splitId) {
-      const total = input.totalUnits ?? requestedUnits;
+      const splitNode = nodes.find((candidate) => candidate.id === input.splitId);
+      const inObserved =
+        Array.isArray(splitNode?.data.observedCases) && splitNode.data.observedCases.length > 0;
+      const missing = inObserved
+        ? splitNode!.data.observedCases!.filter((entry) => entry.route === "unknown").length
+        : (splitNode?.data.missingCases ?? 0);
       updateNodeData(input.splitId, {
-        standardCases: Math.max(0, total - value),
-        exceptionCases: value,
+        ...flipSplitCases(input.totalUnits ?? requestedUnits, missing, value),
+        ...(inObserved
+          ? { observedCases: null, order: "standard_first" as const, missingCases: missing }
+          : {}),
       });
     } else if (input.kind === "availableMinutes" && input.nodeId) {
       updateNodeData(input.nodeId, { availableSeconds: value * 60 });
@@ -276,7 +299,7 @@ export function CounterfactualPanel({
         <div>
           <h2>Try on a branch</h2>
           <p className="small muted" id="cf-subtitle">
-            {candidateName} against {baselineName}
+            {candidateName} against {routedBoard ? "the pinned route" : baselineName}
           </p>
         </div>
         <div className="counterfactual__actions">
@@ -432,7 +455,7 @@ export function CounterfactualPanel({
               <thead>
                 <tr>
                   <th scope="col">Measure</th>
-                  <th scope="col">{baselineName}</th>
+                  <th scope="col">{model?.routed ? "Pinned route" : baselineName}</th>
                   <th scope="col">{candidateName}</th>
                   <th scope="col">Δ</th>
                 </tr>
@@ -510,13 +533,13 @@ export function CounterfactualPanel({
                   aria-pressed={selected?.value === flip.value}
                   onClick={() => setSelected(flip)}
                 >
-                  Flip at {flip.value} {model?.flipInput.unit}
+                  {flip.after === "unknown" ? "Count crosses" : "Flip"} at {flip.value} {model?.flipInput.unit}
                 </button>
               ))}
             </div>
             {model && model.flips.length === 0 ? (
               <p id="cf-no-flip" className="small muted">
-                No reversal in the tested range; the verdict holds there.
+                No reversal established in the tested range.
               </p>
             ) : null}
             {selected && model ? (
@@ -533,7 +556,7 @@ export function CounterfactualPanel({
                     data-value={selected.previous}
                     onClick={() => applyFlip(selected, "previous")}
                   >
-                    At {selected.previousText}: {winnerText(selected, "before")}
+                    At {selected.previousText}: {winnerText(selected, "before", model.routed)}
                   </button>
                   <button
                     id="cf-flip-right"
@@ -542,7 +565,7 @@ export function CounterfactualPanel({
                     data-value={selected.value}
                     onClick={() => applyFlip(selected, "value")}
                   >
-                    At {selected.valueText}: {winnerText(selected, "after")}
+                    At {selected.valueText}: {winnerText(selected, "after", model.routed)}
                   </button>
                 </div>
               </div>

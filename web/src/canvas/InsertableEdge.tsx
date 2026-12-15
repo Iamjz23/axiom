@@ -2,9 +2,11 @@ import {
   BaseEdge,
   EdgeLabelRenderer,
   getSmoothStepPath,
+  getBezierPath,
   type EdgeProps,
 } from "@xyflow/react";
 import type { Layer } from "../domain/types";
+import type { TraceHighlight } from "../domain/traceTour";
 
 /**
  * W5a/W5b: every wire is one custom edge so the label can carry controls that a
@@ -17,6 +19,13 @@ export type RouteEdgeArm = "standard" | "exception";
 export type RouteEdgeData = {
   /** Static reading for this layer: "minutes", "annotation: material", ... */
   label?: string;
+  description?: string;
+  curved?: boolean;
+  reading?: string;
+  probing?: boolean;
+  flagged?: boolean;
+  private?: boolean;
+  step?: TraceHighlight | null;
   /** The layer-specific sentence shown on a selected decision wire. */
   decision?: string;
   layer?: Layer;
@@ -45,7 +54,9 @@ export function InsertableEdge({
   interactionWidth,
   data,
 }: EdgeProps) {
-  const [path, labelX, labelY] = getSmoothStepPath({
+  const route = (data ?? {}) as RouteEdgeData;
+  const geometry = route.curved ? getBezierPath : getSmoothStepPath;
+  const [path, labelX, labelY] = geometry({
     sourceX,
     sourceY,
     targetX,
@@ -53,7 +64,6 @@ export function InsertableEdge({
     sourcePosition,
     targetPosition,
   });
-  const route = (data ?? {}) as RouteEdgeData;
   const count = typeof route.count === "number" ? route.count : null;
   return (
     <>
@@ -64,14 +74,29 @@ export function InsertableEdge({
         style={style}
         interactionWidth={interactionWidth}
       />
+      {route.reading && !route.private && !route.step && (
+        <path className="wire-response" key={route.reading} d={path} fill="none"
+          stroke={style?.stroke} strokeWidth="6" pointerEvents="none" aria-hidden="true" />
+      )}
+      {route.step && route.step.motionMs > 0 && (
+        <circle className="trace-token" key={route.step.stepKey} r={5.5} fill="#b9dbff" stroke="#438dff"
+          strokeWidth={2} pointerEvents="none" aria-hidden="true" data-token-edge={id}>
+          <animateMotion path={path} dur={route.step.motionMs + "ms"} fill="freeze" />
+        </circle>
+      )}
       <EdgeLabelRenderer>
         <div
           className={`route-edge-label${route.layer ? ` route-edge-label--${route.layer}` : ""}`}
           data-edge-label={id}
+          data-xray={route.flagged || undefined}
+          title={route.description || undefined}
           style={{
             transform: `translate(-50%, -50%) translate(${labelX}px, ${labelY}px)`,
           }}
         >
+          {route.private && <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="#edc565" strokeWidth="1.6" role="img" aria-label="Private boundary">
+            <rect x="3" y="7" width="10" height="7" rx="2" /><path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+          </svg>}
           {route.label ? (
             <span className="route-edge-label__text">{route.label}</span>
           ) : null}
@@ -89,9 +114,10 @@ export function InsertableEdge({
           {route.arm && count !== null ? (
             <button
               id={`route-count-${id}`}
+              disabled={route.probing}
               type="button"
               className="route-edge-label__count"
-              aria-label={`${count} cases on the ${route.arm} arm. Show the contributing case set.`}
+              aria-label={`${count} cases on the ${route.arm} arm.${route.probing ? "" : " Show the contributing case set."}`}
               onClick={(event) => {
                 event.stopPropagation();
                 route.onOpenCases?.(id, route.arm as RouteEdgeArm);

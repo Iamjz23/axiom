@@ -1,0 +1,108 @@
+/* X-Ray adds a finding to the real card and wire, not a second graph.
+   The ledger reuses the inspector column; the probe replaces the tour strip. */
+@media screen {
+  #studio-xray span { color: #ffbf6a; font-variant-numeric: tabular-nums; }
+  .studio-workspace .card[data-live] .card__head { gap: 5px; flex-wrap: wrap; }
+  .studio-workspace .card[data-live] .live-private { display: flex; align-items: center; }
+  .studio-workspace .card[data-live] .live-modified::before { margin-right: 0; }
+  .node-instruments { display: inline-flex; align-items: center; gap: 2px; }
+  .studio-workspace .node-instruments button {
+    width: 26px; height: 26px; min-height: 26px; display: grid; place-items: center; position: relative;
+    border: 0; background: transparent; color: #c9d1dd; border-radius: 4px; padding: 0; cursor: pointer;
+    font: 16px/1 var(--sans);
+  }
+  .studio-workspace .node-instruments .xray-node { color: #ffbf6a; }
+  .studio-workspace .node-instruments button:hover,
+  .studio-workspace .node-instruments button[aria-pressed="true"] { color: #fff; background: #ffffff15; }
+  .studio-workspace .node-instruments .node-probe[aria-pressed="true"] { color: #ff9dac; }
+  .studio-workspace .node-instruments button:focus-visible { outline: 2px solid #9bc5fb; outline-offset: 0; }
+  .node-probe span {
+    position: absolute; top: calc(100% + 3px); right: 0; visibility: hidden;
+    padding: 6px 10px; font-size: 14px; background: #292c32; color: #fff;
+    border: 1px solid #585c64; border-radius: 4px; pointer-events: none;
+  }
+  .node-probe:is(:hover,:focus-visible) span { visibility: visible; }
+  .studio-workspace #board .route-edge-label[data-xray] { border-color: #ae8248; }
+  .studio-workspace #board .route-edge-label[data-xray]::after {
+    content: ""; position: absolute; right: -4px; top: -4px; width: 9px; height: 9px;
+    background: #f7bd64; border: 1px solid #16171b; transform: rotate(45deg); pointer-events: none;
+  }
+  .studio-workspace #board .route-edge-label[data-xray]:empty {
+    display: block; border: 0; padding: 0;
+  }
+  .studio-workspace .card[data-live][data-diagnosed] { outline: 2px solid #e2ba76; outline-offset: 3px; }
+
+  #xray-ledger.inspector {
+    border-inline-start: 1px solid var(--hair);
+    background: #151619; color: #eff1f5;
+    padding: 12px 18px 20px; overflow-y: auto; min-height: 0;
+    font-size: 14px; line-height: 1.46; overflow-wrap: anywhere;
+  }
+  #xray-ledger:focus { outline: none; }
+  #xray-ledger:focus-visible { box-shadow: inset 3px 0 #96bff2; }
+  #xray-ledger header { display: flex; align-items: center; justify-content: space-between; color: #acb5c0; font-size: 13px; }
+  #xray-ledger h2 { text-transform: none; margin: 8px 0 10px; padding: 0; letter-spacing: -.02em; font-size: 21px; line-height: 1.25; font-weight: 600; }
+  #xray-ledger h3 { margin: 0; font-size: 14px; line-height: 1.35; font-weight: 600; letter-spacing: 0; color: #eff2f6; }
+  #xray-ledger p { margin: 5px 0 10px; color: #c2c7d0; }
+  #xray-ledger .xray-summary { color: #afb6c0; margin-bottom: 18px; font-size: 13px; }
+  #xray-ledger .xray-question { margin: 18px 0; padding-left: 12px; border-left: 2px solid #98bdf0; }
+  #xray-ledger .xray-question h3 { color: #a4c6f8; font-size: 13px; }
+  #xray-ledger #discovery-question { color: #fcfdff; font-size: 16px; line-height: 1.4; }
+  #xray-ledger .xray-detail, #xray-ledger .xray-context, #xray-ledger details { border-top: 1px solid #32343a; }
+  #xray-ledger .xray-detail, #xray-ledger .xray-context { padding: 14px 0 4px; }
+  #xray-ledger .xray-detail h3 { color: #ffbf6a; }
+  #xray-ledger .xray-basis { display: inline-block; margin-top: 5px; color: #acb5c0; text-transform: capitalize; font-size: 12px; }
+  #xray-ledger .xray-reading + .xray-reading { border-top: 1px solid #32343a; padding-top: 8px; }
+  #xray-ledger .xray-reading { padding: 0 0 11px 14px; }
+  #xray-ledger summary {
+    display: flex; align-items: baseline; gap: 7px; padding: 13px 0;
+    cursor: pointer; line-height: 1.35; list-style: none; font-weight: 530;
+  }
+  #xray-ledger summary::before { content: "›"; color: #a6b0bd; font-size: 17px; line-height: 1; }
+  #xray-ledger details[open] summary::before { transform: rotate(90deg); }
+  #xray-ledger summary small { margin-left: auto; color: #aeb5c0; font-weight: 400; font-size: 12px; }
+  #xray-ledger [data-state="flag"] summary small { color: #ffbd6e; }
+  #xray-ledger [data-state="clear"] summary small { color: #7cdeb7; }
+  #xray-ledger button {
+    padding: 4px 0; min-height: 32px; text-align: left; background: transparent;
+    border: 0; color: #abd0ff; font-size: 13px; font-weight: 500;
+  }
+  #xray-ledger .xray-reading button { display: block; }
+  #xray-ledger button:is(:hover,:focus-visible), #xray-ledger summary:hover { color: #fff; }
+  #xray-ledger #xray-close { font-size: 21px; color: #bec5ce; width: 32px; text-align: center; }
+  #xray-ledger #xray-probe { min-height: 34px; padding: 5px 12px; border: 1px solid #4d5561; border-radius: 5px; }
+  #xray-ledger :is(button,summary):focus-visible { outline: 2px solid #a2cbff; outline-offset: 1px; }
+
+  .studio-workspace[data-probing] #studio-hud button:disabled:not(.hud-trace) { opacity: 1; cursor: default; }
+  .studio-workspace #studio-hud[data-injected] { border-top: 1px solid #9b4855; }
+  .studio-workspace #studio-hud[data-injected] .hud-trust span:first-child { color: #ffa5b1; border-color: #814957; background: #311e23; }
+  .studio-workspace .card[data-live][data-probe-target] { outline: 2px solid #b0caf0; outline-offset: 3px; }
+  .studio-workspace .card[data-live][data-probe-path] { outline: 2px solid #e15e71; outline-offset: 3px; }
+  .studio-workspace .card[data-live]:is([data-probe-root],[data-probe-jam],[data-probe-loss]) {
+    outline: 2px solid #ff7187; outline-offset: 3px; background: #2d1c22;
+  }
+  .studio-workspace .card[data-live] .probe-marker { font-weight: 600; font-size: 13px; color: #ff9cad; }
+  .studio-workspace[data-probing] .live-parameter input[type="range"] { cursor: default; opacity: .62; }
+  .studio-workspace #board .edge-unaffected .react-flow__edge-path { stroke: #88919d !important; opacity: .62; }
+  .studio-workspace #board .react-flow__edge.edge-fault:not(.edge-private) .react-flow__edge-path {
+    stroke: #ff5d77 !important; stroke-width: 4.3 !important;
+  }
+  /* The private lock remains gold and dotted; use the outside rail for faults. */
+  .studio-workspace #board .edge-fault.edge-private .react-flow__edge-path {
+    filter: drop-shadow(0 2px #e65971) drop-shadow(0 -2px #e65971);
+  }
+  @media (max-width: 1050px) {
+    .studio-workspace .studio-dock { flex-wrap: wrap; gap: 5px; }
+    .studio-dock #studio-quick-bar { max-width: 100%; flex-wrap: wrap; }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .studio-workspace #board .edge-fault .react-flow__edge-path { animation: fault-mark .24s ease-out; }
+    @keyframes fault-mark { from { opacity: .3; } to { opacity: 1; } }
+  }
+  @media (forced-colors: active) {
+    #xray-ledger :is(button,summary), .studio-workspace .node-instruments button { border: 1px solid ButtonText; }
+    .studio-workspace .card[data-live]:is([data-probe-path],[data-probe-root],[data-probe-jam],[data-probe-loss]) { outline-color: Highlight; }
+    .studio-workspace #board .react-flow__edge.edge-fault .react-flow__edge-path { stroke: Highlight !important; }
+    .studio-workspace #board .route-edge-label[data-xray]::after { background: Highlight; forced-color-adjust: none; }
+  }
+}

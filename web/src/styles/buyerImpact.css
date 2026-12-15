@@ -1,0 +1,12 @@
+@media screen {
+  #buyer-impact {
+    color: var(--hi); background: #111216; border-top: 1px solid var(--hair); font-size: 13px;
+    padding: 0 18px; max-height: 25vh; overflow: auto; flex: 0 0 auto;
+  }
+  #buyer-impact summary { padding: 10px 0; cursor: pointer; font-weight: 550; }
+  #buyer-impact dl { display: flex; flex-wrap: wrap; gap: 8px 32px; margin: 0; }
+  #buyer-impact dt, #buyer-impact p { color: var(--lo); }
+  #buyer-impact dd { margin: 2px 0 0; font-variant-numeric: tabular-nums; }
+  #buyer-impact p { margin: 8px 0 12px; }
+}
+@media print { #buyer-impact { display: none; } }

@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, type Page } from "@playwright/test";
 
 /**
@@ -6,7 +7,7 @@ import { expect, type Page } from "@playwright/test";
  * opens the most recent one.
  */
 export async function openSeed(page: Page): Promise<void> {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   const previous = (await page.locator("#branch-select").count())
     ? await page.locator("#branch-select").inputValue()
@@ -27,7 +28,7 @@ export async function openSeed(page: Page): Promise<void> {
 
 /** The accounting packet: four cases, reviewer minutes, no selling price. */
 export async function openAccounting(page: Page): Promise<void> {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   const previous = (await page.locator("#branch-select").count())
     ? await page.locator("#branch-select").inputValue()

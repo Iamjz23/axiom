@@ -66,9 +66,31 @@ def _smoke(args: argparse.Namespace) -> int:
     return 0 if result.get("ok") else 1
 
 
+def _validate_import(args: argparse.Namespace) -> int:
+    import json
+    import sys
+
+    from .errors import ApiProblem
+    from .studio import validate_path
+
+    try:
+        packet = validate_path(Path(args.file))
+    except (OSError, ApiProblem) as exc:
+        message = exc.message if isinstance(exc, ApiProblem) else "Unable to read the selected file."
+        print(json.dumps({"valid": False, "message": message}), file=sys.stderr)
+        return 2
+    print(json.dumps({"valid": True, "version": packet.version, "nodes": len(packet.graph.nodes),
+                      "edges": len(packet.graph.edges), "domain_kpis": len(packet.domain_kpis)}))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="axiom", description="AXIOM v3 local service")
+    parser = argparse.ArgumentParser(prog="axiom", description="AXIOM local service")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    validate = sub.add_parser("validate-import", help="validate a Studio .axiom.json packet offline; no writes")
+    validate.add_argument("file")
+    validate.set_defaults(handler=_validate_import)
 
     serve = sub.add_parser("serve", help="serve the API and the built client")
     serve.add_argument("--host", default="127.0.0.1")

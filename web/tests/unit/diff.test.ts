@@ -169,6 +169,47 @@ describe("graphDiff: affected resources", () => {
     };
     expect(graphDiff(base, { nodes: seedNodes, edges: [...seedEdges, context] }).affectedResources).toEqual([]);
   });
+
+  it("marks every pool affected when observedCases or split order changes on a decision node", () => {
+    const split: BoardNode = {
+      id: "split",
+      type: "card",
+      position: { x: 0, y: 0 },
+      data: {
+        family: "decision",
+        title: "Triage",
+        standardCases: 1,
+        exceptionCases: 1,
+        order: "standard_first",
+      },
+    };
+    const withSplit = { nodes: [...seedNodes, split], edges: seedEdges };
+    const orderChanged = {
+      nodes: [...seedNodes, { ...split, data: { ...split.data, order: "exception_first" as const } }],
+      edges: seedEdges,
+    };
+    expect(graphDiff(withSplit, orderChanged).affectedResources).toEqual(["operator"]);
+    const observedChanged = {
+      nodes: [
+        ...seedNodes,
+        {
+          ...split,
+          data: {
+            ...split.data,
+            order: "observed" as const,
+            observedCases: [{ id: "C-1", route: "standard" as const }],
+          },
+        },
+      ],
+      edges: seedEdges,
+    };
+    expect(graphDiff(withSplit, observedChanged).affectedResources).toEqual(["operator"]);
+    const missingRuleChanged = {
+      nodes: [...seedNodes, { ...split, data: { ...split.data, missing: "exception" as const } }],
+      edges: seedEdges,
+    };
+    expect(graphDiff(withSplit, missingRuleChanged).affectedResources).toEqual(["operator"]);
+  });
 });
 
 describe("graphDiff: changed assumptions", () => {

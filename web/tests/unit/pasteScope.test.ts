@@ -41,7 +41,7 @@ describe("a pasted source keeps its scope and survives a failed write", () => {
   });
 
   it("stores company material as private unless the author chooses otherwise", async () => {
-    const addSource = vi.spyOn(api, "addSource").mockResolvedValue({ id: "src_1" } as never);
+    const addSource = vi.spyOn(api, "addSource").mockImplementation(async (_id,input) => ({ ...input,id:input.source_id,version:1 }) as never);
     await useBlueprint.getState().startCustomCase({
       word: "Invoice",
       sourceTitle: "Vendor note",
@@ -56,7 +56,7 @@ describe("a pasted source keeps its scope and survives a failed write", () => {
   });
 
   it("passes an explicit shareable choice through", async () => {
-    const addSource = vi.spyOn(api, "addSource").mockResolvedValue({ id: "src_2" } as never);
+    const addSource = vi.spyOn(api, "addSource").mockImplementation(async (_id,input) => ({ ...input,id:input.source_id,version:1 }) as never);
     await useBlueprint.getState().startCustomCase({
       word: "Invoice",
       sourceTitle: "Public posting",
@@ -73,7 +73,7 @@ describe("a pasted source keeps its scope and survives a failed write", () => {
     const addSource = vi
       .spyOn(api, "addSource")
       .mockRejectedValueOnce(new Error("disk full"))
-      .mockResolvedValueOnce({ id: "src_3" } as never);
+      .mockImplementationOnce(async (_id,input) => ({ ...input,id:input.source_id,version:1 }) as never);
     await useBlueprint.getState().startCustomCase({
       word: "Invoice",
       sourceTitle: "Vendor note",
@@ -114,7 +114,7 @@ describe("a pasted source keeps its scope and survives a failed write", () => {
   });
 
   it("discloses the storage limit instead of truncating silently", async () => {
-    const addSource = vi.spyOn(api, "addSource").mockResolvedValue({ id: "src_4" } as never);
+    const addSource = vi.spyOn(api, "addSource").mockImplementation(async (_id,input) => ({ ...input,id:input.source_id,version:1 }) as never);
     const text = "x".repeat(200_001);
     await useBlueprint.getState().startCustomCase({
       word: "Invoice",

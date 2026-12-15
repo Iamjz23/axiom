@@ -113,6 +113,9 @@ test("a normal session raises no console or page error", async ({ page }) => {
   await page.locator("#compare-panel .drawer__head button").click();
 
   await page.locator("#open-export").click();
+  // The AP case now opens its declared memo. Check the interview view explicitly.
+  await expect(page.locator("#doc-disposition")).toHaveAttribute("aria-pressed", "true");
+  await page.locator("#doc-interview").click();
   await expect(page.locator("#export-preview")).toContainText("compatible exceptions");
   await page.locator("#export-panel .drawer__head button").click();
 

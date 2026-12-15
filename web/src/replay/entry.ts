@@ -5,7 +5,9 @@ import {
   evaluateRoutedRun,
   type RoutedRunOutput,
 } from "../domain/routedRun";
-import { hasDecisionCard } from "../domain/routedProjection";
+import { archivedWindowProjection, hasDecisionCard } from "../domain/routedProjection";
+import { evaluatePlanRun, evaluateVectorPlanRun } from "../domain/planProjection";
+import { serialPoolAmbiguity } from "../domain/project";
 import { fromGraphPayload, type GraphPayload } from "../domain/snapshot";
 import { comparisonSweep, sweepRecord } from "../domain/sweep";
 
@@ -25,7 +27,10 @@ import { comparisonSweep, sweepRecord } from "../domain/sweep";
  * `replay.mjs` can never record a `mismatch` for a run it could not reproduce.
  * Bump both together whenever the replayed output changes shape.
  */
-export const REPLAY_RUNNER_VERSION = "axiom-replay/4";
+export const REPLAY_RUNNER_VERSION = "axiom-replay/8";
+/** Runner /8 output key sets did not change. A pre-/5 bundle must not silently
+ * ignore the extra comparison semantics or the stored-run archive switch. */
+export const REPLAY_COMPARISON_POLICY = "axiom-run-policy/5";
 
 /**
  * R4-7: the shape of the replayed output, kept next to the version it belongs to.
@@ -62,6 +67,14 @@ export const REPLAY_OUTPUT_KEYS = {
     "verdict",
     "verdict_reason",
   ],
+  plan: [
+    "comparable", "currency", "engine_version", "ledgers", "plan", "reasons",
+    "requested_units", "rows", "verdict", "verdict_reason",
+  ],
+  vector: [
+    "comparable", "currency", "engine_version", "ledgers", "plan", "reasons",
+    "requested_units", "rows", "verdict", "verdict_reason",
+  ],
   "routed.comparison": [
     "baseline_step_seconds",
     "basis",
@@ -92,6 +105,10 @@ export type ReplayRequest = {
   /** The names the displayed comparison used; the verdict text quotes them. */
   baseline_name?: string;
   candidate_name?: string;
+  /** Private shadow evaluation for mismatching historical receipts only. */
+  archive_window_v5?: boolean;
+  /** Internal only. Selected by the API from an existing ordinary run. */
+  comparison_policy?: "archive_v4";
 };
 
 export type ReplayOutput = {
@@ -124,11 +141,54 @@ export class ReplayRequestError extends Error {
   }
 }
 
-export type ReplayResult = ReplayOutput | RoutedRunOutput;
+export type ReplayResult = ReplayOutput | RoutedRunOutput |
+  ReturnType<typeof evaluatePlanRun> | ReturnType<typeof evaluateVectorPlanRun>;
 
 /** Dispatch on the engine the run names; never on the shape of the answer. */
 export function evaluateRun(request: ReplayRequest): ReplayResult {
   const engine = request.engine_version ?? SERIAL_ENGINE_VERSION;
+  if (request.comparison_policy !== undefined && request.comparison_policy !== "archive_v4") {
+    throw new ReplayRequestError("unsupported comparison policy");
+  }
+  const readable = (graph: GraphPayload) => {
+    if (!Array.isArray(graph?.nodes) || !Array.isArray(graph.edges) ||
+        !graph.nodes.every((n) => n?.data) || !graph.edges.every((e) => e)) {
+      throw new ReplayRequestError("a stored snapshot is not a readable graph");
+    }
+    const version = graph.schema_version === undefined ? 1 : graph.schema_version;
+    if (![1,2,3,4].includes(version) || graph.nodes.some(n =>
+        typeof n.data !== "object" ||
+        (version < 3 && Object.hasOwn(n.data, "jointCounts")) ||
+        (version !== 4 && (Object.hasOwn(n.data, "extraResources") || Object.hasOwn(n.data, "retryEvents"))))) {
+      throw new ReplayRequestError("the graph version cannot carry these inputs");
+    }
+    return graph.schema_version === undefined ? { ...graph, schema_version: version } : graph;
+  };
+  request = { ...request, baseline: readable(request.baseline), candidate: readable(request.candidate) };
+  if (engine === "routed-week/2" || engine === "routed-week/3") {
+    const schema = engine === "routed-week/2" ? 3 : 4;
+    if (request.candidate.schema_version !== schema || request.archive_window_v5 !== undefined ||
+        request.comparison_policy !== undefined ||
+        ![schema-1,schema].includes(request.baseline.schema_version)) {
+      throw new ReplayRequestError("a plan requires its matching candidate and compatible parent schema");
+    }
+    try {
+      return schema === 4 ? evaluateVectorPlanRun(request) : evaluatePlanRun(request);
+    } catch {
+      // Never forward a private case identifier, label or draft to stderr.
+      throw new ReplayRequestError("the two-decision plan is not executable");
+    }
+  }
+  if (request.baseline.schema_version >= 3 || request.candidate.schema_version >= 3) {
+    throw new ReplayRequestError("advanced graphs require their matching plan engine");
+  }
+  // /6 refuses ambiguous serial snapshots (including a serial baseline
+  // beside a routed candidate). No replay of an old first/last-wins value.
+  for (const graph of [request.baseline, request.candidate]) {
+    if (hasDecisionCard(graph.nodes)) continue;
+    const issue = serialPoolAmbiguity(graph.nodes, graph.edges);
+    if (issue) throw new ReplayRequestError(issue.message);
+  }
   if (engine === SERIAL_ENGINE_VERSION) return evaluateSerialRun(request);
   if (engine === ROUTED_ENGINE_VERSION) return evaluateRoutedReplay(request);
   throw new ReplayRequestError("engine_version " + JSON.stringify(engine) + " has no replay in this build");
@@ -151,9 +211,11 @@ function evaluateRoutedReplay(request: ReplayRequest): RoutedRunOutput {
     );
   }
   return evaluateRoutedRun({
-    baseline: { name: request.baseline_name, nodes: baseline.nodes, edges: baseline.edges },
-    candidate: { name: request.candidate_name, nodes: candidate.nodes, edges: candidate.edges },
-  });
+    baseline: { name: request.baseline_name, nodes: baseline.nodes, edges: baseline.edges,
+      schema_version: request.baseline.schema_version },
+    candidate: { name: request.candidate_name, nodes: candidate.nodes, edges: candidate.edges,
+      schema_version: request.candidate.schema_version },
+  }, request.archive_window_v5 === true ? archivedWindowProjection : undefined, request.comparison_policy);
 }
 
 export function evaluateSerialRun(request: ReplayRequest): ReplayOutput {
@@ -162,21 +224,26 @@ export function evaluateSerialRun(request: ReplayRequest): ReplayOutput {
   const left = sideOf({
     name: request.baseline_name || "baseline",
     nodes: leftGraph.nodes,
+    schema_version: request.baseline.schema_version,
     edges: leftGraph.edges,
     requestedUnits: leftGraph.requestedUnits,
-  });
+  }, request.comparison_policy);
   const right = sideOf({
     name: request.candidate_name || "candidate",
     nodes: rightGraph.nodes,
+    schema_version: request.candidate.schema_version,
     edges: rightGraph.edges,
     requestedUnits: rightGraph.requestedUnits,
-  });
-  const comparison = compareSides(left, right);
-  const verdict = dominance(left, right);
+  }, request.comparison_policy);
+  const comparison = compareSides(left, right, request.comparison_policy);
+  const verdict = dominance(left, right, request.comparison_policy);
   const sweep = comparisonSweep(
-    { name: left.name, nodes: left.nodes, edges: left.edges, requestedUnits: rightGraph.requestedUnits },
-    { name: right.name, nodes: right.nodes, edges: right.edges, requestedUnits: rightGraph.requestedUnits },
+    { name: left.name, nodes: left.nodes, edges: left.edges, requestedUnits: rightGraph.requestedUnits,
+      schema_version: request.baseline.schema_version },
+    { name: right.name, nodes: right.nodes, edges: right.edges, requestedUnits: rightGraph.requestedUnits,
+      schema_version: request.candidate.schema_version },
     rightGraph.requestedUnits,
+    request.comparison_policy,
   );
   return {
     comparable: comparison.comparable,

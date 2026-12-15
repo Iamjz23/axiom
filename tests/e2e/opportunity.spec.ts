@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 import { openAccounting } from "./open";
 
@@ -114,7 +115,7 @@ test("an accounting packet can name redesigns without inventing a margin", async
  * answer an internal-service case that has no price.
  */
 test("the AP prefill route is ranked on throughput, not forced into money", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await page.locator("#open-library").click();
   await expect(page.locator("#library-panel")).toBeVisible();
@@ -190,7 +191,7 @@ test("the AP prefill route is ranked on throughput, not forced into money", asyn
  * when every tested case wins on the case's own metric.
  */
 test("a named decisive claim that no reviewer supports blocks Ready", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   await page.locator("#open-library").click();
   await page.locator("#pack-ap-exception").click();

@@ -13,7 +13,7 @@ import argparse
 import json
 from pathlib import Path
 
-from _common import provenance, sha256_file, write_json
+from _common import Source, provenance, write_json
 
 TRANSFORM_VERSION = "onet-role/1"
 UNKNOWN_LOCALLY = [
@@ -30,13 +30,17 @@ def main() -> int:
     parser.add_argument("--out", required=True)
     parser.add_argument("--retrieval-date", default="fixture")
     parser.add_argument("--fixture", action="store_true")
+    parser.add_argument("--sha256", help="Pinned SHA-256 of the input bytes; required for public extracts")
     args = parser.parse_args()
 
     path = Path(args.json)
-    source = json.loads(path.read_text(encoding="utf-8"))
+    record = Source(path, args)
+    source = record.profile()
     for key in ("code", "title", "release", "geography", "tasks"):
         if key not in source:
             raise SystemExit("the O*NET record is missing " + key)
+    if not isinstance(source["tasks"], list) or len(source["tasks"]) > 2_000:
+        raise SystemExit("O*NET tasks must be a list of at most 2,000 entries")
 
     payload = {
         "provenance": provenance(
@@ -44,7 +48,7 @@ def main() -> int:
             publisher="U.S. Department of Labor / O*NET Center",
             licence="O*NET data is publicly available; see the O*NET terms of use",
             retrieval_date=args.retrieval_date,
-            source_sha256=sha256_file(path),
+            source_sha256=record.checksum(),
             transform_version=TRANSFORM_VERSION,
             synthetic_fixture=bool(args.fixture),
         ),

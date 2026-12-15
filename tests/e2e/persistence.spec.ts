@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 import { openSeed } from "./open";
 
@@ -41,7 +42,7 @@ test("a save survives reload, and a stale second tab keeps its draft", async ({ 
 
   // A second tab opens at the same revision, then the first tab saves.
   const second = await page.context().newPage();
-  await second.goto("/");
+  await visitProof(second);
   await expect(second.locator('[data-hydrated="true"]')).toBeVisible();
   await expect(second.locator("#feasible-units")).toHaveText("8 served");
 
@@ -84,7 +85,9 @@ test("a failed save keeps the editable draft, and a retry persists it", async ({
   const slider = page.locator("#orders-slider");
   await slider.focus();
   await slider.press("ArrowRight");
-  await expect(page.locator("#save-state")).toHaveText("Save failed");
+  await expect(page.locator("#save-state")).toHaveText("Save unconfirmed");
+  await expect(page.locator("#retry-save")).toHaveText("Retry same save");
+  await expect(page.locator("#save-recovery")).toContainText("Last confirmed: revision 0");
   await expect(page.locator("#requested-load")).toContainText("84 of 100 min");
   await expect(slider).toHaveValue("7");
 

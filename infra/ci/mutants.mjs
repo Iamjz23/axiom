@@ -18,6 +18,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { workingInputDigest } from "./receipt.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -90,8 +91,8 @@ export const CASES = [
     id: "R49-policy-version",
     why: "the fingerprint algorithm and its version must move together",
     file: "api/axiom/store.py",
-    find: 'POLICY_VERSION = "axiom-run-policy/4"',
-    replace: 'POLICY_VERSION = "axiom-run-policy/3"',
+    find: "\nPOLICY_VERSION = \"axiom-run-policy/5\"",
+    replace: "\nPOLICY_VERSION = \"axiom-run-policy/4\"",
     test: "PY api/tests/test_decision_runs.py",
   },
   {
@@ -170,7 +171,7 @@ export const CASES = [
     id: "M1.1-absent-gate",
     why: "a mandatory condition that is not recorded must not count as a pass",
     file: "web/src/domain/evaluateCandidate.ts",
-    find: "  const absentConditions = contract.requiredConditions.filter((id) => !gateStates.has(id));",
+    find: "  const absentConditions = contract.requiredConditions.filter((id) => !recorded.has(id));",
     replace: "  const absentConditions: string[] = [];",
     test: "WEB tests/unit/evaluateCandidate.test.ts",
   },
@@ -758,7 +759,7 @@ export const CASES = [
   {
     id: "W1b-role-field",
     why: "the actor mapping the panel sends must be accepted by the import mapping model",
-    file: "api/axiom/routes.py",
+    file: "api/axiom/import_depth_api.py",
     find: "    role: str | None = Field(default=None, max_length=80)",
     replace: "    # role field removed on purpose",
     test: "PY api/tests/test_import_integrity.py",
@@ -1147,8 +1148,8 @@ export const CASES = [
     id: "R1-1-routed-eligibility",
     why: "a routed run reads the baseline's contract terms from the baseline, not from the candidate (R1-1)",
     file: "web/src/domain/routedRun.ts",
-    find: "      ...contractTermsOf(baseline.nodes, baselineCurrency),",
-    replace: "      ...contractTermsOf(candidate.nodes, baselineCurrency),",
+    find: "      nodes: baseline.nodes, edges: baseline.edges,\n      ...contractTermsOf(baseline.nodes, baselineCurrency),",
+    replace: "      nodes: candidate.nodes, edges: candidate.edges,\n      ...contractTermsOf(candidate.nodes, baselineCurrency),",
     test: "WEB tests/unit/routedRun.test.ts",
   },
   {
@@ -1235,8 +1236,8 @@ export const CASES = [
     id: "R1-11-exact-contribution",
     why: "contribution is compared as BigInt so two amounts above 2^53 one cent apart do not tie (R1-11)",
     file: "web/src/domain/evaluateCandidate.ts",
-    find: "    return Number(BigInt(right) - BigInt(left));",
-    replace: "    return Number(right) - Number(left);",
+    find: "  if (metric === \"weekly_contribution_delta\") return exactInteger(side.contributionCents);",
+    replace: "  if (metric === \"weekly_contribution_delta\") return side.contributionCents == null ? null : BigInt(Number(side.contributionCents));",
     test: "WEB tests/unit/evaluateCandidate.test.ts",
   },
   {
@@ -1274,7 +1275,7 @@ export const CASES = [
   {
     id: "R1-17-term-whitespace-web",
     why: "free-text contract terms strip the shared whitespace set, not trim() (R1-17)",
-    file: "web/src/domain/compare.ts",
+    file: "web/src/domain/comparisonBoundary.ts",
     find: "  const text = value.replace(TERM_EDGE, \"\");",
     replace: "  const text = value.trim();",
     test: "WEB tests/unit/compare.test.ts",
@@ -1819,16 +1820,16 @@ export const CASES = [
     id: "W4a1-return-focus-invoker",
     why: "closing a panel returns focus to the control that opened it (UX-02)",
     file: "web/src/shell/PanelHost.tsx",
-    find: "      returnTo?.focus?.();",
-    replace: "      void returnTo;",
+    find: "        target.focus();",
+    replace: "        void target;",
     test: "WEB tests/unit/panelHost.test.tsx",
   },
   {
     id: "W4a1-invoker-fallback",
     why: "when focus was on nothing at open, focus returns to the invoker the descriptor names (UX-02)",
     file: "web/src/shell/PanelHost.tsx",
-    find: "previous.isConnected ? previous : invoker;",
-    replace: "previous.isConnected ? previous : null;",
+    find: "for (const target of [previous, invoker, fallback])",
+    replace: "for (const target of [previous, null, fallback])",
     test: "WEB tests/unit/panelHost.test.tsx",
   },
   {
@@ -1931,7 +1932,7 @@ export const CASES = [
     id: "M3.3-declared-order",
     why: "the routed projection replays the card's declared arrival order",
     file: "web/src/domain/routedProjection.ts",
-    find: "    order: decision.data.order ?? \"standard_first\",",
+    find: "    order: observedCases ? \"observed\" : (decision.data.order ?? \"standard_first\"),",
     replace: "    order: \"standard_first\",",
     test: "WEB tests/unit/routedProjection.test.ts",
   },
@@ -2113,10 +2114,10 @@ export const CASES = [
   },
   {
     id: "W8f2-pending-source-not-persisted",
-    why: "a source whose write failed is kept on this device under the project id, so a reload keeps the recoverable text",
+    why: "V2.3 supersedes reload storage: a failed paste keeps its exact project-scoped retry only in the visible tab",
     file: "web/src/state/blueprint.ts",
-    find: "        savePendingSource(pending);",
-    replace: "        void pending;",
+    find: "          else set({ pendingSource: Object.freeze(pending), sourceNotice: PENDING_SOURCE_NOTICE });",
+    replace: "          else set({ pendingSource: null, sourceNotice: PENDING_SOURCE_NOTICE });",
     test: "WEB tests/unit/startMode.test.ts",
   },
   {
@@ -2295,6 +2296,247 @@ export const CASES = [
     replace: "  return value;",
     test: "WEB tests/unit/fieldForms.test.ts",
   },
+  // 4.2: decision scope, joint reservations, and field qualifications.
+  {
+    id: "V42-practice-early-key",
+    why: "AP coaching remains withheld until a revision is committed",
+    file: "api/axiom/ap_practice.py",
+    find: "review = feedback(revision) if revision else None",
+    replace: "review = feedback(revision) if revision else {\"next_check\": ap_next_check(item[\"first_answer\"])}",
+    test: "PY api/tests/test_ap_practice.py",
+  },
+  {
+    id: "V42-equal-count-different-case",
+    why: "equal completion counts do not erase a displaced observed arrival",
+    file: "web/src/domain/routedComparison.ts",
+    find: "const displaced = aligned && oldResult.trace.some(",
+    replace: "const displaced = aligned && oldUnits !== newSide.completed && oldResult.trace.some(",
+    test: "WEB tests/unit/routedComparison.test.ts",
+  },
+  {
+    id: "V42-partial-partner-debit",
+    why: "a blocked vector cannot debit its available partner",
+    file: "web/src/engine/routedPlan.mjs",
+    find: "if(c.status!==blocked) c.status=\"withheld\";",
+    replace: "if(c.status!==blocked) { c.chargedSeconds=c.requiredSeconds; pools.get(c.poolId).usedSeconds+=c.requiredSeconds; }",
+    test: "WEB tests/unit/jointPlanOracle.test.ts",
+  },
+  {
+    id: "V42-retry-shared-budget",
+    why: "every failed verification has its own single retry; one repeat cannot exhaust another case",
+    file: "web/src/engine/routedPlan.mjs",
+    find: "const retry=event && step.id===retryStep;",
+    replace: "const retry=event && step.id===retryStep && repeats.retryAttempts===0;",
+    test: "WEB tests/unit/jointPlanOracle.test.ts",
+  },
+  {
+    id: "V42-save-ack-stale",
+    why: "a lost save may only replay at its own accepted revision",
+    file: "api/axiom/store.py",
+    find: "if command.accepted == current[\"rev\"]:",
+    replace: "if command.accepted is not None:",
+    test: "PY api/tests/test_save_commands.py",
+  },
+  {
+    id: "V42-handout-contract",
+    why: "the buyer maximum is compared before any masking or aliasing",
+    file: "api/axiom/comparison_boundary.py",
+    find: "    check(l.buyerMaxDays != r.buyerMaxDays, \"buyer_deadline\")",
+    replace: "    check(False, \"buyer_deadline\")",
+    test: "PY api/tests/test_plan_export.py",
+  },
+  {
+    id: "V42-handout-self-compare",
+    why: "the raw plan is independently checked against the exact anonymous export payload",
+    file: "api/axiom/studio_export.py",
+    find: "if _proof(snapshot[side][\"graph\"], build) != digest:",
+    replace: "if _proof(raw, build) != digest:",
+    test: "PY api/tests/test_plan_export.py",
+  },
+  {
+    id: "V42-pin-scope-race",
+    why: "a permission change during plan replay prevents the pin from being written",
+    file: "api/axiom/plan_probes.py",
+    find: "if _read(tx, branch_id, recipe.base_rev).digest != scope.digest:",
+    replace: "if replay.build_identity() != scope.build:",
+    test: "PY api/tests/test_plan_probes.py",
+  },
+  {
+    id: "V42-partial-target-optimum",
+    why: "two adjacent sampled values are not a certificate of a global threshold",
+    file: "web/src/domain/planLimits.ts",
+    find: "return result(\"adjacent\", caveat + \"Adjacent replay only. \" + reason, met, miss);",
+    replace: "return result(\"certified\", caveat + \"Adjacent replay only. \" + reason, met, miss);",
+    test: "WEB tests/unit/planLimits.test.ts",
+  },
+  {
+    id: "V42-transfer-chronology",
+    why: "a human transfer cannot count from an assessment predating return",
+    file: "api/axiom/transfer_qualification.py",
+    find: "if not _chronology(person, first, attempt, grade):",
+    replace: "if False:",
+    test: "PY api/tests/test_transfer_qualification.py",
+  },
+  {
+    id: "V42-transfer-independence",
+    why: "a self grade cannot establish independent transfer",
+    file: "api/axiom/transfer_qualification.py",
+    find: "if grade[\"reviewer_role\"] != \"independent\":",
+    replace: "if False:",
+    test: "PY api/tests/test_transfer_qualification.py",
+  },
+  {
+    id: "V42-operator-withdrawal",
+    why: "a withdrawn person cannot satisfy commercial operator evidence",
+    file: "api/axiom/field.py",
+    find: "elif enrolment[\"role\"] not in (\"operator\", \"lead\") or enrolment[\"consent\"] != \"granted\" or enrolment[\"withdrawn\"]:",
+    replace: "elif False:",
+    test: "PY api/tests/test_transfer_qualification.py",
+  },
+  {
+    id: "V42-ack-parent-revision",
+    why: "a confirmed save must become the visible parent revision before a proposal fork",
+    file: "web/src/state/branchSession.ts",
+    find: "branches: latest.branches.map(b => b.id === command.branch && b.rev < ack.rev ? { ...b, rev: ack.rev } : b),",
+    replace: "branches: latest.branches,",
+    test: "WEB tests/unit/branchSession.test.ts",
+  },
+  {
+    id: "V42-same-name-board",
+    why: "the library cannot uncover the old same-named board before the replacement project is committed",
+    file: "web/src/panels/ScenarioLibrary.tsx",
+    find: "await startPack(pack.id, pendingIntent({ kind: \"pack\" }, { pack_id: pack.id }));\n                  if (!button.isConnected) return;\n                  const current = useBlueprint.getState().blueprintId;\n                  if (current && current !== before) onClose?.();\n                  else setPackFailed(true);",
+    replace: "void startPack(pack.id, pendingIntent({ kind: \"pack\" }, { pack_id: pack.id }));\n                  onClose?.();",
+    test: "WEB tests/unit/panelHost.test.tsx",
+  },
+  {
+    id: "V43F-queued-scope",
+    why: "Queued work rechecks current authority in the reservation transaction",
+    file: "api/axiom/actions.py",
+    find: "        # decision. The transaction ends before provider I/O begins.\n        validate(connection)\n        day = _day()",
+    replace: "        # decision. The transaction ends before provider I/O begins.\n        day = _day()",
+    test: "PY api/tests/test_provider_dispatch.py",
+  },
+  {
+    id: "V43F-quantity-laundering",
+    why: "A derived numeric contract cannot bypass masking of private fields",
+    file: "api/axiom/actions.py",
+    find: "if isinstance(body, StressIn) and body.args.contract is not None and (",
+    replace: "if False and (",
+    test: "PY api/tests/test_provider_dispatch.py",
+  },
+  {
+    id: "V43F-foreign-observation",
+    why: "A different branch does not attest to the current measured quantity",
+    file: "api/axiom/actions.py",
+    find: "        if log[\"branch_id\"] == envelope[\"branch_id\"] and log[\"scope\"] == \"shareable\"",
+    replace: "        if log[\"scope\"] == \"shareable\"",
+    test: "PY api/tests/test_provider_dispatch.py",
+  },
+  {
+    id: "V43F-clipped-intent",
+    why: "A clipped price claim cannot establish buyer intent",
+    file: "api/axiom/scrutiny.py",
+    find: "span and _complete_statement(span)\n                and _PRICED_INTENT",
+    replace: "span\n                and _PRICED_INTENT",
+    test: "PY api/tests/test_scrutiny_guardrails.py",
+  },
+  {
+    id: "V43F-pair-authority",
+    why: "Before and after export match release authority before anonymization",
+    file: "api/axiom/comparison_boundary.py",
+    find: "    rules = tuple(((n.id, n.data.family, g.id), g) for n in nodes for g in n.data.gates)",
+    replace: "    rules = ()",
+    test: "PY api/tests/test_studio_export.py",
+  },
+  {
+    id: "V43F-retroactive-rule",
+    why: "A historic response was not made under a later exercise rule",
+    file: "api/axiom/ap_practice.py",
+    find: "**({\"policy\": scope[\"exercise_policy\"]} if \"exercise_policy\" in scope else {})",
+    replace: "\"policy\": _with_policy(scope)[\"exercise_policy\"]",
+    test: "PY api/tests/test_ap_release_policy.py",
+  },
+  {
+    id: "V43F-intervention-credit",
+    why: "Only the actual proposed intervention can satisfy its stress check",
+    file: "web/src/domain/selfInspection.ts",
+    find: "trial?.value === simple.value && trial.requested === simple.requested;",
+    replace: "trial != null && trial.requested === simple.requested;",
+    test: "WEB tests/unit/decisionCheck.test.tsx",
+  },
+  {
+    id: "V43F-actual-cut",
+    why: "The setback must be evaluated against the proposed work amount",
+    file: "web/src/domain/breakpoints.ts",
+    find: "if (proposal) proposal.reduced = core.met?.value === input.active_seconds ? reduced : trial(scaled, input);",
+    replace: "if (proposal) proposal.reduced = reduced;",
+    test: "WEB tests/unit/decisionCheck.test.tsx",
+  },
+  {
+    id: "V43F-threshold-attribution",
+    why: "A failed threshold is not the current plan",
+    file: "web/src/panels/PlanLimitReport.tsx",
+    find: "      failed === current || failed.value == null ? \"Current\" : \"At \" + time(failed.value)} />",
+    replace: "      \"Current\"} />",
+    test: "WEB tests/unit/planLimitPanel.test.tsx",
+  },
+  {
+    id: "V43G-case-source",
+    why: "Matching text in another project is not the same selected source",
+    file: "api/axiom/case_receipt.py",
+    find: "if packet[\"source_id\"] != payload.source_id or packet[\"source_sha256\"] != payload.source_sha256:",
+    replace: "if packet[\"source_sha256\"] != payload.source_sha256:",
+    test: "PY api/tests/test_case_receipt.py",
+  },
+  {
+    id: "V43G-case-history",
+    why: "A stale write can be retried only with the last accepted choices",
+    file: "api/axiom/case_receipt.py",
+    find: "and choices == packet[\"choices\"]):",
+    replace: "and True):",
+    test: "PY api/tests/test_case_receipt.py",
+  },
+  {
+    id: "V43G-case-egress",
+    why: "Private case descendants cannot request a provider or release a handout",
+    file: "api/axiom/envelope.py",
+    find: "if not local_only:\n                store.require_outward(connection, blueprint_id)",
+    replace: "if False:\n                store.require_outward(connection, blueprint_id)",
+    test: "PY api/tests/test_case_receipt.py",
+  },
+  {
+    id: "V43G-case-bytes",
+    why: "A local source response must match its original Unicode byte digest",
+    file: "web/src/api/caseIntake.ts",
+    find: "await sourceDigest(p.source.text)!==p.source_sha256||",
+    replace: "false||",
+    test: "WEB tests/unit/caseIntakeApi.test.ts",
+  },
+  {
+    id: "V43G-exact-floor",
+    why: "A quote exactly at the freight-inclusive floor is not below it",
+    file: "web/src/domain/caseReceipt.ts",
+    find: "needsLead:scaled < base*BigInt(floor)",
+    replace: "needsLead:scaled <= base*BigInt(floor)",
+    test: "WEB tests/unit/caseReceipt.test.ts",
+  },
+  {
+    id: "V43G-notice-offset",
+    why: "An official fixed offset does not change for daylight time",
+    file: "web/src/domain/noticeClock.ts",
+    find: "const when = new Date(closes+\"-05:00\");",
+    replace: "const when = new Date(closes+\"-04:00\");",
+    test: "WEB tests/unit/noticeClock.test.ts",
+  },
+  {
+    id: "V43G-handoff-account",
+    why: "An event for another account is not current confirmation",
+    file: "web/src/domain/statusHandoff.ts",
+    find: "observations.filter(({fields:f})=>f[1]===account && f[2]===record);",
+    replace: "observations.filter(({fields:f})=>f[2]===record);",
+    test: "WEB tests/unit/methodHandoff.test.tsx",
+  },
 ];
 
 
@@ -2306,6 +2548,20 @@ export const CASES = [
  * real case has one.
  */
 export const INTENDED_FAILURE = {
+  "V42-practice-early-key": "test_prediction_then_late_sources_then_immutable_revision_survive_restart",
+  "V42-equal-count-different-case": "does not call a different completed case a saving, or leak observed IDs in the warning",
+  "V42-partial-partner-debit": "the affordable partner is withheld, never partially debited or described as scarce",
+  "V42-retry-shared-budget": "one retry per named case, not a global cap or a new arrival",
+  "V42-save-ack-stale": "test_ambiguity_is_not_an_overwrite_and_legacy_cas_still_works",
+  "V42-handout-contract": "test_pairing_precedes_redaction",
+  "V42-handout-self-compare": "test_redaction_changes_cannot_issue_a_ticket_even_if_output_looks_plausible",
+  "V42-pin-scope-race": "test_recheck_permission_after_runner_outside_writer",
+  "V42-partial-target-optimum": "does not optimize a partial target monotonically. A larger reviewer budget serves four fewer.",
+  "V42-transfer-chronology": "test_grade_cannot_predate_return",
+  "V42-transfer-independence": "test_self_grade_cannot_qualify",
+  "V42-operator-withdrawal": "test_operator_decision_stops_on_withdrawal",
+  "V42-ack-parent-revision": "carries the acknowledged parent revision into a sibling fork and leaves unrelated branches alone",
+  "V42-same-name-board": "keeps the old board covered until its same-named replacement has opened",
   "W9R5-proof-form-keeps-stale-artifact": "a choice survives only while it is still on offer",
   "W9R4-reread-refuses-non-iso-committed-currency": "test_r4_1_a_committed_import_with_a_non_table_code_still_reads_and_diffs",
   "W9R3-currency-case-ignored": "test_r3_1_a_lower_case_currency_previews_commits_and_reconciles_at_its_exponent",
@@ -2583,6 +2839,22 @@ export const INTENDED_FAILURE = {
   "M3.3-work-id-pool": "names unit, artifacts, pool, denominator and the ordinary/held cases",
   "W7c-friction-dedupe": "test_an_identical_purchase_is_stored_and_ranked_once",
   "W7c-conflict-two-sources": "test_conflict_detection_needs_two_sources_not_only_two_numbers",
+  "V43F-queued-scope": "test_queue_checks_current_authority_before_capturing_or_reserving",
+  "V43F-quantity-laundering": "test_private_quantity_cannot_reenter_via_prefilled_stress_contract",
+  "V43F-foreign-observation": "test_observation_must_name_this_branch_card_and_input_for_numeric_use",
+  "V43F-clipped-intent": "test_only_an_uncut_buyer_statement_can_close_the_priced_intent_check",
+  "V43F-pair-authority": "test_legacy_bundle_compares_the_actual_release_contract_before_aliasing",
+  "V43F-retroactive-rule": "test_historical_review_keeps_answer_verdict_and_label_without_backfilling_policy",
+  "V43F-intervention-credit": "does not count a different action or a missing test as a survival",
+  "V43F-actual-cut": "names the actual cut instead of the step-time limit when capacity reverses a proposal",
+  "V43F-threshold-attribution": "uses a deliberate fresh worker for a certificate plus a lower-tech benchmark, but never stages automatically",
+  "V43G-case-source": "test_every_mapping_save_rechecks_exact_source_and_receipt",
+  "V43G-case-history": "test_map_is_owned_persisted_and_clearable_but_never_an_analysis",
+  "V43G-case-egress": "test_vendor_routes_and_handout_are_blocked_across_all_case_branches",
+  "V43G-case-bytes": "refuses a stale receipt, foreign project, wrong permission or altered source bytes",
+  "V43G-exact-floor": "integer comparison happens before display rounding, requires a positive price and linked rule",
+  "V43G-notice-offset": "maps only the documented fixed UTC-05 closing field even during daylight savings",
+  "V43G-handoff-account": "uses exactly the predeclared evidence set, not an always-withhold fallback",
 };
 
 for (const caseSpec of CASES) {
@@ -2689,32 +2961,37 @@ export function looksLikeSetupError(output) {
   return SETUP_SIGNATURES.some((pattern) => pattern.test(output));
 }
 
+function stripAnsi(text) {
+  return text.replace(/\u001b\[[0-9;?]*[ -/]*[@-~]/g, "");
+}
+
 /** Test counts from the runner that actually printed them. */
 export function countsIn(kind, output) {
+  const clean = stripAnsi(output);
   if (kind === "pytest") {
     return {
-      passed: Number((output.match(/(\d+) passed/) ?? [])[1] ?? 0),
-      failed: Number((output.match(/(\d+) failed/) ?? [])[1] ?? 0),
-      errors: Number((output.match(/(\d+) errors? in /) ?? [])[1] ?? 0),
+      passed: Number((clean.match(/(\d+) passed/) ?? [])[1] ?? 0),
+      failed: Number((clean.match(/(\d+) failed/) ?? [])[1] ?? 0),
+      errors: Number((clean.match(/(\d+) errors? in /) ?? [])[1] ?? 0),
     };
   }
   if (kind === "vitest") {
-    const both = output.match(/Tests\s+(?:(\d+) failed \| )?(\d+) passed \((\d+)\)/);
+    const both = clean.match(/Tests\s+(?:(\d+) failed \| )?(\d+) passed \((\d+)\)/);
     if (both) {
       return { failed: Number(both[1] ?? 0), passed: Number(both[2]), total: Number(both[3]) };
     }
-    const failedOnly = output.match(/Tests\s+(\d+) failed/);
+    const failedOnly = clean.match(/Tests\s+(\d+) failed/);
     return { failed: Number(failedOnly?.[1] ?? 0), passed: 0 };
   }
   return {
-    passed: Number((output.match(/^\u2139 pass (\d+)$/m) ?? [])[1] ?? 0),
-    failed: Number((output.match(/^\u2139 fail (\d+)$/m) ?? [])[1] ?? 0),
+    passed: Number((clean.match(/^\u2139 pass (\d+)$/m) ?? [])[1] ?? 0),
+    failed: Number((clean.match(/^\u2139 fail (\d+)$/m) ?? [])[1] ?? 0),
   };
 }
 
 /** The first line that names the regression, for the record. */
 function failingLine(output) {
-  const line = output
+  const line = stripAnsi(output)
     .split(/\r?\n/)
     .find((entry) => /FAILED|AssertionError|\u2716|^\s+E\s+|Tests\s+\d+ failed/.test(entry));
   return (line ?? "").trim().slice(0, 200);
@@ -2729,25 +3006,26 @@ function failingLine(output) {
  * otherwise the suite name would be read as the failing test.
  */
 export function failingTestNames(kind, output) {
+  const clean = stripAnsi(output);
   if (kind === "pytest") {
     // Several tests can fail for one mutation (shared fixtures, a message used in
     // more than one regression). Credit names any of them; it never trusts a
     // passing-test line.
-    const names = [...output.matchAll(/^FAILED\s+(\S+?::\S+)/gm)].map((match) => match[1]);
+    const names = [...clean.matchAll(/^FAILED\s+(\S+?::\S+)/gm)].map((match) => match[1]);
     if (names.length > 0) return names;
-    const header = output.match(/^_{1,}\s+(\S+?)\s+_{1,}$/m);
+    const header = clean.match(/^_{1,}\s+(\S+?)\s+_{1,}$/m);
     return header ? [header[1]] : [];
   }
   if (kind === "vitest") {
-    return [...output.matchAll(/^\s*FAIL\s+(\S+?)\s+>\s+(.+?)$/gm)].map(
+    return [...clean.matchAll(/^\s*FAIL\s+(\S+?)\s+>\s+(.+?)$/gm)].map(
       (match) => match[1] + " > " + match[2].trim(),
     );
   }
   const names = [
-    ...[...output.matchAll(/^\s*\u2716\s+(.+?)(?:\s+\(\d|\)\s*$)/gm)].map((match) =>
+    ...[...clean.matchAll(/^\s*\u2716\s+(.+?)(?:\s+\(\d|\)\s*$)/gm)].map((match) =>
       match[1].trim(),
     ),
-    ...[...output.matchAll(/^not ok\s+\d+\s+-\s+(.+)$/gm)].map((match) => match[1].trim()),
+    ...[...clean.matchAll(/^not ok\s+\d+\s+-\s+(.+)$/gm)].map((match) => match[1].trim()),
   ];
   return names;
 }
@@ -2799,7 +3077,9 @@ export function expectedFailureOf(caseSpec) {
 export function receiptEntry(caseSpec, { status, detail = null, run = null, clean = null, restored = null }) {
   const kind = kindOf(caseSpec);
   const counts = run ? countsIn(kind, run.output) : null;
-  const named = run ? failingTestName(kind, run.output) : null;
+  // Name the actual intended failure, which may not be first in the report.
+  const failures = run ? failingTestNames(kind, run.output) : [];
+  const named = failures.find((name) => caseSpec.expect && name.includes(caseSpec.expect)) ?? failures[0] ?? null;
   return {
     id: caseSpec.id,
     status,
@@ -2871,8 +3151,9 @@ function execute(command, cwd) {
   // A child `node --test` inherits it, reports through the parent test channel
   // and prints no summary - which looked exactly like "no test reported a pass" in
   // the self-test. The control must run as an ordinary process.
-  const env = { ...process.env };
+  const env = { ...process.env, NO_COLOR: "1" };
   delete env.NODE_TEST_CONTEXT;
+  delete env.FORCE_COLOR;
   const result = spawnSync(command, {
     cwd,
     shell: true,
@@ -2963,6 +3244,12 @@ function runCase(caseSpec) {
 
 if (process.argv[1] && process.argv[1].endsWith("mutants.mjs")) main();
 
+function sourceIdentity() {
+  const read = (...args) => execFileSync("git", args, { cwd: root, encoding: "utf8" }).trim();
+  return { commit: read("rev-parse", "HEAD"), input_digest_sha256: workingInputDigest(),
+    dirty: read("status", "--porcelain").length > 0 };
+}
+
 function main() {
   const onlyIndex = process.argv.indexOf("--only");
   const only = onlyIndex >= 0 ? process.argv[onlyIndex + 1] : null;
@@ -2997,6 +3284,7 @@ function main() {
     console.error("mutants: no case named " + (only ?? "(none)"));
     process.exit(2);
   }
+  const identity = process.argv.includes("--json") ? sourceIdentity() : null;
   const results = [];
   for (const caseSpec of selected) {
     process.stderr.write("mutant " + caseSpec.id + " \u2026 ");
@@ -3039,15 +3327,13 @@ function main() {
   );
   const jsonIndex = process.argv.indexOf("--json");
   if (jsonIndex >= 0 && process.argv[jsonIndex + 1]) {
-    let commit = null;
-    try {
-      commit = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
-    } catch {
-      commit = null;
+    if (JSON.stringify(sourceIdentity()) !== JSON.stringify(identity)) {
+      console.error("mutants: working input changed during the run; no receipt written");
+      process.exit(1);
     }
     const receipt = {
       generated_at: new Date().toISOString(),
-      commit,
+      ...identity,
       caught,
       real: real.length,
       // D-18: every case carries what was expected and what was observed, so a

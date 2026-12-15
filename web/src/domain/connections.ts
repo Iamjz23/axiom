@@ -50,14 +50,25 @@ function allowsOutcomeMerge(
   target: BoardNode,
   sourceFamily: Family,
 ): boolean {
-  if (target.data.family !== "economics") return false;
   if (!nodes.some((node) => node.data.family === "decision")) return false;
+  if (target.data.family === "process") {
+    if (sourceFamily !== "process") return false;
+    const incomingEdges = edges.filter(
+      (edge) => edge.relation === "flows_to" && edge.target === target.id,
+    );
+    if (incomingEdges.length === 0) return true;
+    if (incomingEdges.length >= 2) return false;
+    const other = nodes.find((node) => node.id === incomingEdges[0].source);
+    return Boolean(other && other.data.family === "process");
+  }
+  if (target.data.family !== "economics") return false;
   if (sourceFamily !== "process" && sourceFamily !== "decision") return false;
-  const incoming = edges.find(
+  const incomingEdges = edges.filter(
     (edge) => edge.relation === "flows_to" && edge.target === target.id,
   );
-  if (!incoming) return true;
-  const other = nodes.find((node) => node.id === incoming.source);
+  if (incomingEdges.length === 0) return true;
+  if (incomingEdges.length >= 2) return false;
+  const other = nodes.find((node) => node.id === incomingEdges[0].source);
   return Boolean(other && (other.data.family === "process" || other.data.family === "decision"));
 }
 
@@ -240,6 +251,11 @@ export function validateConnection(
     return { ok: false, message: "That wire already exists." };
   }
 
+  if (attempt.relation === "uses_resource" &&
+      edges.some((edge) => edge.relation === "uses_resource" && edge.target === target.id)) {
+    return { ok: false, message: "This step already has a capacity wire. Remove it before choosing another pool." };
+  }
+
   return { ok: true, ...HANDLES[attempt.relation] };
 }
 
@@ -259,6 +275,22 @@ export const RELATION_WORD: Record<Relation, string> = {
 export function edgeLabel(edge: BoardEdge, nodes: BoardNode[]): string {
   const source = nodes.find((node) => node.id === edge.source)?.data.title ?? edge.source;
   const target = nodes.find((node) => node.id === edge.target)?.data.title ?? edge.target;
+  return wireText(edge, source, target);
+}
+
+/** Aligned with the wire list, not keyed by edge ID. Keep the first card
+ * on duplicate IDs, exactly as the single-wire lookup does. */
+export function edgeLabels(edges: BoardEdge[], nodes: BoardNode[]): string[] {
+  const titles = new Map<string, string>();
+  for (const { id, data } of nodes) {
+    if (!titles.has(id)) titles.set(id, data.title ?? id);
+  }
+  return edges.map((edge) => wireText(
+    edge, titles.get(edge.source) ?? edge.source, titles.get(edge.target) ?? edge.target,
+  ));
+}
+
+function wireText(edge: BoardEdge, source: string, target: string): string {
   const relation =
     edge.relation === "context"
       ? `context: ${edge.contextLabel ?? "information"}`

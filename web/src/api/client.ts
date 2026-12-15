@@ -1,5 +1,7 @@
 import type { Intent, IntentFields } from "../domain/intent";
 import type { GraphPayload } from "../domain/snapshot";
+import type { StudioMeta } from "../domain/studio";
+import type { GhostInput } from "../domain/synthesis";
 import type { OutcomeSearchResult } from "../domain/outcomeSearch";
 import type { DrawerRival, DrawerWithdrawal, ReviewDrawerView } from "../domain/reviewDrawer";
 import type {
@@ -57,6 +59,11 @@ export type Branch = {
   graph: GraphPayload;
 };
 export type BranchMeta = { id: string; name: string; parent_id: string | null; rev: number };
+export type SynthesisInfo = {
+  branch_id: string; base_rev: number;
+  parent_id: string | null; parent_rev: number | null;
+  synthesis: GhostInput | null; stale: boolean;
+};
 export type BlueprintListItem = BlueprintSummary & { branches: BranchMeta[] };
 export type BlueprintDetail = {
   blueprint: BlueprintSummary;
@@ -798,6 +805,7 @@ export type Assessment = {
 };
 
 export type ActionResult = {
+  outcome?: string;
   request_id: string;
   branch_id: string;
   base_rev: number;
@@ -905,6 +913,15 @@ export type FrictionPacket = {
     incident_ref?: string | null;
     incident_kind?: "buyer" | "incident" | null;
   };
+  /** References legacy sensitivity ranks; the server does not infer release rights. */
+  decision_order?: {
+    version: "decision-order/1";
+    authority_first: boolean;
+    entries: Array<{
+      legacy_rank: number;
+      reason: "different_actions" | "same_action" | "incomplete_actions" | "not_enough_outcomes";
+    }>;
+  };
   information_purchases: FrictionPurchase[];
   alternatives: FrictionAlternative[];
   human_steps: string[];
@@ -974,7 +991,7 @@ function objectGrainMapping(mapping: ImportMapping): boolean {
   );
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+export async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   // A Blob body (a staged file) carries its own content type; everything else
   // in this client speaks JSON.
@@ -999,6 +1016,8 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
   }
   if (!response.ok) {
+    // Even a null error payload remains a refusal, not a lost acknowledgement.
+    if (!body || typeof body !== "object" || Array.isArray(body)) body = {};
     const detail = Array.isArray(body.detail) ? body.detail : [];
     const detailText = detail
       .map((item) => {
@@ -1022,6 +1041,22 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export const api = {
   state: () => request<StatePayload>("/api/state"),
+
+  // Do not parse/stringify first: duplicate keys must reach the strict validator.
+  importStudio: (raw: string) =>
+    request<{ blueprint: BlueprintSummary; branch_id: string; rev: number }>("/api/studio/import", {
+      method: "POST", body: raw, headers: { "Content-Type": "application/json" },
+    }),
+
+  readStudio: (blueprintId: string, branchId: string, baseRev: number) =>
+    request<{ meta: StudioMeta | null; ground_truth_branch_id: string | null; practice_branch_id?: string | null }>(
+      `/api/blueprints/${encodeURIComponent(blueprintId)}/studio?branch_id=${encodeURIComponent(branchId)}&base_rev=${baseRev}`,
+    ),
+
+  deleteBranch: (branchId: string, baseRev: number) =>
+    request<{ deleted: boolean; parent_id: string }>(
+      `/api/branches/${encodeURIComponent(branchId)}?base_rev=${baseRev}`, { method: "DELETE" },
+    ),
 
   /** AI-1: every registered skill contract, with the registry digest. */
   listSkills: () => request<SkillRegistry>("/api/skills"),
@@ -1082,15 +1117,19 @@ export const api = {
 
   listBlueprints: () => request<{ items: BlueprintListItem[] }>("/api/blueprints"),
 
-  saveBranch: (branchId: string, baseRev: number, graph: GraphPayload) =>
-    request<{ id: string; rev: number }>(`/api/branches/${branchId}`, {
+  saveBranch: (branchId: string, baseRev: number, graph: GraphPayload, commandId?: string) =>
+    request<{ id: string; rev: number; ground_truth_branch_id?: string; replayed?: true }>(`/api/branches/${branchId}`, {
       method: "PUT",
-      body: JSON.stringify({ base_rev: baseRev, graph }),
+      body: JSON.stringify({ base_rev: baseRev, graph, command_id: commandId }),
     }),
+
+  readSynthesis: (branchId: string, rev: number) =>
+    request<SynthesisInfo>(`/api/branches/${branchId}/synthesis?base_rev=${rev}`),
 
   forkBranch: (
     branchId: string,
-    input: { child_id: string; name: string; base_rev: number; graph?: GraphPayload },
+    input: { child_id: string; name: string; base_rev: number; graph?: GraphPayload; synthesis?: GhostInput;
+      upgrade?: "routed-week/2" | "routed-week/3" },
   ) =>
     request<Branch>(`/api/branches/${branchId}/fork`, {
       method: "POST",
@@ -1103,6 +1142,8 @@ export const api = {
   addSource: (
     blueprintId: string,
     input: {
+      branch_id?: string;
+      base_rev?: number;
       title: string;
       text: string;
       author?: string | null;
@@ -1894,6 +1935,13 @@ export const api = {
       `/api/blueprints/${blueprintId}/friction-records/${recordId}`,
     ),
 
+  actionUsage: () => request<{
+    provider: "fixture" | "live";
+    provider_label: string;
+    provider_host: string;
+    provider_guard: string;
+  }>("/api/usage"),
+
   runAction: (
     action:
       | "deconstruct"
@@ -1914,9 +1962,11 @@ export const api = {
       args: Record<string, unknown>;
     },
     signal?: AbortSignal,
+    providerGuard?: string,
   ) =>
     request<ActionResult>(`/api/${action}`, {
       method: "POST",
+      ...(providerGuard ? { headers: { "X-AXIOM-Expected-Provider": providerGuard } } : {}),
       body: JSON.stringify(input),
       signal,
     }),

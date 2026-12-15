@@ -95,9 +95,9 @@ export function versionDimensions(read) {
 
 /**
  * Paths that are the working input: everything the gate actually runs against.
- * Documentation is deliberately excluded, so writing up a result cannot change
- * the digest of the tree that produced it. Anything generated or vendored is
- * excluded too.
+ * Include the scripts run directly or imported by tests, and the two recorded
+ * baselines consumed by the gate. Exclude narrative docs, generated outputs
+ * (including the gate receipt itself), and vendored dependencies.
  */
 const INPUT_ROOTS = [
   "web/src",
@@ -114,6 +114,11 @@ const INPUT_ROOTS = [
   "tests/e2e",
   "fixtures",
   "infra",
+  "scripts",
+  "schema",
+  "skills/axiom-intake",
+  "docs/v4/perf-baseline.json",
+  "docs/v4/restore-drill-ui.json",
   "package.json",
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
@@ -206,6 +211,11 @@ export function digestFiles(rootDir, paths) {
 
 function digestOf(paths) {
   return digestFiles(root, paths);
+}
+
+// The mutation sweep and release gate must identify the very same inputs.
+export function workingInputDigest() {
+  return digestOf(trackedInputs());
 }
 
 class DigestProblem extends Error {

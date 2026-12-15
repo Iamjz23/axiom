@@ -1,0 +1,139 @@
+/* A rehearsal uses the same work surface as Studio. No third workspace,
+   screen-sized popup, score badges or reveal animations on evidence. */
+@media screen {
+  .app-shell.studio-workspace.ap-reading {
+    color: var(--hi);
+    overflow: auto;
+    background: radial-gradient(circle, #222429 1px, transparent 1px) 0 0 / 26px 26px, #000;
+  }
+  .ap-reading > header {
+    display: flex; flex: 0 0 auto; gap: 18px; align-items: center;
+    padding: 14px 26px; color: var(--lo); font-size: 14px;
+  }
+  .ap-reading > header strong { color: var(--hi); letter-spacing: .13em; font-size: 13px; }
+  .ap-reading > header button { margin-left: auto; }
+  .ap-canvas {
+    display: grid; flex: 1 0 auto; width: 100%; place-items: center;
+    padding: 24px 32px max(48px,10vh); align-content: center;
+  }
+  .ap-paper, #ap-practice-rail, .ap-problem {
+    font-size: 15px; letter-spacing: -.006em; line-height: 1.5;
+    color: var(--hi); font-variant-numeric: tabular-nums;
+  }
+  #ap-predict { width: 100%; }
+  #ap-predict .ap-actions button { padding: 9px 15px; font-size: 14px; }
+  #ap-predict button#ap-begin:enabled { background: #ecedf1; color: #101113; }
+  #ap-predict button#ap-begin:disabled { background: #24262a; color: #aaafb9; }
+  .ap-paper .ap-kicker { color: #b8bec7; font-size: 14px; margin: 0; font-weight: 450; }
+  .studio-workspace .ap-paper h1, .ap-problem h1 {
+    font-size: clamp(25px,2.6vw,35px); font-weight: 560; letter-spacing: -.035em;
+    line-height: 1.17; margin: 10px 0 12px; color: var(--hi);
+  }
+  #ap-reveal {
+    width: min(100%,1040px); display: grid; grid-template-columns: 1fr 1fr;
+    align-items: start; gap: clamp(32px,5vw,72px); isolation: isolate;
+  }
+  .ap-file, .ap-problem {
+    border-radius: 16px; border: 1px solid #ffffff22; background: var(--surface);
+    padding: clamp(22px,2.5vw,34px);
+  }
+  .ap-first { margin: 18px 0 0; color: #e0e4e9; }
+  .ap-first span { display: block; color: var(--lo); font-size: 13px; margin-bottom: 2px; }
+  .ap-documents {
+    margin: 23px 0 18px; font-size: 15px; border-bottom: 1px solid var(--hair);
+  }
+  .ap-documents div { padding: 11px 0; border-top: 1px solid var(--hair); }
+  .ap-documents dt { color: var(--lo); font-size: 13px; }
+  .ap-documents dd { margin: 2px 0 0; line-height: 1.45; text-wrap: pretty; }
+  .ap-documents small { display: block; color: var(--lo); font-size: 13px; margin-top: 5px; }
+  .ap-documents [data-support="supports"] { color: var(--safe); }
+  .ap-documents [data-support="contradicts"] { color: var(--warm); }
+  #ap-predict .ap-documents div, #ap-defense .ap-documents div {
+    display: grid; grid-template-columns: minmax(106px,.43fr) 1fr; gap: 10px;
+  }
+  #ap-predict .ap-documents dd, #ap-defense .ap-documents dd { margin-top: 0; }
+  .ap-paper details summary, #ap-defense summary {
+    font-size: 14px; cursor: pointer; color: #c7cbd3; padding-block: 7px;
+  }
+  .ap-paper .ap-note { color: var(--lo); margin: 12px 0 0; font-size: 13px; line-height: 1.45; max-width: none; }
+  #ap-revise { padding-block: 28px; min-width: 0; }
+  .ap-choices { padding: 0; border: 0; margin: 12px 0 0; min-inline-size: 0; }
+  .ap-choices legend {
+    padding: 0; margin: 0 0 16px; color: var(--hi);
+    font-size: 21px; font-weight: 530; letter-spacing: -.02em; line-height: 1.24;
+  }
+  #ap-revise legend { font-size: clamp(24px,2.5vw,32px); letter-spacing: -.03em; margin-bottom: 24px; }
+  /* Programmatic focus announces the new question. The keyboard ring
+     belongs to the interactive answer, not the static fieldset heading. */
+  .ap-choices legend[tabindex="-1"]:focus { outline: none; }
+  .ap-choices label {
+    display: flex; align-items: center; gap: 12px; border: 1px solid transparent;
+    border-bottom-color: var(--hair); border-radius: 0;
+    color: #d7dade; padding: 11px 9px; min-height: 48px; cursor: pointer;
+    font-size: 15px; font-weight: 430;
+  }
+  .ap-choices input { margin: 0; flex: 0 0 17px; width: 17px; height: 17px; accent-color: #ecf2ff; color-scheme: dark; }
+  .ap-choices label:hover { background: #ffffff0a; }
+  .ap-choices label:has(:checked) { background: #1e2024; border-color: transparent; color: #fff; border-radius: 8px; }
+  .ap-choices label:has(:focus-visible) { outline: 2px solid #dbe6fc; outline-offset: 2px; }
+  .ap-actions { display: flex; justify-content: space-between; margin-top: 24px; gap: 10px; align-items: center; }
+  .ap-reading button, .studio-workspace .ap-paper .ap-actions button, #ap-practice-rail button {
+    border: 1px solid #ffffff2b; color: #d4d7df; font-size: 14px; font-weight: 500; line-height: 1.35;
+    padding: 9px 15px; min-height: 42px; border-radius: 8px; background: var(--surface); cursor: pointer;
+  }
+  .ap-reading button:enabled:hover, #ap-practice-rail button:enabled:hover { background: #26282c; color: #fff; }
+  .ap-reading button:disabled, #ap-practice-rail button:disabled { color: #a5a9b1; cursor: not-allowed; }
+  .studio-workspace .ap-paper .ap-actions .ap-primary, #ap-practice-rail .ap-primary, .ap-reading button.ap-primary {
+    background: #ebedf1; color: #121316; border-color: transparent; font-weight: 570;
+  }
+  .studio-workspace .ap-paper .ap-actions .ap-primary:disabled { background: #24262a; color: #aaafb9; }
+  .studio-workspace .ap-actions button.ap-primary:enabled:hover,
+  #ap-practice-rail button.ap-primary:enabled:hover { background: #fff; color: #000; }
+  #ap-practice-rail {
+    flex: 0 0 auto; background: #101113; max-height: max(150px,40vh);
+    overflow: auto; border-top: 1px solid var(--hair); padding: 12px 24px;
+  }
+  .ap-summary { display: flex; gap: 10px; align-items: center; }
+  .ap-summary > div { flex: 1; }
+  .ap-summary strong { font-size: 15px; font-weight: 570; }
+  .ap-summary span { display: block; color: #c1c6ce; font-size: 14px; }
+  #ap-defense {
+    display: grid; gap: 32px; grid-template-columns: 1fr 1.25fr; padding-block: 16px;
+    margin-top: 13px; border-top: 1px solid var(--hair); color: #d4d7df; font-size: 14px;
+  }
+  #ap-defense h3 { font-size: 17px; margin: 0; font-weight: 520; letter-spacing: -.012em; }
+  #ap-defense .ap-documents { font-size: 14px; margin-block: 12px; }
+  #ap-defense .ap-documents div { padding-block: 7px; }
+}
+@media screen and (prefers-reduced-motion: no-preference) {
+  .ap-choices label { transition: background-color 130ms, color 130ms; }
+  #ap-reveal .ap-file, #ap-defense { animation: ap-read 160ms ease-out; }
+  @keyframes ap-read { from { opacity: .72; transform: translateY(3px); } }
+}
+@media screen and (max-width: 860px) {
+  #ap-reveal, #ap-defense { grid-template-columns: minmax(0,1fr); gap: 19px; }
+  #ap-reveal { max-width: 570px; }
+  .ap-canvas { padding: 10px 17px 35px; }
+  .ap-reading > header { padding: 10px 15px; gap: 9px; }
+  .ap-file { padding: 18px; }
+  .ap-documents { margin: 15px 0 8px; }
+  #ap-revise { padding-block: 0; }
+  .ap-summary { flex-wrap: wrap; }
+  .ap-summary > div { flex: 1 0 100%; }
+  #ap-practice-rail { padding: 12px 14px; }
+}
+@media screen and (max-width: 530px) {
+  #ap-predict .ap-documents div, #ap-defense .ap-documents div { grid-template-columns: 1fr; gap: 3px; }
+  .ap-choices label { padding-inline: 7px; }
+  #ap-practice-rail button { font-size: 13px; padding-inline: 8px; }
+}
+@media screen and (pointer: coarse) {
+  #ap-practice-rail button, .ap-reading button, .studio-workspace .ap-paper .ap-actions button,
+  .ap-paper details summary, #ap-defense summary { min-height: 44px; }
+}
+@media (forced-colors: active) {
+  .ap-choices label:has(:checked), .ap-choices label:has(:focus-visible) { outline: 2px solid Highlight; }
+}
+@media print {
+  .ap-reading, #ap-practice-rail { display: none !important; }
+}

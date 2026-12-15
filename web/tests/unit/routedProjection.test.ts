@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { simulateRouted } from "../../src/engine/routed.mjs";
 import { projectRouted } from "../../src/domain/routedProjection";
+import { validateConnection } from "../../src/domain/connections";
 import { compareRouted } from "../../src/domain/routedComparison";
 import type { BoardEdge, BoardNode } from "../../src/domain/types";
 
@@ -101,6 +102,79 @@ function graph(overrides: Overrides = {}) {
 }
 
 describe("the routed projection", () => {
+  it.each([
+    [5, 3, null, "fail"], [5, 3, "pass", "fail"], [5, 3, "unknown", "fail"],
+    [null, 3, "pass", "unknown"], [2, null, null, "unknown"], [null, null, "pass", "unknown"],
+    [null, 3, "fail", "fail"], [2, 3, "fail", "fail"], [2, 3, "unknown", "unknown"],
+    [3, 3, null, "pass"], [0, 0, null, "pass"], [null, null, null, null],
+  ] as const)("derives a global delivery window: promise %s, deadline %s, recorded %s => %s",
+    (promisedDays, buyerMaxDays, state, expected) => {
+      const { nodes, edges } = graph({ price: 100,
+        releaseGates: state ? [{ id: "delivery_window", state, sourceId: "old-approval" }] : [] });
+      for (const { id, data } of nodes) {
+        if (id === "demand") Object.assign(data, { promisedDays, buyerMaxDays });
+        if (id === "reviewer") data.availableSeconds = 1200;
+        if (id === "std" || id === "exc") data.gates = [{ id: "authorized_release", state: "pass" }];
+      }
+      for (const cards of [nodes, [...nodes].reverse()]) {
+        const compiled = projectRouted(cards, edges);
+        const gate = compiled.spec!.gates?.find((g) => g.id === "delivery_window");
+        expect(gate?.state ?? null).toBe(expected);
+        if (state && expected !== state) expect(gate?.sourceId).toBeUndefined();
+        const { requested, feasible, ledger } = simulateRouted(compiled.spec!);
+        expect(requested.status).toBe("pass");
+        expect(ledger.pools.find((p) => p.id === "reviewer")?.usedSeconds).toBe(1200);
+        expect(feasible.status).toBe(expected === "fail" ? "blocked" : expected ?? "pass");
+        const released = expected === "fail" || expected === "unknown" ? 0 : 10;
+        expect(ledger).toMatchObject({ completed: released, billedUnits: released,
+          revenueCents: String(released * 100), held: expected === "unknown" ? 10 : 0,
+          rejected: expected === "fail" ? 10 : 0 });
+      }
+    });
+
+  it("never narrows the global buyer deadline to an exception-only hold", () => {
+    const { nodes, edges } = graph({ holdGate: "delivery_window",
+      releaseGates: [{ id: "delivery_window", state: "fail" }] });
+    const compiled = projectRouted(nodes, edges);
+    expect(compiled.spec).toBeNull();
+    expect(compiled.diagnostics.some((d) => d.code === "delivery_window_scope")).toBe(true);
+  });
+
+  it("requires an unbroken path from the sole demand through at most one intake", () => {
+    const { nodes, edges } = graph();
+    const rest = edges.filter((wire) => wire.id !== "e1");
+    expect(projectRouted(nodes, rest).spec).toBeNull();
+    const extra = node("pre", { family: "process", activeSeconds: 3600, resourceId: "clerk" } as never);
+    const chained = projectRouted([...nodes, extra], [...rest, edge("pre1", "demand", "pre"), edge("pre2", "pre", "intake")]);
+    expect(chained.spec).toBeNull();
+    expect(chained.diagnostics[0].message).toContain("intake");
+    expect(projectRouted([...nodes, extra], [...edges, edge("pre3", "pre", "score")]).spec).toBeNull();
+    expect(projectRouted(nodes, [...edges, edge("bypass", "demand", "score")]).spec).toBeNull();
+    const secondDemand = node("more", { family: "demand", requestedUnits: 10 } as never);
+    expect(projectRouted([secondDemand, ...nodes], edges).spec).toBeNull();
+  });
+
+  it("never prices one outcome using a different boundary", () => {
+    const { nodes, edges } = graph();
+    const other = node("other", { family: "economics", currency: "USD" } as never);
+    for (const cards of [[other, ...nodes], [...nodes, other]]) {
+      expect(projectRouted(cards, edges).spec).toBeNull();
+      const separate = edges.map((wire) => wire.id === "e6" ? { ...wire, target: "other" } : wire);
+      expect(projectRouted(cards, separate).spec).toBeNull();
+    }
+  });
+
+  it("rejects a second resource wire before editing and when loading a conflicting draft in either order", () => {
+    const { nodes, edges } = graph();
+    const extra = { ...edges.find((wire) => wire.id === "r2")!, id: "conflict", source: "clerk" };
+    expect(validateConnection(nodes, edges, { sourceId: "clerk", targetId: "std", relation: "uses_resource" }).ok).toBe(false);
+    for (const wires of [[extra, ...edges], [...edges, extra]]) {
+      const compiled = projectRouted(nodes, wires);
+      expect(compiled.spec).toBeNull();
+      expect(compiled.diagnostics[0].code).toBe("multiple_resource_wires");
+    }
+  });
+
   it("compiles the hand fixture and evaluates it to the oracle", () => {
     const { nodes, edges } = graph();
     const { spec, diagnostics } = projectRouted(nodes, edges);
@@ -374,5 +448,80 @@ describe("release gates on a routed board", () => {
     expect(failed.comparison.oldUnits).toBe(0);
     expect(unknown.comparison.oldUnits).toBe(0);
     expect(comparisonFor("pass").comparison.oldUnits).toBe(6);
+  });
+
+  it("compiles explicit observedCases without collapsing order to counts", () => {
+    const base = graph();
+    const observedCases = [
+      { id: "C1", route: "exception" as const, source: "EXC-1" },
+      { id: "C2", route: "standard" as const, source: "STD-1" },
+      { id: "C3", route: "unknown" as const, source: "UNK-1" },
+    ];
+    const nodes = base.nodes.map((item) => {
+      if (item.id === "demand") {
+        return { ...item, data: { ...item.data, requestedUnits: 3 } } as never;
+      }
+      if (item.id === "split") {
+        return { ...item, data: { ...item.data, order: "observed", observedCases } } as never;
+      }
+      return item;
+    });
+    const compiled = projectRouted(nodes, base.edges);
+    expect(compiled.spec).not.toBeNull();
+    expect(compiled.spec!.order).toBe("observed");
+    expect(compiled.spec!.cases).toEqual(observedCases);
+  });
+
+  it("resolves a wired constraint pool when resourceId is omitted, flags mismatches, and supports a trailing shared step", () => {
+    const nodes: BoardNode[] = [
+      node("demand", { family: "demand", requestedUnits: 4, unitPriceCents: null } as never, 0),
+      node("intake", { family: "process", activeSeconds: 60 } as never, 100),
+      node(
+        "split",
+        {
+          family: "decision",
+          attribute: "match",
+          standardWhen: "ok",
+          missing: "hold",
+          holdGate: "authorized_release",
+          holdPlacement: "before_exception",
+          standardCases: 3,
+          exceptionCases: 1,
+        } as never,
+        200,
+      ),
+      node("std", { family: "process", activeSeconds: 60, resourceId: "reviewer" } as never, 300),
+      node(
+        "exc",
+        {
+          family: "process",
+          activeSeconds: 120,
+          resourceId: "reviewer",
+          gates: [{ id: "authorized_release", state: "unknown" }],
+        } as never,
+        300,
+      ),
+      node("pack", { family: "process", activeSeconds: 30, resourceId: "clerk" } as never, 400),
+      node("econ", { family: "economics", currency: "CAD" } as never, 500),
+      node("clerk-pool", { family: "constraint", resourceId: "clerk", availableSeconds: 1200, unit: "second" } as never, 100),
+      node("rev-pool", { family: "constraint", resourceId: "reviewer", availableSeconds: 3600, unit: "second" } as never, 300),
+    ];
+    const edges: BoardEdge[] = [
+      edge("e1", "demand", "intake"),
+      edge("e2", "intake", "split"),
+      edge("e3", "split", "std", "standard_out"),
+      edge("e4", "split", "exc", "exception_out"),
+      edge("e5", "std", "pack"),
+      edge("e6", "exc", "pack"),
+      edge("e7", "pack", "econ"),
+      { id: "r1", source: "clerk-pool", target: "intake", sourceHandle: "resource_out", targetHandle: "resource_in", relation: "uses_resource" } as BoardEdge,
+      { id: "r2", source: "clerk-pool", target: "std", sourceHandle: "resource_out", targetHandle: "resource_in", relation: "uses_resource" } as BoardEdge,
+    ];
+    const compiled = projectRouted(nodes, edges);
+    expect(compiled.spec).not.toBeNull();
+    expect(compiled.diagnostics.some((item) => item.code === "resource_mismatch")).toBe(true);
+    expect(compiled.spec!.intake!.poolId).toBe("clerk");
+    expect(compiled.spec!.arms.standard.map((step) => step.id)).toEqual(["std", "pack__standard"]);
+    expect(compiled.spec!.arms.exception.map((step) => step.id)).toEqual(["exc", "pack__exception"]);
   });
 });

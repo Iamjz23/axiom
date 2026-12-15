@@ -122,6 +122,10 @@ export function InterviewRecord({ blueprintId, overview, recorder, onChange, onE
     setOverride("");
     setDisposition("");
     setArtifactLabel("");
+    setSourceId("");
+    setArtifactDate("");
+    setArtifactWhere("");
+    setShareable(false);
   };
 
   const submit = async () => {
@@ -266,7 +270,7 @@ export function InterviewRecord({ blueprintId, overview, recorder, onChange, onE
           id="interview-submit"
           type="button"
           className="button"
-          disabled={!gate.ok || timeProblem !== null || !at || !periodStart || !periodEnd || !costly.trim() || !stopErrors.trim()}
+          disabled={!recorder.trim() || !gate.ok || timeProblem !== null || !at || !periodStart || !periodEnd || !costly.trim() || !stopErrors.trim()}
           onClick={() => void submit()}
         >
           Record the interview
@@ -323,8 +327,17 @@ export function InterviewRecord({ blueprintId, overview, recorder, onChange, onE
           value={accountPerson}
           onChange={setAccountPerson}
           placeholder="choose one"
-          options={people.map((entry) => ({ value: entry.id, label: `${entry.participant_label} (${entry.role})` }))}
+          options={people.map((entry) => ({
+            value: entry.id,
+            label: `${entry.participant_label} (${entry.role})`,
+          }))}
         />
+        {accountPerson && (
+          <p className="small muted" id="account-person-consent">
+            Consent:{" "}
+            {(people.find((p) => p.id === accountPerson)?.consent ?? "not_recorded").replace("_", " ")}
+          </p>
+        )}
         <TextField id="account-exception" label="The exception" value={exceptionRef} onChange={setExceptionRef} />
         <AreaField id="account-text" label="Their account" value={accountText} onChange={setAccountText} />
         <TextField id="account-date" label="Evidence date" type="date" value={accountDate} onChange={setAccountDate} />
@@ -340,7 +353,7 @@ export function InterviewRecord({ blueprintId, overview, recorder, onChange, onE
           id="account-submit"
           type="button"
           className="button"
-          disabled={!accountInterview || !accountPerson || !exceptionRef.trim() || !accountText.trim() || !accountDate}
+          disabled={!recorder.trim() || !accountInterview || !accountPerson || !exceptionRef.trim() || !accountText.trim() || !accountDate}
           onClick={() => void addAccount()}
         >
           Record the account
@@ -376,7 +389,7 @@ export function InterviewRecord({ blueprintId, overview, recorder, onChange, onE
           id="disagree-submit"
           type="button"
           className="button"
-          disabled={!workerAccount || !acceptorAccount || !fields.trim() || !disagreeDate || !nextObservation.trim() || !scopedUnknown.trim()}
+          disabled={!recorder.trim() || !workerAccount || !acceptorAccount || !fields.trim() || !disagreeDate || !nextObservation.trim() || !scopedUnknown.trim()}
           onClick={() => void addDisagreement()}
         >
           Record the disagreement

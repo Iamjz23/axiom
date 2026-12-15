@@ -1,4 +1,4 @@
-"""Five bounded actions: strict request/response contracts, budget, previews only.
+"""Bounded AI actions: strict request/response contracts, budget, previews only.
 
 A request never mutates a branch. It may cite only a source span that belongs
 to the same blueprint, and the server checks the exact quoted characters. An
@@ -15,13 +15,15 @@ import hashlib
 import json
 import threading
 from datetime import datetime, timezone
-from typing import Annotated, Any, Literal, Union
+from typing import Annotated, Any, Callable, Literal, NamedTuple, Union
+from urllib.parse import urlsplit
 
 import httpx
 from fastapi import APIRouter, Request
 from pydantic import Field, ValidationError
 
-from . import fixtures, prompts, retrieval, scrutiny, skills, store
+from . import envelope as sharing
+from . import fixtures, plan_boundary, prompts, retrieval, scrutiny, skills, store
 from .config import Settings
 from .envelope import read_envelope
 from .errors import ApiProblem
@@ -41,14 +43,12 @@ MAX_PACKET_NODES = 40
 # opening a second provider call.
 _GENERATION_LOCK = threading.Lock()
 
-#: The five actions the schema-34 `ai_runs` CHECK admits. W6c registers eight.
-#: A migration (035) must extend that CHECK; schema 34 belongs to another worker,
-#: so this release records a new skill truthfully by suppressing only that stale
-#: CHECK for the one INSERT and resetting it immediately. Remove the shim when
-#: the migration lands; the row already carries the real skill name.
-LEGACY_LEDGER_ACTIONS = frozenset(
-    {"deconstruct", "challenge", "rewire", "drill", "battle-card"}
-)
+
+class _Preview(NamedTuple):
+    request_hash: str
+    response: dict[str, Any]
+    policy: tuple[str, str, str | None]
+    expires_at: str
 
 
 class PreviewCache:
@@ -58,34 +58,18 @@ class PreviewCache:
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
-        self._items: dict[str, tuple[str, dict[str, Any]]] = {}
-        # The policy identity each preview was made under (D-55: the cache key
-        # carries the policy revision and the permitted-packet fingerprint).
-        self._policy: dict[str, tuple[str, str]] = {}
+        # Keep the policy, actual draft and its original expiry indivisible.
+        self._items: dict[str, _Preview] = {}
 
-    def get(self, request_id: str) -> tuple[str, dict[str, Any]] | None:
+    def get(self, request_id: str) -> _Preview | None:
         with self._lock:
             return self._items.get(request_id)
 
-    def policy(self, request_id: str) -> tuple[str, str] | None:
-        with self._lock:
-            return self._policy.get(request_id)
-
-    def put(
-        self,
-        request_id: str,
-        request_hash: str,
-        response: dict[str, Any],
-        policy: tuple[str, str] | None = None,
-    ) -> None:
+    def put(self, request_id: str, item: _Preview) -> None:
         with self._lock:
             if request_id not in self._items and len(self._items) >= self.MAX_ENTRIES:
-                oldest = next(iter(self._items))
-                self._items.pop(oldest, None)
-                self._policy.pop(oldest, None)
-            self._items[request_id] = (request_hash, response)
-            if policy is not None:
-                self._policy[request_id] = policy
+                self._items.pop(next(iter(self._items)))
+            self._items[request_id] = item
 
 
 class SourceSpanIn(StrictModel):
@@ -483,19 +467,14 @@ def _day() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%d")
 
 
-def _hash(body: StrictModel, spans: list[dict[str, Any]]) -> str:
-    """The request fingerprint binds the resolved spans, not just their ids.
+def _hash(action: str, body: ActionBase, packet: dict[str, Any], destination: str) -> str:
+    """Bind retries to their action, destination and the bytes actually offered.
 
-    Re-versioning a source changes its span hash, so the same request id can no
-    longer replay a preview that quoted different bytes.
+    Keep only the fingerprint in the ledger, not the request, resolved quotes or
+    the server's interpretation of a decision from another branch.
     """
-    payload = body.model_dump(mode="json")
-    payload["resolved_spans"] = [
-        {key: span[key] for key in ("source_id", "start", "end", "sha256")}
-        for span in spans
-    ]
     return hashlib.sha256(
-        json.dumps(payload, sort_keys=True).encode("utf-8")
+        json.dumps([action, destination, body.model_dump(mode="json"), packet], sort_keys=True).encode("utf-8")
     ).hexdigest()
 
 
@@ -535,6 +514,13 @@ def _resolve_spans(db, body: ActionBase, envelope: dict[str, Any]) -> list[dict[
                     "private_source",
                     "That source is private. Mark a shareable version before sending an excerpt.",
                 )
+            # A historical excerpt can be studied, but it cannot stand in for
+            # the current evidence on a buying or review decision.
+            if isinstance(body, (StressIn, AuditIn)) and any(
+                s["source_key"] == row["source_key"] and s["version"] > row["version"]
+                for s in envelope["sources"]
+            ):
+                raise ApiProblem(409, "superseded_source", "Select the current version of that source.")
             text = row["source_text"]
             if not (0 <= span.start < span.end <= len(text)):
                 raise ApiProblem(422, "invalid_span", "The selected span is outside the source.")
@@ -645,55 +631,26 @@ PUBLIC_CARD_FIELDS = {
 }
 
 
-# Fields a Field Log can write. Each one may name the observation that produced
-# it; a private or vanished observation keeps that value out of a provider packet.
-LINEAGE_FIELDS = {
-    "requestedUnits",
-    "unitPriceCents",
-    "fixedWeeklyCents",
-    "availableSeconds",
-    "activeSeconds",
-    "setupSeconds",
-}
-
-
-def _private_lineage(db, nodes: list[dict[str, Any]]) -> tuple[set[tuple[str, str]], list[str]]:
-    """Drop every field whose recorded observation is private or missing.
-
-    A preview that sent the value would launder a private measurement into a
-    public-looking number. The rest of the card still travels; only the field
-    with unresolved lineage is withheld, and the response says how many.
-    """
-    claims: dict[str, list[tuple[str, str]]] = {}
+def _private_lineage(
+    envelope: dict[str, Any], nodes: list[dict[str, Any]]
+) -> tuple[set[tuple[str, str]], list[str]]:
+    """A log ID by itself never conveys permission to a different field or branch."""
+    withdrawn = {w["subject_id"] for w in envelope["withdrawn"] if w["subject_kind"] == "source"}
+    sources = {s["id"] for s in envelope["sources"] if s["scope"] == "shareable"} - withdrawn
+    allowed = {
+        (log["id"], log["node_id"], log["input_key"])
+        for log in envelope["logs"]
+        if log["branch_id"] == envelope["branch_id"] and log["scope"] == "shareable"
+        and (log["source_id"] is None or log["source_id"] in sources)
+    }
+    dropped = set()
     for node in nodes:
-        data = node.get("data") or {}
-        meta = data.get("fieldMeta")
-        if not isinstance(meta, dict):
-            continue
-        for field, entry in meta.items():
-            if field not in LINEAGE_FIELDS or not isinstance(entry, dict):
-                continue
-            claim = entry.get("claimId")
-            if isinstance(claim, str) and claim:
-                claims.setdefault(claim, []).append((str(node.get("id")), field))
-    if not claims:
-        return set(), []
-    placeholders = ",".join("?" for _ in claims)
-    with db.connection() as connection:
-        rows = connection.execute(
-            f"SELECT id, share_scope FROM field_logs WHERE id IN ({placeholders})",
-            tuple(claims),
-        ).fetchall()
-    scope = {row["id"]: row["share_scope"] for row in rows}
-    dropped: set[tuple[str, str]] = set()
-    withheld: list[str] = []
-    for claim, targets in claims.items():
-        if scope.get(claim) == "shareable":
-            continue
-        for node_id, field in targets:
-            dropped.add((node_id, field))
-            withheld.append(f"{node_id}.{field}")
-    return dropped, sorted(withheld)
+        for field, meta in (node["data"].get("fieldMeta") or {}).items():
+            claim = meta.get("claimId")
+            if (field in PUBLIC_CARD_FIELDS and claim is not None
+                    and (claim, node["id"], field) not in allowed):
+                dropped.add((node["id"], field))
+    return dropped, sorted(f"{node_id}.{field}" for node_id, field in dropped)
 
 
 # Every modeled quantity. When restricted evidence exists anywhere in the
@@ -809,9 +766,13 @@ def _reserve(
     request_hash: str,
     amount: int,
     daily_limit: int,
+    validate: Callable[[Any], None],
 ) -> None:
-    day = _day()
     with db.write() as connection:
+        # BEGIN IMMEDIATE makes checking authority and reserving one ordered
+        # decision. The transaction ends before provider I/O begins.
+        validate(connection)
+        day = _day()
         prior = connection.execute(
             "SELECT request_hash FROM ai_runs WHERE request_id=?", (body.request_id,)
         ).fetchone()
@@ -832,21 +793,12 @@ def _reserve(
                 "budget_exceeded",
                 f"This request would exceed the {daily_limit} micro-USD daily budget.",
             )
-        suppress_check = action not in LEGACY_LEDGER_ACTIONS
-        if suppress_check:
-            # Scope: one INSERT on this fresh connection. The value written is the
-            # skill the registry knows; nothing else in the schema is touched.
-            connection.execute("PRAGMA ignore_check_constraints=ON")
-        try:
-            connection.execute(
-                """INSERT INTO ai_runs(request_id,blueprint_id,request_hash,action,budget_day,
-                                       reserved_microusd,status)
-                   VALUES(?,?,?,?,?,?,'reserved')""",
-                (body.request_id, body.blueprint_id, request_hash, action, day, amount),
-            )
-        finally:
-            if suppress_check:
-                connection.execute("PRAGMA ignore_check_constraints=OFF")
+        connection.execute(
+            """INSERT INTO ai_runs(request_id,blueprint_id,request_hash,action,budget_day,
+                                   reserved_microusd,status)
+               VALUES(?,?,?,?,?,?,'reserved')""",
+            (body.request_id, body.blueprint_id, request_hash, action, day, amount),
+        )
 
 
 def _reported_microusd(usage: dict[str, Any] | None) -> int | None:
@@ -1200,6 +1152,9 @@ def _validate_refs(
         node["id"]: node["data"].get("family") for node in packet["nodes"]
     }
     abstained = bool(getattr(payload, "abstained", False))
+    if action in {"challenge", "stress"} and not abstained:
+        if packet.get("target") and payload.target_id != packet["target"]["id"]:  # type: ignore[attr-defined]
+            raise ValueError("the answer changed the issued target")
     if action == "challenge" and not abstained:
         if payload.target_id not in node_ids:  # type: ignore[attr-defined]
             raise ValueError("challenge target is not in the branch")
@@ -1227,9 +1182,24 @@ def _validate_refs(
         if not {item["obstacle_id"] for item in expected["obstacles"]} <= obstacle_ids:
             raise ValueError("stress omits an unmodeled obstacle")
     if action == "audit" and not abstained:
-        for finding in payload.findings:  # type: ignore[attr-defined]
-            if finding.node_id not in node_ids:
-                raise ValueError("audit finding is not in the branch")
+        if not isinstance(payload, AuditOut) or payload.scope != packet["args"]["scope"]:
+            raise ValueError("audit scope differs from the request")
+        held = sum(row.decision == "hold" for row in payload.findings)
+        if held != payload.hold_count or len(payload.findings) - held != payload.release_count:
+            raise ValueError("audit totals disagree with the decisions")
+        cards = {node["id"]: node["data"] for node in packet["nodes"]}
+        seen = set()
+        for finding in payload.findings:
+            if finding.node_id not in cards or finding.node_id in seen:
+                raise ValueError("audit finding is not unique to an issued card")
+            seen.add(finding.node_id)
+            card = cards[finding.node_id]
+            if finding.decision == "release":
+                gates = card.get("gates") or []
+                if card["family"] == "process" and (not gates or any(g["state"] != "pass" for g in gates)):
+                    raise ValueError("audit cannot release a step without passing gates")
+                if card["family"] == "evidence" and card.get("review") != "supported":
+                    raise ValueError("audit cannot release unsupported evidence")
             if finding.decision == "hold" and not finding.missing_fact.strip():
                 raise ValueError("audit hold names no missing fact")
         for check in payload.missing_checks:  # type: ignore[attr-defined]
@@ -1323,12 +1293,26 @@ def _contract_error_text(error: Exception) -> str:
     return text[:240]
 
 
-def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
-    request_model, response_model = MODELS[action]
-    if not isinstance(body, request_model):
-        raise ApiProblem(422, "invalid_action", "The request did not match its action schema.")
-    db = request.app.state.database
-    settings: Settings = request.app.state.settings
+def _provider_changed() -> ApiProblem:
+    return ApiProblem(409, "provider_changed", "The provider changed. Review the destination again before sending.")
+
+
+def _stale() -> ApiProblem:
+    return ApiProblem(409, "policy_changed", "The approved context changed or expired. Review and request a new draft.")
+
+
+def _live(expires_at: str) -> None:
+    try:
+        if datetime.fromisoformat(expires_at) > sharing._now():
+            return
+    except (ValueError, TypeError):
+        pass
+    raise _stale()
+
+
+def _offer(tx, body: ActionBase):
+    """Resolve the board, permission, selected bytes and audit inputs in one snapshot."""
+    db = sharing._Pinned(tx)
     branch = store.get_branch(db, body.branch_id)
     if branch["blueprint_id"] != body.blueprint_id:
         raise ApiProblem(404, "not_found", "That branch is not in this blueprint.")
@@ -1339,6 +1323,46 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             f"The branch is at revision {branch['rev']}, not {body.base_rev}.",
         )
 
+    plan_boundary.require_legacy(branch["graph"])
+    envelope = read_envelope(db, body.blueprint_id, "provider", body.branch_id)
+    if (envelope.get("destination") != "provider" or envelope.get("blueprint_id") != body.blueprint_id
+            or envelope.get("branch_id") != body.branch_id or envelope.get("branch_revision") != body.base_rev
+            or not all(re.fullmatch(r"[0-9a-f]{64}", envelope.get(k) or "")
+                       for k in ("policy_revision", "permitted_fingerprint"))):
+        raise _stale()
+    _live(envelope.get("expires_at", ""))
+    spans = _resolve_spans(db, body, envelope)
+    args = body.args.model_dump(mode="json")
+    if isinstance(body, AuditIn) and args.get("decisions"):
+        # Resolve staleness on both the initial read and any later recheck:
+        # an audit may reference a run from another changing branch.
+        args["decisions"] = scrutiny.resolve_decisions(
+            tx, body.blueprint_id, body.branch_id, body.base_rev, args["decisions"]
+        )
+    # Restoring a withdrawn source allows a *new* request; it cannot revive
+    # consent for an older queued or cached disclosure. Keep this marker local.
+    latest = tx.execute(
+        "SELECT id FROM withdrawals WHERE blueprint_id=? ORDER BY rowid DESC LIMIT 1",
+        (body.blueprint_id,),
+    ).fetchone()
+    policy = (envelope["policy_revision"], envelope["permitted_fingerprint"], latest["id"] if latest else None)
+    return branch, envelope, spans, args, policy
+
+
+def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
+    request_model, response_model = MODELS[action]
+    if not isinstance(body, request_model):
+        raise ApiProblem(422, "invalid_action", "The request did not match its action schema.")
+    db = request.app.state.database
+    settings: Settings = request.app.state.settings
+    provider = request.app.state.provider
+    destination = _provider_info(provider)["provider_guard"]
+    expected = request.headers.get("X-AXIOM-Expected-Provider")
+    if expected is not None and (not expected or expected != destination):
+        raise _provider_changed()
+    with db.connection() as tx:
+        tx.execute("BEGIN")
+        branch, envelope, spans, args, policy = _offer(tx, body)
     nodes = branch["graph"]["nodes"]
     # A pool is named by the constraint card's id or by the resource identifier
     # the engine resolves (resourceId ?? node.id). A process card's own resource
@@ -1366,10 +1390,6 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
 
     # Raw Field Logs, private drill answers and evidence prose never enter the
     # packet: nodes are filtered to the target's neighbourhood and stripped.
-    # D-55 / W3c: the packet is composed from the provider envelope. It is read
-    # once, here, and a withdrawn or blocked card, claim or source span is refused
-    # by name before anything is assembled.
-    envelope = read_envelope(db, body.blueprint_id, "provider", body.branch_id)
     blocked_cards = _blocked_cards(nodes, envelope)
     if body.target_id and body.target_id in blocked_cards:
         raise ApiProblem(
@@ -1383,11 +1403,15 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         for edge in branch["graph"]["edges"]
         if str(edge.get("source")) not in blocked_cards and str(edge.get("target")) not in blocked_cards
     ]
-    spans = _resolve_spans(db, body, envelope)
-    withheld_fields, withheld_labels = _private_lineage(db, nodes)
+    withheld_fields, withheld_labels = _private_lineage(envelope, nodes)
     private_sources, private_logs = _restriction(envelope)
     restricted = envelope["restricted"] or private_sources > 0 or private_logs > 0
-    policy = (envelope["policy_revision"], envelope["permitted_fingerprint"])
+    # The Studio Stress form derives these two totals from the board. Node
+    # redaction alone does not protect numbers copied into action arguments.
+    if isinstance(body, StressIn) and body.args.contract is not None and (
+        restricted or withheld_fields or blocked_cards or set(envelope["withheld_fact_ids"]) - {"claims"}
+    ):
+        raise ApiProblem(422, "provider_blocked", "A restricted input prevents sharing this numeric stress test.")
     packet: dict[str, Any] = {
         "blueprint_id": body.blueprint_id,
         "branch_id": body.branch_id,
@@ -1399,23 +1423,10 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             restricted,
         ),
         "spans": spans,
-        "args": body.args.model_dump(mode="json"),
+        "args": args,
     }
-    if action == "audit" and packet["args"].get("decisions"):
-        # AI-1 Audit: how stale a decision is comes from the notebook's frozen decision runs
-        # and the branches' current revisions, never from the caller's `decided_rev`, which can
-        # only narrow it.
-        with db.connection() as connection:
-            packet["args"]["decisions"] = scrutiny.resolve_decisions(
-                connection,
-                body.blueprint_id,
-                body.branch_id,
-                int(branch["rev"]),
-                packet["args"]["decisions"],
-            )
     # Reviewed ordering, not a wider corpus: the packet's contents are unchanged,
     # only which permitted facts lead. A private span never reaches this call.
-    args = body.args.model_dump(mode="json")
     query = " ".join(
         part for part in (args.get("topic"), args.get("desired_outcome")) if isinstance(part, str)
     )
@@ -1426,30 +1437,37 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     }
     packet["target"] = _target(packet, body)
 
-    request_hash = _hash(body, spans)
+    def validate(tx) -> None:
+        # Any change in the waiting room invalidates the original disclosure.
+        # Use the original deadline: reading a new envelope cannot renew it.
+        latest, grants, selected, resolved, current_policy = _offer(tx, body)
+        if (latest != branch or selected != spans or resolved != args
+                or current_policy != policy
+                or grants["generation_id"] != envelope["generation_id"]):
+            raise _stale()
+        if request.app.state.provider is not provider or _provider_info(provider)["provider_guard"] != destination:
+            raise _provider_changed()
+        _live(envelope["expires_at"])
+
+    request_hash = _hash(action, body, packet, destination)
     cache: PreviewCache = request.app.state.preview_cache
     cached = cache.get(body.request_id)
     if cached is not None:
-        prior_policy = cache.policy(body.request_id)
-        if prior_policy is not None and prior_policy[0] != policy[0]:
-            raise ApiProblem(
-                409,
-                "policy_changed",
-                "The sharing state changed after this preview was made, so it is not replayed. "
-                "Ask again with a new request id.",
-            )
-        if cached[0] != request_hash:
+        if cached.policy != policy:
+            raise _stale()
+        if cached.request_hash != request_hash:
             raise ApiProblem(
                 409,
                 "request_conflict",
                 "That request id already belongs to a different request.",
             )
-        return cached[1]
+        with db.connection() as tx:
+            tx.execute("BEGIN")
+            validate(tx)
+            _live(cached.expires_at)
+        return cached.response
 
-    provider = request.app.state.provider
     amount = FIXTURE_MICROUSD if isinstance(provider, FixtureProvider) else settings.request_budget_microusd
-    _reserve(db, body, action, request_hash, amount, settings.daily_budget_microusd)
-
     origin = "fixture" if isinstance(provider, FixtureProvider) else "live"
     warnings: list[str] = []
     if blocked_cards:
@@ -1486,13 +1504,17 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
     parse_failures = 0
     schema_failures = 0
     reference_failures = 0
+    reserved = False
+    schema = prompts.schema_for(action)
     try:
         with _GENERATION_LOCK:
+            _reserve(db, body, action, request_hash, amount, settings.daily_budget_microusd, validate)
+            reserved = True
             # The usage that settles THIS request travels with THIS call's
             # response. Reading it from the provider after the lock is released
             # let a concurrent request overwrite it (D-58).
             raw, call_usage = unpack_response(
-                provider.generate(action, packet, prompts.schema_for(action))
+                provider.generate(action, packet, schema)
             )
         try:
             json.loads(raw)
@@ -1536,6 +1558,8 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             # dropped citations stays on `rejected_citations`.
             reference_failures = 1 if dropped_citations else 0
     except (httpx.TimeoutException, TimeoutError) as error:
+        if not reserved:
+            raise
         # An ambiguous timeout keeps the reserved maximum, never refunds it. It
         # is also the one abort the server can witness: the call never settled.
         status, charged = "uncertain", amount
@@ -1561,6 +1585,8 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
             f"A labeled local template is shown. ({type(error).__name__})"
         )
     except Exception as error:  # noqa: BLE001 - one boundary owns all provider failure
+        if not reserved:
+            raise  # A denied disclosure is never retried as a local fallback.
         origin = "template"
         charged = 0 if isinstance(provider, FixtureProvider) else amount
         detail = _contract_error_text(error)
@@ -1720,8 +1746,34 @@ def _run(action: str, body: ActionBase, request: Request) -> dict[str, Any]:
         "permitted_fingerprint": envelope["permitted_fingerprint"],
         "withheld_cards": sorted(blocked_cards),
     }
-    cache.put(body.request_id, request_hash, response, policy)
+    # A provider can take minutes. Account for the actual call above, but
+    # never deliver or cache a draft whose authority expired in the meantime.
+    with db.connection() as tx:
+        tx.execute("BEGIN")
+        validate(tx)
+        cache.put(body.request_id, _Preview(request_hash, response, policy, envelope["expires_at"]))
     return response
+
+
+def _provider_info(provider) -> dict[str, str]:
+    """Only the model label and host are displayed, never credentials or URL paths."""
+    from .llm import GeminiProvider, OpenAICompatibleProvider
+
+    fixture = isinstance(provider, FixtureProvider)
+    if fixture:
+        label, destination = "fixture", "local"
+    elif isinstance(provider, (OpenAICompatibleProvider, GeminiProvider)):
+        destination = getattr(provider, "base_url", "https://generativelanguage.googleapis.com")
+        label = f"{provider.name}:{provider.model}"
+    else:
+        return {"provider": "live", "provider_label": "", "provider_guard": "", "provider_host": ""}
+    try:
+        host = "local" if fixture else urlsplit(destination).hostname
+    except ValueError:
+        host = None
+    guard = hashlib.sha256(json.dumps([label, destination]).encode()).hexdigest() if host else ""
+    return {"provider": "fixture" if fixture else "live", "provider_label": label,
+            "provider_guard": guard, "provider_host": host or ""}
 
 
 @router.get("/usage")
@@ -1759,7 +1811,7 @@ def usage(request: Request) -> dict[str, Any]:
         "spent_or_held_microusd": spent,
         "remaining_microusd": max(0, settings.daily_budget_microusd - spent),
         "by_status": by_status,
-        "provider": "fixture" if isinstance(request.app.state.provider, FixtureProvider) else "live",
+        **_provider_info(request.app.state.provider),
     }
 
 

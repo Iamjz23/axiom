@@ -294,14 +294,14 @@ class InformationPurchase:
             "probability_note": (
                 "Probabilities are the operator's stated prior, not a measurement."
                 if self.probabilities_stated
-                else "Probabilities deferred until evidence supports them; the ranking uses evidence cost only."
+                else "Probabilities deferred. No sensitivity computed; questions can still separate actions."
             ),
             "expected_value_cents": self.expected_value_cents,
         }
 
 
 def prioritise(purchases: Iterable[InformationPurchase]) -> list[dict[str, Any]]:
-    """Rank purchases by expected value where one was stated, then by cheaper evidence.
+    """Historical absolute-swing sensitivity, not decision priority or financial value.
 
     A purchase whose expected value is negative stays on the list with its rank:
     "do not buy this yet" is a decision, not a missing row. A purchase that defers its
@@ -489,13 +489,61 @@ def generate_alternatives(record: FrictionRecord) -> tuple[Alternative, Alternat
     return alternatives
 
 
+def _label(text: str | None) -> str:
+    """Only normalize spelling conventions, never infer action meaning from prose."""
+    return " ".join((text or "").casefold().split()).rstrip(".!? ").strip()
+
+
+def _decision_reason(purchase: dict[str, Any]) -> str:
+    # Unknown probabilities remain possible. Only an explicit zero rules a row out.
+    answers = [item for item in purchase["candidate_outcomes"] if item["probability_bps"] != 0]
+    names = [_label(item["outcome"]) for item in answers]
+    if len(answers) < 2 or not all(names) or len(set(names)) < len(names):
+        return "not_enough_outcomes"
+    actions = [_label(item["changes_next_action"]) for item in answers]
+    if not all(actions):
+        return "incomplete_actions"
+    return "different_actions" if len(set(actions)) > 1 else "same_action"
+
+
+def decision_order(record: FrictionRecord, ranked: list[dict[str, Any]]) -> dict[str, Any]:
+    """Reference legacy sensitivity ranks without using the swing as information value.
+
+    A compliance hold is typed at record level, not attached to any one question.
+    Data quality is not supplied per question, so no reliability score is invented.
+    """
+    rows = [(item, _decision_reason(item)) for item in ranked]
+
+    def priority(row: tuple[dict[str, Any], str]) -> tuple:
+        item, reason = row
+        return (
+            reason != "different_actions",
+            item["evidence_cost_cents"],
+            _label(item["question"]),
+            _label(item["answerer"]),
+            _label(item["next_action"]),
+            sorted((_label(o["outcome"]), _label(o["changes_next_action"])) for o in item["candidate_outcomes"]),
+        )
+
+    return {
+        "version": "decision-order/1",
+        "authority_first": record.cost_category == "compliance_hold",
+        "entries": [
+            {"legacy_rank": item["rank"], "reason": reason}
+            for item, reason in sorted(rows, key=priority)
+        ],
+    }
+
+
 def friction_packet(record: FrictionRecord, purchases: Iterable[InformationPurchase]) -> dict[str, Any]:
     """The whole D-72 record: friction, ranked information, three alternatives."""
     alternatives = generate_alternatives(record)
+    ranked = prioritise(purchases)
     return {
         "friction": record.to_dict(),
         "gaps": record.gaps(),
-        "information_purchases": prioritise(purchases),
+        "information_purchases": ranked,
+        "decision_order": decision_order(record, ranked),
         "alternatives": [item.to_dict() for item in alternatives],
         "human_steps": [
             "Interview the actor and the person who paid; mark the observation type honestly.",
@@ -503,3 +551,59 @@ def friction_packet(record: FrictionRecord, purchases: Iterable[InformationPurch
             "Choose one alternative and record its trigger, owner, handoff and resource in the next review.",
         ],
     }
+
+
+# decision-order/2 is opt-in. Saved sensitivity packets keep decision-order/1.
+@dataclass(frozen=True)
+class RivalAnswer:
+    rival: str
+    observation: str | None
+    action: str | None
+    role: str
+    target: str
+    probability_bps: int | None = None
+
+
+@dataclass(frozen=True)
+class ActionQuestion:
+    key: str
+    answerer: str
+    answers: tuple[RivalAnswer, ...]
+    burden_minutes: int | None = None
+
+
+def decision_order_v2(questions: Iterable[ActionQuestion], *, authority_required: bool) -> tuple[str, ...]:
+    """Only distinguishable rival pairs change the order. No dollar proxy."""
+    seen: set[str] = set()
+    authority_available = False
+    ranking = []
+    for q in questions:
+        cost = q.burden_minutes
+        if (not q.key or q.key in seen or not q.answerer or
+                cost is not None and (type(cost) is not int or cost < 0)):
+            raise ValueError("Expected unique questions, answerers and valid known burdens.")
+        seen.add(q.key)
+        if len({a.rival for a in q.answers}) != len(q.answers):
+            raise ValueError("A rival must make one prediction for this question.")
+        active = []
+        for a in q.answers:
+            p = a.probability_bps
+            if not a.rival or p is not None and (type(p) is not int or not 0 <= p <= 10_000):
+                raise ValueError("Invalid rival or probability.")
+            if p != 0 and a.observation and a.action and a.role and a.target:
+                active.append((a.observation, (a.action, a.role, a.target)))
+        # The observation itself must be enough to choose an action. Count
+        # distinct rival pairs only after discarding ambiguous questions.
+        actions = dict(active)
+        if any(actions[obs] != action for obs, action in active):
+            continue
+        if q.key == "verify_authority":
+            authority_available = True
+            continue
+        pairs = sum(obs != other and action != alternative
+                    for i, (obs, action) in enumerate(active) for other, alternative in active[:i])
+        if pairs:
+            ranking.append((-pairs, cost is None, cost, q.key))
+    if authority_required:
+        return ("verify_authority",) if authority_available else ()
+    return tuple(key for _, _, _, key in sorted(ranking))

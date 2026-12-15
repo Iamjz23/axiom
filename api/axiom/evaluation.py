@@ -1340,6 +1340,13 @@ def validate_split(
     return problems
 
 
+AGREEMENT_VERSION = "axiom-usefulness/2"
+
+
+def _review_manifest(rows) -> str:
+    return dataset_digest({"cases": [[row.get("case_id"), row.get("action")] for row in rows]})
+
+
 def label_sheet(
     dataset: Mapping[str, Any], cases: Iterable[Mapping[str, Any]] | None = None
 ) -> dict[str, Any]:
@@ -1351,6 +1358,13 @@ def label_sheet(
     """
     rows = list(cases if cases is not None else dataset.get("cases") or [])
     return {
+        "instrument": AGREEMENT_VERSION,
+        "allowed_useful": [True, False, "cannot_tell", None],
+        "dataset_digest": dataset_digest(dataset),
+        "case_count": len(rows),
+        "case_manifest_sha256": _review_manifest([
+            {"case_id": case.get("id"), "action": case.get("action")} for case in rows
+        ]),
         "protocol": "blind-two-reviewer",
         "status": "not_run",
         "dataset": dataset.get("dataset"),
@@ -1385,42 +1399,142 @@ def label_sheet(
         "note": (
             "No reviewer agreement is claimed. Filling both reviewer slots and the "
             "adjudication record is the human step; score_agreement() refuses a "
-            "partially filled sheet."
+            "partially filled sheet. Keep the original labels. Use cannot_tell "
+            "to record an explicit judgment; leave an unreviewed slot null."
         ),
     }
 
 
-def score_agreement(sheet: Mapping[str, Any]) -> dict[str, Any] | None:
-    """Cohen's kappa over the two reviewers' 'useful' labels, when both exist.
+def agreement_report(sheet: Mapping[str, Any]) -> dict[str, Any]:
+    """A descriptive, pre-adjudication receipt. Missing is not a fourth vote.
 
-    Returns None while any case lacks a label from either reviewer. A missing
-    label is not agreement, and a one-reviewer sheet is not a reliability study.
+    No reviewer notes, response content or source/case identifiers leave the sheet.
+    Existing unversioned sheets are identified, never rewritten in place.
     """
-    rows = list(sheet.get("cases") or [])
-    if not rows:
-        return None
-    pairs: list[tuple[bool, bool]] = []
-    for row in rows:
-        first = row.get("reviewer_a") or {}
-        second = row.get("reviewer_b") or {}
-        left, right = first.get("useful"), second.get("useful")
-        if not isinstance(left, bool) or not isinstance(right, bool):
-            return None
-        pairs.append((left, right))
-    total = len(pairs)
-    observed = sum(1 for left, right in pairs if left == right) / total
-    left_true = sum(1 for left, _right in pairs if left) / total
-    right_true = sum(1 for _left, right in pairs if right) / total
-    expected = left_true * right_true + (1 - left_true) * (1 - right_true)
-    if expected >= 1:
-        kappa = 1.0 if observed >= 1 else 0.0
-    else:
-        kappa = (observed - expected) / (1 - expected)
-    return {
+    if not isinstance(sheet, Mapping):
+        raise CorpusError("Expected a reviewer sheet object.")
+    rows = sheet.get("cases")
+    source = sheet.get("instrument", "legacy-unversioned")
+    if source not in (AGREEMENT_VERSION, "legacy-unversioned") or not isinstance(rows, list):
+        raise CorpusError("Expected a legacy or v2 reviewer sheet with a case list.")
+    labels = ("true", "false", "cannot_tell")
+    counts = {key: {label: 0 for label in (*labels, "missing")} for key in ("reviewer_a", "reviewer_b")}
+    used = set()
+    pairs = []
+    disagreements = []
+    frozen = []
+
+    def vote(slot):
+        if slot is not None and not isinstance(slot, Mapping):
+            raise CorpusError("Every reviewer slot must be an object or missing.")
+        value = slot.get("useful") if slot else None
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return "missing"
+        if type(value) is bool:
+            return "true" if value else "false"
+        if value in ("cannot_tell", "cannot tell"):
+            return "cannot_tell"
+        raise CorpusError("A usefulness label must be boolean, cannot_tell or blank.")
+
+    for ordinal, row in enumerate(rows, 1):
+        if not isinstance(row, Mapping):
+            raise CorpusError("Every reviewer row must be an object.")
+        key = row.get("case_id")
+        if source == AGREEMENT_VERSION:
+            if not isinstance(key, str) or not key.strip() or key.strip() in used:
+                raise CorpusError("Every v2 reviewer row must have a distinct case ID.")
+            used.add(key.strip())
+        left, right = (vote(row.get(name)) for name in counts)
+        counts["reviewer_a"][left] += 1
+        counts["reviewer_b"][right] += 1
+        frozen.append([key, row.get("action"), left, right])
+        if "missing" not in (left, right):
+            pairs.append((left, right))
+            if left != right:
+                disagreements.append(ordinal)
+
+    total = len(rows)
+    if source == AGREEMENT_VERSION and (
+        type(sheet.get("case_count")) is not int or sheet.get("case_count") != total
+        or sheet.get("case_manifest_sha256") != _review_manifest(rows)
+    ):
+        raise CorpusError("Reviewer cases differ from the issued manifest.")
+    complete = total > 0 and total == len(pairs)
+    report = {
+        "instrument": AGREEMENT_VERSION,
+        "source_instrument": source,
+        "status": "descriptive_only" if complete else "not_run",
+        "coverage": {
+            "cases": total, "paired_cases": len(pairs),
+            "missing_slots": sum(group["missing"] for group in counts.values()),
+            "reviewers": counts,
+        },
+        "disagreement_rows": disagreements,
+        "agreement": None,
+        "labels_sha256": dataset_digest({
+            "rows": frozen, "instrument": source, "corpus": sheet.get("dataset_digest"),
+            "paired_scope": sheet.get("paired_scope_sha256"),
+        }),
+    }
+    if not complete:
+        return report
+    # Integer products keep the degenerate denominator exact. Explicit cannot_tell
+    # participates in both the observed and expected three-category marginals.
+    matches = total - len(disagreements)
+    chance = sum(counts["reviewer_a"][label] * counts["reviewer_b"][label] for label in labels)
+    denominator = total * total - chance
+    report["agreement"] = {
         "n": total,
-        "observed_agreement": round(observed, 4),
-        "expected_agreement": round(expected, 4),
-        "kappa": round(kappa, 4),
+        "matches": matches,
+        "observed_agreement": round(matches / total, 4),
+        "expected_agreement": round(chance / (total * total), 4),
+        "kappa": round((matches * total - chance) / denominator, 4) if denominator else None,
+        "kappa_status": "defined" if denominator else "undefined_no_variation",
+    }
+    return report
+
+
+def score_agreement(sheet: Mapping[str, Any]) -> dict[str, Any] | None:
+    """Compatibility entry point. Incomplete sheets still return None."""
+    return agreement_report(sheet)["agreement"]
+
+
+def paired_review_sheet(
+    dataset: Mapping[str, Any], cases: Sequence[Mapping[str, Any]], config: Mapping[str, Any],
+) -> dict[str, Any]:
+    """Blind candidate usefulness labels; bind them to this pair, not to an efficacy claim."""
+    sheet = label_sheet(dataset, cases)
+    sheet["paired_scope_sha256"] = dataset_digest({
+        "corpus": sheet["dataset_digest"],
+        "cases": sheet["case_manifest_sha256"],
+        "config": config,
+        "instrument": AGREEMENT_VERSION,
+        "target": "secondary",
+    })
+    return sheet
+
+
+def paired_review_receipt(
+    dataset: Mapping[str, Any], cases: Sequence[Mapping[str, Any]], config: Mapping[str, Any],
+    sheet: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Refuse a cross-corpus, cherry-picked or differently configured label sheet.
+
+    A matching manifest only identifies the intended candidate and cases. It
+    cannot certify reviewers' independence, the outputs they saw or a win.
+    """
+    expected = paired_review_sheet(dataset, cases, config)
+    if sheet is None:
+        sheet = expected
+    keys = ("instrument", "paired_scope_sha256", "dataset_digest", "case_count", "case_manifest_sha256")
+    if not isinstance(sheet, Mapping) or any(sheet.get(key) != expected[key] for key in keys):
+        raise CorpusError("Reviewer sheet does not match this paired evaluation.")
+    return {
+        **agreement_report(sheet),
+        "paired_scope_sha256": expected["paired_scope_sha256"],
+        "target": "secondary_usefulness",
+        "independence_verified": False,
+        "improvement_established": False,
     }
 
 

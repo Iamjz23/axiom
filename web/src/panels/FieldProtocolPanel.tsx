@@ -219,6 +219,7 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
   const [trials, setTrials] = useState<Trial[]>([]);
   const [joinError, setJoinError] = useState<string | null>(null);
   const [finalizing, setFinalizing] = useState(false);
+  const [recorderCode, setRecorderCode] = useState("");
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [closeArmed, setCloseArmed] = useState(false);
@@ -430,6 +431,7 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
     setLoaded(false);
     lastActivityRef.current = null;
     finalizeKeyRef.current = null;
+    setRecorderCode("");
     if (!blueprintId) return;
     try {
       const [stored, finalized] = await Promise.all([
@@ -589,6 +591,8 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
         decision_run_id: form.context.decision_run_id,
         expected_version: scope.version ?? undefined,
         request_key: key,
+        ...(form.context.reviewer_role === "independent" && recorderCode.trim()
+          ? { recorded_by: recorderCode.trim() } : {}),
         supersedes_id: amendingOf ? amendingOf.id : null,
       });
       finalizeKeyRef.current = null;
@@ -597,6 +601,7 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
       });
       if (scopeRef.current === scope) {
         setAssessments(refreshed.items);
+        setRecorderCode("");
         setAmending(false);
         setNotice("Finalized. The assessment is now read-only.");
       }
@@ -989,6 +994,13 @@ export function FieldProtocolPanel({ onClose }: { onClose: () => void }) {
               <p className="small" id="protocol-commercial">
                 Commercial outcome (not practice credit): {form.outcome}
               </p>
+              {form.context.reviewer_role === "independent" && <label>
+                Recorder code (required for delayed transfer credit)
+                <input id="protocol-recorder" autoComplete="off" maxLength={64} disabled={finalizing}
+                  value={recorderCode} onChange={e => { setRecorderCode(e.currentTarget.value); finalizeKeyRef.current=null; }} />
+                <span className="small muted">Use separate codes for the learner, recorder and assessor.
+                  Enter the assessor code in Observer. Use codes, not names.</span>
+              </label>}
               <div className="row">
                 <button
                   id="protocol-finalize"

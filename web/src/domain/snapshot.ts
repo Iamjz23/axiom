@@ -2,7 +2,7 @@ import type { BoardEdge, BoardNode, CardData, ContextLabel, Relation } from "../
 
 /** The wire shape shared with `api/axiom/graph.py`. */
 export type GraphPayload = {
-  schema_version: 1 | 2;
+  schema_version: 1 | 2 | 3 | 4;
   nodes: Array<{
     id: string;
     type: "card";
@@ -20,11 +20,12 @@ export type GraphPayload = {
   }>;
 };
 
-export function toGraphPayload(nodes: BoardNode[], edges: BoardEdge[]): GraphPayload {
+export function toGraphPayload(
+  nodes: BoardNode[], edges: BoardEdge[], storedVersion: GraphPayload["schema_version"] = 1,
+): GraphPayload {
   return {
-    // A split needs schema 2; a graph without one keeps the serial version so an
-    // existing project never changes shape just by being saved.
-    schema_version: nodes.some((node) => node.data.family === "decision") ? 2 : 1,
+    // Preserve Studio's serial v2 graphs too. A legacy v1 graph upgrades only for a split.
+    schema_version: storedVersion >= 3 ? storedVersion : storedVersion === 2 || nodes.some((node) => node.data.family === "decision") ? 2 : 1,
     nodes: nodes.map((node) => ({
       id: node.id,
       type: "card",
@@ -43,11 +44,21 @@ export function toGraphPayload(nodes: BoardNode[], edges: BoardEdge[]): GraphPay
   };
 }
 
-export function fromGraphPayload(graph: GraphPayload): {
+/** Legacy comparison, live proposals and export cannot consume a plan as a single split. */
+export function fromGraphPayload(graph: GraphPayload) {
+  if (graph.schema_version >= 3) throw new Error("Open this two-decision plan in its own workspace.");
+  return fromBoardPayload(graph);
+}
+
+/** Only version-aware consumers may hydrate graph v3. */
+export function fromBoardPayload(graph: GraphPayload): {
   nodes: BoardNode[];
   edges: BoardEdge[];
   requestedUnits: number;
 } {
+  if (![1,2,3,4].includes(graph.schema_version)) throw new Error("Unsupported graph version.");
+  if (graph.schema_version !== 4 && graph.nodes.some(n => "extraResources" in n.data || "retryEvents" in n.data))
+    throw new Error("Joint work and retry events require a schema 4 child.");
   const nodes: BoardNode[] = graph.nodes.map((node) => ({
     id: node.id,
     type: "card",

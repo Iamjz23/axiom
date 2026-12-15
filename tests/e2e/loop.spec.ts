@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 
 /**
@@ -8,13 +9,13 @@ import { expect, test } from "@playwright/test";
 test("the loop proposes, replays and decides without inventing an accepted design", async ({
   page,
 }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-exception").count())) {
     await page.locator("#open-library").click();
     await expect(page.locator("#library-panel")).toBeVisible();
   }
-  // The serial AP case: both presets apply, and both introduce an undecided gate.
+  // The serial AP case: four executable mechanisms apply, and each introduces an undecided gate.
   await page.locator("#pack-ap-exception").click();
   await page.getByRole("article", { name: /Economics: Exceptions released/ }).click();
 
@@ -28,7 +29,7 @@ test("the loop proposes, replays and decides without inventing an accepted desig
   await expect(page.locator("#loop-replays")).toContainText("replay(s)");
   const first = await status.textContent();
   const proposals = page.locator("#loop-report li");
-  expect(await proposals.count()).toBe(2);
+  expect(await proposals.count()).toBe(4);
   // The assisted candidate introduces its own protected gate undecided; it is
   // blocked pending evidence, never accepted and never retired as a failure.
   await expect(page.locator("#loop-report")).toContainText("Blocked pending evidence");
@@ -53,7 +54,7 @@ test("the loop proposes, replays and decides without inventing an accepted desig
 test("the ordinary loop retires a redesign with its exact counterexample, and a reload keeps it", async ({
   page,
 }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
     await page.locator("#open-library").click();

@@ -1,7 +1,7 @@
 """W7a / D-71: the pinned source recipes, provenance and monetary policy.
 
-Each recipe reads a labelled synthetic fixture (the real public datasets are not
-in this checkout) and must produce the same counts and provenance every run. The
+These legacy recipes read labelled synthetic fixtures. The separate verified
+PO-line extract has its own hand-key test in test_po_traces.py. The
 expected numbers are hand-computed from the fixture, not recomputed here.
 """
 
@@ -31,6 +31,66 @@ def run(*args: str) -> dict:
 
 def read(path: Path) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def test_streamed_csv_enforces_the_byte_and_record_limits(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    import pytest
+
+    monkeypatch.syspath_prepend(str(RECIPES))
+    import _common
+
+    path = tmp_path / "short.csv"
+    path.write_bytes(b"id\nA\nB\n")
+    args = SimpleNamespace(out=tmp_path / "out.json", fixture=True, sha256=None)
+    monkeypatch.setattr(_common, "MAX_CSV_BYTES", 7)
+    monkeypatch.setattr(_common, "MAX_CSV_ROWS", 2)
+    assert list(_common.Source(path, args).rows(["id"])) == [{"id": "A"}, {"id": "B"}]
+    monkeypatch.setattr(_common, "MAX_CSV_BYTES", 6)
+    with pytest.raises(SystemExit, match="file exceeds"):
+        list(_common.Source(path, args).rows(["id"]))
+    monkeypatch.setattr(_common, "MAX_CSV_BYTES", 7)
+    monkeypatch.setattr(_common, "MAX_CSV_ROWS", 1)
+    with pytest.raises(SystemExit, match="row limit"):
+        list(_common.Source(path, args).rows(["id"]))
+
+
+def test_unbounded_or_unpinned_recipes_refuse_before_publishing(tmp_path):
+    import hashlib
+
+    def refuse(script, *args, reason):
+        out = tmp_path / "rejected.json"
+        result = subprocess.run(
+            [sys.executable, str(RECIPES / script), *map(str, args), "--out", str(out)],
+            cwd=ROOT, capture_output=True, text=True, check=False,
+        )
+        assert result.returncode != 0
+        assert reason in result.stderr
+        assert not out.exists()
+
+    csv_path = tmp_path / "retail.csv"
+    header = "InvoiceNo,StockCode,Quantity,UnitPrice,Country\n"
+    csv_path.write_text(header + '1,2,1,2,"' + "x" * 40000 + "\n" + "x" * 30000 + '"\n')
+    refuse("uci_online_retail.py", "--csv", csv_path, "--fixture", reason="record exceeds")
+    csv_path.write_text(header + "1,2,1.9,2,UK\n")
+    refuse("uci_online_retail.py", "--csv", csv_path, "--fixture", reason="whole")
+    csv_path.write_text(header + "1,2,1,,UK\n")
+    refuse("uci_online_retail.py", "--csv", csv_path, "--fixture", reason="UnitPrice")
+    trace = tmp_path / "events.csv"
+    trace.write_text("purchase_item,activity,timestamp,user\n" + "PO,open,t,a\n" * 10001)
+    refuse("bpi2019.py", "--csv", trace, "--purchase-item", "PO", "--fixture", reason="event limit")
+    profile = tmp_path / "profile.json"
+    profile.write_text(" " * (2 * 1024 * 1024 + 1))
+    refuse("onet_role.py", "--json", profile, "--fixture", reason="file exceeds")
+    fixture = FIXTURES / "uci_online_retail_sample.csv"
+    dated = ["--csv", fixture, "--retrieval-date", "2026-12-01"]
+    refuse("uci_online_retail.py", *dated, reason="--sha256")
+    refuse("uci_online_retail.py", *dated, "--sha256", "0" * 64, reason="checksum")
+    digest = hashlib.sha256(fixture.read_bytes()).hexdigest()
+    out = tmp_path / "pinned.json"
+    run(str(RECIPES / "uci_online_retail.py"), *map(str, dated), "--sha256", digest, "--out", str(out), "--fixture")
+    assert read(out)["provenance"]["source_sha256"] == digest
 
 
 def test_the_online_retail_recipe_counts_the_fixture_and_preserves_gbp(tmp_path):
@@ -96,6 +156,26 @@ def test_the_bpi_recipe_keeps_one_item_and_reports_its_controls(tmp_path):
     second = read(other)
     # The invoice arrived before the receipt in this item: neither control may claim otherwise.
     assert second["controls"]["receipt_before_invoice"] is False
+
+
+def test_bpi_legacy_fixture_uses_real_instants_and_never_calls_a_tie_or_missing_pair(tmp_path):
+    csv_path = tmp_path / "po.csv"
+    out = tmp_path / "po.json"
+    for other, expected in [
+        ("invoice_received,2019-01-01T09:00:00Z", True),
+        ("invoice_received,2019-01-01T08:00:00Z", None),
+        ("invoice_received,2019-01-01T08:00:00", None),
+        ("release,2019-01-01T07:00:00Z", None),
+        ("invoice_received,2019-01-01T09:00:00Z,b\nA,goods_receipt,2019-01-01T08:10:00Z", None),
+    ]:
+        csv_path.write_text("purchase_item,activity,timestamp,user\nA,goods_receipt,2019-01-01T10:00:00+02:00,a\n"
+                            + "A," + other + ",b\n", encoding="utf-8")
+        run(str(RECIPES / "bpi2019.py"), "--csv", str(csv_path), "--purchase-item", "A",
+            "--out", str(out), "--fixture")
+        result = read(out)
+        assert result["controls"]["receipt_before_invoice"] is expected
+        assert result["events"][0]["activity"] == "goods_receipt"
+
 
 
 def test_the_onet_recipe_states_what_a_public_profile_cannot_supply(tmp_path):

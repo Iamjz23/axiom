@@ -2,7 +2,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { briefsFrom } from "../domain/destinationBriefs";
 import type { DocumentKind, DocumentView } from "../domain/documents";
-import type { PreparedArtifact } from "../domain/outwardEnvelope";
+import type { OutwardEnvelope, PreparedArtifact } from "../domain/outwardEnvelope";
 import { branchCurrency } from "../domain/format";
 import { branchOfferContext, compareOffers, OFFER_SHAPES, seedOfferOptions } from "../domain/offers";
 import type {
@@ -65,6 +65,9 @@ function BriefField({
 export function ExportPanel({
   kind,
   onKind,
+  envelope,
+  onReviewSource,
+  onReviewLogs,
   pilot,
   onPilot,
   offers,
@@ -77,6 +80,9 @@ export function ExportPanel({
 }: {
   kind: DocumentKind;
   onKind: (kind: DocumentKind) => void;
+  envelope?: OutwardEnvelope | null;
+  onReviewSource?: (id: string) => void;
+  onReviewLogs?: () => void;
   pilot: PilotOffer | null;
   onPilot: (next: PilotOffer) => void;
   offers: PilotOffer[];
@@ -242,6 +248,21 @@ export function ExportPanel({
         </button>
       </header>
       <section className="drawer__body">
+        {/* Local navigation only. Nothing here is copied into doc, print or Markdown. */}
+        {envelope && (envelope.restricted || envelope.blocked.length > 0) && (
+          <section className="studio-redactions" aria-label="Sharing restrictions">
+            <strong>Some information stays private</strong>
+            {onReviewSource && envelope.sources.filter((source) => source.scope === "private").map((source, index) => (
+              <button key={source.id} type="button" onClick={() => onReviewSource(source.id)}>
+                Review private source {index + 1}
+              </button>
+            ))}
+            {onReviewLogs && envelope.logs.some((log) => log.scope === "private") && (
+              <button type="button" onClick={onReviewLogs}>Review private field notes</button>
+            )}
+            {!!envelope.withdrawn?.length && <span>Withdrawn claims are excluded.</span>}
+          </section>
+        )}
         <div className="segmented" role="group" aria-label="Document">
           <button id="doc-interview" type="button" aria-pressed={kind === "interview"} onClick={() => { onKind("interview"); setSuggestion(null); }}>
             Interview card

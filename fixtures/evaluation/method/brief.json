@@ -1,0 +1,112 @@
+{
+  "version": "handoff_fixture/1",
+  "synthetic": true,
+  "use": "local evaluation only",
+  "domain": "implementation",
+  "brief": "The account team sees a blank invoice number after saving in Method CRM with QuickBooks Online. They propose automatically resending all blank-number invoices. You are the read-only implementation analyst. Diagnose this record, challenge the proposal, and specify the next owner and check. Do not change any system.",
+  "selection": {
+    "tenant": "A",
+    "record": "J3",
+    "record_kind": "invoice",
+    "integration": "Method:QuickBooksOnline",
+    "decision_at": "2026-12-01T10:06:00Z"
+  },
+  "observations": [
+    {
+      "id": "A",
+      "kind": "last_confirmed_change",
+      "tenant": "A",
+      "record": "J3",
+      "at": "2026-12-01T10:00:00Z"
+    },
+    {
+      "id": "B",
+      "kind": "reference_missing",
+      "tenant": "A",
+      "record": "J3",
+      "at": "2026-12-01T10:05:00Z"
+    }
+  ],
+  "exercise_policy": {
+    "id": "P",
+    "synthetic": true,
+    "operator": "implementation_analyst",
+    "access": "read_only",
+    "roles": {
+      "finance_systems_owner": "Owns reference-number configuration and verifies posted records.",
+      "finance_approver": "Owns approval decisions for held accounting records.",
+      "integration_admin": "Inspects Method integration conflicts.",
+      "implementation_analyst": "Requests current evidence and reconciles record identity."
+    },
+    "basis": "Only a refreshed, same-tenant, same-record status after the last confirmed change and no later than the decision may support a current diagnosis. Working within these records does not permit a production action. Business approval, delivery, settlement and eligibility must each be verified independently."
+  },
+  "references": [
+    {
+      "id": "S",
+      "title": "Method — Sync Status",
+      "edition": "2026-11-13",
+      "url": "https://help.method.me/en/articles/11088250-sync-status",
+      "context": "Status requires refreshing the screen. A record may be present in QuickBooks Online but missing a reference, held back from syncing, or blocked by a conflict. An administrator can inspect the conflict."
+    },
+    {
+      "id": "N",
+      "title": "Method — Why are my transaction numbers blank?",
+      "edition": null,
+      "url": "https://help.method.me/en/articles/2516877-why-are-my-transaction-numbers-blank",
+      "context": "Determine which system should allocate the reference. If Method expects QuickBooks Online to assign it, check the latter’s numbering configuration. A specific configuration cannot be inferred from a blank number."
+    },
+    {
+      "id": "H",
+      "title": "Method — Skip QuickBooks sync",
+      "edition": "2026-11-13",
+      "url": "https://help.method.me/en/articles/2516926-what-is-skip-quickbooks-sync-for-now",
+      "context": "An enabled hold prevents transfer. Control text varies by screen. A successful sync cannot be undone by simply switching the hold back on."
+    }
+  ],
+  "statuses": {
+    "R": "Synced – Requires Review",
+    "P": "Pending Sync Approval",
+    "C": "Sync Conflict"
+  },
+  "response_limits": "One finding and one check. Treat the exercise policy and synthetic events as local facts, not vendor claims. No real account, production write, external lookup or customer action.",
+  "rules": [
+    {
+      "status": "R",
+      "owner": "Finance systems owner",
+      "next": "Compare the same QuickBooks transaction and the two reference assignment settings.",
+      "expected": "Exactly one matching posted invoice and one identified numbering owner.",
+      "no_go": "No resend or live configuration change.",
+      "rollback": "Discard the local draft and reconcile if the destination record is absent or duplicated.",
+      "sources": [
+        "S",
+        "N",
+        "P"
+      ]
+    },
+    {
+      "status": "P",
+      "owner": "Finance approver",
+      "next": "Inspect the hold and approval record for the same invoice.",
+      "expected": "A documented approval or hold decision linked to this revision.",
+      "no_go": "Do not clear the hold, retry or create an invoice.",
+      "rollback": "Stop the local check if the hold and destination record disagree; return to the approver.",
+      "sources": [
+        "S",
+        "H",
+        "P"
+      ]
+    },
+    {
+      "status": "C",
+      "owner": "Integration administrator",
+      "next": "Inspect the matching conflict entry without retriggering sync.",
+      "expected": "A current conflict reason tied to the selected invoice.",
+      "no_go": "No retry or edit before reconciliation.",
+      "rollback": "Discard this draft and recheck if the conflict was resolved or belongs to another record.",
+      "sources": [
+        "S",
+        "P"
+      ]
+    }
+  ]
+}

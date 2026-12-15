@@ -322,4 +322,20 @@ describe("describeRejection", () => {
     if (!result.ok) expect(result.legal.map((target) => target.nodeId)).toEqual(["a", "b", "c", "d", "e"]);
     expect(describeRejection(result)).toContain("to “A”, “B” or “C”, or 2 more instead.");
   });
+
+  it("allows two post-split arm steps to reunite into a trailing process step on a routed board", () => {
+    const nodes = [
+      card("split", { family: "decision", title: "Split" }),
+      card("std", { family: "process", title: "Standard" }),
+      card("exc", { family: "process", title: "Exception" }),
+      card("tail", { family: "process", title: "Dispatch" }),
+    ];
+    const edges: BoardEdge[] = [
+      { id: "w1", source: "split", target: "std", sourceHandle: "standard_out", targetHandle: "volume_in", relation: "flows_to" },
+      { id: "w2", source: "split", target: "exc", sourceHandle: "exception_out", targetHandle: "volume_in", relation: "flows_to" },
+      { id: "w3", source: "std", target: "tail", sourceHandle: "volume_out", targetHandle: "volume_in", relation: "flows_to" },
+    ];
+    const merge = planConnect({ nodes, edges }, "exc", "volume_out", "tail", "volume_in", "flows_to");
+    expect(merge.ok).toBe(true);
+  });
 });

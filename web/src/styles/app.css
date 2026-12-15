@@ -258,7 +258,7 @@
 .board-toolbar {
   position: absolute;
   z-index: 5;
-  top: 0.6rem;
+  top: 0.45rem;
   left: 0.6rem;
   display: flex;
   align-items: center;
@@ -268,6 +268,11 @@
   background: rgba(247, 244, 237, 0.94);
   border: 1px solid var(--line);
   border-radius: var(--radius);
+  pointer-events: none;
+}
+
+.board-toolbar > * {
+  pointer-events: auto;
 }
 
 .board-toolbar .hint { margin: 0; }

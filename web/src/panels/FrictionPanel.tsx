@@ -148,10 +148,31 @@ function parseOutcomes(text: string): [FrictionCandidateOutcome[] | null, string
  * which rival still stands. Permission is required before anything is written.
  * From the record the panel buys one piece of information: who can answer, what
  * the evidence costs, which answers are possible and what each would swing, and
- * the next action. The server ranks the purchase by expected value and writes
+ * the next action. The server prioritizes questions that change the action and writes
  * the three alternatives; the panel renders those, never a locally invented
  * copy.
  */
+const DECISION_REASONS = {
+  different_actions: "The possible answers list different actions.",
+  same_action: "The listed action stays the same. Check what would change before spending time.",
+  incomplete_actions: "Some answers lack an action. Define what you would do for each.",
+  not_enough_outcomes: "No distinct alternative is listed with a possible outcome.",
+};
+
+function decisionRows(packet: FrictionPacket) {
+  const order = packet.decision_order;
+  const items = packet.information_purchases;
+  const ranked = new Map(items.map(item => [item.rank, item]));
+  if (order?.version === "decision-order/1" && order.entries.length === items.length &&
+      new Set(order.entries.map(entry => entry.legacy_rank)).size === items.length &&
+      order.entries.every(entry => ranked.has(entry.legacy_rank))) {
+    return order.entries.map(({ legacy_rank, reason }) => ({
+      purchase: ranked.get(legacy_rank)!, explanation: DECISION_REASONS[reason],
+    }));
+  }
+  return items.map(purchase => ({ purchase, explanation: "Historical order only. No decision priority available." }));
+}
+
 export function FrictionPanel({ onClose }: { onClose: () => void }) {
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const [form, setForm] = useState<FormState>(initialForm);
@@ -467,11 +488,10 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
             <textarea id="friction-outcomes" rows={4} {...bind("outcomes")} />
           </label>
           <p className="hint">
-            Probabilities are optional and deferred until evidence supports them. If you state
-            them they are your prior, not a measurement: every outcome gets one, they sum to
-            10000 bps, and the expected value is the probability-weighted absolute swing minus
-            the evidence cost. Without them the purchase is ranked by cheaper evidence and no
-            expected value is computed.
+            Leave probabilities blank if unknown. Otherwise assign every answer a share totaling
+            10,000 bps. Only an explicit zero rules an answer out. Different actions come first,
+            then lower evidence cost. Sensitivity uses your weighted absolute swings minus the
+            evidence cost. It does not measure financial value.
           </p>
           <label className="mini-field" htmlFor="friction-next">
             <span>Next action</span>
@@ -510,27 +530,34 @@ export function FrictionPanel({ onClose }: { onClose: () => void }) {
               </ul>
             )}
 
-            <h3>Ranked information purchases</h3>
+            <h3>What to check first</h3>
+            {(packet.decision_order?.authority_first || packet.friction.cost_category === "compliance_hold") && (
+              <p id="friction-authority">
+                <strong>Resolve the hold first.</strong> Who can authorize release, and which rule applies?
+                Keep the hold until the required authority confirms it.
+              </p>
+            )}
             <ol id="friction-ranking">
-              {packet.information_purchases.map((purchase) => (
+              {decisionRows(packet).map(({ purchase, explanation }, index) => (
                 <li
                   key={purchase.rank}
-                  id={`friction-rank-${purchase.rank}`}
-                  data-rank={purchase.rank}
+                  id={`friction-rank-${index + 1}`}
+                  data-rank={index + 1}
                   data-expected-value-cents={purchase.expected_value_cents ?? "deferred"}
                 >
                   <p>
                     <strong>
-                      Rank {purchase.rank}: {purchase.question}
-                    </strong>
+                      Rank {index + 1}: {purchase.question}
+                    </strong>{" "}
+                    {explanation}
                   </p>
                   <p className="small muted">
                     Answerer: {purchase.answerer} · evidence {purchase.evidence_cost_minutes}{" "}
                     min at {purchase.loaded_rate_cents_per_hour} cents/hour ={" "}
                     {purchase.evidence_cost_cents} cents ·{" "}
                     {purchase.expected_value_cents == null
-                      ? "probabilities deferred, no expected value computed"
-                      : `expected value ${purchase.expected_value_cents} cents`}
+                      ? "probabilities deferred, sensitivity unknown"
+                      : `sensitivity ${purchase.expected_value_cents} cents (not financial value)`}
                   </p>
                   <ul className="small">
                     {purchase.candidate_outcomes.map((outcome) => (

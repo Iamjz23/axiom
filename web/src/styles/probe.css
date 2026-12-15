@@ -1,0 +1,112 @@
+#studio-probe {
+  --probe-hair: #2e3035;
+  --probe-dim: #aeb1bc;
+  --probe-hot: #ff8c93;
+  display: grid;
+  flex: none;
+  gap: 6px;
+  min-width: 0;
+  padding: 8px 16px;
+  border-block-start: 1px solid var(--probe-hair);
+  background: #131417;
+  color: #e6e8ec;
+  font-weight: 500;
+  line-height: 1.3;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  color-scheme: dark;
+}
+#studio-probe:focus { outline: none; }
+#studio-probe .probe-row,
+#studio-probe .probe-choices,
+#studio-probe .probe-stack-list {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  gap: 6px;
+}
+#studio-probe .probe-row { gap: 10px; }
+#studio-probe .probe-title,
+#studio-probe .probe-detail,
+#studio-probe .probe-stack-list button {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+#studio-probe .probe-title { flex: 0 1 176px; min-width: 70px; color: var(--probe-dim); }
+#studio-probe .probe-title b { margin-right: 12px; font-size: 14px; color: #f4f5f7; }
+#studio-probe .probe-choices { flex: 1 0 auto; }
+#studio-probe :is(button, select) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 30px;
+  padding: 4px 9px;
+  border: 1px solid #3b3d44;
+  border-radius: 5px;
+  background: transparent;
+  color: #e6e8ec;
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+  gap: 8px;
+}
+#studio-probe button[aria-pressed="true"] { color: #fff; background: #2e3036; border-color: #666b76; }
+#studio-probe :is(button, select):disabled { cursor: default; color: #a1a4ae; border-color: #2e3035; opacity: 1; }
+#studio-probe :is(button, select):hover:not(:disabled) { background: #27292f; border-color: #636875; }
+#studio-probe :is(button, select):focus-visible { outline: 2px solid #a1cdff; outline-offset: 2px; }
+#studio-probe button span, #studio-probe .probe-detail, #studio-probe .probe-stack-list span { color: var(--probe-dim); }
+#studio-probe .probe-state {
+  text-transform: uppercase;
+  letter-spacing: .08em;
+  font-size: 11px;
+  color: #c8cbd5;
+  font-weight: 650;
+}
+#studio-probe .probe-detail { max-width: 36%; }
+#studio-probe #probe-result { color: #e6e8ec; font-weight: 600; margin-right: auto; white-space: nowrap; }
+#studio-probe [role="status"] { color: #f9c887; }
+#studio-probe #probe-pins { width: 112px; background: #191a1e; }
+#studio-probe #probe-pin { min-width: 104px; }
+#studio-probe #probe-close { padding: 5px; border-color: transparent; color: #c8cbd5; }
+#studio-probe svg { width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; }
+#studio-probe #probe-inject i { width: 22px; height: 12px; background: #545761; border-radius: 6px; }
+#studio-probe #probe-inject i::after {
+  content: "";
+  display: block;
+  margin: 2px;
+  width: 8px;
+  height: 8px;
+  background: #f7f7fa;
+  border-radius: 50%;
+}
+#studio-probe[data-injected="true"] #probe-inject i { background: var(--probe-hot); }
+#studio-probe[data-injected="true"] #probe-inject i::after { transform: translateX(10px); background: #28171d; }
+#studio-probe[data-injected="true"] :is(.probe-state, #probe-result, button[aria-pressed="true"] span) { color: var(--probe-hot); }
+#studio-probe[data-injected="true"] #probe-inject { border-color: #ae515c; background: #371e24; }
+@media (prefers-reduced-motion: no-preference) {
+  #studio-probe #probe-inject i::after { transition: transform .12s ease; }
+}
+@media (max-width: 1200px) {
+  #studio-probe { padding-inline: 10px; }
+  #studio-probe .probe-row { gap: 6px; }
+  #studio-probe :is(button, select) { padding-inline: 6px; gap: 5px; }
+}
+@media (max-width: 1090px) {
+  #studio-probe .probe-row, #studio-probe .probe-choices, #studio-probe .probe-stack-list { flex-wrap: wrap; }
+  #studio-probe .probe-title { margin-right: auto; }
+  #studio-probe .probe-choices { flex-basis: 100%; order: 1; }
+  #studio-probe .probe-detail { max-width: 60%; }
+  #studio-probe #probe-result { white-space: normal; }
+}
+@media (max-width: 530px) {
+  #studio-probe { max-height: 38vh; overflow: auto; }
+  #studio-probe .probe-title { flex-basis: 100%; }
+  #studio-probe .probe-detail { max-width: 100%; }
+}
+@media (forced-colors: active) {
+  #studio-probe { border-color: CanvasText; }
+  #studio-probe button[aria-pressed="true"] { border: 2px solid Highlight; text-decoration: underline; }
+  #studio-probe :is(button, select):focus-visible { outline-color: Highlight; }
+}
+@media print { #studio-probe { display: none !important; } }

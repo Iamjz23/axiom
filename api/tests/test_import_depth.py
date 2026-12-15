@@ -11,14 +11,11 @@ from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
 from fastapi.testclient import TestClient
 
 from axiom import store
 from axiom.config import Settings
-from axiom.import_depth_api import router as depth_router
-from axiom.imports import batches, capacity
-from axiom.imports.mapping import Mapping
+from axiom.imports import capacity
 from axiom.main import create_app
 
 GRAPH = {"schema_version": 1, "nodes": [], "edges": []}
@@ -26,9 +23,6 @@ GRAPH = {"schema_version": 1, "nodes": [], "edges": []}
 
 def make_client(root: Path) -> TestClient:
     app = create_app(Settings.for_test(root))
-    # The depth routes live in their own module; the shipped factory includes
-    # them with one line (see import_depth_api's docstring).
-    app.include_router(depth_router)
     return TestClient(app)
 
 
@@ -826,6 +820,20 @@ def test_tampering_with_the_trace_is_detected_by_reconciliation(tmp_path):
     rows = rows_of(client, blueprint_id, receipt["id"])
     assert rows["reconciliation"]["ok"] is False
     assert any("trace_events" in difference for difference in rows["reconciliation"]["differences"])
+
+
+def test_standard_preview_route_accepts_item_object_and_grain_fields(tmp_path):
+    client = make_client(tmp_path)
+    blueprint_id = create_blueprint(client)
+    text = "case,step,item,doc,gran,qty,price,at,clerk\nP1,open,SKU-1,INV-1,line,2,10.00,2026-01-01T09:00:00,Ana\n"
+    response = client.post(
+        f"/api/blueprints/{blueprint_id}/imports/preview",
+        json={
+            "text": text,
+            "mapping": mapping_json(item_key="item", object_keys={"doc": "invoice"}, grain="gran"),
+        },
+    )
+    assert response.status_code == 200, response.text
 
 
 # ------------------------------------------------------------------------- helpers

@@ -1,9 +1,9 @@
-import { useMemo } from "react";
+import { useLayoutEffect, useMemo, useRef } from "react";
 import { traceOf } from "../domain/trace";
 import type { BoardEdge, BoardNode } from "../domain/types";
 
 /**
- * "Trace one case": the selected route read in work order.
+ * "Read route and responsibilities": the selected route read in work order.
  *
  * Every step answers the four questions a newcomer actually asks — who owns it,
  * what goes in and comes out, what releases it and who may say yes, and what
@@ -23,16 +23,29 @@ export function TracePanel({
 }) {
   const trace = useMemo(() => traceOf(nodes, edges, focusId), [nodes, edges, focusId]);
   const focused = trace.steps.find((step) => step.focus) ?? null;
+  const body = useRef<HTMLElement>(null);
+  useLayoutEffect(() => {
+    const frame = body.current;
+    const target = frame?.querySelector<HTMLElement>('[aria-current="step"]');
+    if (!frame || !target) return;
+    // Scroll only the drawer. Keep dialog focus, canvas position and the
+    // browser's page offset intact, including on return from another step.
+    const view = frame.getBoundingClientRect();
+    const step = target.getBoundingClientRect();
+    if (step.top < view.top || step.bottom > view.bottom) {
+      frame.scrollTop += step.top - view.top - Math.max(8, (view.height - step.height) / 2);
+    }
+  }, [focused?.id]);
 
   return (
-    <div className="drawer" role="dialog" aria-modal="true" aria-label="Trace one case" id="trace-panel">
+    <div className="drawer" role="dialog" aria-modal="true" aria-label="Read route and responsibilities" id="trace-panel">
       <header className="drawer__head">
-        <h2>Trace one case</h2>
+        <h2>Read route and responsibilities</h2>
         <button type="button" className="quiet small" onClick={onClose}>
           Close
         </button>
       </header>
-      <section className="drawer__body">
+      <section className="drawer__body" ref={body}>
         <p className="hint">
           The route in work order, as the graph states it. A question with no answer on the map
           stays unanswered at the bottom instead of being guessed.
@@ -60,14 +73,17 @@ export function TracePanel({
 
         {focused && (
           <p className="banner" id="trace-focus">
-            Tracing <strong>{focused.title}</strong>, step {focused.index} of {trace.steps.length}.
+            Reading <strong>{focused.title}</strong>, step {focused.index} of {trace.steps.length}.
           </p>
         )}
 
         {!trace.ordered && (
           <p className="banner" id="trace-ordered-warning" role="status">
-            The volume route does not run from the request to the outcome in one line, so the order
-            below is only the part that is wired.
+            {trace.routeIssue==="choose-route"
+              ? "Select a step unique to the standard or exception route. Only their shared start is shown here."
+              : trace.routeIssue==="unverified-route"
+                ? "The links do not establish the selected route. No route or release is inferred."
+                : "The volume route does not run from the request to the outcome in one line, so the order below is only the part that is wired."}
           </p>
         )}
 
@@ -78,6 +94,7 @@ export function TracePanel({
               id={`trace-step-${step.id}`}
               data-step={step.id}
               data-focus={step.focus ? "true" : "false"}
+              aria-current={step.focus ? "step" : undefined}
               data-held={step.blockedBy ? "true" : "false"}
               className={`trace-step${step.focus ? " trace-step--focus" : ""}`}
             >
@@ -98,7 +115,7 @@ export function TracePanel({
                 <ul className="trace-gates" id={`trace-gates-${step.id}`}>
                   {step.gates.map((gate) => (
                     <li key={gate.id} data-gate={gate.id} data-state={gate.state}>
-                      {gate.state === "pass" ? "Released by" : gate.state === "fail" ? "Held by" : "Undecided:"}{" "}
+                      {gate.state === "pass" ? "Gate passes in model. Reviewer:" : gate.state === "fail" ? "Gate fails in model. Reviewer:" : "Gate state unknown. Reviewer:"}{" "}
                       <strong>{gate.reviewer ?? "nobody named"}</strong>
                       {gate.condition ? ` — ${gate.condition}` : ""}
                       {gate.state !== "pass" ? ` (${gate.state})` : ""}
@@ -142,10 +159,13 @@ export function TracePanel({
           </div>
         )}
 
-        <h3>Who can release it</h3>
+        {trace.decisionOwner && <p id="trace-decision-owner">Decision owner: {trace.decisionOwner}</p>}
+        <h3>Release in this model</h3>
         <p id="trace-release">
-          <strong>{trace.releaseOwner ?? "nobody named"}</strong>
+          <strong>{trace.releaseOwner ?? "Release authority not recorded"}</strong>
+          {trace.releaseGate && <> · Recorded gate state: {trace.releaseGate.state}</>}
           {trace.releaseCondition ? ` — ${trace.releaseCondition}` : ""}
+          <span className="small muted"> · Verify the actual approval rule separately.</span>
         </p>
 
         <h3>What remains unverified</h3>

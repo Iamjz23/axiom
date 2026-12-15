@@ -41,9 +41,10 @@ from uuid import uuid4
 from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import store
+from . import plan_boundary, store
 from .errors import ApiProblem
 from .imports.projection import effective_scope
+from .studio_state import PRACTICE_VERSION
 
 router = APIRouter(prefix="/api")
 
@@ -211,7 +212,7 @@ def permitted_facts(
     }
 
 
-def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None) -> dict:
+def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None, *, local_only: bool = False) -> dict:
     if destination not in DESTINATIONS:
         raise ApiProblem(
             422,
@@ -223,13 +224,19 @@ def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None
         # inside outward_blockers, sees the same committed state. A permission
         # change committed meanwhile is simply not part of this envelope; it
         # changes the policy revision of the next one.
-        connection.execute("BEGIN")
+        # The dual-format export pins both branch reads in one outer
+        # transaction. Never commit or roll back a transaction we did not start.
+        own_tx = not connection.in_transaction
+        if own_tx:
+            connection.execute("BEGIN")
         try:
             blueprint = connection.execute(
                 "SELECT id FROM blueprints WHERE id=?", (blueprint_id,)
             ).fetchone()
             if blueprint is None:
                 raise ApiProblem(404, "not_found", "That blueprint does not exist.")
+            if not local_only:
+                store.require_outward(connection, blueprint_id)
             if branch_id is None:
                 branch = connection.execute(
                     "SELECT id, rev, graph_json FROM branches WHERE blueprint_id=? "
@@ -292,11 +299,16 @@ def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None
                     (blueprint_id,),
                 ).fetchall()
             ]
+            practice = connection.execute(
+                "SELECT 1 FROM studio_imports WHERE blueprint_id=? AND json_extract(metadata_json,'$.practice')=?",
+                (blueprint_id, PRACTICE_VERSION),
+            ).fetchone() is not None
             blockers = store.outward_blockers(_Pinned(connection), blueprint_id)
             withdrawn = store.withdrawn_subjects(connection, blueprint_id)
             graph = json.loads(branch["graph_json"])
         finally:
-            connection.execute("ROLLBACK")
+            if own_tx:
+                connection.execute("ROLLBACK")
 
     nodes = graph.get("nodes", [])
     source_scopes = {source["id"]: source["scope"] for source in sources}
@@ -337,7 +349,7 @@ def read_envelope(db, blueprint_id: str, destination: str, branch_id: str | None
         "sources": sources,
         # PROOF-2: a notebook whose every stored source is synthetic is a rehearsal; the
         # client prints the synthetic label on every document it builds from this envelope.
-        "synthetic": bool(sources) and all(s["source_type"] == "synthetic" for s in sources),
+        "synthetic": practice or (bool(sources) and all(s["source_type"] == "synthetic" for s in sources)),
         "logs": logs,
         "blocked": blockers["blocked"],
         "reasons": blockers["reasons"],
@@ -466,7 +478,14 @@ def outward_envelope(
     branch_id: str | None = Query(default=None),
 ) -> dict:
     """The single authorization payload an export, print or packet is built from."""
-    envelope = read_envelope(request.app.state.database, blueprint_id, destination, branch_id)
+    with request.app.state.database.connection() as connection:
+        connection.execute("BEGIN")
+        envelope = read_envelope(_Pinned(connection), blueprint_id, destination, branch_id)
+        branch = connection.execute("SELECT graph_json FROM branches WHERE id=? AND blueprint_id=?",
+                                    (envelope["branch_id"], blueprint_id)).fetchone()
+        if branch is None:
+            raise ApiProblem(404, "not_found", "That branch is not part of this blueprint.")
+        plan_boundary.require_legacy(branch["graph_json"])
     if destination == "print":
         _registry(request).remember(envelope)
     return envelope

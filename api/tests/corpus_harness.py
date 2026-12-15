@@ -23,7 +23,6 @@ from axiom.config import Settings
 from axiom.evaluation import EvaluationMeasures, score_blocked
 from axiom.llm import FixtureProvider
 from axiom.main import create_app
-from axiom.skills_api import router as skills_router
 
 
 def _card(node_id: str, family: str, **data: Any) -> dict[str, Any]:
@@ -283,9 +282,6 @@ class CaseRun:
 
 def _client(tmp_path: Path, provider=None) -> TestClient:
     app = create_app(Settings.for_test(tmp_path), provider=provider)
-    # main.py must include this line in production; the harness mounts it so the
-    # new skill routes are exercised through the real app factory today.
-    app.include_router(skills_router)
     return TestClient(app)
 
 

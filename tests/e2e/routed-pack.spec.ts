@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 
 /**
@@ -8,7 +9,7 @@ import { expect, test } from "@playwright/test";
  * reverses — and the memo must draw from the same result.
  */
 test("the AP routed pack opens on the comparison, the gate and the reversal", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
     await page.locator("#open-library").click();
@@ -28,6 +29,20 @@ test("the AP routed pack opens on the comparison, the gate and the reversal", as
   await expect(page.locator("#comparison-stopper")).toContainText("authorized_release");
   await expect(page.locator("#comparison-reversal")).toContainText("first behind at 5 exceptions");
   await expect(page.locator("#change-list button")).toHaveCount(3);
+
+  // The polite region must read the same routed ledger, not the serial solver.
+  const volume = page.locator("#orders-input");
+  const live = page.locator("#result-announcement");
+  await volume.press("Enter");
+  await expect(live).toContainText("8 released, 2 held");
+  await expect(live).toContainText("authorized_release");
+  await volume.fill("11");
+  await volume.press("Enter");
+  await expect(live).toContainText("do not add up");
+  await expect(page.locator("#result-note")).toContainText("do not add up");
+  await volume.fill("10");
+  await volume.press("Enter");
+  await expect(live).toContainText("8 released, 2 held");
 
   await page.locator("#open-export").click();
   await page.locator("#doc-disposition").click();

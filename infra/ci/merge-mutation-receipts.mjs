@@ -10,7 +10,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CASES } from "./mutants.mjs";
+import { CASES, fixtureOf, expectedFailureOf } from "./mutants.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -25,9 +25,18 @@ const inputs = args.filter((_, index) => index !== outIndex && index !== outInde
 
 const byId = new Map();
 let commit = null;
+let digest = null;
 for (const input of inputs) {
   const receipt = JSON.parse(readFileSync(resolve(process.cwd(), input), "utf8"));
-  commit = commit ?? receipt.commit ?? null;
+  if (!/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(receipt.commit ?? "") ||
+      !/^[a-f0-9]{64}$/.test(receipt.input_digest_sha256 ?? "") ||
+      receipt.dirty !== false || !Array.isArray(receipt.cases) || !receipt.cases.length ||
+      (commit !== null && (receipt.commit !== commit || receipt.input_digest_sha256 !== digest))) {
+    console.error("mutation shards must share one clean commit and working-input digest");
+    process.exit(1);
+  }
+  commit = receipt.commit;
+  digest = receipt.input_digest_sha256;
   for (const entry of receipt.cases ?? []) {
     if (byId.has(entry.id)) {
       console.error("duplicate case in shards: " + entry.id);
@@ -51,6 +60,34 @@ for (const id of byId.keys()) {
   }
 }
 
+// The summary flag is not evidence. Verify the contract and the runner's own
+// observation, including positive clean/restore checks and real passing controls.
+for (const spec of CASES) {
+  const entry = byId.get(spec.id);
+  const run = entry.observed;
+  const fixture = fixtureOf(spec);
+  const passed = (line) => typeof line === "string" && /^[1-9]\d* passed$/.test(line);
+  const sameCase = entry.policy === spec.why &&
+    entry.fixture?.mutation_file === fixture.mutation_file &&
+    entry.fixture?.test_target === fixture.test_target &&
+    entry.intended_test === (spec.expect ?? null) &&
+    entry.expected_failure === expectedFailureOf(spec);
+  const valid = sameCase && passed(entry.clean) && run?.timed_out === false &&
+    Number.isInteger(run.counts?.failed) && Number.isInteger(run.counts?.passed) &&
+    run.counts.passed >= 0 && (run.counts.errors ?? 0) === 0 &&
+    (spec.control
+      ? entry.status === "NOT CAUGHT" && run.exit === 0 && run.counts.failed === 0 &&
+        run.counts.passed > 0 && run.names_the_intended_test === false && run.failing_test === null
+      : entry.status === "caught" && passed(entry.restored) &&
+        Number.isInteger(run.exit) && run.exit > 0 && run.counts.failed > 0 &&
+        run.names_the_intended_test === true && typeof run.failing_test === "string" &&
+        spec.expect && run.failing_test.includes(spec.expect));
+  if (!valid) {
+    console.error("unsupported mutation evidence for " + spec.id);
+    process.exit(1);
+  }
+}
+
 const cases = CASES.map((caseSpec) => byId.get(caseSpec.id));
 const controls = cases.filter((entry) => entry.id.startsWith("CONTROL-"));
 const real = cases.filter((entry) => !entry.id.startsWith("CONTROL-"));
@@ -63,6 +100,8 @@ for (const control of controls) {
 const merged = {
   generated_at: new Date().toISOString(),
   commit,
+  input_digest_sha256: digest,
+  dirty: false,
   caught,
   real: real.length,
   shards: inputs.length,

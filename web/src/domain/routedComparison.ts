@@ -1,5 +1,6 @@
-import { MISSING_CLASSIFICATION, simulateRouted } from "../engine/routed.mjs";
+import { MISSING_CLASSIFICATION, routedSweepCohort, simulateRouted } from "../engine/routed.mjs";
 import type { RoutedResult, RoutedSpec } from "../engine/routed.mjs";
+import { routedSpecCounts } from "./routedProjection";
 import { sameCompletionMinutesSentence } from "./sweep";
 
 /**
@@ -10,9 +11,8 @@ import { sameCompletionMinutesSentence } from "./sweep";
  * and capacities, the same arrival order. Nothing about it is a closed form, so a
  * capacity limit hits both sides the same way.
  *
- * Occupied minutes are compared only at the same number of completions. When the
- * completions differ the comparison says so and reports throughput instead of
- * claiming minutes saved. "What would reverse the decision" comes from running
+ * Minutes require identical, eligible completions. A strict superset can win on
+ * throughput alone; displacing a different case cannot. "What would reverse the decision" comes from running
  * the solver at every exception count 0..N at the current capacity and reading
  * the verdict off each run; it is enumeration, not an algebraic threshold.
  */
@@ -25,7 +25,7 @@ export type RoutedSweepRow = {
   oldCompleted: number;
   oldSeconds: number;
   verdict: RoutedVerdict;
-  /** Old minus new occupied minutes, only when both complete the same number of cases. */
+  /** Old minus new occupied minutes, only for the same eligible completions. */
   releasedMinutes: number | null;
 };
 
@@ -70,7 +70,8 @@ export function pinnedRouteText(seconds: number, pool: string): string {
 export const MAX_SWEEP_POINTS = 400;
 
 function minutes(seconds: number): number {
-  return Math.round((seconds / 60) * 10) / 10;
+  // Keep a one-second difference visible, including its sign.
+  return Math.round((seconds / 60) * 100) / 100;
 }
 
 /** The pool both arms draw on; otherwise the busiest non-intake pool. */
@@ -141,6 +142,12 @@ function describeSweep(rows: RoutedSweepRow[]): string {
   return groups.map((group) => word[group.verdict] + " at " + span(group.values)).join(", ");
 }
 
+/** A crossing of *counts*, never a verdict. The caller must check capacities. */
+export function countCrossing(rows: Array<{ exceptions: number; completed: number }>, old: number) {
+  const index = rows.findIndex((row, i) => i > 0 && row.completed < old && rows[i - 1].completed >= old);
+  return index < 1 ? null : { left: rows[index - 1], right: rows[index] };
+}
+
 export function compareRouted(
   spec: RoutedSpec,
   result: RoutedResult,
@@ -150,14 +157,19 @@ export function compareRouted(
   const pool = comparedPool(spec, result);
   if (!pool) return null;
 
-  const classified = spec.cases.standard + spec.cases.exception;
-  const missing = spec.cases.missing ?? 0;
+  const specCounts = routedSpecCounts(spec.cases);
+  const classified = specCounts.standard + specCounts.exception;
+  const missing = specCounts.missing;
 
-  // The old route: every case, whatever its class, takes one arm at the baseline
-  // time. It has no split, no exception hold and no missing-classification rule.
+  // Keep observed identity and order even when the control uses a single arm.
+  // The control has no exception hold: a non-passing gate cannot be treated as
+  // a speedup just because the routed week skipped work.
   const oldSpec: RoutedSpec = {
     ...spec,
-    cases: { standard: spec.requestedUnits, exception: 0, missing: 0 },
+    cases: Array.isArray(spec.cases)
+      ? spec.cases.map((entry) => ({ ...entry, route: "standard" as const }))
+      : { standard: spec.requestedUnits, exception: 0, missing: 0 },
+    order: Array.isArray(spec.cases) ? "observed" : spec.order,
     missing: null,
     hold: null,
     arms: {
@@ -185,6 +197,22 @@ export function compareRouted(
   const oldUnits = oldSide.completed;
   const oldMinutes = minutes(oldSide.seconds);
   const newMinutes = minutes(newSide.seconds);
+  const observed = Array.isArray(spec.cases);
+  const aligned = oldResult.trace.length === result.trace.length &&
+    oldResult.trace.every((entry, i) => entry.id === result.trace[i].id && entry.basis === result.trace[i].basis);
+  // Test exact inclusion in the full ordered traces, not just the totals.
+  const displaced = aligned && oldResult.trace.some((entry, i) => {
+    const before = entry.disposition === "completed";
+    const after = result.trace[i].disposition === "completed";
+    return oldUnits <= newSide.completed ? before && !after : after && !before;
+  });
+  const oldPrefix = oldResult.trace.every((entry, i) => (entry.disposition === "completed") === (i < oldUnits));
+  const holdUnresolved = !!spec.hold && !spec.gates?.some((gate) => gate.id === spec.hold?.gateId && gate.state === "pass");
+  const blockedEligibility = (exceptions: number, stopped: boolean) =>
+    stopped || oldResult.ledger.held > 0 || oldResult.ledger.rejected > 0 ||
+    (missing > 0 && spec.missing?.disposition === "hold") ||
+    (holdUnresolved && (exceptions > 0 || (missing > 0 && spec.missing?.disposition === "exception")));
+  const eligibilityDiffers = blockedEligibility(specCounts.exception, result.ledger.held > 0 || result.ledger.rejected > 0);
 
   let basis: RoutedComparison["basis"];
   let releasedMinutes: number | null = null;
@@ -194,6 +222,15 @@ export function compareRouted(
     basis = "unknown";
     basisText =
       "A pool has no recorded capacity, so how many cases complete is unknown; neither minutes nor throughput are compared.";
+  } else if (!aligned || displaced || eligibilityDiffers || (!oldUnits && !newSide.completed)) {
+    basis = "unknown";
+    const reason = !aligned ? "Arrival identities or order cannot be matched."
+      : eligibilityDiffers ? "Release eligibility is not established for the same cases."
+      : displaced ? (observed ? "The routes complete different cases." : "The routes complete different modeled positions.")
+      : "Neither route completed any cases.";
+    basisText = reason + " Counts only (" + oldUnits + " old, " + newSide.completed +
+      " routed); minutes are not compared and no winner is established.";
+    if (aligned && oldUnits !== newSide.completed) throughputDelta = newSide.completed - oldUnits;
   } else if (oldSide.completed === newSide.completed) {
     basis = "minutes_at_same_completions";
     releasedMinutes = minutes(oldSide.seconds - newSide.seconds);
@@ -208,27 +245,35 @@ export function compareRouted(
       (throughputDelta > 0 ? "completes " + throughputDelta + " more." : "completes " + -throughputDelta + " fewer.");
   }
 
+  if (!observed && basis !== "unknown") basisText += " Based on modeled arrival positions, not observed cases.";
+
   // Enumerate the exception counts through the solver at the current capacity.
   let from = 0;
   let to = classified;
-  if (classified + 1 > MAX_SWEEP_POINTS) {
-    from = Math.max(0, Math.min(spec.cases.exception - Math.floor(MAX_SWEEP_POINTS / 2), classified - MAX_SWEEP_POINTS + 1));
+  if (observed) {
+    // An observed queue says nothing about the order at a different mix.
+    // Never splice standard-first scenarios around an observed verdict.
+    from = to = specCounts.exception;
+  } else if (classified + 1 > MAX_SWEEP_POINTS) {
+    from = Math.max(0, Math.min(specCounts.exception - Math.floor(MAX_SWEEP_POINTS / 2), classified - MAX_SWEEP_POINTS + 1));
     to = from + MAX_SWEEP_POINTS - 1;
   }
   const sweep: RoutedSweepRow[] = [];
   for (let exceptions = from; exceptions <= to; exceptions += 1) {
-    const at = exceptions === spec.cases.exception
-      ? result
-      : simulateRouted({
+    const point = exceptions === specCounts.exception
+      ? null
+      : routedSweepCohort({
           ...spec,
           cases: { standard: classified - exceptions, exception: exceptions, missing },
-        });
-    const now = {
-      completed: at.ledger.completed,
-      seconds: poolSeconds(at, pool),
-      known: at.ledger.capacityUnknown === 0,
-    };
-    const verdict = verdictOf(now, oldSide);
+        }, pool);
+    const now = point ?? newSide;
+    // Only the modeled control's prefix is inferred, and only after checking
+    // its full trace. A gap before the smaller count means no proven subset.
+    const comparable = point
+      ? oldPrefix && !blockedEligibility(exceptions, point.stopped) &&
+        (oldUnits > 0 || point.completed > 0) && point.leadingCompletions >= Math.min(oldUnits, point.completed)
+      : basis !== "unknown";
+    const verdict = comparable ? verdictOf(now, oldSide) : "unknown";
     sweep.push({
       exceptions,
       newCompleted: now.completed,
@@ -237,35 +282,40 @@ export function compareRouted(
       oldSeconds: oldSide.seconds,
       verdict,
       releasedMinutes:
-        now.known && oldSide.known && now.completed === oldSide.completed
+        verdict !== "unknown" && now.completed === oldSide.completed
           ? minutes(oldSide.seconds - now.seconds)
           : null,
     });
   }
   const coverage = { from, to, omitted: classified + 1 - sweep.length };
 
-  const here = sweep.find((row) => row.exceptions === spec.cases.exception) ?? null;
+  const here = sweep.find((row) => row.exceptions === specCounts.exception) ?? null;
   const firstBehind = sweep.find((row) => row.verdict === "behind") ?? null;
+  const rawCrossing = eligibilityDiffers && !firstBehind && spec.pools.every((p) => p.availableSeconds != null)
+    ? countCrossing(sweep.map((row) => ({ exceptions: row.exceptions, completed: row.newCompleted })), oldUnits)
+    : null;
   const headline =
     basis === "minutes_at_same_completions" && here
-      ? "At " + spec.cases.exception + " exceptions of " + classified + " the routed week " +
+      ? "At " + specCounts.exception + " exceptions of " + classified + " the routed week " +
         (here.verdict === "tie"
           ? "uses the same " + pool + " minutes as the old route for the same " + here.newCompleted + " completions."
           : "uses " + Math.abs(releasedMinutes ?? 0) + " " + pool + " minutes " +
             ((releasedMinutes ?? 0) > 0 ? "less" : "more") +
             " than the old route for the same " + here.newCompleted + " completions.")
       : basis === "throughput"
-        ? "At " + spec.cases.exception + " exceptions of " + classified + " the routed week completes " +
+        ? "At " + specCounts.exception + " exceptions of " + classified + " the routed week completes " +
           newSide.completed + " against " + oldSide.completed + " for the old route; " + pool +
           " minutes are not compared because the completions differ."
-        : "At " + spec.cases.exception + " exceptions of " + classified +
-          " the comparison is unknown: a pool has no recorded capacity.";
+        : "At " + specCounts.exception + " exceptions of " + classified + ": " + basisText;
   const reversal =
     headline +
-    " Running the solver at " + from + "–" + to + " exceptions at this capacity: " +
+    (observed
+      ? " Only the observed order was evaluated. Use a scenario to vary the mix: "
+      : " Running the solver at " + from + "-" + to + " exceptions at this capacity: ") +
     describeSweep(sweep) +
     (firstBehind
       ? " (first behind at " + firstBehind.exceptions + (firstBehind.exceptions === 1 ? " exception)" : " exceptions)")
+      : rawCrossing ? " (completion count only: first behind at " + rawCrossing.right.exceptions + " exceptions; not a verdict)"
       : "") +
     "." +
     (coverage.omitted > 0
@@ -331,7 +381,7 @@ export function compareRouted(
       target: "map-new-split",
       text:
         result.ledger.capacityUnknown +
-        " case(s) reach a pool with no recorded capacity; whether they complete is unknown.",
+        " case(s) depend on missing capacity, directly or through earlier work; whether they complete is unknown.",
     });
   }
   changes.push({ id: "reversal", target: "map-old-step", text: reversal });

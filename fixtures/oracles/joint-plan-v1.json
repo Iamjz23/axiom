@@ -1,0 +1,56 @@
+{
+  "schema": "atomic-acceptance/1",
+  "basis": "Hand-calculated synthetic fixtures. C completed, H held, D deferred, R rejected, ? unresolved capacity. Attempt counts are visits to attempt 2 including blocked visits. All money is scenario CAD cents, not cash received.",
+  "ap": {
+    "fixture": "ap-joint.graph.json",
+    "note": "10×60 + 8×15 clerk; 8×60 + 2×330 reviewer. Base 5,916,000 cent-seconds. Each joint debit adds 60×4,200 + 20×3,600 = 324,000 cent-seconds. Round the total once over 3,600. Invoice price unknown. No claim of payment.",
+    "pools": ["clerk","reviewer","signer","translator"],
+    "rates": [2200,3800,4200,3600],
+    "prefixUsed": [720,1140],
+    "demand": [720,1140,120,40],
+    "retryDemand": [720,1140,180,60],
+    "runs": [
+      {"name":"one pair","signer":120,"translator":20,"gate":"pass","placement":"before","retry":null,"secondOutcome":null,"states":"CCCCCCCCCD","signerUsed":60,"translatorUsed":20,"attempts":0,"numerator":6240000,"labour":"1733"},
+      {"name":"one second short on translator","signer":120,"translator":39,"gate":"pass","placement":"before","retry":null,"secondOutcome":null,"states":"CCCCCCCCCD","signerUsed":60,"translatorUsed":20,"attempts":0,"numerator":6240000,"labour":"1733"},
+      {"name":"both pairs","signer":120,"translator":40,"gate":"pass","placement":"before","retry":null,"secondOutcome":null,"states":"CCCCCCCCCC","signerUsed":120,"translatorUsed":40,"attempts":0,"numerator":6564000,"labour":"1823"},
+      {"name":"signer short","signer":119,"translator":40,"gate":"pass","placement":"before","retry":null,"secondOutcome":null,"states":"CCCCCCCCCD","signerUsed":60,"translatorUsed":20,"attempts":0,"numerator":6240000,"labour":"1733"},
+      {"name":"unknown signer with known shortfall","signer":null,"translator":19,"gate":"pass","placement":"before","retry":null,"secondOutcome":null,"states":"CCCCCCCDCD","signerUsed":0,"translatorUsed":0,"attempts":0,"numerator":5916000,"labour":"1643"},
+      {"name":"unknown partner with known shortfall","signer":59,"translator":null,"gate":"pass","placement":"before","retry":8,"secondOutcome":"pass","states":"CCCCCCCDCD","signerUsed":0,"translatorUsed":0,"attempts":0,"numerator":5916000,"labour":"1643"},
+      {"name":"unknown translator only","signer":120,"translator":null,"gate":"pass","placement":"before","retry":null,"secondOutcome":null,"states":"CCCCCCC?C?","signerUsed":0,"translatorUsed":0,"attempts":0,"numerator":null,"labour":null},
+      {"name":"unknown signer only","signer":null,"translator":40,"gate":"pass","placement":"before","retry":null,"secondOutcome":null,"states":"CCCCCCC?C?","signerUsed":0,"translatorUsed":0,"attempts":0,"numerator":null,"labour":null},
+      {"name":"authority unrecorded","signer":180,"translator":60,"gate":"unknown","placement":"before","retry":8,"secondOutcome":"pass","states":"CCCCCCCHCH","signerUsed":0,"translatorUsed":0,"attempts":0,"numerator":5916000,"labour":"1643"},
+      {"name":"authority declined","signer":180,"translator":60,"gate":"fail","placement":"before","retry":8,"secondOutcome":"pass","states":"CCCCCCCRCR","signerUsed":0,"translatorUsed":0,"attempts":0,"numerator":5916000,"labour":"1643"},
+      {"name":"hold after work","signer":120,"translator":40,"gate":"unknown","placement":"after","retry":null,"secondOutcome":null,"states":"CCCCCCCHCH","signerUsed":120,"translatorUsed":40,"attempts":0,"numerator":6564000,"labour":"1823"},
+      {"name":"refuse after work","signer":120,"translator":40,"gate":"fail","placement":"after","retry":null,"secondOutcome":null,"states":"CCCCCCCRCR","signerUsed":120,"translatorUsed":40,"attempts":0,"numerator":6564000,"labour":"1823"},
+      {"name":"blocked before late gate","signer":120,"translator":20,"gate":"fail","placement":"after","retry":null,"secondOutcome":null,"states":"CCCCCCCRCD","signerUsed":60,"translatorUsed":20,"attempts":0,"numerator":6240000,"labour":"1733"},
+      {"name":"retry blocked at second resource","signer":120,"translator":20,"gate":"pass","placement":"before","retry":8,"secondOutcome":"pass","states":"CCCCCCCDCD","signerUsed":60,"translatorUsed":20,"attempts":1,"numerator":6240000,"labour":"1733"},
+      {"name":"retry blocked at first resource","signer":119,"translator":60,"gate":"pass","placement":"before","retry":8,"secondOutcome":"fail","states":"CCCCCCCDCD","signerUsed":60,"translatorUsed":20,"attempts":1,"numerator":6240000,"labour":"1733"},
+      {"name":"retry consumes the second pair","signer":120,"translator":40,"gate":"pass","placement":"before","retry":8,"secondOutcome":"pass","states":"CCCCCCCCCD","signerUsed":120,"translatorUsed":40,"attempts":1,"numerator":6564000,"labour":"1823"},
+      {"name":"retry unconfirmed before last deferral","signer":120,"translator":40,"gate":"pass","placement":"before","retry":8,"secondOutcome":"unknown","states":"CCCCCCCHCD","signerUsed":120,"translatorUsed":40,"attempts":1,"numerator":6564000,"labour":"1823"},
+      {"name":"last case short on first claim","signer":179,"translator":60,"gate":"pass","placement":"before","retry":8,"secondOutcome":"pass","states":"CCCCCCCCCD","signerUsed":120,"translatorUsed":40,"attempts":1,"numerator":6564000,"labour":"1823"},
+      {"name":"last case short on second claim","signer":180,"translator":59,"gate":"pass","placement":"before","retry":8,"secondOutcome":"pass","states":"CCCCCCCCCD","signerUsed":120,"translatorUsed":40,"attempts":1,"numerator":6564000,"labour":"1823"},
+      {"name":"retry succeeded","signer":180,"translator":60,"gate":"pass","placement":"before","retry":8,"secondOutcome":"pass","states":"CCCCCCCCCC","signerUsed":180,"translatorUsed":60,"attempts":1,"numerator":6888000,"labour":"1913"},
+      {"name":"retry exhausted","signer":180,"translator":60,"gate":"pass","placement":"before","retry":8,"secondOutcome":"fail","states":"CCCCCCCHCC","signerUsed":180,"translatorUsed":60,"attempts":1,"numerator":6888000,"labour":"1913"},
+      {"name":"retry unconfirmed","signer":180,"translator":60,"gate":"pass","placement":"before","retry":8,"secondOutcome":"unknown","states":"CCCCCCCHCC","signerUsed":180,"translatorUsed":60,"attempts":1,"numerator":6888000,"labour":"1913"},
+      {"name":"earlier case not charged twice","signer":120,"translator":40,"gate":"pass","placement":"before","retry":10,"secondOutcome":"pass","states":"CCCCCCCCCD","signerUsed":120,"translatorUsed":40,"attempts":1,"numerator":6564000,"labour":"1823"},
+      {"name":"later retry exhausted","signer":180,"translator":60,"gate":"pass","placement":"before","retry":10,"secondOutcome":"fail","states":"CCCCCCCCCH","signerUsed":180,"translatorUsed":60,"attempts":1,"numerator":6888000,"labour":"1913"}
+    ]
+  },
+  "bike": {
+    "fixture": "bike-joint.graph.json",
+    "note": "Synthetic observed-order service orders. 6×30 + 4×30 desk. 4×120 + 2×300 technician diagnosis + up to three joint reservations of 120 technician and 30 inspector. Price 3,000 per completed service less 35 variable, 250 fixed per week. No receipts implied.",
+    "pools": ["desk","technician","inspector"],
+    "rates": [1800,4200,3000],
+    "demand": [300,1440,90],
+    "ids": ["bike-Z","bike-C","bike-27","bike-A","bike-8","bike-H"],
+    "routes": ["se","es","ss","ee","ss","ss"],
+    "runs": [
+      {"name":"spare technician but no inspector","inspector":60,"secondOutcome":"pass","states":"CCCDCC","used":[300,1320,60],"attempts":1,"labour":"1740","revenue":"15000","contribution":"12835"},
+      {"name":"all work","inspector":90,"secondOutcome":"pass","states":"CCCCCC","used":[300,1440,90],"attempts":1,"labour":"1905","revenue":"18000","contribution":"15635"},
+      {"name":"technical failure held","inspector":90,"secondOutcome":"fail","states":"HCCCCC","used":[300,1440,90],"attempts":1,"labour":"1905","revenue":"15000","contribution":"12670"},
+      {"name":"unverified technical outcome held","inspector":90,"secondOutcome":"unknown","states":"HCCCCC","used":[300,1440,90],"attempts":1,"labour":"1905","revenue":"15000","contribution":"12670"},
+      {"name":"first retry loses scarce inspector","inspector":30,"secondOutcome":"pass","states":"DCCDCC","used":[300,1200,30],"attempts":1,"labour":"1575","revenue":"12000","contribution":"10035"},
+      {"name":"no inspector, no retry","inspector":0,"secondOutcome":"pass","states":"DCCDCC","used":[300,1080,0],"attempts":0,"labour":"1410","revenue":"12000","contribution":"10200"}
+    ]
+  }
+}

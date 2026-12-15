@@ -356,7 +356,7 @@ def read_drawer(db, blueprint_id: str, subject_kind: str, subject_id: str) -> di
     if subject_kind not in {*WITHDRAWAL_KINDS, *RIVAL_KINDS}:
         raise ApiProblem(422, "invalid_subject", "That kind of item has no review drawer.")
     envelopes = {
-        destination: envelope_module.read_envelope(db, blueprint_id, destination, None)
+        destination: envelope_module.read_envelope(db, blueprint_id, destination, None, local_only=True)
         for destination in DESTINATIONS
     }
     with db.connection() as connection:
@@ -472,6 +472,7 @@ def read_drawer(db, blueprint_id: str, subject_kind: str, subject_id: str) -> di
                     "version": row["version"],
                     "scope": row["share_scope"],
                 }
+        private_case = store.is_private_case(connection, blueprint_id)
         latest = envelopes["provider"]
         reasons = {
             key: why
@@ -486,7 +487,8 @@ def read_drawer(db, blueprint_id: str, subject_kind: str, subject_id: str) -> di
         "state": "withdrawn" if withdrawn else "standing",
         "source": source,
         "reasons": reasons,
-        "destinations": _destination_state(envelopes, subject_kind, subject_id),
+        "destinations": ({dest: {"permitted": False, "reason": "Private case; local review only."}
+                          for dest in DESTINATIONS} if private_case else _destination_state(envelopes, subject_kind, subject_id)),
         "policy_revision": latest["policy_revision"],
         "reviews": reviews,
         "rivals": rivals,

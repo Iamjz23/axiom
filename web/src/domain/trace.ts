@@ -1,7 +1,7 @@
 import type { BoardEdge, BoardNode, GateState } from "./types";
 
 /**
- * "Trace one case" (handbook section 3, Workbench; section 6.1 step 6).
+ * "Read route and responsibilities": a static wiring read, not case playback.
  *
  * Reads the selected route in work order and answers four questions per step:
  * who owns it, what artifact goes in and comes out, what condition releases it
@@ -67,20 +67,90 @@ export type Trace = {
   steps: TraceStep[];
   /** Everything the route cannot answer yet, in reading order. */
   unverified: string[];
-  /** Who can release the last step, and on what condition. */
+  /** Accountable for the decision, not a grant of release authority. */
+  decisionOwner: string | null;
+  /** Unique recorded modeled gate, never proof that a case was released. */
+  releaseGate: TraceGate | null;
   releaseOwner: string | null;
   releaseCondition: string | null;
   focusId: string | null;
-  /** False when the volume route does not run demand -> steps -> economics. */
+  /** False when no single volume path to the outcome can be verified here. */
   ordered: boolean;
+  route?: "standard" | "exception";
+  routeIssue?: "choose-route" | "unverified-route";
 };
 
 function text(value: unknown): string | null {
   return typeof value === "string" && value.trim() ? value.trim() : null;
 }
 
+// A placeholder in a manual map isn't a person or an accountable role.
+function named(value: unknown) {
+  const role = text(value);
+  return role?.toLowerCase() === "unknown" ? null : role;
+}
+
 function numberOrNull(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+type ReadPath = {
+  chain: BoardNode[];
+  route?: Trace["route"];
+  routeIssue?: Trace["routeIssue"];
+};
+
+/** Validate declared topology without requiring time, count or solver data.
+ * A common prefix or tail doesn't establish a choice of arm. These aren't
+ * case visits or evidence of work performed. */
+function readSplitPath(
+  nodes: BoardNode[], edges: BoardEdge[], byId: Map<string, BoardNode>,
+  demand: BoardNode | null, outcome: BoardNode | null, focusId: string | null,
+): ReadPath {
+  const invalid: ReadPath = { chain: [], routeIssue: "unverified-route" };
+  const decisions = nodes.filter(n => n.data.family === "decision");
+  if (!demand || !outcome || decisions.length !== 1 || byId.size !== nodes.length ||
+    nodes.filter(n => n.data.family === "demand" || n.data.family === "economics").length !== 2) return invalid;
+  const split = decisions[0];
+  const outgoing = new Map<string, BoardEdge[]>();
+  const volume = edges.filter(e => e.relation === "flows_to");
+  if (new Set(volume.map(wire => wire.id)).size !== volume.length) return invalid;
+  for (const wire of volume) {
+    const list = outgoing.get(wire.source) ?? [];
+    list.push(wire);
+    outgoing.set(wire.source, list);
+  }
+  const onlyNext = (id: string) => {
+    const wires = outgoing.get(id);
+    return wires?.length === 1 && wires[0].sourceHandle === "volume_out" ? wires[0] : undefined;
+  };
+  const used = new Set<BoardEdge>();
+  const follow = (first: BoardEdge | undefined, end: BoardNode): BoardNode[] | null => {
+    const path: BoardNode[] = [];
+    const seen = new Set<string>();
+    let wire = first;
+    while (wire && wire.targetHandle === "volume_in") {
+      used.add(wire);
+      if (wire.target === end.id) return path;
+      const node = byId.get(wire.target);
+      if (!node || node.data.family !== "process" || seen.has(node.id)) return null;
+      seen.add(node.id);
+      path.push(node);
+      wire = onlyNext(node.id);
+    }
+    return null;
+  };
+  const splitWires = outgoing.get(split.id);
+  if (splitWires?.length !== 2) return invalid;
+  const prefix = follow(onlyNext(demand.id), split);
+  const standard = follow(splitWires.find(e => e.sourceHandle === "standard_out"), outcome);
+  const exception = follow(splitWires.find(e => e.sourceHandle === "exception_out"), outcome);
+  if (!prefix || !standard || !exception || used.size !== volume.length) return invalid;
+  const onStandard = standard.some(n => n.id === focusId);
+  const onException = exception.some(n => n.id === focusId);
+  if (onStandard === onException) return { chain: prefix, routeIssue: "choose-route" };
+  return onStandard ? { chain: [...prefix, ...standard], route: "standard" }
+    : { chain: [...prefix, ...exception], route: "exception" };
 }
 
 export function traceOf(
@@ -92,26 +162,33 @@ export function traceOf(
   const demand = nodes.find((node) => node.data.family === "demand") ?? null;
   const economics = nodes.find((node) => node.data.family === "economics") ?? null;
 
-  // The volume route only. A context wire explains a step; it does not order it.
-  const next = new Map<string, string>();
-  for (const edge of edges) {
-    if (edge.relation === "flows_to") next.set(edge.source, edge.target);
-  }
+  const decision = nodes.find(n => n.data.family === "decision");
+  const splitPath = decision ? readSplitPath(nodes, edges, byId, demand, economics, focusId) : null;
+  const chain = splitPath?.chain ?? [];
+  const holdGate = decision?.data.holdGate;
+  const gateApplies = (gate: { id: string }) => gate.id !== holdGate || splitPath?.route === "exception";
+  let ordered = !!splitPath?.route;
+  if (!splitPath) {
+    // The volume route only. A context wire explains a step; it does not order it.
+    const next = new Map<string, string>();
+    for (const edge of edges) {
+      if (edge.relation === "flows_to") next.set(edge.source, edge.target);
+    }
 
-  const chain: BoardNode[] = [];
-  const seen = new Set<string>();
-  let cursor = demand?.id;
-  let lastVisited: string | undefined;
-  while (cursor && !seen.has(cursor)) {
-    seen.add(cursor);
-    lastVisited = cursor;
-    const node = byId.get(cursor);
-    if (node && node.data.family === "process") chain.push(node);
-    cursor = next.get(cursor);
+    const seen = new Set<string>();
+    let cursor = demand?.id;
+    let lastVisited: string | undefined;
+    while (cursor && !seen.has(cursor)) {
+      seen.add(cursor);
+      lastVisited = cursor;
+      const node = byId.get(cursor);
+      if (node && node.data.family === "process") chain.push(node);
+      cursor = next.get(cursor);
+    }
+    const reachedOutcome = economics !== null && lastVisited === economics.id;
+    const processes = nodes.filter((node) => node.data.family === "process");
+    ordered = chain.length === processes.length && (processes.length === 0 || reachedOutcome);
   }
-  const reachedOutcome = economics !== null && lastVisited === economics.id;
-  const processes = nodes.filter((node) => node.data.family === "process");
-  const ordered = chain.length === processes.length && (processes.length === 0 || reachedOutcome);
 
   const evidenceFor = (stepId: string): TraceEvidence[] =>
     edges
@@ -126,29 +203,46 @@ export function traceOf(
         sourceTitle: text(node.data.sourceTitle),
       }));
 
-  const poolFor = (stepId: string): string | null => {
-    const edge = edges.find(
-      (candidate) => candidate.relation === "uses_resource" && candidate.target === stepId,
-    );
+  const resourceLinks = new Map<string, BoardEdge[]>();
+  for (const edge of edges) if (edge.relation === "uses_resource") {
+    const links = resourceLinks.get(edge.target) ?? [];
+    links.push(edge);
+    resourceLinks.set(edge.target, links);
+  }
+  const poolFor = (node: BoardNode) => {
+    const links = resourceLinks.get(node.id) ?? [];
+    const edge = links[0];
     const pool = edge ? byId.get(edge.source) : null;
-    return pool ? text(pool.data.resourceLabel) ?? text(pool.data.resourceId) ?? pool.data.title : null;
+    const key = pool?.data.resourceId ?? pool?.id;
+    const declared = node.data.resourceId;
+    const unclear = !!splitPath && (links.length > 1 || (!!edge && (
+      !pool || pool.data.family !== "constraint" || (!!declared && declared !== key) ||
+      (edge.sourceHandle ?? "resource_out") !== "resource_out" ||
+      (edge.targetHandle ?? "resource_in") !== "resource_in"
+    )));
+    return {
+      label: pool && !unclear ? text(pool.data.resourceLabel) ?? text(pool.data.resourceId) ?? pool.data.title : null,
+      unclear,
+    };
   };
 
   const steps: TraceStep[] = chain.map((node, index) => {
     const data = node.data;
-    const gates: TraceGate[] = (data.gates ?? []).map((gate) => ({
+    const gates: TraceGate[] = (data.gates ?? []).filter(gateApplies).map((gate) => ({
       id: gate.id,
       state: gate.state,
-      reviewer: text(gate.reviewer),
+      reviewer: named(gate.reviewer),
       condition: text(gate.condition),
     }));
     const evidence = evidenceFor(node.id);
+    const pool = poolFor(node);
     const unknowns: string[] = [];
+    if (pool.unclear) unknowns.push("resource assignment unclear");
     if (!text(data.artifactIn)) unknowns.push("artifact in");
     if (!text(data.artifactOut)) unknowns.push("artifact out");
     // The actor does the work; the owner is accountable for it. A step that
     // names only an actor has no accountable owner, and that is a finding.
-    if (!text(data.owner)) unknowns.push("accountable owner");
+    if (!named(data.owner)) unknowns.push("accountable owner");
     if (numberOrNull(data.activeSeconds) === null) unknowns.push("active time");
     for (const gate of gates) {
       if (gate.state === "unknown") unknowns.push(`${gate.id} approval`);
@@ -163,12 +257,12 @@ export function traceOf(
       id: node.id,
       index: index + 1,
       title: data.title,
-      actor: text(data.actor) ?? "",
-      owner: text(data.owner) ?? "",
+      actor: named(data.actor) ?? "",
+      owner: named(data.owner) ?? "",
       tag: text(data.tag),
       artifactIn: text(data.artifactIn),
       artifactOut: text(data.artifactOut),
-      pool: poolFor(node.id),
+      pool: pool.label,
       gates,
       evidence,
       unknowns,
@@ -181,14 +275,14 @@ export function traceOf(
     ? {
         id: demand.id,
         title: demand.data.title,
-        actor: text(demand.data.actor) ?? "",
+        actor: named(demand.data.actor) ?? "",
         units: numberOrNull(demand.data.requestedUnits),
         unitLabel: text(demand.data.unitLabel) ?? "order",
         priceKnown: numberOrNull(demand.data.unitPriceCents) !== null,
       }
     : null;
 
-  const outcome: TraceOutcome | null = economics
+  const outcome: TraceOutcome | null = economics && !splitPath?.routeIssue
     ? {
         id: economics.id,
         title: economics.data.title,
@@ -212,31 +306,31 @@ export function traceOf(
     unverified.push("elapsed days from request to release");
   }
 
-  // The last gate on the route that names a person is the accountable release.
-  const namingGates = steps.flatMap((step) =>
-    step.gates.filter((gate) => gate.reviewer).map((gate) => ({ step, gate })),
-  );
-  const lastNaming = namingGates.at(-1) ?? null;
-  const lastStep = steps.at(-1) ?? null;
-  // The doer is not the releaser: an actor-only step falls through to the
-  // decision owner, and with neither the release is honestly unnamed.
-  const releaseOwner =
-    lastNaming?.gate.reviewer ||
-    lastStep?.owner ||
-    text(demand?.data.decisionOwner) ||
-    null;
-  const releaseCondition =
-    lastNaming?.gate.condition ??
-    (lastStep ? `${lastStep.owner || "the owner"} accepts ${lastStep.artifactOut ?? "the artifact"}` : null);
+  // Model gate declarations apply globally except the decision's exception-only
+  // hold gate. A single recorded reviewer is not a grant, and ambiguous records
+  // are never reduced to the last named person. A delivery test is not delegation.
+  const applicable = nodes.flatMap(node => node.data.gates ?? []).filter(gateApplies);
+  const declaredGate = applicable.length === 1 ? applicable[0] : null;
+  const releaseGate: TraceGate | null = ordered && demand && economics && declaredGate &&
+      declaredGate.id !== "delivery_window" &&
+      (!holdGate || splitPath?.route !== "exception" || declaredGate.id === holdGate) ? {
+        id: declaredGate.id,
+        state: declaredGate.state,
+        reviewer: named(declaredGate.reviewer),
+        condition: text(declaredGate.condition),
+      } : null;
 
   return {
     request,
     outcome,
     steps,
     unverified,
-    releaseOwner,
-    releaseCondition,
+    decisionOwner: named(demand?.data.decisionOwner),
+    releaseGate,
+    releaseOwner: releaseGate?.reviewer ?? null,
+    releaseCondition: releaseGate?.condition ?? null,
     focusId,
     ordered,
+    ...(splitPath?.routeIssue ? { routeIssue: splitPath.routeIssue } : splitPath?.route ? { route: splitPath.route } : {}),
   };
 }

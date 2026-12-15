@@ -120,7 +120,7 @@ function runCli(request) {
     });
     return { status: 0, stdout };
   } catch (error) {
-    return { status: error.status ?? 1, stdout: "" };
+    return { status: error.status ?? 1, stdout: "", stderr: error.stderr ?? "" };
   }
 }
 
@@ -132,6 +132,20 @@ test("a routed request is replayed by the routed engine, through the CLI too", (
   const viaCli = runCli(request);
   assert.equal(viaCli.status, 0);
   assert.deepEqual(JSON.parse(viaCli.stdout), direct);
+});
+
+test("a 5-day promise cannot be billed against 3 days; archive projection is isolated", () => {
+  const board = routed();
+  Object.assign(board.nodes[0].data, { promisedDays: 5, buyerMaxDays: 3, unitPriceCents: 100 });
+  const request = { baseline: board, candidate: board, engine_version: "routed-week/1" };
+  const current = evaluateRun(request);
+  const archived = evaluateRun({ ...request, archive_window_v5: true });
+  for (const side of ["baseline", "candidate"]) {
+    assert.equal(current.ledgers[side].ledger.revenueCents, "0");
+    assert.equal(current.ledgers[side].ledger.rejected, 9);
+    assert.equal(archived.ledgers[side].ledger.revenueCents, "900");
+  }
+  assert.deepEqual(evaluateRun(request), current);
 });
 
 test("a request with no engine is still the serial comparison", () => {
@@ -247,7 +261,146 @@ const SHAPES = {
       "exceptions", "new_completed", "new_seconds", "released_minutes", "verdict",
     ],
   },
+  // /5 corrects derived values and observed coverage, not key names.
+  "axiom-replay/5": {
+    serial: ["comparable", "currency", "reasons", "requested_units", "rows", "sweep", "verdict", "verdict_reason"],
+    routed: [
+      "comparable", "comparison", "currency", "diagnostics", "eligibility", "engine_version",
+      "ledgers", "reasons", "requested_units", "rows", "verdict", "verdict_reason",
+    ],
+    "routed.comparison": [
+      "baseline_step_seconds", "basis", "basis_text", "coverage", "new_minutes", "new_units",
+      "old_minutes", "old_route_seconds", "old_units", "pinned_note", "pool", "released_minutes",
+      "reversal", "sweep", "throughput_delta",
+    ],
+    "routed.comparison.sweep": [
+      "exceptions", "new_completed", "new_seconds", "released_minutes", "verdict",
+    ],
+  },
 };
+
+
+const planGraph = () => JSON.parse(readFileSync(join(root, "fixtures", "studio", "ap-plan.graph.json"), "utf8"));
+test("schema 3 requires the /2 engine, even as a baseline or a partial draft", () => {
+  for (const engine_version of ["serial-week/1", "routed-week/1"]) {
+    for (const graph of [planGraph(), { ...empty(), schema_version: 3 }]) {
+      assert.equal(runCli({ baseline: graph, candidate: routed(), engine_version }).status, 2);
+      assert.equal(runCli({ baseline: empty(), candidate: graph, engine_version }).status, 2);
+    }
+  }
+  const req = { baseline: empty(), candidate: planGraph(), engine_version: "routed-week/2" };
+  assert.equal(runCli({ ...req, candidate: routed() }).status, 2);
+  assert.equal(runCli({ ...req, archive_window_v5: true }).status, 2);
+  const missing = planGraph();
+  delete missing.nodes.find(n => n.data.jointCounts).data.jointCounts;
+  assert.equal(runCli({ ...req, candidate: missing }).status, 2);
+  assert.equal(runCli({ ...req, baseline: missing }).status, 2);
+});
+
+test("the plan recipe has an explicit shape, no paired verdict, and the same ledger in both processes", () => {
+  const candidate = planGraph();
+  const request = { baseline: routed(), candidate, engine_version: "routed-week/2" };
+  const result = evaluateRun(request);
+  const receipt = runCli(request);
+  assert.equal(receipt.status, 0, receipt.stderr);
+  assert.deepEqual(JSON.parse(receipt.stdout), result);
+  assert.deepEqual(Object.keys(result).sort(), SHAPES[REPLAY_RUNNER_VERSION].plan);
+  assert.deepEqual([...REPLAY_OUTPUT_KEYS.plan], SHAPES[REPLAY_RUNNER_VERSION].plan);
+  assert.equal(result.comparable, false);
+  assert.equal(result.ledgers.baseline, null);
+  assert.equal(result.ledgers.candidate.completed, 8);
+  assert.equal(result.ledgers.candidate.held, 2);
+  assert.deepEqual(result.plan.case_set, [7,1,0,1,1,0,0,0,0]);
+  assert.equal(result.plan.traces.length, 10);
+  assert.doesNotMatch(receipt.stdout, /ap-reviewer|ap-sign|AP reviewer/);
+  const pair = evaluateRun({ ...request, baseline: candidate });
+  assert.deepEqual(pair.ledgers.baseline, pair.ledgers.candidate);
+  assert.equal(pair.comparable, false);
+});
+
+
+const vectorGraph = () => JSON.parse(readFileSync(join(root, "fixtures", "studio", "ap-joint.graph.json"), "utf8"));
+test("schema 4 and vector-only inputs cannot fall through to an older solver or archive", () => {
+  const joint = vectorGraph();
+  const request = {baseline:planGraph(), candidate:joint, engine_version:"routed-week/3"};
+  for (const engine_version of ["serial-week/1", "routed-week/1", "routed-week/2"]) {
+    assert.equal(runCli({...request,engine_version}).status, 2);
+    assert.equal(runCli({baseline:joint,candidate:planGraph(),engine_version}).status, 2);
+  }
+  assert.equal(runCli({...request,baseline:routed()}).status, 2);
+  assert.equal(runCli({...request,candidate:planGraph()}).status, 2);
+  assert.equal(runCli({...request,archive_window_v5:true}).status, 2);
+  for (const key of ["extraResources","retryEvents"]) {
+    const hidden = planGraph();
+    hidden.nodes.find(n=>n.id==="ap-sign").data[key] = [];
+    assert.equal(runCli({...request,baseline:hidden}).status, 2);
+    assert.equal(runCli({baseline:routed(),candidate:hidden,engine_version:"routed-week/2"}).status, 2);
+  }
+  const invalid = vectorGraph();
+  invalid.nodes.find(n=>n.id==="ap-sign").data.retryEvents = [
+    {ordinal:8,caseId:"private-bad-case-id",trigger:"verification_failed",secondOutcome:"pass"}
+  ];
+  const failure=runCli({...request,candidate:invalid});
+  assert.equal(failure.status,2);
+  assert.doesNotMatch(failure.stderr,/private-bad-case-id/);
+});
+
+test("the vector ledger binds ordered attempts and atomic reservations without raw case IDs", () => {
+  const candidate = vectorGraph();
+  const request = {baseline:planGraph(), candidate, engine_version:"routed-week/3"};
+  const result = evaluateRun(request);
+  const receipt = runCli(request);
+  assert.equal(receipt.status,0,receipt.stderr);
+  assert.deepEqual(JSON.parse(receipt.stdout),result);
+  assert.deepEqual(Object.keys(result).sort(),SHAPES[REPLAY_RUNNER_VERSION].vector);
+  assert.deepEqual([...REPLAY_OUTPUT_KEYS.vector],SHAPES[REPLAY_RUNNER_VERSION].vector);
+  assert.equal(result.engine_version,request.engine_version);
+  assert.equal(result.comparable,false);
+  assert.equal(result.ledgers.baseline.held,2);
+  assert.equal(result.ledgers.candidate.completed,9);
+  assert.equal(result.ledgers.candidate.deferred,1);
+  assert.equal(result.plan.version,2);
+  assert.equal(result.plan.traces.length,10);
+  assert.ok(result.plan.attempts.some(row=>row[0]===10 && row.length===6));
+  assert.doesNotMatch(receipt.stdout,/ap-sign|translator|se-1|ee-1/);
+  const pair = evaluateRun({...request,baseline:candidate});
+  assert.deepEqual(pair.ledgers.baseline,pair.ledgers.candidate);
+  candidate.nodes.find(n=>n.id==="ap-sign").data.retryEvents =
+    [{ordinal:8,caseId:"se-1",trigger:"verification_failed",secondOutcome:"pass"}];
+  candidate.nodes.find(n=>n.id==="ap-translator").data.availableSeconds=40;
+  const retry = evaluateRun(request);
+  assert.equal(retry.ledgers.candidate.retryAttempts,1);
+  assert.deepEqual(retry.plan.attempts.filter(r=>r[0]===8 && r.length===6).map(r=>r.slice(2,4)),[[1,1],[2,2]]);
+  assert.deepEqual(JSON.parse(runCli(request).stdout),retry);
+});
+
+// /6 restricts ambiguous serial inputs, not the output shape of accepted pairs.
+SHAPES["axiom-replay/6"] = SHAPES["axiom-replay/5"];
+// /7 adds a separate plan; legacy output and its replay proofs do not change.
+SHAPES["axiom-replay/7"] = {
+  ...SHAPES["axiom-replay/6"],
+  plan: ["comparable","currency","engine_version","ledgers","plan","reasons",
+    "requested_units","rows","verdict","verdict_reason"],
+};
+
+SHAPES["axiom-replay/8"] = {
+  ...SHAPES["axiom-replay/7"],
+  vector: ["comparable","currency","engine_version","ledgers","plan","reasons",
+    "requested_units","rows","verdict","verdict_reason"],
+};
+
+test("legacy ambiguous serial pools are unsupported, never re-verified by choosing the first", () => {
+  const baseline = { ...empty(), nodes: [
+    card("p1", "constraint", { resourceId: "shared", availableSeconds: 2 }),
+    card("p2", "constraint", { resourceId: "shared", availableSeconds: 4 }),
+  ] };
+  for (const request of [{ baseline, candidate: empty() },
+    { baseline, candidate: routed(), engine_version: "routed-week/1" }]) {
+    const output = runCli(request);
+    assert.equal(output.status, 2);
+    assert.match(output.stderr, /same pool ID/);
+  }
+});
 
 test("the output keys of the current version are the ones pinned for it", () => {
   const pinned = SHAPES[REPLAY_RUNNER_VERSION];
@@ -276,4 +429,34 @@ test("the output keys of the current version are the ones pinned for it", () => 
   assert.deepEqual([...REPLAY_OUTPUT_KEYS.serial], pinned.serial);
   assert.deepEqual([...REPLAY_OUTPUT_KEYS.routed], pinned.routed);
   assert.deepEqual([...REPLAY_OUTPUT_KEYS["routed.comparison"]], pinned["routed.comparison"]);
+});
+
+test("ordinary policy /5 capability is compiled, legacy --version stays two words", () => {
+  const run = (...args) => execFileSync(process.execPath, [runner, ...args], {cwd:root,encoding:"utf8"}).trim();
+  assert.equal(run("--capabilities", "--version"), run("--version") + " axiom-run-policy/5");
+  assert.throws(() => evaluateRun({ baseline: empty(), candidate: empty(),
+    comparison_policy:"archive_v2" }), /unsupported comparison policy/);
+  assert.throws(() => evaluateRun({ baseline:planGraph(),candidate:planGraph(),
+    engine_version:"routed-week/2",comparison_policy:"archive_v4" }), /matching candidate/);
+});
+
+test("schema identity survives hydration of two serial-shaped graphs", () => {
+  const baseline = {
+    schema_version: 1,
+    nodes: [
+      card("d", "demand", { requestedUnits: 1, unitPriceCents:100 }),
+      card("p", "process", { activeSeconds:1, batchSize:1, setupSeconds:0, reworkBps:0,
+        resourceId:"c", unitCents:0, repeatCents:0, setupCents:0, rateCentsPerHour:0 }),
+      card("c", "constraint", { resourceId:"c", availableSeconds:1 }),
+      card("e", "economics", { currency:"CAD", fixedWeeklyCents:0, variableBasis:"excluded" }),
+    ],
+    edges: [wire("d-p","d","p"),wire("p-e","p","e")],
+  };
+  const request={baseline, candidate:{...baseline, schema_version:2}};
+  const result = runCli(request);
+  assert.equal(result.status, 0);
+  const body = JSON.parse(result.stdout);
+  assert.equal(body.comparable, false);
+  assert.ok(body.reasons.includes("The model versions differ."));
+  assert.equal(evaluateRun({...request, comparison_policy:"archive_v4"}).comparable, true);
 });

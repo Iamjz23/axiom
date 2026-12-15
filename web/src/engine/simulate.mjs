@@ -90,6 +90,36 @@ function roundRatio(n, d) {
   return (sign * ((2n * positive + d) / (2n * d))).toString();
 }
 
+/**
+ * A separate per-attempt decision check, NOT a cash benefit added to a
+ * simulation. Review rate is an explicit marginal expense, not freed wages.
+ * The conditional escape probability is independent of the draft pass share.
+ * Keep all terms over the same integer denominator; only presentation rounds.
+ */
+export function verificationTax(input) {
+  const { auto_pass_bps: pass, escape_bps: escape, review_seconds: seconds,
+    escaped_error_cents: loss, review_rate_cents_per_hour: rate,
+    gross_savings_cents: gross, automation_fee_cents: fee } = input;
+  checkInt(pass, 'draft pass share', 10000);
+  checkInt(seconds, 'human review time', 1e7);
+  checkInt(escape, 'conditional escape rate', 10000, true);
+  for (const term of [loss, rate, gross, fee]) checkInt(term, 'automation cost', 1e12, true);
+  const scale = 3600n * BPS * BPS;
+  const weighted = BigInt(seconds) * (BPS - BigInt(pass));
+  const review = rate === null ? null : weighted * BigInt(rate) * BPS;
+  const errors = escape === null || loss === null ? null
+    : BigInt(pass) * BigInt(escape) * BigInt(loss) * 3600n;
+  const net = review === null || errors === null || gross === null || fee === null ? null
+    : (BigInt(gross) - BigInt(fee)) * scale - review - errors;
+  const display = n => n === null ? null : roundRatio(n, scale);
+  return {
+    status: net === null ? 'unknown' : net < 0n ? 'negative' : net > 0n ? 'positive' : 'even',
+    reviewCents: display(review), errorCents: display(errors), netCents: display(net),
+    // A physical process needs whole seconds. Budget conservatively, per case.
+    reviewSeconds: Number((weighted + BPS - 1n) / BPS),
+  };
+}
+
 function stepAt(step, units) {
   if (units === 0) return { ticks: 0n, timeKnown: true, cost: 0n, costKnown: true };
   const q = BigInt(units);
@@ -179,6 +209,29 @@ export function simulate(s) {
     else high = mid - 1;
   }
   return { ...result, feasible: evaluate(s, low) };
+}
+
+// Buyer-facing capacity exposure for the requested work, not payroll, hires,
+// elapsed time or benefits. Routed demand is in seconds; serial demand and
+// repeat work are in 1/10,000-second ticks. Never substitute a lower bound.
+export function buyerWorkload(pool, secondsPerPerson, serial) {
+  let extraCover = null;
+  let reworkTicks = null;
+  if (pool && Number.isSafeInteger(secondsPerPerson) && secondsPerPerson > 0 &&
+      Number.isSafeInteger(pool.availableSeconds) && pool.availableSeconds >= 0) {
+    const demand = 'demandSeconds' in pool ? BigInt(pool.demandSeconds) * BPS :
+      pool.usedTicks == null ? null : BigInt(pool.usedTicks);
+    if (demand !== null) {
+      const gap = demand - BigInt(pool.availableSeconds) * BPS;
+      const perPerson = BigInt(secondsPerPerson) * BPS;
+      extraCover = gap > 0n ? (gap + perPerson - 1n) / perPerson : 0n;
+    }
+  }
+  if (serial && serial.steps.length && serial.steps.every(s => s.activeSeconds != null && s.reworkBps != null)) {
+    const units = BigInt(serial.requestedUnits);
+    reworkTicks = serial.steps.reduce((sum, s) => sum + units * BigInt(s.activeSeconds) * BigInt(s.reworkBps), 0n);
+  }
+  return { extraCover, reworkTicks };
 }
 
 // Does the first nonempty, feasible, cost-covering quantity occur in [1,limit]?

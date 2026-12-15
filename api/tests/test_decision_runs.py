@@ -230,7 +230,7 @@ def test_the_policy_version_names_the_fingerprint_algorithm():
     change to the inputs must be a new version, and this pins the current one."""
     from axiom import store
 
-    assert store.POLICY_VERSION == "axiom-run-policy/4"
+    assert store.POLICY_VERSION == "axiom-run-policy/5"
     database, blueprint_id, baseline_id, child_id = make_db(Path(tempfile.mkdtemp()))
     frozen = store.create_decision_run(
         database,
@@ -858,7 +858,7 @@ def test_the_legacy_setting_reads_the_environment(tmp_path):
     assert Settings.from_env({"AXIOM_ALLOW_LEGACY_UNCHECKED": "1"}, tmp_path).allow_legacy_unchecked is True
 
 
-def _real_serial_output(database, blueprint_id, baseline_id, child_id):
+def _real_serial_output(database, blueprint_id, baseline_id, child_id, *, archived=False):
     from axiom import replay
 
     preview = store.preview_decision_run(
@@ -879,6 +879,7 @@ def _real_serial_output(database, blueprint_id, baseline_id, child_id):
         candidate_graph=json.dumps(preview["candidate"]["graph"]),
         baseline_name="Baseline",
         candidate_name="Fork",
+        _archive_comparison=archived,
     )
     output = {
         **replayed,
@@ -910,7 +911,7 @@ def test_the_sweep_is_digested_so_an_edited_sweep_is_a_mismatch(tmp_path):
         expected_input_fingerprint=preview["input_fingerprint"],
     )
     honest = store.create_decision_run(database, blueprint_id, output=output, **arguments)
-    assert honest["policy_version"] == "axiom-run-policy/4"
+    assert honest["policy_version"] == "axiom-run-policy/5"
     assert honest["verification_status"] == "verified"
 
     edited = {**output, "sweep": {**output["sweep"], "summary": "The candidate always wins."}}
@@ -933,7 +934,8 @@ def test_a_run_from_before_the_sweep_was_digested_still_re_derives(tmp_path):
     if not replay.available():
         pytest.skip("the replay bundle is not built (npm run build:replay in web/)")
     database, blueprint_id, baseline_id, child_id = make_db(tmp_path)
-    preview, output = _real_serial_output(database, blueprint_id, baseline_id, child_id)
+    # Generate actual legacy keys, not a current answer relabeled by SQL.
+    preview, output = _real_serial_output(database, blueprint_id, baseline_id, child_id, archived=True)
     older = {key: value for key, value in output.items() if key != "sweep"}
     run = store.create_decision_run(
         database,
@@ -948,7 +950,7 @@ def test_a_run_from_before_the_sweep_was_digested_still_re_derives(tmp_path):
         output={**older, "sweep": {"summary": "recorded from the render"}},
         expected_input_fingerprint=preview["input_fingerprint"],
     )
-    assert run["verification_status"] == "mismatch"  # under /4 the sweep is digested
+    assert run["verification_status"] == "mismatch"  # since /4 the sweep is digested
     with database.write() as connection:
         connection.execute(
             "UPDATE decision_runs SET policy_version=? WHERE id=?",
@@ -957,6 +959,12 @@ def test_a_run_from_before_the_sweep_was_digested_still_re_derives(tmp_path):
     rechecked = store.replay_decision_run(database, run["id"])
     assert rechecked["verification_status"] == "verified"
     assert rechecked["output"]["sweep"] == {"summary": "recorded from the render"}
+    # Both readers identify the same unavailable routes on an empty board.
+    # The distinct, sealed C04 snapshots exercise the relabeling negative.
+    _, current = _real_serial_output(database, blueprint_id, baseline_id, child_id)
+    assert current["reasons"] == older["reasons"] == [
+        "Baseline has no computable route.", "Fork has no computable route."
+    ]
     assert replay.digests_sweep("axiom-run-policy/3") is False
     assert replay.digests_sweep("axiom-run-policy/4") is True
     assert replay.digests_sweep(None) is False

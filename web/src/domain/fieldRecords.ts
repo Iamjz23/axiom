@@ -189,6 +189,42 @@ export type UsabilitySession = {
 
 export type Rate = { numerator: number; denominator: number; text: string; rate: number | null };
 
+export type TransferAttestation = {
+  first_day_id: string;
+  assessment_id: string;
+  assessor_ref: string;
+  unseen: boolean | null;
+  blind_to_method: boolean | null;
+  independent: boolean | null;
+  real_evidence: boolean | null;
+};
+
+export type TransferQualification = {
+  version: "transfer/2";
+  status: "passed" | "failed" | "unqualified";
+  reasons: string[];
+  attested: boolean;
+  first_day_id?: string | null;
+  assessment_id: string | null;
+  assessed: boolean;
+  passed: boolean;
+};
+
+export type QualifiedRetention = {
+  version: "transfer/2";
+  due: number;
+  returned: number;
+  non_returns: number;
+  due_open: number;
+  returned_unqualified: number;
+  assessed: number;
+  passes: number;
+  failures: number;
+  passes_over_due: Rate;
+  passes_over_assessed: Rate;
+  excluded_reasons: Record<string, number>;
+};
+
 export type CohortReport = {
   cohort: FieldCohort;
   approached: number;
@@ -212,6 +248,7 @@ export type CohortReport = {
     passes_over_assessed: Rate;
     enrolled_not_assessed: number;
   };
+  qualified_retention?: QualifiedRetention;
   retention?: {
     due: number;
     not_yet_due: number;
@@ -327,6 +364,8 @@ export type FieldTransfer = {
   ended_clock?: string | null;
   result: string;
   counts_as_transfer: boolean;
+  qualification?: TransferQualification;
+  standing?: { assessment_id: string; passed: boolean } | null;
   /** What changed after this attempt did not pass; only a failed transfer takes one. */
   changes?: FieldTransferChange[];
   current: boolean;
@@ -559,6 +598,56 @@ export function walkSummary(interview: FieldInterview): {
   };
 }
 
+/** Only a current, internally consistent server assessment can qualify a return.
+ * A raw pass, a rehearsal or the presence of an attestation alone never suffices. */
+export function transferStatus(
+  entry: FieldTransfer, person: FieldEnrolment | undefined, day: FieldFirstDay | undefined,
+): TransferQualification["status"] | "unavailable" {
+  const q = entry.qualification;
+  if (q?.version !== "transfer/2" || !Array.isArray(q.reasons)) return "unavailable";
+  if (q.status === "unqualified") return "unqualified";
+  if (entry.current !== true || person?.synthetic !== false || person.eligibility !== "eligible" ||
+      person.id !== entry.enrolment_id || !day?.current || day.enrolment_id !== person.id ||
+      !q.first_day_id || q.first_day_id !== day.id ||
+      !canRecordSession(person).ok || entry.counts_as_transfer !== true ||
+      q.attested !== true || q.assessed !== true || q.reasons.length ||
+      typeof q.assessment_id !== "string" || !q.assessment_id.trim() ||
+      entry.standing?.assessment_id !== q.assessment_id || entry.standing.passed !== q.passed) return "unavailable";
+  if (q.status === "passed" && q.passed === true && entry.result === "passed") return "passed";
+  if (q.status === "failed" && q.passed === false && entry.result === "not passed") return "failed";
+  return "unavailable";
+}
+
+/** Validate the partition supplied by the server, not a new score over visible rows.
+ * Multiple reasons may apply to the same return. Their counts must not be added. */
+function qualifiedLines(q: QualifiedRetention | undefined, raw: NonNullable<CohortReport["retention"]>) {
+  const missing = [{ key: "qualification_unavailable", text: "Qualified transfer unavailable. Raw results are history only." }];
+  if (q?.version !== "transfer/2") return missing;
+  const counts = [q.due, q.returned, q.non_returns, q.due_open, q.returned_unqualified, q.assessed, q.passes, q.failures];
+  const matches = (rate: Rate, denominator: number) => rate?.numerator === q.passes &&
+    rate.denominator === denominator && rate.text === q.passes + " of " + denominator &&
+    (denominator === 0 ? rate.rate === null : rate.rate != null && Number.isFinite(rate.rate) &&
+      Math.abs(rate.rate - q.passes / denominator) <= 0.000501);
+  if (!counts.every(n => Number.isSafeInteger(n) && n >= 0) ||
+      q.due !== raw.due || q.returned !== raw.returned || q.non_returns !== raw.non_returns || q.due_open !== raw.due_open ||
+      q.due !== q.returned + q.due_open + q.non_returns || q.returned !== q.assessed + q.returned_unqualified ||
+      q.assessed !== q.passes + q.failures || !matches(q.passes_over_due, q.due) ||
+      !matches(q.passes_over_assessed, q.assessed)) return missing;
+  const lines = [
+    { key: "qualification_basis", text: "Only the first return task counts. A later retest cannot replace it." },
+    { key: "qualification_due", text: "Qualified passes: " + rateLine(q.passes_over_due) + " of everyone due" },
+    { key: "qualification_assessed", text: "Qualified passes: " + rateLine(q.passes_over_assessed) + " of those assessed" },
+    { key: "qualification_flow", text: q.returned + " returned: " + q.returned_unqualified + " unqualified, " +
+      q.passes + " passed, " + q.failures + " failed" },
+  ];
+  const reasons = Object.entries(q.excluded_reasons ?? {}).filter(([, n]) =>
+    Number.isSafeInteger(n) && n > 0 && n <= q.returned_unqualified)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([reason, n]) => reason + ": " + n);
+  if (reasons.length) lines.push({ key: "qualification_exclusions", text: "Exclusions (may overlap): " + reasons.join("; ") });
+  return lines;
+}
+
 /** The counts of one cohort, in the order a reader should check them. Nobody is dropped. */
 export function cohortLines(report: CohortReport): Array<{ key: string; text: string }> {
   const lines = [
@@ -581,6 +670,7 @@ export function cohortLines(report: CohortReport): Array<{ key: string; text: st
   }
   if (report.retention) {
     const back = report.retention;
+    lines.push(...qualifiedLines(report.qualified_retention, back));
     lines.push(
       { key: "returned", text: `${back.returned} returned` },
       { key: "due", text: `${back.due} due for return (${back.not_yet_due} not yet due)` },

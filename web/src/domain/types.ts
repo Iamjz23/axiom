@@ -219,6 +219,9 @@ export interface CardData extends Record<string, unknown> {
   elapsedDays?: number | null;
 
   // process
+  /** Schema 4 only: one indivisible operation, then at most one declared repeat. */
+  extraResources?: import("../engine/routedPlan.mjs").ExtraResource[];
+  retryEvents?: import("../engine/routedPlan.mjs").RetryEvent[];
   actor?: string;
   tag?: string;
   artifactIn?: string;
@@ -226,6 +229,9 @@ export interface CardData extends Record<string, unknown> {
   owner?: string;
   failure?: string;
   activeSeconds?: number | null;
+  /** Queue immediately before this step, seconds per unit for the same cohort.
+   * Diagnostic only: never occupied time, capacity usage or elapsed days. */
+  queueWaitSeconds?: number | null;
   setupSeconds?: number | null;
   batchSize?: number;
   reworkBps?: number | null;
@@ -248,10 +254,18 @@ export interface CardData extends Record<string, unknown> {
   exceptionCases?: number | null;
   /** Cases whose triage attribute is missing; they follow the `missing` disposition. */
   missingCases?: number | null;
+  /** Graph v3 only. D1 rows × D2 columns; never infer overlap from marginal totals. */
+  jointCounts?: { ss: number; se: number; es: number; ee: number } | null;
+  /** Bounded ordered list of observed cases (observed routing mode). */
+  observedCases?: Array<{
+    id: string;
+    route: "standard" | "exception" | "unknown";
+    source?: string | null;
+  }> | null;
   /** The old unsplit route's per-case time, for the comparison. */
   baselineSeconds?: number | null;
   /** The declared arrival order the routed week replays; never inferred. */
-  order?: "standard_first" | "exception_first" | "interleaved";
+  order?: "standard_first" | "exception_first" | "interleaved" | "observed";
 
   // constraint
   resourceLabel?: string;

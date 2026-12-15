@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 import { openSeed } from "./open";
 
@@ -100,7 +101,7 @@ test("two similar annotations are told apart without colour, open the source and
 test("one route arm isolates its cohort, opens its source and returns to the same selection", async ({
   page,
 }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
     await page.locator("#open-library").click();

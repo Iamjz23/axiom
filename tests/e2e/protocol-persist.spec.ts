@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 import { openSeed } from "./open";
 
@@ -48,7 +49,7 @@ test("a protocol session is saved and restored after a close and a reload", asyn
 
   // A closed tab and a new one in the same browser still find the session.
   const reopened = await context.newPage();
-  await reopened.goto("/");
+  await visitProof(reopened);
   await expect(reopened.locator('[data-hydrated="true"]')).toBeVisible();
   await reopened.locator("#open-protocol").click();
   await expect(reopened.locator("#protocol-decision")).toHaveValue(

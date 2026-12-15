@@ -9,7 +9,7 @@
       "retries": 0,
       "fallback_policy": "A labelled local template answers when the provider fails; a template success is counted as fallback, never as a provider success.",
       "request_budget_microusd": 250000,
-      "daily_budget_microusd": 1000000,
+      "daily_budget_microusd": 2000000,
       "max_output_tokens": 65536,
       "provider_timeout_seconds": 900
     },
@@ -31,7 +31,7 @@
       "retries": 0,
       "fallback_policy": "A labelled local template answers when the provider fails; a template success is counted as fallback, never as a provider success.",
       "request_budget_microusd": 250000,
-      "daily_budget_microusd": 1000000,
+      "daily_budget_microusd": 2000000,
       "max_output_tokens": 65536,
       "provider_timeout_seconds": 900
     }
@@ -50,78 +50,78 @@
     {
       "action": "deconstruct",
       "primary": {
-        "calls": 8,
-        "valid_drafts": 8,
-        "attempted": 8,
+        "calls": 5,
+        "valid_drafts": 5,
+        "attempted": 5,
         "validated": 0,
         "abstained": 0,
-        "claims_attempted": 19,
-        "claims_supported": 19,
-        "conditions_offered": 7,
-        "conditions_preserved": 7,
+        "claims_attempted": 10,
+        "claims_supported": 10,
+        "conditions_offered": 4,
+        "conditions_preserved": 4,
         "conditions_contradicted": 0,
         "conditions_omitted": 0,
-        "attempted_citations": 12,
-        "validated_citations": 12,
+        "attempted_citations": 6,
+        "validated_citations": 6,
         "rejected_citations": 0,
-        "fallbacks": 8,
+        "fallbacks": 5,
         "abstentions": 0,
-        "supported_outputs": 7,
+        "supported_outputs": 4,
         "useful": 0,
-        "latency_ms_total": 55,
-        "latency_ms_max": 7,
-        "charge_microusd": 2000000,
+        "latency_ms_total": 88,
+        "latency_ms_max": 28,
+        "charge_microusd": 1250000,
         "charge_known": false,
         "charge_states": {
-          "uncertain": 8
+          "uncertain": 5
         },
         "origins": {
-          "template": 8
+          "template": 5
         },
         "parse_failures": 0,
         "schema_failures": 0,
         "reference_failures": 0
       },
       "secondary": {
-        "calls": 8,
-        "valid_drafts": 8,
-        "attempted": 8,
-        "validated": 8,
+        "calls": 5,
+        "valid_drafts": 5,
+        "attempted": 5,
+        "validated": 5,
         "abstained": 0,
-        "claims_attempted": 19,
-        "claims_supported": 19,
-        "conditions_offered": 7,
-        "conditions_preserved": 7,
+        "claims_attempted": 10,
+        "claims_supported": 10,
+        "conditions_offered": 4,
+        "conditions_preserved": 4,
         "conditions_contradicted": 0,
         "conditions_omitted": 0,
-        "attempted_citations": 12,
-        "validated_citations": 12,
+        "attempted_citations": 6,
+        "validated_citations": 6,
         "rejected_citations": 0,
         "fallbacks": 0,
         "abstentions": 0,
-        "supported_outputs": 7,
-        "useful": 8,
-        "latency_ms_total": 59,
-        "latency_ms_max": 8,
-        "charge_microusd": 8000,
+        "supported_outputs": 4,
+        "useful": 5,
+        "latency_ms_total": 139,
+        "latency_ms_max": 34,
+        "charge_microusd": 5000,
         "charge_known": true,
         "charge_states": {
-          "settled": 8
+          "settled": 5
         },
         "origins": {
-          "fixture": 8
+          "fixture": 5
         },
         "parse_failures": 0,
         "schema_failures": 0,
         "reference_failures": 0
       },
       "delta": {
-        "useful": 8,
-        "validated": 8,
+        "useful": 5,
+        "validated": 5,
         "conditions_preserved": 0,
-        "fallbacks": -8,
+        "fallbacks": -5,
         "abstentions": 0,
-        "latency_ms_total": 4,
+        "latency_ms_total": 51,
         "charge_microusd": null
       }
     },
@@ -143,11 +143,11 @@
         "validated_citations": 0,
         "rejected_citations": 0,
         "fallbacks": 2,
-        "abstentions": 0,
+        "abstentions": 1,
         "supported_outputs": 0,
         "useful": 0,
-        "latency_ms_total": 14,
-        "latency_ms_max": 7,
+        "latency_ms_total": 45,
+        "latency_ms_max": 25,
         "charge_microusd": 500000,
         "charge_known": false,
         "charge_states": {
@@ -176,11 +176,11 @@
         "validated_citations": 0,
         "rejected_citations": 0,
         "fallbacks": 0,
-        "abstentions": 0,
+        "abstentions": 1,
         "supported_outputs": 0,
         "useful": 1,
-        "latency_ms_total": 14,
-        "latency_ms_max": 7,
+        "latency_ms_total": 42,
+        "latency_ms_max": 28,
         "charge_microusd": 2000,
         "charge_known": true,
         "charge_states": {
@@ -199,7 +199,7 @@
         "conditions_preserved": 0,
         "fallbacks": -2,
         "abstentions": 0,
-        "latency_ms_total": 0,
+        "latency_ms_total": -3,
         "charge_microusd": null
       }
     },
@@ -224,8 +224,8 @@
         "abstentions": 0,
         "supported_outputs": 0,
         "useful": 0,
-        "latency_ms_total": 16,
-        "latency_ms_max": 8,
+        "latency_ms_total": 42,
+        "latency_ms_max": 26,
         "charge_microusd": 500000,
         "charge_known": false,
         "charge_states": {
@@ -257,8 +257,8 @@
         "abstentions": 0,
         "supported_outputs": 0,
         "useful": 2,
-        "latency_ms_total": 17,
-        "latency_ms_max": 9,
+        "latency_ms_total": 34,
+        "latency_ms_max": 18,
         "charge_microusd": 2000,
         "charge_known": true,
         "charge_states": {
@@ -277,7 +277,7 @@
         "conditions_preserved": 0,
         "fallbacks": -2,
         "abstentions": 0,
-        "latency_ms_total": 1,
+        "latency_ms_total": -8,
         "charge_microusd": null
       }
     },
@@ -302,8 +302,8 @@
         "abstentions": 0,
         "supported_outputs": 0,
         "useful": 0,
-        "latency_ms_total": 14,
-        "latency_ms_max": 7,
+        "latency_ms_total": 32,
+        "latency_ms_max": 18,
         "charge_microusd": 500000,
         "charge_known": false,
         "charge_states": {
@@ -335,8 +335,8 @@
         "abstentions": 0,
         "supported_outputs": 0,
         "useful": 2,
-        "latency_ms_total": 14,
-        "latency_ms_max": 7,
+        "latency_ms_total": 45,
+        "latency_ms_max": 31,
         "charge_microusd": 2000,
         "charge_known": true,
         "charge_states": {
@@ -355,7 +355,7 @@
         "conditions_preserved": 0,
         "fallbacks": -2,
         "abstentions": 0,
-        "latency_ms_total": 0,
+        "latency_ms_total": 13,
         "charge_microusd": null
       }
     },
@@ -377,11 +377,11 @@
         "validated_citations": 0,
         "rejected_citations": 0,
         "fallbacks": 2,
-        "abstentions": 0,
+        "abstentions": 1,
         "supported_outputs": 0,
         "useful": 0,
-        "latency_ms_total": 15,
-        "latency_ms_max": 8,
+        "latency_ms_total": 44,
+        "latency_ms_max": 23,
         "charge_microusd": 500000,
         "charge_known": false,
         "charge_states": {
@@ -410,11 +410,11 @@
         "validated_citations": 0,
         "rejected_citations": 0,
         "fallbacks": 0,
-        "abstentions": 0,
+        "abstentions": 1,
         "supported_outputs": 0,
         "useful": 1,
-        "latency_ms_total": 14,
-        "latency_ms_max": 7,
+        "latency_ms_total": 29,
+        "latency_ms_max": 17,
         "charge_microusd": 2000,
         "charge_known": true,
         "charge_states": {
@@ -433,7 +433,7 @@
         "conditions_preserved": 0,
         "fallbacks": -2,
         "abstentions": 0,
-        "latency_ms_total": -1,
+        "latency_ms_total": -15,
         "charge_microusd": null
       }
     },
@@ -458,8 +458,8 @@
         "abstentions": 0,
         "supported_outputs": 0,
         "useful": 0,
-        "latency_ms_total": 14,
-        "latency_ms_max": 7,
+        "latency_ms_total": 43,
+        "latency_ms_max": 23,
         "charge_microusd": 500000,
         "charge_known": false,
         "charge_states": {
@@ -491,8 +491,8 @@
         "abstentions": 0,
         "supported_outputs": 0,
         "useful": 2,
-        "latency_ms_total": 14,
-        "latency_ms_max": 7,
+        "latency_ms_total": 48,
+        "latency_ms_max": 32,
         "charge_microusd": 2000,
         "charge_known": true,
         "charge_states": {
@@ -511,7 +511,7 @@
         "conditions_preserved": 0,
         "fallbacks": -2,
         "abstentions": 0,
-        "latency_ms_total": 0,
+        "latency_ms_total": 5,
         "charge_microusd": null
       }
     },
@@ -536,8 +536,8 @@
         "abstentions": 0,
         "supported_outputs": 0,
         "useful": 0,
-        "latency_ms_total": 13,
-        "latency_ms_max": 7,
+        "latency_ms_total": 37,
+        "latency_ms_max": 22,
         "charge_microusd": 500000,
         "charge_known": false,
         "charge_states": {
@@ -569,8 +569,8 @@
         "abstentions": 0,
         "supported_outputs": 0,
         "useful": 2,
-        "latency_ms_total": 14,
-        "latency_ms_max": 7,
+        "latency_ms_total": 49,
+        "latency_ms_max": 27,
         "charge_microusd": 2000,
         "charge_known": true,
         "charge_states": {
@@ -589,7 +589,7 @@
         "conditions_preserved": 0,
         "fallbacks": -2,
         "abstentions": 0,
-        "latency_ms_total": 1,
+        "latency_ms_total": 12,
         "charge_microusd": null
       }
     },
@@ -614,8 +614,8 @@
         "abstentions": 0,
         "supported_outputs": 0,
         "useful": 0,
-        "latency_ms_total": 13,
-        "latency_ms_max": 7,
+        "latency_ms_total": 46,
+        "latency_ms_max": 24,
         "charge_microusd": 500000,
         "charge_known": false,
         "charge_states": {
@@ -647,8 +647,8 @@
         "abstentions": 0,
         "supported_outputs": 0,
         "useful": 2,
-        "latency_ms_total": 14,
-        "latency_ms_max": 7,
+        "latency_ms_total": 44,
+        "latency_ms_max": 25,
         "charge_microusd": 2000,
         "charge_known": true,
         "charge_states": {
@@ -667,7 +667,7 @@
         "conditions_preserved": 0,
         "fallbacks": -2,
         "abstentions": 0,
-        "latency_ms_total": 1,
+        "latency_ms_total": -2,
         "charge_microusd": null
       }
     }
@@ -675,6 +675,7 @@
   "guard": {
     "complete": true,
     "missing_actions": [],
+    "unlisted_actions": [],
     "note": "Both runs cover the same 8 actions; the change may be considered."
   },
   "corpus": {
@@ -682,9 +683,15 @@
     "dataset": "axiom-eval-validation",
     "version": "v2-2026-12-10",
     "digest": "b9f6b6ad2a87cf44d419a32c457e2b9ec2b840ef182e09942ddffc752d90e361",
-    "cases": 22,
+    "cases": 19,
+    "total_corpus_cases": 22,
+    "skipped_stub_cases": [
+      "v-misleading-citation",
+      "v-repeated-excerpts",
+      "v-repeated-ambiguous"
+    ],
     "cases_by_action": {
-      "deconstruct": 8,
+      "deconstruct": 5,
       "challenge": 2,
       "rewire": 2,
       "drill": 2,

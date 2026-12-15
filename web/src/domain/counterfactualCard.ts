@@ -1,5 +1,6 @@
 import {
   compareSides,
+  compareEligibility,
   deltaCents,
   sideOf,
   type CompareSide,
@@ -9,10 +10,12 @@ import {
   type DisputedItem,
   type VerdictState,
 } from "./counterfactual";
+import { exactInteger } from "./comparisonBoundary";
 import { graphDiff, type AssumptionChange, type GraphDiff } from "./diff";
 import { formatMinutes, formatMoney, pluralUnit, unitNoun } from "./format";
 import { hasDecisionCard } from "./routedProjection";
 import type { RoutedRunOutput } from "./routedRun";
+import { countCrossing, type RoutedComparison } from "./routedComparison";
 import type { RoutedSummary } from "./routedSummary";
 import {
   sweepOf,
@@ -124,6 +127,8 @@ export type CounterfactualInput = {
   /** The routed evaluation, when the candidate has a split. */
   routed?: RoutedRunOutput | null;
   routedSummary?: RoutedSummary | null;
+  /** Explicit what-if for the flip buttons only. Never substitute it for observed totals. */
+  routedScenario?: RoutedComparison | null;
   paused?: { left?: boolean; right?: boolean };
   /** The input the flip points sweep. Default: exceptions on a routed week, else requested units. */
   sweepKind?: FlipInputKind;
@@ -419,8 +424,17 @@ function buyerThresholdUnknown(side: CompareSide): boolean {
   return side.promisedDays !== null || gateOnCard;
 }
 
+function unpaired(reasons: string[], routed: boolean): VerdictState {
+  return {
+    state: "unpaired", leader: "undetermined", wins: [], loses: [],
+    message: "The revisions answer different questions. No winner or change is claimed." +
+      (routed ? " The pinned route is a control for the trial, not the saved parent." : ""),
+    smallestMissingMeasurement: null, owner: null, reasons,
+  };
+}
+
 /**
- * The routed verdict in the same six-state vocabulary. The serial projection
+ * The routed verdict in the same case vocabulary. The serial projection
  * cannot read a split, so `verdictState` would call a routed week "incomplete";
  * this reads the routed run instead, and keeps the same precedence: paused,
  * disputed evidence, unknown buyer threshold, incomparable, tie, comparable.
@@ -483,6 +497,11 @@ function routedVerdictState(input: {
   }
 
   if (!routed.comparable) {
+    const baselineComputed = routed.eligibility.baseline_kind === "routed"
+      ? routed.ledgers.baseline : baseline.projection.result;
+    if (baselineComputed && routed.ledgers.candidate && routed.comparison) {
+      return unpaired(routed.reasons, true);
+    }
     const reason = routed.reasons[0] ?? "the routed week cannot be compared.";
     return {
       state: "incomplete_graph",
@@ -495,10 +514,11 @@ function routedVerdictState(input: {
     };
   }
 
+  const message = "Trial vs pinned route, not the saved parent. " + routed.verdict_reason;
   if (routed.verdict === "tie") {
     return {
       state: "tie",
-      message: routed.verdict_reason,
+      message,
       smallestMissingMeasurement: null,
       owner: null,
       reasons: [],
@@ -507,19 +527,29 @@ function routedVerdictState(input: {
 
   const wins: string[] = [];
   const loses: string[] = [];
-  for (const row of routed.rows) {
-    if (!row.delta) continue;
-    const value = Number(row.delta.replace(/[^0-9.+-]/g, ""));
-    if (!Number.isFinite(value) || value === 0) continue;
-    if (row.label === "Released cases") (value > 0 ? wins : loses).push("released cases");
-    else if (row.label.endsWith(" minutes")) {
-      // A minutes delta is candidate minus old, so fewer minutes (negative) wins.
-      (value < 0 ? wins : loses).push(row.label);
+  // Measure signs in engine units. A difference of one second may display as
+  // zero minutes; formatted rows are not evidence for a verdict.
+  const old = routed.ledgers.old_route, now = routed.ledgers.candidate?.ledger;
+  if (old && now && routed.comparison) {
+    if (routed.comparison.basis !== "unknown" && now.completed !== old.completed) {
+      (now.completed > old.completed ? wins : loses).push("released cases");
+    }
+    if (routed.comparison.basis === "minutes_at_same_completions") {
+      const before = new Map(old.pools.map(pool => [pool.id, pool.usedSeconds]));
+      const after = new Map(now.pools.map(pool => [pool.id, pool.usedSeconds]));
+      for (const id of new Set([...before.keys(), ...after.keys()])) {
+        const change = (after.get(id) ?? 0) - (before.get(id) ?? 0);
+        if (change) (change < 0 ? wins : loses).push(id + " minutes");
+      }
+    }
+    const a = exactInteger(old.contributionCents), b = exactInteger(now.contributionCents);
+    if (old.contributionKnown && now.contributionKnown && a !== null && b !== null && a !== b) {
+      (b > a ? wins : loses).push("weekly contribution");
     }
   }
   return {
     state: "comparable",
-    message: routed.verdict_reason,
+    message,
     smallestMissingMeasurement: null,
     owner: null,
     reasons: routed.comparison ? [routed.comparison.basis_text] : [],
@@ -551,16 +581,8 @@ export function bindingPoolOf(
         : summary.bottleneck,
     };
   }
-  const loads = side.poolLoads;
-  const binding =
-    loads.find((pool) => pool.state === "blocked") ??
-    [...loads].sort((left, right) => {
-      const ratio = (pool: (typeof loads)[number]) =>
-        pool.usedMinutes === null || pool.availableMinutes === null || pool.availableMinutes <= 0
-          ? 0
-          : pool.usedMinutes / pool.availableMinutes;
-      return ratio(right) - ratio(left);
-    })[0];
+  // sideOf already compared the exact utilization ratios before presentation.
+  const binding = side.poolLoads.find(pool => pool.id === side.bindingPool);
   if (!binding) return { id: "", text: "No pool is on this route yet." };
   return {
     id: binding.id,
@@ -710,8 +732,8 @@ function routedTotals(routed: RoutedRunOutput): TotalsRow[] {
   }));
 }
 
-function winnerLabel(leader: VerdictState["leader"]): string {
-  if (leader === "left") return "The baseline is ahead.";
+function winnerLabel(leader: VerdictState["leader"], routed: boolean): string {
+  if (leader === "left") return routed ? "The pinned route is ahead." : "The baseline is ahead.";
   if (leader === "right") return "The trial is ahead.";
   if (leader === "tradeoff") return "A trade-off: neither route dominates.";
   return "No winner is claimed.";
@@ -724,7 +746,7 @@ export function buildCounterfactual(input: CounterfactualInput): CounterfactualM
     name: input.baseline.name,
     nodes: input.baseline.nodes,
     edges: input.baseline.edges,
-    requestedUnits,
+    requestedUnits: input.baseline.requestedUnits,
   });
   const candidate = sideOf({
     name: input.candidate.name,
@@ -762,22 +784,59 @@ export function buildCounterfactual(input: CounterfactualInput): CounterfactualM
         ? { kind: "activeMinutes", nodeId: flipInput.nodeId ?? "" }
         : { kind: "requestedUnits" };
 
+  let state = routedMode && input.routed
+    ? routedVerdictState({ baseline, candidate, routed: input.routed, paused: input.paused })
+    : verdictState({ left: baseline, right: candidate, paused: input.paused });
+  if (!routedMode && state.state === "incomplete_graph" && baseline.projection.result && candidate.projection.result) {
+    const eligibility = compareEligibility(baseline, candidate);
+    if (!eligibility.comparable) state = unpaired(eligibility.reasons, false);
+  }
+  const separate = state.state === "unpaired";
+  const canSweep = state.state === "comparable" || state.state === "tie";
   let flips: FlipPoint[] = [];
   let tested: CounterfactualModel["tested"] = null;
   let firstReversal = "No value was swept, so no reversal is claimed.";
-  if (routedMode && input.routed?.comparison) {
-    const rows = input.routed.comparison.sweep;
-    flips = routedFlipPoints(rows, flipInput, names);
+  if (routedMode && input.routed?.comparison && (canSweep || separate)) {
+    const comparison = input.routedScenario ?? input.routed.comparison;
+    const rows = comparison.sweep;
+    if (canSweep) flips = routedFlipPoints(rows, flipInput, { ...names, baseline: "Pinned route" });
+    // The AP gate can withhold a winner while its raw release count still
+    // crosses the control. Keep that pair explorable, without a win label.
+    const ledger = input.routed.ledgers.candidate?.ledger;
+    // For an observed queue, the buttons apply a separate standard-first
+    // scenario. Its crossing and control count must both come from that run.
+    const stopped = input.routedScenario ? input.routedScenario.stopper != null : ledger?.held || ledger?.rejected;
+    if (!flips.length && (stopped || separate) && ledger?.pools.every((p) => p.availableSeconds != null)) {
+      const oldCount = input.routedScenario?.oldUnits ?? input.routed.comparison.old_units;
+      const crossing = countCrossing(rows.map((row) => ({
+        exceptions: row.exceptions, completed: "newCompleted" in row ? row.newCompleted : row.new_completed,
+      })), oldCount);
+      if (crossing) {
+        const { left, right } = crossing;
+        flips.push({
+          value: right.exceptions, previous: left.exceptions, before: "unknown", after: "unknown", gap: [],
+          valueText: right.exceptions + " exceptions", previousText: left.exceptions + " exceptions",
+          sentence: "Counts only: " + left.completed + " → " + right.completed +
+            " at " + left.exceptions + " to " + right.exceptions + " exceptions, against " + oldCount +
+            " on the pinned route." +
+            (stopped ? " Release eligibility prevents a verdict." : "") +
+            (separate ? " The saved branches are unpaired." : ""),
+        });
+      }
+    }
     tested = {
-      from: input.routed.comparison.coverage.from,
-      to: input.routed.comparison.coverage.to,
-      unit: "exceptions",
+      from: comparison.coverage.from,
+      to: comparison.coverage.to,
+      unit: input.routedScenario
+        ? "exceptions in a standard-first scenario. Applying a flip replaces the observed list on this trial; Undo restores it"
+        : "exceptions",
     };
-    firstReversal =
-      flips.length > 0
-        ? `First reversal: ${flips[0].sentence} ${input.routed.comparison.reversal}`
-        : `No reversal between ${tested.from} and ${tested.to} exceptions; the verdict holds. ${input.routed.comparison.reversal}`;
-  } else if (!routedMode) {
+    firstReversal = (input.routedScenario ? "Standard-first scenario, not the observed queue. " : "") +
+      (separate ? flips[0]?.sentence ?? "Pinned route only. No matched reversal is claimed." :
+        flips.length > 0
+        ? (flips[0].after === "unknown" ? "" : "First reversal: ") + flips[0].sentence + " " + comparison.reversal
+        : `No reversal found between ${tested.from} and ${tested.to} exceptions. ${comparison.reversal}`);
+  } else if (!routedMode && canSweep) {
     const bounds = {
       from: input.sweepFrom ?? sweepBoundsFor(flipInput, input.candidate).from,
       to: input.sweepTo ?? sweepBoundsFor(flipInput, input.candidate).to,
@@ -787,7 +846,7 @@ export function buildCounterfactual(input: CounterfactualInput): CounterfactualM
         name: input.baseline.name,
         nodes: input.baseline.nodes,
         edges: input.baseline.edges,
-        requestedUnits,
+        requestedUnits: input.baseline.requestedUnits,
       },
       right: {
         name: input.candidate.name,
@@ -811,27 +870,15 @@ export function buildCounterfactual(input: CounterfactualInput): CounterfactualM
         : sweep.points.length > 0
           ? `No reversal between ${sweep.from} and ${sweep.to} ${sweep.unit}; the verdict holds.`
           : sweep.limits[0] ?? "No value was swept, so no reversal is claimed.";
-  } else {
-    firstReversal =
-      "The split records no comparable sweep yet, so no reversal is claimed.";
+  } else if (routedMode) {
+    firstReversal = "The split records no comparable sweep yet, so no reversal is claimed.";
   }
 
   const totals = routedMode && input.routed ? routedTotals(input.routed) : totalsOf(baseline, candidate).rows;
-  const state = routedMode && input.routed
-    ? routedVerdictState({
-        baseline,
-        candidate,
-        routed: input.routed,
-        paused: input.paused,
-      })
-    : verdictState({
-        left: baseline,
-        right: candidate,
-        paused: input.paused,
-      });
   const conditional =
-    state.state === "comparable" && flips.length > 0
-      ? `Conditional: ${winnerLabel(state.leader)} It holds at the saved mix; the first reversal is ${flips[0].previousText} → ${flips[0].valueText}.`
+    !input.routedScenario && state.state === "comparable" && state.leader !== "undetermined" &&
+    flips.length > 0 && flips[0].after !== "unknown"
+      ? `Conditional: ${winnerLabel(state.leader, routedMode)} It holds at the saved mix; the first reversal is ${flips[0].previousText} → ${flips[0].valueText}.`
       : null;
 
   return {

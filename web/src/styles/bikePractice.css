@@ -1,0 +1,48 @@
+@media screen {
+  #bike-practice { overflow-x:hidden; }
+  #bike-practice .ap-canvas { grid-template-columns:minmax(0,1fr); }
+  .bike-spread { display:grid; width:min(100%,1060px); grid-template-columns:minmax(0,1fr) minmax(0,1fr);
+    gap:clamp(32px,5vw,64px); align-items:center; }
+  .bike-spread h2 { color:var(--hi); letter-spacing:-.02em; line-height:1.23; font-size:22px; font-weight:550; margin:14px 0 6px; }
+  .bike-spread .ap-choices legend { font-size:clamp(22px,2.3vw,29px); letter-spacing:-.025em; }
+  .bike-spread .ap-file { box-shadow:0 6px 36px #0003; }
+  .bike-spread .ap-file .ap-documents { margin-bottom:0; border-bottom:none; }
+  .bike-spread .ap-choices { padding:0; }
+  .bike-spread .ap-actions .ap-primary { margin-left:auto; }
+  #bike-title:focus {outline:none}
+  #bike-review {align-items:start}
+  #bike-review > div {padding:14px 0}
+  #bike-review p { margin:8px 0 16px; max-width:55ch; color:#cbd0d7; }
+  #bike-review summary { color:#e4e9f0; padding:12px 0; border-block:1px solid var(--hair); }
+  #bike-review p.bike-rule { border-left:2px solid var(--lo); padding-left:15px; margin:22px 0; }
+  #bike-review p.bike-rule[data-unsafe=true] { border-color:var(--warm); }
+  #bike-review .ap-note { font-size:13px; color:var(--lo); margin:12px 0 0; }
+  #bike-witness table { width:100%; border-collapse:collapse; font-size:14px; }
+  #bike-witness :is(td,th) { text-align:right; padding:7px 0; border-bottom:1px solid var(--hair); font-weight:475; }
+  #bike-witness th:first-child,#bike-witness caption {text-align:left}
+  #bike-witness thead th, #bike-witness caption { color:var(--lo); font-size:13px; }
+  #bike-witness caption {margin-top:4px}
+  #bike-witness [data-short=true] { color:var(--warm); }
+  #bike-witness .bike-tests { display:flex; gap:6px; flex-wrap:wrap; margin:20px 0 15px; }
+  #bike-witness .bike-tests button { padding:8px 11px; text-wrap:balance; }
+  #bike-witness .bike-tests button[aria-pressed=true] { background:#e5e8ed; color:#121315; }
+  #bike-result { display:grid; gap:3px; min-height:83px; align-content:start; }
+  #bike-result strong { font-size:21px; letter-spacing:-.018em; font-weight:570; }
+  #bike-result span { color:#c8cdd5; font-size:14px; }
+}
+@media screen and (prefers-reduced-motion:no-preference) {
+  #bike-result span {transition:color 140ms ease-out}
+  #bike-practice .bike-tests button {transition:background-color 130ms ease-out,color 130ms ease-out}
+}
+@media screen and (max-width:895px) {
+  .bike-spread { grid-template-columns:minmax(0,1fr); gap:18px; width:min(100%,560px); }
+  #bike-review > div { padding:0; }
+}
+@media screen and (max-width:440px) {
+  #bike-practice .ap-file { padding:15px; }
+  #bike-witness table {font-size:13px;}
+  #bike-practice header {flex-wrap:wrap}
+}
+@media (forced-colors:active) {
+  #bike-witness .bike-tests button[aria-pressed=true] {outline:2px solid Highlight; outline-offset:2px}
+}

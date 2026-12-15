@@ -22,6 +22,10 @@ arrivals → [intake] → triage {standard_out | exception_out}
 
 **Ports.** `standard_out` and `exception_out` are the only two outgoing ports of
 the triage. A case takes exactly one. Anything else is not this grammar.
+The sole demand must reach the split directly or through one intake step.
+Both arms end at the same sole outcome, optionally after a shared suffix.
+Extra volume paths and competing resource wires are diagnostics, not a
+choice made by array order. A draft can still be saved for repair.
 
 **Predicate.** One typed predicate on a declared case attribute, for example
 `receipt_match = verified`. A case whose attribute is missing is not silently
@@ -65,11 +69,25 @@ missing attribute does and is never standard; ids are unique; `requestedUnits` i
 list length. The ledger and the requested overlay then carry `basis: "observed"`,
 the ledger an `observed` count summary, and each trace entry its `basis` and
 `source`. A scenario ledger has no `basis` key (absent means an assumed mix). The
-board projection compiles scenario counts only.
+board projection preserves the ordered list when supplied. An observed
+comparison reports only the supplied mix and its omitted-count coverage.
+The trial flip controls run a separate, labelled standard-first scenario
+at every mix, retaining the unknown count. Applying a flip to the trial
+switches to that assumption explicitly; Undo restores the ordered list.
 
 **Release gates on a board.** Every gate a card records, except the split's hold
 gate, is a required release gate for every arm; duplicate ids merge fail over
 unknown over pass.
+
+From replay runner /6, the reserved `delivery_window` gate is global, never
+the split's exception-only hold. As in serial, a stated promise longer than
+the buyer deadline fails; within the deadline passes. One missing term (or
+an explicit gate with neither term) is unknown. With neither term nor gate
+there is no window requirement. The strictest explicit or derived state wins.
+This is a release condition, not proof of elapsed time. Work consumed remains
+charged. If an older mismatching receipt exactly matches the prior recorded-
+gates-only projection, a recheck reports unsupported; unrelated mismatches
+are not exempted and the archived answer is never a new verification.
 
 ## Explicitly unsupported in v1
 
@@ -165,6 +183,13 @@ minutes of that pool for both. Minutes are compared only at the **same number of
 completions** ("minutes released" = old − routed); when the completions differ it
 says so and reports the throughput difference instead of claiming minutes saved.
 When either side has unresolved cases the comparison is unknown.
+If an unresolved case can use a downstream pool, later claims on that pool
+are also uncertain. Only guaranteed work contributes to the lower bound.
+This can widen the interval; it does not guess a completion or a saving.
+`requested.status` describes capacity before gates; `feasible.status`
+reports release feasibility (a refusal or deferral blocks, a hold or
+unresolved capacity leaves it unknown). Missing price is a money unknown,
+not a release constraint.
 
 "What would reverse the decision" is found by running the solver at every
 exception count 0..N (N = classified cases) at the current capacity and reading each
@@ -173,6 +198,14 @@ tie, behind, or unknown. It is enumeration, not a closed form. At most 400 mixes
 are evaluated; a capped run reports the covered interval and how many counts were
 left out. With ample capacity the enumeration reproduces the mix table above (ahead
 at 0–3, a tie at 4, first behind at 5).
+
+Scenario sweeps call the same step/gate evaluator. A run of identical
+arrivals (or alternating pairs) can repeat only while all successful charges
+fit and no new uncertain downstream claim appears. The current ledger and
+trace still execute case by case. Runner `axiom-replay/5` retains the /4
+output keys but corrects capacity, feasibility, observed coverage and
+sub-minute precision. Changed /4 results are not exempted as shape-only
+differences; recheck reports a mismatch without rewriting the saved output.
 
 **The run's verdict (R2-3)** uses the serial `dominance()` vocabulary
 (`left | right | tie | tradeoff | undetermined`; the candidate is `right`). It is

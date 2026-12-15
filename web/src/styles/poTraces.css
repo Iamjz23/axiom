@@ -1,0 +1,16 @@
+.po-trace { font-size: .875rem; line-height: 1.45; overflow-wrap: anywhere; }
+.po-trace, .po-trace > div { display: grid; gap: .65rem; min-width: 0; }
+.po-trace summary { cursor: pointer; }
+.po-trace select { width: 100%; min-width: 0; }
+.po-trace p { margin: 0; }
+.po-trace #po-report { margin-top: .5rem; padding: .25rem 0; }
+.po-trace h4 { margin: .65rem 0 .25rem; font-size: 1rem; }
+.po-trace ol { margin: .9rem 0 .9rem .4rem; padding: 0; list-style: none; }
+.po-trace li { position: relative; padding: 0 0 .8rem 1.1rem; font-variant-numeric: tabular-nums; }
+.po-trace li:not(:last-child)::before { content: ""; position: absolute; inset: .56rem auto -.56rem 0; border-inline-start: 1px solid currentColor; opacity: .3; }
+.po-trace li::after { content: ""; position: absolute; left: -.24rem; top: .38rem; height: .42rem; width: .42rem; border: 1px solid currentColor; border-radius: 50%; background: currentColor; }
+.po-trace [data-tied=true]::after { background: transparent; border-radius: 1px; }
+.po-trace small { display: block; opacity: .85; }
+.po-trace .po-question { padding: .4rem 0 .4rem .75rem; border-inline-start: 2px solid currentColor; margin: .65rem 0; }
+.po-trace #po-all ol { max-height: 20rem; overflow-y: auto; padding-left: .3rem; }
+@media print { .po-trace { display: none; } }

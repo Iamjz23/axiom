@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test } from "@playwright/test";
 
 /**
@@ -9,7 +10,7 @@ import { expect, test } from "@playwright/test";
 test("three offer shapes compare under one payer, and a fee is not a collection", async ({
   page,
 }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-exception").count())) {
     await page.locator("#open-library").click();

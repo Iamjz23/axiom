@@ -1,0 +1,83 @@
+/* The story ticker occupies its own row. No overlay obscures the inlet card,
+   the selected order, or the live HUD. */
+#studio-playback {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 18px;
+  min-width: 0;
+  min-height: 74px;
+  padding: 9px 12px 9px 18px;
+  color-scheme: dark;
+  color: #b8c1cf;
+  background: #131417;
+  border: 1px solid #2e3035;
+  border-radius: 0;
+  font: 13px/1.35 var(--sans);
+  font-variant-numeric: tabular-nums;
+}
+#studio-playback > div { display: grid; gap: 4px; }
+#studio-playback .playback-position { white-space: nowrap; }
+#studio-playback :is(input,button) {
+  min-height: 40px;
+  border-radius: 5px;
+  border: 1px solid #ffffff25;
+  color: #f7f8fb;
+  background: #ffffff08;
+  padding: 5px 9px;
+  transition: background-color .16s ease;
+}
+#studio-playback input {
+  min-height: 30px;
+  width: 5.2em;
+  color: #f7f8fb;
+  background: #101115;
+  padding: 3px 6px;
+}
+#studio-playback strong { color: #f7f8fb; font-weight: 610; font-size: 15px; letter-spacing: -.01em; }
+#studio-playback #playback-story { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+#studio-playback #playback-toll { min-width: 0; overflow-wrap: anywhere; }
+#studio-playback .playback-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+#studio-playback button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+}
+#studio-playback #playback-toggle { min-width: 82px; }
+#studio-playback .playback-progress {
+  height: 2px;
+  background: #30353e;
+  max-width: 270px;
+  margin-top: 3px;
+}
+#studio-playback .playback-progress > span { display: block; background: #95b9e2; height: 100%; }
+@media (prefers-reduced-motion: no-preference) {
+  #studio-playback .playback-progress > span { transition: width 150ms ease; }
+}
+#studio-playback #playback-next:enabled { color: #d0e6ff; border-color: #90c3ff60; background: #90c3ff1a; }
+#studio-playback button:disabled { color: #89909d; cursor: not-allowed; }
+#studio-playback button:enabled:hover, #studio-playback #playback-next:enabled:hover { background: #90c3ff30; }
+#studio-playback:focus-visible, #studio-playback :focus-visible { outline: 2px solid #92c8ff; outline-offset: 2px; }
+#studio-playback:is([data-disposition="blocked"],[data-disposition="rejected"],[data-disposition="deferred"]) #playback-story strong { color: #ff8497; }
+#studio-playback:is([data-disposition="held"],[data-disposition="capacity_unknown"],[data-disposition="unknown"]) #playback-story strong { color: #ffbc75; }
+#studio-playback:is([data-disposition="completed"],[data-disposition="pass"]) #playback-story strong { color: #61e4b6; }
+@media (max-width: 1120px) {
+  #studio-playback { gap: 10px; }
+  #studio-playback button { padding-inline: 8px; }
+  #studio-playback button:not(#playback-toggle) svg { display: none; }
+}
+@media (max-width: 960px) {
+  #studio-playback { flex-wrap: wrap; padding: 12px; }
+  #studio-playback #playback-story { flex-basis: 240px; }
+  #studio-playback .playback-actions { width: 100%; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #studio-playback :is(input,button) { transition: none; }
+}
+@media (forced-colors: active) {
+  #studio-playback, #studio-playback :is(input,button) { background: Canvas; border-color: CanvasText; color: CanvasText; }
+  #studio-playback:focus-visible, #studio-playback :focus-visible { outline-color: Highlight; }
+  #studio-playback .playback-progress > span { forced-color-adjust: none; background: CanvasText; }
+}
+@media print { #studio-playback { display: none !important; } }

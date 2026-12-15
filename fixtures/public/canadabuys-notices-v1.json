@@ -1,0 +1,205 @@
+{
+  "format": "axiom-research/canadabuys-notice-negative-control/1",
+  "importable_as": null,
+  "observed_at_day_utc": "2026-12-14",
+  "purpose": "Parser and non-inference tests only; not a company workflow, rights decision, incident, customer or evidence of AXIOM use. Not an AXIOM graph or ledger.",
+  "catalogue": "https://open.canada.ca/data/en/dataset/6abd20d4-7a1c-4b38-baa2-9525d0bb2fd2",
+  "publisher": "Public Services and Procurement Canada",
+  "licence": {
+    "id": "ca-ogl-lgo",
+    "url": "https://open.canada.ca/en/open-government-licence-canada",
+    "attribution": "Contains information licensed under the Open Government Licence – Canada.",
+    "scope": "Selected public notice metadata only. No third-party content, names, contacts, attachments, bids, descriptions or endorsement."
+  },
+  "dictionary": {
+    "url": "https://donnees-data.tpsgc-pwgsc.gc.ca/ba2/ac-cb/achatscanada-canadabuys-dd.xml",
+    "last_modified": "Tue, 24 Mar 2026 18:21:46 GMT",
+    "bindings": {
+      "notice_ref": "referenceNumber-numeroReference",
+      "amendment_label": "amendmentNumber-numeroModification",
+      "published": "publicationDate-datePublication",
+      "closes": "tenderClosingDate-appelOffresDateCloture",
+      "amended": "amendmentDate-dateModification",
+      "category": "procurementCategory-categorieApprovisionnement"
+    },
+    "time_basis": "This CSV field tenderClosingDate is fixed UTC-05:00 even in summer; convert to UTC first. Display America/Toronto separately under tzdb. Do not assume this clock for other sources. published and amended have day precision only.",
+    "category": "Retain literal *GD (goods).",
+    "empty": "Empty fields normalized to null. Keep amendment_label as text, including 000.",
+    "tzdb_for_display": "# version 2026c"
+  },
+  "sources": [
+    {
+      "id": "new",
+      "url": "https://canadabuys.canada.ca/opendata/pub/newTenderNotice-nouvelAvisAppelOffres.csv",
+      "catalogue_resource_id": "05b804dd-11ec-4271-8d69-d6044e1a5481",
+      "http_last_modified": "Mon, 14 Dec 2026 19:15:12 GMT",
+      "read_bytes": 32255,
+      "sha256_bytes_read": "cce9fe55a9d3a2c7598e67428c88234269ba8e84a881f54dad0c345072accd8e",
+      "scope": "complete feed",
+      "filter": "First six distinct reference numbers in feed order with category exactly *GD, or fewer if exhausted. Not a random sample.",
+      "row_count": 2,
+      "sha256_normalized_fields": "9cb3960b0e1e3d0972cf7233c2eba2ae77ab847b361cf09199af9d2ebd36db89"
+    },
+    {
+      "id": "open_with_amendment_date",
+      "url": "https://canadabuys.canada.ca/opendata/pub/openTenderNotice-ouvertAvisAppelOffres.csv",
+      "catalogue_resource_id": "5870de7c-86fe-4d05-8d73-cd412e12fdeb",
+      "http_last_modified": "Mon, 14 Dec 2026 11:20:17 GMT",
+      "read_bytes": 5242880,
+      "sha256_bytes_read": "c0f7efb2951555cde6a3133054d06858a295742e6759f3d36f130b4ff3e13f7b",
+      "scope": "first 5 MiB only; SHA applies to prefix, not the entire file",
+      "filter": "First six distinct reference numbers in feed order with category exactly *GD and nonempty amendmentDate, or fewer if exhausted. Not a random sample.",
+      "row_count": 6,
+      "sha256_normalized_fields": "788b6239260f49be3391360775ca6fcb1df13f5a46eb21fb480782f4ba26f2f7"
+    }
+  ],
+  "rows": [
+    {
+      "source": "new",
+      "fields": {
+        "notice_ref": "cb-323-61182820",
+        "amendment_label": "000",
+        "published": "2026-12-14",
+        "closes": "2026-12-29T14:00:00",
+        "amended": null,
+        "category": "*GD"
+      },
+      "expected": {
+        "closing_utc": "2026-12-29T19:00:00Z",
+        "ottawa_civil": "2026-12-29T14:00:00-05:00",
+        "seconds_early_if_read_as_Toronto": 0
+      }
+    },
+    {
+      "source": "new",
+      "fields": {
+        "notice_ref": "cb-990-61573798",
+        "amendment_label": "000",
+        "published": "2026-12-14",
+        "closes": "2027-01-08T16:00:00",
+        "amended": null,
+        "category": "*GD"
+      },
+      "expected": {
+        "closing_utc": "2027-01-08T21:00:00Z",
+        "ottawa_civil": "2027-01-08T16:00:00-05:00",
+        "seconds_early_if_read_as_Toronto": 0
+      }
+    },
+    {
+      "source": "open_with_amendment_date",
+      "fields": {
+        "notice_ref": "PW-_ERD-005-26943",
+        "amendment_label": "002",
+        "published": "2018-08-15",
+        "closes": "2040-01-02T14:00:00",
+        "amended": "2018-10-24",
+        "category": "*GD"
+      },
+      "expected": {
+        "closing_utc": "2040-01-02T19:00:00Z",
+        "ottawa_civil": "2040-01-02T14:00:00-05:00",
+        "seconds_early_if_read_as_Toronto": 0
+      }
+    },
+    {
+      "source": "open_with_amendment_date",
+      "fields": {
+        "notice_ref": "PW-__PQ-992-74154",
+        "amendment_label": "019",
+        "published": "2018-01-18",
+        "closes": "2029-04-23T14:00:00",
+        "amended": "2021-12-24",
+        "category": "*GD"
+      },
+      "expected": {
+        "closing_utc": "2029-04-23T19:00:00Z",
+        "ottawa_civil": "2029-04-23T15:00:00-04:00",
+        "seconds_early_if_read_as_Toronto": 3600
+      }
+    },
+    {
+      "source": "open_with_amendment_date",
+      "fields": {
+        "notice_ref": "PW-__HP-539-79947",
+        "amendment_label": "001",
+        "published": "2021-04-14",
+        "closes": "2046-04-16T15:00:00",
+        "amended": "2022-08-15",
+        "category": "*GD"
+      },
+      "expected": {
+        "closing_utc": "2046-04-16T20:00:00Z",
+        "ottawa_civil": "2046-04-16T16:00:00-04:00",
+        "seconds_early_if_read_as_Toronto": 3600
+      }
+    },
+    {
+      "source": "open_with_amendment_date",
+      "fields": {
+        "notice_ref": "PW-__HN-446-81465",
+        "amendment_label": "000",
+        "published": "2022-11-30",
+        "closes": "2026-12-15T14:00:00",
+        "amended": "2023-01-20",
+        "category": "*GD"
+      },
+      "expected": {
+        "closing_utc": "2026-12-15T19:00:00Z",
+        "ottawa_civil": "2026-12-15T14:00:00-05:00",
+        "seconds_early_if_read_as_Toronto": 0
+      }
+    },
+    {
+      "source": "open_with_amendment_date",
+      "fields": {
+        "notice_ref": "WS4298673451-Doc4332306790",
+        "amendment_label": "000",
+        "published": "2023-12-01",
+        "closes": "2028-11-30T09:00:00",
+        "amended": "2023-12-01",
+        "category": "*GD"
+      },
+      "expected": {
+        "closing_utc": "2028-11-30T14:00:00Z",
+        "ottawa_civil": "2028-11-30T09:00:00-05:00",
+        "seconds_early_if_read_as_Toronto": 0
+      }
+    },
+    {
+      "source": "open_with_amendment_date",
+      "fields": {
+        "notice_ref": "WS3740006143-Doc4435603828",
+        "amendment_label": "000",
+        "published": "2024-02-09",
+        "closes": "2029-02-09T09:00:00",
+        "amended": "2024-02-09",
+        "category": "*GD"
+      },
+      "expected": {
+        "closing_utc": "2029-02-09T14:00:00Z",
+        "ottawa_civil": "2029-02-09T09:00:00-05:00",
+        "seconds_early_if_read_as_Toronto": 0
+      }
+    }
+  ],
+  "expected": {
+    "notices": 8,
+    "published_date_only": 8,
+    "amendment_dates_present": 6,
+    "amended_and_label_000": 3,
+    "close_text_lacks_zone": 8,
+    "naive_Toronto_one_hour_early": 2,
+    "internal_quote_revision": null,
+    "release_approval": null,
+    "bid_receipt": null,
+    "eligible_issued_quotes": null,
+    "on_time_rate": null,
+    "weekly_processing_demand": null,
+    "touch_time": null,
+    "incurred_costs": null,
+    "sales": null,
+    "cash": null
+  },
+  "verification": "sha256_normalized_fields covers UTF-8 JSON of each source’s ordered fields objects, recursively sorted keys, separators comma and colon without whitespace, preserving null and strings. Feed URLs are mutable: use these rows for regression, not a fresh feed as the expected truth."
+}

@@ -1,3 +1,4 @@
+import { visitProof } from "./proof";
 import { expect, test, type Page } from "@playwright/test";
 import { openSeed } from "./open";
 
@@ -43,7 +44,7 @@ async function totalsMatchStripRevision(page: Page): Promise<void> {
 }
 
 test("the routed exception trial: chosen, then held by the reviewer pool", async ({ page }) => {
-  await page.goto("/");
+  await visitProof(page);
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
   if (!(await page.locator("#pack-ap-routed").count())) {
     await page.locator("#open-library").click();
@@ -89,7 +90,14 @@ test("the routed exception trial: chosen, then held by the reviewer pool", async
     .toContain("35 of 19");
   await expect(page.locator("#cf-overflow")).toContainText("reviewer");
   await expect(page.locator("#cf-flip-applied")).toContainText("Exception mix");
-  await expect(page.locator("#cf-state")).toHaveAttribute("data-state", /comparable|tie/);
+  // The trial still has its own pinned control, not a matched parent: 8/2 vs 5/5.
+  await expect(page.locator("#cf-state")).toHaveAttribute("data-state", "unpaired");
+  await expect(page.locator("#cf-state")).toHaveAttribute("data-leader", "undetermined");
+  await expect(page.locator("#cf-state-message")).toContainText("not the saved parent");
+  await expect(page.locator("#cf-totals-table thead")).toContainText("Pinned route");
+  await expect(page.locator("#cf-totals-table tbody tr[data-row='Released cases'] td")).toHaveText(["6", "5", "\u2014"]);
+  await expect(page.locator("#cf-reversal")).toContainText("Counts only");
+  await expect(page.locator("#cf-conditional")).toHaveCount(0);
   await totalsMatchStripRevision(page);
 
   // The changed split is a visible changed card and a changed assumption list.

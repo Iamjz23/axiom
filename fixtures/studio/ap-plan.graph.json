@@ -1,0 +1,336 @@
+{
+  "schema_version": 3,
+  "nodes": [
+    {
+      "id": "ap-demand",
+      "type": "card",
+      "position": {
+        "x": 0,
+        "y": 210
+      },
+      "data": {
+        "family": "demand",
+        "title": "Invoices arriving",
+        "requestedUnits": 10,
+        "unitLabel": "invoices",
+        "unitPriceCents": null,
+        "currency": "CAD",
+        "period": "week",
+        "decisionOwner": "AP lead",
+        "tag": "Synthetic training example"
+      }
+    },
+    {
+      "id": "ap-intake",
+      "type": "card",
+      "position": {
+        "x": 300,
+        "y": 210
+      },
+      "data": {
+        "family": "process",
+        "title": "Check invoice details",
+        "activeSeconds": 60,
+        "resourceId": "clerk",
+        "rateCentsPerHour": 2200
+      }
+    },
+    {
+      "id": "ap-split",
+      "type": "card",
+      "position": {
+        "x": 600,
+        "y": 210
+      },
+      "data": {
+        "family": "decision",
+        "title": "PO match?",
+        "attribute": "match",
+        "standardWhen": "matched",
+        "missing": "hold",
+        "standardCases": 8,
+        "exceptionCases": 2,
+        "missingCases": 0,
+        "order": "standard_first",
+        "baselineSeconds": 180
+      }
+    },
+    {
+      "id": "ap-standard",
+      "type": "card",
+      "position": {
+        "x": 910,
+        "y": 70
+      },
+      "data": {
+        "family": "process",
+        "title": "Review matched invoices",
+        "activeSeconds": 60,
+        "resourceId": "reviewer",
+        "rateCentsPerHour": 3800
+      }
+    },
+    {
+      "id": "ap-exception",
+      "type": "card",
+      "position": {
+        "x": 910,
+        "y": 390
+      },
+      "data": {
+        "family": "process",
+        "title": "Resolve invoice exceptions",
+        "activeSeconds": 330,
+        "resourceId": "reviewer",
+        "rateCentsPerHour": 3800,
+        "detail": "Synthetic intervention: 330 seconds per exception instead of 360. Not measured.",
+        "provenance": {
+          "activeSeconds": "assumed"
+        }
+      }
+    },
+    {
+      "id": "ap-outcome",
+      "type": "card",
+      "position": {
+        "x": 1880,
+        "y": 210
+      },
+      "data": {
+        "family": "economics",
+        "title": "Release after review",
+        "currency": "CAD",
+        "fixedWeeklyCents": 0,
+        "variableBasis": "excluded"
+      }
+    },
+    {
+      "id": "ap-clerk",
+      "type": "card",
+      "position": {
+        "x": 300,
+        "y": 540
+      },
+      "data": {
+        "family": "constraint",
+        "title": "Clerk time",
+        "resourceId": "clerk",
+        "availableSeconds": 1200
+      }
+    },
+    {
+      "id": "ap-reviewer",
+      "type": "card",
+      "position": {
+        "x": 910,
+        "y": 680
+      },
+      "data": {
+        "family": "constraint",
+        "title": "Reviewer time",
+        "resourceId": "reviewer",
+        "availableSeconds": 1140
+      }
+    },
+    {
+      "id": "ap-approval",
+      "type": "card",
+      "position": {
+        "x": 1240,
+        "y": 210
+      },
+      "data": {
+        "family": "decision",
+        "title": "Approval needed?",
+        "attribute": "approval",
+        "standardWhen": "ordinary",
+        "missing": "hold",
+        "order": "standard_first",
+        "standardCases": 8,
+        "exceptionCases": 2,
+        "missingCases": 0,
+        "jointCounts": {
+          "ss": 7,
+          "se": 1,
+          "es": 1,
+          "ee": 1
+        },
+        "holdGate": "authorized_release",
+        "holdPlacement": "before_exception",
+        "gates": [
+          {
+            "id": "authorized_release",
+            "state": "unknown",
+            "reviewer": "AP reviewer"
+          }
+        ]
+      }
+    },
+    {
+      "id": "ap-file",
+      "type": "card",
+      "position": {
+        "x": 1560,
+        "y": 70
+      },
+      "data": {
+        "family": "process",
+        "title": "File ordinary records",
+        "activeSeconds": 15,
+        "resourceId": "clerk",
+        "rateCentsPerHour": 2200
+      }
+    },
+    {
+      "id": "ap-sign",
+      "type": "card",
+      "position": {
+        "x": 1560,
+        "y": 390
+      },
+      "data": {
+        "family": "process",
+        "title": "Record sign-off",
+        "activeSeconds": 60,
+        "resourceId": "signer",
+        "rateCentsPerHour": 4200
+      }
+    },
+    {
+      "id": "ap-signer",
+      "type": "card",
+      "position": {
+        "x": 1560,
+        "y": 680
+      },
+      "data": {
+        "family": "constraint",
+        "title": "Signer time",
+        "resourceId": "signer",
+        "availableSeconds": 60
+      }
+    }
+  ],
+  "edges": [
+    {
+      "id": "ap-demand-intake",
+      "source": "ap-demand",
+      "target": "ap-intake",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "ap-intake-split",
+      "source": "ap-intake",
+      "target": "ap-split",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "ap-split-standard",
+      "source": "ap-split",
+      "target": "ap-standard",
+      "relation": "flows_to",
+      "sourceHandle": "standard_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "ap-split-exception",
+      "source": "ap-split",
+      "target": "ap-exception",
+      "relation": "flows_to",
+      "sourceHandle": "exception_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "ap-standard-outcome",
+      "source": "ap-standard",
+      "target": "ap-approval",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "ap-exception-outcome",
+      "source": "ap-exception",
+      "target": "ap-approval",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "ap-clerk-intake",
+      "source": "ap-clerk",
+      "target": "ap-intake",
+      "relation": "uses_resource",
+      "sourceHandle": "resource_out",
+      "targetHandle": "resource_in"
+    },
+    {
+      "id": "ap-reviewer-standard",
+      "source": "ap-reviewer",
+      "target": "ap-standard",
+      "relation": "uses_resource",
+      "sourceHandle": "resource_out",
+      "targetHandle": "resource_in"
+    },
+    {
+      "id": "ap-reviewer-exception",
+      "source": "ap-reviewer",
+      "target": "ap-exception",
+      "relation": "uses_resource",
+      "sourceHandle": "resource_out",
+      "targetHandle": "resource_in"
+    },
+    {
+      "id": "ap-approval-file",
+      "source": "ap-approval",
+      "target": "ap-file",
+      "relation": "flows_to",
+      "sourceHandle": "standard_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "ap-approval-sign",
+      "source": "ap-approval",
+      "target": "ap-sign",
+      "relation": "flows_to",
+      "sourceHandle": "exception_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "ap-file-outcome",
+      "source": "ap-file",
+      "target": "ap-outcome",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "ap-sign-outcome",
+      "source": "ap-sign",
+      "target": "ap-outcome",
+      "relation": "flows_to",
+      "sourceHandle": "volume_out",
+      "targetHandle": "volume_in"
+    },
+    {
+      "id": "ap-clerk-file",
+      "source": "ap-clerk",
+      "target": "ap-file",
+      "relation": "uses_resource",
+      "sourceHandle": "resource_out",
+      "targetHandle": "resource_in"
+    },
+    {
+      "id": "ap-signer-sign",
+      "source": "ap-signer",
+      "target": "ap-sign",
+      "relation": "uses_resource",
+      "sourceHandle": "resource_out",
+      "targetHandle": "resource_in"
+    }
+  ]
+}

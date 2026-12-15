@@ -16,7 +16,8 @@ import * as replay from "../../web/replay-dist/replay.mjs";
 
 const { evaluateRun } = replay;
 
-const [requestPath] = process.argv.slice(2);
+const capabilities = process.argv[2] === "--capabilities" && process.argv[3] === "--version";
+const requestPath = capabilities ? "--version" : process.argv[2];
 if (requestPath === "--version") {
   // R3-1: the API compares this with the version it pins. A bundle built before
   // the version existed has no export and says so rather than failing.
@@ -26,7 +27,9 @@ if (requestPath === "--version") {
   // is on the run even when two builds claim one version.
   const bundle = readFileSync(new URL("../../web/replay-dist/replay.mjs", import.meta.url));
   const hash = createHash("sha256").update(bundle).digest("hex").slice(0, 12);
-  process.stdout.write((replay.REPLAY_RUNNER_VERSION ?? "unversioned") + " " + hash);
+  // Do not claim support on the wrapper's word. Only the built code knows.
+  const policy = capabilities ? " " + (replay.REPLAY_COMPARISON_POLICY ?? "unknown") : "";
+  process.stdout.write((replay.REPLAY_RUNNER_VERSION ?? "unversioned") + " " + hash + policy);
   process.exit(0);
 }
 if (!requestPath) {

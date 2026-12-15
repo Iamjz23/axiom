@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   type ImportChanges,
@@ -17,6 +17,9 @@ import {
   sourceLines,
 } from "../domain/importLocator";
 import { useBlueprint } from "../state/blueprint";
+import { AP_COLUMNS, AP_MAPPING, APOutcomes, invoiceMapping } from "./APOutcomes";
+import { PO_HEADER, PO_MAPPING, poMapping } from "../api/poTraces";
+import { POTraces } from "./POTraces";
 
 const EMPTY: ImportMapping = {
   case_key: "",
@@ -131,8 +134,90 @@ export function columnsOf(text: string, delimiter: string): string[] {
  * Acceptance stores the file as one immutable source version and one receipt;
  * the same file and mapping return that receipt instead of importing twice.
  */
-export function ImportReview({ onClose }: { onClose: () => void }) {
-  const blueprintId = useBlueprint((state) => state.blueprintId);
+type Destination = {project:string; branch:string; rev:number};
+type ImportProps = {onClose:()=>void; initialFile?:File|null; destination?:Destination};
+
+// A CSV belongs to the project selected before the file picker/drop, not
+// whichever notebook happens to be open by the time an async read resolves.
+function matches(scope: Destination, state = useBlueprint.getState()) {
+  return scope.project === state.blueprintId && scope.branch === (state.branchId ?? "") &&
+    scope.rev === state.rev && !state.whatIf && !state.saveUnconfirmed && !state.pendingSource &&
+    !state.deletingBranchId && (!scope.branch || scope.branch !== state.practiceBranchId);
+}
+
+export function ImportReview({onClose, initialFile, destination}: ImportProps) {
+  const [scope] = useState(() => {
+    const s = useBlueprint.getState();
+    return initialFile ? destination : {project:s.blueprintId ?? "", branch:s.branchId ?? "", rev:s.rev};
+  });
+  const [expired, setExpired] = useState(false);
+  const same = !initialFile || (destination && destination.project === scope?.project &&
+    destination.branch === scope.branch && destination.rev === scope.rev);
+  if (!scope || !same || expired || !matches(scope) || document.hidden) {
+    return (
+      <div className="drawer" role="dialog" aria-modal="true" aria-label="Import review" id="import-panel">
+        <header className="drawer__head">
+          <h2>CSV review closed</h2>
+          <button type="button" className="quiet small" onClick={onClose}>Close</button>
+        </header>
+        <p className="drawer__body" role="alert">Check the saved project and reopen the CSV to review it here.</p>
+      </div>
+    );
+  }
+  return <BoundReview onClose={onClose} initialFile={initialFile} scope={scope} expire={setExpired}/>;
+}
+
+// The service streams up to 64 MiB. Check the envelope locally in chunks;
+// never build a second full plaintext copy or guess the column mappings.
+async function csvHeader(file:File, current:()=>boolean): Promise<string|null> {
+  if (!/\.csv$/i.test(file.name) || !file.size || file.size > 64 * 1024 * 1024) return null;
+  const decoder = new TextDecoder("utf-8", {fatal:true});
+  const chunk = 1024 * 1024;
+  let sample = "";
+  for (let from = 0; from < file.size; from += chunk) {
+    const bytes = await file.slice(from, from + chunk).arrayBuffer();
+    if (!current()) return null;
+    const part = decoder.decode(bytes,{stream:from + chunk < file.size});
+    if (/[\0-\x08\x0b\x0c\x0e-\x1f]/.test(part)) return null;
+    if (sample.length < 65536) sample += part.slice(0,65536-sample.length);
+  }
+  const head = sample.trimStart();
+  if (/^[{[<]/.test(head) || !/[\r\n]\s*\S/.test(head)) return null;
+  return sample;
+}
+
+function BoundReview({ onClose, initialFile, scope, expire }: ImportProps & {
+  scope:Destination; expire:(flag:boolean)=>void;
+}) {
+  const blueprintId = scope.project;
+  const title = useBlueprint((state) => state.title);
+  const live = useRef(false);
+  const temp = useRef<string|null>(null);
+  const available = () => live.current && !document.hidden && matches(scope);
+  useLayoutEffect(() => {
+    live.current = true;
+    const purge = () => {
+      live.current = false;
+      const id = temp.current;
+      temp.current = null;
+      // This review alone owns this temporary stage. Never cancel a batch
+      // already handed to the commit service, or a stage in another project.
+      if (id) void api.cancelStaged(blueprintId, id).catch(() => {});
+    };
+    const invalidate = () => {purge(); expire(true);};
+    const visibility = () => { if (document.hidden) invalidate(); };
+    // Synchronous store subscription also catches leave-and-return in one render.
+    const stop = useBlueprint.subscribe(s => { if (!matches(scope,s)) invalidate(); });
+    window.addEventListener("pagehide",invalidate);
+    document.addEventListener("visibilitychange",visibility);
+    if (!available()) invalidate();
+    return () => {
+      stop();
+      window.removeEventListener("pagehide",invalidate);
+      document.removeEventListener("visibilitychange",visibility);
+      purge();
+    };
+  },[blueprintId,scope,expire]);
   const refreshSources = useBlueprint((state) => state.refreshSources);
   const [text, setText] = useState("");
   // A streamed file is staged on the service; the text box is the small path.
@@ -166,27 +251,43 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
     () => columnsOf(text || header, mapping.delimiter ?? ","),
     [text, header, mapping.delimiter],
   );
+  // Duplicate labels cannot be mapped unambiguously. Never use private
+  // labels as React keys; even a development warning would echo them.
+  const duplicateColumns = new Set(columns).size !== columns.length;
   // DATA-3: one row can name a business object (a shipment's order). The API
   // takes a column -> type map; the panel edits one entry, which is enough for
   // the object-grain journeys and keeps the mapping a choice.
   const objectColumn = Object.keys(mapping.object_keys ?? {})[0] ?? "";
   const objectType = objectColumn ? mapping.object_keys?.[objectColumn] ?? "order" : "";
+  const invoiceProfile = columns.length === AP_COLUMNS.length && AP_COLUMNS.every((c) => columns.includes(c));
+  const invoiceLedger = invoiceProfile && invoiceMapping(mapping);
+  const poProfile = columns.join(",") === PO_HEADER;
+  const poLedger = poProfile && poMapping(mapping);
+  const postingsOnly = invoiceLedger || poLedger;
 
   /**
    * Read the stored events for one case and the exact lines they came from, so
    * a reviewer can check the row behind a claim rather than trusting a count.
    */
   const reopenCase = async (caseKey: string) => {
-    if (!blueprintId) return;
+    if (!available() || busy) return;
     setError(null);
     setBusy(true);
     try {
-      const trace = await api.readImportTrace(blueprintId, caseKey);
+      const all = await api.readImportTrace(blueprintId, caseKey);
+      if (!available()) return;
+      // The invoice check is receipt-specific: do not silently merge a prior
+      // file into the row witness for this snapshot of the same invoices.
+      const trace = postingsOnly && receipt ? {
+        ...all, events: all.events.filter((e) => e.import_id === receipt.id),
+        ordering: "this receipt only", parent_key: null, siblings: [],
+      } : all;
       // A case can sit in more than one import (a weekly re-export): each event is
       // read against the file ITS import froze, not the first event's file.
       const sources = new Map<string, { lines: string[]; title: string; version: number | null }>();
       for (const importId of new Set(trace.events.map((event) => event.import_id))) {
         const detail = await api.readImportReceipt(blueprintId, importId);
+        if (!available()) return;
         if (detail.source) {
           sources.set(importId, {
             lines: sourceLines(detail.source.text),
@@ -215,8 +316,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
           recordCount: recordRange(event)?.legacy === true,
         })),
       });
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "The case could not be reopened.");
+    } catch {
+      setError("The case could not be reopened.");
     } finally {
       setBusy(false);
     }
@@ -224,6 +325,7 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
 
   const patch = (next: Partial<ImportMapping>) => {
     setMapping((current) => ({ ...current, ...next }));
+    setReopened(null);
     setPreview(null);
     setReceipt(null);
     setChanges(null);
@@ -233,33 +335,43 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
   };
 
   const runPreview = async () => {
-    if (!blueprintId) return;
+    if (!available() || busy || duplicateColumns || (staged && temp.current !== staged.id)) return;
     setBusy(true);
     setError(null);
     setReceipt(null);
+    setReopened(null);
     try {
       const wire = wireMapping(mapping);
       const result = staged
         ? await api.previewStaged(blueprintId, staged.id, wire)
         : await api.previewImport(blueprintId, { text, mapping: wire });
+      if (!available()) return;
       setPreview(result);
-      // A new preview invalidates a diff against the previous text.
       setChanges(null);
       setChangesError(null);
-    } catch (problem) {
+    } catch {
       setPreview(null);
-      setError(problem instanceof Error ? problem.message : "The preview did not run.");
+      setError("Check the CSV header, column choices and encoding, then preview again.");
     } finally {
       setBusy(false);
     }
   };
 
   const runCommit = async () => {
-    if (!blueprintId || !preview) return;
+    if (!available() || !scope.branch || !preview || busy ||
+        (staged ? temp.current !== staged.id : !text.trim())) return;
     setBusy(true);
     setError(null);
+    let confirmed = false;
     try {
+      await useBlueprint.getState().flushSave();
+      if (!available()) return;
+      if (useBlueprint.getState().saveState !== "saved") {
+        setError("Save the active branch before committing this import.");
+        return;
+      }
       const wire = wireMapping(mapping);
+      if (staged) temp.current = null;
       const result = staged
         ? await api.commitStaged(blueprintId, staged.id, {
             mapping: wire,
@@ -270,98 +382,111 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
             mapping: wire,
             preview_fingerprint: preview.preview_fingerprint,
           });
+      if (!available()) return;
+      confirmed = true;
       setReceipt(result);
-      // The baseline moved: a diff computed against the previous receipt is stale.
-      setChanges(null);
-      setChangesError(null);
-      // DATA-3: the stored trace now has order evidence for this notebook.
-      await api
-        .readSequences(blueprintId, result.id)
-        .then((evidence) => {
-          setSequences(evidence);
-          setSequencesError(null);
-        })
-        .catch((problem: unknown) => {
-          setSequences(null);
-          setSequencesError(
-            problem instanceof Error
-              ? "Order evidence unavailable: " + problem.message
-              : "Order evidence unavailable.",
-          );
-        });
-      // A committed import consumes its staging file, so the receipt goes too.
       if (staged) {
         setStaged(null);
         setHeader("");
       }
-      await refreshSources();
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "The import did not commit.");
+      setChanges(null);
+      setChangesError(null);
+      // A committed import can lock the observed root. Refresh before another board edit.
+      await useBlueprint.getState().refreshStudio();
+      if (!available()) return;
+      try {
+        const evidence = await api.readSequences(blueprintId, result.id);
+        if (!available()) return;
+        setSequences(evidence);
+        setSequencesError(null);
+      } catch {
+        setSequences(null);
+        setSequencesError("Order evidence unavailable.");
+      }
+      if (available()) await refreshSources();
+    } catch {
+      if (!available()) return;
+      if (staged && !confirmed) temp.current = staged.id;
+      setError(confirmed
+        ? "Imported, but the project could not refresh. Reopen before editing."
+        : "Could not confirm the import. Check the receipts in this project before retrying.");
     } finally {
       setBusy(false);
     }
   };
 
-  /**
-   * DATA-2: what would the next export from the same company change? The service
-   * compares against the last committed receipt, names additions, corrections and
-   * exclusions, and writes nothing.
-   */
+  // DATA-2: compare to the last receipt without writing anything.
   const runChanges = async () => {
-    if (!blueprintId || !text.trim()) return;
+    if (!available() || !text.trim() || busy || staged) return;
     setBusy(true);
     setChanges(null);
     setChangesError(null);
     try {
-      setChanges(
-        await api.previewImportChanges(blueprintId, {
-          text,
-          mapping: wireMapping(mapping),
-        }),
-      );
-    } catch (problem) {
-      setChangesError(
-        problem instanceof Error ? problem.message : "The second export could not be compared.",
-      );
+      const delta = await api.previewImportChanges(blueprintId, {text, mapping: wireMapping(mapping)});
+      if (available()) setChanges(delta);
+    } catch {
+      setChangesError("The second export could not be compared.");
     } finally {
       setBusy(false);
     }
   };
 
   const chooseFile = async (file: File | null) => {
-    if (!blueprintId || !file) return;
+    if (!file || !available() || busy || temp.current || !scope.branch) return;
     setBusy(true);
     setError(null);
-    setPreview(null);
-    setReceipt(null);
-    setChanges(null);
-    setChangesError(null);
     try {
-      const receipt = await api.stageImport(blueprintId, file);
-      setStaged({ id: receipt.id, bytes: receipt.bytes, sha256: receipt.sha256 });
+      const sample = await csvHeader(file, available).catch(() => null);
+      if (!available()) return;
+      if (!sample) {
+        setError("Choose one UTF-8 CSV file with a header and data rows (64 MiB maximum). For a note, use a private case.");
+        return;
+      }
+      const result = await api.stageImport(blueprintId, file);
+      if (!available()) {
+        await api.cancelStaged(blueprintId, result.id).catch(() => {});
+        return;
+      }
+      temp.current = result.id;
+      setStaged({ id: result.id, bytes: result.bytes, sha256: result.sha256 });
       setText("");
-      setHeader(await file.slice(0, 4096).text());
-      // A staged file travels the staged routes, which carry no object grain.
-      setMapping((current) => ({ ...current, item_key: "", grain: "", object_keys: {} }));
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "The file could not be staged.");
+      setHeader(sample);
+      // No field from a different file can silently carry into this mapping.
+      patch(EMPTY);
+    } catch {
+      if (available()) setError("The CSV could not be staged. Check the destination and try again.");
     } finally {
-      setBusy(false);
+      if (available()) setBusy(false);
     }
   };
 
+  useEffect(() => {
+    let pending = true;
+    // Strict-mode effect retries must not create two stages. A dropped file
+    // never previews, applies a mapping or commits an import automatically.
+    if (initialFile) void Promise.resolve().then(() => {
+      if (pending) void chooseFile(initialFile);
+    });
+    return () => { pending = false; };
+  }, [initialFile]);
+
   const cancelStaged = async () => {
-    if (!staged || !blueprintId) return;
+    if (!staged || !available() || busy || temp.current !== staged.id) return;
     setBusy(true);
+    temp.current = null;
     try {
       await api.cancelStaged(blueprintId, staged.id);
+      if (!available()) return;
       setStaged(null);
       setHeader("");
-      setPreview(null);
-    } catch (problem) {
-      setError(problem instanceof Error ? problem.message : "The staged file stayed behind.");
+      setError(null);
+      patch(EMPTY);
+    } catch {
+      if (!available()) return;
+      temp.current = staged.id;
+      setError("The temporary CSV could not be removed. Try again.");
     } finally {
-      setBusy(false);
+      if (available()) setBusy(false);
     }
   };
 
@@ -378,9 +503,9 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
         value={(mapping[field] as string | null | undefined) ?? ""}
         onChange={(event) => patch({ [field]: event.target.value } as Partial<ImportMapping>)}
       >
-        {optional && <option value="">none</option>}
-        {columns.map((column) => (
-          <option key={column} value={column}>
+        <option value="" disabled={!optional}>{optional ? "none" : "Choose a column"}</option>
+        {columns.map((column, index) => (
+          <option key={index} value={column}>
             {column}
           </option>
         ))}
@@ -397,26 +522,45 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
         </button>
       </header>
       <section className="drawer__body">
+        <p className="hint" id="import-destination">
+          Map columns in <strong>{title}</strong> · saved revision {scope.rev}.
+          Review the rows here before adding a source. No model is called.
+        </p>
+        {!receipt && !text.trim() && !staged && !busy && <>
+          <APOutcomes receipt={null} />
+          <POTraces loadExample={(sample) => {
+            setText(sample); setError(null);
+            patch({ ...EMPTY, ...PO_MAPPING, currency: "EUR" });
+          }} />
+        </>}
+        <fieldset disabled={busy} style={{border:0,padding:0,margin:0,minWidth:0,display:"contents"}}>
         <label className="mini-field" htmlFor="import-text">
           <span>Paste CSV rows (the header must name the columns)</span>
           <textarea
             id="import-text"
+            disabled={busy || !!staged}
             rows={6}
             value={text}
             onChange={(event) => {
               setText(event.target.value);
-              setPreview(null);
-              setReceipt(null);
+              setError(null);
+              patch({});
             }}
           />
         </label>
         <label className="mini-field" htmlFor="import-file">
-          <span>Or stream a file to the service</span>
+          <span>Or choose one UTF-8 CSV file (up to 64 MiB)</span>
           <input
             id="import-file"
             type="file"
-            accept=".csv,text/csv,text/plain"
-            onChange={(event) => void chooseFile(event.target.files?.[0] ?? null)}
+            accept=".csv,text/csv"
+            disabled={busy || !!staged || !scope.branch || !!text}
+            onChange={(event) => {
+              const files = Array.from(event.currentTarget.files ?? []);
+              event.currentTarget.value = "";
+              if (files.length > 1) setError("Choose one CSV file at a time.");
+              if (files.length === 1) void chooseFile(files[0]);
+            }}
           />
         </label>
         {staged && (
@@ -455,8 +599,24 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
           </label>
         </div>
 
-        {columns.length > 0 && (
+        {duplicateColumns && <p role="alert" className="error-text">
+          Column names must be unique. Correct the header or change the delimiter.
+        </p>}
+        {columns.length > 0 && !duplicateColumns && (
           <>
+            {poProfile && !poLedger && <button type="button" className="button button--quiet"
+              id="po-map" disabled={busy} onClick={() => patch({ ...EMPTY, ...PO_MAPPING, currency: "EUR" })}>
+              Map purchase order lines
+            </button>}
+            {poLedger && <p className="small">One purchase order line per case. No monetary amounts.
+              Saving adds this file to the current project and may lock its baseline.</p>}
+            {invoiceProfile && !invoiceLedger && (
+              <button id="ap-map" className="button button--quiet" type="button" disabled={busy}
+                onClick={() => patch({ ...EMPTY, currency: mapping.currency, delimiter: mapping.delimiter, ...AP_MAPPING })}>
+                Map invoice events
+              </button>
+            )}
+            {invoiceLedger && <p className="small">Invoice events only. Currency is unused. Import eligibility means a row could be read, not that an invoice could advance.</p>}
             {columnSelect("import-case-key", "Case key", "case_key", false)}
             {columnSelect("import-quantity", "Quantity", "quantity")}
             {columnSelect("import-unit-price", "Unit price", "unit_price")}
@@ -483,8 +643,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
                   }
                 >
                   <option value="">none</option>
-                  {columns.map((column) => (
-                    <option key={column} value={column}>
+                  {columns.map((column, index) => (
+                    <option key={index} value={column}>
                       {column}
                     </option>
                   ))}
@@ -538,11 +698,12 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
           </>
         )}
 
+        </fieldset>
         <button
           id="import-preview"
           type="button"
           className="button"
-          disabled={busy || (!text.trim() && !staged) || !mapping.case_key}
+          disabled={busy || duplicateColumns || (!text.trim() && !staged) || !columns.includes(mapping.case_key)}
           onClick={() => void runPreview()}
         >
           Preview the import
@@ -554,8 +715,10 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
             <p id="import-summary">
               {preview.totals.rows} rows · {preview.totals.imported} imported ·{" "}
               {preview.totals.excluded} excluded · {preview.totals.quarantined} quarantined ·{" "}
-              {preview.cohort.cases} case(s) · {preview.cohort.units} unit(s) ·{" "}
-              {formatMoney(preview.cohort.value_minor, preview.cohort.currency, preview.cohort.price_exponent)}
+              {preview.cohort.cases} case(s) ·{" "}
+              {!postingsOnly && <>{preview.cohort.units} unit(s) ·{" "}</>}
+              {postingsOnly ? "no money measured" :
+                formatMoney(preview.cohort.value_minor, preview.cohort.currency, preview.cohort.price_exponent)}
             </p>
             <p className="small muted">
               Detected: {Object.entries(preview.detected).map(([role, kind]) => `${role} ${kind}`).join(", ")}
@@ -574,8 +737,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
                   <tr key={row.key} data-case={row.key}>
                     <th scope="row">{row.key}</th>
                     <td>{row.lines}</td>
-                    <td>{row.units}</td>
-                    <td>{formatMoney(row.value_minor, preview.cohort.currency, preview.cohort.price_exponent)}</td>
+                    <td>{postingsOnly ? "n/a" : row.units}</td>
+                    <td>{postingsOnly ? "n/a" : formatMoney(row.value_minor, preview.cohort.currency, preview.cohort.price_exponent)}</td>
                     <td>
                       <button
                         type="button"
@@ -620,7 +783,7 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
                           <th scope="row">{row.locator}</th>
                           <td>{row.case_key ?? "—"}</td>
                           <td>{row.disposition}</td>
-                          <td>{useFlags(row)}</td>
+                          <td>{postingsOnly ? useFlags(row).replace(/^F/, "-") : useFlags(row)}</td>
                           <td>{rowNote(row)}</td>
                         </tr>
                       ))}
@@ -634,8 +797,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
                 )}
                 {(preview.questions?.length ?? 0) > 0 && (
                   <ul id="import-questions" className="log-list">
-                    {(preview.questions ?? []).slice(0, 8).map((question) => (
-                      <li key={`${question.code}-${question.line ?? "any"}-${question.case_key ?? ""}`}>
+                    {(preview.questions ?? []).slice(0, 8).map((question, index) => (
+                      <li key={index}>
                         {question.case_key ? `Case ${question.case_key}` : "File"}: {question.message}
                       </li>
                     ))}
@@ -658,8 +821,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
                   version this import froze. Ordering: {reopened.ordering}.
                 </p>
                 <ol className="log-list">
-                  {reopened.rows.map((row) => (
-                    <li key={`${reopened.caseKey}-${row.locator}-${row.activity}`}>
+                  {reopened.rows.map((row,index) => (
+                    <li key={index}>
                       <strong>{row.locator}</strong> · {row.activity} · <code style={{ whiteSpace: "pre-wrap" }}>{row.text}</code>
                       {row.recordCount && (
                         <span className="small muted" data-caveat="record-count" role="note">
@@ -689,20 +852,20 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
                 ))}
               </ul>
             )}
-            {preview.warnings.map((warning) => (
-              <p key={warning} className="banner" role="status">
+            {preview.warnings.map((warning,index) => (
+              <p key={index} className="banner" role="status">
                 {warning}
               </p>
             ))}
-            <button
+            {(staged || text.trim()) && <button
               id="import-accept"
               type="button"
               className="button"
-              disabled={busy || preview.totals.imported === 0}
+              disabled={busy || !scope.branch || preview.totals.imported === 0}
               onClick={() => void runCommit()}
             >
               Accept as one batch
-            </button>
+            </button>}
             {preview.totals.imported === 0 && (
               <p id="import-nothing-eligible" className="small muted">
                 No row is financially eligible, so there is nothing to accept. The problems above
@@ -788,8 +951,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
                     changes.removed.length ===
                     0 && <li className="hint">No addition, correction or exclusion.</li>}
                 </ul>
-                {changes.warnings.map((warning) => (
-                  <p key={warning} className="banner" role="status">
+                {changes.warnings.map((warning,index) => (
+                  <p key={index} className="banner" role="status">
                     {warning}
                   </p>
                 ))}
@@ -805,6 +968,8 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
             The branch was not changed.
           </p>
         )}
+        {receipt && invoiceMapping(receipt.mapping) && <APOutcomes receipt={receipt} />}
+        {receipt && poMapping(receipt.mapping) && <POTraces receipt={receipt} />}
         {receipt?.depth && (
           <section id="import-depth" aria-label="Committed row depth">
             <h3>Committed facts</h3>
@@ -818,14 +983,14 @@ export function ImportReview({ onClose }: { onClose: () => void }) {
             <p className="small" id="import-depth-dispositions">
               {dispositionSummary(receipt.depth.dispositions ?? {})}
             </p>
-            <p className="small" id="import-depth-monetary">
+            {!postingsOnly && <p className="small" id="import-depth-monetary">
               {receipt.depth.source.currency} source currency ·{" "}
               {receipt.depth.monetary?.comparison_allowed
                 ? "money comparison available"
                 : `money comparison suppressed: ${
                     receipt.depth.monetary?.reason ?? "no tested currency policy"
                   }`}
-            </p>
+            </p>}
             <p className="small" id="import-depth-reconciliation">
               Reconciliation {receipt.depth.reconciliation.ok ? "agrees" : "differs"}:{" "}
               {receipt.depth.reconciliation.trace_events} stored event(s)

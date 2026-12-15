@@ -11,15 +11,17 @@ from __future__ import annotations
 import json
 from typing import Annotated, Literal, Union
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_serializer, model_validator
 
 from .schemas import Gate, StrictModel
 
 #: The graph serialization this service writes. Schema 1 is the historical
 #: serial board and stays readable (and projectable) until an explicit fork
-#: upgrade; schema 2 adds the exclusive split.
-GRAPH_SCHEMA_VERSION = 2
-LEGACY_GRAPH_SCHEMA_VERSIONS = (1,)
+#: upgrade; schema 2 adds the exclusive split. Schema 3 is opt-in and
+#: interpretable only by the ordered two-decision plan compiler.
+#: Schema 4 adds simultaneous reservations and case-bound second attempts.
+GRAPH_SCHEMA_VERSION = 4
+LEGACY_GRAPH_SCHEMA_VERSIONS = (1, 2, 3)
 
 Family = Literal["demand", "process", "constraint", "decision", "economics", "evidence", "action"]
 Relation = Literal[
@@ -283,6 +285,37 @@ class DemandCard(CommonCard):
     destinationBriefs: DestinationBriefs | None = None
 
 
+class ExtraResource(StrictModel):
+    """One simultaneous reservation. A missing price must be explicit."""
+
+    resourceId: str = Field(min_length=1, max_length=64)
+    activeSeconds: int = Field(ge=1, le=86_400)
+    rateCentsPerHour: int | None = Field(ge=0, le=10**12)
+
+    @field_validator("resourceId")
+    @classmethod
+    def exact_id(cls, value):
+        if value.strip().strip("\ufeff") != value:
+            raise ValueError("Use the exact nonblank resource identifier.")
+        return value
+
+
+class RetryEvent(StrictModel):
+    """An explicit second verification, never a capacity or approval bypass."""
+
+    ordinal: int = Field(ge=1, le=10_000)
+    caseId: str = Field(min_length=1, max_length=64)
+    trigger: Literal["verification_failed"]
+    secondOutcome: Literal["pass", "fail", "unknown"]
+
+    @field_validator("caseId")
+    @classmethod
+    def exact_id(cls, value):
+        if value.strip().strip("\ufeff") != value:
+            raise ValueError("Use the exact nonblank case identifier.")
+        return value
+
+
 class ProcessCard(CommonCard):
     family: Literal["process"]
     artifactIn: str | None = Field(default=None, max_length=200)
@@ -290,6 +323,8 @@ class ProcessCard(CommonCard):
     owner: str | None = Field(default=None, max_length=120)
     failure: str | None = Field(default=None, max_length=300)
     activeSeconds: int | None = Field(default=None, ge=0, le=10**9)
+    # Per unit, immediately before this step; never labor or a calendar-time proxy.
+    queueWaitSeconds: int | None = Field(default=None, ge=0, le=10**9)
     setupSeconds: int | None = Field(default=None, ge=0, le=10**9)
     batchSize: int | None = Field(default=None, ge=1, le=10_000)
     reworkBps: int | None = Field(default=None, ge=0, le=10_000)
@@ -298,6 +333,19 @@ class ProcessCard(CommonCard):
     repeatCents: int | None = Field(default=None, ge=0, le=10**12)
     setupCents: int | None = Field(default=None, ge=0, le=10**12)
     resourceId: str | None = Field(default=None, max_length=64)
+
+    extraResources: list[ExtraResource] = Field(default_factory=list, max_length=3)
+    retryEvents: list[RetryEvent] = Field(default_factory=list, max_length=10_000)
+
+    @model_serializer(mode="wrap")
+    def preserve_omitted_inputs(self, serialize):
+        # Missing on old snapshots is different from an explicit "unknown".
+        # Preserve the historical bytes used by replay and evidence digests.
+        payload = serialize(self)
+        for field in ("queueWaitSeconds", "extraResources", "retryEvents"):
+            if field not in self.model_fields_set:
+                payload.pop(field, None)
+        return payload
 
 
 class ConstraintCard(CommonCard):
@@ -328,6 +376,23 @@ class ExceptionRowIn(StrictModel):
     note: str = Field(default="", max_length=300)
 
 
+class ObservedRouteCase(StrictModel):
+    """One observed case in a bounded, arrival-ordered routed cohort."""
+
+    id: str = Field(min_length=1, max_length=64)
+    route: Literal["standard", "exception", "unknown"]
+    source: str | None = Field(default=None, max_length=200)
+
+
+class JointCounts(StrictModel):
+    """Counts, not independent rates: D1 route then D2 route."""
+
+    ss: int = Field(ge=0, le=10_000)
+    se: int = Field(ge=0, le=10_000)
+    es: int = Field(ge=0, le=10_000)
+    ee: int = Field(ge=0, le=10_000)
+
+
 class DecisionCard(CommonCard):
     """The routed split (handbook M3.3, graph schema 2).
 
@@ -346,11 +411,21 @@ class DecisionCard(CommonCard):
     exceptionCases: int | None = Field(default=None, ge=0, le=10_000)
     # Cases whose classification is unknown; they take the `missing` disposition.
     missingCases: int | None = Field(default=None, ge=0, le=10_000)
+    # Handbook §4 L290: bounded ordered list of observed cases (observed mode).
+    observedCases: list[ObservedRouteCase] | None = Field(default=None, max_length=10_000)
     # What the old, unsplit route spent per case; the comparison's baseline.
     baselineSeconds: int | None = Field(default=None, ge=0, le=86_400)
     # The declared arrival order the routed solver replays (handbook 4: a declared
     # order, never one inferred from the synthetic sample).
-    order: Literal["standard_first", "exception_first", "interleaved"] | None = None
+    order: Literal["standard_first", "exception_first", "interleaved", "observed"] | None = None
+    jointCounts: JointCounts | None = None
+
+    @model_serializer(mode="wrap")
+    def preserve_joint_absence(self, serialize):
+        payload = serialize(self)
+        if "jointCounts" not in self.model_fields_set:
+            payload.pop("jointCounts", None)
+        return payload
 
 
 class EconomicsCard(CommonCard):
@@ -463,9 +538,17 @@ class EdgeIn(StrictModel):
 
 
 class GraphIn(StrictModel):
-    schema_version: Literal[1, 2] = 1
+    schema_version: Literal[1, 2, 3, 4] = 1
     nodes: list[NodeIn] = Field(default_factory=list, max_length=200)
     edges: list[EdgeIn] = Field(default_factory=list, max_length=400)
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def exact_schema(cls, value):
+        # Literal alone accepts True and integral floats as ints.
+        if type(value) is not int:
+            raise ValueError("graph schema version must be a whole integer")
+        return value
 
     @model_validator(mode="after")
     def structurally_valid(self) -> "GraphIn":
@@ -478,9 +561,26 @@ class GraphIn(StrictModel):
         # two arms can be recognised and a third volume wire refused.
         flows_out: dict[tuple[str, str], str] = {}
         flows_in: dict[str, list[str]] = {}
+        retry_targets = 0
         for node in self.nodes:
+            if node.data.family == "process":
+                step = node.data
+                if self.schema_version != 4 and step.model_fields_set & {"extraResources", "retryEvents"}:
+                    raise ValueError("Simultaneous resources and retries require a schema 4 variant.")
+                if step.extraResources:
+                    pool_ids = [claim.resourceId for claim in step.extraResources]
+                    if len(set(pool_ids)) != len(pool_ids) or step.resourceId in pool_ids:
+                        raise ValueError("Each simultaneous claim needs its own distinct pool.")
+                if step.retryEvents:
+                    retry_targets += 1
+                    events = step.retryEvents
+                    if (retry_targets > 1 or len({e.caseId for e in events}) != len(events)
+                            or any(b.ordinal <= a.ordinal for a, b in zip(events, events[1:]))):
+                        raise ValueError("List each case once, in order, at only one retry step.")
             if node.data.family == "decision":
-                if self.schema_version != 2:
+                if self.schema_version < 3 and "jointCounts" in node.data.model_fields_set:
+                    raise ValueError("joint route counts require an explicit schema 3 or 4 variant")
+                if self.schema_version == 1:
                     raise ValueError(
                         f"decision card {node.id} needs graph schema version 2; upgrade the graph "
                         "before adding a split"

@@ -1,5 +1,17 @@
 import { compareEligibility, dominance, type CompareSide, type Dominance } from "./compare";
+import { exactInteger } from "./comparisonBoundary";
 import type { BoardNode } from "./types";
+
+export function flipSplitCases(
+  total: number,
+  missing: number,
+  exceptions: number,
+): { standardCases: number; exceptionCases: number } {
+  return {
+    standardCases: Math.max(0, total - missing - exceptions),
+    exceptionCases: exceptions,
+  };
+}
 
 /**
  * The verdict state of a "try on a branch" comparison (UX-05). A comparison can
@@ -16,6 +28,7 @@ export type VerdictStateName =
   | "tie"
   | "disputed_evidence"
   | "incomplete_graph"
+  | "unpaired"
   | "unknown_buyer_threshold"
   | "comparable";
 
@@ -167,17 +180,12 @@ function disputedOn(
 }
 
 function measuresOf(left: CompareSide, right: CompareSide) {
-  const number = (value: string | null): number | null => {
-    if (value === null) return null;
-    const parsed = Number(value);
-    return Number.isFinite(parsed) ? parsed : null;
-  };
   const anyPromise =
     left.promisedDays !== null || right.promisedDays !== null || left.buyerMaxDays !== null || right.buyerMaxDays !== null;
   return [
     { name: "served units", left: left.served, right: right.served, higher: true },
-    { name: "weekly contribution", left: number(left.contributionCents), right: number(right.contributionCents), higher: true },
-    { name: "operator minutes", left: number(left.minutesTicks), right: number(right.minutesTicks), higher: false },
+    { name: "weekly contribution", left: exactInteger(left.contributionCents), right: exactInteger(right.contributionCents), higher: true },
+    { name: "operator minutes", left: exactInteger(left.minutesTicks), right: exactInteger(right.minutesTicks), higher: false },
     ...(anyPromise
       ? [{ name: "promise days", left: left.promisedDays, right: right.promisedDays, higher: false }]
       : []),

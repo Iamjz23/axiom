@@ -1,6 +1,7 @@
 import { ROUTED_ENGINE_VERSION, simulateRouted } from "../engine/routed.mjs";
 import type { RoutedResult, RoutedSpec } from "../engine/routed.mjs";
 import { gateSourceId } from "./gateSource";
+import { routedSpecCounts } from "./routedProjection";
 
 /**
  * The stress library (handbook M5.1, drift D-40).
@@ -547,7 +548,7 @@ export const STRESS_PATCHES: StressPatch[] = [
       "If the week's split shows the same exception count and the same volume, this couple did not happen; reverse the patch and rerun before judging the design.",
     target: () => ({ kind: "cases" }),
     applies: ({ spec }) => {
-      const exception = spec.cases.exception;
+      const exception = routedSpecCounts(spec.cases).exception;
       return exception > 0 && exception < spec.requestedUnits
         ? { ok: true }
         : { ok: false, code: "no_exception_mix", reason: "the route has no exception mix to shift" };
@@ -557,7 +558,14 @@ export const STRESS_PATCHES: StressPatch[] = [
       // heavier mix that arrives with more volume moves both: this is a coupled
       // stimulus, not a re-cut of the same week.
       const next = clone(spec);
-      next.cases.exception += 2;
+      if (Array.isArray(next.cases)) {
+        next.cases.push(
+          { id: `stress-exc-${next.cases.length + 1}`, route: "exception" },
+          { id: `stress-exc-${next.cases.length + 2}`, route: "exception" },
+        );
+      } else {
+        next.cases.exception += 2;
+      }
       next.requestedUnits += 2;
       return next;
     },

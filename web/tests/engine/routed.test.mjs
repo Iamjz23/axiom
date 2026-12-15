@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { MAX_OBSERVED_CASES, ROUTED_ENGINE_VERSION, compileRouted, simulateRouted } from "../../src/engine/routed.mjs";
+import { MAX_OBSERVED_CASES, ROUTED_ENGINE_VERSION, compileRouted, routedFullLoadCut, routedSweepCohort, routedSweepPoint, simulateRouted } from "../../src/engine/routed.mjs";
 import { dealClasses, observedClasses, referenceEvaluate } from "./routedReference.mjs";
 
 /**
@@ -40,6 +40,150 @@ function pool(result, id) {
 function reviewerMinutes(result) {
   return pool(result, "reviewer").usedSeconds / 60;
 }
+
+test("full-load proposals invert per-visit integer rounding; both sides still need replay", () => {
+  const b = spec({ cases: { standard: 7, exception: 3 } });
+  b.pools[1].availableSeconds = 1140;
+  const before = structuredClone(b);
+  const cut = routedFullLoadCut(b, ["exc-review"], { coreSeconds: 180, checkSeconds: 23, fullCheckSeconds: 90 });
+  assert.deepEqual(cut, { visits: 3, fixedSeconds: 420, availableSeconds: 1140, maxCoreSeconds: 217, minPassBps: 3334 });
+  assert.deepEqual(b, before);
+  // Enumerate the whole bp domain independently of the inverse.
+  for (let bps = 0; bps <= 10000; bps++) {
+    const demand = 420 + 3 * (180 + Math.ceil(90 * (10000 - bps) / 10000));
+    assert.equal(bps >= cut.minPassBps, demand <= 1140);
+  }
+});
+
+test("a selected shared step visits both arms exactly once, intake is distinct even when named alike", () => {
+  const b = spec({ cases: { standard: 8, exception: 2 } });
+  b.arms.standard[0].id = "intake";
+  const policy = { coreSeconds: 30, checkSeconds: 5, fullCheckSeconds: 0 };
+  assert.equal(routedFullLoadCut(b, "intake", policy).maxCoreSeconds, 115);
+  assert.equal(routedFullLoadCut(b, ["intake"], policy).maxCoreSeconds, 355);
+  const ids = ["suffix__standard", "suffix__exception"];
+  ids.forEach((id, i) => b.arms[i ? "exception" : "standard"].push({ id, poolId: "reviewer", seconds: 60 }));
+  assert.deepEqual(routedFullLoadCut(b, ids, policy),
+    { visits: 10, fixedSeconds: 1200, availableSeconds: 3600, maxCoreSeconds: 235, minPassBps: null });
+  for (const invalid of [[], ["no"], ["intake", "intake"], ["intake", "exc-review"], ["intake", ids[0]]])
+    assert.equal(routedFullLoadCut(b, invalid, policy), null);
+});
+
+test("no full-load proposal for missing classification, non-passing gates, hidden or exhausted other pools", () => {
+  const testCut = (b) => routedFullLoadCut(b, ["exc-review"], { coreSeconds: 180, checkSeconds: 0, fullCheckSeconds: 90 });
+  const base = spec({ cases: { standard: 8, exception: 2 } });
+  assert.equal(testCut(spec()), null); // no visits
+  for (const availableSeconds of [null, 599])
+    assert.equal(testCut({ ...base, pools: [{ ...base.pools[0], availableSeconds }, base.pools[1]] }), null);
+  for (const state of ["unknown", "fail"])
+    assert.equal(testCut({ ...base, gates: [{ id: "release", state }], hold: { gateId: "release" } }), null);
+  assert.equal(testCut({ ...base, cases: { standard: 7, exception: 2, missing: 1 }, missing: { disposition: "exception" } }), null);
+});
+
+test("a partial-load objective is not monotone when a faster first step spends a later case's capacity", () => {
+  const completed = (seconds) => simulateRouted(spec({
+    requestedUnits: 3, intake: null, cases: { standard: 2, exception: 1 }, order: "exception_first",
+    pools: [{ id: "a", availableSeconds: 10 }, { id: "b", availableSeconds: 0 }],
+    arms: {
+      standard: [{ id: "s", poolId: "a", seconds: 5 }],
+      exception: [{ id: "e", poolId: "a", seconds }, { id: "stop", poolId: "b", seconds: 1 }],
+    },
+  })).ledger.completed;
+  assert.deepEqual([11, 10, 5].map(completed), [2, 0, 1]);
+});
+
+test("an unresolved prerequisite cannot promise later cases the same shared capacity", () => {
+  const scenario = (precheck) => spec({
+    requestedUnits: 7,
+    cases: { standard: 6, exception: 1 },
+    order: "exception_first",
+    intake: null,
+    pools: [
+      { id: "precheck", availableSeconds: precheck, rateCentsPerHour: 0 },
+      { id: "reviewer", availableSeconds: 360, rateCentsPerHour: 0 },
+    ],
+    arms: {
+      standard: [{ id: "std", poolId: "reviewer", seconds: 60 }],
+      exception: [
+        { id: "check", poolId: "precheck", seconds: 60 },
+        { id: "exc", poolId: "reviewer", seconds: 360 },
+      ],
+    },
+  });
+  const uncertain = simulateRouted(scenario(null));
+  const resolved = [0, 60].map((cap) => simulateRouted(scenario(cap)).ledger.completed);
+  assert.deepEqual(resolved, [6, 1]);
+  const { min, max } = uncertain.ledger.completedBounds;
+  for (const count of resolved) assert.ok(min <= count && count <= max, JSON.stringify({ min, max, count }));
+  assert.equal(uncertain.ledger.completed, min);
+  assert.equal(uncertain.trace[1].disposition, "capacity_unknown");
+  assert.match(uncertain.trace[1].reason, /earlier/);
+});
+
+test("release feasibility cannot pass or depend on price when a gate stops the case", () => {
+  for (const unitPriceCents of [null, 100]) {
+    const run = (state) => simulateRouted(spec({
+      unitPriceCents,
+      gates: [{ id: "release", state }],
+      requiredGates: ["release"],
+    }));
+    assert.equal(run("fail").feasible.status, "blocked");
+    assert.equal(run("unknown").feasible.status, "unknown");
+    assert.equal(run("pass").feasible.status, "pass");
+    assert.equal(run("fail").requested.status, "pass"); // capacity overlay only
+  }
+});
+
+test("a negative repeat count cannot send the fast sweep backwards", (t) => {
+  // Model an overdrawn pool without weakening the spend guard. Inject only
+  // once, so a regressed loop still terminates and reports a failed assertion.
+  t.mock.method(Math, "floor", () => -1, { times: 1 });
+  assert.throws(() => routedSweepPoint(spec(), "reviewer"), /invalid sweep repeat count/);
+});
+
+test("the fast sweep matches the full trace for all orders, early stops and repeated pool visits", () => {
+  for (const order of ["standard_first", "exception_first", "interleaved"]) {
+    for (const capacity of [0, 300, 601, 3600, null]) {
+      for (const state of ["fail", "unknown", "pass"]) {
+        for (const placement of ["before_exception", "after_exception"]) {
+          for (let exception = 0; exception <= 12; exception += 1) {
+            const plan = spec({
+              requestedUnits: 14,
+              cases: { standard: 12 - exception, exception, missing: 2 },
+              missing: { disposition: exception % 2 === 0 ? "hold" : "exception" },
+              order,
+              pools: [
+                { id: "clerk", availableSeconds: 550 },
+                { id: "reviewer", availableSeconds: capacity },
+              ],
+              intake: { poolId: "clerk", seconds: 30 },
+              arms: {
+                standard: [{ id: "std", poolId: "reviewer", seconds: 31 }],
+                exception: [
+                  { id: "exc", poolId: "reviewer", seconds: 62 },
+                  { id: "return", poolId: "clerk", seconds: 60 },
+                  { id: "exc2", poolId: "reviewer", seconds: 1 },
+                ],
+              },
+              gates: [{ id: "ok", state }],
+              hold: { gateId: "ok", placement },
+            });
+            const full = simulateRouted(plan);
+            const firstStop = full.trace.findIndex((entry) => entry.disposition !== "completed");
+            const cohort = routedSweepCohort(plan, "reviewer");
+            assert.equal(cohort.leadingCompletions, firstStop === -1 ? full.trace.length : firstStop);
+            assert.equal(cohort.stopped, full.ledger.held > 0 || full.ledger.rejected > 0);
+            for (const pool of full.ledger.pools) {
+              assert.deepEqual(routedSweepPoint(plan, pool.id), {
+                completed: full.ledger.completed, seconds: pool.usedSeconds, known: full.ledger.completedKnown,
+              }, JSON.stringify({ order, capacity, state, placement, exception, pool }));
+            }
+          }
+        }
+      }
+    }
+  }
+});
 
 test("the mix table: candidate reviewer minutes are 10 + 5e and all ten complete", () => {
   for (const exceptions of [0, 2, 3, 4, 5, 10]) {

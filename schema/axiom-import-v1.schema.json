@@ -1,0 +1,3482 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$defs": {
+    "ActionCard": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtitle"
+        },
+        "actor": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actor"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tag"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "enum": [
+                "CAD",
+                "USD"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currency"
+        },
+        "gates": {
+          "items": {
+            "$ref": "#/$defs/Gate"
+          },
+          "maxItems": 20,
+          "title": "Gates",
+          "type": "array"
+        },
+        "provenance": {
+          "additionalProperties": {
+            "enum": [
+              "observed",
+              "assumed",
+              "unknown",
+              "disputed"
+            ],
+            "type": "string"
+          },
+          "title": "Provenance",
+          "type": "object"
+        },
+        "fieldMeta": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldMeta"
+          },
+          "title": "Fieldmeta",
+          "type": "object"
+        },
+        "family": {
+          "const": "action",
+          "title": "Family",
+          "type": "string"
+        },
+        "verb": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Verb"
+        }
+      },
+      "required": [
+        "title",
+        "family"
+      ],
+      "title": "ActionCard",
+      "type": "object"
+    },
+    "Assumption": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "enum": [
+            "base_rate",
+            "missing"
+          ],
+          "title": "Kind",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "Assumption",
+      "type": "object"
+    },
+    "CandidateCases": {
+      "additionalProperties": false,
+      "properties": {
+        "low": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Low"
+        },
+        "base": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Base"
+        },
+        "high": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "High"
+        }
+      },
+      "title": "CandidateCases",
+      "type": "object"
+    },
+    "CandidateEvaluation": {
+      "additionalProperties": false,
+      "description": "The stored result of one recomputation, with the revisions it used.",
+      "properties": {
+        "computedAt": {
+          "maxLength": 40,
+          "title": "Computedat",
+          "type": "string"
+        },
+        "verdict": {
+          "enum": [
+            "ready",
+            "check_first",
+            "parked"
+          ],
+          "title": "Verdict",
+          "type": "string"
+        },
+        "metric": {
+          "maxLength": 60,
+          "title": "Metric",
+          "type": "string"
+        },
+        "reasons": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Reasons",
+          "type": "array"
+        },
+        "question": {
+          "anyOf": [
+            {
+              "maxLength": 400,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Question"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/EvaluationRow"
+          },
+          "maxItems": 8,
+          "title": "Rows",
+          "type": "array"
+        },
+        "baselineRev": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baselinerev"
+        },
+        "candidateRev": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Candidaterev"
+        },
+        "fingerprint": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fingerprint"
+        },
+        "units": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Units"
+        },
+        "inputConfidence": {
+          "anyOf": [
+            {
+              "enum": [
+                "measured",
+                "mixed",
+                "assumed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Inputconfidence"
+        },
+        "confidenceBasis": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ConfidenceBasis"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "lowerBounds": {
+          "items": {
+            "$ref": "#/$defs/EvaluationLowerBound"
+          },
+          "maxItems": 32,
+          "title": "Lowerbounds",
+          "type": "array"
+        }
+      },
+      "required": [
+        "computedAt",
+        "verdict",
+        "metric"
+      ],
+      "title": "CandidateEvaluation",
+      "type": "object"
+    },
+    "CandidateIn": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "mechanism": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Mechanism",
+          "type": "string"
+        },
+        "rival": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Rival",
+          "type": "string"
+        },
+        "nextTest": {
+          "maxLength": 300,
+          "minLength": 1,
+          "title": "Nexttest",
+          "type": "string"
+        },
+        "stopIf": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Stopif",
+          "type": "string"
+        },
+        "sampleAccess": {
+          "default": "unknown",
+          "enum": [
+            "available",
+            "requested",
+            "unknown"
+          ],
+          "title": "Sampleaccess",
+          "type": "string"
+        },
+        "conditionId": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Conditionid"
+        },
+        "metric": {
+          "default": "weekly_contribution_delta",
+          "enum": [
+            "weekly_contribution_delta",
+            "review_minutes_released",
+            "throughput"
+          ],
+          "title": "Metric",
+          "type": "string"
+        },
+        "estimatedTestMinutes": {
+          "anyOf": [
+            {
+              "maximum": 100000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Estimatedtestminutes"
+        },
+        "proposedBranchId": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Proposedbranchid"
+        },
+        "owner": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Owner",
+          "type": "string"
+        },
+        "payer": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Payer",
+          "type": "string"
+        },
+        "discriminatingTest": {
+          "default": true,
+          "title": "Discriminatingtest",
+          "type": "boolean"
+        },
+        "burdenOwner": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Burdenowner",
+          "type": "string"
+        },
+        "newBurden": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Newburden",
+          "type": "string"
+        },
+        "evidenceClaimIds": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Evidenceclaimids",
+          "type": "array"
+        },
+        "cases": {
+          "$ref": "#/$defs/CandidateCases"
+        },
+        "nodeId": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Nodeid"
+        },
+        "baselineBranchId": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baselinebranchid"
+        },
+        "requiredConditions": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Requiredconditions",
+          "type": "array"
+        },
+        "caseUnit": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Caseunit",
+          "type": "string"
+        },
+        "kind": {
+          "default": "workflow",
+          "enum": [
+            "workflow",
+            "business"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "poolId": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Poolid"
+        },
+        "baselineRev": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baselinerev"
+        },
+        "candidateRev": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Candidaterev"
+        },
+        "requiredClaimIds": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Requiredclaimids",
+          "type": "array"
+        },
+        "evaluation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CandidateEvaluation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "id",
+        "mechanism",
+        "nextTest"
+      ],
+      "title": "CandidateIn",
+      "type": "object"
+    },
+    "ConfidenceBasis": {
+      "additionalProperties": false,
+      "description": "How many inputs behind a verdict are reviewed, and which are not.",
+      "properties": {
+        "supported": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Supported",
+          "type": "integer"
+        },
+        "assumed": {
+          "default": 0,
+          "maximum": 100,
+          "minimum": 0,
+          "title": "Assumed",
+          "type": "integer"
+        },
+        "gaps": {
+          "items": {
+            "type": "string"
+          },
+          "maxItems": 12,
+          "title": "Gaps",
+          "type": "array"
+        }
+      },
+      "title": "ConfidenceBasis",
+      "type": "object"
+    },
+    "ConstraintCard": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtitle"
+        },
+        "actor": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actor"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tag"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "enum": [
+                "CAD",
+                "USD"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currency"
+        },
+        "gates": {
+          "items": {
+            "$ref": "#/$defs/Gate"
+          },
+          "maxItems": 20,
+          "title": "Gates",
+          "type": "array"
+        },
+        "provenance": {
+          "additionalProperties": {
+            "enum": [
+              "observed",
+              "assumed",
+              "unknown",
+              "disputed"
+            ],
+            "type": "string"
+          },
+          "title": "Provenance",
+          "type": "object"
+        },
+        "fieldMeta": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldMeta"
+          },
+          "title": "Fieldmeta",
+          "type": "object"
+        },
+        "family": {
+          "const": "constraint",
+          "title": "Family",
+          "type": "string"
+        },
+        "resourceId": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resourceid"
+        },
+        "resourceLabel": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resourcelabel"
+        },
+        "availableSeconds": {
+          "anyOf": [
+            {
+              "maximum": 1000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Availableseconds"
+        }
+      },
+      "required": [
+        "title",
+        "family"
+      ],
+      "title": "ConstraintCard",
+      "type": "object"
+    },
+    "Context": {
+      "additionalProperties": false,
+      "properties": {
+        "why_insiders_keep_it": {
+          "maxLength": 500,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Why Insiders Keep It",
+          "type": "string"
+        },
+        "hidden_tax": {
+          "maxLength": 500,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Hidden Tax",
+          "type": "string"
+        },
+        "discovery_question": {
+          "maxLength": 500,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Discovery Question",
+          "type": "string"
+        }
+      },
+      "required": [
+        "why_insiders_keep_it",
+        "hidden_tax",
+        "discovery_question"
+      ],
+      "title": "Context",
+      "type": "object"
+    },
+    "DecisionCard": {
+      "additionalProperties": false,
+      "description": "The routed split (handbook M3.3, graph schema 2).\n\nOne typed predicate decides which of the two volume ports a case leaves by.\nA missing attribute needs an explicit disposition; it is never silently\ntreated as the standard arm.",
+      "properties": {
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtitle"
+        },
+        "actor": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actor"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tag"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "enum": [
+                "CAD",
+                "USD"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currency"
+        },
+        "gates": {
+          "items": {
+            "$ref": "#/$defs/Gate"
+          },
+          "maxItems": 20,
+          "title": "Gates",
+          "type": "array"
+        },
+        "provenance": {
+          "additionalProperties": {
+            "enum": [
+              "observed",
+              "assumed",
+              "unknown",
+              "disputed"
+            ],
+            "type": "string"
+          },
+          "title": "Provenance",
+          "type": "object"
+        },
+        "fieldMeta": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldMeta"
+          },
+          "title": "Fieldmeta",
+          "type": "object"
+        },
+        "family": {
+          "const": "decision",
+          "title": "Family",
+          "type": "string"
+        },
+        "attribute": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Attribute"
+        },
+        "standardWhen": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Standardwhen"
+        },
+        "missing": {
+          "anyOf": [
+            {
+              "enum": [
+                "hold",
+                "exception"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Missing"
+        },
+        "holdGate": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Holdgate"
+        },
+        "holdPlacement": {
+          "anyOf": [
+            {
+              "enum": [
+                "before_exception",
+                "after_exception"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Holdplacement"
+        },
+        "standardCases": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Standardcases"
+        },
+        "exceptionCases": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Exceptioncases"
+        },
+        "missingCases": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Missingcases"
+        },
+        "observedCases": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/ObservedRouteCase"
+              },
+              "maxItems": 10000,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Observedcases"
+        },
+        "baselineSeconds": {
+          "anyOf": [
+            {
+              "maximum": 86400,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baselineseconds"
+        },
+        "order": {
+          "anyOf": [
+            {
+              "enum": [
+                "standard_first",
+                "exception_first",
+                "interleaved",
+                "observed"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Order"
+        }
+      },
+      "required": [
+        "title",
+        "family"
+      ],
+      "title": "DecisionCard",
+      "type": "object"
+    },
+    "DemandCard": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtitle"
+        },
+        "actor": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actor"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tag"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "enum": [
+                "CAD",
+                "USD"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currency"
+        },
+        "gates": {
+          "items": {
+            "$ref": "#/$defs/Gate"
+          },
+          "maxItems": 20,
+          "title": "Gates",
+          "type": "array"
+        },
+        "provenance": {
+          "additionalProperties": {
+            "enum": [
+              "observed",
+              "assumed",
+              "unknown",
+              "disputed"
+            ],
+            "type": "string"
+          },
+          "title": "Provenance",
+          "type": "object"
+        },
+        "fieldMeta": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldMeta"
+          },
+          "title": "Fieldmeta",
+          "type": "object"
+        },
+        "family": {
+          "const": "demand",
+          "title": "Family",
+          "type": "string"
+        },
+        "requestedUnits": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Requestedunits"
+        },
+        "unitLabel": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unitlabel"
+        },
+        "decisionOwner": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Decisionowner"
+        },
+        "unitPriceCents": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unitpricecents"
+        },
+        "promisedDays": {
+          "anyOf": [
+            {
+              "maximum": 365,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Promiseddays"
+        },
+        "buyerMaxDays": {
+          "anyOf": [
+            {
+              "maximum": 365,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Buyermaxdays"
+        },
+        "cohort": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cohort"
+        },
+        "unitOfWork": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unitofwork"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Period"
+        },
+        "committedLoad": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Committedload"
+        },
+        "qualityFloor": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Qualityfloor"
+        },
+        "outcomeDefinition": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outcomedefinition"
+        },
+        "elapsedDays": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Elapseddays"
+        },
+        "destinationBriefs": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DestinationBriefs"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "required": [
+        "title",
+        "family"
+      ],
+      "title": "DemandCard",
+      "type": "object"
+    },
+    "DestinationBriefs": {
+      "additionalProperties": false,
+      "description": "The three destination briefs travel with the demand card, not the drawer.",
+      "properties": {
+        "pilot": {
+          "$ref": "#/$defs/PilotBrief"
+        },
+        "product": {
+          "$ref": "#/$defs/ProductBrief"
+        },
+        "interview": {
+          "$ref": "#/$defs/InterviewBrief"
+        }
+      },
+      "title": "DestinationBriefs",
+      "type": "object"
+    },
+    "EconomicsCard": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtitle"
+        },
+        "actor": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actor"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tag"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "enum": [
+                "CAD",
+                "USD"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currency"
+        },
+        "gates": {
+          "items": {
+            "$ref": "#/$defs/Gate"
+          },
+          "maxItems": 20,
+          "title": "Gates",
+          "type": "array"
+        },
+        "provenance": {
+          "additionalProperties": {
+            "enum": [
+              "observed",
+              "assumed",
+              "unknown",
+              "disputed"
+            ],
+            "type": "string"
+          },
+          "title": "Provenance",
+          "type": "object"
+        },
+        "fieldMeta": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldMeta"
+          },
+          "title": "Fieldmeta",
+          "type": "object"
+        },
+        "family": {
+          "const": "economics",
+          "title": "Family",
+          "type": "string"
+        },
+        "fixedWeeklyCents": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fixedweeklycents"
+        },
+        "perspective": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Perspective"
+        },
+        "lossCondition": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Losscondition"
+        },
+        "variableCentsPerUnit": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variablecentsperunit"
+        },
+        "variableBasis": {
+          "anyOf": [
+            {
+              "enum": [
+                "excluded",
+                "known",
+                "unknown",
+                "legacy_unspecified"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Variablebasis"
+        },
+        "actualCashCents": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actualcashcents"
+        },
+        "assumedBenefitCents": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Assumedbenefitcents"
+        },
+        "measuredResultCents": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Measuredresultcents"
+        },
+        "candidates": {
+          "items": {
+            "$ref": "#/$defs/CandidateIn"
+          },
+          "maxItems": 20,
+          "title": "Candidates",
+          "type": "array"
+        },
+        "exceptionRegister": {
+          "items": {
+            "$ref": "#/$defs/ExceptionRowIn"
+          },
+          "maxItems": 50,
+          "title": "Exceptionregister",
+          "type": "array"
+        },
+        "pilotOffer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PilotOffer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "offerOptions": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/PilotOffer"
+              },
+              "maxItems": 3,
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Offeroptions"
+        },
+        "analogy": {
+          "anyOf": [
+            {
+              "maxLength": 1000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Analogy"
+        },
+        "scenarios": {
+          "items": {
+            "$ref": "#/$defs/ScenarioCard"
+          },
+          "maxItems": 2,
+          "title": "Scenarios",
+          "type": "array"
+        }
+      },
+      "required": [
+        "title",
+        "family"
+      ],
+      "title": "EconomicsCard",
+      "type": "object"
+    },
+    "EdgeIn": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,96}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "source": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Source",
+          "type": "string"
+        },
+        "target": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Target",
+          "type": "string"
+        },
+        "sourceHandle": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sourcehandle"
+        },
+        "targetHandle": {
+          "anyOf": [
+            {
+              "maxLength": 32,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Targethandle"
+        },
+        "relation": {
+          "enum": [
+            "flows_to",
+            "uses_resource",
+            "attaches_evidence",
+            "targets",
+            "context"
+          ],
+          "title": "Relation",
+          "type": "string"
+        },
+        "contextLabel": {
+          "anyOf": [
+            {
+              "enum": [
+                "money",
+                "information",
+                "material",
+                "decision"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Contextlabel"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "target",
+        "relation"
+      ],
+      "title": "EdgeIn",
+      "type": "object"
+    },
+    "EvaluationLowerBound": {
+      "additionalProperties": false,
+      "description": "An incomplete load's floor, kept apart from the exact rows (handbook M1.1).",
+      "properties": {
+        "units": {
+          "maximum": 10000,
+          "minimum": 0,
+          "title": "Units",
+          "type": "integer"
+        },
+        "side": {
+          "enum": [
+            "baseline",
+            "candidate"
+          ],
+          "title": "Side",
+          "type": "string"
+        },
+        "pool": {
+          "maxLength": 120,
+          "title": "Pool",
+          "type": "string"
+        },
+        "minutes": {
+          "minimum": 0,
+          "title": "Minutes",
+          "type": "number"
+        }
+      },
+      "required": [
+        "units",
+        "side",
+        "pool",
+        "minutes"
+      ],
+      "title": "EvaluationLowerBound",
+      "type": "object"
+    },
+    "EvaluationRow": {
+      "additionalProperties": false,
+      "properties": {
+        "units": {
+          "maximum": 10000,
+          "minimum": 0,
+          "title": "Units",
+          "type": "integer"
+        },
+        "baseline": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Baseline"
+        },
+        "candidate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Candidate"
+        },
+        "delta": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Delta"
+        }
+      },
+      "required": [
+        "units"
+      ],
+      "title": "EvaluationRow",
+      "type": "object"
+    },
+    "EvidenceCard": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtitle"
+        },
+        "actor": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actor"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tag"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "enum": [
+                "CAD",
+                "USD"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currency"
+        },
+        "gates": {
+          "items": {
+            "$ref": "#/$defs/Gate"
+          },
+          "maxItems": 20,
+          "title": "Gates",
+          "type": "array"
+        },
+        "provenance": {
+          "additionalProperties": {
+            "enum": [
+              "observed",
+              "assumed",
+              "unknown",
+              "disputed"
+            ],
+            "type": "string"
+          },
+          "title": "Provenance",
+          "type": "object"
+        },
+        "fieldMeta": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldMeta"
+          },
+          "title": "Fieldmeta",
+          "type": "object"
+        },
+        "family": {
+          "const": "evidence",
+          "title": "Family",
+          "type": "string"
+        },
+        "quote": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quote"
+        },
+        "sourceTitle": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sourcetitle"
+        },
+        "review": {
+          "anyOf": [
+            {
+              "enum": [
+                "assumed",
+                "supported",
+                "contradicted",
+                "unresolved"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Review"
+        },
+        "sourceId": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sourceid"
+        },
+        "sourceStart": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sourcestart"
+        },
+        "sourceEnd": {
+          "anyOf": [
+            {
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sourceend"
+        },
+        "sourceSha256": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sourcesha256"
+        },
+        "quoteContext": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quotecontext"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subject"
+        },
+        "period": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Period"
+        },
+        "units": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Units"
+        },
+        "eligibility": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Eligibility"
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Direction"
+        },
+        "reviewer": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewer"
+        }
+      },
+      "required": [
+        "title",
+        "family"
+      ],
+      "title": "EvidenceCard",
+      "type": "object"
+    },
+    "ExceptionRowIn": {
+      "additionalProperties": false,
+      "description": "One adjudicated invoice exception (handbook section 7, playbook 7).\n\nThe register is the artifact the AP case promises: a case key, whether it is\na duplicate candidate, the receipt it was matched against, the amount in its\nown currency, the path it took, who verified it, when, and the outcome.",
+      "properties": {
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "caseKey": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Casekey",
+          "type": "string"
+        },
+        "duplicateCandidate": {
+          "default": false,
+          "title": "Duplicatecandidate",
+          "type": "boolean"
+        },
+        "receiptReference": {
+          "default": "",
+          "maxLength": 64,
+          "title": "Receiptreference",
+          "type": "string"
+        },
+        "amountMinor": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Amountminor"
+        },
+        "currency": {
+          "default": "CAD",
+          "enum": [
+            "CAD",
+            "USD"
+          ],
+          "title": "Currency",
+          "type": "string"
+        },
+        "path": {
+          "default": "standard",
+          "enum": [
+            "standard",
+            "exception"
+          ],
+          "title": "Path",
+          "type": "string"
+        },
+        "verifier": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Verifier",
+          "type": "string"
+        },
+        "decidedAt": {
+          "default": "",
+          "maxLength": 20,
+          "title": "Decidedat",
+          "type": "string"
+        },
+        "outcome": {
+          "default": "held",
+          "enum": [
+            "released",
+            "held",
+            "escalated"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "note": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Note",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "caseKey"
+      ],
+      "title": "ExceptionRowIn",
+      "type": "object"
+    },
+    "FieldMeta": {
+      "additionalProperties": false,
+      "description": "Each editable field records its unit and the claim it came from.",
+      "properties": {
+        "unit": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unit"
+        },
+        "claimId": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Claimid"
+        }
+      },
+      "title": "FieldMeta",
+      "type": "object"
+    },
+    "Gate": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "state": {
+          "enum": [
+            "pass",
+            "fail",
+            "unknown"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "reviewer": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reviewer"
+        },
+        "condition": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Condition"
+        },
+        "measured": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Measured"
+        },
+        "sourceId": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Sourceid"
+        }
+      },
+      "required": [
+        "id",
+        "state"
+      ],
+      "title": "Gate",
+      "type": "object"
+    },
+    "InterviewBrief": {
+      "additionalProperties": false,
+      "description": "W7b: the dated posting, the unaided explanation and the employer question.",
+      "properties": {
+        "postingTitle": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Postingtitle",
+          "type": "string"
+        },
+        "postingDated": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Postingdated",
+          "type": "string"
+        },
+        "publication": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Publication",
+          "type": "string"
+        },
+        "sample": {
+          "default": "",
+          "maxLength": 1200,
+          "title": "Sample",
+          "type": "string"
+        },
+        "explanation": {
+          "default": "",
+          "maxLength": 1200,
+          "title": "Explanation",
+          "type": "string"
+        },
+        "adverseCase": {
+          "default": "",
+          "maxLength": 1200,
+          "title": "Adversecase",
+          "type": "string"
+        },
+        "employerQuestion": {
+          "default": "",
+          "maxLength": 600,
+          "title": "Employerquestion",
+          "type": "string"
+        },
+        "priorAchievement": {
+          "default": "",
+          "maxLength": 1200,
+          "title": "Priorachievement",
+          "type": "string"
+        }
+      },
+      "title": "InterviewBrief",
+      "type": "object"
+    },
+    "KPI": {
+      "additionalProperties": false,
+      "properties": {
+        "label": {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Label",
+          "type": "string"
+        },
+        "why_it_matters": {
+          "maxLength": 500,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Why It Matters",
+          "type": "string"
+        },
+        "unit": {
+          "enum": [
+            "currency",
+            "cases",
+            "seconds"
+          ],
+          "title": "Unit",
+          "type": "string"
+        },
+        "binding": {
+          "enum": [
+            "revenue_cents",
+            "contribution_cents",
+            "held_cases",
+            "deferred_cases",
+            "exception_cases",
+            "released_cases",
+            "pool_demand_seconds",
+            "pool_used_seconds"
+          ],
+          "title": "Binding",
+          "type": "string"
+        },
+        "pool_id": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "minLength": 1,
+              "pattern": "\\S",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Pool Id"
+        }
+      },
+      "required": [
+        "label",
+        "why_it_matters",
+        "unit",
+        "binding"
+      ],
+      "title": "KPI",
+      "type": "object"
+    },
+    "NodeIn": {
+      "additionalProperties": false,
+      "properties": {
+        "id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "type": {
+          "const": "card",
+          "default": "card",
+          "title": "Type",
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        },
+        "data": {
+          "discriminator": {
+            "mapping": {
+              "action": "#/$defs/ActionCard",
+              "constraint": "#/$defs/ConstraintCard",
+              "decision": "#/$defs/DecisionCard",
+              "demand": "#/$defs/DemandCard",
+              "economics": "#/$defs/EconomicsCard",
+              "evidence": "#/$defs/EvidenceCard",
+              "process": "#/$defs/ProcessCard"
+            },
+            "propertyName": "family"
+          },
+          "oneOf": [
+            {
+              "$ref": "#/$defs/DemandCard"
+            },
+            {
+              "$ref": "#/$defs/ProcessCard"
+            },
+            {
+              "$ref": "#/$defs/ConstraintCard"
+            },
+            {
+              "$ref": "#/$defs/DecisionCard"
+            },
+            {
+              "$ref": "#/$defs/EconomicsCard"
+            },
+            {
+              "$ref": "#/$defs/EvidenceCard"
+            },
+            {
+              "$ref": "#/$defs/ActionCard"
+            }
+          ],
+          "title": "Data"
+        }
+      },
+      "required": [
+        "id",
+        "position",
+        "data"
+      ],
+      "title": "NodeIn",
+      "type": "object"
+    },
+    "ObservedRouteCase": {
+      "additionalProperties": false,
+      "description": "One observed case in a bounded, arrival-ordered routed cohort.",
+      "properties": {
+        "id": {
+          "maxLength": 64,
+          "minLength": 1,
+          "title": "Id",
+          "type": "string"
+        },
+        "route": {
+          "enum": [
+            "standard",
+            "exception",
+            "unknown"
+          ],
+          "title": "Route",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        }
+      },
+      "required": [
+        "id",
+        "route"
+      ],
+      "title": "ObservedRouteCase",
+      "type": "object"
+    },
+    "PilotBrief": {
+      "additionalProperties": false,
+      "description": "W7b: what the pilot page needs that the offer fields do not carry.",
+      "properties": {
+        "exclusions": {
+          "default": "",
+          "maxLength": 600,
+          "title": "Exclusions",
+          "type": "string"
+        },
+        "ordinaryCase": {
+          "default": "",
+          "maxLength": 600,
+          "title": "Ordinarycase",
+          "type": "string"
+        },
+        "heldCase": {
+          "default": "",
+          "maxLength": 600,
+          "title": "Heldcase",
+          "type": "string"
+        },
+        "approver": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Approver",
+          "type": "string"
+        },
+        "timeBound": {
+          "default": "",
+          "maxLength": 400,
+          "title": "Timebound",
+          "type": "string"
+        },
+        "declineAsk": {
+          "default": "",
+          "maxLength": 600,
+          "title": "Declineask",
+          "type": "string"
+        }
+      },
+      "title": "PilotBrief",
+      "type": "object"
+    },
+    "PilotOffer": {
+      "additionalProperties": false,
+      "description": "The editable pilot record lives with the branch, not the open drawer.",
+      "properties": {
+        "feeCents": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Feecents"
+        },
+        "shape": {
+          "anyOf": [
+            {
+              "enum": [
+                "diagnostic",
+                "workflow_fix",
+                "recurring"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shape"
+        },
+        "buyer": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Buyer",
+          "type": "string"
+        },
+        "buyerAlternative": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Buyeralternative",
+          "type": "string"
+        },
+        "switchingCost": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Switchingcost",
+          "type": "string"
+        },
+        "purchaseAuthority": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Purchaseauthority",
+          "type": "string"
+        },
+        "quotedScope": {
+          "default": "",
+          "maxLength": 400,
+          "title": "Quotedscope",
+          "type": "string"
+        },
+        "killQuestion": {
+          "default": "",
+          "maxLength": 400,
+          "title": "Killquestion",
+          "type": "string"
+        },
+        "payer": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Payer",
+          "type": "string"
+        },
+        "paidOutcome": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Paidoutcome",
+          "type": "string"
+        },
+        "priceBasis": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Pricebasis",
+          "type": "string"
+        },
+        "deliverable": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Deliverable",
+          "type": "string"
+        },
+        "duration": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Duration",
+          "type": "string"
+        },
+        "ownerInputs": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Ownerinputs",
+          "type": "string"
+        },
+        "paymentTrigger": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Paymenttrigger",
+          "type": "string"
+        },
+        "successRule": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Successrule",
+          "type": "string"
+        },
+        "stopRule": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Stoprule",
+          "type": "string"
+        },
+        "rollback": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Rollback",
+          "type": "string"
+        }
+      },
+      "title": "PilotOffer",
+      "type": "object"
+    },
+    "Position": {
+      "additionalProperties": false,
+      "properties": {
+        "x": {
+          "title": "X",
+          "type": "number"
+        },
+        "y": {
+          "title": "Y",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "title": "Position",
+      "type": "object"
+    },
+    "ProcessCard": {
+      "additionalProperties": false,
+      "properties": {
+        "title": {
+          "maxLength": 120,
+          "minLength": 1,
+          "title": "Title",
+          "type": "string"
+        },
+        "subtitle": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subtitle"
+        },
+        "actor": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Actor"
+        },
+        "tag": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Tag"
+        },
+        "detail": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Detail"
+        },
+        "currency": {
+          "anyOf": [
+            {
+              "enum": [
+                "CAD",
+                "USD"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Currency"
+        },
+        "gates": {
+          "items": {
+            "$ref": "#/$defs/Gate"
+          },
+          "maxItems": 20,
+          "title": "Gates",
+          "type": "array"
+        },
+        "provenance": {
+          "additionalProperties": {
+            "enum": [
+              "observed",
+              "assumed",
+              "unknown",
+              "disputed"
+            ],
+            "type": "string"
+          },
+          "title": "Provenance",
+          "type": "object"
+        },
+        "fieldMeta": {
+          "additionalProperties": {
+            "$ref": "#/$defs/FieldMeta"
+          },
+          "title": "Fieldmeta",
+          "type": "object"
+        },
+        "family": {
+          "const": "process",
+          "title": "Family",
+          "type": "string"
+        },
+        "artifactIn": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Artifactin"
+        },
+        "artifactOut": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Artifactout"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "maxLength": 120,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Owner"
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Failure"
+        },
+        "activeSeconds": {
+          "anyOf": [
+            {
+              "maximum": 1000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Activeseconds"
+        },
+        "queueWaitSeconds": {
+          "anyOf": [
+            {
+              "maximum": 1000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Queuewaitseconds"
+        },
+        "setupSeconds": {
+          "anyOf": [
+            {
+              "maximum": 1000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Setupseconds"
+        },
+        "batchSize": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Batchsize"
+        },
+        "reworkBps": {
+          "anyOf": [
+            {
+              "maximum": 10000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reworkbps"
+        },
+        "rateCentsPerHour": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ratecentsperhour"
+        },
+        "unitCents": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Unitcents"
+        },
+        "repeatCents": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Repeatcents"
+        },
+        "setupCents": {
+          "anyOf": [
+            {
+              "maximum": 1000000000000,
+              "minimum": 0,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Setupcents"
+        },
+        "resourceId": {
+          "anyOf": [
+            {
+              "maxLength": 64,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Resourceid"
+        }
+      },
+      "required": [
+        "title",
+        "family"
+      ],
+      "title": "ProcessCard",
+      "type": "object"
+    },
+    "ProductBrief": {
+      "additionalProperties": false,
+      "description": "W7b: the reusable template's envelope, version and failure modes.",
+      "properties": {
+        "version": {
+          "default": "",
+          "maxLength": 80,
+          "title": "Version",
+          "type": "string"
+        },
+        "reviewedBy": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Reviewedby",
+          "type": "string"
+        },
+        "reviewedOn": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Reviewedon",
+          "type": "string"
+        },
+        "applicability": {
+          "default": "",
+          "maxLength": 1200,
+          "title": "Applicability",
+          "type": "string"
+        },
+        "operatorRole": {
+          "default": "",
+          "maxLength": 600,
+          "title": "Operatorrole",
+          "type": "string"
+        },
+        "localMeasurements": {
+          "default": "",
+          "maxLength": 1200,
+          "title": "Localmeasurements",
+          "type": "string"
+        },
+        "unsupportedCases": {
+          "default": "",
+          "maxLength": 1200,
+          "title": "Unsupportedcases",
+          "type": "string"
+        },
+        "setupEffort": {
+          "default": "",
+          "maxLength": 600,
+          "title": "Setupeffort",
+          "type": "string"
+        },
+        "failureModes": {
+          "default": "",
+          "maxLength": 1200,
+          "title": "Failuremodes",
+          "type": "string"
+        },
+        "overrides": {
+          "default": "",
+          "maxLength": 600,
+          "title": "Overrides",
+          "type": "string"
+        }
+      },
+      "title": "ProductBrief",
+      "type": "object"
+    },
+    "Quoted": {
+      "additionalProperties": false,
+      "properties": {
+        "kind": {
+          "const": "quoted",
+          "title": "Kind",
+          "type": "string"
+        },
+        "source_label": {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Source Label",
+          "type": "string"
+        },
+        "source_excerpt": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Source Excerpt",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "source_label",
+        "source_excerpt"
+      ],
+      "title": "Quoted",
+      "type": "object"
+    },
+    "ScenarioCard": {
+      "additionalProperties": false,
+      "description": "A dated if/then card for one release decision (handbook 814).",
+      "properties": {
+        "signal": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Signal",
+          "type": "string"
+        },
+        "comparator": {
+          "default": "",
+          "maxLength": 200,
+          "title": "Comparator",
+          "type": "string"
+        },
+        "threshold": {
+          "default": "",
+          "maxLength": 120,
+          "title": "Threshold",
+          "type": "string"
+        },
+        "action": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Action",
+          "type": "string"
+        },
+        "revisit": {
+          "default": "",
+          "maxLength": 40,
+          "title": "Revisit",
+          "type": "string"
+        },
+        "evidenceRefs": {
+          "default": "",
+          "maxLength": 300,
+          "title": "Evidencerefs",
+          "type": "string"
+        }
+      },
+      "title": "ScenarioCard",
+      "type": "object"
+    },
+    "Shadow": {
+      "additionalProperties": false,
+      "properties": {
+        "node_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Node Id",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 120,
+          "minLength": 1,
+          "pattern": "\\S",
+          "title": "Label",
+          "type": "string"
+        },
+        "confidence": {
+          "const": "base_rate",
+          "title": "Confidence",
+          "type": "string"
+        }
+      },
+      "required": [
+        "node_id",
+        "label",
+        "confidence"
+      ],
+      "title": "Shadow",
+      "type": "object"
+    },
+    "Staffing": {
+      "additionalProperties": false,
+      "properties": {
+        "constraint_id": {
+          "pattern": "^[A-Za-z0-9_-]{1,64}$",
+          "title": "Constraint Id",
+          "type": "string"
+        },
+        "seconds_per_person": {
+          "maximum": 1000000000,
+          "minimum": 1,
+          "title": "Seconds Per Person",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "constraint_id",
+        "seconds_per_person"
+      ],
+      "title": "Staffing",
+      "type": "object"
+    },
+    "StudioGraph": {
+      "additionalProperties": false,
+      "properties": {
+        "schema_version": {
+          "const": 2,
+          "title": "Schema Version",
+          "type": "integer"
+        },
+        "nodes": {
+          "items": {
+            "$ref": "#/$defs/NodeIn"
+          },
+          "maxItems": 200,
+          "title": "Nodes",
+          "type": "array"
+        },
+        "edges": {
+          "items": {
+            "$ref": "#/$defs/EdgeIn"
+          },
+          "maxItems": 400,
+          "title": "Edges",
+          "type": "array"
+        }
+      },
+      "required": [
+        "schema_version"
+      ],
+      "title": "StudioGraph",
+      "type": "object"
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": 1,
+      "title": "Version",
+      "type": "integer"
+    },
+    "title": {
+      "maxLength": 120,
+      "minLength": 1,
+      "pattern": "\\S",
+      "title": "Title",
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "business",
+        "career",
+        "workflow"
+      ],
+      "title": "Mode",
+      "type": "string"
+    },
+    "graph": {
+      "$ref": "#/$defs/StudioGraph"
+    },
+    "lens": {
+      "enum": [
+        "role_mastery",
+        "owner_pl",
+        "client_pitch"
+      ],
+      "title": "Lens",
+      "type": "string"
+    },
+    "domain_kpis": {
+      "items": {
+        "$ref": "#/$defs/KPI"
+      },
+      "maxItems": 2,
+      "minItems": 2,
+      "title": "Domain Kpis",
+      "type": "array"
+    },
+    "staffing": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Staffing"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "node_context": {
+      "maxProperties": 200,
+      "patternProperties": {
+        "^[A-Za-z0-9_-]{1,64}$": {
+          "$ref": "#/$defs/Context"
+        }
+      },
+      "title": "Node Context",
+      "type": "object"
+    },
+    "shadow_work": {
+      "items": {
+        "$ref": "#/$defs/Shadow"
+      },
+      "maxItems": 3,
+      "minItems": 2,
+      "title": "Shadow Work",
+      "type": "array"
+    },
+    "confidence": {
+      "maxProperties": 200,
+      "patternProperties": {
+        "^[A-Za-z0-9_-]{1,64}$": {
+          "patternProperties": {
+            "\\S": {
+              "discriminator": {
+                "mapping": {
+                  "base_rate": "#/$defs/Assumption",
+                  "missing": "#/$defs/Assumption",
+                  "quoted": "#/$defs/Quoted"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/$defs/Quoted"
+                },
+                {
+                  "$ref": "#/$defs/Assumption"
+                }
+              ]
+            }
+          },
+          "propertyNames": {
+            "maxLength": 120,
+            "minLength": 1
+          },
+          "type": "object"
+        }
+      },
+      "title": "Confidence",
+      "type": "object"
+    }
+  },
+  "required": [
+    "version",
+    "title",
+    "mode",
+    "graph",
+    "lens",
+    "domain_kpis",
+    "node_context",
+    "shadow_work",
+    "confidence"
+  ],
+  "title": "StudioImport",
+  "type": "object"
+}

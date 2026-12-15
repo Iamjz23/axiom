@@ -162,6 +162,11 @@ describe("unknown is never zero", () => {
 });
 
 describe("routed week", () => {
+  it("labels a hand-built split as throughput, not the serial money default", () => {
+    const strip = stripModel({ mainMetric: null, projection: null, routed: routed(), ...common });
+    expect(strip).toMatchObject({ metric: "throughput", headline: "Cases released / week", valueText: "12" });
+  });
+
   it("contribution: the routed text, or unknown", () => {
     expect(stripModel({ mainMetric: contribution, projection: null, routed: routed(), ...common }).valueText).toBe("CAD 100");
     const unknown = stripModel({

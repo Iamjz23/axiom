@@ -80,7 +80,8 @@ export function FieldRecordsPanel({ onClose }: { onClose: () => void }) {
               id={`field-tab-${entry.key}`}
               type="button"
               role="tab"
-              aria-pressed={tab === entry.key}
+              aria-selected={tab === entry.key}
+              aria-controls="field-tabpanel"
               className="button button--quiet"
               onClick={() => setTab(entry.key)}
             >
@@ -104,7 +105,7 @@ export function FieldRecordsPanel({ onClose }: { onClose: () => void }) {
           </p>
         )}
         {blueprintId && overview ? (
-          <>
+          <div id="field-tabpanel" role="tabpanel" aria-labelledby={`field-tab-${tab}`}>
             {tab === "roster" && (
               <FieldRoster blueprintId={blueprintId} overview={overview} recorder={recorder} onChange={changed} onError={fail} />
             )}
@@ -118,7 +119,7 @@ export function FieldRecordsPanel({ onClose }: { onClose: () => void }) {
               <FieldSessions blueprintId={blueprintId} overview={overview} recorder={recorder} onChange={changed} onError={fail} />
             )}
             {tab === "counts" && <FieldDenominators overview={overview} />}
-          </>
+          </div>
         ) : (
           !error && <p className="hint">Loading the field records.</p>
         )}

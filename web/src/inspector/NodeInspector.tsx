@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { branchCurrency, formatMoney, pluralUnit, unitNoun } from "../domain/format";
+import { InputOrigin } from "./InputOrigin";
 import { GateEditor } from "./GateEditor";
 import { LoopPanel } from "../panels/LoopPanel";
 import { StressPanel } from "../panels/StressPanel";
@@ -16,8 +17,41 @@ import { capacityKey, type Projection } from "../domain/project";
 import { resolveVariableCost } from "../domain/variableCost";
 import { firstBreakEven } from "../engine/simulate.mjs";
 import type { BoardEdge, BoardNode, CardData, GateState, Provenance, VariableBasis } from "../domain/types";
-import { useBlueprint } from "../state/blueprint";
+import { isPracticeOriginal, useBlueprint } from "../state/blueprint";
 import { useWorkspace } from "../state/workspace";
+
+function serializeObservedCases(
+  cases: Array<{ id: string; route: "standard" | "exception" | "unknown"; source?: string | null }>,
+): string {
+  return cases
+    .map((entry) => `${entry.id}, ${entry.route}${entry.source ? `, ${entry.source}` : ""}`)
+    .join("\n");
+}
+
+function parseObservedCasesText(text: string): {
+  cases: NonNullable<CardData["observedCases"]>; error?: string;
+} {
+  const lines = text.split(/\r?\n/).filter((line) => line.trim());
+  if (lines.length > 10_000) return { cases: [], error: "Use at most 10,000 cases at a time." };
+  const cases: NonNullable<CardData["observedCases"]> = [];
+  const ids = new Set<string>();
+  for (const [index, line] of lines.entries()) {
+    const [key, path, ...notes] = line.split(",");
+    const id = key.trim();
+    const route = path?.trim();
+    const source = notes.join(",").trim();
+    const issue = (message: string) => ({ cases: [], error: "Case " + (index + 1) + ": " + message });
+    if (!id || id.length > 64) return issue("enter a case ID of 1 to 64 characters.");
+    if (ids.has(id)) return issue("use a unique ID for each case.");
+    if (route !== "standard" && route !== "exception" && route !== "unknown") {
+      return issue("enter standard, exception or unknown after the ID.");
+    }
+    if (source.length > 200) return issue("keep the source reference within 200 characters.");
+    ids.add(id);
+    cases.push({ id, route, ...(source ? { source } : {}) });
+  }
+  return { cases };
+}
 
 function TextField({
   id,
@@ -45,6 +79,7 @@ function NumberField({
   scale,
   suffix,
   step = 1,
+  max,
   onChange,
 }: {
   id: string;
@@ -53,6 +88,7 @@ function NumberField({
   scale: number;
   suffix?: string;
   step?: number;
+  max?: number;
   onChange: (value: number | null) => void;
 }) {
   const display = value === null || value === undefined ? "" : String(value / scale);
@@ -65,6 +101,7 @@ function NumberField({
           id={id}
           type="number"
           min={0}
+          max={max}
           step={step}
           value={display}
           aria-invalid={invalid}
@@ -78,7 +115,7 @@ function NumberField({
             const parsed = Number(raw);
             if (!Number.isFinite(parsed) || parsed < 0) return;
             const scaled = parsed * scale;
-            if (Math.abs(scaled - Math.round(scaled)) > 1e-6) {
+            if ((max !== undefined && parsed > max) || Math.abs(scaled - Math.round(scaled)) > 1e-6) {
               // Reject out-of-scale input instead of silently rounding it.
               setInvalid(true);
               return;
@@ -92,6 +129,7 @@ function NumberField({
       {invalid && (
         <span id={`${id}-precision`} className="hint error-text" role="alert">
           Use the declared precision (at most {scale === 1 ? "a whole number" : "two decimals"}).
+          {max !== undefined && ` Maximum: ${max}.`}
         </span>
       )}
     </label>
@@ -139,6 +177,9 @@ export function NodeInspector({
   onOpenSources,
   onTrace,
   onOpenClaimSource,
+  claimCheck,
+  planAction,
+  showOrigin = false,
   bindingPoolId = null,
   trialOpen = false,
   trialBusy = false,
@@ -152,6 +193,9 @@ export function NodeInspector({
   onOpenDrill: () => void;
   onOpenSources: () => void;
   onTrace: () => void;
+  claimCheck?: ReactNode;
+  planAction?: ReactNode;
+  showOrigin?: boolean;
   onOpenClaimSource: (focus: { id: string; start: number; end: number }) => void;
   /** W5c.3: the pool the comparison binds on, so only the binding card offers a trial. */
   bindingPoolId?: string | null;
@@ -169,6 +213,20 @@ export function NodeInspector({
   const currency = branchCurrency(nodes);
   const update = useBlueprint((state) => state.updateNodeData);
   const remove = useBlueprint((state) => state.deleteNode);
+  const observedCanonical = useMemo(
+    () => serializeObservedCases(data.observedCases ?? []),
+    [data.observedCases],
+  );
+  // Draft rows are deliberately outside history, persistence and the solver.
+  // Changing modes must never turn aggregate counts into invented observations.
+  const [caseDraft, setCaseDraft] = useState<string | null>(null);
+  const observedMode = caseDraft !== null || !!data.observedCases?.length;
+  const observedDraft = caseDraft ?? observedCanonical;
+  const parsed = useMemo(() => parseObservedCasesText(observedDraft), [observedDraft]);
+  const caseError = parsed.error ?? (
+    parsed.cases.some((c) => c.route === "unknown") && !data.missing
+      ? "Choose what happens when the attribute is missing." : undefined
+  );
   // W4c: a nudge is the pointer-free way to move the card, so the numbers and
   // the evidence stay editable for someone who cannot drag.
   const nudge = useBlueprint((state) => state.nudgeNode);
@@ -193,10 +251,44 @@ export function NodeInspector({
   const [designs, setDesigns] = useState<DesignSet | null>(null);
   const forkPrepared = useBlueprint((state) => state.forkPrepared);
   const flushSave = useBlueprint((state) => state.flushSave);
+  const meta = useBlueprint(s => s.studioMeta);
   const branchName = useBlueprint((state) => state.branchName);
   const rev = useBlueprint((state) => state.rev);
   const blueprintId = useBlueprint((state) => state.blueprintId);
   const branchId = useBlueprint((state) => state.branchId);
+  const parentId = useBlueprint((state) => state.parentId);
+  const groundTruth = useBlueprint((state) => state.groundTruthBranchId);
+  const practiceOriginal = useBlueprint(isPracticeOriginal);
+  const frozenCases = practiceOriginal || Boolean(branchId && branchId === groundTruth);
+  useEffect(() => setCaseDraft(null), [node.id, branchId, observedCanonical]);
+  const confirmCases = () => {
+    const live = useBlueprint.getState();
+    if (live.branchId !== branchId || live.rev !== rev || frozenCases || live.deletingBranchId ||
+        live.nodes.find((item) => item.id === node.id)?.data !== data ||
+        !parsed.cases.length || caseError) return;
+    const cases = parsed.cases;
+    update(node.id, {
+      observedCases: cases, order: "observed",
+      provenance: { ...data.provenance, observedCases: "observed" },
+      standardCases: cases.filter((c) => c.route === "standard").length,
+      exceptionCases: cases.filter((c) => c.route === "exception").length,
+      missingCases: cases.filter((c) => c.route === "unknown").length,
+    }, { syncRequestedUnits: cases.length });
+    if (branchId) void flushSave().catch(() => {
+      // Keep this draft. SaveRecovery owns the retry and any conflict decision.
+    });
+  };
+  const sources = useBlueprint((state) => state.sources);
+  const evidenceScope =
+    data.family === "evidence" && data.sourceId
+      ? sources.find((item) => item.id === data.sourceId)?.share_scope ?? "unknown"
+      : null;
+  const poolOptions = nodes
+    .filter((candidate) => candidate.data.family === "constraint")
+    .map((candidate) => ({
+      id: candidate.data.resourceId ?? candidate.id,
+      title: candidate.data.title,
+    }));
 
   /**
    * One transactional fork of the complete candidate graph at the captured
@@ -248,6 +340,8 @@ export function NodeInspector({
       pendingMechanismNotice = "forked " + child;
       pendingMechanismPreset = preview.presetId;
       useBlueprint.getState().select(node.id);
+    } catch {
+      setMechanismStatus("save_failed");
     } finally {
       setMechanismBusy(false);
     }
@@ -348,6 +442,16 @@ export function NodeInspector({
     <div className="inspector__body" data-testid="inspector-body">
       <p className="inspector__family">{data.family}</p>
       <h3>{data.title}</h3>
+      {showOrigin && <InputOrigin node={node} meta={meta} currency={currency} onInspect={id => {
+        setTab("inputs");
+        requestAnimationFrame(() => {
+          if (useBlueprint.getState().selectedId !== node.id) return;
+          const field = document.getElementById(id) ?? document.getElementById("field-split-evidence-mode");
+          field?.focus();
+        });
+      }} />}
+      {claimCheck}
+      {planAction}
       <div className="row">
         <button
           id="focus-toggle"
@@ -358,69 +462,9 @@ export function NodeInspector({
         >
           Focus neighbors
         </button>
-        {/* Handbook section 3: the selected object gets a "Trace one case" view. */}
         <button id="trace-selected" type="button" className="button button--quiet" onClick={onTrace}>
-          Trace one case
+          Read route and responsibilities
         </button>
-      </div>
-
-      {/* W4c: the pointer alternative to dragging. Each press is one edit. */}
-      <div className="nudge">
-        <span className="nudge__label" id="nudge-label">
-          Position
-        </span>
-        <div
-          className="nudge__pad"
-          role="group"
-          aria-labelledby="nudge-label"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            // Escape goes back to the card: the card is the object that moved.
-            event.preventDefault();
-            requestNodeFocus(node.id);
-          }}
-        >
-          <button
-            id="nudge-left"
-            type="button"
-            className="quiet small"
-            aria-label="Nudge left by 20 canvas units"
-            onClick={() => nudge(node.id, -NUDGE_STEP, 0)}
-          >
-            <span aria-hidden="true">←</span> Left
-          </button>
-          <button
-            id="nudge-right"
-            type="button"
-            className="quiet small"
-            aria-label="Nudge right by 20 canvas units"
-            onClick={() => nudge(node.id, NUDGE_STEP, 0)}
-          >
-            <span aria-hidden="true">→</span> Right
-          </button>
-          <button
-            id="nudge-up"
-            type="button"
-            className="quiet small"
-            aria-label="Nudge up by 20 canvas units"
-            onClick={() => nudge(node.id, 0, -NUDGE_STEP)}
-          >
-            <span aria-hidden="true">↑</span> Up
-          </button>
-          <button
-            id="nudge-down"
-            type="button"
-            className="quiet small"
-            aria-label="Nudge down by 20 canvas units"
-            onClick={() => nudge(node.id, 0, NUDGE_STEP)}
-          >
-            <span aria-hidden="true">↓</span> Down
-          </button>
-        </div>
-        <p className="hint" id="nudge-hint">
-          Each press moves the card 20 canvas units and is one undo step: nudge is the keyboard
-          alternative to dragging. Escape returns focus to the card.
-        </p>
       </div>
 
       <div className="inspector-tabs" role="tablist" aria-label="Card drawer">
@@ -450,25 +494,63 @@ export function NodeInspector({
 
       {tab === "evidence" && (
         <div className="inspector__tab" id="panel-evidence">
-          <p className="inspector__detail">
-            Claims attached to this card: {linkedEvidence.length || "none"}.
-          </p>
-          <ul className="linked-evidence">
-            {linkedEvidence.map((evidence) => (
-              <li key={evidence.id}>
-                <strong>{evidence.data.title}</strong>
-                <span className={`badge badge--${evidence.data.review ?? "assumed"}`}>
-                  {evidence.data.review ?? "assumed"}
-                </span>
-                <p>{evidence.data.quote ?? "No quote attached."}</p>
-                <p className="small muted">{evidence.data.sourceTitle ?? "source unknown"}</p>
-              </li>
-            ))}
-          </ul>
-          <button id="evidence-open-sources" type="button" className="button button--quiet" onClick={onOpenSources}>
-            Open Sources
-          </button>
-          <p className="hint">A quoted sentence is literal presence in a source version, not proof of the claim.</p>
+          {data.family === "evidence" ? (
+            <>
+              <p className="inspector__detail">“{data.quote ?? "No quote"}”</p>
+              <p className="inspector__detail">
+                Source: {data.sourceTitle ?? "unknown"}
+                {evidenceScope ? ` · share scope: ${evidenceScope}` : ""}
+              </p>
+              {data.sourceId && data.sourceSha256 && (
+                <>
+                  <p className="inspector__detail">
+                    Anchored at {data.sourceStart}–{data.sourceEnd} · sha {data.sourceSha256.slice(0, 12)}…
+                  </p>
+                  <button
+                    id="evidence-open-claim-source"
+                    type="button"
+                    className="button button--quiet"
+                    onClick={() =>
+                      onOpenClaimSource({
+                        id: data.sourceId as string,
+                        start: data.sourceStart ?? 0,
+                        end: data.sourceEnd ?? 0,
+                      })
+                    }
+                  >
+                    Open this claim&apos;s source
+                  </button>
+                </>
+              )}
+              <p className="hint">
+                {evidenceScope === "private"
+                  ? "This source is private and withheld from external exports until its scope changes."
+                  : "A quoted sentence is literal presence in a source version, not proof of the claim."}
+              </p>
+            </>
+          ) : (
+            <>
+              <p className="inspector__detail">
+                Claims attached to this card: {linkedEvidence.length || "none"}.
+              </p>
+              <ul className="linked-evidence">
+                {linkedEvidence.map((evidence) => (
+                  <li key={evidence.id}>
+                    <strong>{evidence.data.title}</strong>
+                    <span className={`badge badge--${evidence.data.review ?? "assumed"}`}>
+                      {evidence.data.review ?? "assumed"}
+                    </span>
+                    <p>{evidence.data.quote ?? "No quote attached."}</p>
+                    <p className="small muted">{evidence.data.sourceTitle ?? "source unknown"}</p>
+                  </li>
+                ))}
+              </ul>
+              <button id="evidence-open-sources" type="button" className="button button--quiet" onClick={onOpenSources}>
+                Open Sources
+              </button>
+              <p className="hint">A quoted sentence is literal presence in a source version, not proof of the claim.</p>
+            </>
+          )}
         </div>
       )}
 
@@ -590,6 +672,21 @@ export function NodeInspector({
             value={data.actor ?? ""}
             onChange={(value) => update(node.id, { actor: value })}
           />
+          <label className="mini-field" htmlFor="field-resource-id">
+            <span>Capacity pool</span>
+            <select
+              id="field-resource-id"
+              value={data.resourceId ?? ""}
+              onChange={(event) => update(node.id, { resourceId: event.target.value || undefined })}
+            >
+              <option value="">unassigned</option>
+              {poolOptions.map((pool) => (
+                <option key={pool.id} value={pool.id}>
+                  {pool.title} ({pool.id})
+                </option>
+              ))}
+            </select>
+          </label>
           <label className="mini-field" htmlFor="field-tag">
             <span>Leverage</span>
             <select
@@ -613,6 +710,25 @@ export function NodeInspector({
             step={0.5}
             onChange={(value) => update(node.id, { activeSeconds: value })}
           />
+          <NumberField
+            id="field-queue-wait-seconds"
+            label="Queue wait before step"
+            value={data.queueWaitSeconds}
+            scale={1}
+            max={1_000_000_000}
+            suffix={`s / ${unitLabel}`}
+            onChange={(value) => {
+              if (value === data.queueWaitSeconds) return;
+              const fieldMeta = { ...data.fieldMeta };
+              delete fieldMeta.queueWaitSeconds;
+              update(node.id, {
+                queueWaitSeconds: value,
+                provenance: { ...data.provenance, queueWaitSeconds: value === null ? "unknown" : "assumed" },
+                fieldMeta,
+              });
+            }}
+          />
+          <small>Same cases as active time. Blank means unknown. Waiting is not labor.</small>
           <NumberField
             id="field-setup-minutes"
             label="Setup"
@@ -676,6 +792,7 @@ export function NodeInspector({
             onChange={(value) => update(node.id, { rateCentsPerHour: value })}
           />
           {provenanceField("activeSeconds", "Time")}
+          {provenanceField("queueWaitSeconds", "Queue wait provenance")}
           {provenanceField("rateCentsPerHour", "Rate")}
           {provenanceField("unitCents", "Material cost")}
           <label className="mini-field" htmlFor="field-gate">
@@ -804,6 +921,72 @@ export function NodeInspector({
               <option value="after_exception">After exception review</option>
             </select>
           </label>
+          <NumberField
+            id="field-split-baseline-seconds"
+            label="Old route per case"
+            value={data.baselineSeconds}
+            scale={1}
+            max={86_400}
+            suffix="seconds; blank or 0 disables comparison"
+            onChange={(value) => update(node.id, { baselineSeconds: value })}
+          />
+          <label className="mini-field" htmlFor="field-split-evidence-mode">
+            <span>Routing evidence mode</span>
+            <select
+              id="field-split-evidence-mode"
+              disabled={frozenCases}
+              value={observedMode ? "observed" : "scenario"}
+              onChange={(event) => {
+                if (event.target.value === "observed") {
+                  setCaseDraft(observedCanonical);
+                } else {
+                  setCaseDraft(null);
+                  if (data.observedCases?.length) {
+                    update(node.id, {
+                      observedCases: null, order: "standard_first",
+                      provenance: { ...data.provenance, observedCases: "unknown" },
+                    });
+                  }
+                }
+              }}
+            >
+              <option value="scenario">Scenario counts (assumed mix)</option>
+              <option value="observed">Observed case list (arrival order)</option>
+            </select>
+          </label>
+          {observedMode ? (
+            <>
+              <label className="mini-field" htmlFor="field-split-observed">
+                <span>Observed cases (one per line: id, standard|exception|unknown[, source])</span>
+                <textarea
+                  id="field-split-observed"
+                  rows={5}
+                  readOnly={frozenCases}
+                  value={observedDraft}
+                  aria-invalid={!!caseError}
+                  aria-describedby="field-observation-notice"
+                  onChange={(event) => setCaseDraft(event.target.value)}
+                />
+              </label>
+              <p className="hint" role="status" id="field-observation-notice">
+                {practiceOriginal ? "This practice original is locked. Fork a variant to explore another mix." :
+                  frozenCases ? "Ground Truth is locked. Fork a variant to explore another mix." :
+                  caseError ?? (caseDraft === null && data.provenance?.observedCases === "observed"
+                    ? "Confirmed observations. Switch to Scenario counts to test an assumed mix."
+                    : "Draft only. Use de-identified source records. Keep hypothetical cases in Scenario counts." +
+                      (parentId ? "" : " Confirming locks this baseline when saved."))}
+              </p>
+              {!frozenCases && (
+                <button type="button" id="field-split-confirm-observed"
+                  disabled={!!caseError || !parsed.cases.length ||
+                    (data.provenance?.observedCases === "observed" && observedDraft === observedCanonical)}
+                  onClick={confirmCases}>
+                  Confirm actual observations
+                </button>
+              )}
+            </>
+          ) : (
+            <>
           <label className="mini-field" htmlFor="field-split-order">
             <span>Arrival order</span>
             <select
@@ -823,6 +1006,7 @@ export function NodeInspector({
           <NumberField
             id="field-split-standard"
             label="Standard cases"
+            max={10_000}
             value={data.standardCases ?? null}
             scale={1}
             step={1}
@@ -831,6 +1015,7 @@ export function NodeInspector({
           <NumberField
             id="field-split-exception"
             label="Exception cases"
+            max={10_000}
             value={data.exceptionCases ?? null}
             scale={1}
             step={1}
@@ -839,6 +1024,7 @@ export function NodeInspector({
           <NumberField
             id="field-split-missing-cases"
             label="Cases with no classification"
+            max={10_000}
             value={data.missingCases ?? null}
             scale={1}
             suffix="cases of the requested volume"
@@ -861,6 +1047,8 @@ export function NodeInspector({
               );
             })()}
           </p>
+            </>
+          )}
           <p className="hint">
             Every case takes exactly one arm. The standard, exception and missing counts must add up
             to the demand&apos;s requested units; a step on both arms is outside this version&apos;s
@@ -1296,7 +1484,10 @@ export function NodeInspector({
       {data.family === "evidence" && (
         <>
           <p className="inspector__detail">“{data.quote ?? "No quote"}”</p>
-          <p className="inspector__detail">Source: {data.sourceTitle ?? "unknown"}</p>
+          <p className="inspector__detail">
+            Source: {data.sourceTitle ?? "unknown"}
+            {evidenceScope ? ` · share scope: ${evidenceScope}` : ""}
+          </p>
           {data.quoteContext && (
             <p id="review-context" className="inspector__detail">
               …{data.quoteContext}…
@@ -1403,6 +1594,67 @@ export function NodeInspector({
       {data.family !== "evidence" && data.family !== "action" && <GateEditor node={node} />}
         </>
       )}
+
+      {/* W4c: the pointer alternative to dragging. Each press is one edit. */}
+      <details className="nudge">
+        <summary id="arrange-card">Arrange</summary>
+        <span className="nudge__label" id="nudge-label">
+          Position
+        </span>
+        <div
+          className="nudge__pad"
+          role="group"
+          aria-labelledby="nudge-label"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            // Escape goes back to the card: the card is the object that moved.
+            event.preventDefault();
+            event.stopPropagation();
+            requestNodeFocus(node.id);
+          }}
+        >
+          <button
+            id="nudge-left"
+            type="button"
+            className="quiet small"
+            aria-label="Nudge left by 20 canvas units"
+            onClick={() => nudge(node.id, -NUDGE_STEP, 0)}
+          >
+            <span aria-hidden="true">←</span> Left
+          </button>
+          <button
+            id="nudge-right"
+            type="button"
+            className="quiet small"
+            aria-label="Nudge right by 20 canvas units"
+            onClick={() => nudge(node.id, NUDGE_STEP, 0)}
+          >
+            <span aria-hidden="true">→</span> Right
+          </button>
+          <button
+            id="nudge-up"
+            type="button"
+            className="quiet small"
+            aria-label="Nudge up by 20 canvas units"
+            onClick={() => nudge(node.id, 0, -NUDGE_STEP)}
+          >
+            <span aria-hidden="true">↑</span> Up
+          </button>
+          <button
+            id="nudge-down"
+            type="button"
+            className="quiet small"
+            aria-label="Nudge down by 20 canvas units"
+            onClick={() => nudge(node.id, 0, NUDGE_STEP)}
+          >
+            <span aria-hidden="true">↓</span> Down
+          </button>
+        </div>
+        <p className="hint" id="nudge-hint">
+          Each press moves the card 20 canvas units and is one undo step: nudge is the keyboard
+          alternative to dragging. Escape returns focus to the card.
+        </p>
+      </details>
 
       <button
         id="delete-node"

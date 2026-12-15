@@ -40,6 +40,93 @@ const AT_19 = {
 };
 
 describe("the routed comparison", () => {
+  const twoArrivals = {
+    requestedUnits: 2,
+    pools: [AT_19.pools[0], { ...AT_19.pools[1], availableSeconds: 180 }],
+  };
+
+  it("does not call a different completed case a saving, or leak observed IDs in the warning", () => {
+    const cases = [{ id: "private-E", route: "exception" }, { id: "private-S", route: "standard" }];
+    const swapped = compare({ ...twoArrivals, cases, order: "observed" });
+    expect([swapped.oldUnits, swapped.newUnits, swapped.oldMinutes, swapped.newMinutes]).toEqual([1, 1, 3, 1]);
+    expect(swapped).toMatchObject({ basis: "unknown", releasedMinutes: null, throughputDelta: null });
+    expect(swapped.sweep[0]).toMatchObject({ verdict: "unknown", releasedMinutes: null });
+    expect(swapped.basisText).toMatch(/different cases/i);
+    expect(swapped.reversal).not.toMatch(/private-|minutes less|ahead|no recorded capacity/i);
+    expect(compare({ ...twoArrivals, cases: [...cases].reverse(), order: "observed" }))
+      .toMatchObject({ basis: "minutes_at_same_completions", releasedMinutes: 2 });
+  });
+
+  it("rejects displaced modeled positions both at the current mix and inside a compressed sweep", () => {
+    for (const exceptions of [0, 1, 2]) {
+      const result = compare({ ...twoArrivals, cases: { standard: 2 - exceptions, exception: exceptions }, order: "exception_first" });
+      expect(result.sweep[1]).toMatchObject({ verdict: "unknown", releasedMinutes: null });
+      if (exceptions === 1) expect(result.basisText).toMatch(/modeled positions/i);
+    }
+  });
+
+  it("does not call a held or rejected case a saving, even when the same prefix completes", () => {
+    for (const state of ["unknown", "fail"]) {
+      const result = compare({
+        ...twoArrivals, cases: { standard: 1, exception: 1 },
+        gates: [{ id: "release", state }], hold: { gateId: "release", placement: "before_exception" },
+      });
+      expect(result).toMatchObject({ basis: "unknown", releasedMinutes: null });
+      expect(result.sweep[1]).toMatchObject({ verdict: "unknown", releasedMinutes: null });
+      expect(result.reversal).toMatch(/eligibility/i);
+    }
+  });
+
+  it("does not declare a gain when more finish by displacing a previously completed case", () => {
+    const result = compare({ ...twoArrivals, requestedUnits: 3, cases: { standard: 2, exception: 1 }, order: "exception_first" });
+    expect(result).toMatchObject({ oldUnits: 1, newUnits: 2, basis: "unknown", releasedMinutes: null });
+    expect(result.sweep[1].verdict).toBe("unknown");
+  });
+
+  it("requires aligned observed IDs and recognizes only a qualifying strict superset", () => {
+    const plan = {
+      ...twoArrivals, order: "observed",
+      cases: [{ id: "A", route: "standard" }, { id: "B", route: "standard" }],
+      gates: [{ id: "release", state: "pass" }], requiredGates: ["release"],
+    };
+    const valid = compare(plan);
+    expect(valid).toMatchObject({ basis: "throughput", throughputDelta: 1, releasedMinutes: null });
+    expect(valid.sweep[0].verdict).toBe("ahead");
+    const stale = simulateRouted(spec({ ...plan, cases: [...plan.cases].reverse() }));
+    const refused = compareRouted(spec(plan), stale, 180)!;
+    expect(refused).toMatchObject({ basis: "unknown", throughputDelta: null, releasedMinutes: null });
+    expect(refused.sweep[0].verdict).toBe("unknown");
+  });
+
+  it("does not mix an observed row with a different, invented arrival order", () => {
+    const observed = compare({
+      requestedUnits: 3,
+      order: "observed",
+      cases: [
+        { id: "E", route: "exception" },
+        { id: "S1", route: "standard" },
+        { id: "S2", route: "standard" },
+      ],
+    });
+    expect(observed.coverage).toEqual({ from: 1, to: 1, omitted: 3 });
+    expect(observed.sweep).toHaveLength(1);
+    expect(observed.reversal).toMatch(/observed order/i);
+  });
+
+  it("does not round a one-second improvement into zero minutes more", () => {
+    const result = compare({
+      requestedUnits: 1,
+      cases: { standard: 1, exception: 0 },
+      arms: {
+        standard: [{ id: "std", poolId: "reviewer", seconds: 179 }],
+        exception: [{ id: "exc", poolId: "reviewer", seconds: 360 }],
+      },
+    });
+    expect(result.sweep[0].verdict).toBe("ahead");
+    expect(result.releasedMinutes).toBeGreaterThan(0);
+    expect(result.reversal).toMatch(/minutes less/);
+  });
+
   it("draws the old route from the recorded baseline and finds where it reverses", () => {
     const comparison = compare();
     expect(comparison.oldUnits).toBe(10);
@@ -132,7 +219,7 @@ describe("the routed comparison", () => {
     expect(text).toContain("refuses 2 case(s) after exception review");
   });
 
-  it("compares throughput when an unrecorded authority holds the exceptions at capacity 19", () => {
+  it("reports raw counts but no winner when unrecorded authority holds exceptions at capacity 19", () => {
     const comparison = compare({
       ...AT_19,
       gates: [{ id: "authorized_release", state: "unknown" }],
@@ -142,11 +229,11 @@ describe("the routed comparison", () => {
     expect(comparison.newUnits).toBe(8);
     expect(comparison.newMinutes).toBe(8);
     expect(comparison.oldUnits).toBe(6);
-    expect(comparison.basis).toBe("throughput");
+    expect(comparison.basis).toBe("unknown");
     expect(comparison.throughputDelta).toBe(2);
-    // Held exceptions leave 10-e standard completions: ahead while that beats six
-    // (and at four exceptions, six completions in 6 minutes against 18).
-    expect(comparison.reversal).toContain("ahead at 0–4, behind at 5–10");
+    expect(comparison.reversal).toContain("Release eligibility");
+    expect(comparison.reversal).toContain("completion count only: first behind at 5 exceptions; not a verdict");
+    expect(comparison.sweep.slice(1).every((row) => row.verdict === "unknown" && row.releasedMinutes === null)).toBe(true);
     expect(comparison.changes.map((change) => change.id)).toEqual(["overloaded", "hold", "reversal"]);
   });
 
@@ -161,7 +248,7 @@ describe("the routed comparison", () => {
     expect(comparison.oldUnits).toBe(10);
     expect(comparison.newUnits).toBe(8);
     expect(comparison.throughputDelta).toBe(-2);
-    expect(comparison.reversal).toContain("behind at 0–8");
+    expect(comparison.reversal).toContain("unknown at 0–8");
   });
 
   it("reports an unknown comparison, not a saving, when a pool has no recorded capacity", () => {
@@ -219,5 +306,44 @@ describe("the routed comparison", () => {
     expect(compareRouted(plan, simulateRouted(plan), null)).toBeNull();
     expect(compareRouted(plan, simulateRouted(plan), 0)).toBeNull();
     expect(compareRouted(plan, simulateRouted(plan), 90.5)).toBeNull();
+  });
+
+  it("uses the observed simulation result at the observed exception count instead of standard_first", () => {
+    // 2 clerk-minute standard cases and 2 exception cases interleaved in arrival order:
+    // standard_first would release both standards cleanly, whereas observed order ("exception"
+    // first exhausting clerk before standard) or differing pool pressure must match `result` at `here`.
+    const observedPlan = {
+      requestedUnits: 3,
+      currency: "CAD" as const,
+      unitPriceCents: 10_000,
+      pools: [
+        { id: "clerk", availableSeconds: 180, rateCentsPerHour: 0 },
+        { id: "reviewer", availableSeconds: 600, rateCentsPerHour: 0 },
+      ],
+      arms: {
+        standard: [{ id: "std", poolId: "clerk", seconds: 90 }],
+        exception: [
+          { id: "exc-intake", poolId: "clerk", seconds: 120 },
+          { id: "exc-review", poolId: "reviewer", seconds: 300 },
+        ],
+      },
+      cases: [
+        { id: "C-1", route: "exception" as const },
+        { id: "C-2", route: "standard" as const },
+        { id: "C-3", route: "standard" as const },
+      ],
+      order: "observed" as const,
+      gates: [{ id: "authorized_release", state: "pass" as const }],
+      hold: { gateId: "authorized_release", placement: "before_exception" as const },
+      missing: { disposition: "hold" as const },
+    };
+    const observedResult = simulateRouted(observedPlan);
+    // In observed order: C-1 exception uses 120s clerk (leaving 60s), so C-2 and C-3 standard (90s each) block! -> 1 completed.
+    // Under standard_first, C-2 and C-3 standard would finish (2 * 90 = 180s) -> 2 completed.
+    expect(observedResult.ledger.completed).toBe(1);
+    const comparison = compareRouted(observedPlan, observedResult, 180)!;
+    const here = comparison.sweep.find((row) => row.exceptions === 1)!;
+    expect(here.newCompleted).toBe(1);
+    expect(comparison.newUnits).toBe(1);
   });
 });

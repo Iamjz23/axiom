@@ -1,0 +1,18 @@
+.ap-outcomes {
+  display: grid;
+  gap: .75rem;
+  margin: .65rem 0;
+  min-width: 0;
+  font-size: .875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.ap-outcomes summary { cursor: pointer; }
+.ap-outcomes p { margin: .35rem 0; }
+.ap-outcomes .mini-field, .ap-outcomes .two-up > * { min-width: 0; }
+.ap-outcomes input:not([type=checkbox]), .ap-outcomes select { width: 100%; min-width: 0; }
+.ap-outcome-card { border-inline-start: 3px solid currentColor; padding-inline-start: .75rem; }
+.ap-outcome-card[data-status=stop] > strong { color: var(--danger, #b0352e); }
+.ap-outcome-card dl { display: grid; gap: .5rem; margin: .65rem 0; }
+.ap-outcome-card dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; }
+@media print { .ap-outcomes { display: none; } }

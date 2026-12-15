@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, Request
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from . import (
     ENGINE_VERSION,
@@ -25,8 +26,9 @@ from .errors import ApiProblem
 from .graph import GRAPH_SCHEMA_VERSION, LEGACY_GRAPH_SCHEMA_VERSIONS, GraphIn
 from .grounding import locate_quote
 from .imports import batches
-from .imports.mapping import Mapping
 from .schemas import StrictModel
+from .studio_api import _AtomicStore
+from .synthesis import GhostInput
 
 router = APIRouter(prefix="/api")
 
@@ -75,15 +77,32 @@ class IntentSeenIn(StrictModel):
 
 
 class BranchSaveIn(StrictModel):
-    base_rev: int = Field(ge=0)
+    base_rev: int = Field(ge=0, le=2**63 - 1)
     graph: GraphIn
+    command_id: str | None = Field(default=None, pattern=r"^[0-9a-f]{32}$", max_length=32)
+
+    @field_validator("command_id")
+    @classmethod
+    def valid_command(cls, key: str | None) -> str:
+        if key is None:
+            raise ValueError("Omit a legacy command key; do not pass null.")
+        return key
 
 
 class ForkIn(StrictModel):
     child_id: str = Field(min_length=1, max_length=64)
     name: str = Field(min_length=1, max_length=120)
-    base_rev: int = Field(ge=0)
+    base_rev: int = Field(ge=0, le=2**63 - 1)
     graph: GraphIn | None = None
+    synthesis: GhostInput | None = None
+    upgrade: Literal["routed-week/2", "routed-week/3"] | None = None
+
+    @field_validator("upgrade")
+    @classmethod
+    def explicit_upgrade(cls, value):
+        if value is None:
+            raise ValueError("Omit upgrade on an ordinary fork.")
+        return value
 
 
 class BlueprintPatch(StrictModel):
@@ -91,6 +110,9 @@ class BlueprintPatch(StrictModel):
 
 
 class SourceIn(StrictModel):
+    # Paired only for a new project's initial paste; old versioned adds omit both.
+    branch_id: str | None = Field(default=None, min_length=1, max_length=64)
+    base_rev: int | None = Field(default=None, ge=0, le=2**53-1)
     title: str = Field(min_length=1, max_length=200)
     text: str = Field(min_length=1, max_length=200_000)
     author: str | None = Field(default=None, max_length=120)
@@ -164,26 +186,7 @@ class DrillIn(StrictModel):
     explanation: str | None = Field(default=None, max_length=2000)
 
 
-class ImportMappingIn(StrictModel):
-    case_key: str = Field(min_length=1, max_length=80)
-    currency: str = Field(min_length=3, max_length=3)
-    quantity: str | None = Field(default=None, max_length=80)
-    unit_price: str | None = Field(default=None, max_length=80)
-    activity: str | None = Field(default=None, max_length=80)
-    timestamp: str | None = Field(default=None, max_length=80)
-    # Handbook 4 line 191: the parent object a case belongs to. Without this the
-    # field existed on the Mapping but no HTTP caller could set it - StrictModel
-    # rejected it as an unknown key.
-    parent_key: str | None = Field(default=None, max_length=80)
-    # Handbook 4: the actor a row names. The panel's "Actor / role" select sends
-    # `role`; without this field the whole mapping was refused as extra_forbidden.
-    role: str | None = Field(default=None, max_length=80)
-    time_format: str | None = Field(default=None, max_length=40)
-    time_zone: str | None = Field(default=None, max_length=60)
-    locale: str = Field(default="en-CA", max_length=20)
-    delimiter: str = Field(default=",", max_length=1)
-    # Per-column permission: a file ships only when every named column is cleared.
-    column_scopes: dict[str, Literal["private", "shareable"]] = Field(default_factory=dict)
+from .import_depth_api import ImportMappingIn, _mapping
 
 
 class ImportPreviewIn(StrictModel):
@@ -234,6 +237,8 @@ def health(request: Request) -> dict[str, Any]:
             "engines": {
                 "serial": ENGINE_VERSION,
                 "routed": replay.ROUTED_ENGINE,
+                "plan": replay.PLAN_ENGINE,
+                "vector": replay.VECTOR_ENGINE,
             },
             "replay_runner": replay.RUNNER_VERSION,
             "decision_policy": store.POLICY_VERSION,
@@ -411,7 +416,7 @@ def read_branch(branch_id: str, request: Request) -> dict:
 
 @router.put("/branches/{branch_id}")
 def save_branch(branch_id: str, payload: BranchSaveIn, request: Request) -> dict:
-    return store.save_branch(_db(request), branch_id, payload.base_rev, payload.graph)
+    return store.save_branch(_db(request), branch_id, payload.base_rev, payload.graph, command_id=payload.command_id)
 
 
 @router.post("/branches/{branch_id}/fork", status_code=201)
@@ -423,6 +428,8 @@ def fork_branch(branch_id: str, payload: ForkIn, request: Request) -> dict:
         name=payload.name,
         base_rev=payload.base_rev,
         graph=payload.graph,
+        synthesis=payload.synthesis,
+        upgrade=payload.upgrade,
     )
 
 
@@ -431,27 +438,52 @@ def list_sources(blueprint_id: str, request: Request) -> dict:
     return store.list_sources(_db(request), blueprint_id)
 
 
+def _paste_conflict():
+    return ApiProblem(409, "paste_changed", "The project or source changed. Check the saved sources.")
+
+
+def _paste_row(tx, blueprint_id: str, payload: SourceIn, values: dict):
+    # Only the first paste on the just-created root can be retried. An id
+    # collision is not proof, even when the visible text happens to match.
+    if (payload.base_rev != 0
+            or not tx.execute("SELECT 1 FROM branches WHERE blueprint_id=? AND id=? AND rev=0 AND parent_id IS NULL",
+                              (blueprint_id, payload.branch_id)).fetchone()
+            or store.is_private_case(tx, blueprint_id)
+            or tx.execute("SELECT 1 FROM withdrawals WHERE blueprint_id=?", (blueprint_id,)).fetchone()):
+        raise _paste_conflict()
+    rows = tx.execute("SELECT * FROM sources WHERE blueprint_id=? LIMIT 2", (blueprint_id,)).fetchall()
+    if not rows:
+        return None
+    row = rows[0]
+    if (len(rows) != 1 or row["version"] != 1 or row["id"] != payload.source_id
+            or row["source_text"] != payload.text
+            or row["sha256"] != hashlib.sha256(payload.text.encode("utf-8")).hexdigest()
+            or any(row[k] != v for k, v in values.items() if k not in {"text", "source_id", "captured_at"})):
+        raise _paste_conflict()
+    return store._source_meta(row)
+
+
 @router.post("/blueprints/{blueprint_id}/sources", status_code=201)
 def add_source(blueprint_id: str, payload: SourceIn, request: Request) -> dict:
-    return store.add_source(
-        _db(request),
-        blueprint_id,
-        title=payload.title,
-        text=payload.text,
-        author=payload.author,
-        source_type=payload.source_type,
-        captured_at=payload.captured_at,
-        as_of=payload.as_of,
-        url=payload.url,
-        share_scope=payload.share_scope,
-        source_key=payload.source_key,
-        source_id=payload.source_id,
-        purpose=payload.purpose,
-        region=payload.region,
-        applicable_period=payload.applicable_period,
-        owner_role=payload.owner_role,
-        refresh_policy=payload.refresh_policy,
-    )
+    if payload.source_type == "case_record":
+        raise ApiProblem(422, "case_source", "Create a private case through its intake.")
+    db = _db(request)
+    scope = {"base_rev", "branch_id"}
+    values = payload.model_dump(exclude=scope)
+    if not (payload.model_fields_set & scope):
+        return store.add_source(db, blueprint_id, **values)
+    if (payload.base_rev is None or not payload.branch_id or not payload.source_id or not payload.source_key
+            or payload.source_type not in {"pasted", "public_document"} or payload.captured_at is not None):
+        raise ApiProblem(422, "invalid_paste", "Use the original project and paste identity.")
+    with db.write() as tx:
+        if _paste_row(tx, blueprint_id, payload, values) is None:
+            store.add_source(_AtomicStore(tx), blueprint_id, **values)
+    with db.connection() as tx:
+        tx.execute("BEGIN")
+        saved = _paste_row(tx, blueprint_id, payload, values)
+        if not saved:
+            raise _paste_conflict()
+        return saved
 
 
 @router.get("/sources/{source_id}")
@@ -529,8 +561,7 @@ def locate(source_id: str, payload: LocateIn, request: Request) -> dict:
     }
 
 
-def _mapping(payload: ImportMappingIn) -> Mapping:
-    return Mapping(**payload.model_dump())
+# `_mapping` is imported from `.import_depth_api` so standard and depth routes share one validator.
 
 
 @router.post("/blueprints/{blueprint_id}/imports/preview")

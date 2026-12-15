@@ -1,4 +1,7 @@
-import { useEffect, useRef } from "react";
+import { useContext, useEffect, useRef, useState } from "react";
+import { LiveContext } from "./liveBoard";
+import { LiveFace } from "./LiveFace";
+import { Icon } from "../shell/StudioChrome";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import type { BoardNode, CardData, Family, Lens } from "../domain/types";
 import type { DiffMark } from "../domain/diff";
@@ -16,6 +19,17 @@ const FAMILY_LABEL: Record<Family, string> = {
   economics: "Economics",
   evidence: "Evidence",
   action: "Action",
+};
+
+// Geometry mirrors function: input tray, process, shared pool, fork, output.
+const glyphs: Record<Family,string> = {
+  demand: "M3 12h12m-5-5 5 5-5 5M4 7V3h16v18H4v-4",
+  process: "M4 5h16v14H4ZM1 12h3m16 0h3M9 10l3 2-3 2m5 0h2",
+  constraint: "M3 6h18M3 12h11M3 18h15M18 9v6",
+  decision: "M2 12h5c5 0 4-7 9-7h5m-4-3 4 3-4 3M7 12c5 0 4 7 9 7h5m-4-3 4 3-4 3",
+  economics: "M3 20h18M5 16v-5m6 5V7m6 9V3",
+  evidence: "M5 3h10l4 4v14H5ZM9 10h6m-6 4h6m-6 4h3",
+  action: "M14 2 5 14h6l-1 8 9-13h-6Z",
 };
 
 function metrics(data: CardData, currency: "CAD" | "USD"): string[] {
@@ -84,6 +98,7 @@ function lensLine(data: CardData, lens: Lens): string {
     if (data.family === "constraint") return `Pool: ${data.resourceLabel ?? data.resourceId ?? "unknown"}`;
     if (data.family === "economics") return `Perspective: ${data.perspective ?? "shop"}`;
     if (data.family === "evidence") return `Reviewer decision: ${data.review ?? "assumed"}`;
+    if (data.family === "decision") return `Attribute: ${data.attribute ?? "triage rule"}`;
     return "Accountable action";
   }
   if (lens === "workflow") {
@@ -94,6 +109,11 @@ function lensLine(data: CardData, lens: Lens): string {
     if (data.family === "constraint") return "Scarce time shared across steps";
     if (data.family === "economics") return "Accepted outcome, measured weekly";
     if (data.family === "evidence") return "Attached to a specific claim";
+    if (data.family === "decision") {
+      return data.observedCases?.length
+        ? `${data.observedCases.length} observed cases (list order)`
+        : `${data.standardCases ?? "?"} standard · ${data.exceptionCases ?? "?"} exception`;
+    }
     return "Intervention on the route";
   }
   if (data.family === "demand") {
@@ -109,11 +129,29 @@ function lensLine(data: CardData, lens: Lens): string {
   }
   if (data.family === "economics") return `Payer perspective: ${data.perspective ?? "shop"}`;
   if (data.family === "evidence") return `Claim status: ${data.review ?? "assumed"}`;
+  if (data.family === "decision") return `Missing attribute: ${data.missing ?? "hold"}`;
   return "Decision action";
 }
 
 export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   const family = data.family;
+  const live = useContext(LiveContext);
+  const signal = live?.nodes.get(id);
+  const tools = live && !live.masked ? live.tools : null;
+  const path = tools?.path;
+  const prior = tools?.lane?.targetId === id ? tools.lane.seconds : null;
+  const fault = path?.rootIds.includes(id);
+  const jam = path?.jamId === id;
+  const loss = path?.lossId === id;
+  const marker = [fault && "Fault", jam && "Jam", loss && "Loss"].filter(Boolean).join(" · ");
+  const flags = !tools?.reviewing && tools?.diagnosis.flags.get(id);
+  const trace = live?.trace;
+  // In a serial workflow the pool feeds all its steps from a separate lane.
+  // Keep its pins off the horizontal work channel; pin IDs stay canonical.
+  const serial = !!live && !live.routed;
+  const traced = trace?.nodeId === id ? "current" : (trace?.poolNodeId === id || trace?.poolNodeIds?.includes(id)) ? "resource"
+    : trace?.visitedNodeIds.includes(id) ? "past" : trace?.dependentNodeIds?.includes(id) ? "dependent" : undefined;
+  const [hint, setHint] = useState(false);
   // W5c.1: the canvas marks a card the trial added or changed. It is a reading,
   // injected on the drawn node only; it never enters the saved card data.
   const diffMark = (data as CardData & { __diff?: DiffMark }).__diff;
@@ -129,6 +167,11 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   // The branch contract owns the currency on the canvas too. The selector
   // returns a primitive, so a card re-renders only when the currency changes.
   const currency = useBlueprint((state) => branchCurrency(state.nodes));
+  const sourceScope = useBlueprint((state) =>
+    data.family === "evidence" && data.sourceId
+      ? state.sources.find((item) => item.id === data.sourceId)?.share_scope ?? null
+      : null,
+  );
   // Every pin is named by its relation and, when a wire already reaches it, by
   // the card at the other end (W4c). The map holds a stable object per card, so
   // a drag does not re-render every card to rename a pin.
@@ -143,7 +186,9 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
     const card = articleRef.current;
     if (!card) return;
     for (const handle of card.querySelectorAll<HTMLElement>(".react-flow__handle")) {
-      handle.tabIndex = 0;
+      handle.tabIndex = tools?.reviewing ? -1 : 0;
+      if (tools?.reviewing) handle.setAttribute("aria-disabled", "true");
+      else handle.removeAttribute("aria-disabled");
       handle.setAttribute("role", "button");
       const handleId = handle.getAttribute("data-handleid");
       if (!handleId) continue;
@@ -152,9 +197,11 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       else handle.removeAttribute("aria-pressed");
       handle.classList.toggle("is-pending", isPending);
     }
-  }, [family, pending, id]);
+  }, [family, pending, id, tools?.reviewing]);
 
   const activatePin = (handleId: string) => {
+    if (tools?.reviewing) { announce("Close the preview before changing connections."); return; }
+    if (live?.sandbox) { announce("Save this variant or revert before changing connections."); return; }
     const info = pinInfo(handleId);
     if (!info) return;
     const pin = {
@@ -187,9 +234,25 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       ref={articleRef}
       className={`card card--${family}${selected ? " is-selected" : ""}${diffMark ? ` card--diff-${diffMark.status}` : ""}`}
       aria-label={`${FAMILY_LABEL[family]}: ${data.title}`}
-      aria-current={selected ? true : undefined}
+      aria-current={selected || tools?.inspected === id ? true : undefined}
+      aria-keyshortcuts={tools?.inspectPlan ? "Enter Space" : undefined}
+      data-plan-inspect={tools?.inspectPlan ? true : undefined}
+      title={tools?.inspectPlan ? "Show this card’s setting or case details" : undefined}
       aria-describedby={diffMark ? `card-diff-${id}` : undefined}
       data-family={family}
+      data-live={signal ? "true" : undefined}
+      data-load={signal?.pool?.state}
+      data-resource-breakdown={signal?.resourceBreakdown || undefined}
+      data-private={signal?.private || undefined}
+      data-modified={signal?.modified || undefined}
+      data-trace={traced}
+      data-diagnosed={tools?.inspected === id || undefined}
+      data-ghost-old={prior != null || undefined}
+      data-probe-target={tools?.target === id || undefined}
+      data-probe-path={path?.nodeIds.includes(id) || undefined}
+      data-probe-root={fault || undefined}
+      data-probe-jam={jam || undefined}
+      data-probe-loss={loss || undefined}
       data-diff-status={diffMark ? diffMark.status : undefined}
       tabIndex={0}
       onPointerDown={(event) => {
@@ -202,7 +265,13 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       onClick={(event) => {
         const handle = handleAt(event.target);
         const handleId = handle?.getAttribute("data-handleid");
-        if (!handleId) return;
+        if (!handleId) {
+          if (tools?.inspectPlan) {
+            event.stopPropagation();
+            tools.inspectPlan(id);
+          }
+          return;
+        }
         event.stopPropagation();
         const start = pointerStart.current;
         pointerStart.current = null;
@@ -214,6 +283,16 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
         activatePin(handleId);
       }}
       onKeyDown={(event) => {
+        if (event.target instanceof Element && event.target.closest("[data-live-input]")) return;
+        if (tools?.reviewing) {
+          if (event.target === event.currentTarget && tools.inspectPlan &&
+              (event.key === "Enter" || event.key === " ")) {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!event.repeat) tools.inspectPlan(id);
+          }
+          return;
+        }
         const handle = handleAt(event.target);
         const handleId = handle?.getAttribute("data-handleid");
         if (handle && handleId) {
@@ -304,7 +383,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
             position={Position.Left}
             id="volume_in"
             className="port port--flow"
-            style={{ top: "30%" }}
+            style={serial ? undefined : { top: "30%" }}
             aria-label={pinName("volume_in")}
           />
           <Handle
@@ -312,15 +391,15 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
             position={Position.Right}
             id="volume_out"
             className="port port--flow"
-            style={{ top: "30%" }}
+            style={serial ? undefined : { top: "30%" }}
             aria-label={pinName("volume_out")}
           />
           <Handle
             type="target"
-            position={Position.Right}
+            position={serial ? Position.Bottom : Position.Right}
             id="resource_in"
             className="port port--pool"
-            style={{ top: "68%" }}
+            style={serial ? undefined : { top: "68%" }}
             aria-label={pinName("resource_in")}
           />
           <Handle
@@ -336,6 +415,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
             position={Position.Bottom}
             id="action_in"
             className="port port--action"
+            style={serial ? { left: "78%" } : undefined}
             aria-label={pinName("action_in")}
           />
           <Handle
@@ -360,7 +440,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
         <>
           <Handle
             type="source"
-            position={Position.Left}
+            position={serial ? Position.Top : Position.Left}
             id="resource_out"
             className="port port--pool"
             aria-label={pinName("resource_out")}
@@ -430,7 +510,53 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
       )}
 
       <header className="card__head">
-        <span className="card__family">{FAMILY_LABEL[family]}</span>
+        <span className="card__family">
+          {signal && <svg aria-hidden="true" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"><path d={glyphs[family]} /></svg>}
+          {FAMILY_LABEL[family]}
+        </span>
+        {signal?.private && <span className="live-private" title="Private">
+          <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+            <rect x="3" y="7" width="10" height="7" rx="2" /><path d="M5 7V5a3 3 0 0 1 6 0v2"/>
+          </svg><span className="sr-only">Private</span>
+        </span>}
+        {signal?.modified && <span className="live-modified" title="Modified"><span className="sr-only">Modified</span></span>}
+        {prior == null && signal?.pool && <span className="live-health-dot" title={signal.pool.state} aria-label={"Pool: " + signal.pool.state} />}
+        {marker && <span className="probe-marker">{marker}</span>}
+        {tools && !tools.synthesizing && <span className="node-instruments nodrag nopan" data-live-input=""
+          onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}
+          onKeyDown={(e) => e.stopPropagation()}>
+          {flags && flags.length > 0 && <button type="button" className="xray-node" id={"xray-node-" + id}
+            aria-label={"X-Ray: " + data.title + ", " + flags.length + " flagged"}
+            title={flags.map((item) => item.title).join(" · ")}
+            onClick={() => tools.discover(id, "xray-node-" + id)}>
+            <svg width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" aria-hidden="true">
+              <path d="M10 2 19 18H1ZM10 7v5m0 2v1"/>
+            </svg>
+          </button>}
+          {!tools.reviewing && <span className="live-hint" onMouseLeave={() => setHint(false)}>
+            <button id={"discover-" + id} type="button" aria-label={"Why keep " + data.title + "?"}
+              aria-describedby={hint && signal?.why ? "why-" + id : undefined}
+              onMouseEnter={() => setHint(true)} onClick={() => tools.discover(id, "discover-" + id)}
+              onFocus={() => setHint(true)} onBlur={() => setHint(false)}
+              onKeyDown={(e) => { if (e.key === "Escape") setHint(false); }}>?</button>
+            {hint && signal?.why && signal.tax && <span id={"why-" + id} role="tooltip">
+              <b>Why insiders keep it</b>{signal.why}<b>Hidden tax</b>{signal.tax}
+            </span>}
+          </span>}
+          {family === "process" && !tools.reviewing && <button type="button"
+            className="node-probe node-synthesize" id={"synthesize-" + id}
+            disabled={!tools.canSynthesize || !data.activeSeconds || data.activeSeconds < 2}
+            aria-label={"Synthesize alternatives for " + data.title}
+            title={!tools.canSynthesize ? "Save the model before comparing alternatives." : "Synthesize modeled alternatives"}
+            onClick={() => tools.synthesize(id)}>
+            <Icon name="synthesize" /><span>Synthesize</span>
+          </button>}
+          {tools.canProbe(id) && <button type="button" className="node-probe" id={"probe-node-" + id}
+            data-probe-node={id} aria-pressed={tools.target === id} aria-label={"Probe " + data.title}
+            title={"Probe " + data.title} onClick={() => tools.probe(id)}>
+            <Icon name="probe" /><span>Probe</span>
+          </button>}
+        </span>}
         {diffMark && (
           <span
             id={`card-diff-${id}`}
@@ -444,9 +570,22 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
               : `Changed${diffMark.fields?.length ? ` · ${diffMark.fields.length}` : ""}`}
           </span>
         )}
-        {family === "evidence" && <span className={`badge badge--${review}`}>{review}</span>}
+        {family === "evidence" && (
+          <>
+            {sourceScope && (
+              <span className="chip" data-share-scope={sourceScope}>
+                {sourceScope}
+              </span>
+            )}
+            <span className={`badge badge--${review}`}>{review}</span>
+          </>
+        )}
       </header>
       <h3 className="card__title">{data.title}</h3>
+      {prior != null ? <p className="ghost-old-value">Before · {prior} s / case</p>
+        : signal && live && (signal.control || signal.metric || live.masked)
+        ? <LiveFace id={id} title={data.title} signal={signal} disabled={live.disabled} masked={live.masked} />
+        : <>
       {data.subtitle && <p className="card__subtitle">{data.subtitle}</p>}
       <p className="card__lens">{lensLine(data, lens)}</p>
       <dl className="card__metrics">
@@ -462,6 +601,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
           {data.tag && <span className="tag">{data.tag}</span>}
         </footer>
       )}
+      </>}
     </article>
   );
 }
