@@ -64,6 +64,41 @@ test("4.2 extends the 278 original checks and three unchanged negative controls"
   }
 });
 
+test("4.3 extends the prior 292 faults with nine disclosure and seven case checks", () => {
+  // Only the AP early-key anchor moved: review is now assigned before
+  // serialization. Preserve its premature coach, target and intended failure.
+  const prior = CASES.slice(0, 295);
+  assert.equal(createHash("sha256").update(JSON.stringify(prior)).digest("hex"),
+    "65088424a611db72466938471223cac27b49e57bf118be93523aa315034d217f");
+  const added = CASES.slice(295);
+  assert.deepEqual(added.map((row) => row.id), [
+    "V43F-queued-scope",
+    "V43F-quantity-laundering",
+    "V43F-foreign-observation",
+    "V43F-clipped-intent",
+    "V43F-pair-authority",
+    "V43F-retroactive-rule",
+    "V43F-intervention-credit",
+    "V43F-actual-cut",
+    "V43F-threshold-attribution",
+    "V43G-case-source",
+    "V43G-case-history",
+    "V43G-case-egress",
+    "V43G-case-bytes",
+    "V43G-exact-floor",
+    "V43G-notice-offset",
+    "V43G-handoff-account",
+  ]);
+  for (const entry of added) {
+    assert.ok(!entry.control && entry.expect, entry.id + " must name the regression");
+    assert.notEqual(entry.find, entry.replace, entry.id + " must change a rule");
+    const source = readFileSync(join(root, entry.file), "utf8");
+    assert.equal(source.split(inLineEndingsOf(source, entry.find)).length - 1, 1, entry.id + " must be unique");
+    const target = readFileSync(join(root, fixtureOf(entry).test_target), "utf8");
+    assert.equal(target.split(entry.expect).length - 1, 1, entry.id + " must name one exact assertion");
+  }
+});
+
 test("the harness has a real case list", () => {
   assert.ok(Array.isArray(CASES));
   assert.ok(CASES.length >= 6, `only ${CASES.length} cases`);
