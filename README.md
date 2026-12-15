@@ -1,4 +1,4 @@
-# AXIOM v3
+# AXIOM
 
 A personal, local decision notebook. One decision, one week, one clearly defined unit:
 draw the route, calculate the requested and feasible result, attach the exact evidence,
