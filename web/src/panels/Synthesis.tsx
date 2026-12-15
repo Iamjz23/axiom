@@ -1,3 +1,4 @@
+import type { BoardNode } from "../domain/types";
 import {OptionStudy} from "./OptionStudy";
 import { useEffect, useRef, useState } from "react";
 import { formatCentsExact } from "../domain/format";
@@ -6,6 +7,35 @@ import { ghostOptions, previewGhost, type GhostInput, type GhostPreview } from "
 import { useBlueprint } from "../state/blueprint";
 import { ConstraintChain } from "./ConstraintChain";
 import "../styles/synthesis.css";
+
+function RouteReadout({original,selected}:{original:ProbeBoard;selected:GhostPreview}) {
+  const id=selected.input.node_id;
+  const link=(from:boolean)=>{
+    const ids=new Set(original.edges.filter(e=>e.relation==="flows_to" && (from?e.target===id:e.source===id))
+      .map(e=>from?e.source:e.target));
+    return [...ids].flatMap(k=>{
+      const n=original.nodes.find(x=>x.id===k);
+      return n?[n]:[];
+    });
+  };
+  const work=original.nodes.find(n=>n.id===id);
+  if(!work) return null;
+  const upstream=link(true), downstream=link(false);
+  const checks=(selected.addedNodeIds??[]).flatMap(i=>{
+    const n=selected.preview.nodes.find(n=>n.id===i && n.data.family==="process");
+    return n?[n]:[];
+  });
+  const names=(nodes:BoardNode[])=>nodes.map(n=>n.data.title).join(", ");
+  const served=selected.after.served;
+  return <details id="synthesis-path">
+    <summary>Read the preview route</summary>
+    {upstream.length>0 && <p>Upstream: {names(upstream)}</p>}
+    <p>Changed step: {work.data.title}</p>
+    {checks.length>0 && <p>Added check: {names(checks)}</p>}
+    {downstream.length>0 && <p>{downstream.every(n=>n.data.family==="economics")?"Outcome":"Next step"}: {names(downstream)}</p>}
+    <p>{served===null?"Served unknown":served+" served in this model"}</p>
+  </details>;
+}
 
 type Field = Exclude<keyof GhostInput, "version" | "engine_version" | "kind" | "node_id">;
 type Draft = Partial<Record<Field, string>>;
@@ -125,8 +155,13 @@ export function useSynthesis({ board, branchId, revision, saved, disabled, onOpe
     if (!active) return;
     requestAnimationFrame(() => document.getElementById("studio-synthesis")?.focus({ preventScroll: true }));
   }, [active?.targetId]);
+  const editFocus=useRef("ghost-active_seconds");
   useEffect(() => {
-    if (active?.editing) requestAnimationFrame(() => document.getElementById("ghost-active_seconds")?.focus());
+    if (!active?.editing) return;
+    const id=editFocus.current;
+    editFocus.current="ghost-active_seconds";
+    const frame=requestAnimationFrame(()=>document.getElementById(id)?.focus());
+    return ()=>cancelAnimationFrame(frame);
   }, [active?.editing]);
 
   const option = active?.choices[active.index];
@@ -237,11 +272,20 @@ export function useSynthesis({ board, branchId, revision, saved, disabled, onOpe
         </span>
         <button type="button" id="synthesis-adjust" aria-expanded={active.editing}
           disabled={!option} onClick={() => setState({ ...active, editing: !active.editing })}>Adjust</button>
+        {option?.input.kind==="assist" && !option.input.fallback_owner && <button type="button"
+          id="synthesis-fallback" className="button--quiet" disabled={locked} onClick={()=>{
+            if(active.editing) document.getElementById("ghost-fallback_owner")?.focus();
+            else {
+              editFocus.current="ghost-fallback_owner";
+              setState({...active,editing:true});
+            }
+          }}>Fallback owner missing</button>}
         <button type="button" id="synthesis-apply" disabled={!canApply}
           onClick={() => void apply()}>{active.busy ? "Applying…" : active.childId ? "Retry same variant" : "Apply to branch"}</button>
         <button type="button" id="synthesis-close" disabled={!!active.busy} onClick={close}>Cancel</button>
       </div>
       {(active.error || option?.issue) && <div role="alert">{active.error || option?.issue}</div>}
+      {selected && <RouteReadout original={active.board} selected={selected}/>}
       {selected && <ConstraintChain before={active.board} board={selected.preview} input={selected.input}
         branchId={active.branchId} revision={active.baseRev} disabled={locked || disabled || !saved}
         onTryCore={(value) => {

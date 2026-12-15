@@ -24,6 +24,10 @@ type Props = {
   onTrust: () => void;
   saveParked?: boolean;
   onTrace: () => void;
+  cue?: {label:string;run:()=>void;id?:string}|null;
+  cueSuspended?:boolean;
+  cueQuestion?:boolean;
+  manualTrace?:boolean;
   traceReady?: boolean;
   traceLabel?: string;
   whatIf?: boolean;
@@ -51,20 +55,20 @@ function useTooltip() {
   return { description, open, setOpen };
 }
 
-function Trace({ label, ready, traceable, onTrace, probing, synthesizing }: { label?: string; ready: boolean; traceable: boolean; onTrace: () => void; probing: boolean; synthesizing: boolean }) {
+function Trace({ label, ready, traceable, onTrace, probing, synthesizing,cue,manual }: { cue?:Props["cue"];manual?:boolean;label?: string; ready: boolean; traceable: boolean; onTrace: () => void; probing: boolean; synthesizing: boolean }) {
   const { description, open, setOpen } = useTooltip();
-  const reason = synthesizing ? "Close the Ghost to trace the saved branch." : probing ? "Close Probe before tracing an order." : !ready ? "Order tracing is not available yet." : !traceable ? "No cases to trace." : null;
+  const reason = cue ? null : synthesizing ? "Close the Ghost to trace the saved branch." : probing ? "Close Probe before tracing an order." : !ready ? "Order tracing is not available yet." : !traceable ? "No cases to trace." : null;
   return (
     <span className="hud-trace-wrap" tabIndex={reason ? 0 : undefined} role="group"
       aria-label="Order trace" aria-describedby={reason ? description : undefined}
       onFocus={() => setOpen(!!reason)} onBlur={() => setOpen(false)}
       onMouseEnter={() => setOpen(!!reason)} onMouseLeave={() => setOpen(false)}>
-      <button type="button" className="hud-trace" onClick={reason ? undefined : onTrace}
+      <button type="button" className="hud-trace" data-secondary={manual||undefined} id={cue?.id??(cue?"studio-cue":manual?"studio-manual-trace":undefined)} onClick={reason ? undefined : cue?.run??onTrace}
         disabled={!!reason} aria-describedby={reason ? description : undefined}>
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
             <circle cx="5" cy="18" r="2.5" /><path d="M7.5 18H16a3 3 0 0 0 0-6H8a3 3 0 0 1 0-6h11m-4-4 4 4-4 4" />
           </svg>
-          {label ?? "Trace 1 Order"}
+          {cue?.label ?? label ?? "Trace 1 Order"}
       </button>
       {reason && <span role="tooltip" id={description} hidden={!open}>{reason}</span>}
     </span>
@@ -134,6 +138,7 @@ function Trust({ audit, onTrust, liability, digest }: Pick<Props, "audit" | "onT
       <button type="button" className="hud-trust" onClick={onTrust} aria-describedby={description}
         onFocus={() => setOpen(true)} onBlur={() => setOpen(false)}>
         <span data-liability={evidence.status}>{evidence.status}</span>
+        {matched && <small>{evidence.count} of 2 distinct modeled faults survived</small>}
         <span className={verified?.restricted ? "hud-private" : ""}>{verified?.status ?? "Check sharing"} <span aria-hidden="true">↗</span></span>
       </button>
       <span role="tooltip" id={description} hidden={!open}>
@@ -143,7 +148,7 @@ function Trust({ audit, onTrust, liability, digest }: Pick<Props, "audit" | "onT
   );
 }
 
-export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, saveParked, traceReady = false, traceLabel, whatIf = false, probing = false, injected = false, synthesizing = false, liability }: Props) {
+export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, onTrace, saveParked, traceReady = false, traceLabel, whatIf = false, probing = false, injected = false, synthesizing = false, liability,cue,cueSuspended,cueQuestion,manualTrace }: Props) {
   const { routed, routedRun, projection, poolTitles, sequential, atomic } = derived;
   const plan = atomic ?? sequential;
   const model = useMemo(() => masked ? null : hudTelemetry(
@@ -175,7 +180,8 @@ export function AdaptiveHud({ derived, meta, masked, audit, onDetails, onTrust, 
           <strong>{served}</strong>
           <span className="hud-caption">{note}</span>
         </button>
-        <Trace label={!probing && !synthesizing ? traceLabel : undefined} probing={probing} synthesizing={synthesizing} ready={traceReady} traceable={flow.traceable} onTrace={onTrace} />
+        {!cueSuspended && cueQuestion && <span className="hud-cue-note" id="studio-cue-question">Which input should we verify?</span>}
+        {!cueSuspended && <Trace cue={cue} manual={manualTrace} label={!probing && !synthesizing ? traceLabel : undefined} probing={probing} synthesizing={synthesizing} ready={traceReady && (cue!==null || !!manualTrace)} traceable={flow.traceable} onTrace={onTrace} />}
       </div>
       <button type="button" className="hud-pool" disabled={probing || synthesizing || !!(plan && !plan.result)} onClick={onDetails} title={detail} data-state={state}>
         <span className="hud-caption"><span>{heading}</span></span>

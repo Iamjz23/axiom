@@ -428,8 +428,8 @@
   #studio-hud .hud-flow > button .hud-caption { white-space: normal; color: #bbc0ca; text-wrap: pretty; }
   #studio-hud .hud-flow > button strong { font-size: clamp(17px,1.52vw,23px); white-space: normal; }
   #studio-hud .hud-flow .hud-trace { padding-inline: 8px; }
-  #studio-playback #playback-fix, #case-shortfall button { background: #edf0f3; color: #0e1014; font-weight: 550; }
-  #studio-playback #playback-fix:hover, #case-shortfall button:hover { background: white; }
+  #studio-playback #playback-capacity, #case-shortfall button { background: #edf0f3; color: #0e1014; font-weight: 550; }
+  #studio-playback #playback-capacity:hover, #case-shortfall button:hover { background: white; }
   #studio-playback[data-disposition="deferred"] .playback-actions { gap: 5px; }
   #studio-playback[data-disposition="deferred"] button { padding-inline: 9px; }
   #case-shortfall { display: grid; justify-items: start; row-gap: 6px; padding: 14px 0; border-bottom: 1px solid #ffffff1c; }
@@ -441,4 +441,23 @@
     #studio-playback[data-disposition="deferred"] #playback-story { flex-basis: 230px; }
     #studio-hud .hud-flow .hud-trace > svg { display: none; }
   }
+}
+
+/* A checked next step owns emphasis. Export remains available and labeled. */
+@media (forced-colors: none) {
+  .studio-workspace[data-guiding] #studio-header #open-export,
+  .studio-workspace.plan-workspace[data-guiding] #plan-export {
+    background: transparent;
+    color: #d2d7e1;
+    border-color: #747d89;
+  }
+  .studio-workspace :is(#studio-cue,#plan-cue),
+  .studio-workspace #studio-hud :is(#studio-cue,#plan-cue) {
+    background: #e6edf7;
+    color: #101113;
+    border-color: #e6edf7;
+    font-weight: 600;
+  }
+  .studio-workspace :is(#studio-cue,#plan-cue):enabled:hover,
+  .studio-workspace #studio-hud :is(#studio-cue,#plan-cue):enabled:hover { background: #fff; color: #101113; }
 }

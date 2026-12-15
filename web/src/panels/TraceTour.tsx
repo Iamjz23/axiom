@@ -1,3 +1,4 @@
+import {queueStudioFocus} from "./studioActivation";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { tourStops, traceOrder, type Playback, type PlaybackInput, type TraceHighlight } from "../domain/traceTour";
 import type { useDerived } from "../state/derived";
@@ -51,6 +52,7 @@ function highlightFor(run: Run): TraceHighlight {
   return {
     nodeId: current.nodeId, edgeId: current.edgeId, poolNodeId: current.poolNodeId,
     ...(current.poolNodeIds ? { poolNodeIds: current.poolNodeIds, attempt: current.attempt } : {}),
+    ...(data.mode==="tour" && current.dependentNodeIds ? {dependentNodeIds:current.dependentNodeIds} : {}),
     visitedNodeIds: previous.map((f) => f.nodeId),
     visitedEdgeIds: previous.flatMap((f) => f.edgeId ? [f.edgeId] : []),
     motionMs: run.motionMs, stepKey: [run.started, data.ordinal, step].join(":"),
@@ -69,8 +71,15 @@ export function useTraceTour(options: Options) {
   // or free text from private rows. Cosmetic movement does not rebuild a trace.
   const latest = useRef(options);
   latest.current = options;
-  const featured = useMemo(() => traceReady && (sequential || routed) ? traceOrder(latest.current) : null,
-    [traceReady, routed, routedRun, sequential, digest, options.edges]);
+  const featured = useMemo(() => {
+    if(!traceReady || !sequential && !routed) return null;
+    const result=sequential?.result ?? routedRun?.result;
+    // Authoritative holds/refusals take priority over an earlier shortage.
+    // Preserve queue order within one priority; manual ordinals still bypass this choice.
+    const authority=result && (result.ledger.held || result.ledger.rejected) ?
+      result.trace.findIndex(row=>row.disposition==="held" || row.disposition==="rejected") : -1;
+    return traceOrder(latest.current,authority<0?undefined:authority+1);
+  },[traceReady, routed, routedRun, sequential, digest, options.edges]);
   const unit = options.nodes.find(n => n.data.family === "demand")?.data.unitLabel;
   const noun = unit === "invoices" || unit === "invoice" ? "Invoice" : "Case";
   const traceLabel = featured ? "Trace " + noun.toLowerCase() + " " + featured.ordinal : undefined;
@@ -84,6 +93,7 @@ export function useTraceTour(options: Options) {
   const [reduced, setReduced] = useState(() => typeof window === "undefined" || (window.matchMedia?.(media).matches ?? true));
   const section = useRef<HTMLElement>(null);
   const invoker = useRef<HTMLElement | null>(null);
+  const returnFocus=useRef<(()=>void)|null>(null);
   const sequence = useRef(0);
   const autoConsumed = useRef<string | null>(null);
 
@@ -110,7 +120,9 @@ export function useTraceTour(options: Options) {
     };
   }, []);
 
+  useEffect(()=>()=>returnFocus.current?.(),[sessionKey,digest,masked,whatIf]);
   function begin(data: Playback | null, manualStart = true) {
+    returnFocus.current?.();
     if (!data || masked) return;
     invoker.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     setRun({
@@ -124,8 +136,17 @@ export function useTraceTour(options: Options) {
   }
   function startTour() { if (tourReady) begin(tourStops(options)); }
   function close() {
+    returnFocus.current?.();
+    const owner=section.current?.closest<HTMLElement>(".app-shell") ?? null;
     setRun(null);
-    if (invoker.current?.isConnected) invoker.current.focus({ preventScroll: true });
+    const opener=invoker.current;
+    if (opener?.isConnected) opener.focus({ preventScroll: true });
+    else if(opener?.id==="studio-cue" || opener?.id==="plan-cue" || opener?.id==="studio-manual-trace")
+      returnFocus.current=queueStudioFocus(owner,"#"+opener.id,()=>{
+        const now=latest.current;
+        return !now.masked && now.sessionKey===sessionKey && now.derived.digest===digest &&
+          !!now.whatIf===whatIf;
+      });
   }
 
   useEffect(() => {
@@ -190,12 +211,12 @@ export function useTraceTour(options: Options) {
         </div>
         <div id="playback-story" aria-live="polite" aria-atomic="true">
           <strong>{data.caseCount > 1 && (step + 1) + "/" + data.frames.length + " · "}{frame.title}{frame.attempt && " · Attempt " + frame.attempt}</strong>
-          <span>{frame.story}</span>
+          <span>{frame.story}{!tour && frame.capacity && frame.disposition==="deferred" && " · 0 s charged here"}</span>
           <span className="playback-progress" aria-hidden="true"><span style={{ width: ((step + 1) / data.frames.length * 100) + "%" }} /></span>
         </div>
         {!tour && <div id="playback-toll">
           <strong>{frame.time ?? "—"}{!sequential && (" · " + (frame.cost ?? "—"))}</strong>
-          <span>{derived.atomic ? "Resource-seconds · not elapsed" : sequential ? "Confirmed work · excl. wait" : (serial ? "Required" : "Charged") + " · excl. wait & overhead"}</span>
+          <span>{frame.capacity && frame.disposition==="deferred" ? "Earlier modeled work and cost · excl. wait" : derived.atomic ? "Resource-seconds · not elapsed" : sequential ? "Confirmed work · excl. wait" : (serial ? "Required" : "Charged") + " · excl. wait & overhead"}</span>
         </div>}
         <div className="playback-actions">
           <button type="button" id="playback-prev" disabled={step === 0} onClick={() => jump(step - 1)}><Icon name="back" />Back</button>
@@ -213,5 +234,5 @@ export function useTraceTour(options: Options) {
     );
   }
   const ordinal = current?.data.mode === "trace" ? current.data.ordinal : null;
-  return { traceReady, traceLabel, shortfall, tourReady, ordinal, startTrace, startTraceAt, startTour, close, highlight, controls: current && controlsFor(current) };
+  return { traceReady, traceLabel, shortfall, featured:featured && {ordinal:featured.ordinal,target:featuredEnd?.nodeId,stop:featuredEnd?.disposition}, tourReady, ordinal, startTrace, startTraceAt, startTour, close, highlight, controls: current && controlsFor(current) };
 }

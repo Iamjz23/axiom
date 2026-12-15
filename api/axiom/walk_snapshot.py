@@ -122,8 +122,14 @@ class Aliases:
                           "delivery_window": "delivery_window"}
             self.reviewers = _ordered(reviewers, "Reviewer ")
         else:
-            self.gates = _ordered(gate_ids - {"delivery_window"}, "g")
-            self.gates["delivery_window"] = "delivery_window"
+            # A global refusal ordered before the reserved delivery gate must
+            # still win after redaction. Local hold gates never participate in
+            # that tie, so keep their ordinary vocabulary.
+            local = {n.data.holdGate for n in nodes if n.data.family == "decision"}
+            before_delivery = {k for k in gate_ids - local if k < "delivery_window"}
+            other = gate_ids - before_delivery - {"delivery_window"}
+            self.gates = {**_ordered(before_delivery, "a"), **_ordered(other, "g"),
+                          "delivery_window": "delivery_window"}
             self.reviewers = _aliases((r.lower() for r in reviewers), "Reviewer ")
 
     def _node(self, node):

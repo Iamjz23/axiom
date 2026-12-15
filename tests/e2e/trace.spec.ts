@@ -34,14 +34,15 @@ test("a selected card traces the case in work order", async ({ page }) => {
   await expect(step).toContainText("spare minutes this week");
 
   // The gate passes, but no person is named to say yes — and the trace says so.
-  await expect(page.locator("#trace-gates-print li")).toContainText("Released by");
+  await expect(page.locator("#trace-gates-print li")).toContainText("Gate passes in model");
   await expect(page.locator("#trace-gates-print li")).toContainText("nobody named");
   await expect(page.locator("#trace-evidence-print li")).toContainText(
     "Buyer approval is required before printing.",
   );
   await expect(page.locator("#trace-evidence-print li")).toHaveAttribute("data-review", "assumed");
 
-  await expect(page.locator("#trace-release")).toContainText("Shop operator");
+  await expect(page.locator("#trace-release")).toContainText("Release authority not recorded");
+  await expect(page.locator("#trace-release")).not.toContainText("Shop operator");
   await expect(page.locator("#trace-outcome")).toContainText("Shop contribution");
   const unverified = page.locator("#trace-unverified");
   await expect(unverified).toContainText("no named releaser for proof_approved");
@@ -72,7 +73,8 @@ test("a held step is reported as held, not as released", async ({ page }) => {
   await page.locator("#open-trace").click();
   const gate = page.locator("#trace-gates-print li");
   await expect(gate).toHaveAttribute("data-state", "unknown");
-  await expect(gate).toContainText("Undecided");
+  await expect(gate).toContainText("Gate state unknown");
+  await expect(gate).not.toContainText("Released");
   await expect(page.locator("#trace-step-print")).toHaveAttribute("data-held", "true");
   await expect(page.locator("#trace-unverified")).toContainText("proof_approved approval");
 });

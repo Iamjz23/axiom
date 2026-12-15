@@ -8,6 +8,7 @@ import { hudTelemetry, poolLoads } from "./telemetry";
 import { diagnose, type XRayKind } from "./xray";
 import { planBattleCard } from "./planBattleCard";
 import { renderCard } from "./battleCardPdf";
+import { ordinaryWalkPools, type WalkPoolNames } from "./walkPoolLabel";
 
 const fmt = new Intl.NumberFormat("en-CA");
 const number = (n: number) => fmt.format(n);
@@ -26,16 +27,19 @@ const checks: Record<XRayKind, string> = {
 // The server already supplied an approved, pseudonymized snapshot. Keep an
 // independent text boundary: only enum labels, static template roles and
 // engine quantities enter the renderer. Never copy node IDs, quotes or prose.
-function poolName(board: ProbeBoard, id?: string) {
-  const pools = board.nodes.filter((n) => n.data.family === "constraint");
-  const index = pools.findIndex((n) => (n.data.resourceId ?? n.id) === id);
-  if (index < 0) return "Capacity";
-  const title = pools[index].data.title;
-  if (title === "Reviewer time" || title === "Clerk time") return title;
-  return "Pool " + (index + 1);
+function poolName(pools: WalkPoolNames, id?: string) {
+  const name = id === undefined ? undefined : pools.get(id);
+  if (!name) return "Capacity";
+  return name.role ? name.role + " time" : "Pool " + name.alias.slice(1);
 }
 
-function project({ graph, meta }: WalkBoard) {
+function metricKey(binding: string, pools: WalkPoolNames, id?: string) {
+  if (id === undefined) return binding;
+  const name = pools.get(id);
+  return name ? binding + ":" + name.alias : null;
+}
+
+function project({ graph, meta }: WalkBoard, pools: WalkPoolNames) {
   const { nodes, edges, requestedUnits } = fromGraphPayload(graph);
   const board = projectProbe(nodes, edges, requestedUnits);
   const { derived } = board;
@@ -44,7 +48,7 @@ function project({ graph, meta }: WalkBoard) {
       (meta && (!Array.isArray(meta.domain_kpis) || meta.domain_kpis.length !== 2))) throw invalid();
   const live = hudTelemetry(derived, meta?.domain_kpis);
   const peak = live.bottleneck;
-  const pool = poolName(board, peak?.id);
+  const pool = poolName(pools, peak?.id);
   const ledger = derived.routedRun?.result.ledger;
   const serial = derived.routed ? null : derived.projection.result;
   const served = ledger ? ledger.completedKnown ? ledger.completed : null : serial?.feasible?.units ?? null;
@@ -52,13 +56,14 @@ function project({ graph, meta }: WalkBoard) {
     const source = meta?.domain_kpis[i];
     const binding: KpiBinding = source?.binding ?? (i === 0 ? "revenue_cents" : "contribution_cents");
     if (!Object.hasOwn(kpis, binding)) throw invalid();
-    const label = source?.pool_id ? poolName(board, source.pool_id).replace(/ time$/, "") + " " + kpis[binding].toLowerCase()
+    const label = source?.pool_id ? poolName(pools, source.pool_id).replace(/ time$/, "") + " " + kpis[binding].toLowerCase()
       : kpis[binding];
-    return { label, value: item.value };
+    return { label, value: item.value, key: metricKey(binding, pools, source?.pool_id) };
   });
   const stats = [
-    { label: "Served / held", value: live.flow.served + " / " + (ledger ? live.flow.held : "N/A") },
-    { label: pool.replace(/ time$/, "") + " load", value: peak?.load ?? "Unknown" }, ...outcomes,
+    { label: "Served / held", value: live.flow.served + " / " + (ledger ? live.flow.held : "N/A"), key: "flow" },
+    { label: pool.replace(/ time$/, "") + " load", value: peak?.load ?? "Unknown",
+      key: peak ? metricKey("pressure", pools, peak.id) : null }, ...outcomes,
   ];
   const money = ledger ? ledger.contributionCents : serial?.feasible?.profitCents;
   const price = derived.routed ? derived.routed.spec?.unitPriceCents : derived.projection.scenario?.unitPriceCents;
@@ -110,7 +115,7 @@ function diagnostics(board: ProbeBoard, meta: WalkBoard["meta"]) {
   });
 }
 
-function chain(before: Projected | null, now: Projected) {
+function chain(before: Projected | null, now: Projected, pools: WalkPoolNames) {
   const list = constraintChain(before?.board ?? now.board, now.board);
   if (!list.length) return { active: false, text: now.peak ? now.pool + " / " + now.peak.load + " / " + now.peak.state : "Capacity unknown" };
   const old = before ? poolLoads(before.board.derived) : null;
@@ -118,7 +123,7 @@ function chain(before: Projected | null, now: Projected) {
   const steps = list.slice(0, 2).map((s) => {
     const prior = old?.get(s.poolId)?.load;
     const load = prior && prior !== s.load ? prior + " to " + s.load : s.load;
-    return poolName(now.board, s.poolId) + ": " + label[s.status] + (load === "Unknown" ? "" : " / " + load);
+    return poolName(pools, s.poolId) + ": " + label[s.status] + (load === "Unknown" ? "" : " / " + load);
   });
   return { active: list.some((s) => s.status !== "fixed"),
     text: steps.join("   >   ") + (list.length > 2 ? "   +" + (list.length - 2) + " more" : "") };
@@ -201,8 +206,9 @@ function movement(prior: Projected | null, now: Projected): string | null {
 
 function card(snapshot: WalkSnapshot) {
   checkWalk(snapshot);
-  const now = project(snapshot.current);
-  const prior = snapshot.before ? project(snapshot.before) : null;
+  const pools = ordinaryWalkPools(snapshot.current.graph, snapshot.before?.graph);
+  const now = project(snapshot.current, pools);
+  const prior = snapshot.before ? project(snapshot.before, pools) : null;
   const matched = snapshot.comparison === "matched";
   const intro = !prior
     ? snapshot.comparison === "stale" ? "The earlier revision is stale. No change is claimed."
@@ -211,9 +217,13 @@ function card(snapshot: WalkSnapshot) {
   return {
     synthetic: snapshot.synthetic, matched, intro, currency: now.currency, movement: movement(prior, now),
     method: now.ledger ? "Routed" : "Serial",
-    stats: now.stats.map((s, i) => ({ ...s, prior: prior && prior.stats[i].label === s.label ? prior.stats[i].value : null })),
+    // Never treat two different pools as the same measure because their
+    // captions matched. The identity key is local and never enters the PDF.
+    stats: now.stats.map(({ label, value, key }) => ({
+      label, value, prior: key === null ? null : prior?.stats.find(s => s.key === key)?.value ?? null,
+    })),
     before: prior ? processMap(prior) : null, after: processMap(now),
-    chain: chain(prior, now), checks: diagnostics(now.board, snapshot.current.meta), objections: objections(now),
+    chain: chain(prior, now, pools), checks: diagnostics(now.board, snapshot.current.meta), objections: objections(now),
   };
 }
 

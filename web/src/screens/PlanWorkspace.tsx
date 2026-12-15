@@ -1,3 +1,5 @@
+import {studioCue,type CueAction} from "../domain/studioCue";
+import {queueStudioFocus,useStudioActivation} from "../panels/studioActivation";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Board } from "../canvas/Board";
 import { LiveContext, useLiveBoard, type CanvasTools } from "../canvas/liveBoard";
@@ -178,7 +180,9 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
     sessionKey: [branch, revision, version, !!edit].join(":") });
   const diagnosis = useDiagnosis(false, { ...graph, meta, derived });
 
-  const stopped = useMemo(() => result?.trace.find(t => t.disposition !== "completed")?.ordinal ?? 1, [result]);
+  const stopped = useMemo(() => ((result && (result.ledger.held || result.ledger.rejected)
+    ? result.trace.find(t=>t.disposition==="held" || t.disposition==="rejected") : undefined) ??
+    result?.trace.find(t=>t.disposition!=="completed"))?.ordinal ?? 1,[result]);
   const ordinal = player.ordinal ?? (order == null ? stopped : Number(order));
   const current = result?.trace[ordinal - 1];
   const reached = spec && arrivals.get(spec.decisions[1].id);
@@ -325,6 +329,8 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
   const workspace = useRef<HTMLElement>(null);
   const generation = useMemo(() => ({ graph, project, branch, revision, version, ordinal }),
     [graph, project, branch, revision, version, ordinal, locked, showing, sharing, !!player.controls]);
+  const pendingFocus=useRef<(()=>void)|null>(null);
+  useLayoutEffect(()=>()=>pendingFocus.current?.(),[project,branch,revision,version,graph]);
   const active = useRef<typeof generation | null>(null);
   useLayoutEffect(() => {
     active.current = generation;
@@ -357,6 +363,23 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
     target.focus({preventScroll:true});
     target.scrollIntoView({block:"nearest",inline:"nearest"});
   }
+  const activateCue=useStudioActivation();
+  const enabled=new Set<CueAction>(interactive && current ? ["inspect","trace"] : []);
+  const verdict=current?.disposition;
+  const routeCue=studioCue({
+    masked:false,blocked:!interactive || !current,recovery:parked,
+    mode:edit?"experiment":"advanced",witnessed:!!current,ordinal:current?.ordinal,
+    evidence:verdict==="capacity_unknown"?"missing":undefined,
+    stop:verdict==="held"?"hold":verdict==="rejected"?"refusal":verdict==="deferred"?"capacity":undefined,
+    // Compare and limits keep their existing exact evidence/results, not
+    // derived by looking at equal completion counts.
+    displaced:false,reversal:false,enabled,
+  });
+  const trace=activateCue(()=>player.startTraceAt(ordinal));
+  const cue=routeCue?{id:"plan-cue",
+    label:routeCue.action==="inspect"?"Inspect case #"+ordinal:"Trace #"+ordinal,
+    run:routeCue.action==="inspect"?activateCue(focusCase):trace,
+  }:null;
   const tools: CanvasTools = {
     diagnosis, inspected: inspected?.id ?? null, reviewing: true, target: null, path: null, lane: null,
     inspectPlan: interactive ? inspectPlan : undefined,
@@ -368,7 +391,7 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
   function focusCase() {
     document.getElementById(player.ordinal ? "playback-order" : "plan-case")?.focus();
   }
-  return <div className="app-shell studio-workspace plan-workspace" data-hydrated="true">
+  return <div className="app-shell studio-workspace plan-workspace" data-guiding={!!cue || !!player.controls || undefined} data-hydrated="true">
     <header className="plan-top">
       <StudioMark />
       <button type="button" id="plan-return" disabled={locked || (!upgrade && (!!edit || !parent))}
@@ -401,7 +424,12 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
           onInspect={value => {
             player.close();
             setOrder(String(value));
-            requestAnimationFrame(() => document.getElementById("plan-case")?.focus());
+            pendingFocus.current?.();
+            pendingFocus.current=queueStudioFocus(workspace.current,"#plan-case",()=>{
+              const state=useBlueprint.getState();
+              return state.blueprintId===project && state.branchId===branch && state.rev===revision &&
+                state.graphVersion===version && !state.whatIf;
+            });
           }} /> : <section className="plan-story">
           <h1 tabIndex={-1} id="plan-heading">{joint ? "Can both people take the next case?" :
             "Who gets through the second check?"}</h1>
@@ -476,6 +504,10 @@ function RouteWorkspace({ training, onCancel, joint, onJoint }: WorkspaceProps &
     {player.controls}
     {result && <AdaptiveHud derived={derived} meta={null} masked={false} onTrust={() => {}}
       traceReady={player.traceReady} traceLabel={order && current ? "Trace #" + ordinal : player.traceLabel}
-      onTrace={order && current ? () => player.startTraceAt(ordinal) : player.startTrace} onDetails={focusCase} />}
+      cue={cue ?? null}
+      cueQuestion={!cue && interactive && verdict==="completed"}
+      manualTrace={!cue && (interactive && verdict==="completed" || !!showing && !!current && player.traceReady)}
+      cueSuspended={!!player.controls || sharing || !!edit && !showing || parked}
+      onTrace={trace} onDetails={focusCase} />}
   </div>;
 }

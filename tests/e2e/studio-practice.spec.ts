@@ -81,6 +81,9 @@ test("A first prediction, a conflicting record and a revised decision lead to th
   const seconds = page.locator("#inline-value-ap-exception");
   const card = page.locator('[data-id="ap-exception"] article');
   await expect(seconds).toHaveValue("360");
+  for(let i=0;i<6 && !await seconds.isVisible();i++)
+    await page.locator(".react-flow__controls-zoomin").click();
+  await expect(seconds).toBeVisible();
   for (const state of ["rest", "hover", "focus"]) {
     if (state === "hover") await seconds.hover();
     if (state === "focus") await seconds.focus();

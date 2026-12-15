@@ -22,6 +22,7 @@ function InlineParameter({ nodeId, title, control, disabled }: ControlProps) {
   const [text, setText] = useState<string | null>(null);
   const [problem, setProblem] = useState("");
   const active = useRef(false);
+  const composing = useRef(false);
   const limit = useRef(control.max);
   const locked = disabled || !!control.lockReason;
   const unit = control.unit === "seconds" ? "s" : "cases";
@@ -61,7 +62,7 @@ function InlineParameter({ nodeId, title, control, disabled }: ControlProps) {
     } catch (error) { report(error); }
   };
   const commit = () => {
-    if (text === null) return;
+    if (text === null || composing.current) return;
     if (!/^\d+$/.test(text.trim())) { setProblem("Enter a whole number."); return; }
     apply(Number(text), true);
   };
@@ -76,6 +77,7 @@ function InlineParameter({ nodeId, title, control, disabled }: ControlProps) {
       onPointerDown={(e) => e.stopPropagation()} onClick={(e) => e.stopPropagation()}
       onKeyDown={(e) => {
         e.stopPropagation();
+        if (e.nativeEvent.isComposing || composing.current) return;
         if (e.key === "Escape") { e.preventDefault(); finish(true); clear(); }
       }}>
       <label htmlFor={"inline-value-" + nodeId}>{control.label}
@@ -87,7 +89,14 @@ function InlineParameter({ nodeId, title, control, disabled }: ControlProps) {
         aria-invalid={!!problem} placeholder="Unknown" value={text ?? control.value ?? ""}
         data-digits={String(text ?? control.value ?? "Unknown").length}
         onChange={(e) => { setText(e.target.value); setProblem(""); }}
-        onBlur={commit} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); commit(); } }} />
+        onCompositionStart={() => { composing.current=true; }}
+        onCompositionEnd={() => { composing.current=false; }}
+        onBlur={() => { if(composing.current){ composing.current=false; clear(); } else commit(); }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.nativeEvent.isComposing && !composing.current) {
+            e.preventDefault(); commit();
+          }
+        }} />
       <span className="live-unit">{control.value == null && !text ? "" : unit}</span>
       {!control.lockReason && control.value != null && control.max > control.min && (
         <input id={"inline-slider-" + nodeId} type="range" disabled={locked} aria-label={"Adjust " + label}

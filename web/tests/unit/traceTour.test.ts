@@ -210,3 +210,31 @@ describe("three-stop tour", () => {
     expect(tour.frames[2].story).toContain("CAD 66.6");
   });
 });
+
+describe("pool dependents are a tour overlay, not visited trace steps", () => {
+  it("uses distinct linked process IDs on the two reviewer arms, not labels", () => {
+    const input=fixture({"ap-intake":{title:"Reviewer time"}});
+    const frame=tourStops(input)!.frames[0];
+    expect(frame.nodeId).toBe("ap-reviewer");
+    expect(frame.dependentNodeIds).toEqual(["ap-standard","ap-exception"]);
+    expect(frame.story).toContain("Both routes draw on");
+    expect(frame.story).toContain("105.26%");
+    expect(traceOrder(input,1)!.frames.some(f=>f.nodeId==="ap-exception" || f.dependentNodeIds)).toBe(false);
+    expect(traceOrder(input,10)?.frames.at(-1)?.capacity).toEqual({required:360,remaining:300});
+    expect(tourStops(input)!.frames[1].story).toMatch(/not measured rework/i);
+  });
+  it("will not invent a shared pool on an absent or competing wire", () => {
+    const input=fixture();
+    const wire=input.edges.find(e=>e.id==="ap-reviewer-exception")!;
+    for(const edges of [input.edges.filter(e=>e!==wire),[...input.edges,{...wire,id:"other",source:"ap-clerk"}]]){
+      const frame=tourStops({...input,edges})!.frames[0];
+      expect(frame.dependentNodeIds??[]).not.toContain("ap-exception");
+      expect(frame.story).not.toContain("Both routes draw on");
+    }
+  });
+  it("keeps the ordinary serial tour and does not pretend it has two arms", () => {
+    const frame=tourStops(serial())!.frames[0];
+    expect(frame.dependentNodeIds).toEqual(["print"]);
+    expect(frame.story).not.toContain("Both routes draw on");
+  });
+});

@@ -1,3 +1,4 @@
+import {studioCue} from "../domain/studioCue";
 import {LocalInspection} from "./LocalInspection";
 import {useLayoutEffect, useRef, useState} from "react";
 import {choices} from "../api/caseReviews";
@@ -94,9 +95,13 @@ function Availability({review,drafts}:EditorProps){
 }
 
 export function FrameSummary({frame,place}:{frame:Frame;place:"readout"|"selected"|"text"|"board"}){
-  return <span className="review-summary" data-review={place}>
+  // This checked Frame stays local. Only closed status flags reach the selector.
+  const cue=place==="readout"?studioCue({masked:false,blocked:false,recovery:false,
+    evidence:frame.evidence==="disputed"?"conflict":frame.evidence==="missing"?"missing":undefined,
+    displaced:false,reversal:false,enabled:new Set(["check-evidence"])}):null;
+  return <span className="review-summary" data-review={place} data-next-action={cue?.action}>
     <strong>{frame.at.layerId==="as_known" ? "As known" : "Retrospective"} · {frame.summary}</strong>
-    <span>{frame.nextCheck}</span>
+    <span id={place==="readout"?"review-next":undefined}>{frame.nextCheck}</span>
   </span>;
 }
 

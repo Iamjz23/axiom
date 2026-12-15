@@ -183,3 +183,12 @@
   #studio-hud .hud-meter > span { forced-color-adjust: none; background: CanvasText; }
 }
 @media print { #studio-hud { display: none !important; } }
+
+#studio-hud .hud-trace[data-secondary] {
+  border-color: transparent;
+  background: transparent;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+#studio-cue-question { color: var(--hud-muted); font-size: 13px; }

@@ -252,3 +252,22 @@ describe("bounded same-cohort sensitivity", () => {
     expect(JSON.stringify(input)).toEqual(before);
   });
 });
+
+import { xrayConsequence } from "../../src/domain/xray";
+
+describe("local X-Ray consequences", () => {
+  for(const kind of ["wait","rework","switch","hero","shadow","sensitivity"] as const) {
+    it(kind+": each typed display state is distinct, and an unresolved observation asks a question", () => {
+      const messages=(["flag","clear","unknown"] as const).map(status=>xrayConsequence(kind,status));
+      expect(messages.every(message=>message.trim().length>0)).toBe(true);
+      expect(new Set(messages).size).toBe(3);
+      expect(messages[2]).toMatch(/\?$/);
+    });
+  }
+  it("does not manufacture reviewer coverage or nonexistence of unrecorded work", () => {
+    const noFacts=serial({print:{gates:[]}});
+    expect(first(noFacts,"hero").status).toBe("unknown");
+    expect(first(noFacts,"shadow").status).toBe("unknown");
+    for(const f of diagnose(noFacts).filter(x=>x.status==="unknown")) expect(f.question.trim()).not.toBe("");
+  });
+});

@@ -115,6 +115,7 @@ for (const viewport of VIEWPORTS) {
     if (viewport.columns) expect(columns).toBeGreaterThan(1);
     else expect(columns).toBe(1);
     // The nudge pad and the action bar fit the narrowest column.
+    await page.locator("#arrange-card").click();
     const width = await page.evaluate(() => document.documentElement.clientWidth);
     for (const id of [
       "nudge-left",
@@ -280,6 +281,8 @@ test("keyboard: Enter on a card announces once, and the inspector nudges with Es
   ).not.toHaveAttribute("aria-selected", /.*/);
   await expect(page.locator("#inspector h3")).toHaveText("Print labels");
 
+  expect(await tabToId(page, "arrange-card"), "Arrange is reachable").toBeGreaterThan(0);
+  await page.locator("#arrange-card").press("Enter");
   // Reach the nudge pad with Tab and move the card twice, 20 units a press.
   expect(await tabToId(page, "nudge-right"), "the nudge pad is reachable").toBeGreaterThan(0);
   const transform = () =>
@@ -319,6 +322,7 @@ test("a nudge is saved: the moved position survives a reload", async ({ page }) 
   expect(before).not.toBeNull();
 
   // The pad is one button per direction, each named by what it does.
+  await page.locator("#arrange-card").click();
   await expect(page.locator("#nudge-left")).toHaveAccessibleName("Nudge left by 20 canvas units");
   await expect(page.locator("#nudge-right")).toHaveAccessibleName(
     "Nudge right by 20 canvas units",
@@ -466,4 +470,18 @@ test("reduced motion stops the canvas transitions and the wire dash animation", 
   expect(motion.animation).toBe("none");
   expect(motion.transition).toBe("0s");
   await expectNoHorizontalOverflow(page);
+});
+
+
+test.describe("touch arrangement",()=>{
+  test.use({hasTouch:true,viewport:{width:360,height:640}});
+  test("Arrange opens with a real tap and exposes the non-drag moves",async({page})=>{
+    await openSeed(page);
+    await page.locator("#outline-print").tap();
+    await expect(page.locator("#nudge-right")).not.toBeVisible();
+    await page.locator("#arrange-card").tap();
+    for(const direction of ["left","right","up","down"])
+      await expect(page.locator("#nudge-"+direction)).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
 });

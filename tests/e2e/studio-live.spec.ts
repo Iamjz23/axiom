@@ -200,23 +200,56 @@ test("Trace animates the actual incoming path, then is withdrawn on an edit", as
 // Controller round trips and fixture creation are deliberately outside samples.
 test("Studio pointer-to-paint: slider, shared pool telemetry and card drag stay under 100ms p95", async ({ page }) => {
   await loadModel(page);
+  const title = page.locator('[data-id="ap-standard"] .card__title');
+  const targetSelector='[data-id="ap-standard"] .card__title';
+  const board=page.locator("#board");
+  const unobscured = (fullStroke:number) => page.evaluate(({selector,fullStroke})=>{
+    const node=document.querySelector(selector)!, board=document.getElementById("board")!;
+    const t=node.getBoundingClientRect(), b=board.getBoundingClientRect();
+    const x=t.x+t.width/2, y=t.y+t.height/2;
+    return t.top>=b.top && t.bottom<=b.bottom && x>=b.left && x+fullStroke<=b.right &&
+      [x,x+fullStroke/2,x+fullStroke].every(px=>node.contains(document.elementFromPoint(px,y)));
+  },{selector:targetSelector,fullStroke});
+  // First establish a usable ordinary pose. Only manual Zoom In can require
+  // a compensating pan; neither preparation step is part of timing.
+  await expect.poll(()=>unobscured(0)).toBe(true);
+  const beforeZoom=await board.getAttribute("data-zoom");
   const seconds = await zoomToControls(page);
   const slider = page.locator("#inline-slider-ap-standard");
-  const title = page.locator('[data-id="ap-standard"] .card__title');
+  await expect(board).toHaveAttribute("data-zoom","detail");
+  if(!await unobscured(29)){
+    expect(beforeZoom).not.toBe("detail");
+    const pane=(await board.boundingBox())!, head=(await title.boundingBox())!;
+    const x=pane.x+pane.width/2,y=pane.y+pane.height/2;
+    const dx=Math.max(-pane.width/3,Math.min(pane.width/3,x-(head.x+head.width/2)));
+    const dy=Math.max(-pane.height/3,Math.min(pane.height/3,y-(head.y+head.height/2)));
+    await page.mouse.move(x,y);
+    await page.mouse.down({button:"middle"});
+    await page.mouse.move(x+dx,y+dy);
+    await page.mouse.up({button:"middle"});
+  }
+  await expect.poll(()=>unobscured(29)).toBe(true);
+  console.log("Studio untimed camera setup",await board.evaluate(el=>({
+    band:el.dataset.zoom,transform:getComputedStyle(el.querySelector(".react-flow__viewport")!).transform,
+  })));
   const observed = async (kind: "slider" | "drag", x: number, y: number) => {
     await page.evaluate((kind) => {
       const node = document.querySelector('[data-id="ap-standard"] .card__title')!;
       const gauge = document.querySelector("#health-ap-standard strong")!;
       const oldX = node.getBoundingClientRect().x;
+      const owner=node.closest<HTMLElement>(".react-flow__node")!;
+      const viewport=node.closest<HTMLElement>(".react-flow__viewport")!;
+      const oldNodeTransform=owner.style.transform, oldViewportTransform=viewport.style.transform;
       const oldLoad = gauge.textContent;
       const root = document.documentElement as HTMLElement & { studioMark?: Promise<number> };
       root.studioMark = new Promise((resolve) => {
         window.addEventListener(kind === "slider" ? "input" : "pointermove", () => {
           const start = performance.now();
           const check = () => {
+            if(kind==="drag" && viewport.style.transform!==oldViewportTransform){resolve(-1);return;}
             const fresh = kind === "slider"
               ? gauge.textContent !== oldLoad && document.querySelector("#studio-hud .hud-pool")!.textContent!.includes(gauge.textContent!)
-              : Math.abs(node.getBoundingClientRect().x - oldX) > 0.5;
+              : owner.style.transform!==oldNodeTransform && Math.abs(node.getBoundingClientRect().x - oldX) > 0.5;
             if (fresh) requestAnimationFrame(() => resolve(performance.now() - start));
             else if (performance.now() - start > 500) resolve(-1);
             else requestAnimationFrame(check);
@@ -247,6 +280,7 @@ test("Studio pointer-to-paint: slider, shared pool telemetry and card drag stay 
   await page.locator("#undo-edit").click();
   await expect(seconds).toHaveValue("60");
   await expect(page.locator("#studio-hud")).toContainText("105.26%");
+  await expect.poll(()=>unobscured(29)).toBe(true);
   const head = (await title.boundingBox())!;
   const x = head.x + head.width / 2, y = head.y + head.height / 2;
   await page.mouse.move(x, y);

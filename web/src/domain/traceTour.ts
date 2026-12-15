@@ -13,6 +13,7 @@ export type TraceHighlight = {
   edgeId: string | null;
   poolNodeId: string | null;
   poolNodeIds?: readonly string[];
+  dependentNodeIds?: readonly string[];
   attempt?: 1 | 2;
   visitedNodeIds: readonly string[];
   visitedEdgeIds: readonly string[];
@@ -27,7 +28,7 @@ export type PlaybackInput = {
   meta?: StudioMeta | null;
 };
 
-type Frame = Pick<TraceHighlight, "nodeId" | "edgeId" | "poolNodeId" | "poolNodeIds" | "attempt"> & {
+type Frame = Pick<TraceHighlight, "nodeId" | "edgeId" | "poolNodeId" | "poolNodeIds" | "attempt" | "dependentNodeIds"> & {
   title: string;
   story: string;
   time?: string;
@@ -296,9 +297,49 @@ function serialOrder({ derived, nodes, edges }: PlaybackInput): Playback | null 
   return playback;
 }
 
+/** This is a dependency overlay, never arrival or playback evidence. Follow
+ * executable paths and current, unambiguous resource wires; not card titles. */
+function tourDependencies({derived,nodes,edges}:PlaybackInput,pool:BoardNode) {
+  const key=pool.data.resourceId??pool.id;
+  const ids=new Set<string>();
+  const steps=new Map(nodes.filter(n=>n.data.family==="process").map(n=>[n.id,n]));
+  const links=new Map<string,BoardEdge|null>();
+  for(const link of edges) if(link.relation==="uses_resource")
+    links.set(link.target,links.has(link.target)?null:link);
+  const linked=(id:string)=>{
+    const step=steps.get(id);
+    const link=links.get(id);
+    return !!step && (step.data.resourceId==null || step.data.resourceId===key) &&
+      link?.source===pool.id &&
+      (link.sourceHandle??"resource_out")==="resource_out" &&
+      (link.targetHandle??"resource_in")==="resource_in";
+  };
+  const spec=derived.routed?.spec;
+  let both=false;
+  if(spec){
+    const arms=(["standard","exception"] as const).map(route=>{
+      const path=routedPath(spec,route,nodes,edges);
+      const arm=new Set<string>();
+      if(path) for(const [i,hop] of path.hops.entries()){
+        if(hop.poolId!==key || !linked(hop.node.id)) continue;
+        ids.add(hop.node.id);
+        if(i>path.split) arm.add(hop.node.id);
+      }
+      return arm;
+    });
+    // A reunited tail alone is not two distinct processes.
+    both=arms.every((arm,i)=>[...arm].some(id=>!arms[1-i].has(id)));
+  } else if(!derived.routed){
+    for(const step of derived.projection.scenario?.steps??[])
+      if(step.resourceId===key && linked(step.id)) ids.add(step.id);
+  }
+  return {dependentNodeIds:[...ids],both};
+}
+
 /** A guided inspection, not three guaranteed problems. A split is not a retry,
  * and an unknown price does not prove a margin loss. */
-export function tourStops({ derived, nodes, meta }: PlaybackInput): Playback | null {
+export function tourStops(input: PlaybackInput): Playback | null {
+  const { derived, nodes, meta } = input;
   if (derived.atomic || derived.sequential) return null;
   const peak = primaryPool(derived);
   const resource = poolCard(nodes, peak?.id);
@@ -325,12 +366,14 @@ export function tourStops({ derived, nodes, meta }: PlaybackInput): Playback | n
   const stop = (node: BoardNode, title: string, story: string): Frame => ({
     nodeId: node.id, edgeId: null, poolNodeId: null, title, story,
   });
+  const {dependentNodeIds,both}=tourDependencies(input,resource);
+  const poolName=both?"Both routes draw on the same pool: "+resource.data.title:resource.data.title;
   return {
     mode: "tour", basis: "Tour", ordinal: 1, caseCount: 0,
     frames: [
-      stop(resource, peak.state === "Blocked" ? "Top jam" : peak.state === "Unknown" ? "Check capacity" : "Capacity",
-        peak.state === "Unknown" ? resource.data.title + " · Add work time and available capacity before identifying a bottleneck."
-          : resource.data.title + " · " + peak.load + " · " + peak.state),
+      {...stop(resource, peak.state === "Blocked" ? "Top jam" : peak.state === "Unknown" ? "Check capacity" : "Capacity",
+        peak.state === "Unknown" ? poolName + " · Add work time and available capacity before identifying a bottleneck."
+          : poolName + " · " + peak.load + " · " + peak.state), dependentNodeIds},
       stop(second, route ? "Exception route" : repeat?.reworkBps ? "Modeled rework" : "Check for repeats", rework),
       stop(price == null ? demand : outcome, price == null ? "Check price" : margin === null ? "Check costs"
         : BigInt(margin) < 0n ? "Negative contribution" : "Modeled contribution", price == null

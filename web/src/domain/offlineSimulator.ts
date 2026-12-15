@@ -11,6 +11,7 @@ import style from "./simulatorViewer.css.txt?raw";
 import { projectGraph } from "./project";
 import { hasDecisionCard, projectRouted } from "./routedProjection";
 import { fromGraphPayload } from "./snapshot";
+import { ordinaryWalkPools } from "./walkPoolLabel";
 
 const invalid = () => new Error("This model cannot be verified for offline simulation.");
 
@@ -26,17 +27,15 @@ function alias(prefix: string) {
 }
 
 function models(snapshot: WalkSnapshot) {
-  const pool = alias("p"), gate = alias("g"), step = alias("s");
-  // Match the Battle Card's local pool ordinals, not JS lexical sort order.
+  const gate = alias("g"), step = alias("s");
+  const names = ordinaryWalkPools(snapshot.current.graph, snapshot.before?.graph);
+  const pool = (id: string) => {
+    const name = names.get(id);
+    if (!name) throw invalid();
+    return name.alias;
+  };
   const poolNames: Record<string, string> = {};
-  const constraints = snapshot.current.graph.nodes.filter((n) => n.data.family === "constraint");
-  for (const n of constraints) {
-    const id = pool(n.data.resourceId ?? n.id);
-    const title = n.data.title;
-    const unique = constraints.filter((c) => c.data.title === title).length === 1;
-    if (unique && title === "Clerk time") poolNames[id] = "Clerk";
-    if (unique && title === "Reviewer time") poolNames[id] = "Reviewer";
-  }
+  for (const { alias: id, role } of names.values()) if (role) poolNames[id] = role;
   let sharedTail = 0;
   const gates = (items: Scenario["gates"]) => items.map((g) => ({ id: gate(g.id), state: g.state }));
   const fees = (s: Scenario | RoutedSpec) => ({

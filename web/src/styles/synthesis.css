@@ -112,3 +112,10 @@
     #studio-synthesis button, #synthesis-settings :is(button,input) { border-color: ButtonText; }
   }
 }
+
+#synthesis-path { display:none; }
+@media (max-width: 760px), (max-height: 520px) {
+  #synthesis-path { display:block; max-width:100%; }
+  #synthesis-path summary { padding:8px 0; cursor:pointer; }
+  #synthesis-path p { margin:2px 0; overflow-wrap:anywhere; }
+}

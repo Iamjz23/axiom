@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {studioCue, type CueAction} from "../domain/studioCue";
+import {useStudioActivation} from "../panels/studioActivation";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { LiveContext, useLiveBoard, type CanvasTools } from "../canvas/liveBoard";
 import { APEvidence, APPracticeRail, APReading, usePracticeSession } from "../panels/APPractice";
 import { BikePractice } from "../panels/BikePractice";
@@ -127,6 +129,14 @@ const SAVE_LABEL: Record<string, string> = {
 
 /** Choose the engine at the shell boundary, including hydration and branch
  * switches. No legacy calculations, sharing or provider effects mount on v3. */
+const shortQuery="(max-width: 530px), (max-height: 510px)";
+const shortSnapshot=()=>matchMedia(shortQuery).matches;
+const watchShort=(change:()=>void)=>{
+  const media=matchMedia(shortQuery);
+  media.addEventListener("change",change);
+  return ()=>media.removeEventListener("change",change);
+};
+
 export function BlueprintScreen() {
   const hydrate = useBlueprint(s => s.hydrate);
   const branch = useBlueprint(s => s.branchId);
@@ -1189,21 +1199,58 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
   const actions = useRef({ openLedger, openProbe, canProbe: probe.canOpen, synthesize: synthesis.openAt });
   actions.current = { openLedger, openProbe, canProbe: probe.canOpen, synthesize: synthesis.openAt };
   const canSynthesize = !reviewing && !editingDisabled && !previewing && saveState === "saved";
+  const activateCue=useStudioActivation();
+  const shortStudio=useSyncExternalStore(watchShort,shortSnapshot,()=>false);
   const player = useTraceTour({
-    derived, nodes, edges, meta: studioMeta, masked: masked || proof, sessionKey,
+    derived, nodes, edges, meta: studioMeta, masked: masked || proof || !!caseSource || localReview.active || parked, sessionKey,
     autoTour: !!autoTourFor && autoTourFor === blueprintId && !previewing,
     onAutoTourConsumed: clearTourRequest, whatIf: previewing,
     followUp: (stepId, poolId) => {
-      if (reviewing || editingDisabled || panelOpen || injector) return null;
+      if (reviewing || editingDisabled || panelOpen || injector || localReview.active || caseSource) return null;
       const step = nodes.find(n => n.id === stepId)?.data;
+      const probeCue=studioCue({blocked:false,masked,recovery:false,mode:"trace",stop:"capacity",
+        witnessed:true,target:poolId,displaced:false,reversal:false,
+        enabled:new Set<CueAction>(probe.canOpen(poolId)?["probe"]:[])});
+      if(!probeCue) return null;
       return <>
-        {probe.canOpen(poolId) && <button type="button" id="playback-capacity"
-          onClick={() => openProbe(poolId)}>Test capacity</button>}
+        {probeCue.target && <button type="button" id="playback-capacity"
+          onClick={activateCue(()=>openProbe(poolId))}>Test capacity</button>}
         {canSynthesize && step?.family === "process" && (step.activeSeconds ?? 0) > 1 &&
-          <button type="button" id="playback-fix" onClick={() => synthesis.openAt(stepId)}>Try a fix</button>}
+          <button type="button" id="playback-fix" className="button--quiet" onClick={activateCue(()=>synthesis.openAt(stepId))}>Try a fix</button>}
       </>;
     },
   });
+  const focusCheck=()=>{document.getElementById("studio-xray")?.focus({preventScroll:true}); openLedger(null,"studio-xray");};
+  const stop=player.featured?.stop;
+  const serial=!routed?projection.result?.requested:null;
+  const serialShort=serial?.status==="blocked" && !serial.failedGates.length;
+  const allowed=new Set<CueAction>();
+  if(player.traceReady) { allowed.add("trace"); allowed.add("inspect"); }
+  if(diagnosticMode) allowed.add("check-evidence");
+  const cueBlocked=!!(parked || printBusy || panelOpen || injector || readingCase || caseSource || localReview.active ||
+    proof || player.controls || showLedger || reviewing || previewing || detailsOpen || saveState!=="saved" || pendingSource || deleting);
+  const routeCue=studioCue({blocked:cueBlocked,masked,recovery:parked,
+    evidence:stop==="capacity_unknown" || serial?.status==="unknown"?"missing":undefined,
+    stop:stop==="held"?"hold":stop==="rejected" || !!serial?.failedGates.length?"refusal":
+      player.shortfall || serialShort?"capacity":undefined,
+    witnessed:!!player.featured || !routed && player.traceReady,
+    displaced:false,reversal:false,ordinal:player.featured?.ordinal,target:player.featured?.target,enabled:allowed});
+  const healthy=!cueBlocked && !masked && (stop==="completed" || serial?.status==="pass") && !player.shortfall;
+  const cue=routeCue ? {
+    label:routeCue.action==="check-evidence"?"Check capacity evidence":
+      routeCue.message==="hold" || routeCue.message==="refusal" ? (player.traceLabel??"Inspect this stop").replace(/^Trace/,"Inspect"):
+      player.traceLabel??"Trace first unit",
+    run:activateCue(routeCue.action==="check-evidence"?focusCheck:
+      routeCue.ordinal===undefined?player.startTrace:()=>player.startTraceAt(routeCue.ordinal!)),
+  }:null;
+  const prior=liability.receipt;
+  const returnParent=!masked && !cueBlocked && !!prior?.synthesis && !prior.stale &&
+      prior.branch_id===branchId && prior.base_rev===rev && prior.parent_id &&
+      branches.some(branch=>branch.id===branchId && branch.parent_id===prior.parent_id) &&
+      branches.some(branch=>branch.id===prior.parent_id)
+    ? prior.parent_id : null;
+  const inspectorCue=!shortStudio && !!cue && !!selected && !!player.shortfall &&
+    (selected.id===player.shortfall.nodeId || selected.id===player.shortfall.poolNodeId);
   const inspected = showLedger ? ledger.nodeId : null;
   const boardTools = useMemo<CanvasTools>(() => ({
     diagnosis, inspected, reviewing, target: probe.targetId, path: probe.highlight,
@@ -1221,6 +1268,24 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
       previewEnvelope.branch_id === branchId && previewEnvelope.branch_revision === rev
         ? previewEnvelope : null,
   });
+  const toggleTrialRemoved = useCallback(() => {
+    const ws = useWorkspace.getState();
+    if (trial && ws.trial === trial && useBlueprint.getState().branchId === trial.candidateId) {
+      setShowRemoved(!ws.showRemoved);
+    }
+  }, [trial, setShowRemoved]);
+  const trialOverlay = useMemo(() => {
+    if (!trial || trial.candidateId !== branchId || trialBaseline?.id !== trial.baselineId ||
+        !trialDiff || previewing || reviewing || parked) return null;
+    return {
+      baselineName: trialBaseline.name,
+      baseline: { nodes: trialBaseline.nodes, edges: trialBaseline.edges },
+      diff: trialDiff,
+      generation: digest,
+      showRemoved,
+      onToggleRemoved: toggleTrialRemoved,
+    };
+  }, [trial, branchId, trialBaseline, trialDiff, digest, showRemoved, previewing, reviewing, parked, toggleTrialRemoved]);
   const engineState = <>
             {/* The mode chip lives with the wrapping action row. In the squeezed
                 title column a longer label ("FIXTURE" vs "LIVE") overflowed and
@@ -1287,7 +1352,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
   if (practiceSession.hold) return <APReading session={practiceSession} />;
   return (
     <>
-      <div className={proof ? "app-shell proof-workspace" : "app-shell studio-workspace"} data-what-if={previewing || undefined} data-probing={probe.active || undefined} data-synthesizing={synthesis.active || undefined} data-hydrated={hydrated ? "true" : "false"}>
+      <div className={proof ? "app-shell proof-workspace" : "app-shell studio-workspace"} data-guiding={!!cue || !!player.controls || undefined} data-what-if={previewing || undefined} data-probing={probe.active || undefined} data-synthesizing={synthesis.active || undefined} data-hydrated={hydrated ? "true" : "false"}>
         <a className="skip-link" href={readingCase ? "#case-receipt" : "#board"}>
           {readingCase ? "Skip to the case" : "Skip to the board"}
         </a>
@@ -1650,6 +1715,9 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
         )}
 
         {previewing && <WhatIfBar locked={reviewing} />}
+        {!proof && !readingCase && shortStudio && (player.controls ??
+          (cue && <div className="studio-short-guide"><button type="button" id="studio-cue"
+            className="button hud-trace" onClick={cue.run}>{cue.label}</button></div>))}
         {blueprintId && !proof && (
           <div className="studio-dock">
             {caseSource && <div role="group" aria-label="Case views" className="case-views">
@@ -1661,6 +1729,13 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
                 disabled={reviewing || previewing || holdNavigation || caseBusy || (localReview.active && (!currentFrame || !reviewBoardSafe) && readingCase)} onClick={() => caseDraft.guard(() => setCaseBoard(branchId))}>Blueprint</button>
             </div>}
             {caseSource && !readingCase && <span className="case-no-estimate">A handoff is not an active-time estimate.</span>}
+            {returnParent && <button type="button" id="studio-return-parent" className="button--quiet"
+              onClick={activateCue(()=>caseDraft.guard(()=>{
+                const scope=useBlueprint.getState();
+                if(scope.blueprintId===blueprintId && scope.branchId===branchId && scope.rev===rev &&
+                   scope.parentId===returnParent && scope.saveState==="saved" && !scope.saveUnconfirmed && !scope.whatIf)
+                  void switchBranch(returnParent);
+              }))}>Return to parent</button>}
             {!readingCase && <div role="group" aria-label="Board tools">
               <button type="button" id="studio-tools" disabled={previewing || reviewing || parked} aria-expanded={toolsOpen} aria-controls={toolsOpen ? "studio-rail" : undefined}
                 onClick={() => { setLedger(null); setToolsOpen(!toolsOpen); }}><Icon name="tools" />Tools</button>
@@ -2277,18 +2352,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
             <Board
               key={(proof ? "proof:" : "studio:") + (blueprintId ?? "no-blueprint")}
               routedSummary={routedSummary}
-              diffOverlay={
-                trial && trialBaseline && trialDiff
-                  ? {
-                      baselineName: trialBaseline.name,
-                      baseline: { nodes: trialBaseline.nodes, edges: trialBaseline.edges },
-                      diff: trialDiff,
-                      generation: digest,
-                      showRemoved,
-                      onToggleRemoved: () => setShowRemoved(!showRemoved),
-                    }
-                  : null
-              }
+              diffOverlay={trialOverlay}
             />
             </LiveContext.Provider>
           </section>
@@ -2309,12 +2373,12 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
               }}>×</button>}
             <h2>Inspector</h2>
             {selected && currentFrame?.at.targetId===selected.id && <FrameSummary frame={currentFrame} place="selected"/>}
-            {selected && player.shortfall &&
+            {!cueBlocked && selected && player.shortfall &&
               (selected.id === player.shortfall.nodeId || selected.id === player.shortfall.poolNodeId) &&
               <section id="case-shortfall" aria-label="Why this case stopped">
                 <strong>{player.shortfall.title}</strong>
                 <span>{capacitySummary(player.shortfall.capacity)}</span>
-                <button type="button" onClick={player.startTrace}>{player.traceLabel}</button>
+                {inspectorCue && <button type="button" id="studio-cue" onClick={cue?.run}>{cue?.label}</button>}
               </section>}
             {localReview.active ? <p className="hint">Exit review to inspect unfiltered evidence.</p> : selected ? (
               <NodeInspector
@@ -2390,7 +2454,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
         </main>
         )}
 
-        {blueprintId && !proof && !readingCase && (synthesis.active ? synthesis.controls : probe.active ? probe.controls : player.controls)}
+        {blueprintId && !proof && !readingCase && (synthesis.active ? synthesis.controls : probe.active ? probe.controls : !shortStudio && player.controls)}
         {blueprintId && !proof && practiceSession.reviewed && !masked && !reviewing &&
           !previewing && !player.controls && !detailsOpen && !panelOpen && !injector &&
           saveState === "saved" && onBike && <APPracticeRail practice={practiceSession.practice} onBike={onBike} restoreBike={restoreBike}
@@ -2402,7 +2466,11 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
           <AdaptiveHud derived={display.derived} meta={studioMeta} masked={masked} whatIf={previewing} saveParked={parked}
             probing={probe.active} injected={!!probe.preview} synthesizing={synthesis.active} liability={liability}
             audit={{ envelope: previewEnvelope, blueprintId, branchId, revision: rev, saved: saveState === "saved" }}
-            onDetails={showDetails} traceLabel={player.traceLabel} traceReady={player.traceReady} onTrace={player.startTrace}
+            onDetails={showDetails} traceLabel={player.traceLabel} traceReady={player.traceReady}
+            cue={cue}
+            cueQuestion={healthy} manualTrace={healthy}
+            cueSuspended={!!player.controls || inspectorCue || (shortStudio && !!cue) || parked || panelOpen || injector || !!caseSource || !!showLedger}
+            onTrace={activateCue(player.startTrace)}
             onTrust={() => { if (!previewing && !reviewing && !parked) openPanel("export", { invokerId: "open-export" }); }} />
         )}
         {(proof || (detailsOpen && !reviewing && !readingCase)) && <>

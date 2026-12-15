@@ -1,3 +1,5 @@
+import {studioCue} from "../domain/studioCue";
+import {useStudioActivation} from "./studioActivation";
 import { useEffect, useRef, useState } from "react";
 import { request, type Branch } from "../api/client";
 import { comparePlans, type PlanCompare, type PlanSide } from "../domain/planComparison";
@@ -63,6 +65,11 @@ function Paired({data,onInspect}:{data:Matched;onInspect:(ordinal:number)=>void}
   const left = before.result.ledger, right = current.result.ledger;
   const size = 2;
   const inputs = budgets(data);
+  const activate=useStudioActivation();
+  const lost=changes.find(c=>c.before==="completed" && c.after!=="completed" && c.after!=="capacity_unknown");
+  const gained=changes.some(c=>c.after==="completed" && c.before!=="completed" && c.before!=="capacity_unknown");
+  const cue=studioCue({blocked:false,masked:false,recovery:false,
+    displaced:!!lost && gained && deltaCompleted!==null,reversal:false,enabled:new Set(["compare"])});
   return <>
     {inputs.length>0 && <div id="plan-budget-changes">
       {inputs.slice(0,size).join(" · ")}{inputs.length>size?" · "+(inputs.length-size)+" more":""}
@@ -76,12 +83,13 @@ function Paired({data,onInspect}:{data:Matched;onInspect:(ordinal:number)=>void}
         <span>{left.capacityUnknown} → {right.capacityUnknown} capacity unknown</span>}
       <span>{charged(before)} → {charged(current)} resource-seconds charged</span>
     </div>
-    <div className="diff-cases" aria-live="polite">
+    <div className="diff-cases" aria-live="polite" data-next-action={cue?.action}>
+      {cue && <p>Different cases finish. Inspect the cases that changed before choosing a variant.</p>}
       <span>{deltaCompleted === null ? "Change uncertain. " : ""}
         {changes.length === 0 ? "No case changed status." : changes.length === 1 ? "1 case changed" : changes.length+" cases changed"}</span>
       {changes.slice(start,start+size).map(change=>
         <button key={change.ordinal} id={"plan-diff-inspect-"+change.ordinal} data-changed-case={change.ordinal}
-          type="button" onClick={()=>onInspect(change.ordinal)}
+          type="button" onClick={activate(()=>onInspect(change.ordinal))}
           aria-label={"Inspect case "+change.ordinal+", "+clean(change.before)+" to "+clean(change.after)}>
           #{change.ordinal} · {clean(change.before)} → {clean(change.after)}
         </button>)}

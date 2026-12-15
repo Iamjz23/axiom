@@ -309,3 +309,41 @@ export function diagnose(input: XRayInput): XRayFinding[] {
   return groups.flatMap((rows) => rows.sort((a, b) =>
     rank[a.status] - rank[b.status] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)));
 }
+
+/** Local heading only. The technical checks, provenance and outward
+ * projection are unchanged. A missing hypothesis never proves absence. */
+const consequences: Record<XRayKind, Record<XRayFinding["status"], string>> = {
+  wait: {
+    flag:"The listed wait is at least ten times the active work.",
+    clear:"The listed wait is below this check’s threshold.",
+    unknown:"How long did the same cases wait before work began?",
+  },
+  rework: {
+    flag:"The model budgets time for repeat work.",
+    clear:"The listed repeat allowance is zero.",
+    unknown:"Which handoffs sent work back?",
+  },
+  switch: {
+    flag:"One modeled pool handles regular and longer exception work.",
+    clear:"This run shows no shared longer exception queue.",
+    unknown:"Which team handles each route?",
+  },
+  hero: {
+    flag:"One reviewer is named for this gate.",
+    clear:"No single-reviewer flag was reported.",
+    unknown:"Who can approve when the reviewer is unavailable?",
+  },
+  shadow: {
+    flag:"Work outside the system may be missing.",
+    clear:"No outside-work flag was reported.",
+    unknown:"What happened outside the recorded steps?",
+  },
+  sensitivity: {
+    flag:"In this test, less capacity leaves more work unfinished.",
+    clear:"Service held up in this one capacity test.",
+    unknown:"Which commitment would fail with less time?",
+  },
+};
+export function xrayConsequence(kind:XRayKind,status:XRayFinding["status"]):string {
+  return consequences[kind][status];
+}

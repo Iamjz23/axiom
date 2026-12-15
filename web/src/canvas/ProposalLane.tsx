@@ -111,11 +111,14 @@ export function proposalGraph(nodes: BoardNode[], edges: BoardEdge[], lane: Prop
       markerEnd: { type: MarkerType.ArrowClosed, color, width: 9, height: 9 },
     });
   }
+  const flow=(edge:BoardEdge)=>edge.relation==="flows_to";
+  const upstream=edges.find(e=>e.target===target.id && flow(e))?.source;
+  const downstream=edges.find(e=>e.source===target.id && flow(e))?.target;
   return {
     nodes: [...originals, ...choices, ...added],
     edges: [...edges.map((edge) => ({ ...edge,
       className: (edge.className ?? "") + (edge.source === target.id || edge.target === target.id ? " edge-replaced" : " edge-neighbor"),
     })), ...projected],
-    focus: [target, ...choices, ...added].map(({ id }) => id),
+    focus: [...new Set([upstream,target.id,...choices.map(n=>n.id),...added.map(n=>n.id),downstream].filter((id):id is string=>!!id))],
   };
 }

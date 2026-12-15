@@ -150,7 +150,7 @@ export function CardNode({ id, data, selected }: NodeProps<BoardNode>) {
   // Keep its pins off the horizontal work channel; pin IDs stay canonical.
   const serial = !!live && !live.routed;
   const traced = trace?.nodeId === id ? "current" : (trace?.poolNodeId === id || trace?.poolNodeIds?.includes(id)) ? "resource"
-    : trace?.visitedNodeIds.includes(id) ? "past" : undefined;
+    : trace?.visitedNodeIds.includes(id) ? "past" : trace?.dependentNodeIds?.includes(id) ? "dependent" : undefined;
   const [hint, setHint] = useState(false);
   // W5c.1: the canvas marks a card the trial added or changed. It is a reading,
   // injected on the drawn node only; it never enters the saved card data.

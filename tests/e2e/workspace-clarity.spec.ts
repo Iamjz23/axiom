@@ -26,7 +26,7 @@ test("a sparse workflow gets questions instead of findings, and the trace opens 
   await expect(page.locator(".hud-pool")).not.toContainText("Bottleneck");
   await page.locator("#playback-close").press("Enter");
   await page.getByRole("article", {name:/Portal receipt/}).click();
-  await page.getByRole("button", {name:"Trace one case"}).click();
+  await page.getByRole("button", {name:"Read route and responsibilities"}).click();
   const step = page.locator('#trace-steps [aria-current="step"]');
   await expect(step).toContainText("Portal receipt");
   await expect(step).toBeInViewport({ratio:0.95});

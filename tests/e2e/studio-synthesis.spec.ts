@@ -128,6 +128,83 @@ test("Synthesize: apply only the selected ghost to an atomic child and retain it
   expect(receipt.synthesis.fallback_owner).toBe("AP lead");
   expect(receipt.parent_id).toBe(branch_id);
   expect(await read()).toBe(before);
+
+});
+
+
+test("Synthesize: one action returns to a saved parent and cannot navigate from an equal sibling",async({page})=>{
+  const {branch_id,rev,read}=await open(page);
+  const before=await read();
+  await page.locator("#synthesize-ap-exception").click();
+  const fork=page.waitForRequest(r=>r.url().endsWith("/api/branches/"+branch_id+"/fork"));
+  await page.locator("#synthesis-apply").click();
+  const body=(await fork).postDataJSON();
+  await expect(page.locator("#branch-select")).toHaveValue(body.child_id);
+  await page.reload();
+  await expect(page.locator("#branch-select")).toHaveValue(body.child_id);
+  const child=await (await page.request.get("/api/branches/"+body.child_id)).json();
+  const mutations:string[]=[];
+  page.on("request",request=>{
+    if(request.url().includes("/api/branches/") && ["PUT","POST","DELETE"].includes(request.method()))
+      mutations.push(request.method());
+  });
+  const back=page.locator("#studio-return-parent");
+  await expect(back).toHaveAccessibleName("Return to parent");
+  await back.press("Enter");
+  await expect(page.locator("#branch-select")).toHaveValue(branch_id);
+  await expect(page.locator("#studio-hud")).toContainText("9 of 10 served");
+  await expect(back).toHaveCount(0);
+  expect(await read()).toBe(before);
+  expect(await (await page.request.get("/api/branches/"+body.child_id)).json()).toEqual(child);
+  expect(mutations).toEqual([]);
+  const sibling="br_"+crypto.randomUUID().slice(0,12);
+  const equal=await page.request.post("/api/branches/"+branch_id+"/fork",{data:{
+    base_rev:rev,child_id:sibling,name:"Same values, different branch",graph:child.graph,
+  }});
+  expect(equal.status()).toBe(201);
+  await page.reload();
+  await page.locator("#branch-select").selectOption(body.child_id);
+  await expect(back).toBeEnabled();
+  const queued=await back.evaluateHandle(el=>{
+    const props=Object.keys(el).find(k=>k.startsWith("__reactProps$"));
+    const click=props && (el as unknown as Record<string,{onClick?:()=>void}>)[props]?.onClick;
+    if(typeof click!=="function")throw Error("Expected rendered return action");
+    return click;
+  });
+  await page.locator("#branch-select").selectOption(sibling);
+  await expect(page.locator("#branch-select")).toHaveValue(sibling);
+  await expect(back).toHaveCount(0);
+  await queued.evaluate(click=>click());
+  await expect(page.locator("#branch-select")).toHaveValue(sibling);
+  expect(await read()).toBe(before);
+  expect(mutations).toEqual([]);
+  await page.locator("#branch-select").selectOption(body.child_id);
+  await expect(back).toBeEnabled();
+  const fromSaved=await back.evaluateHandle(el=>{
+    const props=Object.keys(el).find(k=>k.startsWith("__reactProps$"));
+    const click=props && (el as unknown as Record<string,{onClick?:()=>void}>)[props]?.onClick;
+    if(typeof click!=="function")throw Error("Expected saved return action");
+    return click;
+  });
+  let proceed!:()=>void;
+  const pending=new Promise<void>(done=>{proceed=done;});
+  await page.route("**/api/branches/"+body.child_id,async route=>{
+    if(route.request().method()==="PUT")await pending;
+    await route.continue();
+  });
+  try {
+    const team=page.locator("#quick-team");
+    await expect(team).toBeEditable();
+    const started=page.waitForRequest(r=>r.method()==="PUT" && r.url().endsWith("/api/branches/"+body.child_id),{timeout:8000});
+    await team.fill("2");
+    await team.press("Enter");
+    await started;
+    await expect(back).toHaveCount(0);
+    await fromSaved.evaluate(click=>click());
+    await expect(page.locator("#branch-select")).toHaveValue(body.child_id);
+    expect(await read()).toBe(before);
+  } finally {proceed();}
+
 });
 
 test("Synthesize: a newer parent revision refuses Apply and leaves no partial branch", async ({ page }) => {
@@ -170,7 +247,7 @@ test("Synthesize: a fallback and two distinct surviving replays earn modeled tru
   await page.reload();
   await expect(page.locator("#studio-hud")).toContainText("BATTLE-TESTED");
   const value = page.locator("#inline-value-ap-exception");
-  for (let turn = 0; turn < 3 && !(await value.isVisible()); turn++) {
+  for (let turn = 0; turn < 6 && !(await value.isVisible()); turn++) {
     await page.locator(".react-flow__controls-zoomin").click();
   }
   await expect(value).toBeVisible();

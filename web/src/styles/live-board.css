@@ -127,11 +127,19 @@
   .studio-workspace #board .route-edge-label__count { background: transparent; border: 0; color: #ced4e0; font-size: 14px; }
   .studio-workspace #board .route-edge-label__add { background: #171a1f; color: #e2e7ee; border: 0; border-radius: 3px; }
   .studio-workspace #board .route-edge-label button:is(:hover,:focus-visible) { background: #323b47; color: white; }
-  .studio-workspace [data-zoom="overview"] .card[data-live] { border-color: var(--family); padding-block: 18px 22px; }
+  .studio-workspace [data-zoom="overview"] .card[data-live] { border-color: var(--family); }
   .studio-workspace [data-zoom="overview"] .card[data-load] { border-color: var(--status); }
   .studio-workspace [data-zoom="overview"] .card[data-private] { border-color: #e7bf57; }
-  .studio-workspace [data-zoom="overview"] .card[data-live] .card__title { font-size: 26px; }
   .studio-workspace [data-zoom="overview"] .card[data-live] :is(.live-face,.card__subtitle,.card__lens,.card__metrics,.card__foot,.live-hint),
+  .studio-workspace [data-zoom="middle"] .card[data-live] :is(.live-parameter,.card__subtitle,.card__lens,.card__metrics) { visibility: hidden; }
+  .studio-workspace .card[data-trace="dependent"] { outline: 2px dotted #97b4d7; outline-offset: 3px; }
+  .board-selected { display:none; pointer-events:none; }
+  [data-zoom="overview"] > .board-selected {
+    display:block; position:absolute; inset:8px auto auto 8px; max-width:70%; padding:4px 8px;
+    background:#17191e; color:#f3f4f6; border:1px solid #747d89; border-radius:5px; font-size:14px; z-index:5;
+  }
+  #board-refit { position:absolute; right:8px; bottom:8px; z-index:5; }
+  #arrange-card { padding:7px 0; cursor:pointer; }
   .studio-workspace [data-zoom="overview"] .route-edge-label__add,
   .studio-workspace [data-zoom="overview"] .route-edge-label:has(.route-edge-label__add:only-child) { display: none; }
   .wire-response { opacity: 0; }
@@ -177,3 +185,8 @@
     .studio-workspace .card[data-live][data-trace] { outline-color: Highlight; }
   }
 }
+
+/* Action stays within reach when header/keyboard reduce the working height.
+   Regular telemetry and precision controls remain in their existing order. */
+.studio-short-guide { padding: 5px 10px; }
+.studio-short-guide button { min-height: 44px; max-width: 100%; }

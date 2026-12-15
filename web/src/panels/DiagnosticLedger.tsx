@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef } from "react";
 import type { BoardEdge, BoardNode } from "../domain/types";
 import type { StudioMeta } from "../domain/studio";
-import { diagnose, discoveryQuestion, type XRayFinding } from "../domain/xray";
+import { diagnose, discoveryQuestion, xrayConsequence, type XRayFinding } from "../domain/xray";
 import type { useDerived } from "../state/derived";
 import "../styles/diagnostics.css";
 
@@ -116,7 +116,7 @@ export function DiagnosticLedger({
           return (
             <details key={kind} data-check={kind} data-state={state}>
               <summary>
-                <span>{items[0].title}</span><small>{labels[state]}</small>
+                <span>{xrayConsequence(items[0].kind,state)} <small>{items[0].title}</small></span><small>{labels[state]}</small>
               </summary>
               {items.map((item) => <div key={item.id} className="xray-reading">
                 <span className="xray-basis">{item.basis}</span>

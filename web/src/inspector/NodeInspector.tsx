@@ -462,69 +462,9 @@ export function NodeInspector({
         >
           Focus neighbors
         </button>
-        {/* Handbook section 3: the selected object gets a "Trace one case" view. */}
         <button id="trace-selected" type="button" className="button button--quiet" onClick={onTrace}>
-          Trace one case
+          Read route and responsibilities
         </button>
-      </div>
-
-      {/* W4c: the pointer alternative to dragging. Each press is one edit. */}
-      <div className="nudge">
-        <span className="nudge__label" id="nudge-label">
-          Position
-        </span>
-        <div
-          className="nudge__pad"
-          role="group"
-          aria-labelledby="nudge-label"
-          onKeyDown={(event) => {
-            if (event.key !== "Escape") return;
-            // Escape goes back to the card: the card is the object that moved.
-            event.preventDefault();
-            requestNodeFocus(node.id);
-          }}
-        >
-          <button
-            id="nudge-left"
-            type="button"
-            className="quiet small"
-            aria-label="Nudge left by 20 canvas units"
-            onClick={() => nudge(node.id, -NUDGE_STEP, 0)}
-          >
-            <span aria-hidden="true">←</span> Left
-          </button>
-          <button
-            id="nudge-right"
-            type="button"
-            className="quiet small"
-            aria-label="Nudge right by 20 canvas units"
-            onClick={() => nudge(node.id, NUDGE_STEP, 0)}
-          >
-            <span aria-hidden="true">→</span> Right
-          </button>
-          <button
-            id="nudge-up"
-            type="button"
-            className="quiet small"
-            aria-label="Nudge up by 20 canvas units"
-            onClick={() => nudge(node.id, 0, -NUDGE_STEP)}
-          >
-            <span aria-hidden="true">↑</span> Up
-          </button>
-          <button
-            id="nudge-down"
-            type="button"
-            className="quiet small"
-            aria-label="Nudge down by 20 canvas units"
-            onClick={() => nudge(node.id, 0, NUDGE_STEP)}
-          >
-            <span aria-hidden="true">↓</span> Down
-          </button>
-        </div>
-        <p className="hint" id="nudge-hint">
-          Each press moves the card 20 canvas units and is one undo step: nudge is the keyboard
-          alternative to dragging. Escape returns focus to the card.
-        </p>
       </div>
 
       <div className="inspector-tabs" role="tablist" aria-label="Card drawer">
@@ -1654,6 +1594,67 @@ export function NodeInspector({
       {data.family !== "evidence" && data.family !== "action" && <GateEditor node={node} />}
         </>
       )}
+
+      {/* W4c: the pointer alternative to dragging. Each press is one edit. */}
+      <details className="nudge">
+        <summary id="arrange-card">Arrange</summary>
+        <span className="nudge__label" id="nudge-label">
+          Position
+        </span>
+        <div
+          className="nudge__pad"
+          role="group"
+          aria-labelledby="nudge-label"
+          onKeyDown={(event) => {
+            if (event.key !== "Escape") return;
+            // Escape goes back to the card: the card is the object that moved.
+            event.preventDefault();
+            event.stopPropagation();
+            requestNodeFocus(node.id);
+          }}
+        >
+          <button
+            id="nudge-left"
+            type="button"
+            className="quiet small"
+            aria-label="Nudge left by 20 canvas units"
+            onClick={() => nudge(node.id, -NUDGE_STEP, 0)}
+          >
+            <span aria-hidden="true">←</span> Left
+          </button>
+          <button
+            id="nudge-right"
+            type="button"
+            className="quiet small"
+            aria-label="Nudge right by 20 canvas units"
+            onClick={() => nudge(node.id, NUDGE_STEP, 0)}
+          >
+            <span aria-hidden="true">→</span> Right
+          </button>
+          <button
+            id="nudge-up"
+            type="button"
+            className="quiet small"
+            aria-label="Nudge up by 20 canvas units"
+            onClick={() => nudge(node.id, 0, -NUDGE_STEP)}
+          >
+            <span aria-hidden="true">↑</span> Up
+          </button>
+          <button
+            id="nudge-down"
+            type="button"
+            className="quiet small"
+            aria-label="Nudge down by 20 canvas units"
+            onClick={() => nudge(node.id, 0, NUDGE_STEP)}
+          >
+            <span aria-hidden="true">↓</span> Down
+          </button>
+        </div>
+        <p className="hint" id="nudge-hint">
+          Each press moves the card 20 canvas units and is one undo step: nudge is the keyboard
+          alternative to dragging. Escape returns focus to the card.
+        </p>
+      </details>
 
       <button
         id="delete-node"

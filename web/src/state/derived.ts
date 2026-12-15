@@ -4,7 +4,7 @@ import { hasDecisionCard, projectRouted } from "../domain/routedProjection";
 import { summariseRouted } from "../domain/routedSummary";
 import { projectGraph } from "../domain/project";
 import { atomicView, planDigest, sequentialView } from "../domain/sequentialView";
-import { semanticDigest } from "../domain/semantic";
+import { isEngineEdge, semanticDigest } from "../domain/semantic";
 import { timeStage } from "../domain/solverTiming";
 import { simulateRouted } from "../engine/routed.mjs";
 import type { BoardEdge, BoardNode } from "../domain/types";
@@ -21,8 +21,15 @@ export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnit
   const digest = useMemo(() => graphVersion === 3 || graphVersion === 4
     ? planDigest(nodes, edges, requestedUnits, graphVersion)
     : semanticDigest(nodes, edges, { titles: true }), [nodes, edges, graphVersion, requestedUnits]);
-  // The memos read the board through a ref: the digest, not the arrays'
-  // identity, decides when they run again.
+  // Legacy compilers name the first invalid executable connection in a saved
+  // draft. The public digest is intentionally order-independent; local memo
+  // reuse must also bind the ordered inputs that select that repair message.
+  // A drag changes nodes, not edges, so it adds no work here.
+  const legacyWireOrder = useMemo(() => graphVersion <= 2
+    ? JSON.stringify(edges.filter(isEngineEdge).map(({ relation, source, target, sourceHandle, targetHandle }) =>
+      [relation, source, target, sourceHandle, targetHandle]))
+    : "", [edges, graphVersion]);
+  // Memos read through a ref and run only when their computation inputs change.
   const board = useRef({ nodes, edges });
   board.current = { nodes, edges };
 
@@ -47,7 +54,7 @@ export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnit
   const routed = useMemo(
     () => unsupported ? { spec: null, diagnostics: unsupported, baselineSeconds: null }
       : (hasDecisionCard(board.current.nodes) ? timeStage("compile", () => projectRouted(board.current.nodes, board.current.edges)) : null),
-    [digest, unsupported],
+    [digest, legacyWireOrder, unsupported],
   );
   const routedRun = useMemo(() => {
     const spec = routed?.spec;
@@ -65,10 +72,16 @@ export function useDerived(nodes: BoardNode[], edges: BoardEdge[], requestedUnit
     }
   }, [routed]);
   const routedSummary = routedRun?.summary ?? null;
+  // Serial loads retain pool order, and the live HUD uses that order for an
+  // exact tie. Bind only that order, not positions, evidence or case rows.
+  const serial = routed === null;
+  const serialPoolOrder = useMemo(() => serial
+    ? JSON.stringify(nodes.filter(node => node.data.family === "constraint").map(node => node.id))
+    : "", [nodes, serial]);
   const projection = useMemo(
     () => unsupported ? { scenario: null, result: null, diagnostics: unsupported, processIds: [] }
       : timeStage("serial", () => projectGraph(board.current.nodes, board.current.edges, requestedUnits)),
-    [digest, requestedUnits, unsupported],
+    [digest, legacyWireOrder, serialPoolOrder, requestedUnits, unsupported],
   );
   const poolTitles = useMemo(() => new Map(
     board.current.nodes.filter((node) => node.data.family === "constraint")

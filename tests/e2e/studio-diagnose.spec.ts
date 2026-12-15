@@ -147,6 +147,12 @@ test("Probe on What-If: no pin, no outbound action and no loss of the unsaved ed
   page.on("request", (request) => {
     if (request.url().includes("/probes")) reads.push(request.url());
   });
+  const input=page.locator("#inline-value-ap-standard");
+  for(let i=0;i<6 && !await input.isVisible();i++)
+    await page.locator(".react-flow__controls-zoomin").click();
+  await expect(page.locator("#board")).toHaveAttribute("data-zoom","detail");
+  await expect(input).toBeVisible();
+  await expect(input).toBeEditable();
   await page.locator("#inline-value-ap-standard").fill("30");
   await page.locator("#inline-value-ap-standard").press("Enter");
   await expect(page.locator("#what-if")).toBeVisible();

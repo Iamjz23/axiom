@@ -1,3 +1,4 @@
+import {queueStudioFocus} from "./studioActivation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { readProbePins, saveProbePin, type PinList } from "../api/probe";
 import {
@@ -58,12 +59,16 @@ export function useProbe({ nodes, edges, derived, branchId, revision, sessionKey
   const serial = useRef(0);
   const opener = useRef<HTMLElement | null>(null);
   const rail = useRef<HTMLElement | null>(null);
+  const returnFocus=useRef<(()=>void)|null>(null);
   const network = useRef<AbortController | null>(null);
   const operable = useMemo(() => new Set(nodes.filter(({ data }) => data.family !== "action" &&
     data.family !== "evidence").map(({ id }) => id)), [nodes]);
   const canOpen = (id: string) => !masked && !disabled && operable.has(id);
   const key = JSON.stringify([sessionKey, branchId, revision, whatIf, derived.digest,
     derived.projection.result?.requested.units]);
+  const ownerKey=useRef({key,masked,disabled});
+  ownerKey.current={key,masked,disabled};
+  useEffect(()=>()=>returnFocus.current?.(),[key,masked,disabled]);
   // Suppress obsolete overlays synchronously, before effects or the next paint.
   const live = session && session.key === key && canOpen(session.target) ? session : null;
   const { board, selected, stack, target, id } = live ?? {};
@@ -96,12 +101,20 @@ export function useProbe({ nodes, edges, derived, branchId, revision, sessionKey
   }, [id, allowed, branchId, revision]);
 
   function close() {
+    returnFocus.current?.();
+    const owned=rail.current?.closest<HTMLElement>(".app-shell")??null;
     setSession(null);
     if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+    else if(opener.current?.id==="playback-capacity")
+      returnFocus.current=queueStudioFocus(owned,"#studio-cue",()=>{
+        const now=ownerKey.current;
+        return now.key===key && !now.masked && !now.disabled;
+      });
   }
 
   function openAt(nodeId: string) {
     if (!canOpen(nodeId)) return;
+    returnFocus.current?.();
     if (live?.stack) {
       setSession({ ...live, target: nodeId, warning: undefined });
       return;
@@ -182,12 +195,12 @@ export function useProbe({ nodes, edges, derived, branchId, revision, sessionKey
       <div className="probe-row probe-readout">
         <span className="probe-state">{live.injected ? current?.preview ? "Injected" : "Refused" : "Preview"}</span>
         {!live.stack && current && <span className="probe-detail" title={current.details[0]}>{current.details[0]}</span>}
-        {live.stack && <div className="probe-stack-list" role="group" aria-label="Fault order">
+        {live.stack && <details className="probe-stack-list"><summary>Fault order ({live.selected.length})</summary>
           {live.selected.map((fault, index) => <button type="button" key={index}
             title={current?.details[index]} aria-label={"Remove " + FAULT_LABELS[fault.kind]}
             onClick={() => choose(fault, index)}>{index + 1} · {FAULT_LABELS[fault.kind]} ×</button>)}
           {live.selected.length < 2 && <span>Pick another node</span>}
-        </div>}
+        </details>}
         <output id="probe-result" aria-live="polite">{current ? readout(current) : "Choose a fault"}</output>
         {note && <span role="status">{note}</span>}
         <select id="probe-pins" aria-label="Replay pinned scenario" value="" title="Replay on this saved revision"

@@ -1,4 +1,5 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import {nextBand,type ZoomBand as Band} from "../domain/zoomBand";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { LiveContext, type LiveBoard } from "./liveBoard";
 import "../styles/live-board.css";
 import {
@@ -6,7 +7,8 @@ import {
   Controls,
   MarkerType,
   ReactFlow,
-  useStore,
+  useStoreApi,
+  type Viewport,
   useReactFlow,
   type EdgeTypes,
   type NodeTypes,
@@ -26,6 +28,7 @@ import type { BoardEdge, BoardNode, ContextLabel } from "../domain/types";
 import type { Relation } from "../domain/types";
 import { useBlueprint } from "../state/blueprint";
 import { useWorkspace } from "../state/workspace";
+import { sameRenderedWire, sameWireReaders } from "./drawIdentity";
 
 /** A wire is a thin target; this is the width of the invisible hit area around it. */
 const EDGE_INTERACTION_WIDTH = 28;
@@ -173,44 +176,77 @@ export type BoardDiffOverlay = {
  */
 // Only band crossings trigger a render. Panning and continuous zoom do not
 // subscribe the graph or each card to the viewport transform.
-function ZoomBand({ host, focus }: { host: RefObject<HTMLDivElement | null>; focus?: string[] }) {
-  const overview = useStore((s) => s.transform[2] < 0.56);
-  const { fitView, getZoom, getViewport, setViewport } = useReactFlow();
-  const previous = useRef<ReturnType<typeof getViewport> | null>(null);
-  const focusKey = JSON.stringify(focus ?? []);
-  const height = useStore((s) => s.height);
-  const width = useStore((s) => s.width);
-  const priorZoom = useRef<number | null>(null);
-  // Auto-fit layouts when the tour, HUD, or inspector changes the usable area.
-  // Do not fight deliberate zoom or update the viewport on every calculation.
-  useEffect(() => {
-    if (!height || !width) return;
-    if (focus?.length) {
-      previous.current ??= getViewport();
-      const frame = requestAnimationFrame(() => {
-        void fitView({ nodes: focus.map((id) => ({ id })), maxZoom: 1.12, padding: 0.13 });
-      });
-      return () => cancelAnimationFrame(frame);
-    }
-    if (previous.current) {
-      void setViewport(previous.current);
-      previous.current = null;
+function BoardViewport({host,focus,identity,moves,refit}:{
+  host:RefObject<HTMLDivElement|null>;focus?:string[];identity:string;
+  moves:RefObject<number>;refit:RefObject<(()=>void)|null>;
+}) {
+  const store=useStoreApi();
+  const {fitView,getViewport,setViewport}=useReactFlow();
+  const view=useRef<{scope:string;before:Viewport;move:number}|null>(null);
+  const band=useRef<Band|null>(null), width=useRef(0);
+  const focusList=useRef(focus);
+  focusList.current=focus;
+  const focused=!!focus?.length;
+  const focusStamp=JSON.stringify(focus??[]);
+  useEffect(()=>{
+    const root=host.current;
+    if(!root) return;
+    const update=(scale:number)=>{
+      const next=nextBand(band.current,scale);
+      if(!next || next===band.current) return;
+      if(root.contains(document.activeElement) && document.activeElement?.closest("[data-live-input]")) return;
+      band.current=next;
+      root.dataset.zoom=next;
+    };
+    // The canvas itself never renders on transform updates; neither do cards.
+    const pair=store.subscribe((s,p)=>{if(s.transform[2]!==p.transform[2]) update(s.transform[2]);});
+    const settle=()=>queueMicrotask(()=>{if(root.isConnected) update(store.getState().transform[2]);});
+    root.addEventListener("focusout",settle);
+    update(store.getState().transform[2]);
+    return ()=>{pair();root.removeEventListener("focusout",settle);};
+  },[host,store]);
+  useEffect(()=>{
+    refit.current=()=>{
+      const ids=focusList.current;
+      void fitView(ids?.length?{nodes:ids.map(id=>({id})),maxZoom:1.12,padding:0.13}:{padding:0.13});
+    };
+    return ()=>{refit.current=null;};
+  },[fitView,refit]);
+  useEffect(()=>{
+    if(view.current?.scope!==identity) view.current=null;
+    if(!focused){
+      const prior=view.current;
+      view.current=null;
+      if(prior && prior.move===moves.current) void setViewport(prior.before);
       return;
     }
-    if (priorZoom.current !== null && Math.abs(getZoom() - priorZoom.current) > 0.01) return;
-    const frame = requestAnimationFrame(() => {
-      void fitView({ padding: 0.13 }).then(() => { priorZoom.current = getZoom(); });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [height, width, fitView, getZoom, getViewport, setViewport, focusKey]);
-  useEffect(() => {
-    const board = host.current;
-    if (!board) return;
-    board.dataset.zoom = overview ? "overview" : "detail";
-    return () => { delete board.dataset.zoom; };
-  }, [host, overview]);
+    const move=moves.current;
+    view.current ??={scope:identity,before:getViewport(),move};
+    // A different option can add or remove a verification card. Fit its
+    // structural bounds once, but never chase numeric values or a manual pan.
+    if(view.current.move!==move) return;
+    const frame=requestAnimationFrame(()=>{if(move===moves.current) refit.current?.();});
+    return ()=>cancelAnimationFrame(frame);
+  },[identity,focused,focusStamp,fitView,getViewport,setViewport,moves,refit]);
+  useEffect(()=>{
+    // Resize can fit an untouched base once, but a pan and a zoom are both
+    // deliberate transforms even when the other coordinate stays unchanged.
+    const measure=()=>{
+      const w=host.current?.clientWidth??0;
+      if(w===width.current) return;
+      width.current=w;
+      if(!focused && !moves.current) refit.current?.();
+    };
+    const root=host.current;
+    if(!root) return;
+    const observer=new ResizeObserver(measure);
+    observer.observe(root);
+    return ()=>observer.disconnect();
+  },[host,moves,focused,refit]);
   return null;
 }
+
+type CachedCardDraw = { selected: boolean; dimmed: boolean; status: DiffMark["status"] | undefined; fields: string[] | undefined; draw: BoardNode };
 
 export function Board({
   routedSummary = null,
@@ -222,6 +258,12 @@ export function Board({
   diffOverlay?: BoardDiffOverlay | null;
 }) {
   const host = useRef<HTMLDivElement>(null);
+  const blueprintId = useBlueprint(s => s.blueprintId);
+  const branchId = useBlueprint(s => s.branchId);
+  const identity = [blueprintId, branchId].join(":");
+  const cameraMoves=useRef(0), refit=useRef<(()=>void)|null>(null);
+  const navigate=()=>{cameraMoves.current++;};
+  useEffect(()=>{cameraMoves.current=0;},[identity]);
   const live = useContext(LiveContext);
   // The preview topology is ephemeral; do not install it in the saved store.
   const nodes = useBlueprint((state) => readOnlyPlan?.nodes ?? state.nodes);
@@ -248,6 +290,29 @@ export function Board({
   const caseArm = useWorkspace((state) => state.caseArm);
   const setCaseArm = useWorkspace((state) => state.setCaseArm);
   const reviewing = !!readOnlyPlan || !!live?.tools.reviewing;
+
+  // Only this proven ordinary, editable trial has a reusable draw buffer.
+  // No cache crosses projects, sibling trials, baseline replacements,
+  // read-only review, live/proposal rendering or the removed-item toggle.
+  // Ghost cards and removed wires are never added to these normal buffers.
+  const baselineNodes = diffOverlay?.baseline.nodes;
+  const baselineEdges = diffOverlay?.baseline.edges;
+  const baselineName = diffOverlay?.baselineName;
+  const showRemoved = diffOverlay?.showRemoved;
+  const reuseScope = useMemo(
+    () => blueprintId && branchId && !readOnlyPlan && !live && showRemoved !== undefined
+      ? { blueprintId, branchId, baselineNodes, baselineEdges, baselineName } : null,
+    [blueprintId, branchId, readOnlyPlan, live, showRemoved, baselineNodes, baselineEdges, baselineName],
+  );
+  const committed = useRef<{
+    scope: NonNullable<typeof reuseScope>;
+    nodes: BoardNode[];
+    edgeInputs: readonly unknown[];
+    normalEdges: BoardEdge[];
+    wires: Map<BoardEdge, BoardEdge>;
+    cards: Map<BoardNode, CachedCardDraw>;
+  } | null>(null);
+
   useEffect(() => {
     if (!reviewing) return;
     setInsertEdgeId(null);
@@ -350,63 +415,72 @@ export function Board({
     });
   }, [diffOverlay, nodes, layer]);
 
-  const drawnEdges = useMemo(
-    () => [
-      ...styledEdges(
-        edges,
-        nodes,
-        selectedEdgeId,
-        layer,
-        routedSummary,
-        selectedDecisionLine,
-        onInsert,
-        onOpenCases,
-        diffEdges,
-        live,
-      ),
-      ...removedEdges,
-    ],
-    [
-      edges,
-      nodes,
-      selectedEdgeId,
-      layer,
-      routedSummary,
-      selectedDecisionLine,
-      onInsert,
-      onOpenCases,
-      diffEdges,
-      removedEdges,
-      live,
-    ],
+  const edgeInputs = useMemo(() =>
+    [edges, selectedEdgeId, layer, routedSummary, selectedDecisionLine, onInsert, onOpenCases, diffEdges, live] as const,
+    [edges, selectedEdgeId, layer, routedSummary, selectedDecisionLine, onInsert, onOpenCases, diffEdges, live],
+  );
+  const normalEdges = useMemo(() => {
+    const prior = reuseScope && committed.current?.scope === reuseScope ? committed.current : null;
+    // A geometry-only tick leaves all the exact wire readers unchanged.
+    if (prior?.edgeInputs === edgeInputs && sameWireReaders(prior.nodes, nodes)) return prior.normalEdges;
+    const fresh = styledEdges(edges, nodes, selectedEdgeId, layer, routedSummary,
+      selectedDecisionLine, onInsert, onOpenCases, diffEdges, live);
+    if (!prior) return fresh;
+    return fresh.map((edge, i) => {
+      const old = prior.wires.get(edges[i]);
+      return old && sameRenderedWire(old, edge) ? old : edge;
+    });
+  }, [nodes, edgeInputs, reuseScope]);
+  const drawnEdges = useMemo(() =>
+    removedEdges.length ? [...normalEdges, ...removedEdges] : normalEdges,
+    [normalEdges, removedEdges],
   );
   const visible = useMemo(
     () => (focusMode ? neighborIds(edges, selectedId) : null),
     [focusMode, edges, selectedId],
   );
-  const drawnNodes = useMemo(() => {
+  const nodeProjection = useMemo(() => {
+    const prior = reuseScope && committed.current?.scope === reuseScope ? committed.current : null;
+    const cards = reuseScope ? new Map<BoardNode, CachedCardDraw>() : null;
     const drawn = nodes.map((node) => {
+      const selected = node.id === selectedId;
       const dimmed = visible !== null && !visible.has(node.id);
-      const mark: DiffMark | undefined = diffMarks?.added.has(node.id)
-        ? { status: "added" }
-        : diffMarks?.changed.has(node.id)
-          ? { status: "changed", fields: diffMarks.changed.get(node.id) }
-          : undefined;
-      return {
+      const status = diffMarks?.added.has(node.id) ? "added"
+        : diffMarks?.changed.has(node.id) ? "changed" : undefined;
+      const fields = status === "changed" ? diffMarks?.changed.get(node.id) : undefined;
+      const old = prior?.cards.get(node);
+      if (old && old.selected === selected && old.dimmed === dimmed &&
+          old.status === status && old.fields === fields) {
+        cards?.set(node, old);
+        return old.draw;
+      }
+      const mark: DiffMark | undefined = status === "changed" ? { status, fields }
+        : status ? { status } : undefined;
+      const draw: BoardNode = {
         ...node,
-        selected: node.id === selectedId,
+        selected,
         className: [
           dimmed ? "is-dimmed" : "",
-          mark ? `node-diff--${mark.status}` : "",
+          mark ? "node-diff--" + mark.status : "",
         ]
           .filter(Boolean)
           .join(" ") || undefined,
         style: { ...node.style, opacity: dimmed ? 0.22 : 1 },
-        data: mark ? { ...node.data, __diff: mark } : node.data,
+        data: mark ? { ...node.data, __diff: mark } as BoardNode["data"] : node.data,
       };
+      cards?.set(node, { selected, dimmed, status, fields, draw });
+      return draw;
     });
-    return [...drawn, ...ghostNodes];
-  }, [nodes, selectedId, visible, diffMarks, ghostNodes]);
+    return { drawn: ghostNodes.length ? [...drawn, ...ghostNodes] : drawn, cards };
+  }, [nodes, selectedId, visible, diffMarks, ghostNodes, reuseScope]);
+  const drawnNodes = nodeProjection.drawn;
+  // An abandoned or concurrent render never publishes cache entries.
+  useLayoutEffect(() => {
+    committed.current = reuseScope && nodeProjection.cards ? {
+      scope: reuseScope, nodes, edgeInputs, normalEdges, cards: nodeProjection.cards,
+      wires: new Map(edges.map((edge, i) => [edge, normalEdges[i]])),
+    } : null;
+  }, [reuseScope, nodes, edges, edgeInputs, normalEdges, nodeProjection]);
 
   const insertEdge = insertEdgeId
     ? edges.find((candidate) => candidate.id === insertEdgeId) ?? null
@@ -476,7 +550,8 @@ export function Board({
   const proposal = useMemo(() => lane ? proposalGraph(drawnNodes as BoardNode[], drawnEdges, lane) : null,
     [drawnNodes, drawnEdges, lane]);
   return (
-    <div ref={host} className="board" id="board" tabIndex={-1} aria-label="Blueprint canvas">
+    <div ref={host} className="board" id="board" tabIndex={-1} aria-label="Blueprint canvas"
+      onClickCapture={e=>{if((e.target as Element).closest(".react-flow__controls")) navigate();}}>
       <ReactFlow
         nodes={proposal?.nodes ?? drawnNodes}
         edges={proposal?.edges ?? drawnEdges}
@@ -494,6 +569,7 @@ export function Board({
         nodesConnectable={!readOnlyPlan && !live?.sandbox}
         nodesDraggable={!readOnlyPlan && !live?.sandbox}
         deleteKeyCode={null}
+        onMoveStart={event=>{if(event) navigate();}}
         zoomOnScroll={false}
         preventScrolling={false}
         connectOnClick={false}
@@ -509,11 +585,15 @@ export function Board({
         maxZoom={1.6}
         proOptions={{ hideAttribution: true }}
       >
-        {live && <ZoomBand host={host} focus={proposal?.focus} />}
+        {live && <BoardViewport host={host} identity={identity} focus={proposal?.focus} moves={cameraMoves} refit={refit} />}
         <Background gap={22} size={1} color="#d8d2c4" />
         <Controls showInteractive={false} />
       </ReactFlow>
 
+      {live && proposal && <button id="board-refit" type="button" className="button button--quiet"
+        onClick={()=>{navigate();refit.current?.();}}>Fit this experiment</button>}
+      {live && !live.masked && selectedId && <span className="board-selected" aria-hidden="true">
+        {nodes.find(n=>n.id===selectedId)?.data.title}</span>}
       {diffOverlay ? (
         <aside
           className="diff-legend"
