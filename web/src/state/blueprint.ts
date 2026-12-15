@@ -17,11 +17,8 @@ import { seedEdges, seedNodes } from "../domain/seed";
 import { startModeOf, type Intent, type IntentFields, type IntentSaveResult } from "../domain/intent";
 import {
   PENDING_SOURCE_NOTICE,
-  clearLibraryDraft,
-  clearPendingSource,
   newSourceIdentity,
   pendingStateFor,
-  savePendingSource,
   type PendingSource,
 } from "./pendingSource";
 import { detectPack, packRef } from "../domain/packs";
@@ -121,39 +118,41 @@ export const ROUTE_PRESETS: Record<Route, Partial<CardData>> = {
 
 const ROUTE_PROMISE: Record<Route, number> = { individual: 2, pooled: 5 };
 
-/**
- * One write of a pending source. The id and key were chosen before the first
- * attempt, so a retry after a lost response finds the row already there (409
- * `exists`) and counts it as saved instead of storing the text twice.
- */
+// Only the exact new-project command may be acknowledged. A blind 409
+// "exists" cannot distinguish a lost response from an unrelated source.
+const PASTE_CHANGED = "Source not confirmed. Check the saved project and its current sources.";
 async function writePendingSource(pending: PendingSource): Promise<void> {
-  try {
-    await api.addSource(pending.blueprintId, {
-      title: pending.title,
-      text: pending.text,
-      source_type: pending.sourceType,
-      share_scope: pending.shareScope,
-      source_id: pending.sourceId,
-      source_key: pending.sourceKey,
-      author: pending.author,
-      url: pending.url,
-    });
-  } catch (error) {
-    if (error instanceof ApiError && error.code === "exists") return;
-    throw error;
+  const saved = await api.addSource(pending.blueprintId, {
+    branch_id: pending.branchId,
+    base_rev: pending.baseRev,
+    title: pending.title,
+    text: pending.text,
+    source_type: pending.sourceType,
+    share_scope: pending.shareScope,
+    source_id: pending.sourceId,
+    source_key: pending.sourceKey,
+    author: pending.author,
+    url: pending.url,
+  });
+  if (saved?.id !== pending.sourceId || saved.source_key !== pending.sourceKey || saved.version !== 1 ||
+      saved.share_scope !== pending.shareScope || saved.title !== pending.title || saved.source_type !== pending.sourceType) {
+    throw new ApiError(409, "paste_changed", PASTE_CHANGED);
   }
 }
+
+const pasteDenied = (error: unknown) =>
+  error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 408;
 
 /**
  * UX-01: the intent names the source the board began from. The source row is
  * written after the board, so the link is a second, compare-and-swap write; a
  * failure leaves the intent as declared rather than failing the start.
  */
-async function linkIntentToSource(blueprintId: string, sourceId: string): Promise<void> {
+async function linkIntentToSource(blueprintId: string, sourceId: string, active: () => boolean): Promise<void> {
   try {
     const stored = await api.readIntent(blueprintId);
     const current = stored.intent;
-    if (!current || stored.rev === null || current.source_id) return;
+    if (!active() || !current || stored.rev === null || current.source_id) return;
     if (current.start_mode !== "private") return;
     const saved = await api.saveIntent(blueprintId, {
       path: current.path,
@@ -166,7 +165,7 @@ async function linkIntentToSource(blueprintId: string, sourceId: string): Promis
       source_id: sourceId,
       base_rev: stored.rev,
     });
-    if (useBlueprint.getState().blueprintId === blueprintId) {
+    if (active()) {
       useBlueprint.setState({ intent: saved.intent, intentRev: saved.rev });
     }
   } catch {
@@ -795,6 +794,23 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
     return !!s.whatIf || !!s.deletingBranchId || isPracticeOriginal(s) || (!confirming && protectedOriginal(s));
   }, () => !!gesture?.dirty);
 
+  // Time out the *response*, not just what is currently rendered. A tab
+  // hidden and shown while a request was in flight must stay cleared.
+  let pasteGeneration = 0;
+  let retrying: string | null = null;
+  function clearPaste() {
+    pasteGeneration++;
+    retrying = null;
+    if (get().pendingSource) set({pendingSource: null, sourceNotice: null});
+  }
+  if (typeof document !== "undefined") {
+    document.addEventListener("visibilitychange", () => { if (document.hidden) clearPaste(); });
+    window.addEventListener("pagehide", clearPaste);
+  }
+  function visible(generation: number) {
+    return generation === pasteGeneration && (typeof document === "undefined" || !document.hidden);
+  }
+
   function canLeave(state: BlueprintState, epoch: number) {
     return epoch === session.epoch && !session.busy && !state.whatIf && !state.deletingBranchId &&
       !state.saveUnconfirmed && (!state.branchId || state.saveState === "saved");
@@ -1041,7 +1057,6 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       await get().refreshProjects();
       throw new Error("Imported successfully. Open the new case from the library.");
     }
-    clearLibraryDraft();
   },
 
   applyQuickBar: (input) => {
@@ -1336,7 +1351,7 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       // Company material defaults to private; the caller has to choose to share.
       source: {
         title: sourceTitle.trim() || "My source",
-        text: text.trim(),
+        text,
         shareScope,
         origin,
         author,
@@ -1350,12 +1365,13 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   /**
    * One creation path for every start: the three original seeds, a catalog pack,
    * or a pasted source. The demand title keeps the person's own wording, and a
-   * pasted source is stored as a shareable version so the reader can bind spans.
+   * pasted source uses its own explicitly selected scope, private by default.
    */
   createProject: async ({ seed, word, title, synthetic, source, intent }) => {
     if (get().whatIf) throw new Error(PREVIEW_ONLY);
     const epoch = session.epoch;
-    if (!await settled(epoch)) return;
+    const generation = pasteGeneration;
+    if (!await settled(epoch) || (source && !visible(generation))) return;
     // A refused save on an open board blocks a new start; a failed first
     // creation (offline, server down) must not, or the retry would do nothing.
     if (get().blueprintId && (get().saveState === "conflict" || get().saveState === "error")) {
@@ -1430,14 +1446,19 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
         saveState: "saved",
         saveError: null,
       });
-      clearLibraryDraft();
+      const opened = session.epoch;
+      const here = () => opened === session.epoch && get().blueprintId === created.blueprint.id &&
+        get().branchId === created.branch_id && get().rev === created.rev && (!source || visible(generation));
+      if (!here()) return;
       if (intent) {
         // The creation response carries no intent, so the stored row is read
         // back: the server, not this render, is the authority on what was saved.
         try {
           const stored = await api.readIntent(created.blueprint.id);
+          if (!here()) return;
           set({ intent: stored.intent, intentRev: stored.rev });
         } catch {
+          if (!here()) return;
           // A read that failed still leaves the declaration this call sent.
           set({
             intent: {
@@ -1471,12 +1492,16 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
         // chooses otherwise, the limit is disclosed rather than silent, and a
         // failed write keeps the text here so the project is recoverable.
         const limit = 200_000;
-        const text = source.text.slice(0, limit);
-        const truncated = source.text.length > limit;
+        if (!here()) return;
+        const chars = Array.from(source.text);
+        const text = chars.slice(0, limit).join("");
+        const truncated = chars.length > limit;
         const pending: PendingSource = {
           blueprintId: created.blueprint.id,
+          branchId: created.branch_id,
+          baseRev: created.rev,
           ...newSourceIdentity(),
-          title: source.title.slice(0, 200),
+          title: Array.from(source.title).slice(0, 200).join(""),
           text,
           shareScope: source.shareScope ?? "private",
           sourceType: source.origin === "public" ? "public_document" : "pasted",
@@ -1490,21 +1515,22 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
               : null,
           truncated,
         };
-        // Written before the first attempt: a reload or a crash in the middle of
-        // the request still finds the text. Cleared only when the write lands.
-        savePendingSource(pending);
         try {
           await writePendingSource(pending);
-          clearPendingSource(pending.blueprintId);
-          await linkIntentToSource(pending.blueprintId, pending.sourceId);
+          if (!here()) return;
+          await linkIntentToSource(pending.blueprintId, pending.sourceId, here);
+          if (!here()) return;
           if (truncated) {
             set({
               sourceNotice:
                 "The source was longer than 200,000 characters; the stored version keeps the first 200,000 and says so here.",
             });
           }
-        } catch {
-          set({ pendingSource: pending, sourceNotice: PENDING_SOURCE_NOTICE });
+        } catch (error) {
+          if (!here()) return;
+          if (pasteDenied(error)) set({ pendingSource: null, sourceNotice: PASTE_CHANGED });
+          else set({ pendingSource: Object.freeze(pending), sourceNotice: PENDING_SOURCE_NOTICE });
+          return;
         }
       }
       if (synthetic.length > 0 || source) await get().refreshSources();
@@ -1512,10 +1538,10 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
       // A refused creation did not fail a PUT on the open project. Leave
       // that branch's save badge, its draft and any concurrent conflict alone.
       const current = get();
-      if (!canLeave(current, epoch)) return;
+      if (!canLeave(current, epoch) || (source && !visible(generation))) return;
       const saveError = typeof navigator !== "undefined" && navigator.onLine === false
-        ? "You are offline. Nothing was saved; your draft is kept on this device and can be started again when the connection returns."
-        : message(error);
+        ? "You are offline. Nothing was saved. Retry here before hiding or reloading this tab."
+        : source ? "Project creation was not confirmed. Check your projects before retrying." : message(error);
       set(current.branchId ? { saveError, connectError: saveError } : { saveState: "error", saveError });
     }
   },
@@ -1987,14 +2013,23 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
   },
 
   retryPendingSource: async () => {
-    if (get().whatIf) return false;
     const pending = get().pendingSource;
-    if (!pending) return false;
+    if (!pending || retrying === pending.sourceId) return false;
+    const generation = pasteGeneration;
+    const epoch = session.epoch;
+    const here = () => visible(generation) && epoch === session.epoch && get().pendingSource === pending &&
+      get().blueprintId === pending.blueprintId && get().branchId === pending.branchId &&
+      get().rev === pending.baseRev && !get().whatIf;
+    if (!here()) return false;
+    retrying = pending.sourceId;
     try {
       await writePendingSource(pending);
-      clearPendingSource(pending.blueprintId);
-      await linkIntentToSource(pending.blueprintId, pending.sourceId);
-      await get().refreshSources();
+      if (!here()) return false;
+      await linkIntentToSource(pending.blueprintId, pending.sourceId, here);
+      if (!here()) return false;
+      // A failed list refresh does not undo a confirmed source write.
+      await get().refreshSources().catch(() => []);
+      if (!here()) return false;
       set({
         pendingSource: null,
         sourceNotice: pending.truncated
@@ -2002,14 +2037,13 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
           : "Source saved.",
       });
       return true;
-    } catch {
-      set({
-        sourceNotice:
-          typeof navigator !== "undefined" && navigator.onLine === false
-            ? "You are offline. The project is safe and your text is kept on this device for another retry."
-            : "The source still could not be saved. The project is safe and your text is kept here for another retry.",
-      });
+    } catch (error) {
+      if (!here()) return false;
+      if (pasteDenied(error)) set({pendingSource: null, sourceNotice: PASTE_CHANGED});
+      else set({sourceNotice: "The source still could not be saved. Retry here before hiding or reloading this tab."});
       return false;
+    } finally {
+      if (retrying === pending.sourceId) retrying = null;
     }
   },
 
@@ -2754,6 +2788,11 @@ export const useBlueprint = create<BlueprintState>((write, get) => {
 // Opening another project or branch replaces the whole board: a wire id from the
 // old board must not select a wire of the same name on the new one.
 useBlueprint.subscribe((state, previous) => {
+  const pending = state.pendingSource;
+  if (pending && (state.blueprintId !== pending.blueprintId || state.branchId !== pending.branchId ||
+      state.rev !== pending.baseRev)) {
+    useBlueprint.setState({pendingSource: null, sourceNotice: null});
+  }
   if (state.blueprintId !== previous.blueprintId || state.branchId !== previous.branchId) {
     clearSelectedEdge();
   }

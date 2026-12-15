@@ -26,6 +26,10 @@ import {
 import { useBlueprint } from "../../src/state/blueprint";
 import { PENDING_SOURCE_NOTICE, pendingStateFor, pendingSourceKey } from "../../src/state/pendingSource";
 
+const pasted = (source: Parameters<typeof api.addSource>[1]) => ({
+  ...source, id:source.source_id, version:1,
+}) as never;
+
 const FIELDS: IntentFields = {
   path: "role",
   decision: "Hold or release?",
@@ -80,7 +84,7 @@ describe("UX-01 start_mode is derived from the start action", () => {
 
   it("a private pasted source is never stored as a sample and the intent links the source", async () => {
     vi.mocked(api.addSource).mockImplementation(
-      async (_id, input) => ({ id: input.source_id }) as never,
+      async (_id, input) => pasted(input),
     );
     const stored = { ...FIELDS, start_mode: "private", created_at: "", updated_at: "" };
     vi.mocked(api.readIntent).mockResolvedValue({ intent: stored, rev: 0 } as never);
@@ -108,7 +112,7 @@ describe("UX-01 start_mode is derived from the start action", () => {
   });
 });
 
-describe("UX-06 the pending source survives a reload and retries without a second project", () => {
+describe("UX-06 the pending source retries only in this project and visible session", () => {
   beforeEach(reset);
 
   it("keeps the text under the project id and says the exact sentence", async () => {
@@ -118,39 +122,74 @@ describe("UX-06 the pending source survives a reload and retries without a secon
     );
     expect(useBlueprint.getState().sourceNotice).toBe("Project saved. Retry saving the source.");
     expect(PENDING_SOURCE_NOTICE).toBe("Project saved. Retry saving the source.");
-    const raw = localStorage.getItem(pendingSourceKey("bp-1"));
-    expect(raw).toContain("the only copy of this note");
-    // A reload forgets the store and finds the text by project id.
-    const restored = pendingStateFor("bp-1");
-    expect(restored.pendingSource?.text).toBe("the only copy of this note");
-    expect(restored.sourceNotice).toBe("Project saved. Retry saving the source.");
+    expect(useBlueprint.getState().pendingSource).toMatchObject({
+      text:"the only copy of this note", blueprintId:"bp-1", branchId:"br-1", baseRev:0,
+    });
+    expect(localStorage.getItem(pendingSourceKey("bp-1"))).toBeNull();
+    // Neither a reload nor a different project may acquire a paste from browser storage.
+    expect(pendingStateFor("bp-1").pendingSource).toBeNull();
     expect(pendingStateFor("bp-other").pendingSource).toBeNull();
   });
 
-  it("retries with the same source id, creates no second project and clears storage on success", async () => {
+  it("retries the exact same source id, key and revision without another project or version", async () => {
     vi.mocked(api.addSource).mockRejectedValueOnce(new Error("down"));
     await useBlueprint.getState().startCustomCase(
       { word: "w", sourceTitle: "Note", text: "body", shareScope: "private" },
     );
-    const firstId = vi.mocked(api.addSource).mock.calls[0][1].source_id;
-    // The retry runs after a reload: only the stored copy remains.
-    useBlueprint.setState({ pendingSource: pendingStateFor("bp-1").pendingSource });
-    vi.mocked(api.addSource).mockRejectedValueOnce(
-      new ApiError(409, "exists", "That source version already exists."),
-    );
+    const [bp,first] = vi.mocked(api.addSource).mock.calls[0];
+    expect(first).toMatchObject({source_id:expect.any(String),source_key:expect.any(String),branch_id:"br-1",base_rev:0});
+    vi.mocked(api.addSource).mockResolvedValueOnce(pasted(first));
     expect(await useBlueprint.getState().retryPendingSource()).toBe(true);
-    expect(vi.mocked(api.addSource).mock.calls[1][1].source_id).toBe(firstId);
+    expect(vi.mocked(api.addSource).mock.calls[1]).toEqual([bp,first]);
     expect(vi.mocked(api.createBlueprint)).toHaveBeenCalledTimes(1);
     expect(localStorage.getItem(pendingSourceKey("bp-1"))).toBeNull();
     expect(useBlueprint.getState().pendingSource).toBeNull();
   });
 
-  it("keeps the text when the retry fails again", async () => {
+  const command={word:"w",sourceTitle:"Note",text:"body",shareScope:"private" as const};
+  it("keeps the text only in memory when the retry fails again", async () => {
     vi.mocked(api.addSource).mockRejectedValue(new Error("down"));
-    await useBlueprint.getState().startCustomCase(
-      { word: "w", sourceTitle: "Note", text: "body", shareScope: "private" },
-    );
+    await useBlueprint.getState().startCustomCase(command);
     expect(await useBlueprint.getState().retryPendingSource()).toBe(false);
-    expect(localStorage.getItem(pendingSourceKey("bp-1"))).toContain("body");
+    expect(useBlueprint.getState().pendingSource?.text).toBe("body");
+    expect(localStorage.getItem(pendingSourceKey("bp-1"))).toBeNull();
+  });
+  it.each(["conflict","identity"])("never treats a foreign response as an acknowledgement: %s",async(kind)=>{
+    vi.mocked(api.addSource).mockRejectedValueOnce(new Error("down"));
+    await useBlueprint.getState().startCustomCase(command);
+    if(kind==="conflict") vi.mocked(api.addSource).mockRejectedValueOnce(new ApiError(409,"exists","PRIVATE"));
+    else vi.mocked(api.addSource).mockResolvedValueOnce(pasted({...vi.mocked(api.addSource).mock.calls[0][1],source_id:"foreign"}));
+    expect(await useBlueprint.getState().retryPendingSource()).toBe(false);
+    expect(useBlueprint.getState().pendingSource).toBeNull();
+    expect(useBlueprint.getState().sourceNotice).not.toMatch(/PRIVATE|Source saved/);
+    expect(api.saveIntent).not.toHaveBeenCalled();
+  });
+  it.each(["hidden","project","branch","revision"])("invalidates the in-flight retry on %s",async(kind)=>{
+    vi.mocked(api.addSource).mockRejectedValueOnce(new Error("down"));
+    await useBlueprint.getState().startCustomCase(command);
+    let done!:(x:never)=>void;
+    vi.mocked(api.addSource).mockImplementationOnce(()=>new Promise(r=>{done=r;}));
+    const retry=useBlueprint.getState().retryPendingSource();
+    if(kind==="hidden") window.dispatchEvent(new Event("pagehide"));
+    else useBlueprint.setState(kind==="project"?{blueprintId:"elsewhere"}:kind==="branch"?{branchId:"elsewhere"}:{rev:1});
+    expect(useBlueprint.getState().pendingSource).toBeNull();
+    done(pasted(vi.mocked(api.addSource).mock.calls[0][1]));
+    expect(await retry).toBe(false);
+    expect(api.readIntent).not.toHaveBeenCalled();
+    expect(useBlueprint.getState().sourceNotice).toBeNull();
+    expect(await useBlueprint.getState().retryPendingSource()).toBe(false);
+  });
+  it("never rehydrates a failed paste after a hidden first write completes",async()=>{
+    let reject!: (e:Error)=>void;
+    vi.mocked(api.addSource).mockImplementationOnce(()=>new Promise((_r,j)=>{reject=j;}));
+    const start=useBlueprint.getState().startCustomCase(command);
+    await vi.waitFor(()=>expect(api.addSource).toHaveBeenCalledOnce());
+    const hidden=vi.spyOn(document,"hidden","get").mockReturnValue(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    hidden.mockRestore();
+    reject(new Error("PRIVATE"));
+    await start;
+    expect(useBlueprint.getState().pendingSource).toBeNull();
+    expect(useBlueprint.getState().sourceNotice).toBeNull();
   });
 });

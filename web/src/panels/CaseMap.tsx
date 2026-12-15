@@ -1,19 +1,13 @@
-import { useLayoutEffect, useMemo, useState } from "react";
-import type { CasePacket } from "../api/caseIntake";
+import { useLayoutEffect, useMemo } from "react";
+import { parseMoney, type CaseDraft } from "../state/useCaseDraft";
 import { deriveReceipt, shiftReceipt, type ReceiptChoices } from "../domain/caseReceipt";
 import { type Role, labels, roles, type CaseLine, roleHints, deadlineHint } from "./receiptHints";
 
 type Props = {
-  packet: CasePacket; writing: boolean;
-  onSave: (values: ReceiptChoices | null) => void;
+  draft:CaseDraft;
   onSource: (start: number, end: number) => void;
 };
 type Report = ReturnType<typeof deriveReceipt>;
-type Terms = NonNullable<ReceiptChoices["terms"]>;
-
-function empty(): ReceiptChoices {
-  return { record: "", revision: "", clock: "unknown", picks: {}, cutoff: null, inclusive: null, terms: null };
-}
 function named(value: string) {
   return value.trim() === value && !!value && Array.from(value).length <= 64 && !value.includes("\0");
 }
@@ -24,22 +18,22 @@ function outcomeText(result: Report) {
   return result.minutesLate ? result.minutesLate + " min late" : "Late";
 }
 
-function Shift({ report, withEntry }: { report: Report; withEntry: boolean }) {
-  const [shift, setShift] = useState("");
-  const [event, setEvent] = useState<"approval" | "entry">("approval");
+function Shift({ report, withEntry, draft }: { report:Report; withEntry:boolean; draft:CaseDraft }) {
+  const {shift,event} = draft.edit!;
   const minutes = /^\d{1,4}$/.test(shift) ? Number(shift) : null;
   const missingEntry = event === "entry" && !withEntry;
   const test = !missingEntry && minutes && minutes <= 1439 ? shiftReceipt(report, event, minutes) : null;
   return <section className="receipt-test" aria-label="Test the timeline">
     <h3>What if it happened earlier?</h3>
+    <small id="case-actual">Recorded · {report.approvalAt} → {report.submittedAt} → {report.receiptAt}</small>
     <div className="shift-controls">
       <select id="case-shift-event" value={event} aria-label="Move earlier" onChange={e => {
-        setEvent(e.target.value === "approval" ? "approval" : "entry"); setShift("");
+        draft.patch({event:e.target.value === "approval" ? "approval" : "entry",shift:""});
       }}>
         <option value="approval">Approval</option><option value="entry">Entry</option>
       </select>
       <label><input type="number" min={1} max={1439} id="case-shift" value={shift}
-        placeholder="–" aria-label="Minutes earlier" onChange={e => setShift(e.target.value)} /> min earlier</label>
+        placeholder="–" aria-label="Minutes earlier" onChange={e => draft.patch({shift:e.target.value})} /> min earlier</label>
     </div>
     <div id="case-shift-result" role="status">
       {test?.receiptAt && (test.outcome === "late" || test.outcome === "on_time")
@@ -52,48 +46,38 @@ function Shift({ report, withEntry }: { report: Report; withEntry: boolean }) {
   </section>;
 }
 
-function Commercial({ value, onChange }: { value: Terms | null; onChange: (terms: Terms | null) => void }) {
-  const [money, setMoney] = useState({
-    price: value?.price.toString() ?? "", net: value?.net.toString() ?? "",
-    freight: value?.freight.toString() ?? "", floor_bps: value?.floor_bps.toString() ?? "",
-    currency: value?.currency ?? "",
-  });
+function Commercial({ draft }: { draft:CaseDraft }) {
+  const {form,money,amountsOpen} = draft.edit!;
   function update(next: typeof money) {
-    setMoney(next);
-    const { price, net, freight, floor_bps, currency } = next;
-    if (![price, net, freight, floor_bps].every(v => /^\d{1,13}$/.test(v) && Number(v) <= 1e12) ||
-        Number(price) <= 0 || Number(floor_bps) > 10000 || (currency !== "CAD" && currency !== "USD")) {
-      onChange(null); return;
-    }
-    onChange({ currency, price: Number(price), net: Number(net), freight: Number(freight), floor_bps: Number(floor_bps) });
+    draft.patch({money:next,form:{...form,terms:parseMoney(next)},dirty:true});
   }
-  return <details className="case-money">
+  return <details className="case-money" open={amountsOpen}
+    onToggle={event => { if (event.currentTarget.open !== amountsOpen) draft.patch({amountsOpen:event.currentTarget.open}); }}>
     <summary>Check amounts against the rule</summary>
-    <p>Use integer cents and a threshold in basis points. 100 basis points = 1%. Incomplete inputs aren’t saved.</p>
+    <p>Use integer cents and a threshold in basis points. 100 basis points = 1%. Complete all five to save.</p>
     <label>Currency <select value={money.currency} onChange={e => update({ ...money, currency: e.target.value })}>
       <option value="">Unknown</option><option>CAD</option><option>USD</option>
     </select></label>
     {([["price","Price · cents"],["net","Net cost · cents"],["freight","Freight · cents"],["floor_bps","Threshold · bp"]] as const)
       .map(([key, label]) => <label key={key}>{label}
-        <input inputMode="numeric" id={"case-" + key} value={money[key]} onChange={e => update({ ...money, [key]: e.target.value })} />
+        <input autoComplete="off" inputMode="numeric" id={"case-" + key} value={money[key]} onChange={e => update({ ...money, [key]: e.target.value })} />
       </label>)}
   </details>;
 }
 
 const pageSize = 40;
-export function CaseMap({ packet, writing, onSave, onSource }: Props) {
-  const [form, setForm] = useState<ReceiptChoices>(() => packet.choices ?? empty());
-  const [dirty, setDirty] = useState(false);
-  const [expanded, expand] = useState<number | null>(null);
-  const [page, setPage] = useState(0);
-  // Keep the exact source row in view after a successful save, rather than
-  // remounting a long record and snapping back to its first line.
-  useLayoutEffect(() => {
-    setForm(packet.choices ?? empty());
-    setDirty(false);
-    expand(null);
-  }, [packet]);
-  const [notice, setNotice] = useState("");
+export function CaseMap({ draft, onSource }: Props) {
+  const {form,packet,dirty,page,expanded,notice,issuesOpen,lookingForContents,missingContents} = draft.edit!;
+  const {patch,canSave,reason} = draft;
+  const writing = draft.phase === "saving";
+  const expand = (start:number|null) => patch({expanded:start});
+  const setPage = (next:number) => {
+    patch({page:next,expanded:null});
+    const lines = document.querySelector(".case-lines");
+    if (lines) lines.scrollTop = 0;
+  };
+  const setNotice = (value:string) => patch({notice:value});
+  useLayoutEffect(() => { draft.restore(); },[]);
   const source = useMemo(() => ({
     text: packet.source.text, sourceId: packet.source_id, sourceSha256: packet.source_sha256,
   }), [packet]);
@@ -102,18 +86,25 @@ export function CaseMap({ packet, writing, onSave, onSource }: Props) {
   const valid = named(record) && named(revision);
   const report = useMemo(() => valid ? deriveReceipt(source, form) : base, [base, form, source, valid]);
   const hints = useMemo(() => roleHints(base.lines, revision, record), [base, revision, record]);
+  const possibleReceipts = useMemo(() => {
+    if (!valid || Array.from(hints.values()).includes("receipt")) return false;
+    let count = 0;
+    for (const row of base.lines) if (row.time && /\b(receipt\s*#|received\b)/i.test(row.text) &&
+      row.text.split(/[^\p{L}\p{N}_-]+/u).includes(revision) && ++count > 1) return true;
+    return false;
+  },[base,hints,valid,revision]);
   const selection = roles.filter(role => picks[role]);
   const hasLinks = selection.length > 0;
   const lineFor = (role: Role) => base.lines.find(row => row.start === picks[role]?.start && row.end === picks[role]?.end);
   const bound = (row: CaseLine) => selection.find(role => picks[role]!.start === row.start);
   const active = lineFor("approval");
-  const canSave = valid && hasLinks && !writing && dirty;
   const update = (change: Partial<ReceiptChoices>) => {
-    setDirty(true);
-    setForm({ ...form, ...change });
+    patch({dirty:true,form:{...form,...change},shift:"",
+      ...("terms" in change ? {money:{price:"",net:"",freight:"",floor_bps:"",currency:""},amountsOpen:false} : {})});
   };
   const scope = (part: "record" | "revision", value: string) => {
     if (hasLinks) setNotice("Record changed. Link the lines for this revision again.");
+    patch({lookingForContents:false,missingContents:false});
     update({ [part]: value, picks: {}, cutoff: null, inclusive: null, terms: null });
   };
   function choose(row: CaseLine, role: Role, remove = false) {
@@ -130,6 +121,7 @@ export function CaseMap({ packet, writing, onSave, onSource }: Props) {
     }
     if (old === "rule" || old === "terms" || role === "rule" || role === "terms") change.terms = null;
     update(change);
+    patch({hadLinks:true,lookingForContents:false,missingContents:false});
     setNotice("");
     expand(null);
   }
@@ -139,9 +131,15 @@ export function CaseMap({ packet, writing, onSave, onSource }: Props) {
   const showTest = report.approval === "confirmed" && report.handoffMinutes != null &&
     report.transmissionMinutes != null && (report.outcome === "late" || report.outcome === "on_time");
   return <div className="case-map">
+    <div className="case-compact">
+      <strong>{outcomeText(report)}</strong>
+      <span>{writing ? "Saving…" : dirty ? "Unsaved draft" : packet.choices ? "Links saved" : "Private"}</span>
+      <button type="button" onClick={() => document.getElementById("case-explanation")?.focus()}>See why</button>
+    </div>
     <section className="case-evidence" aria-label="Source timeline">
       <header><div><h2>Check the handoff</h2><p>Choose a record and revision. Link the lines that belong to them.</p></div>
-        <span>Source v{packet.source.version}</span></header>
+        <span id="case-save-state" role="status">{writing ? "Saving…" : dirty ? "Unsaved draft" :
+          packet.choices ? "Links saved" : "Private source"}</span></header>
       <div className="case-scope">
         <label>Record <input id="case-record" value={record} disabled={writing} autoComplete="off"
           placeholder="ID" onChange={e => scope("record", e.target.value)} /></label>
@@ -153,6 +151,16 @@ export function CaseMap({ packet, writing, onSave, onSource }: Props) {
       </div>
       {(notice || (!valid && (record.length > 64 || revision.length > 64))) &&
         <p role="status">{notice || "Use up to 64 characters per identifier, without leading or trailing spaces."}</p>}
+      {!base.lines.some(line => line.time) && !!total && <p className="case-no-clock">
+        No timestamped steps identified. Check who received the handoff and when.{" "}
+        <button id="case-open-original" disabled={writing} type="button"
+          onClick={() => onSource(base.lines[0].start,base.lines[0].end)}>Check the original</button>
+      </p>}
+      {draft.restoredOnly && <p>Only saved links were recovered. Hidden drafts were cleared.</p>}
+      {possibleReceipts && !picks.receipt && <p>Several possible receipts. Which line belongs to this revision?</p>}
+      {lookingForContents && <p>Choose the exact sent manifest below, then select “Sent contents”.{" "}
+        <button type="button" onClick={() => patch({lookingForContents:false,missingContents:true})}>Evidence missing</button>
+      </p>}
       <div className="case-lines" tabIndex={0} aria-label="Lines in source order">
         {rows.map((line, i) => {
           const current = bound(line);
@@ -167,7 +175,7 @@ export function CaseMap({ packet, writing, onSave, onSource }: Props) {
             </button>
             {role && <button type="button" id={hints.get(line.start) === role ? "case-pick-" + role : undefined}
               className="case-link" disabled={!valid || writing} onClick={() => choose(line, role, !!current)} aria-pressed={!!current}>
-              {current ? "✓ " : "+ "}{hint ? (hint.inclusive ? "≤ " : "< ") + hint.cutoff : labels[role]}
+              {current ? "Linked · " : "Suggested · "}{hint ? (hint.inclusive ? "≤ " : "< ") + hint.cutoff : labels[role]}
             </button>}
             {expanded === line.start && <div className="case-line-actions">
               <label>Line {no}
@@ -177,7 +185,7 @@ export function CaseMap({ packet, writing, onSave, onSource }: Props) {
                   {roles.map(slot => <option value={slot} key={slot}>{labels[slot]}{picks[slot] && current !== slot ? " · replace" : ""}</option>)}
                 </select>
               </label>
-              <button type="button" onClick={() => onSource(line.start, line.end)}>Open original line</button>
+              <button type="button" disabled={writing} onClick={() => onSource(line.start, line.end)}>Open original line</button>
             </div>}
           </div>;
         })}
@@ -190,9 +198,9 @@ export function CaseMap({ packet, writing, onSave, onSource }: Props) {
       </nav>}
     </section>
     <aside className="case-decision" aria-label="Handoff decision">
-      <section className="case-readout">
+      <section className="case-readout" id="case-explanation" tabIndex={-1}>
         <div className="case-status"><span>{valid ? record + " / " + revision : "Timing check"}</span>
-          <small>{selection.length} linked</small></div>
+          <small>{writing ? "Saving" : dirty ? "Unsaved draft" : packet.choices ? "Saved" : "Private"} · {selection.length} linked</small></div>
         <div id="case-outcome" role="status" data-outcome={report.outcome}>
           <h2>{outcomeText(report)}</h2>
           {valid && picks.receipt && picks.deadline && cutoff && inclusive != null && clock === "same_day"
@@ -223,16 +231,25 @@ export function CaseMap({ packet, writing, onSave, onSource }: Props) {
           <div><dt>Sent contents</dt>
             <dd id="case-coverage">{report.coverage === "attested" ? "Linked to a contents record"
               : report.coverage === "conflict" ? "Conflicting records" : "Unverified"}
-              {picks.requirements && report.coverage === "unknown" && <small>Compare the sent manifest with the requirements.</small>}</dd>
+              {picks.requirements && report.coverage === "unknown" && <small>
+                {missingContents && "Evidence missing. "}Compare the sent manifest with the requirements.{" "}
+                <button className="case-next" id="case-find-contents" type="button"
+                  onClick={() => {
+                    patch({lookingForContents:true,missingContents:false});
+                    document.querySelector<HTMLElement>(".case-lines")?.focus();
+                  }}>Find the line</button>
+                {!missingContents && <button className="case-next" id="case-missing-contents" type="button"
+                  onClick={() => patch({lookingForContents:false,missingContents:true})}>Evidence missing</button>}
+              </small>}</dd>
           </div>
         </dl>
         {report.margin && terms && <p id="case-margin">Margin {(report.margin.bps / 100).toFixed(2)}% · {report.margin.needsLead
           ? "Lead review required under this rule." : "Not below the linked threshold."}</p>}
-        {picks.terms && picks.rule && <Commercial key={picks.terms.start + ":" + picks.rule.start}
-          value={terms} onChange={next => update({terms:next})} />}
-        {showTest && <Shift key={packet.receipt + JSON.stringify(form)} report={report}
+        {picks.terms && picks.rule && <Commercial draft={draft} />}
+        {showTest && <Shift draft={draft} report={report}
           withEntry={!!(lineFor("edited")?.time || lineFor("terms")?.time)} />}
-        {report.issues.length > 0 && hasLinks && <details className="case-issues">
+        {report.issues.length > 0 && hasLinks && <details className="case-issues" open={issuesOpen}
+          onToggle={e => { if (e.currentTarget.open !== issuesOpen) patch({issuesOpen:e.currentTarget.open}); }}>
           <summary>Check the links ({report.issues.length})</summary>
           <ul>{report.issues.map((issue, index) => <li key={index}>{issue}</li>)}</ul>
         </details>}
@@ -242,9 +259,10 @@ export function CaseMap({ packet, writing, onSave, onSource }: Props) {
         </p>
       </section>
       <footer className="case-links">
-        <span role="status">{writing ? "Saving…" : dirty ? "Draft · save before leaving" :
+        <span role="status">{writing ? "Saving…" : dirty ? reason || "Draft · save before leaving" :
           packet.choices ? "Links saved for this version" : "Original saved privately"}</span>
-        <button type="button" id="case-save-links" disabled={!canSave} onClick={() => onSave(form)}>Save links</button>
+        {packet.choices && <button type="button" id="case-clear-links" disabled={writing} onClick={draft.clear}>Clear saved links</button>}
+        <button type="button" id="case-save-links" disabled={!canSave} onClick={draft.save}>Save links</button>
       </footer>
     </aside>
   </div>;

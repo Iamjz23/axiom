@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LiveContext, useLiveBoard, type CanvasTools } from "../canvas/liveBoard";
 import { APEvidence, APPracticeRail, APReading, usePracticeSession } from "../panels/APPractice";
 import { BikePractice } from "../panels/BikePractice";
@@ -19,7 +19,8 @@ import { BlueprintInjector, Icon, StudioDialog, StudioHeader, useStudioMode } fr
 import { StudioQuickBar } from "../shell/StudioQuickBar";
 import { AdaptiveHud } from "../panels/AdaptiveHud";
 import "../styles/studio.css";
-import { PrivateCase } from "../panels/PrivateCase";
+import { useCaseDraft } from "../state/useCaseDraft";
+import { PrivateCase, CaseGuardDialog } from "../panels/PrivateCase";
 import { edgeLabels } from "../domain/connections";
 import { heldDocument, localSelection, type DocumentKind, type DocumentView } from "../domain/documents";
 import { fetchOutwardEnvelope, PrintRefused, releasePrintArtifact } from "../api/envelope";
@@ -170,7 +171,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
   const reviewInProgress = useRef(false);
   const panelOpen = useWorkspace((state) => !!state.panel);
   const [detailsOpen, setDetailsOpen] = useState(false);
-  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [csvFile, setCsvFile] = useState<{file:File;destination:{project:string;branch:string;rev:number}} | null>(null);
   const studioMeta = useBlueprint((s) => s.studioMeta);
   const practiceSession = usePracticeSession();
   const rehearsal = studioMeta?.practice === "ap-practice/1";
@@ -182,7 +183,17 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
   const clearTourRequest = useCallback(() => setAutoTourFor(null), []);
   const previewing = !!whatIf;
   const importing = useWorkspace((s) => s.panel?.type === "import");
-  useEffect(() => { if (!importing) setCsvFile(null); }, [importing]);
+  useLayoutEffect(() => {
+    function clear() {setCsvFile(null);}
+    function visibility() {if (document.hidden) clear();}
+    if (!importing || document.hidden) clear();
+    window.addEventListener("pagehide",clear);
+    document.addEventListener("visibilitychange",visibility);
+    return () => {
+      window.removeEventListener("pagehide",clear);
+      document.removeEventListener("visibilitychange",visibility);
+    };
+  },[importing]);
   const title = useBlueprint((state) => state.title);
   const packRef = useBlueprint((state) => state.pack);
   const route = useBlueprint((state) => state.route);
@@ -492,14 +503,14 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
 
   useEffect(() => {
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
-      if (saveState === "unsaved" || saveState === "saving" || parked) {
+      if (saveState === "unsaved" || saveState === "saving" || parked || pendingSource) {
         event.preventDefault();
         event.returnValue = "";
       }
     };
     window.addEventListener("beforeunload", onBeforeUnload);
     return () => window.removeEventListener("beforeunload", onBeforeUnload);
-  }, [saveState, parked]);
+  }, [saveState, parked, pendingSource]);
 
   useEffect(() => {
     let live = true;
@@ -1113,6 +1124,11 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
   const caseSource = !proof && isRootBranch && !masked && !rehearsal &&
     sources.find(s => s.source_type === "case_record" && s.share_scope === "private");
   const readingCase = !!caseSource && !!branchId && caseBoard !== branchId && !previewing && !reviewing;
+  const inspectingCase = useWorkspace(s => s.panel?.type === "sources");
+  const caseDraft = useCaseDraft({blueprintId,branchId,revision:rev,source:caseSource || null,
+    active:readingCase && !injector && (!panelOpen || inspectingCase), inspecting:inspectingCase,
+    saved:saveState === "saved" && !parked});
+  const caseBusy = readingCase && (caseDraft.phase === "saving" || caseDraft.phase === "retry" || (caseDraft.phase === "checking" && !!caseDraft.edit));
   reviewInProgress.current = reviewing || practiceSession.hold || parked || readingCase;
   const liability = useLiability({
     board, branchId, revision: rev, saved: saveState === "saved", masked: masked || proof,
@@ -1249,7 +1265,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
         setAutoTourFor(active.blueprintId);
       }
     }}
-    onCsv={(file) => { setCsvFile(file); openPanel("import", { invokerId: "studio-target" }); }}
+    onCsv={(file,destination) => { setCsvFile({file,destination}); openPanel("import", { invokerId: "studio-target" }); }}
     onOpen={(type) => { setInjector(false); openPanel(type, { invokerId: "studio-target" }); }}
   />;
   const showDetails = () => {
@@ -1266,7 +1282,8 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
           {readingCase ? "Skip to the case" : "Skip to the board"}
         </a>
         {!proof ? (
-          <StudioHeader modeToggle={modeToggle(reviewing || holdNavigation)} locked={reviewing || holdNavigation}
+          <StudioHeader modeToggle={modeToggle(reviewing || holdNavigation || caseBusy,caseDraft.guard)}
+            locked={reviewing || holdNavigation || caseBusy} onLeave={caseDraft.guard}
             sharingPaused={masked || printBusy || panelOpen || injector || readingCase} onNew={() => setInjector(true)}>
             {engineState}
           </StudioHeader>
@@ -1429,8 +1446,9 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
         )}
 
         {sourceNotice && (
-          <div className="save-banner" role="status" id="source-notice">
-            <span>{sourceNotice}</span>
+          <div className="save-banner" id="source-notice">
+            <span role="status">{sourceNotice}</span>
+            {pendingSource && <small>Keep this tab visible. Hiding or reloading clears unsaved text.</small>}
             {pendingSource && (
               <button
                 id="retry-source"
@@ -1446,8 +1464,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
                 <summary>Show the text that is waiting to be saved</summary>
                 <label className="mini-field" htmlFor="pending-source-text">
                   <span>
-                    Unsaved source “{pendingSource.title}” ({pendingSource.shareScope}); kept only on
-                    this device
+                    Unsaved source “{pendingSource.title}” ({pendingSource.shareScope}); kept only in this tab
                   </span>
                   <textarea id="pending-source-text" readOnly rows={5} value={pendingSource.text} />
                 </label>
@@ -1631,8 +1648,9 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
                   player.close(); setDetailsOpen(false); setLedger(null); setToolsOpen(false); setCaseBoard(null);
                 }}>Case record</button>
               <button type="button" id="case-board" aria-pressed={!readingCase}
-                disabled={reviewing || previewing || holdNavigation} onClick={() => setCaseBoard(branchId)}>Blueprint</button>
+                disabled={reviewing || previewing || holdNavigation || caseBusy} onClick={() => caseDraft.guard(() => setCaseBoard(branchId))}>Blueprint</button>
             </div>}
+            {caseSource && !readingCase && <span className="case-no-estimate">A handoff is not an active-time estimate.</span>}
             {!readingCase && <div role="group" aria-label="Board tools">
               <button type="button" id="studio-tools" disabled={previewing || reviewing || parked} aria-expanded={toolsOpen} aria-controls={toolsOpen ? "studio-rail" : undefined}
                 onClick={() => { setLedger(null); setToolsOpen(!toolsOpen); }}><Icon name="tools" />Tools</button>
@@ -1640,7 +1658,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
               <button type="button" id="redo-edit" disabled={reviewing || editingDisabled || (frozen && !previewing) || !future.length} onClick={() => redo()} aria-label="Redo" title="Redo"><Icon name="redo" /></button>
             </div>}
             {!readingCase && <StudioQuickBar key={branchId} frozen={frozen} probing={probe.active} synthesizing={synthesis.active} disabled={editingDisabled || masked || reviewing} onCommit={announceResult} />}
-            {readingCase && <span className="case-privacy">Private record · No permission to share or send to AI</span>}
+            {readingCase && <span className="case-privacy">Private · No AI or sharing. Hiding or reloading clears drafts.</span>}
             <div role="group" aria-label="Learn and verify">
               {!readingCase && <><button type="button" id="studio-xray" disabled={!diagnosticMode}
                 aria-expanded={!!showLedger} aria-controls={showLedger ? "xray-ledger" : undefined}
@@ -1648,13 +1666,14 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
                 <Icon name="xray" />X-Ray{diagnosis.count > 0 && <span>{diagnosis.count}</span>}
               </button>
               <button type="button" id="studio-tour" disabled={reviewing || !player.tourReady} onClick={player.startTour}><Icon name="tour" />Tour</button></>}
-              <button type="button" id="studio-sources" disabled={previewing || reviewing || parked} onClick={() => openPanel("sources", { invokerId: "studio-sources" })}><Icon name="evidence" />Evidence</button>
+              <button type="button" id="studio-sources" disabled={previewing || reviewing || parked || caseBusy} onClick={() => openPanel("sources", { invokerId: "studio-sources" })}><Icon name="evidence" />Evidence</button>
             </div>
           </div>
         )}
+        <CaseGuardDialog draft={caseDraft} inspecting={inspectingCase}/>
         {readingCase && caseSource && branchId && blueprintId && !panelOpen && !injector &&
           <PrivateCase key={JSON.stringify([blueprintId, branchId, rev, caseSource.id, caseSource.sha256])}
-            blueprintId={blueprintId} branchId={branchId} revision={rev} source={caseSource} saved={saveState === "saved" && !parked}
+            draft={caseDraft}
             onSource={(start,end) => {
               setSourceFocus({id:caseSource.id,start,end});
               openPanel("sources",{invokerId:"studio-sources"});
@@ -2457,7 +2476,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
             case "sources":
               return (
                 <SourcesDrawer key={JSON.stringify([blueprintId, branchId])}
-                  focus={sourceFocus}
+                  focus={sourceFocus} guard={caseDraft.guard} caseReceipt={caseDraft.edit?.packet.receipt}
                   returnTo={
                     sourceReturnEdge
                       ? {
@@ -2581,7 +2600,7 @@ function SimpleWorkspace({ onPlan, onBike, restoreBike }: {
             case "library":
               return <ScenarioLibrary onClose={() => closePanel("library")} />;
             case "import":
-              return <ImportReview initialFile={csvFile} onClose={() => closePanel("import")} />;
+              return <ImportReview initialFile={csvFile?.file ?? null} destination={csvFile?.destination} onClose={() => closePanel("import")} />;
             case "trials":
               return <FieldTrialPanel onClose={() => closePanel("trials")} />;
             case "protocol":

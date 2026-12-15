@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { api, type SourceSummary } from "../api/client";
+import type { CaseGuard } from "../state/useCaseDraft";
 import { useQuoteAttachment } from "./useQuoteAttachment";
 import { readCaseReceipt } from "../api/caseIntake";
 import { useBlueprint } from "../state/blueprint";
@@ -12,9 +13,12 @@ import { useBlueprint } from "../state/blueprint";
 export function SourcesDrawer({
   onClose,
   focus = null,
+  caseReceipt, guard = (job) => job(),
   returnTo = null,
 }: {
   onClose: () => void;
+  caseReceipt?:string;
+  guard?:CaseGuard;
   /** UX-04: the connection the reader came from; the button restores its selection. */
   returnTo?: { label: string; onReturn: () => void } | null;
   /** A claim's anchored version and offsets, so the exact locator reopens. */
@@ -27,8 +31,10 @@ export function SourcesDrawer({
   const branchId = useBlueprint(state => state.branchId);
   const rev = useBlueprint(state => state.rev);
   const loading = useRef(0);
-  useLayoutEffect(() => () => { ++loading.current; }, [blueprintId, branchId]);
-  const current = (ticket: number) => ticket === loading.current &&
+  const suspended = useRef(document.hidden);
+  const spanRef = useRef<{ start: number; end: number; text: string } | null>(null);
+  const [checking,setChecking] = useState(false);
+  const current = (ticket: number) => ticket === loading.current && !document.hidden && !suspended.current &&
     useBlueprint.getState().blueprintId === blueprintId && useBlueprint.getState().branchId === branchId;
 
   const [title, setTitle] = useState("");
@@ -47,12 +53,45 @@ export function SourcesDrawer({
   const [opened, setOpened] = useState<{ revision: number; receipt: string } | null>(null);
   const closePrivate = () => {
     ++loading.current;
-    setSelected(null); setBody(""); setOpened(null);
+    spanRef.current = null;
+    setSelected(null); setBody(""); setOpened(null); setChecking(false);
   };
   const claim = useQuoteAttachment(selected, body, setError, closePrivate, opened);
   const { result, attached } = claim;
   const [busy, setBusy] = useState(false);
   const [sourceKey, setSourceKey] = useState<string | null>(null);
+
+  // Establish the lifetime fence before the first read. A late response must
+  // never put a purged quote, selection or tentative paste back into the DOM.
+  useLayoutEffect(() => {
+    const clear = () => {
+      claim.reset(); closePrivate();
+      setTitle(""); setText(""); setAuthor(""); setShare("private");
+      setPurpose(""); setPeriod(""); setRegion(""); setOwnerRole(""); setRefresh("");
+      setError(null); setBusy(false); setSourceKey(null);
+    };
+    const hide = () => { suspended.current = true; clear(); };
+    const show = () => { suspended.current = document.hidden; };
+    const visible = () => document.hidden ? hide() : show();
+    clear(); show();
+    window.addEventListener("pagehide",hide);
+    window.addEventListener("pageshow",show);
+    document.addEventListener("visibilitychange",visible);
+    return () => {
+      ++loading.current;
+      window.removeEventListener("pagehide",hide);
+      window.removeEventListener("pageshow",show);
+      document.removeEventListener("visibilitychange",visible);
+    };
+  },[blueprintId,branchId]);
+  const known = (detail:SourceSummary) => useBlueprint.getState().sources.some(s =>
+    s.id === detail.id && s.sha256 === detail.sha256 && s.version === detail.version &&
+    s.source_type === detail.source_type && s.share_scope === detail.share_scope && s.source_key === detail.source_key);
+  useLayoutEffect(() => {
+    if (selected?.source_type === "case_record" && !known(selected)) {
+      claim.reset(); closePrivate(); setError("Reopen the record to check the current version.");
+    }
+  },[selected,sources]);
 
   useEffect(() => {
     if (blueprintId) void refreshSources().catch(() => setError("Could not refresh the source list."));
@@ -68,21 +107,28 @@ export function SourcesDrawer({
         setError("Reopen the record to check the current version.");
       }
     };
+    let last = 0;
     const check = () => {
-      if (document.hidden) return revoke();
+      if (!current(ticket)) return;
+      const serial = ++last;
+      setChecking(true); claim.reset(false);
       void readCaseReceipt(branchId, rev, opened.revision === rev ? opened.receipt : undefined)
         .then(packet => {
-          if (live && current(ticket) && opened.revision !== rev) setOpened({revision:rev,receipt:packet.receipt});
-        }).catch(revoke);
+          if (serial !== last || !live || !current(ticket)) return;
+          if (!known(selected) || packet.source_id !== selected.id || packet.source_sha256 !== selected.sha256 ||
+              packet.source.text !== body || useBlueprint.getState().rev !== rev ||
+              (opened.revision === rev && packet.receipt !== opened.receipt)) return revoke();
+          if (opened.revision !== rev) setOpened({revision:rev,receipt:packet.receipt});
+          setChecking(false);
+        }).catch(() => { if (serial === last) revoke(); });
     };
+    if (opened.revision !== rev) check();
     const timer = window.setInterval(check, 60_000);
     window.addEventListener("focus", check);
-    document.addEventListener("visibilitychange", check);
     return () => {
       live = false;
       window.clearInterval(timer);
       window.removeEventListener("focus", check);
-      document.removeEventListener("visibilitychange", check);
     };
   }, [selected, opened, branchId, rev]);
 
@@ -133,13 +179,18 @@ export function SourcesDrawer({
     const ticket = ++loading.current;
     setError(null);
     claim.reset();
-    if (source.id !== selected?.id) { setSelected(null); setBody(""); }
+    if (!current(ticket)) return;
+    // Selecting the same freshly saved ordinary source preserves its
+    // current selection. A private receipt always requires a new check.
+    if (source.source_type === "case_record" || selected?.id !== source.id || !known(selected)) {
+      setSelected(null); setBody(""); setOpened(null); setChecking(false); spanRef.current = null;
+    }
     try {
       if (source.source_type === "case_record" && !branchId) throw new Error();
-      const packet = source.source_type === "case_record" && branchId ? await readCaseReceipt(branchId, rev) : null;
+      const packet = source.source_type === "case_record" && branchId ? await readCaseReceipt(branchId, rev,caseReceipt) : null;
       const detail = packet ? packet.source : await api.readSource(source.id);
       if (!current(ticket)) return;
-      if (detail.id !== source.id || detail.sha256 !== source.sha256 || detail.version !== source.version ||
+      if (!known(source) || (packet && caseReceipt && packet.receipt !== caseReceipt) || detail.id !== source.id || detail.sha256 !== source.sha256 || detail.version !== source.version ||
           detail.share_scope !== source.share_scope ||
           (source.source_type === "case_record" && useBlueprint.getState().rev !== rev)) throw new Error();
       setOpened(packet ? {revision: rev, receipt: packet.receipt} : null);
@@ -162,9 +213,6 @@ export function SourcesDrawer({
     if (source) void open(source, { start: focus.start, end: focus.end });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focus?.id, focus?.start, focus?.end, sources.length]);
-
-  const spanRef = useRef<{ start: number; end: number; text: string } | null>(null);
-
 
   // The stored offsets are code points (the server counts them); a textarea
   // selects UTF-16 units, and an emoji is one code point but two units.
@@ -203,6 +251,7 @@ export function SourcesDrawer({
 
       <section className="drawer__body source-workspace">
         <h3>Paste a source</h3>
+        <p className="hint">Unsaved text clears when you hide or close this view.</p>
         <label className="mini-field" htmlFor="source-title">
           <span>Title</span>
           <input id="source-title" type="text" value={title} onChange={(event) => setTitle(event.target.value)} />
@@ -213,7 +262,7 @@ export function SourcesDrawer({
         </label>
         <label className="mini-field" htmlFor="source-text">
           <span>Text</span>
-          <textarea id="source-text" rows={5} value={text} onChange={(event) => setText(event.target.value)} />
+          <textarea id="source-text" rows={5} autoComplete="off" spellCheck={false} value={text} onChange={(event) => setText(event.target.value)} />
         </label>
         <details className="source-metadata"><summary>Collection details (optional)</summary>
         <label className="mini-field" htmlFor="source-purpose">
@@ -277,7 +326,7 @@ export function SourcesDrawer({
             <option value="shareable">shareable</option>
           </select>
         </label>
-        <button id="save-source" type="button" className="button" disabled={busy} onClick={() => void save()}>
+        <button id="save-source" type="button" className="button" disabled={busy} onClick={() => guard(() => void save(), true)}>
           Save source
         </button>
         {error && (
@@ -301,7 +350,8 @@ export function SourcesDrawer({
           {sources.length === 0 && <li className="hint">No sources yet.</li>}
         </ul>
 
-        {selected && (
+        {checking && <p role="status">Checking access…</p>}
+        {selected && !checking && (
           <section className="source-reader">
             <h3>{selected.title}</h3>
             <p className="small muted" id="source-version">
@@ -318,7 +368,7 @@ export function SourcesDrawer({
               {selected.owner_role ?? "not stated"} · refresh{" "}
               {selected.refresh_policy ?? "not stated"}
             </p>
-            {selected.source_type === "case_record" ? <p className="hint">Private case record · locked to this project.</p> :
+            {selected.source_type === "case_record" ? <p className="hint">Private case record · locked to this project. Attaching a claim changes the board revision. Links and draft fields do not transfer.</p> :
             <div className="row">
               <button
                 id="new-version-source"
@@ -338,7 +388,7 @@ export function SourcesDrawer({
                 id="toggle-source-share"
                 type="button"
                 className="button button--quiet"
-                onClick={async () => {
+                onClick={() => guard(async () => {
                   try {
                     const ticket = ++loading.current;
                     claim.reset();
@@ -350,10 +400,10 @@ export function SourcesDrawer({
                     await refreshSources();
                   } catch (problem) {
                     setError(
-                      problem instanceof Error ? problem.message : "Could not change the share scope.",
+                      "Could not change the share scope.",
                     );
                   }
-                }}
+                },true)}
               >
                 {selected.share_scope === "shareable" ? "Make private" : "Make shareable"}
               </button>
@@ -382,8 +432,8 @@ export function SourcesDrawer({
               Check selected quote
             </button>
             {result && (
-              <div id="locate-result" className={`locate locate--${result.status}`} role="status">
-                <strong>{result.status}</strong>{result.status === "matched" && " · Exact text, not proof of the claim."}
+              <div id="locate-result" className={`locate locate--${result.status}`}>
+                <strong role="status">{result.status}</strong>{result.status === "matched" && " · Exact text, not proof of the claim."}
                 {result.context ? (
                   <p>
                     …{result.context.prefix}
@@ -402,7 +452,7 @@ export function SourcesDrawer({
             {result?.status === "matched" && result.span && (claim.locked
               ? <p className="hint">This version is read-only. Attach evidence on an editable branch.</p>
               : <button id="attach-claim" type="button" className="button" disabled={claim.pending || !claim.saved}
-                  onClick={() => void claim.attach()}>
+                  onClick={() => guard(token => void claim.attach(token),true)}>
                   {claim.recipient ? "Attach to " + claim.recipient.data.title : "Add standalone claim"}
                 </button>)}
             {attached && <p id="attach-note" role="status" className="hint">{attached}</p>}

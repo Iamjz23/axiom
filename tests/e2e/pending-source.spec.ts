@@ -3,7 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 
 /**
  * UX-06: a created project with a failed source write is recoverable. The text
- * survives a reload on this device, the retry never makes a second project or a
+ * stays in this visible tab, the retry never makes a second project or a
  * second source, and a lost connection keeps the library draft and says so.
  */
 
@@ -15,7 +15,7 @@ async function clearNotebook(page: Page): Promise<void> {
 
 const NOTE = "Synthetic note: the approver is out on Fridays, so invoices wait.";
 
-test("a failed source write keeps the text across a reload and a retry makes one project and one source", async ({
+test("a lost source acknowledgement keeps the exact live command, making just one project and one source", async ({
   page,
 }) => {
   await clearNotebook(page);
@@ -26,8 +26,16 @@ test("a failed source write keeps the text across a reload and a retry makes one
   await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
 
   let blocking = true;
+  const posts: string[] = [];
   await page.route("**/api/blueprints/*/sources", async (route) => {
-    if (blocking && route.request().method() === "POST") await route.abort();
+    if (route.request().method() !== "POST") return route.continue();
+    posts.push(route.request().postData()!);
+    if (posts.length === 1) {
+      const accepted = await route.fetch();
+      expect(accepted.status()).toBe(201);
+      expect(accepted.headers()["cache-control"]).toBe("no-store");
+    }
+    if (blocking) await route.abort(); // server saved; browser got no response
     else await route.continue();
   });
 
@@ -40,10 +48,8 @@ test("a failed source write keeps the text across a reload and a retry makes one
   await expect(page.locator("#source-notice")).toContainText("Project saved. Retry saving the source.");
   await expect(page.locator("#retry-source")).toBeVisible();
 
-  // A reload forgets the page, not the device: the text is still recoverable.
-  await page.reload();
-  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
-  await expect(page.locator("#source-notice")).toContainText("Project saved. Retry saving the source.");
+  await expect(page.locator("#source-notice")).toContainText("Hiding or reloading clears unsaved text");
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(NOTE);
   await page.locator("#pending-source-details summary").click();
   await expect(page.locator("#pending-source-text")).toHaveValue(NOTE);
 
@@ -70,6 +76,8 @@ test("a failed source write keeps the text across a reload and a retry makes one
     Object.keys(localStorage).filter((key) => key.startsWith("axiom:pending-source:")),
   );
   expect(left).toEqual([]);
+  expect(posts).toHaveLength(3);
+  expect(new Set(posts).size).toBe(1);
 
   // After the reload the stored copy is gone and the notice does not return.
   await page.reload();
@@ -145,10 +153,11 @@ test("offline, the library keeps the draft, says so, and starts once the connect
   await expect(page.locator("#offline-notice")).toContainText("You are offline");
   await page.locator("#start-custom").click();
   await expect(page.locator("#start-gate").getByRole("alert").filter({ hasText: "You are offline" })).toBeVisible();
-  // The draft is still in the form, and on this device.
+  // The draft is in the live form, not browser storage.
   await expect(page.locator("#custom-source-text")).toHaveValue(NOTE);
   const stored = await page.evaluate(() => localStorage.getItem("axiom:library-draft"));
-  expect(stored).toContain("Offline note");
+  expect(stored).toBeNull();
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(NOTE);
 
   await context.setOffline(false);
   await expect(page.locator("#offline-notice")).toHaveCount(0);
@@ -168,4 +177,32 @@ test("offline, the library keeps the draft, says so, and starts once the connect
     })
     .toBe(1);
   expect(await page.evaluate(() => localStorage.getItem("axiom:library-draft"))).toBeNull();
+});
+
+test("reload discards an unconfirmed paste without reopening or removing a legacy copy", async ({page}) => {
+  await clearNotebook(page);
+  await visitProof(page);
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await page.route("**/api/blueprints/*/sources", async route => {
+    if (route.request().method() === "POST") await route.abort();
+    else await route.continue();
+  });
+  await page.locator("#route-role").click();
+  await page.locator("#custom-word").fill("approval");
+  await page.locator("#custom-source-text").fill(NOTE);
+  await page.locator("#start-custom").click();
+  await expect(page.locator("#retry-source")).toBeVisible();
+  const legacy = await page.evaluate(() => {
+    const id = localStorage.getItem("axiom:blueprint");
+    const key = "axiom:pending-source:" + id;
+    const value = JSON.stringify({ blueprintId: id, title: "legacy", text: "SYNTH-OLDER",
+      sourceId: "earlier", sourceKey: "earlier" });
+    localStorage.setItem(key, value);
+    return { key, value };
+  });
+  await page.reload();
+  await expect(page.locator('[data-hydrated="true"]')).toBeVisible();
+  await expect(page.locator("#retry-source, #pending-source-text")).toHaveCount(0);
+  expect(await page.evaluate(key=>localStorage.getItem(key),legacy.key)).toBe(legacy.value);
+  expect(await page.evaluate(() => JSON.stringify([localStorage, sessionStorage]))).not.toContain(NOTE);
 });

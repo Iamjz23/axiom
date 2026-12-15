@@ -5,6 +5,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+from datetime import datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Query, Request
@@ -106,10 +107,26 @@ def _bound(tx, branch_id: str, base_rev: int):
     if not any(n["id"] == row["target_id"] and n["data"]["family"] == "process" for n in graph["nodes"]):
         raise _stale()
     policy = envelope.read_envelope(envelope._Pinned(tx), bp, "print", branch_id, local_only=True)
-    if (policy["blueprint_id"] != bp or policy["branch_id"] != branch_id or policy["branch_revision"] != base_rev
-            or policy["withdrawn"] or not any(s["id"] == source["id"] and s["scope"] == "private"
-                                               for s in policy["sources"])):
-        raise _stale()
+    # A local grant is necessary even though the record is never exported.
+    try:
+        stamp = "%Y-%m-%dT%H:%M:%SZ"
+        issued = datetime.strptime(policy["issued_at"], stamp).replace(tzinfo=timezone.utc)
+        expires = datetime.strptime(policy["expires_at"], stamp).replace(tzinfo=timezone.utc)
+        permitted = [s for s in policy["sources"] if s["id"] == source["id"]]
+        if (policy["blueprint_id"] != bp or policy["branch_id"] != branch_id
+                or type(policy["branch_revision"]) is not int or policy["branch_revision"] != base_rev
+                or policy["destination"] != "print" or policy["withdrawn"] != []
+                or not issued <= envelope._now() < expires or expires - issued != envelope.ENVELOPE_TTL
+                or not re.fullmatch(HEX, policy["policy_revision"])
+                or not re.fullmatch(HEX, policy["permitted_fingerprint"])
+                or policy["generation_id"] != envelope._generation(bp, branch_id, base_rev, "print", policy["policy_revision"])
+                or not isinstance(policy["sources"], list) or len(permitted) != 1
+                or permitted[0]["scope"] != "private" or permitted[0]["source_type"] != "case_record"
+                or permitted[0]["source_key"] != source["source_key"]
+                or type(permitted[0]["version"]) is not int or permitted[0]["version"] != source["version"]):
+            raise _stale()
+    except (KeyError, TypeError, ValueError):
+        raise _stale() from None
     # Reinstating a withdrawn source must never resurrect the old decision.
     epoch = tx.execute("SELECT max(rowid) FROM withdrawals WHERE blueprint_id=?", (bp,)).fetchone()[0]
     binding = envelope._digest(["case-map/1", bp, branch_id, base_rev, _sha(row["graph_json"]),
@@ -194,6 +211,17 @@ def _current(tx, key, rev):
     return packet, version, binding, row["blueprint_id"]
 
 
+def _confirmed(db, branch_id: str, rev: int, receipt: str):
+    # The write/first read may have succeeded even though a revocation or
+    # competing edit won before its response. Never echo that earlier packet.
+    with db.connection() as tx:
+        tx.execute("BEGIN")
+        current, _, _, _ = _current(tx, branch_id, rev)
+        if current["receipt"] != receipt:
+            raise _stale()
+        return current
+
+
 @router.get("/branches/{branch_id}/case-receipt")
 def read_case(branch_id: str, request: Request, base_rev: int = Query(ge=0, le=2**53-1),
               expected_receipt: Digest | None = None) -> dict:
@@ -202,7 +230,7 @@ def read_case(branch_id: str, request: Request, base_rev: int = Query(ge=0, le=2
         packet, _, _, _ = _current(tx, branch_id, base_rev)
         if expected_receipt is not None and expected_receipt != packet["receipt"]:
             raise _stale()
-        return packet
+    return _confirmed(request.app.state.database, branch_id, base_rev, packet["receipt"])
 
 
 @router.put("/branches/{branch_id}/case-receipt")
@@ -213,16 +241,17 @@ def map_case(branch_id: str, payload: MappingWrite, request: Request) -> dict:
             raise _stale()
         choices = payload.choices.model_dump(mode="json") if payload.choices else None
         if payload.expected_receipt != packet["receipt"]:
-            if (prior and prior["receipt"] == packet["receipt"]
+            if not (prior and prior["receipt"] == packet["receipt"]
                     and prior["expected_receipt"] == payload.expected_receipt and choices == packet["choices"]):
-                return packet  # Only an exact lost acknowledgement, still the current version.
-            raise _stale()
-        _validate_lines(payload.choices, packet["source"]["text"])
-        sequence = prior["sequence"] + 1 if prior else 1
-        result = _receipt(binding, sequence, payload.expected_receipt, choices)
-        tx.execute(
-            """INSERT INTO case_mapping_versions(blueprint_id,sequence,base_rev,binding,
-               expected_receipt,receipt,choices_json) VALUES(?,?,?,?,?,?,?)""",
-            (bp, sequence, payload.base_rev, binding, payload.expected_receipt, result, store._encoded(choices)),
-        )
-        return {**packet, "choices":choices, "receipt":result}
+                raise _stale()
+            result = prior["receipt"]  # Identical lost acknowledgement; do not append again.
+        else:
+            _validate_lines(payload.choices, packet["source"]["text"])
+            sequence = prior["sequence"] + 1 if prior else 1
+            result = _receipt(binding, sequence, payload.expected_receipt, choices)
+            tx.execute(
+                """INSERT INTO case_mapping_versions(blueprint_id,sequence,base_rev,binding,
+                   expected_receipt,receipt,choices_json) VALUES(?,?,?,?,?,?,?)""",
+                (bp, sequence, payload.base_rev, binding, payload.expected_receipt, result, store._encoded(choices)),
+            )
+    return _confirmed(request.app.state.database, branch_id, payload.base_rev, result)

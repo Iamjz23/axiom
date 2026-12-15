@@ -77,14 +77,20 @@ function sourceLines(source: ReceiptSource): ReceiptLine[] | null {
   return lines;
 }
 
-// Reject an explicitly *different* ID from the selected series (R1 vs R2,
-// H80 vs H8). Absence of an ID is not identification: only the operator
-// associates a picked line with a record; never auto-select by substring.
-function conflictingId(fact: string, identity: string) {
-  const series = /^([a-zA-Z]+)\d+$/.exec(identity);
-  if (!series) return false;
-  for (const [id,prefix] of fact.matchAll(/(?<![\p{L}\p{N}_])([a-zA-Z]+)\d+(?![\p{L}\p{N}_])/gu)) {
-    if (prefix === series[1] && id !== identity) return true;
+// Reject a conflicting ID in a known series, or a record/revision pair
+// sharing only one half of the chosen identity. No name is inferred from
+// an isolated word. Match actual IDs exactly, including case.
+export function conflictingIdentity(text: string, record: string, revision: string): boolean {
+  for (const identity of [record, revision]) {
+    const family = /^([a-zA-Z]+)\d+$/.exec(identity)?.[1].toLowerCase();
+    if (!family) continue;
+    for (const [id,prefix] of text.matchAll(/(?<![\p{L}\p{N}_])([a-zA-Z]+)\d+(?![\p{L}\p{N}_])/gu)) {
+      if (prefix.toLowerCase() === family && id !== identity) return true;
+    }
+  }
+  // Anchor at token starts to avoid rescanning a long unbroken word.
+  for (const [,left,right] of text.matchAll(/(?<![\p{L}\p{N}_-])([\p{L}\p{N}_-]+)\/([\p{L}\p{N}_-]+)/gu)) {
+    if ((right === revision && left !== record) || (left === record && right !== revision)) return true;
   }
   return false;
 }
@@ -155,7 +161,7 @@ export function deriveReceipt(source: ReceiptSource, choices?: ReceiptChoices | 
       report.issues.push("The " + role + " line is not linked to the current revision.");
       continue;
     }
-    if (conflictingId(line.text, revision) || conflictingId(line.text, record)) {
+    if (conflictingIdentity(line.text, record, revision)) {
       dispute(role, "Check a different record or revision on the " + role + " line.");
       continue;
     }

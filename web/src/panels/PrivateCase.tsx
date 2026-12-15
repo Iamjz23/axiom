@@ -1,112 +1,60 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { readCaseReceipt, saveCaseReceipt, type CasePacket } from "../api/caseIntake";
-import type { SourceSummary } from "../api/client";
-import type { ReceiptChoices } from "../domain/caseReceipt";
+import type { CaseDraft } from "../state/useCaseDraft";
 import { isHandoff } from "../domain/statusHandoff";
-import { useBlueprint } from "../state/blueprint";
+import { StudioDialog } from "../shell/StudioChrome";
 import { HandoffReceipt } from "./HandoffReceipt";
 import { CaseMap } from "./CaseMap";
 import "../styles/receipt.css";
 
-type Props = {
-  blueprintId: string; branchId: string; revision: number; source: SourceSummary; saved: boolean;
-  onSource: (start: number, end: number) => void;
-};
+type Props = { draft:CaseDraft; onSource:(start:number,end:number)=>void };
 
-// No local cache of the record. Matching text alone isn't permission to
-// reopen an earlier mapping. Revalidate on return and before any write.
-export function PrivateCase({ blueprintId, branchId, revision, source, saved, onSource }: Props) {
-  const serial = useRef(0);
-  const [packet, setPacket] = useState<CasePacket | null>(null);
-  const [refresh, setRefresh] = useState(0);
-  const [error, setError] = useState(false);
-  const [writing, setWriting] = useState(false);
-  const suspended = useRef(document.hidden);
-  const [hidden, setHidden] = useState(document.hidden);
-  const active = (id: number, response: CasePacket) => {
-    const s = useBlueprint.getState();
-    return id === serial.current && !document.hidden && !suspended.current && s.saveState === "saved" &&
-      !s.whatIf && !s.deletingBranchId && s.blueprintId === blueprintId && s.branchId === branchId &&
-      s.rev === revision && response.branch_id === branchId && response.base_rev === revision &&
-      s.sources.some(x => x.id === source.id && x.sha256 === source.sha256 && x.share_scope === "private" &&
-        x.source_type === "case_record" && x.version === 1) &&
-      response.source_id === source.id && response.source_sha256 === source.sha256 &&
-      response.target_id === "case-handoff" && (!isHandoff(response.source.text) || response.choices === null) &&
-      s.nodes.some(n => n.id === response.target_id && n.data.family === "process");
-  };
-  function refuse(id: number) {
-    if (id !== serial.current) return;
-    ++serial.current;
-    setPacket(null); setError(true); setWriting(false);
-  }
-  useLayoutEffect(() => {
-    const id = ++serial.current;
-    setError(false); setPacket(null); setWriting(false);
-    if (!saved || hidden || document.hidden) return;
-    void readCaseReceipt(branchId, revision).then(data => {
-      if (active(id, data)) setPacket(data); else refuse(id);
-    }).catch(() => refuse(id));
-    return () => { ++serial.current; };
-  }, [blueprintId, branchId, revision, source.id, source.sha256, saved, refresh, hidden]);
-
-  useEffect(() => {
-    function hide() {
-      suspended.current = true;
-      ++serial.current;
-      setPacket(null);
-      setHidden(true);
-    }
-    function show() {
-      if (!suspended.current || document.hidden) return;
-      suspended.current = false;
-      setHidden(false);
-      setRefresh(x => x + 1);
-    }
-    function visibility() { if (document.hidden) hide(); else show(); }
-    window.addEventListener("pagehide", hide);
-    window.addEventListener("pageshow", show);
-    document.addEventListener("visibilitychange", visibility);
-    return () => {
-      window.removeEventListener("pagehide", hide);
-      window.removeEventListener("pageshow", show);
-      document.removeEventListener("visibilitychange", visibility);
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!packet || writing) return;
-    const id = serial.current;
-    const verify = () => {
-      void readCaseReceipt(branchId, revision, packet.receipt).then(next => {
-        if (!active(id, next)) refuse(id);
-      }).catch(() => refuse(id));
-    };
-    const timer = window.setInterval(verify, 60_000);
-    window.addEventListener("focus", verify);
-    return () => { window.clearInterval(timer); window.removeEventListener("focus", verify); };
-  }, [branchId, revision, packet, writing]);
-
-  async function save(choices: ReceiptChoices | null) {
-    if (writing || !packet || !active(serial.current, packet)) return;
-    const id = ++serial.current;
-    setWriting(true);
-    try {
-      const current = await saveCaseReceipt(packet, choices);
-      if (!active(id, current)) { refuse(id); return; }
-      setPacket(current); setWriting(false);
-    } catch { refuse(id); }
-  }
-
+export function PrivateCase({ draft, onSource }: Props) {
+  const {phase,edit,saved} = draft;
+  const packet = edit?.packet;
   return <main id="case-receipt" tabIndex={-1} aria-label="Private case record">
-    {!saved || hidden || !packet
+    {!saved || !packet || (phase !== "ready" && phase !== "saving")
       ? <div className="case-pending" role="status">
-          {!saved ? "Waiting for the current board to save…" : error
-            ? <>This record couldn’t be confirmed. Refresh the saved version before relying on any links.
-                <button type="button" id="case-refresh" onClick={() => setRefresh(n => n + 1)}>Refresh record</button></>
-            : "Checking access to your private record…"}
+          {!saved ? "Waiting for the current board to save…" : phase === "unavailable"
+            ? <>This record couldn’t be confirmed. Only saved links can be recovered. Refresh the saved version before relying on any links.
+              <button type="button" id="case-refresh" onClick={draft.refresh}>Refresh record</button></>
+            : phase === "retry" ? <Retry draft={draft}/> : "Checking access to your private record…"}
         </div>
       : isHandoff(packet.source.text)
-        ? <HandoffReceipt packet={packet} branchId={branchId} revision={revision} onSource={onSource} />
-        : <CaseMap packet={packet} writing={writing} onSave={save} onSource={onSource} />}
+        ? <HandoffReceipt packet={packet} branchId={packet.branch_id} revision={packet.base_rev} onSource={onSource} />
+        : <CaseMap draft={draft} onSource={(start,end) => {draft.remember(); onSource(start,end);}} />}
   </main>;
+}
+
+function Retry({ draft }:{ draft:CaseDraft }) {
+  return <div className="case-retry">
+    <p>Save unconfirmed. Retry the same change, or abandon it and check the saved version.</p>
+    <button type="button" id="case-retry-save" onClick={draft.retry}>Retry same save</button>
+    <button type="button" id="case-refresh" onClick={draft.refresh}>Check saved version</button>
+  </div>;
+}
+
+export function CaseGuardDialog({ draft, inspecting }:{draft:CaseDraft; inspecting:boolean}) {
+  const {intent,edit} = draft;
+  if (inspecting && draft.phase === "retry") return <StudioDialog label="Save unconfirmed" onDismiss={draft.refresh}>
+    <Retry draft={draft}/>
+  </StudioDialog>;
+  if (!intent || !edit || draft.phase !== "ready") return null;
+  if (intent.type === "clear") return <StudioDialog label="Clear saved links?" onDismiss={draft.dismiss}>
+    <div className="case-confirm">
+      <h2>Clear saved links?</h2>
+      <p>Remove all links and amounts for this version, including unsaved changes. The original source and historical receipt versions stay intact.</p>
+      <button id="case-cancel-clear" onClick={draft.dismiss}>Cancel</button>
+      <button id="case-confirm-clear" onClick={draft.confirmClear}>Clear saved links</button>
+    </div>
+  </StudioDialog>;
+  return <StudioDialog label="Leave the handoff?" onDismiss={draft.dismiss}>
+    <div id="case-leave" className="case-confirm">
+      <h2>{edit.dirty ? "Keep your links?" : "Change the board?"}</h2>
+      <p>{intent.graphChange ? "This changes the board. Links stay on this version and won’t carry to a new revision."
+        : "Save your links for this revision or discard the draft. The original source stays intact."}</p>
+      {edit.dirty && draft.reason && <p>{draft.reason}</p>}
+      <button id="case-leave-stay" onClick={draft.dismiss}>Stay</button>
+      {edit.dirty && <button id="case-leave-save" disabled={!draft.canSave} onClick={draft.save}>Save links</button>}
+      <button id="case-leave-discard" onClick={draft.discard}>{edit.dirty ? "Discard draft" : "Continue"}</button>
+    </div>
+  </StudioDialog>;
 }

@@ -1016,6 +1016,8 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     }
   }
   if (!response.ok) {
+    // Even a null error payload remains a refusal, not a lost acknowledgement.
+    if (!body || typeof body !== "object" || Array.isArray(body)) body = {};
     const detail = Array.isArray(body.detail) ? body.detail : [];
     const detailText = detail
       .map((item) => {
@@ -1140,6 +1142,8 @@ export const api = {
   addSource: (
     blueprintId: string,
     input: {
+      branch_id?: string;
+      base_rev?: number;
       title: string;
       text: string;
       author?: string | null;

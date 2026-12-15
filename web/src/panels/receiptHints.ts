@@ -1,4 +1,4 @@
-import type { deriveReceipt, ReceiptChoices } from "../domain/caseReceipt";
+import { conflictingIdentity, type deriveReceipt, type ReceiptChoices } from "../domain/caseReceipt";
 
 export type CaseLine = ReturnType<typeof deriveReceipt>["lines"][number];
 export type Role = keyof ReceiptChoices["picks"];
@@ -37,22 +37,10 @@ function offer(line: CaseLine, revision: string): Role | null {
   return matches.length === 1 ? matches[0] : null;
 }
 
-// A visible foreign composite ID or a different number in the same ID
-// series suppresses the shortcut. Unlabelled lines still require a human pick.
-function anotherIdentity(text: string, record: string, revision: string) {
-  for (const id of [record, revision]) {
-    const family = id.match(/^([a-z]+)\d+$/i)?.[1]?.toLowerCase();
-    if (family && [...text.matchAll(/(?<![\p{L}\p{N}_])([a-z]+)\d+(?![\p{L}\p{N}_])/giu)]
-      .some(item => item[1].toLowerCase() === family && item[0] !== id)) return true;
-  }
-  return [...text.matchAll(/([\p{L}\p{N}_-]+)\/([\p{L}\p{N}_-]+)/gu)].some(
-    ([, left, right]) => (right === revision && left !== record) || (left === record && right !== revision));
-}
-
 export function roleHints(lines: CaseLine[], revision: string, record: string) {
   const byRole = new Map<Role, CaseLine | null>();
   for (const line of lines) {
-    if (anotherIdentity(line.text, record, revision)) continue;
+    if (conflictingIdentity(line.text, record, revision)) continue;
     const role = offer(line, revision);
     if (role) byRole.set(role, byRole.has(role) ? null : line);
   }

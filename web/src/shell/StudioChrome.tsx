@@ -25,10 +25,10 @@ export function useStudioMode() {
   };
   return {
     proof,
-    modeToggle: (locked = false) => (
+    modeToggle: (locked = false, leave:(job:()=>void)=>void = job => job()) => (
       <div className="studio-modes" aria-label="Workspace" role="group" data-control="mode">
         <button id="mode-studio" type="button" disabled={locked} aria-pressed={!proof} onClick={() => choose(false)}>Studio</button>
-        <button id="mode-proof" type="button" disabled={simulating || locked} aria-pressed={proof} onClick={() => choose(true)}>Field &amp; Proof</button>
+        <button id="mode-proof" type="button" disabled={simulating || locked} aria-pressed={proof} onClick={() => leave(() => choose(true))}>Field &amp; Proof</button>
       </div>
     ),
   };
@@ -84,6 +84,7 @@ export function StudioDialog({ children, label, onDismiss }: {
   }, []);
   return (
     <dialog ref={dialog} aria-label={label} className="studio-dialog"
+      onKeyDown={e => { if (e.key === "Escape") e.stopPropagation(); }}
       onCancel={(event) => { event.preventDefault(); onDismiss(); }}
       onClick={(event) => { if (event.target === event.currentTarget) onDismiss(); }}>
       <div className="studio-sheet">
@@ -110,7 +111,7 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
   onPractice: () => void;
   onTarget: (target: StudioTarget) => void;
   onDone: () => void;
-  onCsv: (file: File) => void;
+  onCsv: (file: File, destination:{project:string;branch:string;rev:number}) => void;
   onOpen: (panel: "library" | "projects") => void;
   onBusy?: (busy: boolean) => void;
 }) {
@@ -146,8 +147,38 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
   const [error, setError] = useState("");
   const [dragging, setDragging] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
+  const composing = useRef(false);
+  const epoch = useRef(0);
+  const mounted = useRef(true);
+  const liveScope = () => {
+    const s = useBlueprint.getState();
+    return JSON.stringify([s.blueprintId,s.branchId,s.rev,s.studioMeta?.practice]);
+  };
+  const launch = useRef<string|null>(null);
+  const [preview, setPreview] = useState<{file: File;scope:string}|null>(null);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    function clear() {
+      ++epoch.current;
+      if (launch.current) launch.current = "expired"; composing.current = false;
+      setPrompt(""); setAttempt(null); setTitle("Private case"); setError(""); setPrivateMode(false);
+      setPreview(null); setDragging(false);
+    }
+    function visible() { if (document.hidden) clear(); }
+    window.addEventListener("pagehide",clear);
+    document.addEventListener("visibilitychange",visible);
+    return () => {
+      // A committed cold CSV handoff unmounts this injector as its new
+      // blank board opens. Keep that explicit transition distinct from hide.
+      mounted.current = false;
+      window.removeEventListener("pagehide",clear);
+      document.removeEventListener("visibilitychange",visible);
+    };
+  },[]);
   const openFile = (accept: string) => {
     if (!picker.current || busy) return;
+    setPreview(null);
+    launch.current = liveScope();
     picker.current.accept = accept;
     picker.current.click();
   };
@@ -168,27 +199,71 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
       onBusy?.(false);
     }
   };
+  useLayoutEffect(() => {
+    if (error && !busy && !document.hidden) document.getElementById("studio-prompt")?.focus();
+  },[error,busy]);
   const start = (template: StudioTemplate) => void run(() =>
     useBlueprint.getState().startStudio({ template, lens, prompt: "" }),
   );
-  const readFile = (file?: File) => {
-    if (!file || busy) return;
+  const fileError = (file:File) => {
+    const csv = /\.csv$/i.test(file.name);
+    if (!csv && !/\.axiom\.json$/i.test(file.name)) return "Choose an .axiom.json blueprint or a CSV file.";
+    if (!file.size) return "This file is empty. Choose a file with content.";
+    if (!csv && file.size > 4 * 1024 * 1024) return "The blueprint must be no larger than 4 MiB.";
+    if (csv && file.size > 64 * 1024 * 1024) return "The CSV must be no larger than 64 MiB.";
+    return "";
+  };
+  const readFile = (file:File, scope:string, ask:boolean) => {
+    if (busy || document.hidden) return;
+    setError(""); setPreview(null);
+    const problem = fileError(file);
+    if (problem) { setError(problem); return; }
+    if (ask) { setPreview({file,scope}); return; }
+    const id = epoch.current;
+    const validScope = () => {
+      const state = useBlueprint.getState();
+      if (!mounted.current || document.hidden || id !== epoch.current || liveScope() !== scope ||
+          (state.branchId && (state.saveState !== "saved" || state.deletingBranchId || state.whatIf || state.pendingSource)))
+        throw new Error("The destination changed. Choose the file again.");
+    };
     void run(async () => {
+      validScope();
       if (/\.axiom\.json$/i.test(file.name)) {
-        if (file.size > 4 * 1024 * 1024) throw new Error("The blueprint must be no larger than 4 MiB.");
-        const text = new TextDecoder("utf-8", { fatal: true }).decode(await file.arrayBuffer());
+        let text:string;
+        try {
+          text = new TextDecoder("utf-8",{fatal:true}).decode(await file.arrayBuffer());
+          JSON.parse(text);
+        } catch { throw new Error("Not a valid UTF-8 JSON blueprint. Choose a different file."); }
+        validScope();
         await useBlueprint.getState().importStudio(text);
-      } else if (/\.csv$/i.test(file.name)) {
-        // CSV mapping and explicit confirmation remain the existing, separate review step.
-        // A cold import needs its own notebook, not an invented sample model.
-        const state = useBlueprint.getState();
-        if (!state.blueprintId || practice) {
-          await state.startSeed("blank", "CSV intake");
-          const next = useBlueprint.getState();
-          if (!next.blueprintId || next.blueprintId === state.blueprintId || next.studioMeta?.practice || next.saveState !== "saved") throw new Error("Unable to prepare a notebook for CSV review.");
+        return;
+      }
+      // Refuse obvious binary/renamed payloads locally, before creating a notebook.
+      const head = new TextDecoder().decode(await file.slice(0,8192).arrayBuffer());
+      if (!head.trim() || head.includes("\0") || /^\s*[{[<]/.test(head))
+        throw new Error("Choose a nonempty CSV, not a renamed file.");
+      validScope();
+      const initial = useBlueprint.getState();
+      if (!initial.blueprintId || initial.studioMeta?.practice) {
+        let expired = false;
+        const cancel = () => { expired = true; };
+        const visibility = () => { if (document.hidden) cancel(); };
+        window.addEventListener("pagehide",cancel);
+        document.addEventListener("visibilitychange",visibility);
+        try { await initial.startSeed("blank","CSV intake"); }
+        finally {
+          window.removeEventListener("pagehide",cancel);
+          document.removeEventListener("visibilitychange",visibility);
         }
-        onCsv(file);
-      } else throw new Error("Choose an .axiom.json blueprint or a CSV file.");
+        if (expired) throw new Error("Choose the file again to review it.");
+        const next = useBlueprint.getState();
+        if (!next.blueprintId || next.blueprintId === initial.blueprintId || next.studioMeta?.practice || next.saveState !== "saved" || next.rev !== 0 || !next.title.startsWith("CSV intake"))
+          throw new Error("Unable to prepare a notebook for CSV review.");
+      }
+      const next = useBlueprint.getState();
+      if (!next.blueprintId || !next.branchId || id !== epoch.current || document.hidden)
+        throw new Error("Choose the file again to review it.");
+      onCsv(file,{project:next.blueprintId,branch:next.branchId,rev:next.rev});
     });
   };
   if (investigate) return <APPrediction busy={busy} problem={error} onBack={() => {
@@ -219,39 +294,54 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
       onDrop={(e) => {
         e.preventDefault();
         setDragging(false);
+        setPreview(null);
         if (e.dataTransfer.files.length !== 1) setError("Drop one file at a time.");
-        else readFile(e.dataTransfer.files[0]);
+        else readFile(e.dataTransfer.files[0],liveScope(),true);
       }} data-dragging={dragging} data-case={asCase || undefined} aria-busy={busy}>
       <div className="studio-intake-heading">
         <span>{asCase ? "Private source" : "New blueprint"}</span>
         <h1 id="injector-title">{asCase ? "Review the full record" : "What are you mapping?"}</h1>
       </div>
+      {preview && <div id="studio-file-preview" role="group" aria-label="Check import destination">
+        <p>{/\.csv$/i.test(preview.file.name) ? "Review CSV · " +
+          (current && !practice ? "current project" : "new blank project") + ". Confirm rows separately."
+          : "Open .axiom.json in a new project."} {prompt && "Continuing replaces this draft."}</p>
+        <button type="button" id="studio-file-cancel" onClick={() => {setPreview(null); setError("");}}>Cancel</button>
+        <button type="button" id="studio-file-confirm" disabled={busy} onClick={() => readFile(preview.file,preview.scope,false)}>Continue</button>
+      </div>}
       <div role="group" hidden={asCase} aria-label="Economic lens" className="studio-lenses">
         <span>View as</span>
         {lenses.map(([id, name]) => <button type="button" key={id} id={"lens-" + id}
           disabled={busy} aria-pressed={lens === id} onClick={() => setLens(id)}>{name}</button>)}
       </div>
+      <p id="studio-intent" className="injector-hint">{asCase ? "New private case · Hiding or reloading clears unsaved text." :
+        "Short topic · Review locally first. Use Paste a record for a private note, even one line."}</p>
       <form className="injector-input" onSubmit={(e) => {
         e.preventDefault();
-        if (!asCase && prompt.trim()) void run(async () => onTarget(await startStudioTarget(prompt, lens)));
+        if (!asCase && !composing.current && !preview && prompt.trim()) void run(async () => onTarget(await startStudioTarget(prompt, lens)));
       }}>
         <button type="button" disabled={busy} className="studio-icon" aria-label="Import a blueprint or CSV" title="Import a blueprint or CSV" onClick={() => openFile(".json,.csv")}><Icon name="file" /></button>
         <input hidden ref={picker} id="studio-file" type="file" accept=".json,.csv" onChange={(e) => {
+          const count = e.target.files?.length ?? 0;
           const file = e.target.files?.[0];
+          const dest = launch.current ?? liveScope(); launch.current = null;
           const accept = e.target.accept;
           e.target.value = "";
           e.target.accept = ".json,.csv";
-          if (file && accept === ".csv" && !/\.csv$/i.test(file.name)) setError("Choose a CSV to review.");
+          if (dest === "expired") setError("Choose the file again to confirm the destination.");
+          else if (count > 1) setError("Choose one file at a time.");
+          else if (file && accept === ".csv" && !/\.csv$/i.test(file.name)) setError("Choose a CSV to review.");
           else if (file && accept === ".json" && !/\.axiom\.json$/i.test(file.name)) setError("Choose an .axiom.json blueprint.");
-          else readFile(file);
+          else if (file) readFile(file,dest,!!prompt || asCase);
         }} />
         <textarea rows={asCase ? 8 : 1} id="studio-prompt" aria-label={asCase ? "Private source text" : "Workflow, business or role"}
+          onCompositionStart={() => {composing.current = true;}} onCompositionEnd={() => {composing.current = false;}}
           disabled={busy} spellCheck={false} autoComplete="off" value={prompt} onChange={(e) => {
             const text = e.target.value;
             if (/[\r\n]/.test(text) || (text.length > 120 && Array.from(text).length > 120)) setPrivateMode(true);
             setPrompt(text);
           }} onKeyDown={(event) => {
-            if (!asCase && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (!asCase && event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && !composing.current && event.nativeEvent.keyCode !== 229) {
               event.preventDefault();
               event.currentTarget.form?.requestSubmit();
             }
@@ -295,7 +385,7 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
         <button type="button" id="ap-investigate" disabled={busy} onClick={() => {
           setError("");
           setInvestigate(true);
-        }}><Icon name="evidence" /><span>Investigate a missed invoice<small>Guided case</small></span><Icon name="arrow" /></button>
+        }}><Icon name="evidence" /><span>Investigate a missed invoice<small>Guided case · synthetic</small></span><Icon name="arrow" /></button>
         <button type="button" id="studio-plan-example" disabled={busy} onClick={() =>
           void run(() => useBlueprint.getState().importStudio(apExample), onPlanExample)}>
           <Icon name="synthesize" /><span>Who still needs a signature?<small>Two decisions · sample</small></span><Icon name="arrow" />
@@ -317,12 +407,13 @@ export function BlueprintInjector({ onDone, onCsv, onOpen, onBusy, onTarget, onP
   );
 }
 
-export function StudioHeader({ modeToggle, children, onNew, locked = false, sharingPaused = false }: {
+export function StudioHeader({ modeToggle, children, onNew, onLeave = job => job(), locked = false, sharingPaused = false }: {
   locked?: boolean;
   sharingPaused?: boolean;
   modeToggle: ReactNode;
   children: ReactNode;
   onNew: () => void;
+  onLeave?: (job:()=>void)=>void;
 }) {
   const title = useBlueprint((s) => s.title);
   const branchId = useBlueprint((s) => s.branchId);
@@ -355,19 +446,19 @@ export function StudioHeader({ modeToggle, children, onNew, locked = false, shar
         <div data-control="target">
           <StudioMark />
           {branchId && <button id="studio-target" type="button" title={"Open or create a blueprint · " + title}
-            disabled={preview} onClick={onNew}><Icon name="case"/><span>{title}</span><Icon name="chevron"/></button>}
+            disabled={preview} onClick={() => onLeave(onNew)}><Icon name="case"/><span>{title}</span><Icon name="chevron"/></button>}
         </div>
         {branchId && <div data-control="branch" aria-label="Branches" role="group">
           <select id="branch-select" disabled={preview || busy} value={branchId} aria-label="Branch"
-            onChange={(e) => void run(() => useBlueprint.getState().switchBranch(e.target.value))}>
+            onChange={(e) => { const id=e.target.value; if (id !== branchId) onLeave(() => void run(() => useBlueprint.getState().switchBranch(id))); }}>
             {branches.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}
           </select>
-          <button type="button" id="fork-button" disabled={preview || busy} onClick={() => void run(async () => {
+          <button type="button" id="fork-button" disabled={preview || busy} onClick={() => onLeave(() => void run(async () => {
             const id = await useBlueprint.getState().forkCurrent("Variant " + branches.length);
             if (!id) throw new Error("Variant not created. Check the saved revision and try again.");
-          })}>+ Variant</button>
+          }))}>+ Variant</button>
           <button type="button" id="compare-button" disabled={preview} title="Compare branches" aria-label="Compare branches"
-            onClick={() => open("compare", "compare-button")}><Icon name="compare" /><span>Compare</span></button>
+            onClick={() => onLeave(() => open("compare", "compare-button"))}><Icon name="compare" /><span>Compare</span></button>
           <button type="button" id="delete-branch" className="studio-icon" aria-label="Delete Branch"
             disabled={!canDelete} title={!branch?.parent_id ? "Keep the baseline" : hasChildren ? "This variant has child branches" : "Delete Branch"}
             onClick={() => setConfirm({ id: branchId, name: branchName, revision })}><Icon name="delete" /></button>

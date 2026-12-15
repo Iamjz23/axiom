@@ -104,6 +104,7 @@ def create_app(settings: Settings | None = None, provider=None) -> FastAPI:
     app.state.walk_tickets = WalkTickets()
 
     private_checks = {
+        "/sources": ("invalid_source", "Check the source fields and project scope."),
         "/case-intake": ("invalid_case_intake", "Use a title and one complete nonblank record up to 200,000 characters."),
         "/case-receipt": ("invalid_case_receipt", "Choose a current source, revision and complete line mappings."),
         "/plan-probes": ("invalid_plan_probe", "Choose a known capacity or work time on a saved plan."),

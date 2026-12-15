@@ -30,6 +30,32 @@ import {
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
 
+// V2.3 supersedes browser persistence, not the obligation to keep the exact
+// retry in the active project. Reconstruct only the three fields changed
+// from V1 (09a1f41b); the target and named assertion must remain identical.
+const pasteId = "W8f2-pending-source-not-persisted";
+const priorV1 = CASES.map(rule => rule.id === pasteId ? {
+    ...rule,
+    why: "a source whose write failed is kept on this device under the project id, so a reload keeps the recoverable text",
+    find: "        savePendingSource(pending);",
+    replace: "        void pending;",
+  } : rule);
+test("V2 pins the private paste lifetime without reclassifying lost retries", () => {
+  const hash = createHash("sha256").update(JSON.stringify(CASES)).digest("hex");
+  assert.equal(hash, "307514b71535c5cd407a2c3f900b8639ab6a5ea5d4820a664e346d7d6ce39351");
+  const paste = CASES.find(rule => rule.id === pasteId);
+  const old = priorV1.find(rule => rule.id === pasteId);
+  assert.equal(paste.test, "WEB tests/unit/startMode.test.ts");
+  assert.equal(paste.expect, "keeps the text under the project id and says the exact sentence");
+  assert.equal(old.expect, paste.expect);
+  assert.equal(old.test, paste.test);
+  assert.match(paste.find, /pendingSource: Object\.freeze\(pending\)/);
+  assert.match(paste.replace, /pendingSource: null/);
+  const source = readFileSync(join(root, paste.file), "utf8");
+  assert.equal(source.split(paste.find).length - 1, 1);
+  assert.equal(readFileSync(join(root, fixtureOf(paste).test_target), "utf8").split(paste.expect).length - 1, 1);
+});
+
 // V1 moves seven exact fault injection sites, not their subjects, test names
 // or required evidence. Reverse only those source coordinates to authenticate
 // the full 8898a8ba rule set as well as both earlier prefix manifests.
@@ -42,11 +68,11 @@ const priorCoordinates = new Map([
   ["V42-handout-contract", {"file":"api/axiom/walk_snapshot.py","find":"d.qualityFloor, d.outcomeDefinition, d.buyerMaxDays, d.committedLoad, d.currency,","replace":"d.qualityFloor, d.outcomeDefinition, d.committedLoad, d.currency,"}],
   ["V43F-pair-authority", {"file":"api/axiom/walk_snapshot.py","find":"economics[0].perspective, sequence, approvals)","replace":"economics[0].perspective, sequence)"}],
 ]);
-const prior43 = CASES.map(rule => ({ ...rule, ...priorCoordinates.get(rule.id) }));
+const prior43 = priorV1.map(rule => ({ ...rule, ...priorCoordinates.get(rule.id) }));
 test("V1 preserves the 308 faults and three controls across reviewed coordinate changes", () => {
   const sha = cases => createHash("sha256").update(JSON.stringify(cases)).digest("hex");
   assert.equal(sha(prior43), "c6ce4b7b496bb014bc9be6d71139e7bb9c600058634d7e2c29d144b7a55f24b0");
-  assert.equal(sha(CASES), "e2a428fa3152cb6393e07550424109779f41b6b87d95912da7a898b720f587ac");
+  assert.equal(sha(priorV1), "e2a428fa3152cb6393e07550424109779f41b6b87d95912da7a898b720f587ac");
   for (const [id, coords] of priorCoordinates) {
     const row = CASES.find(r => r.id === id);
     assert.ok(row && !row.control && row.expect && row.find !== row.replace, id);

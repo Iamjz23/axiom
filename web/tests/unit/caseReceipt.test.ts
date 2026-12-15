@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Q47 } from "../../../tests/e2e/q47";
+import { roleHints } from "../../src/panels/receiptHints";
 import { deriveReceipt, shiftReceipt, type ReceiptChoices, type ReceiptSlot } from "../../src/domain/caseReceipt";
 
 const source = {text: Q47, sourceId:"case-1", sourceSha256:"e5530a77ed8134d0ab16152df80c9f5a946b5b4a4fa73f9cf14df94f9dc20dda"};
@@ -34,6 +35,48 @@ describe("explicit same-day handoff evidence",()=>{
     expect(get({revision:"R1"}).outcome).toBe("unknown");
     expect(get({cutoff:"16:30"}).outcome).not.toBe("on_time");
     expect(get({clock:"unknown"})).toMatchObject({minutesLate:null,assignmentGap:null});
+  });
+  async function sourceDigest(text:string) {
+    const bytes=await crypto.subtle.digest("SHA-256",new TextEncoder().encode(text));
+    return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,"0")).join("");
+  }
+  async function mapped(approval:string, receipt="Q47/R2", chooseApproval=true) {
+    const text = [
+      "15:56 | Lead | "+approval+" approved.",
+      "15:58 | Desk | Q47/R2 submitted.",
+      "16:02 | Portal | "+receipt+" received.",
+      "Rule | by 16:00 inclusive.",
+    ].join("\n");
+    const packet = {...source,text,sourceSha256:await sourceDigest(text)};
+    const rows = deriveReceipt(packet).lines;
+    const at=(n:number)=>({start:rows[n].start,end:rows[n].end,revision:"R2"});
+    return deriveReceipt(packet,{...original,terms:null,picks:{
+      ...(chooseApproval?{approval:at(0)}:{}),submitted:at(1),receipt:at(2),deadline:at(3),
+    }});
+  }
+  it.each(["J47/R2","Q47/V1","q48/R2","Q47/r1","Q47/unknown","q48/r2"])(
+    "a manual pick cannot relabel conflicting composite %s as Q47/R2", async identity=>{
+      const wrongApproval=await mapped(identity);
+      expect(wrongApproval).toMatchObject({approval:"conflict",approvalAt:null,requiredAt:null,outcome:"late"});
+      expect(shiftReceipt(wrongApproval,"approval",2)).toBeNull();
+      expect(await mapped("Q47/R2",identity)).toMatchObject({outcome:"conflict",receiptAt:null,approval:"confirmed"});
+    });
+  it("accepts exact scoped pairs, ignores unrelated aliases and never selects an unlinked event",async()=>{
+    expect(await mapped("Q47/R2 (SKU/C2)")).toMatchObject({approval:"confirmed",outcome:"late",coverage:"unknown"});
+    expect(await mapped("Q47/R2","Q47/R2",false)).toMatchObject({approval:"unknown",requiredAt:null});
+  });
+  it("offers the valid scoped hint only and scans long unbroken notes without quadratic rescans",async()=>{
+    const text = [
+      "x".repeat(48_000), "15:55 | Lead | J47/R2 approved.",
+      "15:56 | Lead | Q47/R2 approved.", "15:57 | Lead | Q47/V1 approved.",
+    ].join("\n");
+    const {lines}=deriveReceipt({...source,text,sourceSha256:await sourceDigest(text)});
+    const start=performance.now();
+    const hints=roleHints(lines,"R2","Q47");
+    const elapsed=performance.now()-start;
+    expect([...hints]).toEqual([[lines[2].start,"approval"]]);
+    // A generous runaway-regex guard, not a browser interaction budget.
+    expect(elapsed).toBeLessThan(500);
   });
   it("a later receipt or later-recorded evidence cannot be used in an earlier decision",()=>{
     const at=(asOf:string,recordedAt:Partial<Record<ReceiptSlot,string|null>>={deadline:"09:00"})=>

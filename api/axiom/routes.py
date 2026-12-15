@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Annotated, Any, Literal
 
@@ -26,6 +27,7 @@ from .graph import GRAPH_SCHEMA_VERSION, LEGACY_GRAPH_SCHEMA_VERSIONS, GraphIn
 from .grounding import locate_quote
 from .imports import batches
 from .schemas import StrictModel
+from .studio_api import _AtomicStore
 from .synthesis import GhostInput
 
 router = APIRouter(prefix="/api")
@@ -108,6 +110,9 @@ class BlueprintPatch(StrictModel):
 
 
 class SourceIn(StrictModel):
+    # Paired only for a new project's initial paste; old versioned adds omit both.
+    branch_id: str | None = Field(default=None, min_length=1, max_length=64)
+    base_rev: int | None = Field(default=None, ge=0, le=2**53-1)
     title: str = Field(min_length=1, max_length=200)
     text: str = Field(min_length=1, max_length=200_000)
     author: str | None = Field(default=None, max_length=120)
@@ -433,29 +438,52 @@ def list_sources(blueprint_id: str, request: Request) -> dict:
     return store.list_sources(_db(request), blueprint_id)
 
 
+def _paste_conflict():
+    return ApiProblem(409, "paste_changed", "The project or source changed. Check the saved sources.")
+
+
+def _paste_row(tx, blueprint_id: str, payload: SourceIn, values: dict):
+    # Only the first paste on the just-created root can be retried. An id
+    # collision is not proof, even when the visible text happens to match.
+    if (payload.base_rev != 0
+            or not tx.execute("SELECT 1 FROM branches WHERE blueprint_id=? AND id=? AND rev=0 AND parent_id IS NULL",
+                              (blueprint_id, payload.branch_id)).fetchone()
+            or store.is_private_case(tx, blueprint_id)
+            or tx.execute("SELECT 1 FROM withdrawals WHERE blueprint_id=?", (blueprint_id,)).fetchone()):
+        raise _paste_conflict()
+    rows = tx.execute("SELECT * FROM sources WHERE blueprint_id=? LIMIT 2", (blueprint_id,)).fetchall()
+    if not rows:
+        return None
+    row = rows[0]
+    if (len(rows) != 1 or row["version"] != 1 or row["id"] != payload.source_id
+            or row["source_text"] != payload.text
+            or row["sha256"] != hashlib.sha256(payload.text.encode("utf-8")).hexdigest()
+            or any(row[k] != v for k, v in values.items() if k not in {"text", "source_id", "captured_at"})):
+        raise _paste_conflict()
+    return store._source_meta(row)
+
+
 @router.post("/blueprints/{blueprint_id}/sources", status_code=201)
 def add_source(blueprint_id: str, payload: SourceIn, request: Request) -> dict:
     if payload.source_type == "case_record":
         raise ApiProblem(422, "case_source", "Create a private case through its intake.")
-    return store.add_source(
-        _db(request),
-        blueprint_id,
-        title=payload.title,
-        text=payload.text,
-        author=payload.author,
-        source_type=payload.source_type,
-        captured_at=payload.captured_at,
-        as_of=payload.as_of,
-        url=payload.url,
-        share_scope=payload.share_scope,
-        source_key=payload.source_key,
-        source_id=payload.source_id,
-        purpose=payload.purpose,
-        region=payload.region,
-        applicable_period=payload.applicable_period,
-        owner_role=payload.owner_role,
-        refresh_policy=payload.refresh_policy,
-    )
+    db = _db(request)
+    scope = {"base_rev", "branch_id"}
+    values = payload.model_dump(exclude=scope)
+    if not (payload.model_fields_set & scope):
+        return store.add_source(db, blueprint_id, **values)
+    if (payload.base_rev is None or not payload.branch_id or not payload.source_id or not payload.source_key
+            or payload.source_type not in {"pasted", "public_document"} or payload.captured_at is not None):
+        raise ApiProblem(422, "invalid_paste", "Use the original project and paste identity.")
+    with db.write() as tx:
+        if _paste_row(tx, blueprint_id, payload, values) is None:
+            store.add_source(_AtomicStore(tx), blueprint_id, **values)
+    with db.connection() as tx:
+        tx.execute("BEGIN")
+        saved = _paste_row(tx, blueprint_id, payload, values)
+        if not saved:
+            raise _paste_conflict()
+        return saved
 
 
 @router.get("/sources/{source_id}")

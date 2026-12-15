@@ -10,7 +10,7 @@ const claimable = (node: State["nodes"][number]) =>
   ["process", "demand", "economics"].includes(node.data.family);
 const sameSource = (a: SourceSummary, b: SourceSummary) =>
   a.id === b.id && a.version === b.version && a.sha256 === b.sha256 &&
-  a.source_key === b.source_key && a.share_scope === b.share_scope;
+  a.source_type === b.source_type && a.source_key === b.source_key && a.share_scope === b.share_scope;
 
 export function readSelection(body: string, area: HTMLTextAreaElement): Anchor | null {
   // Textareas expose LF and UTF-16. Anchors use code points in the original
@@ -64,7 +64,7 @@ export function useQuoteAttachment(
 
   const active = (ticket: number, anchor: Anchor) => {
     const current = useBlueprint.getState();
-    if (generation.current !== ticket || !source || !area.current || !branchId ||
+    if (document.hidden || generation.current !== ticket || !source || !area.current || !branchId ||
         current.branchId !== branchId || current.blueprintId !== blueprintId || current.rev !== rev ||
         !current.sources.some(s => sameSource(source, s))) return false;
     const now = readSelection(body, area.current);
@@ -81,6 +81,7 @@ export function useQuoteAttachment(
     report(null);
     setPending(true);
     try {
+      if (source.source_type === "case_record" && (!opened || opened.revision !== rev)) throw new Error();
       const receipt = source.source_type === "case_record" && branchId
         ? await readCaseReceipt(branchId, rev, opened?.revision === rev ? opened.receipt : undefined)
         : null;
@@ -88,6 +89,16 @@ export function useQuoteAttachment(
       if (source.source_type === "case_record" && (!receipt || !sameSource(source, receipt.source))) throw new Error();
       const result = await api.locate(source.id, anchor);
       if (!active(ticket, anchor)) return;
+      if (receipt && branchId) {
+        const confirmed = await readCaseReceipt(branchId,rev,receipt.receipt);
+        if (!active(ticket,anchor)) return;
+        if (confirmed.receipt !== receipt.receipt || !sameSource(source,confirmed.source) ||
+            confirmed.source.text !== body) throw new Error();
+      }
+      const points = Array.from(body);
+      if (result.context && (result.status !== "matched" ||
+          !points.slice(0,anchor.start).join("").endsWith(result.context.prefix) ||
+          !points.slice(anchor.end).join("").startsWith(result.context.suffix))) throw new Error();
       if (result.source_id !== source.id || result.source_sha256 !== source.sha256 ||
           (result.status === "matched" && (result.context?.match !== anchor.quote ||
             result.span?.start !== anchor.start || result.span?.end !== anchor.end))) {
@@ -104,7 +115,7 @@ export function useQuoteAttachment(
     }
   };
 
-  const attach = async () => {
+  const attach = async (confirmedReceipt?:string) => {
     if (pending || !match || !source || !branchId || locked || !saved || (target && !recipient)) return;
     const { anchor, result, generation: ticket } = match;
     const context = result.context;
@@ -117,7 +128,7 @@ export function useQuoteAttachment(
       const [board, latest] = await Promise.all([
         api.readBranch(branchId),
         source.source_type === "case_record"
-          ? readCaseReceipt(branchId, rev, match.receipt).then(packet => packet.source)
+          ? readCaseReceipt(branchId, rev, confirmedReceipt ?? match.receipt).then(packet => packet.source)
           : api.readSource(source.id),
       ]);
       if (!active(ticket, anchor)) return;
@@ -131,7 +142,7 @@ export function useQuoteAttachment(
         title: Array.from(source.title).length <= 113 ? source.title + ": claim" : "Source claim",
         quote: anchor.quote, sourceId: source.id, sourceTitle: source.title, sourceStart: anchor.start,
         sourceEnd: anchor.end, sourceSha256: source.sha256,
-        quoteContext: context.prefix + context.match + context.suffix, attachTo: target || null,
+        quoteContext: source.source_type === "case_record" ? anchor.quote : context.prefix + context.match + context.suffix, attachTo: target || null,
       });
       if (!id) throw new Error();
       reset();

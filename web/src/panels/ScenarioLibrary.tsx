@@ -12,7 +12,6 @@ import {
 import { listPacks, searchPacks } from "../domain/packs";
 import type { Metric, ScenarioPack } from "../domain/packs/manifest";
 import { useBlueprint } from "../state/blueprint";
-import { readLibraryDraft, saveLibraryDraft } from "../state/pendingSource";
 import { IntentForm } from "./IntentForm";
 
 function subscribeOnline(callback: () => void): () => void {
@@ -69,25 +68,43 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
     const path = routeSpec(entry).intentPath;
     setDraft((current) => (current.path === path ? current : { ...current, path }));
   };
-  // The form's draft survives a reload and a lost connection (UX-06); it is
-  // cleared when a case starts, and it never leaves this device.
-  const [restored] = useState(() => readLibraryDraft());
-  const [word, setWord] = useState(restored?.word ?? "");
-  const [sourceTitle, setSourceTitle] = useState(restored?.sourceTitle ?? "");
-  const [sourceText, setSourceText] = useState(restored?.sourceText ?? "");
+  // Unscoped legacy browser entries are never read, overwritten or removed.
+  const [word, setWord] = useState("");
+  const [sourceTitle, setSourceTitle] = useState("");
+  const [sourceText, setSourceText] = useState("");
   // Company material starts private; sharing is an explicit choice.
   const [sourceScope, setSourceScope] = useState<"private" | "shareable">(
-    restored?.sourceScope ?? "private",
+    "private",
   );
   // Origin and permission are two questions: where the text came from, and who
   // may read it. A public attribution is not permission to share annotations.
-  const [origin, setOrigin] = useState<"own" | "public">(restored?.origin ?? "own");
-  const [author, setAuthor] = useState(restored?.author ?? "");
-  const [url, setUrl] = useState(restored?.url ?? "");
+  const [origin, setOrigin] = useState<"own" | "public">("own");
+  const [author, setAuthor] = useState("");
+  const [url, setUrl] = useState("");
   const online = useOnline();
   useEffect(() => {
-    saveLibraryDraft({ word, sourceTitle, sourceText, sourceScope, origin, author, url });
-  }, [word, sourceTitle, sourceText, sourceScope, origin, author, url]);
+    function clear() {
+      setWord(""); setSourceTitle(""); setSourceText(""); setSourceScope("private");
+      setOrigin("own"); setAuthor(""); setUrl(""); setQuery("");
+      setDraft(current => emptyIntentDraft(current.path));
+    }
+    function visibility() { if (document.hidden) clear(); }
+    function warn(event: BeforeUnloadEvent) {
+      if (word || sourceText || sourceTitle || author || url) { event.preventDefault(); event.returnValue = ""; }
+    }
+    const unsubscribe = useBlueprint.subscribe((next, prev) => {
+      if (next.blueprintId !== prev.blueprintId || next.branchId !== prev.branchId) clear();
+    });
+    window.addEventListener("pagehide", clear);
+    window.addEventListener("beforeunload", warn);
+    document.addEventListener("visibilitychange", visibility);
+    return () => {
+      unsubscribe();
+      window.removeEventListener("pagehide", clear);
+      window.removeEventListener("beforeunload", warn);
+      document.removeEventListener("visibilitychange", visibility);
+    };
+  }, [word, sourceTitle, sourceText, author, url]);
 
   /**
    * A complete form travels with whichever start is clicked. An incomplete one
@@ -189,12 +206,12 @@ export function ScenarioLibrary({ onClose }: { onClose?: () => void }) {
       </label>
       {!online && (
         <p role="status" id="offline-notice" className="hint">
-          You are offline. Your draft is kept on this device. Starting a case needs the local
+          You are offline. Your draft stays in this tab only. Starting a case needs the local
           AXIOM server, so nothing is saved until the connection returns.
         </p>
       )}
       <p className="hint" id="source-limit-hint">
-        Up to 200,000 characters are stored; if the text is longer the app says so after saving.
+        Keep this tab visible. Hiding or reloading clears unsaved text. Sources are limited to 200,000 characters.
       </p>
       <button
         id="start-custom"

@@ -2114,10 +2114,10 @@ export const CASES = [
   },
   {
     id: "W8f2-pending-source-not-persisted",
-    why: "a source whose write failed is kept on this device under the project id, so a reload keeps the recoverable text",
+    why: "V2.3 supersedes reload storage: a failed paste keeps its exact project-scoped retry only in the visible tab",
     file: "web/src/state/blueprint.ts",
-    find: "        savePendingSource(pending);",
-    replace: "        void pending;",
+    find: "          else set({ pendingSource: Object.freeze(pending), sourceNotice: PENDING_SOURCE_NOTICE });",
+    replace: "          else set({ pendingSource: null, sourceNotice: PENDING_SOURCE_NOTICE });",
     test: "WEB tests/unit/startMode.test.ts",
   },
   {
