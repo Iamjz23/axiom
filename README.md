@@ -6,6 +6,10 @@ fork the alternative, practice the decision, and print a one-page card or pilot 
 The numbers are computed by one dependency-free ES module shared by the slider, the
 comparison, the practice item and the export. The app works with fixtures and no API key.
 
+## V10 status
+
+A V10 production candidate has been built and smoke-tested from a clean extraction. This is not a certified release: the required browser restore, performance, and evaluation checks are still open. The application code and build instructions on `master` are for the previously published baseline, not the V10 candidate.
+
 **Spec:** `docs/v3/AXIOM-v3-Handbook.md` · **Map:** `docs/v3/MIGRATION_MAP.md` ·
 **Backlog:** `docs/v3/BACKLOG.md` · **State:** `docs/v3/STATUS.md`
 **Current round:** `docs/v4/HANDOFF.md` (the 2026-12-06 handbook sequence) ·
