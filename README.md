@@ -8,7 +8,7 @@ comparison, the practice item and the export. The app works with fixtures and no
 
 ## V10 status
 
-The AXIOM V10 build includes a Windows launcher. The application code and build instructions below are for the earlier version currently on `master`.
+[Download AXIOM V10](https://github.com/Iamjz23/axiom/releases/tag/v10) for the Windows build, V10 source distribution, and technical reports. The application code and build instructions below are for the earlier version currently on `master`.
 
 **Spec:** `docs/v3/AXIOM-v3-Handbook.md` · **Map:** `docs/v3/MIGRATION_MAP.md` ·
 **Backlog:** `docs/v3/BACKLOG.md` · **State:** `docs/v3/STATUS.md`
